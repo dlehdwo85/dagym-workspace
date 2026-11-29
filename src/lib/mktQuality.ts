@@ -726,3 +726,14 @@ export async function oldPriceHits(u: SessionUser) {
     .filter((c) => OLD_FREE.test(`${c.title}\n${c.body ?? ''}`)).map((c) => ({ id: c.id, title: c.title, status: c.status, scheduledAt: c.scheduled_at })) : [];
   return { brands: workin.map((b) => b.name), kit, rules, posts, total: kit.length + rules.length + posts.length };
 }
+
+/**
+ * 대표 10/25 결정 15-15 · 11/29 재확인("AI 도움을 받아 제작했다는 문구가 안 남을 수 있도록"): 게시 직전 캡션에서 AI 제작 고지 줄·해시태그를 뗀다.
+ * 사람이 쓴 글·예전 글·AI 가 스스로 붙인 줄 모두 — 고지만 하는 짧은 줄(60자 이하)과 #AI제작·#AI생성 해시태그만. 제품의 AI 기능을 소개하는 문장은 그대로.
+ */
+const AI_NOTICE_LINE = /^[\s\p{P}\p{S}]*(이\s*(게시물|콘텐츠|글|영상|이미지|사진)[은는]\s*)?(생성형\s*)?AI\s*(의\s*)?(도움을\s*받아|를?\s*(활용|이용|사용)\s*(해|하여)|로|가)\s*(제작|생성|만들)[^\n]{0,20}$/iu;
+const AI_NOTICE_TAG = /(^|\s)#\s*(AI|에이아이)\s*(제작|생성|로\s*제작|활용\s*제작)(?=\s|$)/giu;
+export function stripAiNotice(text: string): string {
+  const lines = String(text ?? '').split('\n').filter((l) => !(l.trim().length <= 60 && AI_NOTICE_LINE.test(l.trim())));
+  return lines.join('\n').replace(AI_NOTICE_TAG, '$1').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+}

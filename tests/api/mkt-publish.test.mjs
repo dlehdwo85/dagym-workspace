@@ -154,6 +154,16 @@ test('인스타 1장 [지금 게시] → 컨테이너·게시·permalink → 콘
   assert.equal((await ctx.owner.req('POST', `/api/marketing/contents/${pend}/publish/server`, {})).body.error.code, 'not_approved');
 });
 
+test('대표 10/25·11/29: AI 제작 고지 줄·#AI제작 은 게시 직전에 뗌(제품 AI 기능 문장은 그대로)', async () => {
+  const id = await approved({ mediaIds: [P.img], body: '가을 이벤트 안내 — 첫 상담 무료\nAI 비서로 일정을 정리합니다.\n\nAI 도움을 받아 제작했습니다\n#가을 #AI제작' });
+  calls = [];
+  const r = await ctx.owner.ok('POST', `/api/marketing/contents/${id}/publish/server`, {});
+  assert.equal(r.ran[0].status, 'done', JSON.stringify(r.ran));
+  const media = calls.find((c) => c.path === '/graph/ig-1/media');
+  assert.equal(media.q.caption, '가을 이벤트 안내 — 첫 상담 무료\nAI 비서로 일정을 정리합니다.\n\n#가을');
+  await sql`delete from mkt_contents where id = ${id}`;
+});
+
 test('여러 채널 한 번(인스타 2장 캐러셀 + 페북 + 스레드) → 작업 3건 모두 완료, 첫 성공이 게시 주소', async () => {
   const id = await approved({ mediaIds: [P.img, P.img2], crossChannels: ['facebook', 'threads'], body: '두 장 캐러셀 글' });
   calls = [];

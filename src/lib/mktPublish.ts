@@ -256,6 +256,7 @@ export async function retryJob(u: SessionUser, jobId: string) {
 async function runOne(job: Job) {
   const sql = db();
   const [c] = await sql<any[]>`select c.id, c.tenant, c.title, c.channel, c.kind, c.brand_id, c.status, c.is_test, c.created_by, v.body, v.media_ids from mkt_contents c join mkt_versions v on v.content_id = c.id and v.version = ${job.version} where c.id = ${job.content_id}`;
+  if (c) c.body = (await import('./mktQuality')).stripAiNotice(c.body ?? ''); // 대표 10/25·11/29: AI 제작 고지 줄은 게시하지 않음
   const [a] = job.account_id ? await sql<Acc[]>`select id, provider, external_id, label, token_enc, refresh_enc, expires_at, info from mkt_publish_accounts where id = ${job.account_id} and status <> 'disconnected'` : [];
   const fail = async (msg: string, final: boolean) => {
     const attempts = job.attempts + 1;
