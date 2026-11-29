@@ -7,6 +7,7 @@ on:
       mode: { description: 'plan = 보낼 내용만 · apply = 판매 국가 켜기(대표 승인 뒤)', type: choice, options: [plan, apply], default: plan }
       territories: { description: "국가 코드(쉼표) — 'KOR' 또는 'KOR,USA' 또는 'ALL'", required: true, default: 'KOR' }
       new_territories: { description: '애플이 새로 여는 나라에도 자동 판매', type: boolean, default: false }
+      with_territories: { description: '같은 409 가 다시 나면 켬(territories 도 함께 보냄)', type: boolean, default: false }
       confirm: { description: "apply 일 때만: '판매 국가 켜기 승인'", required: false, default: '' }
 permissions:
   contents: read
@@ -32,5 +33,6 @@ jobs:
           MODE: ${{ inputs.mode }}
           TERRITORIES: ${{ inputs.territories }}
           NEW_TERRITORIES: ${{ inputs.new_territories }}
+          WITH_TERRITORIES: ${{ inputs.with_territories }}
           CONFIRM: ${{ inputs.confirm }}
         run: node scripts/asc-availability.mjs

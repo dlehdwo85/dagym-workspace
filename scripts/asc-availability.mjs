@@ -35,19 +35,24 @@ const cur = await call('GET', `/v1/apps/${app.id}/appAvailabilityV2`);
 if (cur.ok && cur.j?.data) { console.log(`이미 판매 국가 설정이 있습니다(appAvailabilities ${cur.j.data.id}) — 덮어쓰지 않고 멈춤. appstore-diag 로 국가별 상태를 보세요.`); process.exit(0); }
 if (cur.status !== 404) { console.error(`판매 국가 읽기 실패 ${cur.status} ${cur.err}`); process.exit(1); }
 
-let ids = WANT;
-if (WANT.includes('ALL')) {
-  ids = []; let next = '/v1/territories?limit=200';
-  while (next) { const r = await call('GET', next); if (!r.ok) { console.error(`국가 목록 읽기 실패 ${r.status} ${r.err}`); process.exit(1); } ids.push(...(r.j.data ?? []).map((t) => t.id)); next = r.j.links?.next ?? null; }
-}
-if (!ids.length || ids.some((x) => !/^[A-Z]{3}$/.test(x))) { console.error(`국가 코드가 이상합니다: ${WANT.join(',')}`); process.exit(2); }
+// 11/29 apply 409(ENTITY_ERROR.RELATIONSHIP.INVALID — 'BEN'·'ARM' … 빠짐): 처음 만드는 판매 국가 설정은 애플의 **모든 국가**를 함께 보내야 함 —
+// 판매할 나라만 available:true, 나머지는 false(판매 안 함)
+const all = []; let next = '/v1/territories?limit=200';
+while (next) { const r = await call('GET', next); if (!r.ok) { console.error(`국가 목록 읽기 실패 ${r.status} ${r.err}`); process.exit(1); } all.push(...(r.j.data ?? []).map((t) => t.id)); next = r.j.links?.next ?? null; }
+const on = WANT.includes('ALL') ? all : WANT;
+if (!on.length || on.some((x) => !/^[A-Z]{3}$/.test(x) || !all.includes(x))) { console.error(`국가 코드가 이상하거나 애플 목록에 없습니다: ${WANT.join(',')}`); process.exit(2); }
+const WITH_TERRITORIES = env('WITH_TERRITORIES', 'false') === 'true'; // 애플이 included 에 territories 자체도 요구하면(같은 409) 한 번 더 — 쓰지 않으면 끔
 const body = {
   data: { type: 'appAvailabilities', attributes: { availableInNewTerritories: NEW_TERRITORIES },
-    relationships: { app: { data: { type: 'apps', id: app.id } }, territoryAvailabilities: { data: ids.map((t) => ({ type: 'territoryAvailabilities', id: `\${${t}}` })) } } },
-  included: ids.map((t) => ({ type: 'territoryAvailabilities', id: `\${${t}}`, attributes: { available: true, releaseDate: null, preOrderEnabled: false },
-    relationships: { territory: { data: { type: 'territories', id: t } } } })),
+    relationships: { app: { data: { type: 'apps', id: app.id } }, territoryAvailabilities: { data: all.map((t) => ({ type: 'territoryAvailabilities', id: `\${${t}}` })) } } },
+  included: [
+    ...all.map((t) => ({ type: 'territoryAvailabilities', id: `\${${t}}`, attributes: { available: on.includes(t), releaseDate: null, preOrderEnabled: false },
+      relationships: { territory: { data: { type: 'territories', id: t } } } })),
+    ...(WITH_TERRITORIES ? all.map((t) => ({ type: 'territories', id: t })) : []),
+  ],
 };
-console.log(`앱 ${app.id}: 판매 국가 설정 없음(404) → ${MODE === 'apply' ? '켭니다' : '켤 내용(plan — 보내지 않음)'}: ${ids.length}곳${ids.length <= 10 ? ` (${ids.join(',')})` : ` (예: ${ids.slice(0, 10).join(',')} …)`} · 새 국가 자동 판매 ${NEW_TERRITORIES}`);
+const ids = on;
+console.log(`앱 ${app.id}: 판매 국가 설정 없음(404) → ${MODE === 'apply' ? '보냅니다' : '보낼 내용(plan — 보내지 않음)'}: 애플 국가 ${all.length}곳 전부 · 판매 켬 ${ids.length}곳${ids.length <= 10 ? ` (${ids.join(',')})` : ''} · 나머지 ${all.length - ids.length}곳 판매 안 함 · 새 국가 자동 판매 ${NEW_TERRITORIES}${WITH_TERRITORIES ? ' · territories 도 함께' : ''}`);
 if (MODE !== 'apply') process.exit(0);
 const r = await call('POST', '/v2/appAvailabilities', body);
 if (!r.ok) { console.error(`판매 국가 켜기 실패 ${r.status} ${r.err}`); process.exit(1); }
