@@ -36,6 +36,7 @@ test('링크 → 이메일 신청 → 메일 확인 → 승인 → 로그인 · 
   const ap = await ctx.owner.ok('POST', `/api/admin/join/${q1.id}`, { action: 'approve', role: 'staff' });
   const [u] = await sql`select status, role, email_verified_at, tenant from users where id = ${ap.userId}`;
   assert.equal(u.status, 'active'); assert.equal(u.role, 'staff'); assert.ok(u.email_verified_at); assert.equal(u.tenant, 'default');
+  assert.deepEqual((await sql`select title, title_short from users where id = ${ap.userId}`).map((x) => [x.title, x.title_short]), [[null, null]], '대표 11/29: 직책을 비우면 지금처럼 없음');
   assert.equal((await sql`select count(*)::int n from consents where user_id = ${ap.userId}`)[0].n >= 3, true, '동의 기록');
   const me = new Client('new1');
   assert.equal((await me.req('POST', '/api/auth/login', { email: 'new1@join-1176.test', password: 'join-pass-1234' })).status, 200, '신청한 비밀번호로 로그인');
@@ -60,6 +61,16 @@ test('링크 → 이메일 신청 → 메일 확인 → 승인 → 로그인 · 
   const mk2 = await ctx.owner.ok('POST', '/api/admin/join', { action: 'link', days: 7, maxUses: null });
   assert.match((await pub.ok('GET', `/api/join/${token}`)).problem, /끈 초대 링크/);
   assert.equal((await pub.ok('GET', `/api/join/${tokenOf(mk2.url)}`)).ok, true);
+  // 대표 11/29: 승인할 때 대표가 직책·약칭을 정함 → 사용자 목록(관리 › 사용자 수정과 같은 값) · 감사 기록
+  const r5 = await pub.ok('POST', `/api/join/${tokenOf(mk2.url)}`, { email: 'new5@join-1176.test', name: '다섯째', password: 'join-pass-1234', agree });
+  await verify(r5.devVerify);
+  const [q5] = await sql`select id from join_requests where email = 'new5@join-1176.test'`;
+  assert.equal((await ctx.owner.req('POST', `/api/admin/join/${q5.id}`, { action: 'approve', role: 'staff', titleShort: '열세글자가넘는긴약칭입니다' })).status, 400, '약칭 12자까지');
+  const ap5 = await ctx.owner.ok('POST', `/api/admin/join/${q5.id}`, { action: 'approve', role: 'staff', title: '운영팀장', titleShort: '팀장' });
+  const listed = (await ctx.owner.ok('GET', '/api/admin/users')).users.find((x) => x.id === ap5.userId);
+  assert.deepEqual([listed.title, listed.title_short, listed.status], ['운영팀장', '팀장', 'active'], '사용자 목록에 직책·약칭');
+  const [a5] = await sql`select detail from audit_logs where action = 'join.approve' and target_id = ${ap5.userId}::text`;
+  assert.equal(a5.detail.title, '운영팀장', '감사 기록에 직책');
   await ctx.owner.ok('POST', '/api/admin/join', { action: 'disable' });
   assert.equal((await pub.ok('GET', `/api/join/${tokenOf(mk2.url)}`)).ok, false);
   assert.equal((await pub.ok('GET', '/api/join/no-such-token')).company, null, '없는 링크는 회사 이름도 안 보임');

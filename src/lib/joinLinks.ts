@@ -97,6 +97,8 @@ export async function approvePreview(u: SessionUser, id: string) {
 export const approveInput = z.object({
   role: z.enum(['admin', 'dept_lead', 'site_manager', 'staff']).default('staff'),
   orgUnitIds: z.array(zUuid).max(20).default([]), teamIds: z.array(zUuid).max(10).default([]), primaryTeamId: zUuid.nullable().optional(),
+  // 대표 11/29: 직책은 승인할 때 대표가 정함(관리 › 사용자 수정의 직책·직책 약칭과 같은 값) — 비우면 지금처럼 없음
+  title: z.string().trim().max(50).optional(), titleShort: z.string().trim().max(12).optional(),
 });
 /** 승인 = 이메일 초대와 같은 길(inviteUser: 요금제 인원·부서·팀·공간 확인)로 계정을 만들고 바로 사용 중으로 — 이메일 신청은 그 비밀번호, 소셜 신청은 그 소셜 계정 연결 */
 export async function approveJoin(u: SessionUser, id: string, i: z.infer<typeof approveInput>, ip: string | null) {
@@ -105,11 +107,11 @@ export async function approveJoin(u: SessionUser, id: string, i: z.infer<typeof 
   if (!r.email_verified_at) throw badRequest('신청한 분이 아직 메일 확인을 하지 않았습니다 — 메일의 확인 링크를 누른 뒤 승인할 수 있습니다');
   if ((await sql`select 1 from users where lower(email) = ${r.email.toLowerCase()} and status in ('active', 'disabled', 'left')`).length) throw conflict('이미 워크인 계정이 있는 이메일입니다 — 신청을 거절하고 그 계정으로 로그인하게 안내해 주세요');
   const { inviteUser } = await import('./admin');
-  const inv = await inviteUser(u, { email: r.email, name: r.name, role: i.role, orgUnitIds: i.orgUnitIds, teamIds: i.teamIds, primaryTeamId: i.primaryTeamId ?? null }, ip, { mail: false });
+  const inv = await inviteUser(u, { email: r.email, name: r.name, role: i.role, orgUnitIds: i.orgUnitIds, teamIds: i.teamIds, primaryTeamId: i.primaryTeamId ?? null, title: i.title || undefined }, ip, { mail: false });
   await sql.begin(async (tx) => {
     const [ok] = await tx<{ id: string }[]>`update join_requests set status = 'approved', decided_by = ${u.id}, decided_at = now(), user_id = ${inv.userId} where id = ${r.id} and status = 'pending' returning id`;
     if (!ok) throw badRequest('이미 처리한 신청입니다');
-    await tx`update users set status = 'active', password_hash = coalesce(${r.password_hash}, password_hash), email_verified_at = coalesce(email_verified_at, now()), updated_at = now() where id = ${inv.userId}`;
+    await tx`update users set status = 'active', password_hash = coalesce(${r.password_hash}, password_hash), email_verified_at = coalesce(email_verified_at, now()), title_short = ${i.titleShort || null}, updated_at = now() where id = ${inv.userId}`;
     await tx`update invitations set accepted_at = now() where id = ${inv.invitationId}`;
     if (r.provider && r.subject) await tx`insert into user_identities (provider, subject, user_id, email, secret) values (${r.provider}, ${r.subject}, ${inv.userId}, ${r.email}, ${r.secret}) on conflict (provider, subject) do nothing`;
     const [nu] = await tx<{ name: string }[]>`select name from users where id = ${inv.userId}`;
@@ -117,7 +119,7 @@ export async function approveJoin(u: SessionUser, id: string, i: z.infer<typeof 
     const { TERMS_VERSION } = await import('./signup');
     for (const [kind, agreed] of Object.entries(r.agree ?? {})) if (kind !== 'ai') await tx`insert into consents (user_id, kind, version, agreed) values (${inv.userId}, ${kind}, ${TERMS_VERSION}, ${!!agreed})`;
     if (r.agree?.ai) await (await import('./ai/consent')).recordAiAgree(tx as unknown as Sql, inv.userId, 'invite');
-    await audit(tx as unknown as Sql, u.id, 'join.approve', 'user', inv.userId, { request: r.id, via: r.via, role: i.role }, ip);
+    await audit(tx as unknown as Sql, u.id, 'join.approve', 'user', inv.userId, { request: r.id, via: r.via, role: i.role, ...(i.title ? { title: i.title } : {}) }, ip);
   });
   await mailUser(r.email, r.tenant, true).catch(() => {});
   return { ok: true, userId: inv.userId };
