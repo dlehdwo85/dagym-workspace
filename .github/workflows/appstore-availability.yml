@@ -1,0 +1,36 @@
+# 로컬 11/29 36번 후속: App Store 판매 국가 켜기. 기본 plan(읽기·보낼 내용만 출력). apply 는 공개 배포라 **대표 승인 뒤에만**,
+# confirm 칸에 '판매 국가 켜기 승인'을 적어야 실행. 이미 판매 국가 설정이 있으면 덮어쓰지 않고 멈춤. 키는 appstore-submit 과 같은 Secrets(새 비밀값 없음).
+name: appstore-availability
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { description: 'plan = 보낼 내용만 · apply = 판매 국가 켜기(대표 승인 뒤)', type: choice, options: [plan, apply], default: plan }
+      territories: { description: "국가 코드(쉼표) — 'KOR' 또는 'KOR,USA' 또는 'ALL'", required: true, default: 'KOR' }
+      new_territories: { description: '애플이 새로 여는 나라에도 자동 판매', type: boolean, default: false }
+      confirm: { description: "apply 일 때만: '판매 국가 켜기 승인'", required: false, default: '' }
+permissions:
+  contents: read
+jobs:
+  availability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 설정 확인
+        id: cfg
+        run: echo "ready=${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' }}" >> "$GITHUB_OUTPUT"
+      - if: steps.cfg.outputs.ready != 'true'
+        run: echo "::error::App Store Connect 키가 Secrets 에 없습니다"; exit 1
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: scripts/asc-availability.mjs, sparse-checkout-cone-mode: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: 판매 국가
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          MODE: ${{ inputs.mode }}
+          TERRITORIES: ${{ inputs.territories }}
+          NEW_TERRITORIES: ${{ inputs.new_territories }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: node scripts/asc-availability.mjs
