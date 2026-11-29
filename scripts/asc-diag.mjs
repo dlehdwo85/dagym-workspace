@@ -74,8 +74,24 @@ await step('③ 가격 일정', async () => {
   say(`   직접 정한 가격 ${mp.error ? `읽기 실패(${mp.error})` : `${(mp.data ?? []).length}건`}`);
 });
 
-await step('④ 앱 정보 상태', async () => {
-  for (const i of (await get(`/v1/apps/${app.id}/appInfos`)).data ?? []) say(`④ 앱 정보: 상태 ${i.attributes.appStoreState ?? i.attributes.state ?? '-'} · 연령 등급 ${i.attributes.appStoreAgeRating ?? '-'}`);
+await step('④ 앱 정보 상태·이름·부제', async () => {
+  for (const i of (await get(`/v1/apps/${app.id}/appInfos`)).data ?? []) {
+    say(`④ 앱 정보: 상태 ${i.attributes.appStoreState ?? i.attributes.state ?? '-'} · 연령 등급 ${i.attributes.appStoreAgeRating ?? '-'}`);
+    // 로컬 37번: 검색 노출 — 언어별 이름·부제(이름에 '워크인'·'WorkIn' 둘 다 있는지)
+    for (const l of (await get(`/v1/appInfos/${i.id}/appInfoLocalizations?limit=20`)).data ?? []) {
+      const n = String(l.attributes.name ?? ''); const sub = String(l.attributes.subtitle ?? '');
+      say(`   ${l.attributes.locale}: 이름 '${n}'(${[...n].length}자) · 부제 '${sub}'(${[...sub].length}자) · 워크인 ${/워크인/.test(n) ? '있음' : '없음'} · WorkIn ${/workin/i.test(n.replace(/\s+/g, '')) ? '있음' : '없음'}`);
+    }
+  }
+});
+
+await step('⑧ 키워드·홍보 문구(최근 버전)', async () => {
+  const v = ((await get(`/v1/apps/${app.id}/appStoreVersions?filter[platform]=IOS&limit=1`)).data ?? [])[0];
+  if (!v) return;
+  for (const l of (await get(`/v1/appStoreVersions/${v.id}/appStoreVersionLocalizations?limit=20`)).data ?? []) {
+    const k = String(l.attributes.keywords ?? '');
+    say(`⑧ ${v.attributes.versionString} ${l.attributes.locale}: 키워드 ${[...k].length}/100자 '${k}' · 홍보 문구 ${[...String(l.attributes.promotionalText ?? '')].length}자`);
+  }
 });
 
 await step('⑤ 심사 제출 이력', async () => {
