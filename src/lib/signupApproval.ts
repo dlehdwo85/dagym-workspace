@@ -26,9 +26,9 @@ export function contactPhone(raw: string | undefined | null) {
   return d.length === 11 ? `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}` : d.startsWith('02') ? `${d.slice(0, 2)}-${d.slice(2, d.length - 4)}-${d.slice(-4)}` : `${d.slice(0, 3)}-${d.slice(3, d.length - 4)}-${d.slice(-4)}`;
 }
 
-async function mailTo(to: string, title: string, lines: string[], button?: { label: string; url: string }) {
+async function mailTo(to: string, title: string, lines: string[], button?: { label: string; url: string }, links: { label: string; url: string }[] = []) {
   const { sendFramedMail } = await import('./mail'); // 대표 11/19: 가입 흐름 메일은 한 틀(로고·제목·본문·단추 + 주소 글자)
-  try { await sendFramedMail(to, title, lines, button); return true; }
+  try { await sendFramedMail(to, title, lines, button, undefined, links); return true; }
   catch (e) { await (await import('./log')).logError('signup_mail', e).catch(() => {}); return false; }
 }
 
@@ -136,7 +136,7 @@ export async function approveSignup(u: SessionUser, tenant: string) {
     // 360차: 신청 때 메일 확인을 안 눌렀으면 [시작하기] = 메일 확인 링크(7일, 누르면 바로 로그인)
     const start = o.signup_pending ? (await (await import('./signup')).verificationLink(sql, o.id, 24 * 7)).url : `${appUrl()}/login`;
     mailed = await mailTo(o.email, '체험 신청이 승인됐습니다', [`${o.name}님, ${t.name} 워크인 체험 신청이 승인됐습니다.`, `지금부터 14일 동안 모든 기능을 쓸 수 있어요${ends ? `(${ends}까지)` : ''}.`,
-      o.signup_pending ? '아래 [워크인 시작하기]를 누르면 메일 주소 확인과 로그인이 한 번에 됩니다(7일 유효).' : '로그인하면 회사 설정과 동료 초대 안내가 이어집니다.'], { label: '워크인 시작하기', url: start });
+      o.signup_pending ? '아래 [워크인 시작하기]를 누르면 메일 주소 확인과 로그인이 한 번에 됩니다(7일 유효).' : '로그인하면 회사 설정과 동료 초대 안내가 이어집니다.'], { label: '워크인 시작하기', url: start }, [{ label: '휴대폰 앱 받기', url: (await import('./storeLinks')).APP_GET_URL }]); // 로컬 37번: 설치 유입(스토어 순위 신호)
     await (await import('./alimtalk')).alimtalkSignup(o.id); // 304차 #871: 동의한 대표에게만(체험 종료일이 생긴 지금)
   }
   return { ok: true, trialEndsAt: s?.trial_ends_at ?? null, mailed };

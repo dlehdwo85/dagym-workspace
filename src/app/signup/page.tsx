@@ -10,6 +10,7 @@ import { CompanyFields } from '@/components/SignupFields';
 import { captureUtm, conversionTagsConfigured, fireSignupConversion, readUtm, setAdsConsent, setConversionTags, signupStep } from '@/components/conversion';
 import { SignupSteps } from '@/components/SignupSteps';
 import { useInApp } from '@/components/inApp';
+import { APP_GET_PATH } from '@/lib/storeLinks';
 import { AiConsentLine } from '@/components/AiConsent';
 
 /** V15 공개 가입 → V32 3 한 화면씩: ① 계정(소셜·이메일·약관) → ② 회사(개인/팀·이름·규모·업종) → 확인 메일. ③ 연락 채널·④ 동료 초대는 첫 로그인 안내에서 */
@@ -75,6 +76,8 @@ export default function SignupPage() {
       </div>
       {done.devLink && <p className="mt-3 text-xs text-ink-3">개발용 확인 링크: <a href={done.devLink} className="underline" data-testid="dev-verify-link">{done.devLink}</a></p>}
       <p className="mt-4 text-xs text-ink-3">메일이 안 오면 스팸함을 확인하거나, <Link href={`/login?resend=${encodeURIComponent(f.email)}`} className="underline">로그인 화면</Link>에서 다시 받으세요.</p>
+      {/* 로컬 37번(대표 11/29 '워크인 검색 상위'): 기다리는 동안 휴대폰 앱 받기 — 설치 유입이 스토어 순위 신호 */}
+      {!inApp && <p className="mt-2 text-xs text-ink-3" data-testid="signup-done-app">기다리는 동안 <a href={APP_GET_PATH} className="font-semibold text-brand-700 underline">휴대폰 앱 받기</a> — 알림을 앱으로 받습니다.</p>}
     </AuthCard>
   );
   const box = (k: keyof typeof agree, label: React.ReactNode, req: boolean) => (

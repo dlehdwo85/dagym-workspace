@@ -41,6 +41,9 @@ export async function signupJourney359({ browser, owner, ctx, sql, BASE, SHOTS }
     await p.getByTestId('signup-submit').click();
     await p.getByTestId('signup-done').waitFor();
     await p.getByText('체험 신청을 받았습니다').first().waitFor();
+    assert.equal(await p.getByTestId('signup-done-app').locator('a').getAttribute('href'), '/app', '로컬 37번: 신청 완료 화면에 휴대폰 앱 받기');
+    { const lp = await p.context().newPage(); await lp.goto(`${BASE}/login`); // 웹 로그인 하단(PC·휴대폰 브라우저)에도 앱 받기 한 줄
+      assert.equal(await lp.getByTestId('login-app-get').locator('a').getAttribute('href'), '/app', '로컬 37번: 웹 로그인 하단 앱 받기'); await lp.close(); }
     await shot('307-journey-apply-done.png');
     const link = await p.getByTestId('dev-verify-link').getAttribute('href');
     const [t] = await sql`select t.id, t.signup_status, t.signup_info, s.trial_ends_at from tenants t join users u on u.tenant = t.id join tenant_subscriptions s on s.tenant = t.id where u.email = ${email}`;

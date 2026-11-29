@@ -135,7 +135,8 @@ async function mailUser(email: string, tenant: string, ok: boolean, reason?: str
   const [t] = await db()<{ name: string }[]>`select name from tenants where id = ${tenant}`;
   const { sendFramedMail } = await import('./mail');
   const base = await appUrl();
-  if (ok) await sendFramedMail(email, `${t?.name ?? '회사'} 합류가 승인되었습니다`, ['관리자가 합류 신청을 승인했습니다.', '신청할 때 쓴 방법(이메일·비밀번호 또는 소셜 계정)으로 로그인하세요.'], { label: '로그인', url: `${base}/login` });
+  if (ok) await sendFramedMail(email, `${t?.name ?? '회사'} 합류가 승인되었습니다`, ['관리자가 합류 신청을 승인했습니다.', '신청할 때 쓴 방법(이메일·비밀번호 또는 소셜 계정)으로 로그인하세요.', '휴대폰 앱을 받아 같은 방법으로 로그인하면 알림을 받습니다.'], { label: '로그인', url: `${base}/login` }, undefined,
+    [{ label: '휴대폰 앱 받기', url: (await import('./storeLinks')).APP_GET_URL }]); // 로컬 37번
   else await sendFramedMail(email, `${t?.name ?? '회사'} 합류 신청이 승인되지 않았습니다`, [reason ? `관리자 메모: ${reason}` : '관리자가 합류 신청을 승인하지 않았습니다.', '궁금한 점은 회사 관리자에게 문의하세요.']);
 }
 

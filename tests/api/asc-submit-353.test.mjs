@@ -9,7 +9,9 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { createHash, generateKeyPairSync } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 const PORT = 3291; const BASE = `http://localhost:${PORT}/v1`;
 const P8 = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' });
@@ -40,6 +42,10 @@ function handle(req, res, body) {
   if (m === 'PUT' && p.startsWith('/upload/')) return res.end('');
   if (m === 'GET' && p === '/apps') return ok([{ id: 'app1', attributes: { name: '워크인' } }]);
   if (m === 'GET' && p === '/apps/app1/appStoreVersions') return ok([verObj()]);
+  // 로컬 11/29 37번: 앱 정보(이름·부제) — 출시 중 정보(ai1)는 못 고침, 새 버전과 함께 생긴 정보(ai2, st.info2)만
+  if (m === 'GET' && p === '/apps/app1/appInfos') return ok([{ id: 'ai1', attributes: { state: 'READY_FOR_DISTRIBUTION' } }, ...(st.info2 ? [{ id: 'ai2', attributes: { state: 'PREPARE_FOR_SUBMISSION' } }] : [])]);
+  if (m === 'GET' && p === '/appInfos/ai2/appInfoLocalizations') return ok([{ id: 'ail2', attributes: { locale: 'ko', ...st.info2 } }]);
+  if (m === 'PATCH' && p === '/appInfoLocalizations/ail2') { Object.assign(st.info2, j.data.attributes); return ok({}); }
   if (m === 'GET' && p === '/appStoreVersions/v1') return ok(verObj());
   if (m === 'GET' && p === '/builds') return ok([{ id: 'b13', attributes: { version: '13', processingState: 'VALID', expired: false, uploadedDate: '2026-11-03' } }]);
   if (m === 'GET' && p === '/appStoreVersions/v1/relationships/build') return ok({ id: 'b13' });
@@ -236,3 +242,25 @@ test('ⓖ 장 수가 맞지 않는 묶음은 올리지 않음(빠진 장이 있�
   assert.match(r.out, /⚠ 심사 메모가 4000자를 넘어 뒤 \d+자가 잘립니다/);
 });
 
+
+test('ⓗ 로컬 11/29 37번: 등록 글에 앱 이름·부제 칸이 있으면 새 버전의 앱 정보만 바꿈 · 출시 중 정보뿐이면 바꾸지 않음 · 30자·요금 글자 검사', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'asc-listing-'));
+  const base = readFileSync('docs/handoff/store/v6-features/ios-listing.md', 'utf8');
+  const file = path.join(dir, 'ios-listing.md');
+  writeFileSync(file, `${base.trim()}\n\n## 앱 이름\n워크인 WorkIn: 업무관리·일정·결재\n\n## 부제\n팀 협업·할일·캘린더·메신저 한 앱에서\n`);
+  st = fresh(); st.ver = 'PREPARE_FOR_SUBMISSION'; st.subs = new Map(); calls.length = 0;
+  let r = await run({ ...V6, LISTING: file, MODE: 'apply' }); assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /ⓒ-2 앱 이름·부제: 고칠 수 있는 앱 정보 없음\(READY_FOR_DISTRIBUTION\) — 새 버전을 만든 뒤 다시/);
+  assert.ok(!calls.some((c) => c.startsWith('PATCH /appInfoLocalizations')), '출시 중 정보는 건드리지 않음');
+  st.info2 = { name: '워크인', subtitle: '회사 이름 · 업무·일정' }; calls.length = 0;
+  r = await run({ ...V6, LISTING: file, MODE: 'plan' }); assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /ⓒ-2 앱 이름 '워크인' → '워크인 WorkIn: 업무관리·일정·결재' · 부제 '회사 이름 · 업무·일정' → '팀 협업·할일·캘린더·메신저 한 앱에서'/);
+  assert.ok(!calls.some((c) => /^(POST|PATCH|DELETE)/.test(c)), 'plan 은 아무것도 안 바꿈');
+  r = await run({ ...V6, LISTING: file, MODE: 'apply' }); assert.equal(r.code, 0, r.out);
+  assert.deepEqual([st.info2.name, st.info2.subtitle], ['워크인 WorkIn: 업무관리·일정·결재', '팀 협업·할일·캘린더·메신저 한 앱에서']);
+  r = await run({ ...V6, LISTING: file, MODE: 'apply' }); assert.match(r.out, /앱 이름·부제 이미 같음 — 건너뜀/);
+  writeFileSync(file, `${base.trim()}\n\n## 부제\n14일 무료로 쓰는 업무·일정 앱\n`);
+  r = await run({ ...V6, LISTING: file, MODE: 'plan' }); assert.equal(r.code, 3); assert.match(r.out, /부제에 요금·무료 관련 글자\('무료'\)/);
+  writeFileSync(file, `${base.trim()}\n\n## 앱 이름\n${'가'.repeat(31)}\n`);
+  r = await run({ ...V6, LISTING: file, MODE: 'plan' }); assert.equal(r.code, 3); assert.match(r.out, /앱 이름 31자/);
+});

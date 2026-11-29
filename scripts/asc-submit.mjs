@@ -75,9 +75,14 @@ const promo = section(listing, '## 프로모션 텍스트').split('\n')[0].trim(
 if (!description || !keywords) { console.error(`${LISTING} 에서 '## 자세한 설명' 또는 '## App Store 키워드' 칸을 찾지 못했습니다`); process.exit(3); }
 if (promo.length > 170) { console.error(`프로모션 텍스트가 ${promo.length}자입니다(170자까지)`); process.exit(3); }
 if (keywords.length > 100) { console.error(`키워드가 ${keywords.length}자입니다(100자까지)`); process.exit(3); }
+// 로컬 11/29 37번(대표 '워크인 검색 상위'): 등록 글에 '## 앱 이름'·'## 부제' 칸이 있으면 앱 정보(appInfoLocalizations)도 바꿈 — 없으면 건드리지 않음.
+// 애플은 출시 중인 앱 정보의 이름·부제를 못 바꿈 → 새 버전(예: 1.2.1)을 만든 뒤에만(고칠 수 있는 앱 정보가 생김)
+const appName = section(listing, '## 앱 이름').split('\n')[0].trim();
+const subtitle = section(listing, '## 부제').split('\n')[0].trim();
+if ([...appName].length > 30 || [...subtitle].length > 30) { console.error(`앱 이름 ${[...appName].length}자 · 부제 ${[...subtitle].length}자 — 각각 30자까지`); process.exit(3); }
 const newNotes = (() => { try { return readFileSync(NOTES_FILE, 'utf8').trim(); } catch { return ''; } })();
 const BAD_META = /\d[\d,]*\s*원|무료|체험|요금|가격|free|pricing|price|trial/i;
-for (const [name, text] of [['설명', description], ['키워드', keywords], ['프로모션 텍스트', promo]]) { // 심사 메모는 심사관에게 '요금 문장을 뺐다'고 설명하는 글이라 검사 대상이 아님
+for (const [name, text] of [['설명', description], ['키워드', keywords], ['프로모션 텍스트', promo], ['앱 이름', appName], ['부제', subtitle]]) { // 심사 메모는 심사관에게 '요금 문장을 뺐다'고 설명하는 글이라 검사 대상이 아님
   const m = text.match(BAD_META); if (m) { console.error(`${name}에 요금·무료 관련 글자('${m[0]}')가 있습니다 — 2.3.7 재발 방지로 멈춤`); process.exit(3); }
 }
 // 397차 #1023(애플 11/06 반려 3.1.1 — 설명의 '문의: 메일' 줄을 앱 밖 구매로 이끄는 문구로 지적): 설명에 문의 안내·메일·웹 주소가 있으면 멈춤
@@ -168,6 +173,27 @@ if (verId) {
     if (same.desc && same.kw && same.promo) log('  설명·키워드 이미 같음 — 건너뜀');
     else await act(`설명·키워드${promo ? '·프로모션 텍스트' : ''} 바꾸기`, () => api('PATCH', `/appStoreVersionLocalizations/${loc.id}`, { data: { type: 'appStoreVersionLocalizations', id: loc.id, attributes: attrs } }));
     if (WHATS_NEW) await act('새 기능(whatsNew) 적기', () => api('PATCH', `/appStoreVersionLocalizations/${loc.id}`, { data: { type: 'appStoreVersionLocalizations', id: loc.id, attributes: { whatsNew: WHATS_NEW } } }).catch((e) => log(`  (첫 버전이면 새 기능 칸이 없음 — 건너뜀: ${e.message.slice(0, 120)})`)));
+  }
+}
+
+// ---------- 3-2. 앱 이름·부제(등록 글에 칸이 있을 때만 · 로컬 11/29 37번) ----------
+if (appName || subtitle) {
+  const infos = (await api('GET', `/apps/${app.id}/appInfos`)).data ?? [];
+  const INFO_EDITABLE = new Set(['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED']);
+  const info = infos.find((i) => INFO_EDITABLE.has(i.attributes.state ?? i.attributes.appStoreState ?? ''));
+  if (!info) { log(`ⓒ-2 앱 이름·부제: 고칠 수 있는 앱 정보 없음(${infos.map((i) => i.attributes.state ?? i.attributes.appStoreState).join(', ') || '-'}) — 새 버전을 만든 뒤 다시`); summary.push('앱 이름·부제 못 바꿈(새 버전 필요)'); }
+  else {
+    const ls = (await api('GET', `/appInfos/${info.id}/appInfoLocalizations`)).data ?? [];
+    const l = ls.find((x) => x.attributes.locale === LOCALE) ?? ls[0];
+    if (!l) log(`ⓒ-2 언어 ${LOCALE} 앱 정보 없음`);
+    else {
+      const a = l.attributes;
+      const same = (!appName || a.name === appName) && (!subtitle || (a.subtitle ?? '') === subtitle);
+      log(`ⓒ-2 앱 이름 '${a.name ?? ''}' → '${appName || a.name}' · 부제 '${a.subtitle ?? ''}' → '${subtitle || a.subtitle || ''}'`);
+      summary.push(`앱 이름·부제 ${same ? '그대로' : '바뀜'}`);
+      if (same) log('  앱 이름·부제 이미 같음 — 건너뜀');
+      else await act('앱 이름·부제 바꾸기', () => api('PATCH', `/appInfoLocalizations/${l.id}`, { data: { type: 'appInfoLocalizations', id: l.id, attributes: { ...(appName ? { name: appName } : {}), ...(subtitle ? { subtitle } : {}) } } }));
+    }
   }
 }
 

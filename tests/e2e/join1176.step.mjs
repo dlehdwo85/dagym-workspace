@@ -27,6 +27,7 @@ export async function join1176({ browser, owner, sql, BASE, SHOTS }) {
     await g.screenshot({ path: `${SHOTS}/1176-join-form.png` });
     await g.getByTestId('join-submit').click();
     await g.getByTestId('join-done').waitFor();
+    assert.equal(await g.getByTestId('join-done-app').locator('a').getAttribute('href'), '/app', '로컬 37번: 합류 신청 완료 화면에 휴대폰 앱 받기');
     // 확인 메일 대신: 이 서버는 메일 설정이 없어 메일이 안 감 — 같은 확인 주소를 알려진 값으로 바꿔 엶(메일 확인 흐름은 API 시험 join-links-1176)
     const t = 'e2e1176verifytoken';
     await sql`update join_requests set verify_hash = ${createHash('sha256').update(t).digest('hex')} where email = 'linkstaff@join-e2e.test' and status = 'pending'`;

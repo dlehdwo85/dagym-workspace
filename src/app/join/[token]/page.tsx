@@ -5,6 +5,8 @@ import { AuthCard, PasswordInput } from '@/components/AuthCard';
 import { Button, Field, inputCls } from '@/components/ui';
 import { api } from '@/components/client';
 import { OrDivider, SocialButtons } from '@/components/SocialButtons';
+import { useInApp } from '@/components/inApp';
+import { APP_GET_PATH } from '@/lib/storeLinks';
 
 /**
  * #1176 회사 초대 링크(대표 11/26): 관리자가 단체방 등에 공유한 링크 → 이메일 또는 소셜로 합류 신청 → (이메일은 확인 메일) → 회사 관리자가 승인하면 로그인.
@@ -19,6 +21,7 @@ export default function JoinPage({ params }: { params: Promise<{ token: string }
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ message: string; devVerify?: string } | null>(null);
+  const inApp = useInApp();
   useEffect(() => { api(`/api/join/${encodeURIComponent(token)}`).then(setInfo).catch((e) => setInfo({ ok: false, company: null, problem: e.message })); }, [token]);
   const all = agree.terms && agree.privacy && agree.age14 && agree.ai;
   async function submit(e: React.FormEvent) {
@@ -37,6 +40,8 @@ export default function JoinPage({ params }: { params: Promise<{ token: string }
       {done && <div className="space-y-2 text-sm" data-testid="join-done">
         <p>{done.message}</p>
         <p className="text-xs text-ink-3">메일이 안 보이면 스팸함을 확인해 주세요. 관리자가 승인하면 다시 메일로 알려 드립니다.</p>
+        {/* 로컬 37번: 승인 기다리는 동안 휴대폰 앱 받기(앱 안에서는 숨김) */}
+        {!inApp && <p className="text-xs text-ink-3" data-testid="join-done-app">기다리는 동안 <a href={APP_GET_PATH} className="font-semibold text-brand-700 underline">휴대폰 앱 받기</a> — 승인되면 앱에서 같은 방법으로 로그인합니다.</p>}
         {done.devVerify && <p className="text-xs text-ink-3">개발용 확인 링크: <a href={done.devVerify} className="underline" data-testid="join-dev-verify">{done.devVerify}</a></p>}
       </div>}
       {info?.ok && !done && (
