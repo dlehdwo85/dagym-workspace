@@ -47,6 +47,12 @@ await step('① 판매 국가(appAvailabilityV2)', async () => {
   say(`   상태별 국가 수: ${Object.entries(st).map(([k, v]) => `${k} ${v}`).join(' · ') || '-'}`);
 });
 
+await step('①-b 판매 국가(예전 방식 availableTerritories)', async () => {
+  const rows = []; let next = `/v1/apps/${app.id}/availableTerritories?limit=200`;
+  while (next) { const j = await get(next); rows.push(...(j.data ?? []).map((t) => t.id)); next = j.links?.next ?? null; }
+  say(`①-b 예전 방식 판매 국가: ${rows.length}곳${rows.length ? ` · 한국 ${rows.includes('KOR') ? '포함' : '없음'} · 예: ${rows.slice(0, 8).join(',')}` : ''}`);
+});
+
 await step('② 버전 출시 방식', async () => {
   const vs = (await get(`/v1/apps/${app.id}/appStoreVersions?filter[platform]=IOS&limit=5`)).data ?? [];
   for (const v of vs) {
