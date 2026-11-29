@@ -190,6 +190,7 @@ export async function runTick(trigger: string, opt: { forceDigest?: boolean } = 
   await step('tenantPurge', async () => (await import('./tenantPurge')).tenantPurgeTick()); // 상용화 B4: 영구 삭제한 회사 자료·파일 파기 이어서
   await step('salesWatch', async () => (await import('./sales/watch')).watchTick());
   await step('appStore', async () => (await import('./appStore')).appStoreWatchJob()); // #1177: App Store 에 올라오면 단추 자동·운영자 알림(1시간마다) // #1181 상업화 마감 3번: 내 수집 원천(09·15시 KST)
+  await step('mktRefPurge', async () => (await import('./mktReference')).referencePurgeJob()); // 레퍼런스 보드: 90일 지난 그림 삭제(스타일 카드는 남김)
   await step('companyExport', async () => { // 상용화 B4 회사 전체 내보내기: 만들 것·기간 지난 것이 있을 때만 응답 뒤에(정기 실행 한 번에 압축 파일 한 개)
     const X = await import('./companyExport');
     return (await X.companyExportPending()) ? (await import('./later')).runLater('companyExport', () => X.companyExportTick()) : 'idle';

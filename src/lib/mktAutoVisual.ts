@@ -1083,6 +1083,40 @@ export async function redrawPlainForBrand(tenant: string, brandId: string, limit
   return out;
 }
 
+/** #1178 레퍼런스 보드 [이 스타일로 만들기]: 레퍼런스에서 뽑은 '틀·분위기'만 받아 **우리** 브랜드 키트(색·글꼴·로고)와 **우리** 자료실 사진으로 한 장 —
+ *  레퍼런스 그림 자체는 쓰지 않음(생성 AI 로도 안 보냄). 틀이 이 글·자료로 안 되면(사진 없음·핵심 3개 미만 등) 가까운 틀로 바꿈. 저장·자료실 기록 없음(그림만 돌려줌) */
+export async function referenceRender(tenant: string, brandId: string, o: { templates: string[]; title: string; body: string; tone?: 'dark' | 'light' | null }) {
+  const sql = db(); const F = await import('./mktFeedTemplates'); const D = await import('./mktCarouselDraw'); const { libBytes } = await import('./mktVideo');
+  const [b] = await sql<any[]>`select id, name, color, video, feed, intro from mkt_brands where id = ${brandId} and tenant = ${tenant}`;
+  if (!b) throw notFound('브랜드를 찾을 수 없습니다');
+  const brand = String(b.name).replace(/^\s*\[시험\]\s*/, '').trim();
+  const others = otherBrandNames(await otherBrands(tenant, brandId, { site: false })).filter((n) => n !== brand);
+  let kit = F.kitOf(b.feed, await D.brandColorInfo(tenant, b), brand);
+  if (o.tone) { // 분위기(어둡게·밝게)만 맞추고 색은 우리 브랜드 색에서 — 글자 색은 바탕에 맞춰 다시
+    const bg = F.mix(kit.bg, o.tone === 'dark' ? '#000000' : '#FFFFFF', o.tone === 'dark' ? 0.35 : 0.6);
+    const dk = D.lum(bg) < 0.45;
+    kit = { ...kit, bg, bg2: F.mix(bg, dk ? '#FFFFFF' : '#000000', dk ? 0.12 : 0.16), accent: F.ink(kit.accent, bg), text: dk ? '#FFFFFF' : '#111827' };
+  }
+  const { head, sub } = headlineOf(o.title, o.body);
+  const h = F.hintsOf({ head, sub, title: o.title, body: o.body, card: null, kit });
+  const fake = { id: '00000000-0000-0000-0000-000000000000', tenant, brand_id: brandId, title: o.title, channel: 'instagram', kind: 'feed', created_by: null, current_version: 0 };
+  const ranked = await distinctPhotos(await rankPhotos(fake as never, brand, others, `${o.title} ${o.body}`), 4);
+  const files = (await Promise.all(ranked.map(async (p) => {
+    const raw = await libBytes(tenant, p.id, /^image\//).catch(() => null);
+    const masked = raw ? await maskedBytes(tenant, p.id, raw.data) : null;
+    return { p, f: raw && masked ? { ...raw, data: masked } : null };
+  }))).filter((x) => x.f);
+  const shots = await screenShots(tenant, brand, others, await photoRule(tenant, brandId)); const screen = shots.tall[0] ?? shots.any[0] ?? null; const screenWide = shots.wide[0] ?? null;
+  const assets = { photo: files.length > 0, photos: files.length, screen: !!screen, screenWide: !!screenWide };
+  const ok = (t: string): t is import('./mktFeedTemplates').TemplateId => (F.TEMPLATE_IDS as string[]).includes(t) && F.eligible(t as never, h, assets);
+  const chain = [...o.templates, ...(assets.photo ? ['photo_fade', 'photo_dim'] : []), 'title'];
+  const tp = chain.find(ok) ?? 'title';
+  const [lg, ft] = await Promise.all([libBytes(tenant, b.video?.logoFileId, /^image\//).catch(() => null), libBytes(tenant, b.video?.fontFileId, /font|\.(otf|ttf)$/i).catch(() => null)]);
+  const png = await F.renderFeed({ t: tp, kit, brand, H: 1350, h, photo: files[0]?.f?.data ?? null, photos: files.map((x) => ({ data: x.f!.data, label: F.labelOf(x.p.title) })),
+    screen: screen?.data ?? null, screenWide: screenWide?.data ?? null, logo: lg?.data ?? null, font: ft && /\.(otf|ttf)$/i.test(ft.name) ? ft.data : null });
+  return { png, template: tp, wanted: o.templates[0] ?? null, photoIds: files.map((x) => x.p.id), kit: { bg: kit.bg, accent: kit.accent, brandColor: b.color ?? null } };
+}
+
 /** #544 브랜드 키트 [피드 틀 미리보기]: 저장 전 값(feed)으로 틀마다 한 장씩 — 이 브랜드의 최근 글(없으면 소개)로 그림. 사진·화면이 없으면 회색 자리(안내 줄 같이)
  *  관리자만(키트를 고칠 수 있는 사람) · 저장·자료실 기록 없음 */
 export async function feedPreview(u: SessionUser, id: string, i: { feed?: import('./mktFeedTemplates').FeedStored; all?: boolean }) {

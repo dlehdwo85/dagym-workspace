@@ -19,7 +19,7 @@ const KEEP = new Set(['tenants', 'users', 'payments', 'payment_settlements', 'pa
 const GLOBAL = new Set(['app_settings', 'mkt_plan_limits', 'plans', 'plan_addons', 'menu_role_perms', 'data_sources', 'brands', 'prospects', 'sales_src_rows', 'sales_collector_runs',
   'sales_collector_state', 'bid_alert_subscribers', 'bid_alert_sends', 'job_locks', 'job_runs', 'perf_probes', 'perf_screens', 'perf_weekly', 'landing_views', 'signup_attempts', 'error_logs', 'oauth_pending']);
 /** 회사 id 로 시작하는 파일 경로 */
-const PREFIXES = ['lib', 'chat', 'chk', 'render', 'contract', 'ai-doc', 'agr'];
+const PREFIXES = ['lib', 'chat', 'chk', 'render', 'contract', 'ai-doc', 'agr', 'mktref' /* 레퍼런스 보드 비공개 그림 */];
 const SAFE_TENANT = /^[a-z0-9][a-z0-9_-]{3,40}$/;
 
 type Fk = { child: string; parent: string; del: string; ccols: string[]; pcols: string[] };

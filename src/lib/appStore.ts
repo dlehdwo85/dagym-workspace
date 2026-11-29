@@ -21,7 +21,7 @@ export async function lookupAppStore(force = false): Promise<StoreHit | null> {
   const fake = process.env.APPSTORE_LOOKUP_URL;
   try {
     const r = await fetch(`${fake || 'https://itunes.apple.com/lookup'}?bundleId=${encodeURIComponent(BUNDLE())}&country=kr`,
-      { signal: AbortSignal.timeout(4000), ...(fake ? { cache: 'no-store' } : { next: { revalidate: 3600 } }) } as RequestInit);
+      { signal: AbortSignal.timeout(4000), ...(fake ? { cache: 'no-store' } : { next: { revalidate: 600 } }) } as RequestInit); // 11/29: 서버 데이터 캐시는 배포를 넘어 남음 — 공개 전 '없음'이 1시간 남지 않게 10분
     const j = r.ok ? ((await r.json()) as { results?: { bundleId?: string; trackViewUrl?: string; version?: string }[] }) : null;
     const hit = j?.results?.find((x) => x.bundleId === BUNDLE()) ?? null;
     const url = hit?.trackViewUrl && /^https:\/\/apps\.apple\.com\//.test(hit.trackViewUrl) ? hit.trackViewUrl.split('?')[0] : null;

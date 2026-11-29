@@ -73,7 +73,7 @@ export async function overlapSweep({ browser, desk, ctx, sql, BASE, SHOTS }) {
       try {
         const p = await c.newPage(); await p.goto(`${BASE}/`); await p.getByTestId('home-todo').waitFor({ timeout: 20_000 });
         assert.equal((await findWordBreaks(p)).count, 0, '홈 375: 낱말 중간 줄바꿈 0건');
-        await p.addStyleTag({ content: 'body,body *{word-break:break-all!important;white-space:normal!important} h1{width:9.5em!important}' });
+        await p.addStyleTag({ content: 'body,body *{word-break:break-all!important;white-space:normal!important} h1{width:4.5em!important}' }); // 11/29: 11~17시 인사말('안녕하세요, …님')은 짧아 9.5em 이면 안 감김 — 시각과 상관없이 감기게 4.5em
         const res = await findWordBreaks(p);
         assert.ok(res.count > 0, '검사기가 일부러 낱말 중간에서 끊은 줄을 못 잡음');
       } finally { await c.close(); }
