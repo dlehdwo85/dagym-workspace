@@ -1,0 +1,27 @@
+# 로컬 11/29 36번(긴급): iOS 가 READY_FOR_DISTRIBUTION 인데 공개 App Store 에 안 보일 때 원인 확인 — App Store Connect **읽기만**(판매 국가·출시 방식·가격 일정·앱 정보·제출 이력).
+# 키는 appstore-submit 과 같은 Secrets(새 비밀값 없음). 바꾸는 호출 없음 — 판매 국가를 켜는 일은 대표 승인 뒤 별도 경로로.
+name: appstore-diag
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 설정 확인
+        id: cfg
+        run: echo "ready=${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' }}" >> "$GITHUB_OUTPUT"
+      - if: steps.cfg.outputs.ready != 'true'
+        run: echo "::error::App Store Connect 키가 Secrets 에 없습니다"; exit 1
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: scripts/asc-diag.mjs, sparse-checkout-cone-mode: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: App Store Connect 읽기
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: node scripts/asc-diag.mjs
