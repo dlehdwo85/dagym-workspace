@@ -1,4 +1,5 @@
 'use client';
+import { maybeAskReview } from './appReview';
 import { ItemShareSelect } from './ShareMode';
 import { dtf } from '@/lib/dtf';
 import { RoleBadge } from '@/components/RoleBadge';
@@ -223,6 +224,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
     if (body.status === 'done' && t.status !== 'done' && t.sales_ref?.kind === 'research' && salesOn && (await rs.ask({ id, title: t.title, sales_ref: t.sales_ref })) === null) return; // #1143 영업 공간이 없는 회사에서는 안 물음
     try {
       const r = await api(`/api/tasks/${id}`, { method: 'PATCH', body: { ...body, version: t.version } });
+      if (body.status === 'done' && t.status !== 'done') maybeAskReview(); // 로컬 37번: 앱 안 평점 요청(앱·조건 맞을 때만, 1.5초 뒤)
       // 대표 10/24: 담당자가 여럿이면 [완료] = 내 몫 완료 — 남은 사람 안내(마지막 사람이면 원래 안내)
       if (r.part) toast.ok(partMsg(r)); else if (okMsg) toast.ok(typeof okMsg === 'function' ? okMsg(r) : okMsg);
       if (r.spawned) toast.info('반복 업무의 다음 회차가 생성되었습니다');
