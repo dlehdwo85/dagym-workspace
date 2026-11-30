@@ -531,7 +531,7 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
         workMemo: w ? pick(w, 'memo', 'note') : null, workNext: w ? day(pick(w, 'next_action_date', 'next_date', 'due_date')) : null, workLeadId: w?.lead_id ?? null, workHandoff: !!(w?.lead_id && pick(w, 'handoff_by')), raw: r.__orig ?? r,
         // 결정 15-35: 입찰 업무로 넘긴 공고 — 업무 열기·기한·결과·[되돌리기]
         workBid: w && pick(w, 'bid_task_id') ? { taskId: String(pick(w, 'bid_task_id')), due: pick(w, 'bid_due_auto'), dueTime: pick(w, 'bid_due_time'), result: pick(w, 'bid_result'), winner: pick(w, 'bid_winner'), amount: pick(w, 'bid_amount'), auto: !!pick(w, 'bid_result_auto'), contractTaskId: pick(w, 'bid_contract_task_id'), assignees: Array.isArray(w.assignees) ? w.assignees.length : 0 } : null,
-        history: r.__history ?? null, ...relink(r), skipped,
+        history: r.__history ?? null, ...(r.__liveId ? { liveNoticeId: String(r.__liveId) } : {}), ...relink(r), skipped, // 로컬 11/30: 진행 기록은 취소 게시에, 보이는 공고는 재공고(liveNoticeId)
         // 380차 #1015: [완료] 누가·언제
         done: who && w && String(pick(w, 'status') ?? '') === '완료' ? { by: who.get(String(pick(w, 'updated_by') ?? '')) ?? null, at: pick(w, '__updated_at', 'updated_at') } : null,
         // #1142: [미참여] 탭 — 누가·언제·사유(같은 칸)

@@ -75,7 +75,9 @@ export const cancelInfo = (rows: any[]): { noticeId: string; day: string | null;
 export const latestLive = (rows: any[]) => { const all = [...rows].sort(order); const c = cancelOf(all); const live = all.filter((r) => !c(r)); return live[live.length - 1] ?? null; };
 
 /** 카드에 붙는 묶음 정보 — 화면: '10/23 취소 공고' · '2회 게시(10/20 취소·10/22)' · '정정 10/22' */
-export type NoticeHistory = { merged: number; cancelDay: string | null; cancelNotice: boolean; posts: { day: string | null; cancelled: boolean }[]; amendDay: string | null };
+export type NoticeHistory = { merged: number; cancelDay: string | null; cancelNotice: boolean; posts: { day: string | null; cancelled: boolean }[]; amendDay: string | null;
+  /** 로컬 11/30(위례더힐55): 앞 게시가 취소되고 그 뒤 살아 있는 게시가 다시 올라옴 — 화면 'M/D 취소 → M/D 재공고' */
+  renotice: { cancelDay: string | null; day: string | null } | null };
 
 /**
  * 같은 공고 묶음마다 카드 한 줄. 카드(id·진행 기록) = 이 회사 진행 기록이 걸린 줄(여럿이면 가장 최근에 고친 줄) → 없으면 가장 최근 게시(취소 공고 아님).
@@ -91,16 +93,23 @@ export function oneCardPerNotice(list: any[], workAt: (id: string) => number | n
     const linked = all.map((r, i) => ({ r, i, at: workAt(idOf(r)) })).filter((x) => x.at !== null).sort((a, b) => b.at! - a.at! || b.i - a.i);
     const rep = linked[0]?.r ?? lastLive ?? latest;
     const cancelled = cancelRow(latest);
+    // 로컬 11/30(대표 '위례더힐55 — 취소된 건 보이는데 3일 전 새 공고가 안 보임'): 진행 기록이 취소된 게시에 걸려 있어도 그 뒤 살아 있는 게시가 있으면
+    // 카드의 공고번호·원문 링크·게시일·현장설명·참가자격은 살아 있는 게시로 — 카드 id(진행 기록)는 그대로 이어짐
+    const liveAfter = cancelRow(rep) && lastLive && all.indexOf(lastLive) > all.indexOf(rep) ? lastLive : null;
+    const shown = liveAfter ? (() => { const x: any = { ...liveAfter }; for (const k of ['id', '__id']) { if (k in rep) x[k] = rep[k]; else delete x[k]; } return x; })() : rep;
+    const prevCancel = !cancelled && lastLive ? [...all.slice(0, all.indexOf(lastLive))].reverse().find((r) => cancelRow(r)) ?? null : null;
     // 취소·정정 공고가 아닌 게시(재게시 포함)를 게시일마다 하나로 — 같은 게시가 두 줄(원본 복사 + 워크인 수집)이어도 1회, 그날 마지막 줄의 취소 여부
     const byDay = new Map<string | null, boolean>();
     for (const r of all) if (!['cancel', 'amend'].includes(s(r.notice_kind))) byDay.set(postDay(r), cancelRow(r));
     const posts = [...byDay].map(([day, cancelled]) => ({ day, cancelled }));
     const amend = [...all].reverse().find((r) => s(r.notice_kind) === 'amend');
     const history: NoticeHistory = { merged: g.length, cancelDay: cancelled ? postDay(latest) : null, cancelNotice: cancelled && s(latest.notice_kind) === 'cancel',
-      posts: posts.length > 1 ? posts : [], amendDay: amend ? postDay(amend) : null };
+      posts: posts.length > 1 ? posts : [], amendDay: amend ? postDay(amend) : null,
+      renotice: prevCancel ? { cancelDay: s(pick(prevCancel, 'cancel_date')) || postDay(prevCancel), day: postDay(lastLive) } : null };
     const files = sourceFiles(...g.flatMap((r) => [r.attachment_urls ?? r.attachments, r.notice_file_url])).map((x) => (x.name ? { name: x.name, url: x.url } : x.url));
     const deadline = pick(lastLive ?? rep, ...DEADLINE);
-    out.push({ ...rep, current_status: cancelled ? '취소' : pick(lastLive, 'current_status', 'status') ?? rep.current_status, ...(deadline ? { deadline_at: deadline } : {}), attachment_urls: files, __history: history, __orig: rep, __firstDay: postDay(all[0]) });
+    out.push({ ...shown, current_status: cancelled ? '취소' : pick(lastLive, 'current_status', 'status') ?? shown.current_status, ...(deadline ? { deadline_at: deadline } : {}), attachment_urls: files, __history: history, __orig: liveAfter ?? rep, __firstDay: postDay(all[0]),
+      ...(liveAfter ? { __liveId: idOf(liveAfter) } : {}) });
   }
   return out;
 }
