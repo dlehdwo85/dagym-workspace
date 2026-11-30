@@ -96,10 +96,11 @@ function ApproveModal({ r, teams, onClose, onDone }: { r: Req; teams: { id: stri
   const T = useTerms();
   const { data: pv } = useApi<{ people: number; now: Band; after: Band; bandChanges: boolean; seatFull: boolean; seatLimit: number | null }>(`/api/admin/join/${r.id}`);
   const [role, setRole] = useState('staff'); const [team, setTeam] = useState(''); const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false);
+  const [title, setTitle] = useState(''); const [titleShort, setTitleShort] = useState(''); // 대표 11/29: 직책은 승인할 때 대표가 정함
   async function go(action: 'approve' | 'reject') {
     setBusy(true);
     try {
-      await api(`/api/admin/join/${r.id}`, { body: action === 'approve' ? { action, role, teamIds: team ? [team] : [], primaryTeamId: team || null } : { action, reason: reason.trim() || undefined } });
+      await api(`/api/admin/join/${r.id}`, { body: action === 'approve' ? { action, role, teamIds: team ? [team] : [], primaryTeamId: team || null, title: title.trim() || undefined, titleShort: titleShort.trim() || undefined } : { action, reason: reason.trim() || undefined } });
       toast.ok(action === 'approve' ? `${r.name}님을 승인했습니다 — 이제 로그인할 수 있습니다` : '신청을 거절했습니다'); onDone();
     } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
@@ -110,6 +111,10 @@ function ApproveModal({ r, teams, onClose, onDone }: { r: Req; teams: { id: stri
         <Field label="역할"><select className={inputCls} value={role} onChange={(e) => setRole(e.target.value)} data-testid="join-role">
           {(['staff', 'site_manager', 'dept_lead', 'admin'] as const).map((x) => <option key={x} value={x}>{T.role[x]}</option>)}</select></Field>
         <Field label="부서·팀(선택)"><select className={inputCls} value={team} onChange={(e) => setTeam(e.target.value)} data-testid="join-team"><option value="">고르지 않음(본사 소속)</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
+        <div className="grid gap-2 sm:grid-cols-[1fr_9rem]">
+          <Field label="직책(선택)" hint="예: 운영팀장 — 사용자 목록·프로필에 보입니다"><input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={50} data-testid="join-title" /></Field>
+          <Field label="직책 약칭(선택)" hint="12자까지"><input className={inputCls} value={titleShort} onChange={(e) => setTitleShort(e.target.value)} maxLength={12} placeholder="예: 팀장" data-testid="join-title-short" /></Field>
+        </div>
         {pv && (pv.seatFull ? <p className="rounded-input bg-red-50 p-2 text-xs text-red-800" data-testid="join-seat">요금제 사용자 수({pv.seatLimit}명)가 다 찼습니다 — 요금제를 바꾸거나 쓰지 않는 계정을 정리한 뒤 승인하세요.</p>
           : pv.bandChanges && pv.now && pv.after ? <p className="rounded-input bg-amber-50 p-2 text-xs text-amber-900" data-testid="join-band">승인하면 인원이 {pv.people}명 → {pv.people + 1}명이 되어 요금 구간이 바뀝니다: {pv.now.label} 월 {won(pv.now.krw)} → <b>{pv.after.label} 월 {won(pv.after.krw)}</b>(부가세 포함 · 다음 결제부터)</p>
             : <p className="text-xs text-ink-3" data-testid="join-band">승인해도 요금 구간은 그대로입니다{pv.now ? `(${pv.now.label})` : ''}.</p>)}

@@ -41,10 +41,11 @@ export async function join1176({ browser, owner, sql, BASE, SHOTS }) {
   const m = owner.getByTestId('join-approve'); await m.waitFor();
   await m.getByTestId('join-band').waitFor();
   await m.getByTestId('join-role').selectOption('staff');
+  await m.getByTestId('join-title').fill('운영 매니저'); await m.getByTestId('join-title-short').fill('매니저'); // 대표 11/29: 승인할 때 직책
   await m.getByTestId('join-approve-go').click();
   await m.waitFor({ state: 'detached' });
   await row.waitFor({ state: 'detached' });
-  const [u] = await sql`select status, role from users where email = 'linkstaff@join-e2e.test'`;
-  assert.deepEqual([u.status, u.role], ['active', 'staff']);
+  const [u] = await sql`select status, role, title, title_short from users where email = 'linkstaff@join-e2e.test'`;
+  assert.deepEqual([u.status, u.role, u.title, u.title_short], ['active', 'staff', '운영 매니저', '매니저']);
   await sql`update join_links set disabled_at = now() where tenant = 'default' and disabled_at is null`;
 }
