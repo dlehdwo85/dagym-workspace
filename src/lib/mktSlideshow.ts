@@ -248,6 +248,7 @@ export async function videoRetryTick(o: { limit?: number; tenant?: string } = {}
       and (c.status in ('pending', 'changes') or (c.status = 'draft' and c.quality ? 'batch' and not coalesce((c.quality->>'held')::boolean, false)))
       and (c.scheduled_at is null or c.scheduled_at > now())
       and b.video->>'method' in ('photos', 'screen')
+      and not (c.quality ? 'shareVideo') -- 대표 12/01 J: 공용 글은 짝 영상을 기다림
       and (b.video->>'method' = 'screen' or coalesce((select st.allow_slideshow from mkt_settings st where st.tenant = c.tenant), false)) -- 대표 11/30 D: 슬라이드쇼 꺼짐이면 사진 영상 다시 시도 안 함
       and exists (select 1 from jsonb_array_elements_text(case when jsonb_typeof(c.quality->'issues') = 'array' then c.quality->'issues' else '[]'::jsonb end) x where x like '영상 시안 제작 중%')
       and not exists (select 1 from mkt_versions v where v.content_id = c.id and v.version = c.current_version and cardinality(v.media_ids) > 0)
@@ -293,6 +294,7 @@ export async function attachAuto(b: { content_id: string }, reuse: { version: nu
       where content_id = ${c.id} and kind = 'video' and status in ('open', 'needs_approval')`;
     return { c, toPending: status === 'pending' && c.status !== 'pending' };
   });
+  if (r && !reuse.replace) await (await import('./mktAuto')).shareVideoTo(b.content_id, mediaIds).catch(() => 0); // 대표 12/01 J: 릴스·쇼츠 공용
   if (r?.toPending) {
     const A = await import('./mktAuto'); const s = await A.settingsOf(r.c.tenant);
     if (!A.isQuiet(new Date(), s)) await A.mktNotify(sql, r.c, null, { approval: true, type: 'review_requested', title: `승인 요청: ${r.c.title}`, body: note, link: `/s/marketing/approvals?c=${r.c.id}`, entityType: 'mkt_content', entityId: r.c.id, dedupeKey: `mktp:${r.c.id}:${reuse.version}:video` });

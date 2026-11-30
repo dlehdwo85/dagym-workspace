@@ -153,7 +153,7 @@ export async function startFill(c: Row, by: 'auto' | 'manual'): Promise<Fill> {
   if (need <= 0) return saveFill(c.id, q.fill?.status === 'done' ? { ...q.fill, checked: v } : { v, status: 'none', at, by }, v);
   const per = Number(r.m.credits) || 0;
   const n = await budgetFor(c.tenant, per, Math.min(FILL_MAX, slots.length, need));
-  if (!n) return { v, status: 'skipped', reason: await limitReason(c.tenant), at, by, per };
+  if (!n) { const why = await limitReason(c.tenant); const M = await import('./mktAuto'); if (M.costMode(await M.settingsOf(c.tenant))) await M.genCapNotify(c.tenant, why); return { v, status: 'skipped', reason: why, at, by, per }; } // 대표 12/01 I: 한도에 닿으면 알림
   const [ver] = await sql<{ body: string }[]>`select body from mkt_versions where content_id = ${c.id} and version = ${v}`;
   const pages: CardPage[] = Array.isArray(q.pages) ? q.pages : [];
   const pool = await V.photoPool(c);

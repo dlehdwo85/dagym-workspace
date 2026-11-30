@@ -20,7 +20,8 @@ export const END_XFADE = 0.5; // 끝 화면 들어갈 때
 /** 화면 비율별 자막 틀: 글자 크기·한 줄 글자 수·아래 여백(세로 영상은 아래 24% = 인스타·쇼츠 설명·버튼 자리 피함) */
 function subBox(d: Dim) {
   // 398차 #1024(시험 영상을 장면으로 뽑아 보니 휴대폰에서 자막이 작음): 세로 영상 자막 5.6% → 6.8%(한 줄 15자 → 12자)
-  if (d.h > d.w) return { size: Math.round(d.w * 0.068), perLine: 12, marginV: Math.round(d.h * 0.24), marginH: Math.round(d.w * 0.08) };
+  // 대표 12/01 J: 세로(릴스·쇼츠 공용) 자막은 두 앱의 아래 설명·오른쪽 단추를 피한 가운데 — 아래 24%·양옆 11% 비움
+  if (d.h > d.w) return { size: Math.round(d.w * 0.068), perLine: 11, marginV: Math.round(d.h * 0.24), marginH: Math.round(d.w * 0.11) };
   if (d.w > d.h) return { size: Math.round(d.h * 0.052), perLine: 26, marginV: Math.round(d.h * 0.08), marginH: Math.round(d.w * 0.1) };
   return { size: Math.round(d.w * 0.054), perLine: 16, marginV: Math.round(d.h * 0.1), marginH: Math.round(d.w * 0.09) };
 }
