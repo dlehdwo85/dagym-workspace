@@ -96,6 +96,18 @@ export async function monthGenKrw(tenant: string) {
   const [use, cc] = await Promise.all([usageOf(tenant), creditCost()]);
   return { krw: Math.round(use.monthCredits * cc.krwPerCreditMax), krwMin: Math.round(use.monthCredits * cc.krwPerCreditMin), credits: use.monthCredits, perCreditMax: cc.krwPerCreditMax };
 }
+/** 대표 12/01 I(월 제작비 상한 — 사진·영상 합계, 글 비용 제외): 내부 회사 비용 한도를 넘는 생성이면 사유, 아니면 null */
+export async function genCapReason(tenant: string, est: number): Promise<string | null> {
+  const s = await settingsOf(tenant);
+  if (!costMode(s) || !(est > 0)) return null;
+  const g = await monthGenKrw(tenant); const add = Math.round(est * g.perCreditMax);
+  return g.krw + add > (s.cost_cap_krw ?? 0) ? `이번 달 사진·영상 생성 비용 한도 ${(s.cost_cap_krw ?? 0).toLocaleString('ko-KR')}원을 넘습니다(지금 약 ${g.krw.toLocaleString('ko-KR')}원, 이번 제작 약 ${add.toLocaleString('ko-KR')}원)` : null;
+}
+/** 한도에 닿아 생성을 멈췄을 때 마케팅 관리자에게 한 달에 한 번 알림 */
+export async function genCapNotify(tenant: string, reason: string) {
+  const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' }).format(new Date());
+  await mktNotify(db(), { tenant, brand_id: null, is_test: false, created_by: null }, null, { approval: true, type: 'review_requested', title: '이번 달 사진·영상 생성 비용 한도에 닿았습니다', body: `${reason} — 생성을 멈췄습니다. 자동화 › 비용 한도에서 늘리거나 다음 달까지 기다려 주세요`, link: '/s/marketing/automation', entityType: 'tenant', entityId: null, dedupeKey: `mktcap:${tenant}:${month}` } as never).catch(() => null);
+}
 export function limitsOf(s: MktSettings) {
   if (costMode(s)) return { monthlyCredits: null, weeklyCredits: null, videoMonthly: null, regenMonthly: null, aiMonthlyUsd: s.ai_monthly_usd ?? null };
   const p = s.plan ?? (s.plan_code ? MKT_PLANS[s.plan_code] : null);
@@ -651,6 +663,40 @@ export async function requestCard(c: any, version: number, kind: 'image' | 'vide
   return { id: q.id, reason };
 }
 
+/**
+ * 대표 12/01 J(릴스·쇼츠 같은 영상 공용): 같은 묶음 규칙·같은 브랜드·같은 날의 릴스 ↔ 쇼츠 짝.
+ * 짝이 이미 영상 제작 요청을 냈거나 영상이 붙어 있으면 이 글은 따로 만들지 않고 같은 9:16 영상을 씀 — 원고는 짝과 같은 주제로 쓰고(영상과 글이 어긋나지 않게), 캡션·해시태그·제목은 채널별로
+ */
+export async function videoPartner(c: any, kind: string, bundleKey: string | null) {
+  if ((kind !== 'reels' && kind !== 'shorts') || !bundleKey) return null; // 같은 묶음(같은 주제 힌트)끼리만 — 따로 만든 규칙은 주제가 달라 공용 안 함
+  const sql = db(); const other = kind === 'reels' ? 'shorts' : 'reels';
+  const [p] = await sql<{ id: string; title: string; kind: string; media_ids: string[] | null; has_card: boolean }[]>`select c.id, c.title, c.kind, v.media_ids,
+      exists(select 1 from mkt_production_requests q where q.content_id = c.id and q.kind = 'video' and q.status in ('open', 'needs_approval')) as has_card
+    from mkt_contents c left join mkt_versions v on v.content_id = c.id and v.version = c.current_version left join mkt_rules r on r.id = c.rule_id
+    where c.tenant = ${c.tenant} and c.id <> ${c.id} and c.brand_id is not distinct from ${c.brand_id ?? null} and c.kind = ${other} and c.status <> 'canceled' and c.deleted_at is null
+      and c.current_version > 0 and not (c.quality ? 'shareVideo') and coalesce(c.is_test, false) = ${!!c.is_test}
+      and (coalesce(c.scheduled_at, c.created_at) at time zone 'Asia/Seoul')::date = (coalesce(${c.scheduled_at ?? null}::timestamptz, now()) at time zone 'Asia/Seoul')::date
+      and r.bundle_key = ${bundleKey}
+    order by c.created_at limit 1`;
+  return p && (p.has_card || (p.media_ids?.length ?? 0) > 0) ? { id: p.id, title: p.title, kind: p.kind, mediaIds: p.media_ids ?? [] } : null;
+}
+/** 짝 글에 영상이 붙으면(제작 요청 완료·사진 영상 합성) 공용으로 기다리던 글에도 같은 파일을 붙이고 승인 대기로 */
+export async function shareVideoTo(fromId: string, mediaIds: string[]) {
+  if (!mediaIds.length) return 0;
+  const sql = db(); const { VISUAL_ISSUE } = await import('./mktAutoVisual');
+  const rows = await sql<any[]>`select c.id, c.tenant, c.title, c.status, c.current_version, c.quality, c.brand_id, c.is_test, c.created_by from mkt_contents c
+    join mkt_versions v on v.content_id = c.id and v.version = c.current_version
+    where c.quality->'shareVideo'->>'from' = ${fromId} and cardinality(v.media_ids) = 0 and c.status not in ('published', 'canceled') and c.deleted_at is null`;
+  for (const r of rows) {
+    await sql`update mkt_versions set media_ids = ${mediaIds}, note = concat_ws(' · ', note, '릴스·쇼츠 공용 영상 붙임'::text) where content_id = ${r.id} and version = ${r.current_version} and cardinality(media_ids) = 0`;
+    const q = r.quality ?? {}; const left = ((q.issues ?? []) as string[]).filter((x) => !VISUAL_ISSUE.test(x));
+    const passed = q.passed !== false || !left.length;
+    const status = r.status === 'draft' ? 'draft' : r.status === 'hold' ? 'hold' : passed ? 'pending' : r.status;
+    await sql`update mkt_contents set status = ${status}, quality = ${sql.json({ ...q, issues: left, passed, shareVideo: { ...q.shareVideo, attachedAt: new Date().toISOString() } } as never)}, updated_at = now() where id = ${r.id}`;
+  }
+  return rows.length;
+}
+
 /** how: 'auto' = 정기·밤사이 자동 제작(#544 브랜드 템플릿 전에는 초안 보관), 'manual' = 사람이 직접 누른 제작
  *  대표 11/30 A: 사람이 누른 제작과 시안 세트 칸(quality.sample — 정기 실행이 이어 만들어도)은 자동 제작 일시정지와 상관없이 사진 생성 설정(photo_gen)을 따름 */
 export async function produceContent(c: any, actorId?: string | null, how: 'auto' | 'manual' = 'manual') {
@@ -664,6 +710,9 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
   const sql = db(); const s = await settingsOf(c.tenant);
   const [brand] = c.brand_id ? await sql<any[]>`select * from mkt_brands where id = ${c.brand_id}` : [];
   const [rule] = c.rule_id ? await sql<any[]>`select * from mkt_rules where id = ${c.rule_id}` : [];
+  // 대표 12/01 J: 같은 묶음의 짝(릴스↔쇼츠)이 이미 영상을 만들고 있거나 붙었으면 같은 영상을 씀 — 원고도 짝과 같은 주제로(대표 '내용과 관련 없는 사진·영상 절대 금지')
+  const share = await videoPartner(c, c.kind, rule?.bundle_key ?? null).catch(() => null);
+  if (share && !String(c.quality?.topic ?? '').trim()) c = { ...c, quality: { ...(c.quality ?? {}), topic: share.title.replace(/^\s*\[시험\]\s*/, '') } };
   const m = await materialOf(c, brand, rule);
   if (!m.enough) return askTopic(c, actorId);
   let d = await writeDraft(c, s, brand, rule, undefined, m).catch(async (e) => { if (e?.code === 'draft_invalid') await markFailed(c, e.message); throw e; });
@@ -723,7 +772,10 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
       : kind === 'blog' ? `${V.PHOTO_SHORT}블로그 본문 실사 ${Math.max(0, mediaIds.length - 1)}장(기준 3장)${stock ? ` · 이 브랜드 실사 ${stock.usable}장 중 아직 안 쓴 ${stock.unused}장` : ''} — 글에 나온 장면 사진을 자료실에 올리면 다시 채웁니다` : null;
     if (short) q.issues = [...q.issues, short];
   }
-  const visualIssue = VIDEO_KINDS.includes(kind) ? '영상 시안 제작 중 — 영상이 붙으면 승인 대기로 올라갑니다' : VISUAL_ISSUE_IMAGE;
+  // 대표 12/01 J: 릴스·쇼츠 짝이 이미 영상을 만들고 있거나 붙었으면 같은 영상(9:16)을 씀 — 따로 제작 요청·사진 영상을 만들지 않음
+  if (share?.mediaIds.length && !mediaIds.length) mediaIds = [...share.mediaIds];
+  const visualIssue = share ? `영상 시안 제작 중 — ${KIND_LABEL[share.kind as Kind] ?? share.kind}「${String(share.title).slice(0, 30)}」와 같은 영상(공용)이 붙으면 승인 대기로 올라갑니다`
+    : VIDEO_KINDS.includes(kind) ? '영상 시안 제작 중 — 영상이 붙으면 승인 대기로 올라갑니다' : VISUAL_ISSUE_IMAGE;
   const textOnly = textOk(c.channel) && !VIDEO_KINDS.includes(kind); // #1181-2: 스레드·기타(광고 문구)는 글 시안으로 승인
   if (!mediaIds.length && !textOnly && kind !== 'blog') { q.passed = false; q.issues = [...q.issues, visualIssue]; }
   // 295차 #835(대표 '배경 단색에 글자 하나 툭'): 피드·스토리 표지가 단색 바탕 + 글자뿐이면 승인함 대신 수정 요청 — 정기 실행이 같은 브랜드 실사 참고로 표지 사진을 만들면 승인 대기로
@@ -744,7 +796,7 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
   // 329차(대표 11/02 결정 ⓑ '글마다 확인하고 최종 검수가 끝나야만 승인 대기실에'): 사진이 붙은 글은 '대조 중'으로 저장하고 바로 AI 사진·글 대조 — 끝날 때까지 승인할 시안에서 빠짐
   const PA = await import('./mktPhotoAudit'); const auditNeeded = mediaIds.length > 0 && !c.is_test && PA.auditOn();
   // 대표 11/30 D: 실제 영상 생성 요청의 참고 사진 — 같은 브랜드 실사(얼굴·홍보물 아님, 화질 괜찮음) 글과 맞는 순 4장, 없으면 원고가 고른 사진
-  const genRefs = VIDEO_KINDS.includes(kind) && !s.allow_slideshow && !mediaIds.length && !held && !textOnly
+  const genRefs = VIDEO_KINDS.includes(kind) && !s.allow_slideshow && !mediaIds.length && !held && !textOnly && !share
     ? await (await import('./mktAutoVisual')).refPhotos(c, `${f.title}\n${q.body}\n${(f.script ?? []).join('\n')}`).then((r) => r.slice(0, 4).map((x) => x.id)).catch(() => [] as string[]).then((r) => r.length ? r : (d.photos ?? []).slice(0, 4))
     : [];
   // 원고·원장·제작 요청 카드를 한 번에(중간에 끊겨 원고만 남고 카드가 빠지는 일이 없게)
@@ -752,7 +804,7 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
     await tx`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${c.id}, ${v}, ${q.body}, ${mediaIds}, ${(v === 1 ? 'AI 자동 제작' : 'AI 다시 만들기') + designNote + retryNote + visualNote}, ${c.created_by})`;
     if (v > 1) await tx`update mkt_production_requests set status = 'canceled', reason = coalesce(reason, '다시 만들기로 대체'), decided_at = now() where content_id = ${c.id} and kind in ('image', 'video') and status in ('open', 'needs_approval')`;
     // 303차: 미룬 횟수·다시 만들기 표시는 새 판에도 남김(미룬 글을 다시 만들어도 미룸 3번 한도가 처음으로 돌아가지 않게)
-    await tx`update mkt_contents set title = ${(c.is_test && !f.title.startsWith('[시험]') ? '[시험] ' : '') + f.title}, current_version = ${v}, reminded_at = null, status = ${held || batch ? 'draft' : q.passed ? 'pending' : 'changes'}, produced_at = now(), quality = jsonb_strip_nulls(jsonb_build_object('moved', quality->'moved', 'movedFrom', quality->'movedFrom', 'redo', quality->'redo', 'remadeFrom', quality->'remadeFrom')) || ${tx.json({ passed: q.passed, issues: q.issues, ...(batch ? { batch: { week: batch, status: q.passed ? 'pending' : 'changes', at: new Date().toISOString() } } : {}), ...(retried ? { preflightRetry: retried } : {}), brief: d.brief, ...(d.design ? { design: d.design } : {}), report: { ...f.report, v, preflight: pre }, ...(pre.length ? { preflight: pre } : {}), ...(script ? { script } : {}), ...(d.card ? { card: d.card } : {}), ...(pages?.length ? { pages } : {}), ...(held ? { held: { at: new Date().toISOString(), reason: 'template' } } : {}),
+    await tx`update mkt_contents set title = ${(c.is_test && !f.title.startsWith('[시험]') ? '[시험] ' : '') + f.title}, current_version = ${v}, reminded_at = null, status = ${held || batch ? 'draft' : q.passed ? 'pending' : 'changes'}, produced_at = now(), quality = jsonb_strip_nulls(jsonb_build_object('moved', quality->'moved', 'movedFrom', quality->'movedFrom', 'redo', quality->'redo', 'remadeFrom', quality->'remadeFrom')) || ${tx.json({ passed: q.passed, issues: q.issues, ...(batch ? { batch: { week: batch, status: q.passed ? 'pending' : 'changes', at: new Date().toISOString() } } : {}), ...(retried ? { preflightRetry: retried } : {}), brief: d.brief, ...(d.design ? { design: d.design } : {}), report: { ...f.report, v, preflight: pre }, ...(pre.length ? { preflight: pre } : {}), ...(script ? { script } : {}), ...(d.card ? { card: d.card } : {}), ...(pages?.length ? { pages } : {}), ...(held ? { held: { at: new Date().toISOString(), reason: 'template' } } : {}), ...(share ? { shareVideo: { from: share.id, kind: share.kind, at: new Date().toISOString(), ...(share.mediaIds.length ? { attachedAt: new Date().toISOString() } : {}) } } : {}),
       ...(auditNeeded ? { photoAudit: { v: 1, at: new Date().toISOString(), version: v, pending: true } } : !c.is_test && PA.auditOn() ? { photoAudit: PA.skippedAudit(v, PA.skipReasonFor(kind)) } : {}), /* 333차: 사진 없는 글도 '건너뜀' 한 줄 */ ...(!mediaIds.length && d.photos?.length ? { bodyPlan: d.photos } : {}), ...(mediaIds.length ? { visual: { by: 'server', fileId: mediaIds[0], at: new Date().toISOString(), photoId, rv: 3, tried: photoId ? [photoId] : [], ...(bodyIds.length ? { bodyIds } : {}), ...(template ? { template } : {}), ...(photoIds.length > 1 ? { photoIds } : {}), ...V.coverMark(cover) } } : {}) } as never)}, rationale = ${tx.json(rationale as never)}, updated_at = now() where id = ${c.id}`;
     await tx`insert into mkt_credit_ledger (tenant, content_id, version, kind, credits, note, title) values (${c.tenant}, ${c.id}, ${v}, 'text', 0, ${v === 1 ? '원고(Claude) — 크레딧 0' : '다시 만들기 원고(Claude) — 크레딧 0'}, (select title from mkt_contents where id = ${c.id}))`;
     // 이미지·영상은 제작 요청 카드(Higgsfield 계약 전: 사람이 실사 + 글자 렌더로 제작해 붙임) — #544 초안 보관이면 만들지 않음(쓰지 않을 영상에 비용 X)
@@ -766,7 +818,9 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
     const scriptText = realGen && f.script?.length ? `대본\n${f.script.map((x: string) => `- ${x}`).join('\n')}` : '';
     const brief = screen ? `앱 화면 녹화로 만듭니다(생성 비용 0) — 데모 회사 화면을 녹화해 자료실 '마케팅/화면 녹화'에 올린 뒤 이 글에 붙여 주세요.\n\n${base}`
       : realGen ? `실제 영상 생성 요청${videoMethod === 'screen' ? " — 자료실 '마케팅/화면 녹화'에 이 글에 맞는 녹화가 있으면 그것으로 대신함(비용 0)" : ''}\n\n${base}` : base;
-    if (!mediaIds.length && !held && !textOnly) await requestCard(c, v, kind === 'video' || kind === 'reels' || kind === 'shorts' ? 'video' : 'image', [brief, scriptText, f.timing].filter(Boolean).join('\n\n'), screen ? 0 : kind === 'video' ? EST.video : kind === 'reels' || kind === 'shorts' ? EST.video_reels : EST.image, tx, realGen ? { gen: true, refIds: genRefs } : {});
+    if (share) { // 공용: 이 글은 제작 요청 없음 — 짝 카드에 '같은 영상을 이 글에도' 한 줄
+      await tx`update mkt_production_requests set brief = concat_ws(E'\n\n', brief, ${`릴스·쇼츠 공용 — 같은 9:16 영상을 ${KIND_LABEL[kind]}「${f.title.slice(0, 40)}」에도 씀(캡션·해시태그는 채널별)`}::text) where content_id = ${share.id} and kind = 'video' and status in ('open', 'needs_approval')`;
+    } else if (!mediaIds.length && !held && !textOnly) await requestCard(c, v, kind === 'video' || kind === 'reels' || kind === 'shorts' ? 'video' : 'image', [brief, scriptText, f.timing].filter(Boolean).join('\n\n'), screen ? 0 : kind === 'video' ? EST.video : kind === 'reels' || kind === 'shorts' ? EST.video_reels : EST.image, tx, realGen ? { gen: true, refIds: genRefs } : {});
     else if (mediaIds.length) await tx`insert into mkt_credit_ledger (tenant, content_id, version, kind, credits, note, title) values (${c.tenant}, ${c.id}, ${v}, 'generate_image', 0, '시안 서버 그리기 — 크레딧 0', ${f.title})`;
   });
   // 329차: 표지·장·본문 사진을 글과 AI 로 대조(글당 몇 원) — 안 맞는 칸이 있으면 승인 대기 대신 수정 요청(사유)·자료 요청
@@ -775,7 +829,7 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
     body: q.passed ? `승인 마감 ${Number(ymd(deadline).slice(5, 7))}/${Number(ymd(deadline).slice(8))} ${pad(s.approval_hour)}:00` : q.issues.join(' · '), link: `/s/marketing/approvals?c=${c.id}`, entityType: 'mkt_content', entityId: c.id, dedupeKey: `mktp:${c.id}:${v}` });
   // 271차 #811 영상 만드는 방법이 실제 사진이면 원고 직후 이 판에 사진 영상(생성 비용 0) — 사진이 3장이 안 되면 제작 요청 카드 그대로
   // 273차: 앱 화면 녹화면 이 브랜드의 안 쓴 녹화(자료실 '마케팅/화면 녹화')로 — 없으면 카드 그대로
-  if (VIDEO_KINDS.includes(kind) && !mediaIds.length && !held && (videoMethod === 'screen' || (videoMethod === 'photos' && s.allow_slideshow))) { // 대표 11/30 D: 슬라이드쇼 꺼짐이면 사진 영상 안 만듦(화면 녹화만 찾아 봄)
+  if (VIDEO_KINDS.includes(kind) && !mediaIds.length && !held && !share && (videoMethod === 'screen' || (videoMethod === 'photos' && s.allow_slideshow))) { // 대표 11/30 D: 슬라이드쇼 꺼짐이면 사진 영상 안 만듦(화면 녹화만 찾아 봄)
     try {
       const Z = await import('./mktSlideshow');
       // 301차 #865: 화면 녹화인데 녹화가 없고 장면 사진 브랜드(시안 사진이 '앱 화면 캡처만'이 아님)면 사진·캡처 영상으로 바로
@@ -1560,7 +1614,8 @@ export async function actRequest(u: SessionUser, id: string, i: z.infer<typeof r
   const credits = i.credits ?? Number(q.est_credits);
   const kind = q.kind === 'image' ? 'generate_image' : q.kind === 'video' ? 'generate_video' : q.kind;
   if (i.mediaIds?.length) { const { addVersion } = await import('./marketing'); const [prev] = await sql<{ body: string }[]>`select v.body from mkt_versions v join mkt_contents c on c.id = v.content_id and v.version = c.current_version where c.id = ${q.content_id}`;
-    await addVersion(u, q.content_id, { body: prev?.body ?? '', mediaIds: i.mediaIds, note: `제작 요청 완료(${{ image: '이미지', video: '영상', regen_image: '이미지 재생성', regen_video: '영상 재생성' }[q.kind as 'image']})` }); }
+    await addVersion(u, q.content_id, { body: prev?.body ?? '', mediaIds: i.mediaIds, note: `제작 요청 완료(${{ image: '이미지', video: '영상', regen_image: '이미지 재생성', regen_video: '영상 재생성' }[q.kind as 'image']})` });
+    if (q.kind === 'video' || q.kind === 'regen_video') await shareVideoTo(q.content_id, i.mediaIds).catch(() => 0); } // 대표 12/01 J: 릴스·쇼츠 공용
   await sql.begin(async (tx) => {
     await tx`update mkt_production_requests set status = 'done', decided_by = ${u.id}, decided_at = now() where id = ${id}`;
     await tx`insert into mkt_credit_ledger (tenant, content_id, version, kind, credits, note, created_by, title) values (${t}, ${q.content_id}, ${q.version}, ${kind}, ${credits}, ${'제작 요청 완료'}, ${u.id}, (select title from mkt_contents where id = ${q.content_id}))`;

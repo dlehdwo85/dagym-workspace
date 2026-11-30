@@ -243,6 +243,7 @@ async function generateBrief(u: SessionUser, b: any) {
   }
   const hf = await hfSettings();
   if (hf.enabled) {
+    { const M = await import('./mktAuto'); const why = await M.genCapReason(t, Number(b.est_credits) || 0); if (why) { await M.genCapNotify(t, why); throw badRequest(why); } } // 대표 12/01 I: 월 제작비 상한
     // 로컬 10/22: 실제 API 는 비동기 — 제출(요청 id 저장) → 상태 폴링 → 완료 시 자료실 저장. 이미지는 잠깐 기다려 보고, 남은 건 tick(hfPollTick)이 이어받음
     const model = modelId(p.model) ?? modelFor(hf.models, spec.media)?.id;
     // #454 영상은 장면별 생성 → 검수 → 서버 합성(mktVideo)
