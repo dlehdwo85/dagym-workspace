@@ -1581,12 +1581,14 @@ function BidCard({ n, onOpen, onChange, canWrite }: { n: any; onOpen?: () => voi
 }
 /** 대표 10/24 추가 ②: 같은 공고 묶음 — '10/23 취소 공고' · '2회 게시(10/20 취소·10/22)' · '정정 10/22' (취소·정정 공고·재게시는 따로 카드로 안 냄) */
 const md = (d?: string | null) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '?');
-function BidHistory({ h }: { h?: { cancelDay: string | null; cancelNotice: boolean; posts: { day: string | null; cancelled: boolean }[]; amendDay: string | null } | null }) {
-  if (!h || (!h.cancelDay && h.posts.length < 2 && !h.amendDay)) return null;
+function BidHistory({ h }: { h?: { cancelDay: string | null; cancelNotice: boolean; posts: { day: string | null; cancelled: boolean }[]; amendDay: string | null; renotice?: { cancelDay: string | null; day: string | null } | null } | null }) {
+  if (!h || (!h.cancelDay && h.posts.length < 2 && !h.amendDay && !h.renotice)) return null;
+  const re = h.renotice ?? null; // 로컬 11/30: 'M/D 취소 → M/D 재공고' — 게시 두 번이 이것뿐이면 'N회 게시' 칩은 숨김
   return (
     <div className="mt-0.5 flex flex-wrap gap-1.5 text-[11px]" data-testid="bid-history">
       {h.cancelDay && <span className="rounded-full bg-slate-200 px-1.5 py-0.5 font-semibold text-ink-2" data-testid="bid-history-cancel">{md(h.cancelDay)} {h.cancelNotice ? '취소 공고' : '취소'}</span>}
-      {h.posts.length > 1 && <span className="rounded-full border border-line px-1.5 py-0.5 text-ink-2" data-testid="bid-history-posts">{h.posts.length}회 게시({h.posts.map((p) => `${md(p.day)}${p.cancelled ? ' 취소' : ''}`).join('·')})</span>}
+      {re && <span className="rounded-full bg-sky-50 px-1.5 py-0.5 font-semibold text-sky-800" data-testid="bid-history-renotice">{md(re.cancelDay)} 취소 → {md(re.day)} 재공고</span>}
+      {h.posts.length > (re ? 2 : 1) && <span className="rounded-full border border-line px-1.5 py-0.5 text-ink-2" data-testid="bid-history-posts">{h.posts.length}회 게시({h.posts.map((p) => `${md(p.day)}${p.cancelled ? ' 취소' : ''}`).join('·')})</span>}
       {h.amendDay && <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-amber-800" data-testid="bid-history-amend">정정 {md(h.amendDay)}</span>}
     </div>
   );

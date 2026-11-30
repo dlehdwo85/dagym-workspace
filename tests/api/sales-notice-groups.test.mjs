@@ -140,3 +140,23 @@ test('380차 #1014(대표 11/07 \'대상아님으로 해 두었음. 그래도 �
   assert.ok(g.items.some((i) => i.id === 'T2'), `정정은 계속 ${JSON.stringify(g.items.map((i) => i.id))}`);
   assert.ok(!g.items.some((i) => i.id === 'T1'), '치운 그 공고는 빠짐');
 });
+
+test('로컬 11/30(위례더힐55): 진행 기록이 취소된 게시에 걸려 있어도 카드는 뒤에 올라온 재공고(번호·원문·게시일·현장설명) · 기록은 그대로 · \'취소 → 재공고\'', async () => {
+  const T = '[서울] 주민운동시설 위탁운영업체 선정 시험단지';
+  await kapt('RN-A', { title: T, issuer: '시험 더힐 단지', posted_date: d(-4), first_seen_at: at(d(-4)), deadline_at: at(d(8), '17:00'), current_status: '취소', result_note: '산출내역서 내용변경' });
+  await kapt('RN-B', { title: T, issuer: '시험 더힐 단지', posted_date: d(-3), first_seen_at: at(d(-3)), deadline_at: at(d(8), '17:00'), site_briefing: `${d(2)} 14:00 관리사무소(필수)` });
+  // 재공고만 있을 때(기록 없음)도 카드는 재공고 + 표시
+  let c = (await bids('all')).items.filter((n) => n.title.includes('시험단지'));
+  assert.deepEqual(c.map((n) => [n.id, n.status, n.history?.renotice]), [['RN-B', '진행중', { cancelDay: d(-4), day: d(-3) }]]);
+  // 취소된 게시에 이 회사 기록(분류만 있어도 그 줄이 카드)
+  await ctx.owner.ok('POST', '/api/sales/work', { kind: 'bid', id: 'RN-A', status: '검토중', memo: '현장설명 갈 것' });
+  c = (await bids('all')).items.filter((n) => n.title.includes('시험단지'));
+  assert.equal(c.length, 1);
+  const n = c[0];
+  assert.deepEqual([n.id, n.work, n.workMemo, n.status], ['RN-A', '검토중', '현장설명 갈 것', '진행중'], '카드 id·진행 기록은 그대로');
+  assert.deepEqual([n.noticeNo, n.noticeDate, n.liveNoticeId, n.cancelReason], ['RN-B', d(-3), 'RN-B', null], '보이는 공고는 재공고');
+  assert.match(n.url, /bidNum=RN-B/, '원문 링크도 재공고');
+  assert.match(String(n.detail.briefing ?? ''), /관리사무소\(필수\)/, '현장설명도 재공고 것');
+  assert.deepEqual(n.history.renotice, { cancelDay: d(-4), day: d(-3) });
+  assert.ok((await bids('open')).items.some((x) => x.id === 'RN-A'), '진행 중 탭에 보임');
+});
