@@ -156,6 +156,7 @@ export function Automation() {
           {data.production.overMessage && <p className="mt-1 text-xs text-red-800" data-testid="auto-production-over">{inApp ? '이번 달 제작 크레딧을 모두 썼습니다 — 회사 관리자에게 문의하세요.' : data.production.overMessage}</p>}
           {/* 270차 #809(대표 '슈퍼관리자는 무한인데 AI 영상 월 2편?'): 우리 회사(내부)는 요금제 숫자 대신 월 실제 비용 한도(원)로 — 비우면 요금제 숫자 그대로 */}
           {data.production.internal && <CostCap prod={data.production} canEdit={ed} onSaved={reload} />}
+          {data.production.internal && ed && <RetouchTrial />}
         </section>)}
       {/* 275차 #809(대표 10/29 '상용화 했을 때 기준으로 시험'): 우리 회사만 — 브랜드별 이번 달 원가·승인률 · 요금제 가격 대비 원가율 */}
       {show('log') && ed && data.production?.internal && !inApp && <TrialView />}{/* 298차 #861: 상용화 시험(요금제 가격·원가)은 앱에서 안 보임 */}
@@ -407,6 +408,43 @@ function TrialView() {
   );
 }
 
+/** 12/01 재변환 시험(관리자·우리 회사): 자료실 사진 → 방식·모델 → 보정 사진(원본 | 결과 나란히) → 그 사진으로 영상 — 누적 $3 넘으면 서버가 거절 */
+type TrialRun = { id: string; kind: 'image' | 'video'; at: string; fileId: string; method?: string; model: string; estUsd: number; status: 'generating' | 'done' | 'failed'; resultId?: string | null; error?: string | null };
+function RetouchTrial() {
+  const { data, reload } = useApi<{ capUsd: number; spentUsd: number; leftUsd: number; methods: { key: string; label: string }[]; models: { key: string; label: string }[]; runs: TrialRun[] }>('/api/marketing/retouch-trial');
+  const [f, setF] = useState({ fileId: '', method: 'remove_people', model: 'alibaba/qwen-image-3/edit', aspect: '3:4' }); const [busy, setBusy] = useState(false);
+  if (!data) return null;
+  const run = async (b: Record<string, unknown>) => { setBusy(true); try { await api('/api/marketing/retouch-trial', { body: b }); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); reload(); } };
+  const label = (k?: string) => data.methods.find((m) => m.key === k)?.label ?? '영상';
+  const thumb = (id: string, video = false) => (video
+    ? <video src={`/api/library/${id}/download?inline=1`} controls playsInline preload="metadata" className="h-32 w-24 rounded-input border border-line bg-canvas object-cover" />
+    : <a href={`/api/library/${id}/download?inline=1`} target="_blank" rel="noreferrer"><img src={`/api/library/${id}/download?inline=1`} alt="" loading="lazy" className="h-32 w-24 rounded-input border border-line bg-canvas object-cover" /></a>);
+  return (
+    <details className="mt-3 rounded-input border border-line p-3 text-xs" data-testid="retouch-trial">
+      <summary className="cursor-pointer text-sm font-medium">재변환 시험(관리자) · 쓴 금액 ${data.spentUsd.toFixed(3)} / ${data.capUsd}</summary>
+      <p className="mt-1 text-ink-3">자료실 사진을 사람 지우기·시설 채우기·프리미엄 리뉴얼로 고쳐 &lsquo;마케팅/AI 보정&rsquo;에 새 파일로 저장합니다(원본은 그대로). 실행 전 예상 금액을 읽어 누적 ${data.capUsd}를 넘으면 실행하지 않습니다.</p>
+      <div className="mt-2 flex flex-wrap items-end gap-2">
+        <input className={cx(inputCls, 'h-8 w-72 py-1 text-xs')} value={f.fileId} onChange={(e) => setF({ ...f, fileId: e.target.value.trim() })} placeholder="자료실 사진 id" aria-label="자료실 사진 id" data-testid="trial-file" />
+        <select className={cx(inputCls, 'h-8 !w-auto py-1 text-xs')} value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })} aria-label="방식">{data.methods.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</select>
+        <select className={cx(inputCls, 'h-8 !w-auto py-1 text-xs')} value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} aria-label="모델">{data.models.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</select>
+        <select className={cx(inputCls, 'h-8 !w-auto py-1 text-xs')} value={f.aspect} onChange={(e) => setF({ ...f, aspect: e.target.value })} aria-label="비율">{['3:4', '9:16', '1:1', '4:3', '16:9'].map((a) => <option key={a} value={a}>{a}</option>)}</select>
+        <Button size="sm" disabled={busy || !/^[0-9a-f-]{36}$/i.test(f.fileId)} onClick={() => run({ action: 'image', ...f })} data-testid="trial-run">{busy ? '실행 중…' : '보정 실행'}</Button>
+      </div>
+      <ul className="mt-3 space-y-2">{data.runs.map((r) => (
+        <li key={r.id} className="flex flex-wrap items-start gap-2 border-t border-line pt-2" data-testid="trial-row">
+          {thumb(r.fileId)}{r.resultId ? thumb(r.resultId, r.kind === 'video') : <span className="flex h-32 w-24 items-center justify-center rounded-input border border-dashed border-line text-ink-3">{r.status === 'failed' ? '실패' : '만드는 중'}</span>}
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="font-medium">{label(r.method)} · {r.model.split('/').slice(-2).join('/')} · 약 ${r.estUsd.toFixed(3)}</p>
+            <p className="text-ink-3">{fmtDateTime(r.at)}{r.error ? ` · ${r.error}` : ''}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {r.status === 'generating' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run({ action: 'check', runId: r.id })}>다시 확인</Button>}
+              {r.kind === 'image' && r.resultId && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run({ action: 'video', fileId: r.resultId, seconds: 5 })} data-testid="trial-video">이 사진으로 영상 5초</Button>}
+            </div>
+          </div>
+        </li>))}{!data.runs.length && <li className="text-ink-3">아직 실행한 시험이 없습니다</li>}</ul>
+    </details>
+  );
+}
 function CostCap({ prod, canEdit, onSaved }: { prod: { costCapKrw: number | null; monthGenKrw: number | null; monthGenKrwMin: number | null }; canEdit: boolean; onSaved: () => void }) {
   const [v, setV] = useState(prod.costCapKrw === null ? '' : String(prod.costCapKrw));
   const won = (n: number | null) => (n === null ? '-' : `${n.toLocaleString('ko-KR')}원`);

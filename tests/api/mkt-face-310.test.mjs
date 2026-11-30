@@ -94,7 +94,7 @@ test('③ 새 사진이 모자라면(가까운 글에 다 씀) 영상을 멈추�
 
 test('③ 블로그 본문 후보: 얼굴 자리를 모르는 사진은 원고 AI 에 주는 후보 목록에서부터 빠짐(고른 뒤에 빠져 1장만 남던 것)', async () => {
   for (let k = 7; k <= 9; k++) await libFile(`얼굴짐 시설 ${k}.jpg`, { caption: `탈의실 사물함 ${k}`, tags: ['시설'] });
-  const id = await slot(P.face, '얼굴짐 블로그', { channel: 'blog', kind: 'blog', days: 30 });
+  const id = await slot(P.face, '얼굴짐 시설 블로그', { channel: 'blog', kind: 'blog', days: 30 }); // 대표 12/01 D-29: 후보 = 주제와 맞는 사진(시설)
   const n0 = (await fakeState()).anthropic.length;
   const blog = say({ title: '얼굴짐 처음 오는 분께', body: '처음 오는 분께 알려 드립니다.\n\n[사진 P1]\n\n시설을 소개합니다.', brief: '실사', why: '', hooks: [], keyword: '헬스장', persona: '직장인', subKeywords: ['시설'] });
   await run([blog, blog, blog]);

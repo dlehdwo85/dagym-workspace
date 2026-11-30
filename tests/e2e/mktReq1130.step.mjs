@@ -42,6 +42,8 @@ export async function mktReq1130({ browser, ctx, sql, BASE, SHOTS, login }) {
     assert.match(await card.innerText(), /실제 영상 생성 약 3크레딧/);
     // 대표 11/30 C·G: 브랜드 키트 줄에 실사 재고(쓸 수 있는 · 안 쓴)
     assert.match(await p.getByTestId('auto-brand-stock').first().innerText(), /^실사 \d+장 · 안 쓴 \d+장$/);
+    // 대표 12/01 03:50 시험 승인: 재변환 시험 칸(관리자·우리 회사만) — 누적 금액 / 상한 $3
+    assert.match(await p.getByTestId('retouch-trial').locator('summary').innerText(), /^재변환 시험\(관리자\) · 쓴 금액 \$\d+\.\d{3} \/ \$3$/);
     assert.match(await card.innerText(), /대본\n- 아침 7시 문 여는 곳/);
     await card.getByTestId('auto-req-refs').waitFor();
     assert.equal(await card.getByTestId('auto-req-refs').locator('img').count(), 3, '참고 사진 3장');

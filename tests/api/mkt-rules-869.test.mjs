@@ -76,7 +76,8 @@ test('회사 설정 plainFill(예전 방식) 켜면 사진이 없어도 장을 �
 
 test('영상(사진 영상): 이 브랜드 사진만 씀 — 남의 브랜드 사진뿐이면 실사 없이 그래픽 카드로 만듦(398차 #1024: 사진이 모자라도 보류하지 않음 · 남의 사진은 안 씀)', async () => {
   const id = await slot(P.brand, '규칙짐 릴스', { kind: 'reels', days: 5 });
-  const d = say({ title: '규칙짐 아침', body: '아침 7시에 문을 엽니다.', brief: '실사', why: '', hooks: [], keyword: '운동', script: ['아침 7시 문 여는 곳', '기구가 넉넉합니다', '샤워실은 매일 청소합니다', '처음이면 둘러보기부터', '상담은 전화로'] });
+  // 대표 12/01 D-29: 이 브랜드 사진(입구 전경)과 맞는 글 — 낱말이 하나도 안 맞으면 그 사진도 안 씀
+  const d = say({ title: '규칙짐 아침', body: '아침 7시에 입구 문을 엽니다.', brief: '실사', why: '', hooks: [], keyword: '운동', script: ['아침 7시 입구 문 여는 곳', '기구가 넉넉합니다', '샤워실은 매일 청소합니다', '처음이면 둘러보기부터', '상담은 전화로'] });
   await ctl({ anthropicReset: true, anthropicQueue: [d, d] });
   await ctx.owner.ok('POST', '/api/marketing/auto/run', {});
   const c = await cur(id);

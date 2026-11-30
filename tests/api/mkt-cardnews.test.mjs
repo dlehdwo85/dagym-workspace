@@ -225,14 +225,15 @@ test('171차 본문 장 실사 섞기 + 표지 사진 주제 관련도·누운 �
   // ⓒ 표지: 제목 낱말(러닝머신·유산소)과 맞는 실사 — 누운 사람(가장 최근)·어두운 사진은 뺌
   assert.equal(c.quality.visual.photoId, tread, `표지 사진 = 러닝머신 실사: ${JSON.stringify(c.quality.visual)}`);
   assert.match(c.note, /사진: 카드브랜드 러닝머신\.jpg/, c.note);
-  // ⓑ 본문 장(188차 #685: 행동 장 빼고 모든 장이 사진 자리): 후보는 매장 전경 1장뿐(표지 사진·누운 사람·어두운 사진 제외) → 첫 본문 장(문제)에 깔고 나머지는 색 바탕
-  assert.deepEqual(c.quality.pages.map((p) => p.photoId ?? null), [plain, null, null, null], JSON.stringify(c.quality.pages));
+  // ⓑ 본문 장(188차 #685: 행동 장 빼고 모든 장이 사진 자리): 표지 사진·누운 사람·어두운 사진을 빼면 남는 건 매장 전경뿐인데 장 글('유산소, 지루하죠' 등)과 낱말이 안 맞음
+  //  → 대표 12/01 D-29(내용과 관련 없는 사진 절대 금지): 예전 방식(plain_fill)이어도 '관련 약함' 채움 없이 색 바탕 · 후보 수도 글과 맞는 사진만 셈
+  assert.deepEqual(c.quality.pages.map((p) => p.photoId ?? null), [null, null, null, null], JSON.stringify(c.quality.pages));
   const m2 = await meta(c.media_ids[1]);
-  assert.deepEqual([m2.meta.page, m2.meta.role, m2.meta.photoId], [2, 'problem', plain]);
+  assert.deepEqual([m2.meta.page, m2.meta.role, m2.meta.photoId], [2, 'problem', null]);
   assert.equal((await meta(c.media_ids[2])).meta.photoId, null);
-  // 180차: 후보 = 표지·누운 사람·어두운 사진을 뺀 '매장 전경' 1장뿐(사진 풀 부족이 노트에 보임) · 매장 전경은 '유산소, 지루하죠' 글과 낱말이 안 맞아 '관련 약함'
-  assert.match(c.note, /카드 5장\(실사 1장 · 후보 1장 · 관련 약함 1장\)$/, c.note);
-  assert.deepEqual([c.quality.pages[0].rel, c.quality.pages[0].pool], ['weak', 1], JSON.stringify(c.quality.pages));
+  assert.match(c.note, /카드 5장\(실사 0장 · 후보 0장\)$/, c.note);
+  assert.deepEqual([c.quality.pages[0].rel ?? null, c.quality.pages[0].pool], [null, 0], JSON.stringify(c.quality.pages));
+  assert.ok(!c.quality.pages.some((p) => p.photoId === plain), 'D-29: 글과 안 맞는 매장 전경은 장에 안 깖');
   assert.equal(await dims(c.media_ids[2]), '1080x1350');
   assert.ok(![dark, lying].includes(c.quality.visual.photoId) && !c.quality.pages.some((p) => [dark, lying].includes(p.photoId)));
   // 가까운 글(같은 브랜드·게시 시각 가까움) — 188차(#695 같은 사진 금지): 표지도 앞 글이 쓴 사진(러닝머신 표지·매장 전경 장)은 다시 안 씀 → 남는 바탕 사진 없음 = 표지·장 모두 브랜드 색
@@ -242,8 +243,9 @@ test('171차 본문 장 실사 섞기 + 표지 사진 주제 관련도·누운 �
   await ctx.owner.ok('POST', '/api/marketing/auto/run', {});
   const c2 = await cur(id2);
   assert.equal(c2.media_ids.length, 5, JSON.stringify(c2.quality));
-  assert.equal(c2.quality.visual.photoId, null, JSON.stringify(c2.quality.visual));
-  assert.doesNotMatch(c2.note, /사진: /, c2.note);
+  // D-29 뒤: 앞 글은 매장 전경을 쓰지 않았으므로(장 글과 안 맞음) 이 글 표지는 '매장 입구' 낱말이 맞는 매장 전경 · 앞 글 표지(러닝머신)는 다시 안 씀
+  assert.equal(c2.quality.visual.photoId, plain, JSON.stringify(c2.quality.visual));
+  assert.match(c2.note, /사진: 카드브랜드 매장 전경\.jpg/, c2.note);
   assert.deepEqual(c2.quality.pages.map((p) => p.photoId ?? null), [null, null, null, null], JSON.stringify(c2.quality.pages));
   assert.match(c2.note, /카드 5장\(실사 0장 · 후보 0장\)$/, c2.note); // 180차: 남은 바탕 사진이 없어서 색 바탕 — 후보 0장
 });
@@ -268,9 +270,11 @@ test('180차 장 사진은 낱말이 맞는 장부터(앞 장이 최근 사진�
   assert.equal(c.quality.visual.photoId, gate, `표지 = 제목 낱말(출입) 사진: ${JSON.stringify(c.quality.visual)}`);
   // 188차(행동 장 빼고 모든 장이 사진 자리): 셋째 장(얼굴 등록)이 '얼굴 인식 단말'을 먼저 받고(앞 장이 가져가지 않음) 첫 장(카드 찍고 기다리죠, 관련 없음)은 남은 로비(관련 약함)
   //  · 둘째 장(후기)은 남은 사진이 없어 색 바탕 — 가까운 글(171차)이 쓴 러닝머신·매장 전경은 다시 안 씀 · 사진 이름의 브랜드 낱말('카드브랜드')은 장 글('카드 …')과 맞은 것으로 안 셈
-  assert.deepEqual(c.quality.pages.map((p) => p.photoId ?? null), [lobby, null, face, null], JSON.stringify(c.quality.pages));
-  assert.deepEqual(c.quality.pages.map((p) => p.rel ?? null), ['weak', null, null, null], JSON.stringify(c.quality.pages));
-  assert.match(c.note, /카드 5장\(실사 2장 · 후보 2장 · 관련 약함 1장\)$/, c.note);
+  //  · 대표 12/01 D-29: 첫 장(관련 없음)에 로비를 '관련 약함'으로 깔던 것은 없앰 → 색 바탕 · 후보 수는 글과 맞는 사진(얼굴 인식 단말)만
+  assert.deepEqual(c.quality.pages.map((p) => p.photoId ?? null), [null, null, face, null], JSON.stringify(c.quality.pages));
+  assert.deepEqual(c.quality.pages.map((p) => p.rel ?? null), [null, null, null, null], JSON.stringify(c.quality.pages));
+  assert.ok(!c.quality.pages.some((p) => p.photoId === lobby), 'D-29: 글과 안 맞는 로비 사진은 안 깖');
+  assert.match(c.note, /카드 5장\(실사 1장 · 후보 1장\)$/, c.note);
 });
 
 // 181차(로컬 10/26 14:00 관찰 ⓐⓑ): 스토리 마지막 프레임 = 행동 프레임(문의·저장·프로필)이라 사진을 안 깖 · '관련 약함' 채움은 브랜드 이름이 있는 사진만(브랜드 미지정 사진은 낱말이 맞을 때만, 후보 수에서도 뺌)
@@ -291,8 +295,9 @@ test('181차 스토리 마지막 행동 프레임엔 사진 없음 · 관련 약
   assert.equal(c.quality.visual.photoId, lounge, `표지 = 제목 낱말(라운지) 사진: ${JSON.stringify(c.quality.visual)}`);
   // 프레임 3장(표지 뒤, 188차: 행동 프레임 빼고 모두 사진 자리): 첫 프레임(낱말 안 맞음)에 브랜드 사진 '복도'(관련 약함) · 둘째 프레임은 남은 브랜드 사진이 없어 색 바탕(가까운 글이 쓴 사진은 다시 안 씀)
   //  · 마지막 '저장해 두세요'는 행동 프레임 = 색 바탕 · 브랜드 이름 없는 '현장 전경'은 안 씀(후보 수에도 없음)
-  assert.deepEqual(c.quality.pages.map((p) => p.photoId ?? null), [hall, null, null], JSON.stringify(c.quality.pages));
-  assert.deepEqual(c.quality.pages.map((p) => p.rel ?? null), ['weak', null, null]);
-  assert.ok(!c.quality.pages.some((p) => p.photoId === generic) && c.quality.visual.photoId !== generic, '브랜드 미지정 사진은 장에 안 깖');
-  assert.match(c.note, /프레임 4장\(실사 1장 · 후보 1장 · 관련 약함 1장\)$/, c.note);
+  //  · 대표 12/01 D-29: '복도'를 관련 약함으로 깔던 것도 없앰(글과 낱말이 안 맞음) → 프레임 모두 색 바탕
+  assert.deepEqual(c.quality.pages.map((p) => p.photoId ?? null), [null, null, null], JSON.stringify(c.quality.pages));
+  assert.deepEqual(c.quality.pages.map((p) => p.rel ?? null), [null, null, null]);
+  assert.ok(!c.quality.pages.some((p) => [generic, hall].includes(p.photoId)) && c.quality.visual.photoId !== generic, '브랜드 미지정·글과 안 맞는 사진은 장에 안 깖');
+  assert.match(c.note, /프레임 4장\(실사 0장 · 후보 0장\)$/, c.note);
 });

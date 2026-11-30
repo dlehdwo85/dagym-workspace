@@ -256,6 +256,10 @@ export function startFakeGoogle(port = 3199) {
         const out = status !== 'completed' ? {} : j.video ? { video: { url: `${FAKE_ORIGIN(req)}/hf-out/${sm[1]}.mp4` } } : { images: [{ url: `${FAKE_ORIGIN(req)}/hf-out/${sm[1]}.png` }] };
         return json(res, 200, { status, request_id: sm[1], status_url: `${FAKE_ORIGIN(req)}/hf/requests/${sm[1]}/status`, ...out });
       }
+      if (p.startsWith('/hf/estimate/') && req.method === 'POST') { // 12/01 재변환 시험: 요청별 예상 달러(과금 없음 — state.hf 에 안 셈)
+        state.hfEstimates = [...(state.hfEstimates ?? []), { path: p.slice('/hf/estimate/'.length), body }];
+        return json(res, 200, { usd: String(state.hfEstimateUsd ?? '0.05') });
+      }
       if (p === '/hf/files/generate-upload-url' && req.method === 'POST') { // 189차 참고 사진 올릴 주소(생성 요청이 아님 — state.hf 에 안 셈)
         if (state.hfMode === 'upload') return json(res, 500, { detail: 'Upload service unavailable' });
         const id = randomUUID();
@@ -287,6 +291,7 @@ export function startFakeGoogle(port = 3199) {
       if ('hfMode' in body) state.hfMode = body.hfMode;
       if ('hfPolls' in body) state.hfPolls = body.hfPolls;
       if (body.hfReset) { state.hf.length = 0; state.hfJobs = {}; state.hfUploads.length = 0; state.hfDarkNext = 0; }
+      if (body.hfEstimateUsd !== undefined) state.hfEstimateUsd = body.hfEstimateUsd;
       if ('hfDarkNext' in body) state.hfDarkNext = body.hfDarkNext; // 초기화 뒤에(같은 호출에서 함께 보낼 때)
       if (body.ttsReset) state.tts.length = 0;
       if (body.googleEdit) { // Google 쪽에서 사용자가 직접 수정

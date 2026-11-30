@@ -163,7 +163,7 @@ test('[지금 만들기]: 그 자리에서 그려 새 버전 · 이미 있으면
   // #516 후속 (c): 블로그도 [지금 만들기] — 대표 이미지(정사각) + 본문 실사 1장 → '표지+본문' 줄이 지워지고 승인 대기
   //  188차: 앞뒤 2일 다른 브랜드 글이 쓴 사진(라운지·예약 데스크·바디랩)은 안 씀 → 본문 사진은 새로 올린 브랜드 없는 실사(표지 바탕으로는 안 고른 사진 = 표지는 브랜드 색)
   await libFile(ctx.ownerId, await sharp({ create: { width: 1200, height: 900, channels: 3, background: { r: 150, g: 140, b: 120 } } }).jpeg().toBuffer(), '라운지 창가 자리.jpg');
-  const blog = await ctx.owner.ok('POST', '/api/marketing/contents', { title: '블로그 글', channel: 'blog', body: '본문', mediaIds: [] });
+  const blog = await ctx.owner.ok('POST', '/api/marketing/contents', { title: '라운지 창가 자리 이야기', channel: 'blog', body: '본문', mediaIds: [] }); // 대표 12/01 D-29: 본문 사진(라운지 창가 자리)과 맞는 글
   const bv = await ctx.owner.ok('POST', `/api/marketing/contents/${blog.id}/visual`, {});
   const bc = await cur(blog.id);
   assert.deepEqual([bv.status, bc.status, bc.media_ids.length, bc.quality.issues], ['pending', 'pending', 2, []], JSON.stringify(bc));
@@ -322,7 +322,7 @@ test('#516 후속(로컬 10/24 07:35 글자 겹침): 글자 든 그래픽(썸네
     await sql`update library_files set tags = ${['다짐']}, folder = ${k === 'card' ? '마케팅/카드뉴스' : '마케팅/사진'} where id = ${g[k]}`;
   }
   // ① 새로 그릴 때: 그래픽 4장은 빼고 실사
-  const a = await stuck('다짐 가을 소식', { brand: dg });
+  const a = await stuck('다짐 가을 운영 현장 소식', { brand: dg }); // 대표 12/01 D-29: 바탕 사진(운영 현장)과 맞는 글
   await ctx.owner.ok('POST', '/api/marketing/auto/run', {});
   const ac = await cur(a);
   assert.match(ac.note, /사진: 다짐 실제 운영 현장 사진\.jpg · 카드 3장\(실사 0장 · 후보 0장\)$/, ac.note); // 180차: 바탕 사진은 고른 1장뿐(표지에 씀) → 장 후보 0장
@@ -338,7 +338,7 @@ test('#516 후속(로컬 10/24 07:35 글자 겹침): 글자 든 그래픽(썸네
     if (decided) { await sql`insert into mkt_decisions (content_id, version, decision, comment, decided_by) values (${id}, 2, 'changes', '문구 다시', ${ctx.ownerId})`; await sql`update mkt_contents set status = 'changes' where id = ${id}`; }
     return { id, drawn };
   };
-  const bad = await old('다짐 겹친 시안', g.thumb);
+  const bad = await old('다짐 운영 현장 겹친 시안', g.thumb); // D-29: 둘째 고른 사진(운영 현장)과 맞는 글
   const sentence = await old('다짐 문장 바탕 시안', g.sentence);
   const fine = await old('다짐 실사 바탕 시안', real);
   const human = await old('다짐 사람이 고치라는 시안', g.pin, { decided: true });
@@ -388,7 +388,8 @@ test('#516 후속 (c) 블로그 자동 글: 대표 이미지(1080×1080, 브랜�
   assert.equal(await dims(c1.media_ids[1]), '1080x1080', '도표형 카드는 정사각');
   assert.equal(await dims(c1.media_ids[0]), '1080x1080');
   const p1 = await libFile(ctx.ownerId, await jpg(70, 110, 90), '블로그브랜드 현장 사진 1.jpg');
-  const two = await stuck('블로그브랜드 글 둘', { channel: 'blog', kind: 'blog', status: 'changes', issues: [rule], brand: bl });
+  const two = await stuck('블로그브랜드 현장 이야기 둘', // D-29: 본문 실사(현장 사진)와 맞는 글
+    { channel: 'blog', kind: 'blog', status: 'changes', issues: [rule], brand: bl });
   await ctx.owner.ok('POST', '/api/marketing/auto/run', {});
   const c2 = await cur(two);
   assert.deepEqual([c2.status, c2.media_ids.length, c2.quality.issues, c2.quality.visual.bodyIds[0], c2.quality.visual.bodyIds.length, c2.quality.visual.photoId], ['pending', 4, [], p1, 3, null], JSON.stringify(c2.quality));

@@ -133,6 +133,35 @@ export async function hfSubmit(opt: { kind: 'image' | 'video'; model: string; pr
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e).slice(0, 200) }; }
 }
 
+/** 12/01 재변환 시험: 모델 표 밖 경로(예: alibaba/qwen-image-3/edit)에 본문 그대로 제출 · 예상 달러(POST /estimate/<경로>, 과금 없음) */
+const pathOk = (p: string) => /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)+$/i.test(p);
+export async function hfEstimateUsd(path: string, body: Record<string, unknown>): Promise<{ ok: true; usd: number } | { ok: false; error: string }> {
+  const c = await creds();
+  if (c.err) return { ok: false, error: c.err };
+  if (!c.s.enabled) return { ok: false, error: 'not_configured' };
+  if (!pathOk(path)) return { ok: false, error: `모델 경로 형식이 아닙니다: ${path}` };
+  try {
+    const res = await fetch(`${c.base}/estimate/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', authorization: c.auth }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+    const j: any = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, error: errText(res.status, j) };
+    const usd = Number(j?.usd);
+    return Number.isFinite(usd) && usd >= 0 ? { ok: true, usd } : { ok: false, error: '예상 금액을 읽지 못했습니다' };
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e).slice(0, 200) }; }
+}
+export async function hfSubmitRaw(path: string, body: Record<string, unknown>, idempotencyKey: string): Promise<HfSubmit> {
+  const c = await creds();
+  if (c.err) return { ok: false, error: c.err };
+  if (!c.s.enabled) return { ok: false, error: 'not_configured' };
+  if (!pathOk(path)) return { ok: false, error: `모델 경로 형식이 아닙니다: ${path}` };
+  try {
+    const res = await fetch(`${c.base}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', authorization: c.auth, 'idempotency-key': idempotencyKey }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
+    const j: any = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, error: errText(res.status, j) };
+    if (!j?.request_id) return { ok: false, error: `응답에 request_id 가 없습니다(${String(j?.status ?? '')})` };
+    return { ok: true, requestId: String(j.request_id), statusUrl: statusUrlFor(c.base, String(j.request_id), j.status_url) };
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e).slice(0, 200) }; }
+}
+
 /** 189차 참고 사진 올리기(docs.higgsfield.ai 파일 올리기): POST /files/generate-upload-url {content_type} → upload_url 에 PUT(받은 upload_headers 그대로, 키는 안 보냄) → public_url 을 모델 입력에.
  *  우리 자료실 주소는 로그인이 필요해 바깥에서 못 읽으므로 이 길로만 넘긴다. 올리기는 과금 없음 */
 export async function hfUploadImage(data: Buffer, mime: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> {

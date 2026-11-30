@@ -148,6 +148,8 @@ test('설명 못 함은 사진에 남김(세 번까지·1시간 뒤 다시) · �
 test('쓰임: 피드 시안 바탕 = AI 가 글자 없는 실사로 본 이 브랜드 사진 · 블로그 본문 = 홍보물·이름 규칙 그래픽·다른 브랜드 빼고 · 원고 재료 사진 목록 = AI 설명', async () => {
   const feed = await slot(br.id, { channel: 'instagram', kind: 'feed', day: 4, hour: 10, ago: 5 });
   const blog = await slot(br.id, { channel: 'blog', kind: 'blog', day: 4, hour: 13, ago: 4 });
+  // 대표 12/01 D-29: 글과 맞는 사진만 — 피드는 매장 러닝머신 글, 블로그는 트레이너 자세 안내 글(가짜 AI 기본 원고는 일반 문장이라 제목으로 맞춤)
+  await sql`update mkt_contents set title = '매장 러닝머신 소개' where id = ${feed}`; await sql`update mkt_contents set title = '트레이너 자세 안내' where id = ${blog}`;
   // 303차 #869: 얼굴이 보이는데 자리를 모르는 사진은 가릴 수 없어 본문에서 뺌 → 이 시험은 얼굴 자리를 아는 사진으로(가린 사본이 본문에)
   await sql`update library_files set vision = vision || ${sql.json({ faceBoxes: [{ x: 0.3, y: 0.3, w: 0.4, h: 0.4 }] })} where id = ${P.face}`;
   const n0 = fake.state.anthropic.length;

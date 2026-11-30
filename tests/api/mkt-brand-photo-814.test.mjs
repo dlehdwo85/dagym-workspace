@@ -65,7 +65,8 @@ test('기본(이 브랜드 사진만): 글과 더 잘 맞는 이름 없는 최�
   const c1 = await slot(B.ga.id, '스피닝 자전거 수업 안내', { ago: 5 });
   await ctx.owner.ok('POST', '/api/marketing/auto/run', {});
   const a = await cur(c1);
-  assert.ok([P.named, P.folder, P.frame].includes(a.quality.visual.photoId), `이 브랜드 사진만 ${JSON.stringify(a.quality.visual)}`);
+  // 대표 12/01 D-29(내용과 관련 없는 사진 절대 금지): 이 브랜드 사진(러닝머신·덤벨·매장 소개)은 '스피닝 자전거 수업' 글과 안 맞아 예전처럼 대신 쓰지 않음 → 사진 없는 표지 · 이름 없는 스피닝 사진도 안 씀(이 브랜드 사진만)
+  assert.equal(a.quality.visual.photoId ?? null, null, `이 브랜드 사진만 · 글과 맞는 것만 ${JSON.stringify(a.quality.visual)}`);
   await ctx.owner.ok('PATCH', `/api/marketing/auto/brands/${B.ga.id}`, { video: { photoSource: 'any' } });
   const c2 = await slot(B.ga.id, '스피닝 자전거 수업 안내 2', { day: 3, ago: 4 });
   await ctx.owner.ok('POST', '/api/marketing/auto/run', {});

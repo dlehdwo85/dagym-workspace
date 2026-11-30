@@ -65,8 +65,9 @@ before(async () => {
   br = await ctx.owner.ok('POST', '/api/marketing/brands', { name: '블로그짐' });
   await ctx.owner.ok('PATCH', `/api/marketing/auto/brands/${br.id}`, { intro: '송도 동네 헬스장', products: '1개월 회원권',
     facts: { phone: '032-111-2222', address: '인천 연수구 송도동 1', keywords: ['송도 헬스장', '송도 PT'] } });
-  for (let k = 1; k <= 10; k++) P[`s${k}`] = await libFile(`블로그짐 매장 ${k}.jpg`, V({ caption: `매장 장면 ${k}`, scene: `장면 ${k}의 모습입니다. 밝은 조명입니다.`, tags: ['매장'] }));
-  P.board = await libFile('블로그짐 안내판.jpg', V({ caption: '이용 수칙 안내판 앞 출입 단말', text: 'much', seen: '이용 수칙' }));
+  // 대표 12/01 D-29: 블로그 사진 후보 = 주제·메인 키워드(송도 헬스장)와 맞는 사진만 — 시험 사진에 '헬스장' 태그
+  for (let k = 1; k <= 10; k++) P[`s${k}`] = await libFile(`블로그짐 매장 ${k}.jpg`, V({ caption: `매장 장면 ${k}`, scene: `장면 ${k}의 모습입니다. 밝은 조명입니다.`, tags: ['매장'] }), ['헬스장']);
+  P.board = await libFile('블로그짐 안내판.jpg', V({ caption: '이용 수칙 안내판 앞 출입 단말', text: 'much', seen: '이용 수칙' }), ['헬스장']);
   P.promo = await libFile('IMG_0300.jpg', V({ caption: '할인 이벤트 포스터', kind: 'graphic', text: 'much', promo: true }));
   P.skip = await libFile('블로그짐 창고.jpg', V({ caption: '창고 선반 사진' }), ['쓰지않음']);
 });

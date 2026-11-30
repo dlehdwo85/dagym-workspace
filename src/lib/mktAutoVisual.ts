@@ -30,6 +30,10 @@ export async function actorOf(c: Pick<Content, 'tenant' | 'created_by'>): Promis
 }
 
 const words = (s: string) => new Set((s.match(/[\p{L}\p{N}]{2,}/gu) ?? []).map((w) => w.toLowerCase()));
+/** 대표 12/01 D-29: 글·사진 설명 어디에나 나오는 흔한 말 — 이것만 겹치면 '관련 있음'으로 안 셈 */
+const GENERIC_WORDS = new Set(['있습니다', '없습니다', '합니다', '입니다', '됩니다', '했습니다', '있다', '없다', '하다', '한다', '된다', '있는', '없는', '하는', '되는', '있어요', '없어요', '해요', '돼요', '있고', '하고', '있으며',
+  '모습', '모습입니다', '모습이다', '사진', '사진입니다', '이미지', '장면', '사람', '사람들', '사람이', '사람은', '밝은', '어두운', '실내', '실외', '내부', '외부', '배경', '보이는', '보입니다', '놓인', '놓여', '있음', '없음',
+  '함께', '그리고', '하지만', '그래서', '이렇게', '그렇게', '우리', '여러분', '지금', '오늘', '바로', '정말', '가장', '많은', '많이', '위해', '위한', '통해', '대한', '이런', '그런', '보세요', '같은', '같이', '모두', '다양한']);
 /** #516 후속(로컬 10/24 07:35 '바탕 그림에 이미 글자가 있어 새 제목과 겹침'): 글자가 든 그래픽은 바탕 사진으로 안 씀 — 규칙만(비전 판정은 안 함)
  *  이름·태그에 썸네일(thumb·pin·cover)·표지·카드뉴스·배너·포스터·릴스/쇼츠·목업·캡처·시안 · 폴더 '마케팅/자동 시안'·'마케팅/카드뉴스' · 이름이 문장(?·!·'~요'·'~니다') */
 const GRAPHIC = /thumb|썸네일|(^|[^a-z])pin([^a-z]|$)|(^|[^a-z])cover|표지|카드\s*뉴스|card\s*news|배너|banner|포스터|poster|shorts|reels|쇼츠|릴스|목업|mockup|캡처|screenshot|스크린샷|시안/i;
@@ -94,6 +98,10 @@ export const photoStrongText = (r: Parameters<typeof photoText>[0]) => `${r.titl
  *  AI 설명 없이 자료실 설명이 파일 이름뿐인 사진. 사람이 바탕으로 고른 사진('시안 바탕' 폴더·'글자없음' 태그)은 그대로 씀 */
 const UNKNOWN_RE = /내용\s*(을\s*)?(확인|파악|식별|판독)\s*(이\s*)?(불가|불능|어렵|어려|안\s*됨|할 수 없)|확인\s*필요|확인필요|식별\s*불가|판독\s*불가|알 수 없는 (이미지|사진|파일|장면)|무엇(이|인지)\s*(찍혔는지|보이는지)?\s*알 수 없|이미지(를)?\s*(불러올|볼|열)\s*수\s*없/;
 const FILE_NAME_RE = /^(kakaotalk|img|image|photo|dsc|pxl|screenshot|스크린샷|카카오톡)[_\-\s]?[\w\-.]*$|\.(jpe?g|png|webp|heic|gif)$/i;
+/** 12/01 데스크톱(바디랩 비포·애프터·교정 전후): 회원 신체 사진은 자동 시안·영상·참고 사진에 안 씀 — 이름·폴더·태그·설명·AI 설명에 이런 말이 있으면 */
+export const BODY_PHOTO = /비포|애프터|\bbefore\b|\bafter\b|교정\s*(전|후)|체형\s*(변화|교정|비교)|전\s*[·/]?\s*후\s*(사진|비교)|바디\s*프로필|인바디/i;
+export const bodyPhoto = (r: { title: string; folder?: string | null; tags?: string[] | null; description?: string | null; vision?: unknown }) =>
+  BODY_PHOTO.test(`${r.title} ${r.folder ?? ''} ${(r.tags ?? []).join(' ')} ${r.description ?? ''} ${visionOk(r.vision) ? `${r.vision.caption} ${r.vision.scene}` : ''}`);
 export const contentUnknown = (r: { title: string; file_name?: string | null; folder: string; tags?: string[] | null; description?: string | null; vision?: unknown }) => {
   if (markedNoText(r.tags) || (r.folder ?? '').startsWith('마케팅/시안 바탕')) return false;
   const v = visionOk(r.vision) ? r.vision : null;
@@ -145,7 +153,7 @@ export async function photoStock(tenant: string, brandId: string | null): Promis
   const others = otherBrandNames(await otherBrands(tenant, brandId, { site: false })).filter((n) => n !== brand);
   const { blurryPhoto } = await import('./mktPhotos');
   const ok = p.rows.filter((r) => (p.rule?.strict ? own.some((n) => photoHas(r, n)) : !others.some((o) => photoHas(r, o)) || own.some((n) => photoHas(r, n)))
-    && r.source !== 'ai_ref' && !contentUnknown(r) && !blurryPhoto(r.vision) && (backdropOk(r) || bodyOk(r)));
+    && r.source !== 'ai_ref' && !contentUnknown(r) && !bodyPhoto(r) && !blurryPhoto(r.vision) && (backdropOk(r) || bodyOk(r)));
   return { usable: ok.length, unused: ok.filter((r) => !p.used.has(r.id)).length };
 }
 /** #544 사진 순위(점수 높은 순, 같은 점수면 최근 사진) — 피드 틀의 사진 4분할은 앞의 4장 · pool = 미리 읽은 후보(장마다 다시 읽지 않게) */
@@ -164,6 +172,7 @@ async function rankPhotos(c: Content, brand: string, others: string[], text: str
   const brandWords = words([brand, ...others].join(' '));
   const want = new Set([...words(text)].filter((w) => !brandWords.has(w)));
   const wantTitle = [...words(c.title.replace(/^\s*\[시험\]\s*/, ''))].filter((w) => !brandWords.has(w));
+  const wantRel = [...want].filter((t) => !GENERIC_WORDS.has(t));
   const titleHit = (w: string) => wantTitle.some((t) => t === w || (t.length >= 2 && w.length >= 2 && (t.startsWith(w) || w.startsWith(t))));
   // #235 ⓒ 사진 AI 설명(한 줄·장면·태그·읽히는 글자)도 브랜드·낱말 맞추기에 — 낱말 점수는 제한(설명이 긴 사진이 브랜드 사진을 앞지르지 않게) · 흐린 사진 −3
   const has = photoHas;
@@ -180,6 +189,7 @@ async function rankPhotos(c: Content, brand: string, others: string[], text: str
     if (groupForeign(CLASSES, photoStrongText(r), clsAll)) continue;
     if (groupForeign(SCENES, `${r.title} ${(r.tags ?? []).join(' ')}`, scnAll)) continue;
     if (contentUnknown(r)) continue; // 320차 ④: 무엇이 찍혔는지 모르는 사진은 안 씀
+    if (bodyPhoto(r)) continue; // 12/01: 회원 신체 사진(비포·애프터·교정 전후)은 안 씀
     // 바탕 = 고른 사진·AI 가 글자 없는 실사로 본 사진, 블로그 본문 = 글자 든 그래픽·'쓰지 않음'만 빼고 · 288차 '앱 화면 캡처만' 브랜드 = 바탕은 사진 없이, 본문은 화면 캡처만
     if (rule?.src === 'screen' ? mode === 'cover' || !isCapture(r) || markedSkip(r.tags) : mode === 'cover' ? !backdropOk(r) : !bodyOk(r)) {
       if (!(rule?.src === 'scenes' && mode === 'body' && isCapture(r) && !markedSkip(r.tags))) continue; // 293차 앱 화면 + 허용 장면: 화면 캡처는 블로그 본문에
@@ -201,18 +211,26 @@ async function rankPhotos(c: Content, brand: string, others: string[], text: str
     if (mode === 'cover' && visionOk(r.vision) && r.vision.people > 0) score -= 2;
     if (others.some((o) => has(r, o))) score -= 10;
     else if (REAL.test(`${r.title} ${r.folder} ${(r.tags ?? []).join(' ')}`) || (visionOk(r.vision) && r.vision.kind === 'photo')) score += 2;
-    let hitT = 0; let hitB = 0;
-    for (const w of words(`${r.title} ${r.description ?? ''} ${(r.tags ?? []).join(' ')} ${visionText(r.vision)}`)) { if (brandWords.has(w)) continue; if (titleHit(w)) hitT++; else if (want.has(w)) hitB++; } // 188차: 사진 쪽 브랜드 이름도 안 셈('카드브랜드' 사진이 '카드 찍고…' 장과 앞글자로 맞던 것)
+    // D-29: 관련 여부(rel)는 '있습니다·모습·사람' 같은 흔한 말을 빼고 셈 · 본문 낱말은 조사가 붙어도(라운지가 ↔ 라운지) 관련 있음으로만(점수는 예전 그대로)
+    let hitT = 0; let hitB = 0; let rel = 0; let loose = 0;
+    for (const w of words(`${r.title} ${r.description ?? ''} ${(r.tags ?? []).join(' ')} ${visionText(r.vision)}`)) {
+      if (brandWords.has(w)) continue; const g = GENERIC_WORDS.has(w);
+      if (titleHit(w)) { hitT++; if (!g) rel++; } else if (want.has(w)) { hitB++; if (!g) rel++; } else if (!g && !loose && wantRel.some((t) => t.startsWith(w) || w.startsWith(t))) loose = 1;
+    } // 188차: 사진 쪽 브랜드 이름도 안 셈('카드브랜드' 사진이 '카드 찍고…' 장과 앞글자로 맞던 것)
     score += Math.min(6, hitT * 2) + Math.min(4, hitB);
+    // D-29: 낱말은 달라도 글에 나온 시설·수업·장면 묶음의 비슷한 말(사우나 ↔ 찜질방, 독서실 ↔ 스터디카페, 출입 ↔ 게이트)이 사진에 있으면 관련 있음으로 셈
+    const syn = [...facAll, ...clsAll].some((f) => f.re.test(photoStrongText(r))) || scnAll.some((f) => f.re.test(`${r.title} ${(r.tags ?? []).join(' ')}`)) ? 1 : 0;
     if (blurryPhoto(r.vision)) continue; // 282차 #818(대표 "흔들리거나 초점이 안맞음에도 그대로"): 흔들림·초점 나감·화질 나쁨은 아예 안 씀(예전 −3점)
     if (mode === 'body' && visionOk(r.vision) && r.vision.text === 'much') score -= 2; // 로컬 10/25: 안내판 글자가 많은 실사는 본문에 쓰되 뒤로
     if (r.source === 'ai_ref') score -= 3; // 189차: 실사 참고로 생성한 사진은 실사가 다 쓰였을 때만(같은 점수면 실사가 먼저)
-    if (score > -5) out.push({ id: r.id, title: r.title, score, k, vision: r.vision, description: r.description, hit: hitT + hitB, brand: mine(r), scene: r.source === 'video_frame', gen: r.source === 'ai_ref', hash: r.hash ?? null });
+    if (score > -5) out.push({ id: r.id, title: r.title, score, k, vision: r.vision, description: r.description, hit: rel + syn || loose, brand: mine(r), scene: r.source === 'video_frame', gen: r.source === 'ai_ref', hash: r.hash ?? null });
   }
   // 282차 #818 ②(대표 "사진이 문구와 전혀 관련이 없거나 … 실사를 바탕으로 다시 제작하거나 새로 만들어서"): 사진 생성을 켠 회사는 제목·본문 낱말이 사진 이름·설명·태그에
   //  하나도 안 맞는 사진(브랜드만 같음)은 안 씀 → 빈 칸은 실사 참고 생성이 채움. 끈 회사는 예전처럼(#685 '모든 장 실사' — 관련 높은 사진이 앞)
   const seenHash = new Set<string>(); // 317차: 같은 그림은 점수 높은 한 장만
-  return (gen ? out.filter((o) => o.hit > 0 || o.gen) : out).sort((a, b) => b.score - a.score || a.k - b.k) // 같은 점수면 최근 사진(목록 순서)
+  // 대표 12/01 D-29 '내용과 관련 없는 사진은 절대 사용 금지': 표지·블로그 본문·영상 장면 모두 글 낱말이 사진 이름·설명·태그·AI 설명에 하나라도 맞는 사진만(생성 사진은 그 글로 만든 것).
+  //  생성·보정 사진도 같은 기준(그 글을 위해 만든 생성 사진은 고르지 않고 바로 붙음). 맞는 사진이 없으면 빈 칸 → 표지는 단색(수정 요청·자료 요청), 장·본문은 '사진 모자람'. 참고 사진·틀 미리보기(allowUsed)만 예외
+  return (pool?.allowUsed ? out : out.filter((o) => o.hit > 0)).sort((a, b) => b.score - a.score || a.k - b.k) // 같은 점수면 최근 사진(목록 순서)
     .filter((o) => !o.hash || (seenHash.has(o.hash) ? false : (seenHash.add(o.hash), true)));
 }
 

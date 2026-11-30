@@ -336,7 +336,8 @@ export async function materialOf(c: any, brand: any, rule: any, o: { keep?: bool
   // #235 ⓒ 쓸 수 있는 사진 = 사진 AI 설명(없으면 자료실 설명) — 글자 든 그래픽·다른 브랜드 사진 빼고 이 브랜드 사진 먼저
   // #235 ⓑ 블로그 새 원고는 번호 붙은 본문 사진 후보(최대 20장) — 원고가 장면 순서로 '[사진 P번호]' 줄을 넣음. 블로그 수정본은 지난 원고의 사진 줄을 그대로 둠(목록 없음)
   const blog = c.kind === 'blog' || c.channel === 'blog';
-  const blogPhotos = blog && !o.keep ? await (await import('./mktAutoVisual')).blogPhotoCandidates(c, `${c.title} ${topic}`).catch(() => [] as import('./mktAutoVisual').BlogPhoto[]) : [];
+  // D-29(대표 12/01): 블로그 본문 사진 후보는 주제·메인 키워드(블로그가 꼭 쓰는 지역+업종)와 맞는 사진만
+  const blogPhotos = blog && !o.keep ? await (await import('./mktAutoVisual')).blogPhotoCandidates(c, `${c.title} ${topic} ${(((brand?.facts as { keywords?: unknown[] } | null)?.keywords ?? []) as unknown[]).map(String).join(' ')}`).catch(() => [] as import('./mktAutoVisual').BlogPhoto[]) : [];
   const photos = blog ? [] : await (await import('./mktPhotos')).photoLines(c.tenant, brandName(brand), others, 8, await (await import('./mktAutoVisual')).photoRule(c.tenant, c.brand_id));
   const Q = await import('./mktQuality'); const facts = Q.factsOf(brand?.facts); // 로컬 QA 10/24 ⑤ 사실 카드
   // 303차 #869(워크인 글이 대표가 빼라 한 온도조절기 사진에서 주제를 잡음): 브랜드 금지어가 든 사진 설명은 재료에서 뺌

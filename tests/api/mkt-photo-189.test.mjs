@@ -71,8 +71,8 @@ test('189차 ① 빈 칸 채우기(관리자 버튼): 참고 실사 한 번 올�
   assert.equal(hf.models.find((m) => m.id === 'higgsfield-ai/soul/v2/standard').ref, 'image_url', '모델 표에 참고 사진 칸 저장');
   P.ref = await lib('참고브랜드 매장 전경.jpg', await normal(), { vision: V({ caption: '밝은 매장 전경', tags: ['매장', '전경'] }) });
   P.face = await lib('참고브랜드 회원 인터뷰.jpg', await normal(), { vision: V({ caption: '회원 인터뷰', tags: ['회원'], faces: true, people: 1 }) }); // 얼굴 보임 — 참고로도 안 보냄
-  const id = await slot(P.brand, '참고브랜드 새 기구 소식', { at: day(3) });
-  const c1 = await produce(id, '새 기구 소식', SLIDES('새 기구 소식'));
+  const id = await slot(P.brand, '참고브랜드 매장 새 기구 소식', { at: day(3) }); // 대표 12/01 D-29: 표지 실사(매장 전경)와 맞는 낱말
+  const c1 = await produce(id, '매장 새 기구 소식', SLIDES('매장 새 기구 소식'));
   P.a = id;
   assert.equal(c1.status, 'pending', JSON.stringify(c1.quality.issues));
   assert.equal(c1.quality.visual.photoId, P.ref);

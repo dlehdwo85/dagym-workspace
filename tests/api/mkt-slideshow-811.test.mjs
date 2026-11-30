@@ -27,7 +27,8 @@ async function probe(fileId) {
   const d = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(r.stderr); const v = /Video:[^\n]*?(\d{3,4})x(\d{3,4})/.exec(r.stderr);
   return { duration: d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : null, w: v ? +v[1] : null, h: v ? +v[2] : null };
 }
-async function content(kind, body = '아침 7시, 문을 열면 가장 먼저 반겨 주는 곳.\n깨끗한 운동 공간에서 하루를 시작하세요.\n상담은 전화로 편하게 받습니다.\n#다짐') {
+// 대표 12/01 D-29: 자료실 사진(현장 n)과 맞는 글이어야 골라 씀 — 글에 '현장'
+async function content(kind, body = '아침 7시, 문을 열면 가장 먼저 반겨 주는 운동 현장.\n깨끗한 운동 공간에서 하루를 시작하세요.\n상담은 전화로 편하게 받습니다.\n#다짐') {
   const [c] = await sql`insert into mkt_contents (tenant, brand_id, title, channel, kind, status, current_version, created_by)
     values ('default', ${P.brand}, ${`다짐 ${kind} 시험`}, 'instagram', ${kind}, 'pending', 1, ${ctx.ownerId}) returning id`;
   await sql`insert into mkt_versions (content_id, version, body, media_ids, created_by) values (${c.id}, 1, ${body}, ${[]}, ${ctx.ownerId})`;
@@ -102,7 +103,7 @@ test('자동 제작: 브랜드 영상 방법 = 실제 사진 → 릴스 원고 �
   const slots = await sql`select id from mkt_contents where rule_id = ${r.id} order by scheduled_at`;
   assert.ok(slots.length >= 2, String(slots.length));
   const only = async (id) => { await sql`update mkt_contents set produce_at = now() + interval '30 days' where rule_id = ${r.id} and produced_at is null`; await sql`update mkt_contents set produce_at = now() - interval '1 minute' where id = ${id}`; };
-  const body = '아침 7시, 문을 열면 가장 먼저 반겨 주는 곳.\n깨끗한 운동 공간에서 하루를 시작하세요.\n상담은 전화로 편하게 받습니다.';
+  const body = '아침 7시, 문을 열면 가장 먼저 반겨 주는 운동 현장.\n깨끗한 운동 공간에서 하루를 시작하세요.\n상담은 전화로 편하게 받습니다.';
   const draft = say({ title: '아침 운동은 다짐에서', body, brief: '현장 실사', script: ['아침 7시 문 여는 다짐', '깨끗한 운동 공간', '상담은 전화로 편하게'] });
   await only(slots[0].id);
   await ctl({ anthropicReset: true, anthropicQueue: [draft, draft] });

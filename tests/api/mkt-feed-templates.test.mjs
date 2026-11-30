@@ -136,7 +136,8 @@ test('사진 틀: 시안 바탕 사진만(글자 든 그림 빼고) · 4분할 =
   await ctx.owner.ok('PATCH', `/api/marketing/auto/brands/${P.brand}`, { feed: { ...FEED, templates: ['photo_fade', 'grid4'] } });
   const [c] = await sql`insert into mkt_contents (tenant, title, channel, kind, scheduled_at, status, current_version, created_by, auto, produced_at, brand_id, quality)
     values ('default', '피드시험 사진 글', 'instagram', 'feed', now() + interval '9 days', 'pending', 1, ${ctx.ownerId}, true, now(), ${P.brand}, ${sql.json({ passed: true, issues: [] })}) returning id`;
-  await sql`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${c.id}, 1, '라운지가 이렇게 바뀌었습니다\n주민 모임이 늘었습니다.', ${[]}, 'AI 자동 제작', ${ctx.ownerId})`;
+  await sql`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${c.id}, 1, '라운지가 이렇게 바뀌었습니다\n독서실·헬스장·카페·현관도 둘러보세요.', ${[]}, 'AI 자동 제작', ${ctx.ownerId})`;
+  // 대표 12/01 D-29: 글에 나온 장소(라운지·독서실·헬스장·카페·현관) 사진만 바탕 후보 — 4분할 4장·사진 바꾸기 새 사진이 되게 글에 다섯 곳을 다 씀
   const mk = await ctx.owner.ok('POST', `/api/marketing/contents/${c.id}/visual`, {});
   const q1 = (await cur(c.id)).quality.visual;
   assert.ok(['photo_fade', 'grid4'].includes(q1.template), q1.template); assert.ok(mk.template);

@@ -82,8 +82,9 @@ test('② 비슷한 말: 찜질방(사우나)·스터디카페(독서실) 사진
   assert.equal((await sql`select count(*)::int n from mkt_material_requests where brand_id = ${P.b}`)[0].n, 1, '같은 시설 요청은 한 번');
 });
 
+// 대표 12/01 D-29(내용과 관련 없는 사진 절대 금지): 제목에 사진과 맞는 낱말(기구)이 있어야 씀 — 낱말이 하나도 안 맞으면 단색(예전처럼 헬스장 사진으로 채우지 않음)
 test('③ 시설 이름이 없는 제목은 제한 없음(헬스장 사진도 씀) · 헬스장은 기본 시설이라 묶음 아님', async () => {
-  const t = '아침 7시에 문을 엽니다';
+  const t = '아침 7시부터 기구를 쓸 수 있어요';
   const id = await slot(P.b, t, { days: 33 });
   await run([feed(t), feed(t)]);
   const v = (await cur(id)).quality.visual;

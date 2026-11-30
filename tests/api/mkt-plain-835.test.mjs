@@ -109,7 +109,7 @@ test('295차 ③ 단색 틀 키트여도 실사가 있으면 공통 사진 틀�
     return c.id;
   };
   // 가까운 글(위 새 글)에 쓴 사진은 겹침 금지로 빠지므로 한 장 더
-  P.oldPhoto2 = await lib('옛표지짐 스트레칭 구역.jpg', await photo(), { vision: V({ caption: '매트가 깔린 스트레칭 구역', tags: ['매트', '스트레칭'] }) });
+  P.oldPhoto2 = await lib('옛표지짐 스트레칭 구역.jpg', await photo(), { vision: V({ caption: '매트와 기구가 놓인 스트레칭 구역', tags: ['매트', '스트레칭', '기구'] }) }); // 대표 12/01 D-29: 글('기구 사용법')과 맞는 사진
   const a = await mk(P.old, '옛표지짐 주말 운영 안내', day(8));
   const b = await mk(P.none, '사진없는짐 주말 운영 안내', day(8, 2));
   await ctx.owner.ok('POST', '/api/marketing/auto/run', {});

@@ -97,7 +97,8 @@ test('② 사진 생성을 켠 회사: 제목·본문 낱말이 하나도 안 �
   await ctx.owner.ok('PUT', '/api/marketing/auto', { photoGen: false });
   const off = await slot(b2.id, '필라테스 둘째 수업 안내', { day: 3, ago: 3 });
   await ctx.owner.ok('POST', '/api/marketing/auto/run', {});
-  assert.equal((await cur(off)).quality.visual.photoId, room, '생성을 끈 회사는 예전처럼 브랜드 실사 — 단 글에 없는 다른 시설(주차장) 사진은 빼고(323차)');
+  // 대표 12/01 D-29(내용과 관련 없는 사진 절대 금지): 생성을 끈 회사도 낱말이 안 맞는 브랜드 실사(운동 공간)로 채우지 않음 → 사진 없는 표지
+  assert.equal((await cur(off)).quality.visual.photoId ?? null, null, '생성을 꺼도 글과 안 맞는 사진은 안 씀');
 });
 
 test('⑤ 승인 대기 시안: 바탕 사진이 흔들림이면 한 번 다시 그림(다른 선명한 사진) · 선명도를 아직 안 쟀으면 287차부터 그 자리에서 잼', async () => {
@@ -137,7 +138,7 @@ test('286차 #818 ④ 얼굴 모자이크: AI 설명이 얼굴 자리를 알려 
   const b5 = await ctx.owner.ok('POST', '/api/marketing/brands', { name: '얼굴짐' });
   await ctx.owner.ok('PATCH', `/api/marketing/auto/brands/${b5.id}`, { intro: '동네 헬스장', products: '1개월 회원권' });
   const face = await libFile('얼굴짐 회원 사진.jpg', await textured(31));
-  await describe(face, V({ caption: '회원 두 명이 운동하는 모습', tags: ['회원'], faces: true, people: 2, face_boxes: [{ x: 0.3, y: 0.3, w: 0.4, h: 0.4 }] }));
+  await describe(face, V({ caption: '트레이너와 회원 두 명이 수업하는 모습', tags: ['회원'], faces: true, people: 2, face_boxes: [{ x: 0.3, y: 0.3, w: 0.4, h: 0.4 }] })); // D-29: 블로그 주제(트레이너 수업)와 맞는 사진만 본문 후보
   assert.deepEqual((await vis(face)).faceBoxes, [{ x: 0.3, y: 0.3, w: 0.4, h: 0.4 }]);
   const cover = await libFile('얼굴짐 트레이너 수업 공간.jpg', await textured(32)); // 제목 낱말이 맞고 더 최근 → 표지, 본문은 남은 얼굴 사진
   await describe(cover, V({ caption: '트레이너 수업 공간', tags: ['트레이너', '수업'] }));

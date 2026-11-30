@@ -64,7 +64,7 @@ test('297차 ① 단색 표지로 막힌 피드 → AI 마케터 자료 요청 1
   assert.equal(due.d, addDays(seoulToday(), 7), '기한 7일');
   const [n] = await sql`select title, link from notifications where entity_id = ${r.id}`;
   assert.match(n?.title ?? '', /^자료 요청: 자료짐 실사 5장/); assert.equal(n.link, `/s/marketing/materials?r=${r.id}`);
-  P.c2 = await produce(P.gym, '자료짐 주말 운영 안내');
+  P.c2 = await produce(P.gym, '자료짐 주말 매장 입구 안내'); // 대표 12/01 D-29: 받은 사진(매장 입구)과 낱말이 맞아야 다시 그림에 씀
   assert.equal((await cur(P.c2)).quality.visual.plain, true);
   assert.equal((await sql`select count(*)::int as n from mkt_material_requests where brand_id = ${P.gym}`)[0].n, 1, '열린 AI 요청이 있으면 새로 만들지 않음');
   await produce(P.app, '자료앱 새 기능 소식');
