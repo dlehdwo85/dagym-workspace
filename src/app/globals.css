@@ -163,6 +163,8 @@ select { min-height: 2.5rem; line-height: 1.5; padding-top: 0.25rem; padding-bot
 .cal-phone.cal-v-timeGridDay .fc .fc-timegrid-slot { height: 64px; }
 .cal-phone .fc .fc-daygrid-event { white-space: normal; padding: 1px 3px; margin-top: 1px; }
 .cal-phone .fc .fc-daygrid-event .fc-event-main, .cal-phone .fc .fc-daygrid-event .fc-event-main-frame { white-space: normal; min-width: 0; }
+/* 12/01: 휴대폰 월 보기 공휴일 이름은 한 줄(긴 이름이 낱말 가운데서 줄바꿈되지 않게 — 대표 11/26 상시 규칙) */
+.cal-phone .fc .fc-event.holiday .fc-event-main, .cal-phone .fc .fc-event.holiday .fc-event-main-frame { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal-phone .fc .fc-timegrid .fc-daygrid-more-link { font-size: 11px; font-weight: 500; }
 .cal-phone .fc .fc-timegrid .fc-daygrid-body-natural .fc-daygrid-day-events { margin-bottom: 2px; } /* 종일 줄 아래 빈칸(1em) 줄임 */
 .cal-phone .fc .fc-col-header-cell-cushion:has([data-day-head]) { padding: 2px 0; }

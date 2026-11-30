@@ -45,6 +45,8 @@ describe('#1124 담당 고르기', () => {
     assert.deepEqual([t.assignee_id, t.space, await co(t.id), t.due], [ctx.staffA.id, 'sales', [ctx.ownerId], addDays(today, 2)], '주 담당 A · 공동 대표 · 마감 = 고른 다음 연락일');
     const b = await ctx.owner.ok('POST', '/api/sales/work/bulk', { kind: 'bid', ids: ['N1'], status: '연락중', assigneeIds: [ctx.staffA.id] });
     assert.deepEqual([b.tasks, b.results[0].ok], [1, true]);
+    const [au] = await sql`select detail from audit_logs where action = 'sales.bid_handoff' and target_id = 'N1'`;
+    assert.equal(au?.detail?.path, 'bulk', '목록 일괄로 넘김 — 감사 기록에 경로');
     const [bt] = await sql`select assignee_id, title from tasks where sales_ref->>'kind' = 'bid' and sales_ref->>'id' = 'N1' and deleted_at is null`;
     assert.ok(bt.title.startsWith('[입찰]'), bt.title); assert.equal(bt.assignee_id, ctx.staffA.id);
     await put('building_sales_pipeline', { id: 'B3', name: '동탄 새단지', region: '경기', first_seen_at: today });

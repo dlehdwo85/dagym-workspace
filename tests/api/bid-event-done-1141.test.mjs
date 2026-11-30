@@ -28,7 +28,12 @@ before(async () => {
 after(async () => { srv?.proc.kill(); await sql?.end(); });
 
 test('넘기기 일정은 입찰 업무에 연결 · 업무 완료면 tasksDone · 열린 업무가 하나라도 있으면 보임 · 날짜는 맞추지 않음', async () => {
-  const r = await ctx.owner.ok('POST', '/api/sales/work/handoff', { kind: 'bid', id: 'B1141', assigneeIds: [ctx.staffA.id] });
+  const r = await ctx.owner.ok('POST', '/api/sales/work/handoff', { kind: 'bid', id: 'B1141', assigneeIds: [ctx.staffA.id] },
+    { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  // 로컬 11/30 23:45(위례더힐55 추적): 넘기기마다 감사 기록 — 경로·기기 종류(원문 ip 는 감사 기록 칸에만)
+  const [au] = await sql`select actor_id, detail from audit_logs where action = 'sales.bid_handoff' and target_id = 'B1141'`;
+  assert.equal(au?.actor_id, ctx.ownerId);
+  assert.deepEqual([au.detail.path, au.detail.device, au.detail.taskId, au.detail.assignees], ['dialog', '휴대폰 · iOS · Safari', r.taskIds[0], 1]);
   assert.equal(r.eventIds.length, 2, '현장설명회·입찰 마감');
   const task = r.taskIds[0];
   const links = await sql`select et.role, et.sync, et.hide_when_done, e.title from event_tasks et join events e on e.id = et.event_id where et.task_id = ${task} order by e.start_at`;

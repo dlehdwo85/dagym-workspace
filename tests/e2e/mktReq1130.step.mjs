@@ -1,4 +1,4 @@
-// 대표 11/30 D·E(데스크톱 22:30 전달): ① 자동화 › 제작 요청 카드 — 실제 영상 생성 요청(승인 대기)에 대본·참고 사진 썸네일·[원고 전체 보기] → [제작 승인]
+// 대표 11/30 D·E·C(데스크톱 전달): ⓪ 브랜드 키트 실사 재고 숫자 ① 자동화 › 제작 요청 카드 — 실제 영상 생성 요청(승인 대기)에 대본·참고 사진 썸네일·[원고 전체 보기] → [제작 승인]
 // ② 승인함 아래 '이전 요청 기록(운영실)' — 열린 요청 수 · [남은 기록 모두 닫기] → 닫은 기록 보기 → [되돌리기]. PC 1440 · 휴대폰 390 겹침 0(대표 11/26 상시 규칙)
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -40,6 +40,8 @@ export async function mktReq1130({ browser, ctx, sql, BASE, SHOTS, login }) {
     const card = p.getByTestId('auto-request').filter({ hasText: 'E2E1130 아침 운동 릴스' }).first();
     await card.waitFor({ timeout: 20_000 });
     assert.match(await card.innerText(), /실제 영상 생성 약 3크레딧/);
+    // 대표 11/30 C·G: 브랜드 키트 줄에 실사 재고(쓸 수 있는 · 안 쓴)
+    assert.match(await p.getByTestId('auto-brand-stock').first().innerText(), /^실사 \d+장 · 안 쓴 \d+장$/);
     assert.match(await card.innerText(), /대본\n- 아침 7시 문 여는 곳/);
     await card.getByTestId('auto-req-refs').waitFor();
     assert.equal(await card.getByTestId('auto-req-refs').locator('img').count(), 3, '참고 사진 3장');

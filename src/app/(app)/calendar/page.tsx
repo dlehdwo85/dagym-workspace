@@ -86,6 +86,9 @@ function ScopeDialog() {
 }
 
 /** 점검 2026-10-16 ④: 이 기기 기억(localStorage)·화면 폭을 첫 렌더에서 읽으므로 브라우저에서만 그린다(하이드레이션 오류 #418 방지) */
+/** 달력 칸에 보이는 공휴일 짧은 이름(공식 이름이 길어 휴대폰 칸에서 잘리는 것만) */
+const HOLIDAY_SHORT: Record<string, string> = { 기독탄신일: '성탄절' };
+
 function CalendarPage() {
   const T = useTerms(); // 범용화 2단계: 회사별 용어(다짐은 지금 표현 그대로)
   const { dir, user } = useSession();
@@ -340,7 +343,7 @@ function CalendarPage() {
     ...(agenda.data?.items ?? []).filter((x) => !hidden.includes(`space:${x.space}`) && !spaceDup(x)).map((x, i) => ({ id: `space|${x.space}|${i}`, title: `${SPACE_META[x.space].short} · ${x.title}`,
       start: x.time ? `${x.date}T${x.time}:00+09:00` : x.date, ...(x.time ? { end: new Date(Date.parse(`${x.date}T${x.time}:00+09:00`) + 30 * 60000).toISOString() } : {}), allDay: !x.time,
       editable: false, durationEditable: false, backgroundColor: spaceColor(x.space), borderColor: 'transparent', textColor: '#ffffff', classNames: ['space-item'], extendedProps: { type: 'space', item: x } })),
-    ...(hol.data?.holidays ?? []).map((h) => ({ id: `holiday|${h.date}`, title: h.name, start: h.date, allDay: true, editable: false, durationEditable: false,
+    ...(hol.data?.holidays ?? []).map((h) => ({ id: `holiday|${h.date}`, title: HOLIDAY_SHORT[h.name] ?? h.name, /* 12/01: 칸이 좁아 흔히 쓰는 짧은 이름으로 */ start: h.date, allDay: true, editable: false, durationEditable: false,
       backgroundColor: '#fef2f2', borderColor: 'transparent', textColor: '#dc2626', classNames: ['holiday'], extendedProps: { type: 'holiday' } })),
     ...events.filter((e) => !hidden.includes(e.calendarId) && showEvent(e) && (showDone || !evDone(e))).map((e) => ({ // 완료된 업무의 일정·업무 시간 블록은 "완료 보기"를 켤 때만
       id: `${e.id}|${e.originalStart ?? ''}`, title: `${(ABSENCE_KINDS as readonly string[]).includes(e.kind) ? `[${T.event[e.kind as EventKind]}] ` : ''}${cleanTitle(e.title)}${foldTail(foldedBy.get(`${seoulDate(e.start)}|${normT(e.title)}`) ?? [])}`,

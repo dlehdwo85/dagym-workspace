@@ -715,7 +715,14 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
   }
   const M = await import('./marketing');
   const mediaIssue = M.mediaRule(c.channel, kind, mediaIds.length, true);
-  if (mediaIssue && (mediaIds.length || kind === 'blog')) { q.passed = false; q.issues = [...q.issues, mediaIssue]; }
+  if (mediaIssue && (mediaIds.length || kind === 'blog')) {
+    q.passed = false; q.issues = [...q.issues, mediaIssue];
+    // 대표 11/30 B·C: 2장에서 그냥 멈추지 않고 무엇이 모자란지 시안에 — 뺀 장 글(피드·스토리) 또는 블로그 본문 사진 수 + 이 브랜드의 아직 안 쓴 실사 수
+    const stock = await V.photoStock(c.tenant, c.brand_id ?? null).catch(() => null);
+    const short = pages ? V.photoShortIssue(pages, kind === 'story', stock?.unused ?? null)
+      : kind === 'blog' ? `${V.PHOTO_SHORT}블로그 본문 실사 ${Math.max(0, mediaIds.length - 1)}장(기준 3장)${stock ? ` · 이 브랜드 실사 ${stock.usable}장 중 아직 안 쓴 ${stock.unused}장` : ''} — 글에 나온 장면 사진을 자료실에 올리면 다시 채웁니다` : null;
+    if (short) q.issues = [...q.issues, short];
+  }
   const visualIssue = VIDEO_KINDS.includes(kind) ? '영상 시안 제작 중 — 영상이 붙으면 승인 대기로 올라갑니다' : VISUAL_ISSUE_IMAGE;
   const textOnly = textOk(c.channel) && !VIDEO_KINDS.includes(kind); // #1181-2: 스레드·기타(광고 문구)는 글 시안으로 승인
   if (!mediaIds.length && !textOnly && kind !== 'blog') { q.passed = false; q.issues = [...q.issues, visualIssue]; }
@@ -1292,9 +1299,9 @@ async function reviseText(c: any, comment: string, o: { text?: boolean; photo?: 
     }
   }
   // 요청 C §3-3: 사진 수 규칙(자동 제작 피드 3~5장·스토리 3~5프레임·블로그 표지+3장, 사람 글 블로그 2장) — 못 미치면 승인함 대신 수정 요청
-  q.issues = q.issues.filter((x) => !M.MEDIA_RULES.includes(x));
+  q.issues = q.issues.filter((x) => !M.MEDIA_RULES.includes(x) && !x.startsWith(V.PHOTO_SHORT));
   const mediaIssue = M.mediaRule(c.channel, c.kind, media.length, !!c.auto || !!o.fresh);
-  if (mediaIssue) { q.passed = false; q.issues.push(mediaIssue); }
+  if (mediaIssue) { q.passed = false; q.issues.push(mediaIssue); const sh = V.photoShortIssue(pages, c.kind === 'story', (await V.photoStock(c.tenant, c.brand_id ?? null).catch(() => null))?.unused ?? null); if (sh) q.issues.push(sh); } // 대표 11/30 B
   const status = q.passed ? 'pending' : 'changes';
   // 요청 C §3-6(대표 10/25 22:20 '원래 게시일 유지'): 수정본은 원래 게시 시각 그대로 — 승인 마감이 이미 지났으면 다음 슬롯(#540 규칙)으로 옮기고 카드에 '원래 m/d → m/d'
   const movedN = Number(c.quality?.moved ?? 0);
@@ -1348,7 +1355,8 @@ export async function automationView(u: SessionUser) {
   const co = await (await import('./ai/assistant')).usageThisMonth(t);
   // #544(로컬 13:55): 그림·프롬프트가 실제로 쓰는 바탕 색과 출처(피드 틀·영상 끝 화면·브랜드 색·회사 기본 색)를 키트 화면에 그대로
   const D = await import('./mktCarouselDraw');
-  const withDraw = await Promise.all((brands as any[]).map(async (b) => ({ ...b, draw: await D.brandColorInfo(t, b).catch(() => ({ color: null, from: null })) })));
+  const VS = await import('./mktAutoVisual'); // 대표 11/30 C·G: 브랜드별 실사 재고(쓸 수 있는 · 아직 안 쓴)
+  const withDraw = await Promise.all((brands as any[]).map(async (b) => ({ ...b, draw: await D.brandColorInfo(t, b).catch(() => ({ color: null, from: null })), stock: await VS.photoStock(t, b.id).catch(() => null) })));
   // #602(대표 10/25): 고객사에게는 모델 이름·원고 1건 비용·달러 한도·외부 서비스 이름을 빼고 등급 이름·원화·크레딧만(슈퍼관리자·내부 테넌트는 그대로)
   const full = seesInternals(u); const rate = (await import('./ai/provider')).usdKrw();
   const wm = await writeModelInfo(s); const lim = limitsOf(s); const plans = await planTable();

@@ -157,7 +157,17 @@ async function cancelTaskAndEvents(sql: Sql, d: any, actorId: string | null, rea
 
 export const bidHandoffInput = z.object({ id: z.string().min(1).max(100), assigneeIds: z.array(zUuid).min(1).max(10), note: z.string().trim().max(500).optional() });
 /** [입찰 업무로 넘기기] — 담당자 고르기 → 입찰 업무 1건(공동 담당) · 진행 기록 '입찰 진행' · 일정 · 첨부 · 알림. 리드는 만들지 않음 */
-export async function handoffBid(u: SessionUser, i: z.infer<typeof bidHandoffInput>) {
+/** 로컬 11/30 23:45(위례더힐55 '넘긴 적 없는데 넘어가 있음'): 넘기기마다 감사 기록 — 경로(공고 창·목록 일괄)·기기 종류. 원문 ip 는 감사 기록 칸에만(저장소·화면에 안 씀) */
+export type HandoffVia = { path: 'dialog' | 'bulk'; ua?: string | null; ip?: string | null };
+export function deviceOf(ua: string | null | undefined): string {
+  const s = String(ua ?? '');
+  if (!s) return '알 수 없음';
+  if (/HeadlessChrome|Playwright|puppeteer|node-fetch|undici|curl|python-requests|axios/i.test(s)) return '자동 도구';
+  const app = /WorkInApp/i.test(s); const os = /iPhone|iPad|iOS/i.test(s) ? 'iOS' : /Android/i.test(s) ? 'Android' : /Windows/i.test(s) ? 'Windows' : /Mac OS X|Macintosh/i.test(s) ? 'Mac' : /Linux/i.test(s) ? 'Linux' : '기타';
+  const br = app ? '앱' : /Edg\//.test(s) ? 'Edge' : /Whale/i.test(s) ? 'Whale' : /SamsungBrowser/i.test(s) ? '삼성 인터넷' : /Chrome\//.test(s) ? 'Chrome' : /Firefox\//.test(s) ? 'Firefox' : /Safari\//.test(s) ? 'Safari' : '기타 브라우저';
+  return `${/Mobi|iPhone|Android/i.test(s) && !/iPad/i.test(s) ? '휴대폰' : /iPad|Tablet/i.test(s) ? '태블릿' : 'PC'} · ${os} · ${br}`;
+}
+export async function handoffBid(u: SessionUser, i: z.infer<typeof bidHandoffInput>, via?: HandoffVia) {
   await assertSpace(u, 'sales'); const t = tenantOf(u); const sql = db();
   const [row] = await sql<{ row: any }[]>`select row from sales_src_rows where scope = 'global' and tbl = 'procurement_notices' and src_id = ${i.id} and not gone`;
   if (!row) throw notFound('대상을 찾을 수 없습니다');
@@ -238,6 +248,7 @@ export async function handoffBid(u: SessionUser, i: z.infer<typeof bidHandoffInp
   auto.attachSourceFilesLater(u, { kind: 'bid', id: i.id, taskIds: [task.id] });
   await notify(sql, { userIds: ids.filter((x) => x !== u.id), type: 'task_assigned', space: 'sales', title: `입찰 업무: ${name.slice(0, 60)}`,
     body: `${u.name}님이 입찰 공고를 업무로 넘겼습니다. 기한 ${fmtDue({ day: due, time: dueTime })}${ids.length > 1 ? ` · 공동 담당 ${ids.length}명` : ''}`, link: `/tasks/${task.id}`, entityType: 'task', entityId: task.id, actorId: u.id, push: true, dedupeKey: `sales:bid:${i.id}:${task.id}` } as never).catch(() => {});
+  await audit(sql, u.id, 'sales.bid_handoff', 'sales_bid', i.id, { tenant: t, taskId: task.id, assignees: ids.length, path: via?.path ?? '기타', device: deviceOf(via?.ua) }, via?.ip ?? null).catch(() => {});
   return { status: BID_STATUS, leadId: null, taskId: task.id, taskIds: [task.id], eventIds: Object.values(events), eventErrors, due, dueTime, dueText: fmtDue({ day: due, time: dueTime }), dates: future.map((m) => ({ label: m.label, day: m.w.day })), files, merged: prev.length, reused: !!reuse };
 }
 

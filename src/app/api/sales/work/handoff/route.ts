@@ -1,4 +1,4 @@
-import { handler, body } from '@/lib/api';
+import { handler, body, clientIp } from '@/lib/api';
 import { handoff, handoffInput, handoffPeople } from '@/lib/sales/handoff';
 import { bidSchedulePreview } from '@/lib/sales/bidTasks';
 
@@ -8,4 +8,4 @@ export const GET = handler(async ({ req, user }) => {
   const id = sp.get('id');
   return sp.get('kind') === 'bid' && id ? { ...out, schedule: await bidSchedulePreview(id) } : out;
 });
-export const POST = handler(async ({ req, user }) => handoff(user, await body(req, handoffInput)));
+export const POST = handler(async ({ req, user }) => handoff(user, await body(req, handoffInput), { path: 'dialog', ua: req.headers.get('user-agent'), ip: clientIp(req) }));

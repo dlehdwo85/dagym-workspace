@@ -131,11 +131,13 @@ test('188차 ④ 겹침 금지 — 같은 브랜드 가까운 글은 표지·장
   assert.equal(c.quality.pages[2].photoId, P.work2, JSON.stringify(c.quality.pages));
   assert.ok(!used(c).includes(P.work), '다른 브랜드라도 앞뒤 2일 안 글의 사진은 안 씀');
   assert.equal(c.quality.visual.photoId, P.gate);
-  // 다른 브랜드·일주일 뒤 글: 같은 브랜드 가까운 글(위 글)이 쓴 표지·새 창고 사진은 빼고, 먼 다른 브랜드 글의 창고 사진은 다시 씀
+  // 다른 브랜드·일주일 뒤 글: 같은 브랜드 가까운 글(위 글)이 쓴 표지·새 창고 사진은 빼고
+  //  대표 11/30 G: 먼 다른 브랜드 글이 쓴 창고 사진도 다시 쓰지 않음(188차는 다시 썼음) → 창고 장은 빼고 시안에 '사진 모자람'
   P.counter = await lib('옆브랜드 카운터.jpg', await normal(), { vision: V({ caption: '안내 카운터', tags: ['카운터'] }) });
   const d = await produce(await slot(P.other, '옆브랜드 다음 주 소식', { at: day(10) }), '다음 주 소식', SLIDES('다음 주 소식'));
   assert.equal(d.quality.visual.photoId, P.counter, '같은 브랜드 가까운 글의 표지(입구)는 다시 안 씀');
-  assert.equal(d.quality.pages[2].photoId, P.work, JSON.stringify(d.quality.pages));
+  assert.ok(!used(d).includes(P.work), `다른 글이 쓴 사진은 다시 안 씀: ${JSON.stringify(d.quality.pages)}`);
+  assert.ok(!(d.quality.pages ?? []).some((p) => /창고/.test(p.title) && p.photoId), '창고 장은 사진 없이 남기지 않음');
 });
 
 test('188차 ⑤ 영상 장면: 자료실 영상 → 장면 사진 3장(2초·가운데·끝 무렵) + AI 설명 + 영상 설명 · AI 영상 건너뜀 · 깨진 영상 실패 기록 · 관리자만 · 장면 사진도 시안 실사 후보', async () => {

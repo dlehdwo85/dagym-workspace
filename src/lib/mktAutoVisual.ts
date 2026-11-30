@@ -104,7 +104,7 @@ export const contentUnknown = (r: { title: string; file_name?: string | null; fo
 };
 /** 188차: 사진 후보(자료실 전체 — mktPhotos.poolCond, 마케팅 공간 먼저·최근 순 400장) + 최근 30일 다른 글에 쓴 사진(표지·4분할·장 사진·붙은 미디어) — 한 글을 그리는 동안 한 번만 읽음 */
 /** gen = 회사 설정 '사진이 모자라면 실사 참고로 생성'(282차 #818 ② — 켠 회사만 관련 없는 사진 대신 빈 칸 → 생성) */
-export type Pool = { rows: PoolRow[]; used: Set<string>; gen?: boolean; rule?: PhotoRule };
+export type Pool = { rows: PoolRow[]; used: Set<string>; gen?: boolean; rule?: PhotoRule; allowUsed?: boolean }; // allowUsed = 참고 사진처럼 쓴 사진도 되는 경우(대표 11/30 G)
 async function loadPool(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>): Promise<Pool> {
   const sql = db(); const { poolCond } = await import('./mktPhotos');
   const rows = await sql<PoolRow[]>`select id, coalesce(nullif(title, ''), file_name) as title, file_name, description, folder, tags, vision, space, source, content_hash as hash,
@@ -114,7 +114,7 @@ async function loadPool(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>): Promise
     cross join lateral unnest(coalesce(v.media_ids::text[], '{}') || array[k.quality->'visual'->>'photoId']
       || array(select jsonb_array_elements_text(case when jsonb_typeof(k.quality->'visual'->'photoIds') = 'array' then k.quality->'visual'->'photoIds' else '[]'::jsonb end))
       || array(select pg->>'photoId' from jsonb_array_elements(case when jsonb_typeof(k.quality->'pages') = 'array' then k.quality->'pages' else '[]'::jsonb end) pg)) as u(x)
-    where k.tenant = ${c.tenant} and k.id <> ${c.id} and k.status <> 'canceled' and coalesce(k.scheduled_at, k.created_at) > now() - interval '30 days' and u.x is not null`).map((r) => r.id));
+    where k.tenant = ${c.tenant} and k.id <> ${c.id} and k.status <> 'canceled' and u.x is not null`).map((r) => r.id)); // 대표 11/30 G: 한 번 시안·게시에 쓴 실사는 다시 안 씀(예전 30일 안 −4점) — 휴지통·보관 글은 셈에서 뺌
   const [st] = await sql<{ photo_gen: boolean | null; auto_pause: boolean | null }[]>`select photo_gen, auto_pause from mkt_settings where tenant = ${c.tenant}`.catch(() => []);
   return { rows, used, gen: (await import('./mktManual')).genAllowed(st), rule: await photoRule(c.tenant, c.brand_id) };
 }
@@ -127,12 +127,27 @@ export async function refPhotos(c: Content, text: string, pool?: Pool): Promise<
   const others = otherBrandNames(await otherBrands(c.tenant, c.brand_id, { site: false })).filter((n) => n !== brand);
   const p = pool ?? (await loadPool(c));
   const byId = new Map(p.rows.map((r) => [r.id, r]));
-  return (await rankPhotos(c, brand, others, text, new Set(), 'cover', { ...p, gen: false })).filter((r) => { // 참고 사진은 문구 관련성 거르기 없이(같은 브랜드 실사 결만 참고)
+  return (await rankPhotos(c, brand, others, text, new Set(), 'cover', { ...p, gen: false, allowUsed: true })).filter((r) => { // 참고 사진은 문구 관련성 거르기 없이(같은 브랜드 실사 결만 참고)
     const row = byId.get(r.id); const v = row?.vision as { kind?: string; faces?: boolean; promo?: boolean; quality?: string } | undefined;
     return !!row && row.source !== 'ai_ref' && visionOk(row.vision) && v?.kind === 'photo' && !v.faces && !v.promo && v.quality !== 'poor' && (r.brand || !brand);
   }).map((r) => ({ id: r.id, title: r.title, caption: String((byId.get(r.id)!.vision as { caption?: string }).caption ?? '') }));
 }
 export const photoPool = (c: Pick<Content, 'tenant' | 'id' | 'brand_id'>) => loadPool(c);
+/**
+ * 대표 11/30 C·G: 브랜드별 실사 재고 — usable = 이 브랜드 이름이 든(브랜드 하나뿐이면 이름 없는 사진도) 무엇이 찍혔는지 알고 흔들리지 않은 실사,
+ * unused = 그중 아직 어느 시안·게시에도 안 쓴 것(쓴 사진은 다시 안 씀). 화면 숫자는 대략(장마다 시설·장면 규칙은 글에 따라 더 거름)
+ */
+export async function photoStock(tenant: string, brandId: string | null): Promise<{ usable: number; unused: number }> {
+  const [b] = brandId ? await db()<{ name: string }[]>`select name from mkt_brands where id = ${brandId} and tenant = ${tenant}` : [];
+  const brand = (b?.name ?? '').replace(/^\s*\[시험\]\s*/, '').trim();
+  const p = await loadPool({ tenant, id: '00000000-0000-0000-0000-000000000000', brand_id: brandId });
+  const own = p.rule?.own.length ? p.rule.own : brand ? [brand] : [];
+  const others = otherBrandNames(await otherBrands(tenant, brandId, { site: false })).filter((n) => n !== brand);
+  const { blurryPhoto } = await import('./mktPhotos');
+  const ok = p.rows.filter((r) => (p.rule?.strict ? own.some((n) => photoHas(r, n)) : !others.some((o) => photoHas(r, o)) || own.some((n) => photoHas(r, n)))
+    && r.source !== 'ai_ref' && !contentUnknown(r) && !blurryPhoto(r.vision) && (backdropOk(r) || bodyOk(r)));
+  return { usable: ok.length, unused: ok.filter((r) => !p.used.has(r.id)).length };
+}
 /** #544 사진 순위(점수 높은 순, 같은 점수면 최근 사진) — 피드 틀의 사진 4분할은 앞의 4장 · pool = 미리 읽은 후보(장마다 다시 읽지 않게) */
 async function rankPhotos(c: Content, brand: string, others: string[], text: string, exclude: Set<string> = new Set(), mode: 'cover' | 'body' = 'cover', pool?: Pool, facText?: string) {
   const { outsideOk, blurryPhoto, facesToHide } = await import('./mktPhotos');
@@ -158,6 +173,7 @@ async function rankPhotos(c: Content, brand: string, others: string[], text: str
   const goneHash = new Set(rows.filter((r) => r.hash && exclude.has(r.id)).map((r) => r.hash as string));
   for (const [k, r] of rows.entries()) {
     if (exclude.has(r.id) || (r.hash && goneHash.has(r.hash))) continue;
+    if (used.has(r.id) && !pool?.allowUsed) continue; // 대표 11/30 G: 다른 글(시안·게시)에 쓴 실사는 다시 안 씀 — 모자라면 그 장을 빼고 '사진 모자람'으로 알림
     if (fac.length && !facilityMatch(photoText(r), fac)) continue; // 320차: 제목의 시설이 아닌 사진은 안 씀(다른 시설 사진으로 채우지 않음)
     if (facilityForeign(photoStrongText(r), facAll)) continue; // 323차: 글에 없는 다른 시설(카페·주차장·사우나…) 사진은 안 씀
     // 329차(대표 11/02 결정 2 '수업 이름·장면까지 장마다'): 장 글에 없는 다른 수업(요가 장에 스피닝)·다른 장면(상담 장에 청소) 사진은 안 씀 — 수업은 사진 쪽 강한 글, 장면은 이름·태그로만
@@ -190,7 +206,6 @@ async function rankPhotos(c: Content, brand: string, others: string[], text: str
     score += Math.min(6, hitT * 2) + Math.min(4, hitB);
     if (blurryPhoto(r.vision)) continue; // 282차 #818(대표 "흔들리거나 초점이 안맞음에도 그대로"): 흔들림·초점 나감·화질 나쁨은 아예 안 씀(예전 −3점)
     if (mode === 'body' && visionOk(r.vision) && r.vision.text === 'much') score -= 2; // 로컬 10/25: 안내판 글자가 많은 실사는 본문에 쓰되 뒤로
-    if (used.has(r.id)) score -= 4;
     if (r.source === 'ai_ref') score -= 3; // 189차: 실사 참고로 생성한 사진은 실사가 다 쓰였을 때만(같은 점수면 실사가 먼저)
     if (score > -5) out.push({ id: r.id, title: r.title, score, k, vision: r.vision, description: r.description, hit: hitT + hitB, brand: mine(r), scene: r.source === 'video_frame', gen: r.source === 'ai_ref', hash: r.hash ?? null });
   }
@@ -532,6 +547,15 @@ export async function redrawActionPages(c: Content & { quality?: any }, pages: C
 /** 303차 #869: drawPages 가 사진이 없어 뺀 장 수(그 pages 배열 기준) — 판 메모에 '사진 없는 장 n장 뺌' */
 const droppedPages = new WeakMap<CardPage[], number>();
 export const droppedOf = (pages: CardPage[] | null | undefined) => (pages ? droppedPages.get(pages) ?? 0 : 0);
+/** 대표 11/30 B: 뺀 장의 글(어떤 장면 사진이 모자랐는지) — 시안 '사진 모자람' 줄·자료 요청에 */
+const droppedTitles = new WeakMap<CardPage[], string[]>();
+export const PHOTO_SHORT = '사진 모자람 — ';
+/** 장 수가 모자란 시안에 남기는 줄: 뺀 장 글 + 이 브랜드의 아직 안 쓴 실사 수 → 무엇을 올리면 되는지 */
+export function photoShortIssue(pages: CardPage[] | null | undefined, story: boolean, unused?: number | null): string | null {
+  const t = pages ? droppedTitles.get(pages) ?? [] : [];
+  if (!t.length) return null;
+  return `${PHOTO_SHORT}${story ? '프레임' : '카드'} 글과 맞는 이 브랜드 실사가 없어 ${t.length}장을 뺐습니다: ${t.map((x) => `「${cutAt(x, 20)}」`).join('·')}${typeof unused === 'number' ? ` · 아직 안 쓴 실사 ${unused}장` : ''} — 이 장면 사진을 자료실에 올리면 다시 채웁니다`;
+}
 export function photoSlots(pages: CardPage[], story = false): number[] {
   // 181차(로컬 10/26 14:00 ⓐ): 스토리 마지막 프레임은 행동 프레임(원고 규칙 = 문의·저장·프로필) — 카드뉴스 cta 장처럼 사진을 안 깖
   return pages.map((p, k) => (p.role === 'cta' || (story && k === pages.length - 1) ? -1 : k)).filter((k) => k >= 0);
@@ -594,10 +618,11 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
       (await (await import('./mktPhotoGen')).regenInfo().catch(() => ({ ready: false }))).ready : false;
     if (empty.length && !st.plain_fill && !genOk) {
       const drop = new Set(empty);
+      const lost = empty.map((k) => pages[k].title).filter(Boolean);
       const kept = pages.filter((_, k) => !drop.has(k));
       pages.splice(0, pages.length, ...kept);
-      droppedPages.set(pages, empty.length);
-      await (await import('./mktMaterials')).needMaterial(c as never, `${story ? '스토리 프레임' : '카드뉴스 장'}에 깔 이 브랜드 실사가 모자라 그 장을 뺐습니다`).catch(() => null);
+      droppedPages.set(pages, empty.length); droppedTitles.set(pages, lost);
+      await (await import('./mktMaterials')).needMaterial(c as never, `${story ? '스토리 프레임' : '카드뉴스 장'}에 깔 이 브랜드 실사가 모자라 그 장을 뺐습니다${lost.length ? ` — 필요한 장면: ${lost.map((x) => `「${cutAt(x, 20)}」`).join('·')}` : ''}`).catch(() => null);
     }
   }
   const safe = safeTitle(c); const n = pages.length + 1; const ids: string[] = [];
@@ -810,7 +835,7 @@ async function attachVisual(c: Content, fileId: string, note: string, actorId: s
     const rule = M.mediaRule(c.channel, c.kind, media.length, !!c.auto);
     // 295차 #835: 표지가 단색 바탕 + 글자뿐(피드·스토리)이면 승인함에 못 올림 — 표지를 그대로 둔 새 버전(keep)은 예전 표시 그대로
     const plainBlock = (more.keep ? !!q.visual?.plain : !!more.plain) && plainCoverOf(c);
-    const issues = [...((q.issues ?? []) as string[]).filter((x) => !VISUAL_ISSUE.test(x) && !M.MEDIA_RULES.includes(x) && x !== PLAIN_ISSUE), ...(rule ? [rule] : []), ...(plainBlock ? [PLAIN_ISSUE] : [])];
+    const issues = [...((q.issues ?? []) as string[]).filter((x) => !VISUAL_ISSUE.test(x) && !M.MEDIA_RULES.includes(x) && x !== PLAIN_ISSUE && !x.startsWith(PHOTO_SHORT)), ...(rule ? [rule] : []), ...(plainBlock ? [PLAIN_ISSUE] : [])];
     const onlyVisual = q.passed === false && (q.issues ?? []).length > 0 && !issues.length;
     const status = (rule || plainBlock) && ['pending', 'changes'].includes(cur.status) ? 'changes' : cur.status === 'changes' && onlyVisual ? 'pending' : cur.status;
     const kept: Record<string, unknown> = { ...(q.visual ?? {}) }; delete kept.bodyIds;
@@ -1141,7 +1166,7 @@ export async function feedPreview(u: SessionUser, id: string, i: { feed?: import
     prices: real.prices.length >= 2 ? real.prices : [{ label: '1개월', value: '금액' }, { label: '3개월', value: '금액' }, { label: '6개월', value: '금액' }] };
   const fake = { id: '00000000-0000-0000-0000-000000000000', tenant: t, brand_id: id, title, channel: 'instagram', kind: 'feed', created_by: null, current_version: 0 };
   // 318차(로컬 11/01 '4칸 틀만 지정해서 그려 볼 시험 경로'): 미리보기도 실제 표지와 같은 규칙 — 같은 그림·같은 영상 장면은 한 장씩(317차), 얼굴은 가린 사본·자리 모르면 뺌(314차)
-  const ranked = await distinctPhotos(await rankPhotos(fake, brand, others, `${title} ${body}`), 4);
+  const ranked = await distinctPhotos(await rankPhotos(fake, brand, others, `${title} ${body}`, new Set(), 'cover', { ...(await loadPool(fake)), allowUsed: true }), 4); // 미리보기는 쓴 사진도(대표 11/30 G 는 실제 시안만)
   const files = (await Promise.all(ranked.map(async (p) => {
     const raw = await libBytes(t, p.id, /^image\//).catch(() => null);
     const masked = raw ? await maskedBytes(t, p.id, raw.data) : null;
