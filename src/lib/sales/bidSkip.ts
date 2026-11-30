@@ -96,7 +96,7 @@ export async function trashCanceledBid(sql: Sql, tenant: string, noticeId: strin
   const to = pickPeople(d, r.tasks, r.co);
   const name = String(d?.bid_name ?? r.tasks[0]?.title ?? '입찰 공고').replace(/^\[입찰\]\s*/, '').slice(0, 60);
   if (to.length) await notify(sql, { userIds: to, type: 'bid_update', space: 'sales', title: `공고 취소: ${name}`,
-    body: `발주처가 이 공고를 취소했습니다${c.day ? `(${c.day})` : ''}${c.reason ? ` — 사유: ${c.reason.slice(0, 100)}` : ''}. 업무 ${r.taskIds.length}건은 휴지통(30일 안에 되살릴 수 있음), 일정 ${r.events}건은 지웠습니다. 재공고가 올라오면 그때 다시 넘겨 주세요.`,
+    body: `발주처가 이 공고를 취소했습니다${c.day ? `(${c.day})` : ''}${c.reason ? ` — 사유: ${c.reason.slice(0, 100)}` : ''}. 업무 ${r.taskIds.length}건은 휴지통(30일 안에 되살릴 수 있음), 일정 ${r.events}건은 지웠습니다. 30일 안에 같은 공고가 다시 올라오면(재공고) 업무와 일정을 자동으로 다시 엽니다.`,
     link: `/s/sales/hub?tab=bids&bt=all&bq=${encodeURIComponent(noticeId)}`, entityType: 'task', entityId: r.taskIds[0] ?? null, actorId: null, push: true, dedupeKey: `sales:bid:cancel-trash:${noticeId}` } as never).catch(() => {});
   return r;
 }

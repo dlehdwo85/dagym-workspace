@@ -484,6 +484,96 @@ async function groupsOf(sql: Sql, rows: { id: string; row: any }[]) {
   for (const m of more) { const k = noKey(m.row).key; for (const id of (k && keys.get(k)) || []) { const g = out.get(id)!; if (!g.some((x) => String(x.id) === m.src_id)) g.push({ ...m.row, id: m.src_id }); } }
   return out;
 }
+/**
+ * 로컬 11/30(위례더힐55 — 11/26 취소 · 11/27 재공고): 취소된 공고 뒤에 올라온 살아 있는 재공고 — 같은 원천 · 표시를 뺀 같은 제목 · 같은 발주처(단지) · 60일 안.
+ * 정기 점검의 묶음(groupsOf)은 나라장터 차수만 잇기 때문에 K-apt 재공고를 못 봐서, 재공고가 이미 올라왔는데도 취소로 닫았다. 없으면 null.
+ */
+const RENOTICE_DAYS = 60;
+const UUID = /^[0-9a-f-]{36}$/i;
+const postDayOf = (r: any) => String(pick(r, 'posted_date', 'notice_date', 'posted_at', 'published_at') ?? pick(r, 'first_seen_at') ?? '').slice(0, 10);
+export async function liveRenotice(sql: Sql, id: string, row: any): Promise<any | null> {
+  const st = String(row?.source_type ?? ''); const k = renoticeKey(row); const org = pick(row, 'issuer', 'facility_name', 'complex_name', 'agency');
+  const base = postDayOf(row); if (!st || !k || !org || !base) return null;
+  const until = ymd(new Date(Date.parse(`${base}T00:00:00Z`) + RENOTICE_DAYS * 864e5));
+  const cand = await sql<{ src_id: string; row: any }[]>`select src_id, row from sales_src_rows where scope = 'global' and tbl = 'procurement_notices' and not gone and src_id <> ${id}
+    and row->>'source_type' = ${st} and (row->>'issuer' = ${String(org)} or row->>'facility_name' = ${String(org)} or row->>'complex_name' = ${String(org)} or row->>'agency' = ${String(org)}) limit 200`;
+  const after = cand.map((c) => ({ ...c.row, id: c.src_id })).filter((r) => renoticeKey(r) === k && !isCancel(r) && postDayOf(r) > base && postDayOf(r) <= until)
+    .sort((a, b) => postDayOf(a).localeCompare(postDayOf(b)));
+  return after[after.length - 1] ?? null;
+}
+
+/**
+ * 로컬 11/30(위례더힐55): 진행 기록·입찰 업무를 재공고로 옮김 — 재공고 카드에 진행 기록이 보이고, 정기 점검이 재공고 날짜·첨부·고정 칸을 따라감.
+ * 업무의 예전(취소) 공고 첨부는 '[이전·취소 공고]'로 이름만 표시하고 재공고 첨부를 붙임. 재공고에 이 회사 진행 기록이 따로 있으면 옮기지 않음(false).
+ */
+async function moveToRenotice(sql: Sql, rec: { tenant: string; src_id: string; data: any }, fromId: string, re: any, taskIds: string[]) {
+  const toId = String(re.id);
+  if ((await sql`select 1 from sales_work_records where tenant = ${rec.tenant} and src_tbl = ${SRC} and ref_id = ${toId} and src_id <> ${rec.src_id} limit 1`).length) return false;
+  const [cur] = await sql<{ data: any }[]>`select data from sales_work_records where tenant = ${rec.tenant} and src_tbl = ${SRC} and src_id = ${rec.src_id}`;
+  const nd = { ...(cur?.data ?? rec.data ?? {}), notice_id: toId, bid_prev_notice: fromId };
+  await sql`update sales_work_records set ref_id = ${toId}, data = ${sql.json(nd)}, updated_at = now() where tenant = ${rec.tenant} and src_tbl = ${SRC} and src_id = ${rec.src_id}`;
+  const info = await bidInfoOf(sql, toId, re).catch(() => null);
+  const ids = taskIds.filter((x) => UUID.test(x));
+  if (ids.length) {
+    await sql`update tasks set sales_ref = (coalesce(sales_ref, '{}'::jsonb) - 'cancel') || ${sql.json({ id: toId, prevNotice: fromId, ...(info ? { bidInfo: info } : {}) } as never)}, updated_at = now(), version = version + 1
+      where id = any(${ids}::uuid[])`;
+    await sql`update attachments set doc_title = '[이전·취소 공고] ' || coalesce(nullif(doc_title, ''), file_name) where task_id = any(${ids}::uuid[]) and source = 'sales_auto' and coalesce(doc_title, '') not like '[이전·취소 공고]%'`;
+    const actor = (await actorOf(sql, rec.data?.handoff_by)) ?? (await actorOf(sql, Array.isArray(rec.data?.assignees) ? rec.data.assignees[0] : null));
+    if (actor) (await import('./autoAttach')).attachSourceFilesLater(actor, { kind: 'bid', id: toId, taskIds: ids });
+    for (const x of ids) await activity(sql, 'task', x, null, 'updated', { reason: 'renotice_moved', notice: { from: fromId, to: toId } }).catch(() => {});
+  }
+  return true;
+}
+
+/**
+ * 로컬 11/30(b): 정기 점검이 '공고 취소'로 자동으로 닫은 입찰(30일 안)에 살아 있는 재공고가 올라오면 다시 엶 — 휴지통의 입찰 업무·자동 업무(하위 포함)와 함께 지운 일정을 되살리고
+ * 진행 기록은 '입찰 진행'으로(마감·일정은 이어지는 정기 점검이 재공고 날짜로 맞춤). 사람이 직접 바꾼 상태(bid_canceled_at 없는 '공고 취소'·다른 상태)는 그대로.
+ */
+export async function renoticeReopen(sql: Sql = db()) {
+  const recs = await sql<{ tenant: string; src_id: string; ref_id: string | null; data: any }[]>`select tenant, src_id, ref_id, data from sales_work_records
+    where src_tbl = ${SRC} and status = ${BID_RESULT_STATUS.canceled} and data ? 'bid_task_id' and data ? 'bid_canceled_at'
+      and (data->>'bid_canceled_at')::timestamptz > now() - interval '30 days' order by updated_at limit 100`;
+  let reopened = 0;
+  for (const rec of recs) {
+    const id = String(rec.ref_id ?? rec.data?.notice_id ?? ''); if (!id) continue;
+    const [own] = await sql<{ row: any }[]>`select row from sales_src_rows where scope = 'global' and tbl = 'procurement_notices' and src_id = ${id}`;
+    const re = own ? await liveRenotice(sql, id, own.row) : null; if (!re) continue;
+    const d = { ...(rec.data ?? {}) }; const canceledAt = String(d.bid_canceled_at);
+    const tasks = await sql<{ id: string; deleted_at: Date; title: string; assignee_id: string | null; requested_by: string | null }[]>`select t.id, t.deleted_at, t.title, t.assignee_id, t.requested_by from tasks t
+      join users cu on cu.id = t.created_by and cu.tenant = ${rec.tenant}
+      where t.parent_id is null and t.deleted_at is not null and t.purged_at is null and t.deleted_at >= ${canceledAt}::timestamptz - interval '10 minutes'
+        and (t.id = ${UUID.test(String(d.bid_task_id)) ? d.bid_task_id : null} or (t.sales_ref->>'kind' = 'bid' and t.sales_ref->>'id' = ${id} and coalesce(t.sales_ref->>'manual', '') <> 'true'))`;
+    const back: string[] = [];
+    for (const t of tasks) {
+      const ids = (await sql<{ id: string }[]>`update tasks set deleted_at = null, updated_at = now(), version = version + 1 where id = ${t.id} or (parent_id = ${t.id} and deleted_at = ${t.deleted_at}) returning id`).map((x) => x.id);
+      back.push(...ids);
+      await activity(sql, 'task', t.id, null, 'restored', { reason: 'renotice', noticeId: re.id, cancelNoticeId: id }).catch(() => {});
+    }
+    if (back.length) { const { unhideTaskBlocks } = await import('../tasks'); await unhideTaskBlocks(sql, back); }
+    // 함께 지운 연결 일정(통째로 지운 것만 — 회차 하나 지운 것은 그대로)
+    const evs = back.length ? await sql<{ id: number; event_id: string }[]>`select id, event_id from task_event_deletions where task_id = any(${back}::uuid[]) and restored_at is null and occurrence_start is null and deleted_at >= ${canceledAt}::timestamptz - interval '10 minutes'` : [];
+    for (const e of evs) {
+      await sql`update events set deleted_at = null, updated_at = now(), version = version + 1 where id = ${e.event_id} and deleted_at is not null`;
+      await sql`update task_event_deletions set restored_at = now() where id = ${e.id}`;
+    }
+    const cancelDay = String(d.bid_cancel_day ?? '') || canceledAt.slice(0, 10);
+    delete d.bid_canceled_at; delete d.bid_cancel_reason; if (d.bid_result === 'canceled') d.bid_result = null;
+    const nd = { ...d, status: BID_STATUS, bid_reopened: { at: new Date().toISOString(), renotice: re.id, renoticeDay: postDayOf(re), canceledAt, tasks: tasks.length, events: evs.length } };
+    await sql`update sales_work_records set status = ${BID_STATUS}, data = ${sql.json(nd)}, updated_at = now() where tenant = ${rec.tenant} and src_tbl = ${SRC} and src_id = ${rec.src_id}`;
+    const moved = await moveToRenotice(sql, { ...rec, data: nd }, id, re, [...new Set([...(UUID.test(String(d.bid_task_id)) ? [String(d.bid_task_id)] : []), ...tasks.map((t) => t.id)])]);
+    await audit(sql, null, 'sales.bid_reopen', 'sales_bid', id, { tenant: rec.tenant, renotice: re.id, tasks: tasks.length, events: evs.length, moved }).catch(() => {});
+    const co = back.length ? (await sql<{ user_id: string }[]>`select distinct user_id from task_assignees where task_id = any(${back}::uuid[])`).map((x) => x.user_id) : [];
+    const to = [...new Set([...(Array.isArray(d.assignees) ? d.assignees : []), d.handoff_by, ...tasks.flatMap((t) => [t.assignee_id, t.requested_by]), ...co].filter((x): x is string => typeof x === 'string' && UUID.test(x)))];
+    const name = String(d.bid_name ?? tasks[0]?.title ?? '입찰 공고').replace(/^\[입찰\]\s*/, '').slice(0, 60);
+    if (to.length) await notify(sql, { userIds: to, type: 'bid_update', space: 'sales', title: `재공고 — 입찰 업무를 다시 열었습니다: ${name}`,
+      body: `취소됐던 공고가 ${postDayOf(re) || '최근'} 다시 올라와 휴지통의 업무 ${tasks.length}건과 일정 ${evs.length}건을 되살렸습니다. 마감·일정은 재공고 날짜로 맞춥니다.`,
+      link: tasks[0] ? `/tasks/${tasks[0].id}` : `/s/sales/hub?tab=bids&bt=all&bq=${encodeURIComponent(id)}`, entityType: 'task', entityId: tasks[0]?.id ?? null, actorId: null, push: true,
+      dedupeKey: `sales:bid:reopen:${id}:${re.id}` } as never).catch(() => {});
+    reopened++;
+  }
+  return { reopened };
+}
+
 const awardOf = (rows: any[]) => rows.find((x) => String(pick(x, 'winner_name', 'award_company', 'successful_bidder') ?? '').trim()) ?? null;
 
 /**
@@ -492,9 +582,10 @@ const awardOf = (rows: any[]) => rows.find((x) => String(pick(x, 'winner_name', 
  */
 export async function bidTasksTick(now = new Date()) {
   const sql = db(); const today = ymd(now);
+  const re = await renoticeReopen(sql).catch((e) => ({ reopened: 0, error: String((e as Error)?.message ?? e).slice(0, 120) })); // 로컬 11/30: 자동 '공고 취소' → 재공고면 다시 엶(아래 점검이 날짜를 맞춤)
   const recs = await sql<{ tenant: string; src_id: string; ref_id: string | null; status: string; data: any }[]>`select tenant, src_id, ref_id, status, data from sales_work_records
     where src_tbl = ${SRC} and status = ${BID_STATUS} and data ? 'bid_task_id' order by updated_at limit 300`;
-  if (!recs.length) return { checked: 0 };
+  if (!recs.length) return { checked: 0, reopened: re.reopened };
   const ids = [...new Set(recs.map((r) => String(r.ref_id ?? r.data?.notice_id ?? '')).filter(Boolean))];
   const own = await sql<{ src_id: string; row: any }[]>`select src_id, row from sales_src_rows where scope = 'global' and tbl = 'procurement_notices' and src_id = any(${ids}::text[])`;
   const groups = await groupsOf(sql, own.map((o) => ({ id: o.src_id, row: o.row })));
@@ -512,7 +603,16 @@ export async function bidTasksTick(now = new Date()) {
       const d = rec.data ?? {};
       // 넘긴 공고 줄 자신은 원천 상태가 '취소'일 때만 취소로 봄 — 제목에 '취소'가 든 일반 공고(notice_kind 추정)를 잘못 지우지 않게. 같은 번호의 다른 차수 취소 공고는 그대로
       const g0 = g.map((x) => (String(x.id) === id && x.notice_kind === 'cancel' && !/취소/.test(String(x.current_status ?? '')) ? { ...x, notice_kind: null } : x));
-      const ci = noticeCancelInfo(g0);
+      let ci = noticeCancelInfo(g0);
+      // 로컬 11/30(위례더힐55): 취소 뒤 살아 있는 재공고가 이미 있으면 닫지 않고 재공고 날짜를 따라감(K-apt 는 위 묶음에 재공고가 안 들어옴)
+      if (ci) {
+        const own0 = g.find((x) => String(x.id) === id); const rn = own0 ? await liveRenotice(sql, id, own0) : null;
+        if (rn) { // 진행 기록·업무를 재공고로 옮기고(다음 점검이 재공고 날짜로) 이번에는 닫지 않음 — 옮기지 못하면(재공고에 다른 기록) 재공고 날짜만 따라감
+          const tids = (await sql<{ id: string }[]>`select id from tasks where deleted_at is null and parent_id is null and (id = ${UUID.test(String(d.bid_task_id)) ? d.bid_task_id : null} or (sales_ref->>'kind' = 'bid' and sales_ref->>'id' = ${id} and coalesce(sales_ref->>'manual', '') <> 'true'))`).map((x) => x.id);
+          if (await moveToRenotice(sql, rec, id, rn, tids)) { moved++; continue; }
+          g.push(rn); ci = null;
+        }
+      }
       if (ci) {
         // #1142(대표 11/24 위임): 공고 취소 = [미참여]와 같은 정리를 자동으로 — 열린 입찰 업무는 휴지통(30일 안에 되살림), 자동 일정은 삭제, 담당·요청자·넘긴 사람 알림.
         //   (344차의 '업무는 두고 빨간 띠 + [공고 취소로 완료]'는 없앰 — 업무 화면에 영업 전용 단추를 두지 않음 #1143) · 진행 기록은 '공고 취소'(재공고는 다시 넘겨 새 업무)
@@ -565,7 +665,7 @@ export async function bidTasksTick(now = new Date()) {
     } catch (e) { errors.push(`${id}: ${String((e as Error)?.message ?? e).slice(0, 120)}`); }
   }
   if (errors.length) await (await import('../log')).logError('tick:bidTasks', new Error(errors.slice(0, 5).join(' | '))).catch(() => {});
-  return { checked: recs.length, canceled, results, moved, errors: errors.length };
+  return { checked: recs.length, canceled, results, moved, errors: errors.length, reopened: re.reopened };
 }
 
 /**
