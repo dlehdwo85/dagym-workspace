@@ -53,6 +53,7 @@ import { overlapSweep } from './overlapSweep.step.mjs';
 import { dueTime1127 } from './dueTime1127.step.mjs';
 import { sheetBack1127 } from './sheetBack1127.step.mjs';
 import { refBoard1178 } from './refBoard1178.step.mjs';
+import { mktReq1130 } from './mktReq1130.step.mjs';
 import { orgTree } from './orgTree.step.mjs';
 import { orgLevels } from './orgLevels.step.mjs';
 import { chatKeyboard } from './chatKeyboard.step.mjs';
@@ -2743,6 +2744,7 @@ await step('대표 11/26 겹침 금지: 375·412·1024·1880 × 주요 화면 14
 await step('로컬 11/27 18~20: 업무 목록 마감 칩에서 시각 고르기(대표 14:00 바로 · 담당자 뒤로 미루면 연장 창 · 앞당기면 바로) · 빠른 선택 날짜 겹침 없음 · 마감일 지우기 = 시각도', () => dueTime1127({ browser, desk, ctx, BASE, SHOTS, login }));
 await step('로컬 11/27 33·34: 휴대폰 아래 시트(마감일·담당 칩·목록 더보기)는 앱 뒤로 버튼이 창만 닫음 — 주소 그대로(예전: 홈으로 감)', () => sheetBack1127({ browser, ctx, BASE, SHOTS, login }));
 await step('#1178 레퍼런스 보드(대표 11/29 1단계): 올리기(참고용 확인) → 분석 → 스타일 카드 → 이 스타일로 만들기 → 칩 → 베끼기 검사 4줄 → 승인함 · 1440/390 겹침 0', () => refBoard1178({ browser, ctx, sql, BASE, FAKE, SHOTS, login }));
+await step('대표 11/30 D·E: 실제 영상 생성 요청 카드(대본·참고 사진·제작 승인) · 운영실 이전 요청 모두 닫기·되돌리기 · 1440/390 겹침 0', () => mktReq1130({ browser, ctx, sql, BASE, SHOTS, login }));
 await step('대표 10/20 ① 플랫폼 운영 [고객사 추가]: 회사명·업종 여러 개·규모·체험 기간·시작 공간·대표 → 초대 링크 → 회사 관리 초대 대기·공간·메모·감사 기록', () => platformAdd({ owner, BASE, SHOTS, sql }));
 await step('대표 10/20 15:15 부서·팀 재정비: 트리(들여쓰기·경로 "영업부 › 영업1팀")·상위 부서·장 1명 → 초대 \'소속\' 하나(주 소속 + 겸직, 고급 접힘) → 목록 경로·접근 조직 자동', () => orgTree({ owner, ctx, BASE, SHOTS }));
 await step('영업 S2 1차(대표 14:15): 허브 일괄 [영업 진행으로] → 업무 자동 → 홈 오늘 할 일 7묶음·요약 타일·진행표 → 업무 영업 원천 배지 → 계약만료·재입찰', () => salesTodo({ owner, ctx, sql, BASE, SHOTS }));

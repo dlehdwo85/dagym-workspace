@@ -664,16 +664,35 @@ function PostponedRow({ c, canDecide, onOpen, onDone }: { c: CardContent; canDec
   );
 }
 
-/** 운영실에서 옮겨 온 이전 요청 기록(대표 요청 문장·처리 상태·결과) — 있을 때만, 접어서 */
+/** 운영실에서 옮겨 온 이전 요청 기록(대표 요청 문장·처리 상태·결과) — 있을 때만, 접어서
+ *  대표 11/30 E: 관리자는 한 건씩 [닫기] 또는 [남은 기록 모두 닫기] — 닫은 기록은 지우지 않고 아래 '닫은 기록 보기'에서 [되돌리기] */
+type OpsReq = { id: string; text: string; route: string | null; status: string; status_note: string | null; result_summary: string | null; created_at: string | null; delivered_at: string | null; archived_at: string | null };
 function OpsRequests() {
-  const { data } = useApi<{ requests: { id: string; text: string; route: string | null; status: string; status_note: string | null; result_summary: string | null; created_at: string | null; delivered_at: string | null }[] }>('/api/marketing/ops-requests');
+  const { data, reload } = useApi<{ requests: OpsReq[]; counts?: { total: number; live: number; open: number; archived: number }; canEdit?: boolean }>('/api/marketing/ops-requests');
+  const [showClosed, setShowClosed] = useState(false); const [busy, setBusy] = useState(false);
   if (!data?.requests.length) return null;
+  const live = data.requests.filter((r) => !r.archived_at); const closed = data.requests.filter((r) => r.archived_at);
+  const act = async (action: 'archive' | 'restore', pick: { ids: string[] } | { all: true }, confirmText?: string) => {
+    if (confirmText && !window.confirm(confirmText)) return;
+    setBusy(true);
+    try { const r = await api<{ n: number }>('/api/marketing/ops-requests', { body: { action, ...pick } }); toast.ok(action === 'archive' ? `${r.n}건을 닫았습니다` : `${r.n}건을 되돌렸습니다`); reload(); }
+    catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+  };
+  const row = (r: OpsReq, closedRow: boolean) => (
+    <li key={r.id} className="flex items-start gap-2 py-1.5" data-testid={closedRow ? 'ops-request-closed' : 'ops-request'}>
+      <div className="min-w-0 flex-1 space-y-0.5"><p className={cx('whitespace-pre-wrap break-words', closedRow ? 'text-ink-3' : 'text-ink')}>{r.text}</p>
+        <p className="text-ink-3">{r.created_at ? fmtDateTime(r.created_at) : ''} · <b>{r.status}</b>{r.route ? ` · ${r.route}` : ''}{r.delivered_at ? ` · 전달 ${fmtDateTime(r.delivered_at)}` : ''}{r.archived_at ? ` · 닫음 ${fmtDateTime(r.archived_at)}` : ''}</p>
+        {(r.status_note || r.result_summary) && <p className="break-words text-ink-2">{[r.status_note, r.result_summary].filter(Boolean).join(' — ')}</p>}</div>
+      {data.canEdit && <Button size="sm" variant="secondary" className="shrink-0" disabled={busy} onClick={() => act(closedRow ? 'restore' : 'archive', { ids: [r.id] })} data-testid={closedRow ? 'ops-request-restore' : 'ops-request-close'}>{closedRow ? '되돌리기' : '닫기'}</Button>}
+    </li>);
   return (
-    <details className="rounded-card border border-line bg-white p-3 text-sm shadow-card" data-testid="ops-requests"><summary className="cursor-pointer font-medium">이전 요청 기록(운영실) · {data.requests.length}건</summary>
-      <ul className="mt-2 divide-y divide-line text-xs">{data.requests.map((r) => (
-        <li key={r.id} className="space-y-0.5 py-1.5" data-testid="ops-request"><p className="whitespace-pre-wrap break-words text-ink">{r.text}</p>
-          <p className="text-ink-3">{r.created_at ? fmtDateTime(r.created_at) : ''} · <b>{r.status}</b>{r.route ? ` · ${r.route}` : ''}{r.delivered_at ? ` · 전달 ${fmtDateTime(r.delivered_at)}` : ''}</p>
-          {(r.status_note || r.result_summary) && <p className="break-words text-ink-2">{[r.status_note, r.result_summary].filter(Boolean).join(' — ')}</p>}</li>))}</ul>
+    <details className="rounded-card border border-line bg-white p-3 text-sm shadow-card" data-testid="ops-requests">
+      <summary className="cursor-pointer font-medium">이전 요청 기록(운영실) · {live.length}건{data.counts ? ` · 열린 요청 ${data.counts.open}건` : ''}{closed.length ? ` · 닫음 ${closed.length}건` : ''}</summary>
+      {data.canEdit && live.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-2"><span>옛 운영실에서 옮겨 온 기록입니다. 이미 끝났거나 지금 할 일이 아니면 닫아 두세요(지우지 않음).</span>
+        <Button size="sm" variant="secondary" disabled={busy} onClick={() => act('archive', { all: true }, `남은 이전 요청 기록 ${live.length}건을 모두 닫을까요? 닫은 기록은 '닫은 기록 보기'에서 되돌릴 수 있습니다.`)} data-testid="ops-requests-close-all">남은 기록 모두 닫기({live.length}건)</Button></div>}
+      <ul className="mt-2 divide-y divide-line text-xs">{live.map((r) => row(r, false))}{!live.length && <li className="py-1.5 text-ink-3">열린 이전 요청이 없습니다</li>}</ul>
+      {closed.length > 0 && <div className="mt-2 border-t border-line pt-2"><button type="button" className="text-xs text-ink-2 underline-offset-2 hover:underline" onClick={() => setShowClosed(!showClosed)} data-testid="ops-requests-show-closed">{showClosed ? '닫은 기록 접기' : `닫은 기록 ${closed.length}건 보기`}</button>
+        {showClosed && <ul className="mt-1 divide-y divide-line text-xs">{closed.map((r) => row(r, true))}</ul>}</div>}
     </details>
   );
 }

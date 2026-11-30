@@ -373,6 +373,19 @@ export async function fillView(u: SessionUser, c: { id: string; kind: string | n
     ...(seesInternals(u) && f ? { detail: { model: f.model ?? null, error: f.error ?? null, jobs: (f.jobs ?? []).map((j) => ({ slot: j.slot, status: j.status, error: j.error ?? null })) } } : {}) };
 }
 
+/**
+ * 대표 11/30 A: 사람이 누른 제작(다시 만들기·시안 세트·지금 만들기) 직후 — 회사 설정 photo_gen 이 켜져 있으면 자동 제작 일시정지여도
+ * 이 글의 빈 장 채우기를 바로 시작(정기 실행은 일시정지 회사를 보지 않음). 한도·참고 실사 규칙은 그대로, 시험 브랜드는 비용이 들어 빼고
+ */
+export async function fillAfterManual(id: string): Promise<Fill | { busy: true } | null> {
+  const sql = db();
+  const [c] = await sql<Row[]>`select ${sql.unsafe(COLS)} from mkt_contents c join mkt_settings s on s.tenant = c.tenant and s.photo_gen
+    where c.id = ${id} and c.status in ('pending', 'changes') and not coalesce(c.is_test, false) and c.channel <> 'blog' and c.kind in ('feed', 'story')
+      and c.quality->'visual'->>'by' = 'server' and coalesce(c.quality->'fill'->>'status', '') <> 'generating'`;
+  if (!c || !(await ready())) return null;
+  return (await import('./later')).withLock(`mktFill:${c.id}`, () => startFill({ ...c, quality: { ...(c.quality ?? {}), fill: undefined } }, 'manual'));
+}
+
 /** 관리자 [빈 칸 생성으로 채우기]·[다시 확인] — 회사 설정과 상관없이 이 글만(한도는 그대로) */
 export async function fillAction(u: SessionUser, id: string, action: 'start' | 'check') {
   await assertSpace(u, 'marketing');

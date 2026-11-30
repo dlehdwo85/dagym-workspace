@@ -116,7 +116,7 @@ async function loadPool(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>): Promise
       || array(select pg->>'photoId' from jsonb_array_elements(case when jsonb_typeof(k.quality->'pages') = 'array' then k.quality->'pages' else '[]'::jsonb end) pg)) as u(x)
     where k.tenant = ${c.tenant} and k.id <> ${c.id} and k.status <> 'canceled' and coalesce(k.scheduled_at, k.created_at) > now() - interval '30 days' and u.x is not null`).map((r) => r.id));
   const [st] = await sql<{ photo_gen: boolean | null; auto_pause: boolean | null }[]>`select photo_gen, auto_pause from mkt_settings where tenant = ${c.tenant}`.catch(() => []);
-  return { rows, used, gen: !!st?.photo_gen && !st?.auto_pause, rule: await photoRule(c.tenant, c.brand_id) };
+  return { rows, used, gen: (await import('./mktManual')).genAllowed(st), rule: await photoRule(c.tenant, c.brand_id) };
 }
 export type VisualContent = Content;
 /** 189차 실사 참고 생성의 참고 사진 후보 — 같은 브랜드 실사(바탕 규칙 통과 · AI 설명이 실사·홍보물 아님·얼굴 안 보임·화질 괜찮음 · 생성 사진 제외), 글과 맞는 순.
@@ -590,7 +590,8 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
     const A = await import('./mktAuto'); const st = await A.settingsOf(c.tenant);
     const empty = slots.filter((k) => !pages[k].photoId);
     // 305차(로컬 11/01 #874 실행 결과: photo_gen 켜짐인데 생성 모델이 준비 안 돼 빈 장이 단색으로 남음): 생성이 실제로 될 때만 빈 장을 남겨 생성 사진을 기다림
-    const genOk = empty.length && st.photo_gen && !st.auto_pause && !st.plain_fill ? (await (await import('./mktPhotoGen')).regenInfo().catch(() => ({ ready: false }))).ready : false;
+    const genOk = empty.length && (await import('./mktManual')).genAllowed(st) && !st.plain_fill ? // 대표 11/30 A: 사람이 누른 제작은 일시정지여도
+      (await (await import('./mktPhotoGen')).regenInfo().catch(() => ({ ready: false }))).ready : false;
     if (empty.length && !st.plain_fill && !genOk) {
       const drop = new Set(empty);
       const kept = pages.filter((_, k) => !drop.has(k));
@@ -1170,6 +1171,12 @@ export async function feedPreview(u: SessionUser, id: string, i: { feed?: import
 /** 승인함 [지금 만들기]: 마케팅 공간 사람 — 그 자리에서 그려 붙이고 재승인 대기
  *  redraw = [다시 그리기(무료)]: 서버가 그린 시안만 붙어 있을 때 이 글에 써 본 사진을 빼고 다시 그려 새 버전(쓸 사진이 없으면 브랜드 색 바탕) */
 export async function makeVisualNow(u: SessionUser, id: string, opts: { redraw?: boolean } = {}) {
+  const M = await import('./mktManual'); // 대표 11/30 A: 사람이 누른 다시 그리기 — 일시정지여도 사진 생성 설정대로
+  const r = await M.manualRun(() => makeVisualOnce(u, id, opts));
+  await M.manualRun(async () => (await import('./mktPhotoGen')).fillAfterManual(id)).catch(() => null);
+  return r;
+}
+async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boolean }) {
   await assertSpace(u, 'marketing');
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound('콘텐츠를 찾을 수 없습니다');
   const sql = db();

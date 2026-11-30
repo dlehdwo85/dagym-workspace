@@ -624,7 +624,7 @@ async function preflightOf(c: any, brand: any, s: MktSettings, x: { title: strin
 const bannedOf = (brand: any): string[] => [...(brand?.banned_words ?? []), ...avoidOf(brand?.voice)];
 
 /** 제작 요청 카드 — 한도를 넘으면 needs_approval(제작 전 승인 요청) */
-export async function requestCard(c: any, version: number, kind: 'image' | 'video' | 'regen_image' | 'regen_video', brief: string, est: number, tx?: any, o: { ask?: boolean } = {}) {
+export async function requestCard(c: any, version: number, kind: 'image' | 'video' | 'regen_image' | 'regen_video', brief: string, est: number, tx?: any, o: { ask?: boolean; gen?: boolean; refIds?: string[] } = {}) {
   const sql = tx ?? db(); const s = await settingsOf(c.tenant); const lim = limitsOf(s); const use = await usageOf(c.tenant);
   let reason: string | null = null;
   if (kind === 'video' && est >= EST.video && lim.videoMonthly !== null && use.monthVideos >= lim.videoMonthly) reason = `이번 달 생성 영상 ${lim.videoMonthly}편을 다 썼습니다`;
@@ -641,14 +641,26 @@ export async function requestCard(c: any, version: number, kind: 'image' | 'vide
     const left = kind === 'regen_video' ? `이번 달 남은 영상 ${videosLeft ?? '제한 없음'}${videosLeft === null ? '' : '편'} · 재생성 ${regensLeft ?? '제한 없음'}${regensLeft === null ? '' : '회'}` : `이번 달 남은 재생성 ${regensLeft ?? '제한 없음'}${regensLeft === null ? '' : '회'}`;
     reason = `${reason ? `${reason} · ` : ''}다시 만들기 약 ${est}크레딧(${won}) · ${left} — 승인하면 제작`;
   }
-  const [q] = await sql<{ id: string }[]>`insert into mkt_production_requests (tenant, content_id, version, kind, brief, est_credits, status, reason)
-    values (${c.tenant}, ${c.id}, ${version}, ${kind}, ${brief.slice(0, 4000)}, ${est}, ${reason ? 'needs_approval' : 'open'}, ${reason}) returning id`;
+  if (o.gen && !o.ask) { // 대표 11/30 D: 슬라이드쇼를 안 쓰는 회사의 영상 글 = 처음부터 실제 영상 생성 요청 — 대본·참고 사진을 보고 관리자가 승인해야 제작(비용 발생)
+    const cc = await creditCost(); const won = `약 ${Math.round(est * cc.krwPerCreditMin).toLocaleString('ko-KR')}~${Math.round(est * cc.krwPerCreditMax).toLocaleString('ko-KR')}원`;
+    reason = `${reason ? `${reason} · ` : ''}실제 영상 생성 약 ${est}크레딧(${won}) — 대본·참고 사진을 확인하고 승인하면 제작`;
+  }
+  const [q] = await sql<{ id: string }[]>`insert into mkt_production_requests (tenant, content_id, version, kind, brief, est_credits, status, reason, ref_ids)
+    values (${c.tenant}, ${c.id}, ${version}, ${kind}, ${brief.slice(0, 4000)}, ${est}, ${reason ? 'needs_approval' : 'open'}, ${reason}, ${(o.refIds ?? []).slice(0, 6)}::uuid[]) returning id`;
   if (reason) await mktNotify(sql, c, null, { approval: true, type: 'review_requested', title: `제작 전 승인 필요: ${c.title}`, body: reason, link: '/s/marketing/automation', entityType: 'mkt_content', entityId: c.id, dedupeKey: `mktreq:${q.id}` });
   return { id: q.id, reason };
 }
 
-/** how: 'auto' = 정기·밤사이 자동 제작(#544 브랜드 템플릿 전에는 초안 보관), 'manual' = 사람이 직접 누른 제작 */
+/** how: 'auto' = 정기·밤사이 자동 제작(#544 브랜드 템플릿 전에는 초안 보관), 'manual' = 사람이 직접 누른 제작
+ *  대표 11/30 A: 사람이 누른 제작과 시안 세트 칸(quality.sample — 정기 실행이 이어 만들어도)은 자동 제작 일시정지와 상관없이 사진 생성 설정(photo_gen)을 따름 */
 export async function produceContent(c: any, actorId?: string | null, how: 'auto' | 'manual' = 'manual') {
+  if (how === 'auto' && !c.quality?.sample) return produceOnce(c, actorId, how);
+  const M = await import('./mktManual');
+  const r = await M.manualRun(() => produceOnce(c, actorId, how));
+  await M.manualRun(async () => (await import('./mktPhotoGen')).fillAfterManual(c.id)).catch((e) => console.error('[mkt] 손 제작 뒤 빈 칸 생성', c.id, e?.message ?? e));
+  return r;
+}
+async function produceOnce(c: any, actorId: string | null | undefined, how: 'auto' | 'manual') {
   const sql = db(); const s = await settingsOf(c.tenant);
   const [brand] = c.brand_id ? await sql<any[]>`select * from mkt_brands where id = ${c.brand_id}` : [];
   const [rule] = c.rule_id ? await sql<any[]>`select * from mkt_rules where id = ${c.rule_id}` : [];
@@ -724,6 +736,10 @@ export async function produceContent(c: any, actorId?: string | null, how: 'auto
   const videoMethod = (brand?.video?.method ?? null) as 'photos' | 'screen' | 'ai' | null; // 271차 #811
   // 329차(대표 11/02 결정 ⓑ '글마다 확인하고 최종 검수가 끝나야만 승인 대기실에'): 사진이 붙은 글은 '대조 중'으로 저장하고 바로 AI 사진·글 대조 — 끝날 때까지 승인할 시안에서 빠짐
   const PA = await import('./mktPhotoAudit'); const auditNeeded = mediaIds.length > 0 && !c.is_test && PA.auditOn();
+  // 대표 11/30 D: 실제 영상 생성 요청의 참고 사진 — 같은 브랜드 실사(얼굴·홍보물 아님, 화질 괜찮음) 글과 맞는 순 4장, 없으면 원고가 고른 사진
+  const genRefs = VIDEO_KINDS.includes(kind) && !s.allow_slideshow && !mediaIds.length && !held && !textOnly
+    ? await (await import('./mktAutoVisual')).refPhotos(c, `${f.title}\n${q.body}\n${(f.script ?? []).join('\n')}`).then((r) => r.slice(0, 4).map((x) => x.id)).catch(() => [] as string[]).then((r) => r.length ? r : (d.photos ?? []).slice(0, 4))
+    : [];
   // 원고·원장·제작 요청 카드를 한 번에(중간에 끊겨 원고만 남고 카드가 빠지는 일이 없게)
   await sql.begin(async (tx) => {
     await tx`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${c.id}, ${v}, ${q.body}, ${mediaIds}, ${(v === 1 ? 'AI 자동 제작' : 'AI 다시 만들기') + designNote + retryNote + visualNote}, ${c.created_by})`;
@@ -736,9 +752,14 @@ export async function produceContent(c: any, actorId?: string | null, how: 'auto
     // #426: 영상은 초 단위 장면표(분당 300음절)를 그대로 넘김 — Higgsfield 연동 뒤에는 장면별 프롬프트로
     const base = (kind === 'blog' ? `표지 1장 + 본문 사진 3장 이상(실사)${d.photos?.length ? ` — 원고의 [사진 1~${d.photos.length}] 자리에 넣을 사진은 이미 골라 두었습니다` : ''}. ${d.brief ?? ''}`.trim() : d.brief) || (kind === 'story' ? '세로 1080×1920 실사 + 글자 렌더(24시간 스토리)' : '실사 사진 + 글자 렌더');
     // 271차 #811 영상 만드는 방법(브랜드 영상 키트): 앱 화면 녹화 = 생성 비용 0 — 녹화 파일을 붙이는 카드(예상 크레딧 0)
-    const screen = VIDEO_KINDS.includes(kind) && videoMethod === 'screen';
-    const brief = screen ? `앱 화면 녹화로 만듭니다(생성 비용 0) — 데모 회사 화면을 녹화해 자료실 '마케팅/화면 녹화'에 올린 뒤 이 글에 붙여 주세요.\n\n${base}` : base;
-    if (!mediaIds.length && !held && !textOnly) await requestCard(c, v, kind === 'video' || kind === 'reels' || kind === 'shorts' ? 'video' : 'image', f.timing ? `${brief}\n\n${f.timing}` : brief, screen ? 0 : kind === 'video' ? EST.video : kind === 'reels' || kind === 'shorts' ? EST.video_reels : EST.image, tx);
+    // 대표 11/30 D: 슬라이드쇼 허용이 꺼진 회사(기본)의 영상 글은 사진 + 확대 영상을 만들지 않고 처음부터 실제 영상 생성 요청(승인 대기) — 대본·장면표·참고 사진을 카드에.
+    //  앱 화면 녹화 브랜드는 녹화가 있으면 그것으로(비용 0, 카드는 '화면 녹화로 대신함'), 없으면 이 요청을 승인해 생성
+    const realGen = VIDEO_KINDS.includes(kind) && !s.allow_slideshow;
+    const screen = VIDEO_KINDS.includes(kind) && videoMethod === 'screen' && !realGen;
+    const scriptText = realGen && f.script?.length ? `대본\n${f.script.map((x: string) => `- ${x}`).join('\n')}` : '';
+    const brief = screen ? `앱 화면 녹화로 만듭니다(생성 비용 0) — 데모 회사 화면을 녹화해 자료실 '마케팅/화면 녹화'에 올린 뒤 이 글에 붙여 주세요.\n\n${base}`
+      : realGen ? `실제 영상 생성 요청${videoMethod === 'screen' ? " — 자료실 '마케팅/화면 녹화'에 이 글에 맞는 녹화가 있으면 그것으로 대신함(비용 0)" : ''}\n\n${base}` : base;
+    if (!mediaIds.length && !held && !textOnly) await requestCard(c, v, kind === 'video' || kind === 'reels' || kind === 'shorts' ? 'video' : 'image', [brief, scriptText, f.timing].filter(Boolean).join('\n\n'), screen ? 0 : kind === 'video' ? EST.video : kind === 'reels' || kind === 'shorts' ? EST.video_reels : EST.image, tx, realGen ? { gen: true, refIds: genRefs } : {});
     else if (mediaIds.length) await tx`insert into mkt_credit_ledger (tenant, content_id, version, kind, credits, note, title) values (${c.tenant}, ${c.id}, ${v}, 'generate_image', 0, '시안 서버 그리기 — 크레딧 0', ${f.title})`;
   });
   // 329차: 표지·장·본문 사진을 글과 AI 로 대조(글당 몇 원) — 안 맞는 칸이 있으면 승인 대기 대신 수정 요청(사유)·자료 요청
@@ -747,7 +768,7 @@ export async function produceContent(c: any, actorId?: string | null, how: 'auto
     body: q.passed ? `승인 마감 ${Number(ymd(deadline).slice(5, 7))}/${Number(ymd(deadline).slice(8))} ${pad(s.approval_hour)}:00` : q.issues.join(' · '), link: `/s/marketing/approvals?c=${c.id}`, entityType: 'mkt_content', entityId: c.id, dedupeKey: `mktp:${c.id}:${v}` });
   // 271차 #811 영상 만드는 방법이 실제 사진이면 원고 직후 이 판에 사진 영상(생성 비용 0) — 사진이 3장이 안 되면 제작 요청 카드 그대로
   // 273차: 앱 화면 녹화면 이 브랜드의 안 쓴 녹화(자료실 '마케팅/화면 녹화')로 — 없으면 카드 그대로
-  if (VIDEO_KINDS.includes(kind) && !mediaIds.length && !held && (videoMethod === 'photos' || videoMethod === 'screen')) {
+  if (VIDEO_KINDS.includes(kind) && !mediaIds.length && !held && (videoMethod === 'screen' || (videoMethod === 'photos' && s.allow_slideshow))) { // 대표 11/30 D: 슬라이드쇼 꺼짐이면 사진 영상 안 만듦(화면 녹화만 찾아 봄)
     try {
       const Z = await import('./mktSlideshow');
       // 301차 #865: 화면 녹화인데 녹화가 없고 장면 사진 브랜드(시안 사진이 '앱 화면 캡처만'이 아님)면 사진·캡처 영상으로 바로
@@ -1318,7 +1339,7 @@ export async function automationView(u: SessionUser) {
   const s = await settingsOf(t);
   const [rules, requests, ledger, brands, people] = await Promise.all([
     sql`select r.id, r.brand_id, b.name as brand, r.channel, r.kind, r.weekdays, r.post_time, r.topic_hint, r.active, r.interval_days, r.anchor_date::text as anchor_date, r.cross_channels, r.bundle_key, r.skip_weekend, r.mode from mkt_rules r left join mkt_brands b on b.id = r.brand_id where r.tenant = ${t} order by r.created_at`,
-    sql`select q.id, q.kind, q.brief, q.est_credits::float8 est_credits, q.status, q.reason, q.created_at, q.brief_id, c.id as content_id, c.title, c.scheduled_at from mkt_production_requests q join mkt_contents c on c.id = q.content_id
+    sql`select q.id, q.kind, q.brief, q.est_credits::float8 est_credits, q.status, q.reason, q.created_at, q.brief_id, q.ref_ids, c.id as content_id, c.title, c.scheduled_at from mkt_production_requests q join mkt_contents c on c.id = q.content_id
       where q.tenant = ${t} and q.status in ('open', 'needs_approval') order by c.scheduled_at nulls last limit 50`,
     sql`select l.kind, l.credits::float8 credits, l.note, l.version, l.created_at, coalesce(l.title, c.title) as title from mkt_credit_ledger l left join mkt_contents c on c.id = l.content_id where l.tenant = ${t} order by l.created_at desc limit 30`,
     sql`select id, name, color, tone, intro, products, weekly_topic, banned_words, test_mode, ad_priority, ad_share::float8 as ad_share, ad_note, voice, video, feed, facts, topic_pool, page_rotation, examples from mkt_brands where tenant = ${t} order by name`,
@@ -1543,6 +1564,12 @@ export async function actRequest(u: SessionUser, id: string, i: z.infer<typeof r
 export const contentActInput = z.object({ action: z.enum(['regen', 'archive', 'polish', 'submit', 'revise', 'to_cards']) });
 /** 시안 다시 만들기(자동 제작 시안: 지금 재료로 새 버전 — 이전 이미지·영상 카드는 취소) · 보관(취소 상태 = 목록에서 숨김, 지우지 않음) · #426 AI로 다듬기(사람이 쓴 글도, 같은 사진으로 새 버전) */
 export async function actContent(u: SessionUser, id: string, i: z.infer<typeof contentActInput>) {
+  const M = await import('./mktManual'); // 대표 11/30 A: 사람이 누른 다시 만들기·수정본·다듬기 — 일시정지여도 사진 생성 설정대로(다시 만들기는 produceContent 가 채우기까지)
+  const r = await M.manualRun(() => actContentOnce(u, id, i));
+  if (i.action === 'revise' || i.action === 'to_cards' || i.action === 'polish') await M.manualRun(async () => (await import('./mktPhotoGen')).fillAfterManual(id)).catch(() => null);
+  return r;
+}
+async function actContentOnce(u: SessionUser, id: string, i: z.infer<typeof contentActInput>) {
   await assertSpace(u, 'marketing'); adminOnly(u);
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
   const sql = db();

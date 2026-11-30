@@ -97,7 +97,7 @@ test('자동 제작: 브랜드 영상 방법 = 실제 사진 → 릴스 원고 �
   await ctx.owner.ok('PATCH', `/api/marketing/auto/brands/${P.brand}`, { video: { method: 'photos' } });
   const [bk] = await sql`select video from mkt_brands where id = ${P.brand}`;
   assert.deepEqual([bk.video.method, bk.video.headline], ['photos', '오늘도 다짐'], '다른 영상 키트 칸은 그대로');
-  await ctx.owner.ok('PUT', '/api/marketing/auto', { videoPause: false, leadDays: 3, quietStart: 0, quietEnd: 0 });
+  await ctx.owner.ok('PUT', '/api/marketing/auto', { videoPause: false, leadDays: 3, quietStart: 0, quietEnd: 0, allowSlideshow: true }); // 대표 11/30 D: 사진 영상은 슬라이드쇼 허용 회사만
   const r = await ctx.owner.ok('POST', '/api/marketing/auto/rules', { brandId: P.brand, channel: 'instagram', kind: 'reels', weekdays: [0, 1, 2, 3, 4, 5, 6], postTime: '12:00', topicHint: '아침 운동' });
   const slots = await sql`select id from mkt_contents where rule_id = ${r.id} order by scheduled_at`;
   assert.ok(slots.length >= 2, String(slots.length));

@@ -44,7 +44,7 @@ const run = async (queue) => { await ctl({ anthropicReset: true, anthropicQueue:
 before(async () => {
   await resetDb(); await ensureTls(); fake = await startFakeGoogle(); srv = await startServer(); sql = testDb(); ctx = await bootstrap();
   await ctx.owner.ok('PUT', '/api/admin/spaces', { space: 'marketing', on: true });
-  await ctx.owner.ok('PUT', '/api/marketing/auto', { planCode: 'pro', quietStart: 0, quietEnd: 0, leadDays: 3, videoPause: false });
+  await ctx.owner.ok('PUT', '/api/marketing/auto', { planCode: 'pro', quietStart: 0, quietEnd: 0, leadDays: 3, videoPause: false, allowSlideshow: true }); // 대표 11/30 D: 사진 영상은 슬라이드쇼 허용 회사만
   P.face = (await ctx.owner.ok('POST', '/api/marketing/brands', { name: '얼굴짐' })).id;
   P.act = (await ctx.owner.ok('POST', '/api/marketing/brands', { name: '행동짐' })).id; // 브랜드 둘 = 이 브랜드 이름이 든 사진만
   await ctx.owner.ok('PATCH', `/api/marketing/auto/brands/${P.face}`, { intro: '동네 헬스장', products: '회원권', video: { method: 'photos' } });

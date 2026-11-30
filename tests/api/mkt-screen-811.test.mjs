@@ -73,7 +73,7 @@ test('자동 제작: 브랜드 영상 방법 = 앱 화면 녹화 → 이 브랜�
   const rec2 = await upload('다짐_캘린더_녹화.mp4', clip(3), { title: '다짐 캘린더 화면 녹화', description: '팀 일정을 같은 달력에서' });
   await upload('워크인_녹화.mp4', clip(3), { title: '워크인 녹화', tags: ['워크인', '화면 녹화'] }); // 다른 브랜드 — 안 씀
   await ctx.owner.ok('PATCH', `/api/marketing/auto/brands/${P.brand}`, { video: { method: 'screen' } });
-  await ctx.owner.ok('PUT', '/api/marketing/auto', { videoPause: false, leadDays: 3, quietStart: 0, quietEnd: 0 });
+  await ctx.owner.ok('PUT', '/api/marketing/auto', { videoPause: false, leadDays: 3, quietStart: 0, quietEnd: 0, allowSlideshow: true }); // 대표 11/30 D: 사진 영상은 슬라이드쇼 허용 회사만
   const r = await ctx.owner.ok('POST', '/api/marketing/auto/rules', { brandId: P.brand, channel: 'instagram', kind: 'shorts', weekdays: [0, 1, 2, 3, 4, 5, 6], postTime: '12:00', topicHint: '아침 운동' });
   const slots = await sql`select id from mkt_contents where rule_id = ${r.id} order by scheduled_at`;
   const only = async (id) => { await sql`update mkt_contents set produce_at = now() + interval '30 days' where rule_id = ${r.id} and produced_at is null`; await sql`update mkt_contents set produce_at = now() - interval '1 minute' where id = ${id}`; };

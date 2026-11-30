@@ -1,0 +1,88 @@
+// 대표 11/30 D·E(데스크톱 22:30 전달): ① 자동화 › 제작 요청 카드 — 실제 영상 생성 요청(승인 대기)에 대본·참고 사진 썸네일·[원고 전체 보기] → [제작 승인]
+// ② 승인함 아래 '이전 요청 기록(운영실)' — 열린 요청 수 · [남은 기록 모두 닫기] → 닫은 기록 보기 → [되돌리기]. PC 1440 · 휴대폰 390 겹침 0(대표 11/26 상시 규칙)
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
+import { findOverlaps, overlapText } from './overlap.mjs';
+
+export async function mktReq1130({ browser, ctx, sql, BASE, SHOTS, login }) {
+  await ctx.owner.ok('PUT', '/api/admin/spaces', { space: 'marketing', on: true });
+  const [b] = await sql`select id from mkt_brands where tenant = 'default' order by created_at limit 1`;
+  const brand = b?.id ?? (await ctx.owner.ok('POST', '/api/marketing/brands', { name: '요청 시험 브랜드' })).id;
+  const data = await sharp({ create: { width: 600, height: 750, channels: 3, background: { r: 70, g: 120, b: 150 } } }).jpeg().toBuffer();
+  const refs = [];
+  for (let k = 0; k < 3; k++) {
+    const [f] = await sql`insert into library_files (tenant, space, folder, title, file_name, mime_type, size_bytes, created_by, upload_status, source)
+      values ('default', 'marketing', '마케팅/사진', ${`E2E1130 매장 ${k + 1}.jpg`}, ${`e2e1130-${k + 1}.jpg`}, 'image/jpeg', ${data.length}, ${ctx.ownerId}, 'ready', 'upload') returning id`;
+    const key = `lib/default/${f.id}/${f.id}.jpg`;
+    await mkdir(path.dirname(path.join(tmpdir(), 'workos-test', 'uploads', key)), { recursive: true });
+    await writeFile(path.join(tmpdir(), 'workos-test', 'uploads', key), data);
+    await sql`update library_files set storage_key = ${key} where id = ${f.id}`;
+    refs.push(f.id);
+  }
+  const [c] = await sql`insert into mkt_contents (tenant, brand_id, title, channel, kind, scheduled_at, status, current_version, created_by)
+    values ('default', ${brand}, 'E2E1130 아침 운동 릴스', 'instagram', 'reels', now() + interval '3 days', 'changes', 1, ${ctx.ownerId}) returning id`;
+  await sql`insert into mkt_versions (content_id, version, body, created_by) values (${c.id}, 1, '아침 7시에 문을 엽니다.', ${ctx.ownerId})`;
+  await sql`insert into mkt_production_requests (tenant, content_id, version, kind, brief, est_credits, status, reason, ref_ids)
+    values ('default', ${c.id}, 1, 'video', ${'실제 영상 생성 요청\n\n매장 실사 장면\n\n대본\n- 아침 7시 문 여는 곳\n- 기구가 넉넉합니다\n- 상담은 전화로'}, 3, 'needs_approval',
+      '실제 영상 생성 약 3크레딧(약 1,200~2,400원) — 대본·참고 사진을 확인하고 승인하면 제작', ${refs}::uuid[])`;
+  await sql`insert into mkt_ops_requests (tenant, src_id, text, status, created_at) values
+    ('default', 'e2e1130-1', 'E2E1130 릴스 2개 만들어 주세요', 'delivered', now() - interval '3 days'),
+    ('default', 'e2e1130-2', 'E2E1130 블로그 사진을 실제 매장 사진으로 바꿔 주세요', 'pending', now() - interval '2 days')
+    on conflict (tenant, src_id) do nothing`;
+
+  const pc = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
+  try {
+    const p = await login(pc, 'ceo@dagym.test', 'owner-pass-1234');
+    await p.goto(`${BASE}/s/marketing/automation?view=all`);
+    const card = p.getByTestId('auto-request').filter({ hasText: 'E2E1130 아침 운동 릴스' }).first();
+    await card.waitFor({ timeout: 20_000 });
+    assert.match(await card.innerText(), /실제 영상 생성 약 3크레딧/);
+    assert.match(await card.innerText(), /대본\n- 아침 7시 문 여는 곳/);
+    await card.getByTestId('auto-req-refs').waitFor();
+    assert.equal(await card.getByTestId('auto-req-refs').locator('img').count(), 3, '참고 사진 3장');
+    assert.equal(await card.getByTestId('auto-req-draft').getAttribute('href'), `/s/marketing/approvals?c=${c.id}`);
+    await card.getByTestId('auto-req-refs').scrollIntoViewIfNeeded(); // 썸네일은 느리게 불러옴(loading=lazy) — 보이는 자리로 옮긴 뒤 다 떴는지
+    await p.waitForFunction(() => [...document.querySelectorAll('[data-testid="auto-req-refs"] img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 15_000 });
+    await card.screenshot({ path: `${SHOTS}/1130-video-request-card-1440.png` });
+    const ov = await findOverlaps(p); assert.equal(ov.count, 0, overlapText(ov));
+    await card.getByTestId('auto-req-approve').click();
+    for (let k = 0; k < 40 && (await sql`select status from mkt_production_requests where content_id = ${c.id}`)[0].status !== 'open'; k++) await new Promise((r) => setTimeout(r, 250));
+    assert.equal((await sql`select status from mkt_production_requests where content_id = ${c.id}`)[0].status, 'open', '제작 승인 → 제작 대기');
+
+    await p.goto(`${BASE}/s/marketing/approvals`);
+    const box = p.getByTestId('ops-requests'); await box.waitFor({ timeout: 20_000 });
+    assert.match(await box.locator('summary').innerText(), /열린 요청 \d+건/);
+    await box.locator('summary').click();
+    await box.getByTestId('ops-requests-close-all').waitFor();
+    await box.screenshot({ path: `${SHOTS}/1130-ops-requests-1440.png` });
+    p.once('dialog', (d) => d.accept());
+    await box.getByTestId('ops-requests-close-all').click();
+    await p.getByText(/건을 닫았습니다/).first().waitFor({ timeout: 10_000 });
+    assert.equal(await box.getByTestId('ops-request').count(), 0, '열린 기록 없음');
+    await box.getByTestId('ops-requests-show-closed').click();
+    const closed = box.getByTestId('ops-request-closed').filter({ hasText: 'E2E1130 블로그 사진' });
+    await closed.getByTestId('ops-request-restore').click();
+    await box.getByTestId('ops-request').filter({ hasText: 'E2E1130 블로그 사진' }).waitFor({ timeout: 10_000 });
+    const rows = await sql`select src_id, archived_at from mkt_ops_requests where src_id like 'e2e1130-%' order by src_id`;
+    assert.deepEqual(rows.map((r) => !!r.archived_at), [true, false], '하나만 되돌림 · 지우지 않음');
+  } finally { await pc.close(); }
+
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
+  try {
+    const p = await login(phone, 'ceo@dagym.test', 'owner-pass-1234');
+    await p.goto(`${BASE}/s/marketing/approvals`);
+    const box = p.getByTestId('ops-requests'); await box.waitFor({ timeout: 20_000 });
+    await box.locator('summary').click(); await box.getByTestId('ops-request').first().waitFor();
+    await box.scrollIntoViewIfNeeded();
+    await box.screenshot({ path: `${SHOTS}/1130-ops-requests-390.png` });
+    let ov = await findOverlaps(p); assert.equal(ov.count, 0, overlapText(ov));
+    await p.goto(`${BASE}/s/marketing/automation?view=all`);
+    const card = p.getByTestId('auto-request').filter({ hasText: 'E2E1130 아침 운동 릴스' }).first();
+    await card.waitFor({ timeout: 20_000 }); await card.getByTestId('auto-req-refs').waitFor();
+    await card.scrollIntoViewIfNeeded();
+    ov = await findOverlaps(p); assert.equal(ov.count, 0, overlapText(ov));
+  } finally { await phone.close(); }
+}

@@ -219,11 +219,15 @@ export async function autoSlideshow(c: any, version: number, body: string, picke
  * 앱 화면 녹화(screen)인데 이 브랜드의 안 쓴 녹화가 없고, 브랜드 시안 사진이 '앱 화면 캡처만'(screen)이 아니면 — 하이링크처럼 출입·업무 장면 사진·캡처가 있는 브랜드 —
  * 녹화를 기다리지 않고 그 사진·캡처로 사진 영상(생성 비용 0). 워크인처럼 '앱 화면 캡처만'인 브랜드는 녹화를 기다림(녹화 실행기로 올리면 붙음)
  */
+export const SLIDESHOW_OFF = '슬라이드쇼 허용이 꺼져 있어 사진 영상은 만들지 않음 — 실제 영상 생성 요청(승인 대기)으로';
 export async function autoVideo(c: any, version: number, body: string, method: string | null | undefined, photoSource: string | null | undefined, picked: string[] = [], ruleText = ''):
   Promise<{ briefId?: string; skipped?: string; via: 'photos' | 'screen'; note?: string }> {
-  if (method === 'photos') return { ...(await autoSlideshow(c, version, body, picked, ruleText)), via: 'photos' };
+  // 대표 11/30 D: 회사 설정 '슬라이드쇼 허용'이 꺼져 있으면 사진 + 확대 영상(사진 영상·그래픽 캡처 영상)을 만들지 않음 — 실제 영상 생성 요청(승인 대기)이 그대로 남음. 앱 화면 녹화는 실제 화면이라 그대로
+  const slideshowOff = !(await (await import('./mktAuto')).settingsOf(c.tenant)).allow_slideshow;
+  if (method === 'photos') return slideshowOff ? { skipped: SLIDESHOW_OFF, via: 'photos' } : { ...(await autoSlideshow(c, version, body, picked, ruleText)), via: 'photos' };
   const r = await autoRecording(c, version, body);
   if (!r.none) return { ...r, via: 'screen' };
+  if (slideshowOff) return { skipped: `${r.skipped} · ${SLIDESHOW_OFF}`, via: 'screen' };
   // 404차(노트북 11/13 밤 '워크인 쇼츠·릴스 2건이 영상 없이 올라옴'): 예전엔 '앱 화면 캡처만' 브랜드(워크인)는 녹화가 올라올 때까지 기다려 영상 없는 글로 남았다 →
   // 398차 #1024(대표 "무조건 실사 사용하지 않아도 된다" · 기본은 화면 캡처·도형·큰 글자)에 맞춰 녹화가 없으면 기다리지 않고 그래픽·화면 캡처 영상으로. 녹화가 있으면 그 녹화가 먼저
   const s = await autoSlideshow(c, version, body, picked, ruleText);
@@ -244,6 +248,7 @@ export async function videoRetryTick(o: { limit?: number; tenant?: string } = {}
       and (c.status in ('pending', 'changes') or (c.status = 'draft' and c.quality ? 'batch' and not coalesce((c.quality->>'held')::boolean, false)))
       and (c.scheduled_at is null or c.scheduled_at > now())
       and b.video->>'method' in ('photos', 'screen')
+      and (b.video->>'method' = 'screen' or coalesce((select st.allow_slideshow from mkt_settings st where st.tenant = c.tenant), false)) -- 대표 11/30 D: 슬라이드쇼 꺼짐이면 사진 영상 다시 시도 안 함
       and exists (select 1 from jsonb_array_elements_text(case when jsonb_typeof(c.quality->'issues') = 'array' then c.quality->'issues' else '[]'::jsonb end) x where x like '영상 시안 제작 중%')
       and not exists (select 1 from mkt_versions v where v.content_id = c.id and v.version = c.current_version and cardinality(v.media_ids) > 0)
       and not exists (select 1 from mkt_briefs x where x.content_id = c.id and x.status = 'generating')

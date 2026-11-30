@@ -299,6 +299,10 @@ export function Automation() {
               {q.status === 'needs_approval' && <span className="text-xs font-semibold text-amber-800">{q.reason}</span>}</div>
             {q.brief_id && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] text-violet-800" data-testid="auto-req-brief">제작의뢰실</span>}
             {q.brief && <p className="mt-1 whitespace-pre-wrap text-xs text-ink-2">{q.brief}</p>}
+            {q.ref_ids?.length > 0 && <div className="mt-2" data-testid="auto-req-refs"><p className="text-xs font-medium text-ink-2">참고 사진 {q.ref_ids.length}장 — 영상 장면의 바탕으로 넘깁니다</p>
+              <ul className="mt-1 flex flex-wrap gap-1.5">{q.ref_ids.map((r: string) => (
+                <li key={r}><a href={`/api/library/${r}/download?inline=1`} target="_blank" rel="noreferrer" className="block size-16 overflow-hidden rounded-input border border-line bg-canvas"><img src={`/api/library/${r}/download?inline=1`} alt="참고 사진" loading="lazy" className="size-full object-cover" /></a></li>))}</ul></div>}
+            {q.content_id && q.kind !== 'topic' && <a href={`/s/marketing/approvals?c=${q.content_id}`} className="mt-1 inline-block text-xs text-brand-700 underline-offset-2 hover:underline" data-testid="auto-req-draft">원고 전체 보기</a>}
             <div className="mt-2 flex flex-wrap items-end gap-2">
               {q.kind === 'topic' ? (<>
                 <input className={cx(inputCls, 'h-8 min-w-0 flex-1 py-1 text-xs')} value={topics[q.id] ?? ''} onChange={(e) => setTopics({ ...topics, [q.id]: e.target.value })} placeholder="이번 글 주제(예: 11월 신제품 출시 소식)" maxLength={300} aria-label="주제" data-testid="auto-topic" />

@@ -333,8 +333,28 @@ export async function convertOps(u: SessionUser, i: z.infer<typeof convertInput>
   return { mode: 'apply', ...summary, made, requestsMade: reqs, assets };
 }
 
-/** 승인 대기 화면 아래 '운영실 이전 요청 기록' */
+/** 운영실에서 끝난 것으로 본 상태(원문 그대로 옮겨 와 영어·한국어가 섞임) — 나머지는 '열린 요청' */
+const OPS_DONE = ['done', 'delivered', 'completed', 'complete', 'closed', 'resolved', 'canceled', 'cancelled', 'rejected', 'archived', '완료', '처리 완료', '취소', '반려', '종료'];
+
+/** 승인 대기 화면 아래 '운영실 이전 요청 기록' — 대표 11/30 E: 닫은(보관) 기록은 따로 세고, 열린 요청 수를 함께 */
 export async function opsRequests(u: SessionUser) {
   await assertSpace(u, 'marketing');
-  return { requests: await db()`select id, text, route, status, status_note, result_summary, created_at, delivered_at from mkt_ops_requests where tenant = ${tenantOf(u)} order by created_at desc nulls last limit 200` };
+  const requests = await db()<{ status: string; archived_at: Date | null }[]>`select id, text, route, status, status_note, result_summary, created_at, delivered_at, archived_at from mkt_ops_requests where tenant = ${tenantOf(u)} order by created_at desc nulls last limit 200`;
+  const live = requests.filter((r) => !r.archived_at);
+  return { requests, counts: { total: requests.length, live: live.length, open: live.filter((r) => !OPS_DONE.includes(String(r.status ?? '').trim().toLowerCase())).length, archived: requests.length - live.length }, canEdit: isAdmin(u) };
+}
+
+export const opsRequestsAct = z.object({ action: z.enum(['archive', 'restore']), ids: z.array(z.string().uuid()).min(1).max(200).optional(), all: z.literal(true).optional() })
+  .refine((i) => !!i.ids !== !!i.all, { message: '닫을 기록(ids) 또는 전체(all) 중 하나를 고르세요' });
+/** 대표 11/30 E: 운영실 이전 요청 기록 닫기(보관)·되돌리기 — 한 건씩 또는 남은 것 전체 한 번에. 지우지 않음(닫은 때·사람만 남김) · 관리자만 */
+export async function actOpsRequests(u: SessionUser, i: z.infer<typeof opsRequestsAct>) {
+  await assertSpace(u, 'marketing');
+  if (!isAdmin(u)) throw forbidden('이전 요청 기록 정리는 관리자가 합니다');
+  const sql = db(); const t = tenantOf(u);
+  const pick = i.ids ? sql`and id = any(${i.ids}::uuid[])` : sql``;
+  const n = i.action === 'archive'
+    ? (await sql`update mkt_ops_requests set archived_at = now(), archived_by = ${u.id} where tenant = ${t} and archived_at is null ${pick}`).count
+    : (await sql`update mkt_ops_requests set archived_at = null, archived_by = null where tenant = ${t} and archived_at is not null ${pick}`).count;
+  await audit(sql, u.id, i.action === 'archive' ? 'mkt.ops_requests_archive' : 'mkt.ops_requests_restore', 'tenant', t, { n, all: !!i.all }).catch(() => {});
+  return { ok: true, n };
 }
