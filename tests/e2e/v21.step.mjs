@@ -50,6 +50,13 @@ export async function v21({ owner, BASE, SHOTS, sql }) {
   await c.getByTestId('sms-to').fill('010-0000-0000');
   await c.getByTestId('sms-body').fill('제안서 보내 드립니다.');
   assert.match(await c.getByTestId('sms-preview').innerText(), /제안서 보내 드립니다\.[\s\S]*김대표 · HI-LINK 시험\n메일 office@mail.test/); // V32 7-2 명함형 3줄(휴대폰 없으면 생략·대표번호는 설정으로만)
+  // 12/01 대표 '문자에 명함 첨부': [명함 넣기] 기본 켬 → 서명 아래 명함 주소(받는 문자앱이 명함 그림으로 미리보기) · 끄면 빠짐
+  await c.getByTestId('sms-card').waitFor();
+  assert.ok(await c.getByTestId('sms-card-toggle').isChecked(), '기본 켬');
+  assert.match(await c.getByTestId('sms-preview').innerText(), /메일 office@mail\.test\n명함 https?:\/\/\S+\/c\/[A-Za-z0-9_-]{60}$/);
+  await c.getByTestId('sms-card-toggle').uncheck();
+  assert.doesNotMatch(await c.getByTestId('sms-preview').innerText(), /명함 http/);
+  await c.getByTestId('sms-card-toggle').check();
   // 대표 실기기: 카카오톡 보내기가 안 보임 → 메일·문자 옆 [카카오톡] 탭(문자 내용을 이어받음)
   await c.getByTestId('mail-channel-kakao').click();
   await c.getByTestId('kakao-pane').waitFor();

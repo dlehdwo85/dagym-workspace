@@ -7,6 +7,7 @@ import Link from 'next/link';
 import QRCode from 'qrcode';
 import { Check, FileText, MessageSquare, X } from 'lucide-react';
 import { SuggestInput } from './contacts/RecipientSuggest';
+import { SmsCardToggle, useSmsCard } from './SmsCard';
 import { api } from './client';
 import { Button, Modal, cx, inputCls, toast } from './ui';
 
@@ -36,22 +37,24 @@ function SmsDraft({ p, sms, onDecided }: { p: ProposalLike; sms: NonNullable<Pro
   const [to, setTo] = useState(sms.to.join(', '));
   const [body, setBody] = useState(sms.body);
   const [opened, setOpened] = useState<{ url: string; qr: string | null } | null>(null);
-  const bytes = smsBytes(body);
+  const card = useSmsCard(); // 12/01 문자에 명함 첨부
+  const full = card.withCard(body);
+  const bytes = smsBytes(full);
   const done = p.state === 'done', cancelled = p.state === 'cancelled';
   async function open() {
     const nums = to.split(/[,;\s]+/).map((x) => x.replace(/[^0-9+]/g, '')).filter(Boolean);
     if (!nums.length) { toast.error('받는 사람 전화번호를 넣어 주세요 (AI 는 번호를 지어내지 않습니다)'); return; }
     if (!body.trim()) { toast.error('문자 내용을 넣어 주세요'); return; }
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
-    const url = `sms:${nums.join(',')}${ios ? '&' : '?'}body=${encodeURIComponent(body)}`;
+    const url = `sms:${nums.join(',')}${ios ? '&' : '?'}body=${encodeURIComponent(full)}`;
     const touch = window.matchMedia('(pointer: coarse)').matches;
-    const qr = touch ? null : await QRCode.toDataURL(`sms:${nums.join(',')}?body=${encodeURIComponent(body)}`, { margin: 1, width: 200 }).catch(() => null);
+    const qr = touch ? null : await QRCode.toDataURL(`sms:${nums.join(',')}?body=${encodeURIComponent(full)}`, { margin: 1, width: 200 }).catch(() => null);
     setOpened({ url, qr });
     if (touch) window.location.href = url;
   }
   const sent = async (yes: boolean) => {
     if (!yes) { setOpened(null); return; }
-    await onDecided(true, { to: to.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean), body });
+    await onDecided(true, { to: to.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean), body: full });
     setOpened(null);
   };
   return (
@@ -63,6 +66,7 @@ function SmsDraft({ p, sms, onDecided }: { p: ProposalLike; sms: NonNullable<Pro
           <SuggestInput className="mt-0.5 py-1 text-sm" value={to} onChange={setTo} kind="phone" multi placeholder="010-0000-0000 · 이름을 치면 회사 연락처에서" disabled={cancelled} ariaLabel="문자 받는 번호" testId="ai-sms-to" /></label>
         <label className="mt-1 block text-[11px] text-ink-3">내용 <span className={cx('tabular-nums', bytes > 90 ? 'text-amber-700' : '')}>{bytes}바이트{bytes > 90 ? ' · 장문(LMS)' : ''}</span>
           <textarea className={cx(inputCls, 'mt-0.5 min-h-20 py-1 text-sm')} value={body} onChange={(e) => setBody(e.target.value)} disabled={cancelled} aria-label="문자 내용" data-testid="ai-sms-body" /></label>
+        {!cancelled && <div className="mt-1"><SmsCardToggle c={card} testId="ai-sms-card" /></div>}
       </>}
       {!!p.preview?.warnings?.length && <ul className="mt-1 rounded bg-amber-50 p-1.5 text-xs text-amber-800">{p.preview.warnings.map((w, k) => <li key={k}>⚠ {w}</li>)}</ul>}
       <p className="mt-1 text-[11px] text-ink-3">내 휴대폰 번호로 발송됩니다. [보냈어요]를 눌러야 업무·고객 기록에 남습니다.</p>

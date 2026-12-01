@@ -22,7 +22,7 @@ type Ctx = {
   canSend: boolean; account: { fromEmail: string; fromName: string | null; mine?: boolean } | null;
   channel: 'email:smtp' | 'email:workin' | null; workinFrom: string | null; defaults: { fromName: string; replyTo: string }; replyToEditable?: boolean;
   kinds: { key: string; label: string; subject: string; body: string }[];
-  companies: { key: string; name: string; isDefault: boolean; html: string; smsLine: string }[]; company: string | null;
+  companies: { key: string; name: string; isDefault: boolean; html: string; smsLine: string; card?: string; cardImage?: string }[]; company: string | null;
   to: string[]; phone?: string | null; candidates?: { emails: Cand[]; phones: Cand[] }; contact: { name: string | null; email: string | null; phone: string | null; organization: string | null } | null;
   me: { name: string; title: string | null; phone: string | null; email: string; workEmail: string | null };
   attachments: { id: string; name: string; size: number; mime: string; source?: string; blocked?: 'deleted' | 'confidential' | null }[]; linkThresholdBytes: number; taskTitle: string;
@@ -171,6 +171,9 @@ function Compose({ taskId, onClose, onSent, onAttach, initial }: { taskId: strin
   // #194 files = 문자에 바로 붙인 파일(앱 1.1.3), fallbackShare = 문자앱이 안 열려 주소 방식으로 다시 열 때 쓸 내려받기 링크
   const [smsOpen, setSmsOpen] = useState<{ url: string; qr: string | null; share?: string; files?: { name: string; size: number }[]; fallbackShare?: string } | null>(null);
   const [attachOk, setAttachOk] = useState(false); // #194 앱 1.1.3(안드로이드): 문자에 파일 바로 첨부
+  // 12/01 대표 '문자에 명함 첨부': 기본 켬(마지막 선택 기억) — 문자 끝에 내 명함 주소(받는 문자앱이 명함 그림으로 미리보기), 앱은 명함 그림을 바로 붙임
+  const [withCard, setWithCard] = useState(() => { try { return localStorage.getItem('wos_sms_card') !== '0'; } catch { return true; } });
+  const toggleCard = (v: boolean) => { setWithCard(v); try { localStorage.setItem('wos_sms_card', v ? '1' : '0'); } catch { /* 저장 못 해도 이번 창은 그대로 */ } };
   useEffect(() => { canSmsAttach().then(setAttachOk).catch(() => {}); }, []);
   const [lib, setLib] = useState(false);
   // 로컬 검수 10/17 보안: 자료실에서 고른 파일은 업무 첨부로 붙이지 않고 이번 발송에만 담는다
@@ -221,7 +224,10 @@ function Compose({ taskId, onClose, onSent, onAttach, initial }: { taskId: strin
     ...libFiles.map((x) => ({ kind: 'lib' as const, id: x.id, name: x.name, size: x.size }))];
   const smsPlan = attachOk && fileCount > 0 && !initial?.complete ? planSmsAttach(picked()) : null;
   // 문자 A 방식: 휴대폰 문자앱으로 넘김(본문·첨부 링크·서명 한 줄). PC 는 QR 로 휴대폰에서 열기
-  const smsLine = sig?.smsLine ?? '';
+  const cardLine = withCard && sig?.card ? `명함 ${sig.card}` : '';
+  /** 서명 줄 + 명함 주소(cardLink=false 면 명함 그림을 바로 붙여서 주소는 뺌) */
+  const tailOf = (cardLink = true) => [sig?.smsLine ?? '', cardLink ? cardLine : ''].filter(Boolean).join('\n');
+  const smsLine = tailOf();
   async function openSms() {
     const nums = sms.to.split(/[,;\s]+/).map((x) => x.replace(/[^0-9+]/g, '')).filter(Boolean);
     if (!nums.length) { toast.error('받는 사람 전화번호를 넣어 주세요'); return; }
@@ -235,23 +241,28 @@ function Compose({ taskId, onClose, onSent, onAttach, initial }: { taskId: strin
         share = r.url;
       }
     } catch (e: any) { toast.error(e.message); return; }
-    const textOf = (link: boolean) => (complete ? sms.body.trim() : [sms.body.trim(), link && share ? `자료 내려받기(14일): ${share}` : '', smsLine].filter(Boolean).join('\n\n'));
+    const textOf = (link: boolean, cardLink = true) => (complete ? sms.body.trim() : [sms.body.trim(), link && share ? `자료 내려받기(14일): ${share}` : '', tailOf(cardLink)].filter(Boolean).join('\n\n'));
     const text = textOf(true);
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
     const url = `sms:${nums.join(',')}${ios ? '&' : '?'}body=${encodeURIComponent(text)}`;
     const touch = window.matchMedia('(pointer: coarse)').matches;
     // #194 앱 1.1.3(안드로이드): 합계 10MB까지는 파일을 문자에 바로 붙이고, 못 붙인 파일이 있을 때만 내려받기 링크를 넣는다.
     // 링크는 위에서 먼저 만든다(기밀 확인·공유 기록) — 문자앱이 안 열리면 아래 예전 방식(sms: 주소 + 링크)
-    if (touch && attachOk && share) {
+    // 12/01: 명함을 넣으면 앱(첨부 판)은 첨부 자료가 없어도 명함 그림을 문자에 바로 붙임(붙으면 명함 주소는 뺌)
+    const cardFile: SmsFile[] = !complete && cardLine && sig?.cardImage ? [{ kind: 'card', id: sig.cardImage, name: `${d!.me.name} 명함.png`, size: 80_000, mime: 'image/png' }] : [];
+    if (touch && attachOk && (share || cardFile.length)) {
       setBusy(true);
       try {
-        const plan = planSmsAttach(picked());
-        const got = plan.direct.length ? await cacheForSms(plan.direct) : { ok: [], failed: [] };
+        const plan = share ? planSmsAttach(picked()) : { direct: [] as SmsFile[], link: [] as SmsFile[], bytes: 0 };
+        const want = [...plan.direct, ...cardFile];
+        const got = want.length ? await cacheForSms(want) : { ok: [], failed: [] };
         if (got.ok.length) {
-          const linked = plan.link.length + got.failed.length > 0;
-          await smsWithFiles({ phones: nums, body: textOf(linked), files: got.ok.map((x) => ({ uri: x.uri, mime: x.mime })) });
+          const linked = plan.link.length + got.failed.filter((x) => x.kind !== 'card').length > 0;
+          const cardAttached = cardFile.length > 0 && !got.failed.some((x) => x.kind === 'card');
+          await smsWithFiles({ phones: nums, body: textOf(linked, !cardAttached), files: got.ok.map((x) => ({ uri: x.uri, mime: x.mime })) });
           setSmsOpen({ url, qr: null, share: linked ? share : undefined, files: got.ok.map((x) => ({ name: x.name, size: x.size })), fallbackShare: share });
-          if (got.failed.length) toast.info(`${got.failed.length}개 파일은 받지 못해 내려받기 링크로 넣었습니다`);
+          const lost = got.failed.filter((x) => x.kind !== 'card').length;
+          if (lost) toast.info(`${lost}개 파일은 받지 못해 내려받기 링크로 넣었습니다`);
           return;
         }
       } catch { /* 문자앱을 열지 못함 → 예전 방식 */ } finally { setBusy(false); }
@@ -355,6 +366,12 @@ function Compose({ taskId, onClose, onSent, onAttach, initial }: { taskId: strin
                 {b > 2000 && <button type="button" className="font-medium underline" onClick={() => setSms({ ...sms, body: fitBytes(sms.body, 2000 - smsBytes(smsLine) - 4) })} data-testid="sms-fit">요약본 넣기(앞부분만)</button>}
               </p>); })()}
             <p className="whitespace-pre-wrap rounded-input bg-slate-50 px-3 py-2 text-xs text-ink-2" data-testid="sms-preview">{[sms.body.trim() || '(내용)', fileCount && (!smsPlan || smsPlan.link.length) ? '자료 내려받기(14일): https://…/d/…' : '', smsLine].filter(Boolean).join('\n\n')}</p>
+            {sig?.card && (
+              <label className="flex items-center gap-2 text-xs text-ink-2" data-testid="sms-card">
+                <input type="checkbox" checked={withCard} onChange={(e) => toggleCard(e.target.checked)} data-testid="sms-card-toggle" />
+                <span>명함 넣기 — {attachOk ? '휴대폰 앱에서는 명함 그림을 문자에 바로 붙입니다' : '문자 끝에 명함 주소가 들어가고, 받는 사람 문자앱에 명함 그림으로 보입니다'} · <a href={sig.card} target="_blank" rel="noreferrer" className="text-brand-700 underline" data-testid="sms-card-view">내 명함 보기</a></span>
+              </label>
+            )}
             {smsPlan && <p className="flex items-center gap-1 text-xs text-ink-2" data-testid="sms-attach-plan"><Paperclip className="size-3.5 shrink-0" />파일 {smsPlan.direct.length}개({mb(smsPlan.bytes)})를 문자에 바로 붙입니다{smsPlan.link.length > 0 && ` · ${smsPlan.link.length}개는 10MB를 넘어 내려받기 링크로`}</p>}
           </div>
         ) : (

@@ -10,6 +10,7 @@ import { notify } from './notifications';
 import { appUrl } from './mail';
 import { menuLevel, requireMenu, RANK } from './menuPerms';
 import { companyProfiles, type CompanyProfile } from './companyProfiles';
+import { cardImageUrl, cardToken, cardUrl } from './bizCard';
 import { krPhone } from './phone';
 import { tenantOf, type SessionUser } from './types';
 
@@ -413,7 +414,8 @@ export async function mailContext(u: SessionUser, taskId: string) {
   const candidates = await recipientCandidates(taskId, contact, sql);
   const mine = await personalAccount(u, sql); // V33 4: 내 계정이 연결돼 있으면 시안의 보내는 주소·회신 주소가 그 계정
   const [tn] = await sql<{ sms_sign_phone: boolean }[]>`select sms_sign_phone from tenants where id = ${t}`;
-  const sigs = await Promise.all(profiles.map(async (p) => ({ key: p.key, name: p.name, isDefault: p.is_default, html: signatureHtml(p, me), smsLine: smsSignLine(p, me, !!tn?.sms_sign_phone) })));
+  // 12/01 대표 '문자에 명함 첨부': 회사별 내 명함 주소(받는 문자앱이 명함 그림으로 미리보기) · 앱(안드로이드 첨부 판)은 그림을 바로 붙임
+  const sigs = await Promise.all(profiles.map(async (p) => { const ct = cardToken(u.id, p.id); return { key: p.key, name: p.name, isDefault: p.is_default, html: signatureHtml(p, me), smsLine: smsSignLine(p, me, !!tn?.sms_sign_phone), card: cardUrl(ct), cardImage: cardImageUrl(ct) }; }));
   // 문의 사이트에 맞는 회사(하이링크 문의 → hilink)가 있으면 그 회사, 아니면 기본 회사
   const guess = contact?.site && profiles.some((p) => p.key === contact.site) ? contact.site : (profiles.find((p) => p.is_default) ?? profiles[0])?.key ?? null;
   return {

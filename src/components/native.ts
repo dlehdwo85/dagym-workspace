@@ -533,7 +533,8 @@ export async function shareServerFile(path: string, title = '파일'): Promise<b
 export async function canSmsAttach() {
   return Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('Filesystem') && (await hasCap('android-sms-attach-1'));
 }
-export type SmsFile = { kind: 'att' | 'lib'; id: string; name: string; size: number; mime?: string };
+/** kind 'card' = 12/01 내 명함 그림(id = 공개 명함 그림 주소) */
+export type SmsFile = { kind: 'att' | 'lib' | 'card'; id: string; name: string; size: number; mime?: string };
 /**
  * #194 문자 첨부 준비: 권한을 확인한 서명 주소로 받아(쿠키 없이 — 저장소 CORS) 앱 캐시 sms/보낸 시각/원래 이름 에 저장 → 문자 앱에 그 이름으로 붙는다.
  * 받지 못한 파일(링크 첨부·워크인 문서·연결 끊김)은 failed 로 돌려준다 — 화면이 본문에 내려받기 주소를 넣는다.
@@ -543,7 +544,8 @@ export async function cacheForSms(files: SmsFile[]) {
   const dir = `sms/${Date.now()}`, used = new Set<string>();
   for (const x of files) {
     try {
-      const j = await api<{ url: string; mime?: string | null; external?: boolean }>(`/api/${x.kind === 'att' ? 'attachments' : 'library'}/${encodeURIComponent(x.id)}/download?json=1`);
+      const j = x.kind === 'card' ? { url: x.id, mime: x.mime ?? 'image/png', external: false }
+        : await api<{ url: string; mime?: string | null; external?: boolean }>(`/api/${x.kind === 'att' ? 'attachments' : 'library'}/${encodeURIComponent(x.id)}/download?json=1`);
       if (j?.external || !j?.url) throw new Error('파일이 아닌 링크');
       const r = await fetch(j.url, { credentials: 'omit' });
       if (!r.ok) throw new Error(`내려받기 ${r.status}`);

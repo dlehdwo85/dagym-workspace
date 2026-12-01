@@ -9,6 +9,7 @@ import { api, useApi } from '@/components/client';
 import { shareServerFile } from '@/components/native';
 import { SuggestInput } from '@/components/contacts/RecipientSuggest';
 import { Button, ErrorBox, Field, Modal, Skeleton, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
+import { SmsCardToggle, useSmsCard } from '@/components/SmsCard';
 
 type Q = { id: string; company_key: string; company_name: string; quote_no: string; to_name: string; to_contact: string | null; to_phone: string | null; to_email: string | null; items: { name: string; spec?: string; qty: number; unitPrice: number; amount: number }[];
   supply: string; vat: string; total: string; valid_until: string; note: string | null; task_id: string | null; task_title: string | null; file_id: string | null; status: string; sent_via: string | null; sent_to: string | null; sent_at: string | null; created_by_name: string; created_at: string };
@@ -88,13 +89,15 @@ function SmsModal({ q, sms, onClose, onSent }: { q: Q; sms: { body: string; to: 
   const [to, setTo] = useState(sms.to);
   const [body, setBody] = useState(sms.body);
   const [opened, setOpened] = useState<{ url: string; qr: string | null } | null>(null);
+  const card = useSmsCard(q.company_key); // 12/01 문자에 명함 첨부(견적서 회사의 명함)
   const open = async () => {
     const nums = to.split(/[,;\s]+/).map((x) => x.replace(/[^0-9+]/g, '')).filter(Boolean);
     if (!nums.length) { toast.error('받는 번호를 넣어 주세요'); return; }
+    const full = card.withCard(body);
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
-    const url = `sms:${nums.join(',')}${ios ? '&' : '?'}body=${encodeURIComponent(body)}`;
+    const url = `sms:${nums.join(',')}${ios ? '&' : '?'}body=${encodeURIComponent(full)}`;
     const touch = window.matchMedia('(pointer: coarse)').matches;
-    const qr = touch ? null : await QRCode.toDataURL(`sms:${nums.join(',')}?body=${encodeURIComponent(body)}`, { margin: 1, width: 200 }).catch(() => null);
+    const qr = touch ? null : await QRCode.toDataURL(`sms:${nums.join(',')}?body=${encodeURIComponent(full)}`, { margin: 1, width: 200 }).catch(() => null);
     setOpened({ url, qr }); if (touch) window.location.href = url;
   };
   return (
@@ -102,6 +105,7 @@ function SmsModal({ q, sms, onClose, onSent }: { q: Q; sms: { body: string; to: 
       <div className="space-y-2" data-testid="quote-sms-modal">
         <Field label="받는 번호"><input className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder="010-0000-0000" aria-label="받는 번호" data-testid="quote-sms-to" /></Field>
         <Field label="내용" hint={sms.shareUrl ? '견적서 보기 링크(14일)가 들어 있습니다' : '업무에 연결되지 않아 링크 없이 보냅니다 — PDF 는 따로 전달'}><textarea className={cx(inputCls, 'min-h-28')} value={body} onChange={(e) => setBody(e.target.value)} aria-label="문자 내용" data-testid="quote-sms-body" /></Field>
+        <SmsCardToggle c={card} testId="quote-sms-card" />
         <p className="text-[11px] text-ink-3">내 휴대폰 번호로 발송됩니다. [보냈어요]를 눌러야 기록이 남습니다.</p>
         {opened ? (
           <div className="space-y-2">

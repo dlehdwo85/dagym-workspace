@@ -15,6 +15,7 @@ export async function quotesFlow({ owner, ctx, sql, BASE, FAKE, SHOTS }) {
   await card.waitFor();
   assert.equal(await card.getByTestId('ai-sms-to').inputValue(), '010-1234-5678');
   await card.getByTestId('ai-sms-body').fill('내일 10시 방문합니다 — 다짐 김대표');
+  await card.getByTestId('ai-sms-card').waitFor(); // 12/01 문자에 명함 첨부 — 기본 켬
   await owner.screenshot({ path: `${SHOTS}/123-ai-sms-draft.png` });
   await card.getByTestId('ai-sms-open').click();
   await card.getByTestId('ai-sms-confirm').waitFor();
@@ -23,7 +24,8 @@ export async function quotesFlow({ owner, ctx, sql, BASE, FAKE, SHOTS }) {
   await card.getByTestId('ai-sms-sent').click();
   await card.getByText('✓ 보낸 기록 남김').waitFor();
   const [ob] = await sql`select body_text, to_addrs, task_id from outbox where channel = 'sms:handoff' order by sent_at desc limit 1`;
-  assert.deepEqual([ob.body_text, ob.to_addrs, ob.task_id], ['내일 10시 방문합니다 — 다짐 김대표', ['010-1234-5678'], taskId]);
+  assert.deepEqual([ob.to_addrs, ob.task_id], [['010-1234-5678'], taskId]);
+  assert.match(ob.body_text, /^내일 10시 방문합니다 — 다짐 김대표\n\n명함 https?:\/\/\S+\/c\/[A-Za-z0-9_-]{60}$/, '보낸 기록 = 문자앱으로 넘긴 글(명함 주소 포함)');
   // 견적서 시안 → 만들기 → 견적서 화면
   await q([{ content: [{ type: 'tool_use', id: 'e2', name: 'propose_draft_quote', input: { company: 'dagym', to: { name: '강남 피트니스', phone: '010-1234-5678' }, items: [{ name: '러닝머신 A형', spec: '3.0HP', qty: 2, unitPrice: 100000 }, { name: '설치비', qty: 1, unitPrice: 55000 }], taskId } }], stop_reason: 'tool_use' }, { content: [{ type: 'text', text: '견적서 시안입니다.' }], stop_reason: 'end_turn' }]);
   await owner.getByLabel('AI 에게 요청').fill('강남 피트니스에 러닝머신 2대 견적서');
@@ -48,6 +50,7 @@ export async function quotesFlow({ owner, ctx, sql, BASE, FAKE, SHOTS }) {
   const m = owner.getByTestId('quote-sms-modal');
   await m.waitFor();
   assert.match(await m.getByTestId('quote-sms-body').inputValue(), /견적서 보기\(14일\)/);
+  await m.getByTestId('quote-sms-card').waitFor(); // 12/01 견적서 문자에도 [명함 넣기]
   await m.getByTestId('quote-sms-open').click();
   await m.getByTestId('quote-sms-sent').click();
   await owner.getByTestId('quote-status').filter({ hasText: '보냄 · 문자' }).waitFor();
