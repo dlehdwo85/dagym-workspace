@@ -135,17 +135,38 @@ export async function hfSubmit(opt: { kind: 'image' | 'video'; model: string; pr
 
 /** 12/01 재변환 시험: 모델 표 밖 경로(예: alibaba/qwen-image-3/edit)에 본문 그대로 제출 · 예상 달러(POST /estimate/<경로>, 과금 없음) */
 const pathOk = (p: string) => /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)+$/i.test(p);
-export async function hfEstimateUsd(path: string, body: Record<string, unknown>): Promise<{ ok: true; usd: number } | { ok: false; error: string }> {
+/** 12/01 로컬(영상 모델 예상 금액을 못 읽음): 응답 모양이 문서 예시({"usd":"0.094"})와 달라도 읽음 — 숫자·'$0.60' 글자·이름에 usd 가 든 칸(세 단계 안쪽까지).
+ *  초당·단가 칸(per·rate·unit)은 빼고, 여러 개면 가장 큰 값(보수적) · 못 읽으면 null */
+export function usdFromEstimate(v: unknown): number | null {
+  const num = (x: unknown): number | null => {
+    if (typeof x === 'number') return Number.isFinite(x) && x >= 0 ? x : null;
+    if (typeof x === 'string') { const m = x.replace(/,/g, '').match(/^\s*\$?\s*(\d+(?:\.\d+)?)\s*(usd)?\s*$/i); return m ? Number(m[1]) : null; }
+    return null;
+  };
+  const top = num(v); if (top !== null) return top;
+  const found: number[] = [];
+  const walk = (o: unknown, depth: number) => {
+    if (!o || typeof o !== 'object' || depth > 3) return;
+    for (const [k, x] of Object.entries(o as Record<string, unknown>)) {
+      if (/usd/i.test(k) && !/per|rate|unit/i.test(k)) { const n = num(x); if (n !== null) found.push(n); else walk(x, depth + 1); }
+      else if (x && typeof x === 'object') walk(x, depth + 1);
+    }
+  };
+  walk(v, 0);
+  return found.length ? Math.max(...found) : null;
+}
+export async function hfEstimateUsd(path: string, body: Record<string, unknown>): Promise<{ ok: true; usd: number } | { ok: false; error: string; unreadable?: boolean; raw?: string }> {
   const c = await creds();
   if (c.err) return { ok: false, error: c.err };
   if (!c.s.enabled) return { ok: false, error: 'not_configured' };
   if (!pathOk(path)) return { ok: false, error: `모델 경로 형식이 아닙니다: ${path}` };
   try {
     const res = await fetch(`${c.base}/estimate/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', authorization: c.auth }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
-    const j: any = await res.json().catch(() => ({}));
-    if (!res.ok) return { ok: false, error: errText(res.status, j) };
-    const usd = Number(j?.usd);
-    return Number.isFinite(usd) && usd >= 0 ? { ok: true, usd } : { ok: false, error: '예상 금액을 읽지 못했습니다' };
+    const text = await res.text().catch(() => '');
+    let j: unknown = {}; try { j = JSON.parse(text); } catch { j = text; }
+    if (!res.ok) return { ok: false, error: errText(res.status, j as any) };
+    const usd = usdFromEstimate(j);
+    return usd !== null ? { ok: true, usd } : { ok: false, error: '예상 금액을 읽지 못했습니다', unreadable: true, raw: text.replace(/\s+/g, ' ').slice(0, 300) };
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e).slice(0, 200) }; }
 }
 export async function hfSubmitRaw(path: string, body: Record<string, unknown>, idempotencyKey: string): Promise<HfSubmit> {

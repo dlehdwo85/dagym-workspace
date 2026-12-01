@@ -20,17 +20,21 @@ const KEY = 'mkt_retouch_trial';
 const FOLDER = '마케팅/AI 보정';
 export const METHODS = {
   remove_people: { label: '사람 지우기', prompt: 'Remove every person from this photo. Keep the room, equipment, furniture, lighting and camera angle exactly the same, and fill the removed areas naturally with the background.' },
-  fill: { label: '시설 채우기', prompt: 'Keep this exact place, layout and camera angle. Make the space look fully equipped and well organized: add realistic equipment and furnishings that fit the room where it looks empty. Remove any people.' },
-  premium: { label: '프리미엄 리뉴얼', prompt: 'Keep the same place, layout and camera angle. Upgrade it to premium advertising quality: bright balanced lighting, clean and tidy surfaces, sharp details, no noise or blur. Remove any people.' },
+  fill: { label: '시설 채우기', prompt: 'Keep this exact place. Make the space look fully equipped and well organized: add realistic movable equipment and furnishings only on empty floor areas where they fit. Do not add or change anything on the ceiling or walls. Remove any people.' },
+  premium: { label: '프리미엄 리뉴얼', prompt: 'Keep the same place and design. Upgrade only the photo quality to premium advertising level: bright balanced lighting, clean and tidy surfaces, natural colors, sharp details, no noise or blur. Do not redesign the space. Remove any people.' },
 } as const;
+// 12/01 로컬 시험(가로 원본에 3:4 → 장면을 다시 짜서 입간판·유리문·게이트 배치가 달라짐): 구도·고정물 유지를 모든 방식에 세게
+const KEEP = 'Keep the exact camera position, angle, framing and composition of the original photo. Do not move, remove, replace or redesign walls, ceiling, floor, windows, glass doors, doors, gates, turnstiles, signs or standing signboards; every fixed object stays exactly where it is.';
 const TAIL = 'Photorealistic photograph. No text, letters, numbers, logos or watermarks. Not an illustration or 3D render.';
+// 12/01 로컬(영상 예상 금액을 못 읽음): 공급자 응답을 못 읽을 때만 쓰는 보수 단가 — 실제 확인값(사진 $0.075~0.09 · Kling 3 Turbo 서버 표 $0.12/초)보다 높게 잡아 누적 $3 상한이 지켜지게
+export const FALLBACK_USD = { image: 0.15, videoPerSec: 0.2 } as const;
 export const EDIT_MODELS = {
   'alibaba/qwen-image-3/edit': { label: 'Qwen Image 3 Edit', aspects: ['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9'] },
   'xai/grok-imagine-image-2.0': { label: 'Grok Image 2.0', aspects: ['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9'] },
 } as const;
 export const VIDEO_MODEL = 'kling-video/v3.0-turbo/image-to-video';
 type Run = { id: string; kind: 'image' | 'video'; at: string; by: string; fileId: string; method?: keyof typeof METHODS; model: string; aspect?: string; seconds?: number;
-  estUsd: number; requestId?: string; statusUrl?: string; status: 'generating' | 'done' | 'failed'; resultId?: string | null; error?: string | null; prompt: string };
+  estUsd: number; estFrom?: 'api' | 'fallback'; estRaw?: string; requestId?: string; statusUrl?: string; status: 'generating' | 'done' | 'failed'; resultId?: string | null; error?: string | null; prompt: string };
 type State = { spentUsd: number; runs: Run[] };
 
 async function load(): Promise<State> {
@@ -70,7 +74,7 @@ export async function trialView(u: SessionUser) {
 }
 
 export const trialInput = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('image'), fileId: z.string().uuid(), method: z.enum(['remove_people', 'fill', 'premium']), model: z.enum(['alibaba/qwen-image-3/edit', 'xai/grok-imagine-image-2.0']), aspect: z.enum(['1:1', '3:4', '9:16', '4:3', '16:9']).default('3:4') }),
+  z.object({ action: z.literal('image'), fileId: z.string().uuid(), method: z.enum(['remove_people', 'fill', 'premium']), model: z.enum(['alibaba/qwen-image-3/edit', 'xai/grok-imagine-image-2.0']), aspect: z.enum(['auto', '1:1', '3:4', '9:16', '4:3', '16:9']).default('auto') }), // auto = 원본에 가장 가까운 비율(12/01 로컬 제안)
   z.object({ action: z.literal('video'), fileId: z.string().uuid(), seconds: z.number().int().min(3).max(10).default(5) }),
   z.object({ action: z.literal('check'), runId: z.string().uuid() }),
 ]);
@@ -85,27 +89,36 @@ export async function trialAct(u: SessionUser, i: z.infer<typeof trialInput>) {
   let path: string; let body: Record<string, unknown>; let prompt: string;
   if (i.action === 'image') {
     const m = EDIT_MODELS[i.model];
-    prompt = `${METHODS[i.method].prompt}\n${TAIL}`;
+    prompt = `${METHODS[i.method].prompt}\n${KEEP}\n${TAIL}`;
     path = i.model;
+    let want: string = i.aspect;
+    if (i.aspect === 'auto') { // 원본 가로·세로(사진 회전 정보 반영)에 가장 가까운 비율
+      const md = await (await import('sharp')).default(src.data).metadata().catch(() => null);
+      let w = md?.width ?? 3; let h = md?.height ?? 4; if ((md?.orientation ?? 1) >= 5) [w, h] = [h, w];
+      want = `${w}:${h}`;
+    }
     body = i.model === 'alibaba/qwen-image-3/edit'
-      ? { prompt, image_urls: [up.url], aspect_ratio: nearest(i.aspect, m.aspects), resolution: '2k' }
-      : { prompt, image_urls: [up.url], aspect_ratio: nearest(i.aspect, m.aspects), resolution: '2k', quality: 'medium' };
+      ? { prompt, image_urls: [up.url], aspect_ratio: nearest(want, m.aspects), resolution: '2k' }
+      : { prompt, image_urls: [up.url], aspect_ratio: nearest(want, m.aspects), resolution: '2k', quality: 'medium' };
   } else {
     prompt = 'Slow cinematic camera push-in on this exact place, subtle natural light movement, calm and premium mood. No people appear. No text, letters or logos.';
     path = VIDEO_MODEL;
     body = { image_url: up.url, prompt, duration: i.seconds, resolution: '1080p' };
   }
   const est = await H.hfEstimateUsd(path, body);
-  if (!est.ok) throw badRequest(`예상 금액을 못 읽어 실행하지 않았습니다: ${est.error}`);
-  if (s.spentUsd + est.usd > TRIAL_CAP_USD + 1e-9) throw badRequest(`재변환 시험 누적 한도 $${TRIAL_CAP_USD} 를 넘습니다(지금 $${s.spentUsd.toFixed(3)} + 이번 약 $${est.usd.toFixed(3)})`);
+  // 12/01 로컬: 응답은 왔는데 금액을 못 읽으면(영상 모델) 보수 단가로 대신 셈 + 원문 앞부분을 기록(다음에 형식을 맞추게) · 연결·요청 오류면 그대로 거절
+  if (!est.ok && !est.unreadable) throw badRequest(`예상 금액을 못 읽어 실행하지 않았습니다: ${est.error}`);
+  const estUsd = est.ok ? est.usd : i.action === 'video' ? FALLBACK_USD.videoPerSec * i.seconds : FALLBACK_USD.image;
+  const estMore = est.ok ? { estFrom: 'api' as const } : { estFrom: 'fallback' as const, estRaw: est.raw ?? '' };
+  if (s.spentUsd + estUsd > TRIAL_CAP_USD + 1e-9) throw badRequest(`재변환 시험 누적 한도 $${TRIAL_CAP_USD} 를 넘습니다(지금 $${s.spentUsd.toFixed(3)} + 이번 약 $${estUsd.toFixed(3)}${est.ok ? '' : ' — 예상 금액을 못 읽어 보수 단가'})`);
   const id = randomUUID();
   const sub = await H.hfSubmitRaw(path, body, id);
-  const run: Run = { id, kind: i.action, at: new Date().toISOString(), by: u.id, fileId: i.fileId, model: path, estUsd: est.usd, prompt,
+  const run: Run = { id, kind: i.action, at: new Date().toISOString(), by: u.id, fileId: i.fileId, model: path, estUsd, ...estMore, prompt,
     ...(i.action === 'image' ? { method: i.method, aspect: String(body.aspect_ratio) } : { seconds: i.seconds }),
     ...(sub.ok ? { requestId: sub.requestId, statusUrl: sub.statusUrl, status: 'generating' as const } : { status: 'failed' as const, error: sub.error }) };
   // 실패해도 예상 금액은 누적에 넣음(요청이 실제로 접수됐는지 모를 수 있음 — 보수적으로)
-  await save({ spentUsd: s.spentUsd + est.usd, runs: [...s.runs, run].slice(-100) }, u.id);
-  await audit(db(), u.id, 'mkt.retouch_trial', 'library_file', i.fileId, { tenant: tenantOf(u), run: id, kind: i.action, method: run.method ?? null, model: path, estUsd: est.usd, ok: sub.ok }).catch(() => {});
+  await save({ spentUsd: s.spentUsd + estUsd, runs: [...s.runs, run].slice(-100) }, u.id);
+  await audit(db(), u.id, 'mkt.retouch_trial', 'library_file', i.fileId, { tenant: tenantOf(u), run: id, kind: i.action, method: run.method ?? null, model: path, estUsd, estFrom: estMore.estFrom, ok: sub.ok }).catch(() => {});
   if (!sub.ok) throw badRequest(`생성 요청 실패: ${sub.error}`);
   return checkRun(u, id, i.action === 'image' ? 40000 : 3000);
 }

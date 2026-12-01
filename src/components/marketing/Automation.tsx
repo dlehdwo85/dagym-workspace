@@ -409,10 +409,10 @@ function TrialView() {
 }
 
 /** 12/01 재변환 시험(관리자·우리 회사): 자료실 사진 → 방식·모델 → 보정 사진(원본 | 결과 나란히) → 그 사진으로 영상 — 누적 $3 넘으면 서버가 거절 */
-type TrialRun = { id: string; kind: 'image' | 'video'; at: string; fileId: string; method?: string; model: string; estUsd: number; status: 'generating' | 'done' | 'failed'; resultId?: string | null; error?: string | null };
+type TrialRun = { id: string; kind: 'image' | 'video'; at: string; fileId: string; method?: string; model: string; estUsd: number; estFrom?: 'api' | 'fallback'; estRaw?: string; aspect?: string; status: 'generating' | 'done' | 'failed'; resultId?: string | null; error?: string | null };
 function RetouchTrial() {
   const { data, reload } = useApi<{ capUsd: number; spentUsd: number; leftUsd: number; methods: { key: string; label: string }[]; models: { key: string; label: string }[]; runs: TrialRun[] }>('/api/marketing/retouch-trial');
-  const [f, setF] = useState({ fileId: '', method: 'remove_people', model: 'alibaba/qwen-image-3/edit', aspect: '3:4' }); const [busy, setBusy] = useState(false);
+  const [f, setF] = useState({ fileId: '', method: 'remove_people', model: 'alibaba/qwen-image-3/edit', aspect: 'auto' }); const [busy, setBusy] = useState(false);
   if (!data) return null;
   const run = async (b: Record<string, unknown>) => { setBusy(true); try { await api('/api/marketing/retouch-trial', { body: b }); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); reload(); } };
   const label = (k?: string) => data.methods.find((m) => m.key === k)?.label ?? '영상';
@@ -427,15 +427,16 @@ function RetouchTrial() {
         <input className={cx(inputCls, 'h-8 w-72 py-1 text-xs')} value={f.fileId} onChange={(e) => setF({ ...f, fileId: e.target.value.trim() })} placeholder="자료실 사진 id" aria-label="자료실 사진 id" data-testid="trial-file" />
         <select className={cx(inputCls, 'h-8 !w-auto py-1 text-xs')} value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })} aria-label="방식">{data.methods.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</select>
         <select className={cx(inputCls, 'h-8 !w-auto py-1 text-xs')} value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} aria-label="모델">{data.models.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</select>
-        <select className={cx(inputCls, 'h-8 !w-auto py-1 text-xs')} value={f.aspect} onChange={(e) => setF({ ...f, aspect: e.target.value })} aria-label="비율">{['3:4', '9:16', '1:1', '4:3', '16:9'].map((a) => <option key={a} value={a}>{a}</option>)}</select>
+        <select className={cx(inputCls, 'h-8 !w-auto py-1 text-xs')} value={f.aspect} onChange={(e) => setF({ ...f, aspect: e.target.value })} aria-label="비율">{['auto', '3:4', '9:16', '1:1', '4:3', '16:9'].map((a) => <option key={a} value={a}>{a === 'auto' ? '원본 비율' : a}</option>)}</select>
         <Button size="sm" disabled={busy || !/^[0-9a-f-]{36}$/i.test(f.fileId)} onClick={() => run({ action: 'image', ...f })} data-testid="trial-run">{busy ? '실행 중…' : '보정 실행'}</Button>
       </div>
       <ul className="mt-3 space-y-2">{data.runs.map((r) => (
         <li key={r.id} className="flex flex-wrap items-start gap-2 border-t border-line pt-2" data-testid="trial-row">
           {thumb(r.fileId)}{r.resultId ? thumb(r.resultId, r.kind === 'video') : <span className="flex h-32 w-24 items-center justify-center rounded-input border border-dashed border-line text-ink-3">{r.status === 'failed' ? '실패' : '만드는 중'}</span>}
           <div className="min-w-0 flex-1 space-y-1">
-            <p className="font-medium">{label(r.method)} · {r.model.split('/').slice(-2).join('/')} · 약 ${r.estUsd.toFixed(3)}</p>
+            <p className="font-medium">{label(r.method)} · {r.model.split('/').slice(-2).join('/')}{r.aspect ? ` · ${r.aspect}` : ''} · 약 ${r.estUsd.toFixed(3)}{r.estFrom === 'fallback' ? '(예상 금액을 못 읽어 보수 단가)' : ''}</p>
             <p className="text-ink-3">{fmtDateTime(r.at)}{r.error ? ` · ${r.error}` : ''}</p>
+            {r.estFrom === 'fallback' && r.estRaw && <p className="break-all text-ink-3" data-testid="trial-est-raw">예상 금액 응답: {r.estRaw}</p>}
             <div className="flex flex-wrap gap-1.5">
               {r.status === 'generating' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run({ action: 'check', runId: r.id })}>다시 확인</Button>}
               {r.kind === 'image' && r.resultId && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run({ action: 'video', fileId: r.resultId, seconds: 5 })} data-testid="trial-video">이 사진으로 영상 5초</Button>}

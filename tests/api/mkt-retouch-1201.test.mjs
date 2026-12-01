@@ -17,8 +17,8 @@ const ctl = (b) => fetch(`${FAKE}/__ctl`, { method: 'POST', headers: { 'content-
 const st = () => fetch(`${FAKE}/__state`).then((r) => r.json());
 const say = (o) => ({ content: [{ type: 'text', text: JSON.stringify(o) }], stop_reason: 'end_turn' });
 const V = (o) => ({ v: 1, at: new Date().toISOString(), caption: '', scene: '', tags: [], kind: 'photo', text: 'none', promo: false, seen: '', people: 0, faces: false, quality: 'good', pose: 'none', facing: 'none', light: 'bright', ...o });
-async function lib(name, vision = null) {
-  const data = await sharp({ create: { width: 900, height: 1200, channels: 3, background: { r: 90, g: 130, b: 170 } } }).composite([{ input: { create: { width: 900, height: 500, channels: 3, background: { r: 210, g: 205, b: 190 } } }, left: 0, top: 0 }]).jpeg().toBuffer();
+async function lib(name, vision = null, { width = 900, height = 1200 } = {}) {
+  const data = await sharp({ create: { width, height, channels: 3, background: { r: 90, g: 130, b: 170 } } }).composite([{ input: { create: { width, height: 500, channels: 3, background: { r: 210, g: 205, b: 190 } } }, left: 0, top: 0 }]).jpeg().toBuffer();
   const [f] = await sql`insert into library_files (tenant, space, folder, title, file_name, mime_type, size_bytes, created_by, upload_status, source, vision)
     values ('default', 'marketing', '마케팅/사진', ${name}, ${name}, 'image/jpeg', ${data.length}, ${ctx.ownerId}, 'ready', 'upload', ${vision ? sql.json(vision) : null}) returning id`;
   const key = `lib/default/${f.id}/${f.id}.jpg`;
@@ -90,6 +90,41 @@ test('재변환 시험 안전장치: 예상 금액으로 누적 $3 넘으면 실
   assert.equal(Math.round(v.spentUsd * 1000), 620, '실패도 예상 금액 누적');
   assert.equal(v.runs[0].status, 'failed');
   await ctl({ hfMode: null });
+});
+
+// 12/01 로컬 시험 결과(사진 3장 $0.24 콘솔 일치 · 영상은 예상 금액을 못 읽어 실행 안 됨 · 가로 원본에 3:4 → 장소가 달라 보임)
+test('12/01 보완: 영상 예상 금액이 다른 모양이면 넓게 읽음({estimate:{usd}}) · 그래도 못 읽으면 보수 단가($0.2/초)로 세고 응답 원문 기록 · 비율 기본 = 원본에 가장 가까운 비율 · 구도·고정물 유지 지시', async () => {
+  await ctl({ hfReset: true, hfPolls: 0, hfMode: null, hfEstimateUsd: '0.04', hfEstimateVideoRaw: { estimate: { usd: '0.61' } } });
+  const v0 = (await ctx.owner.ok('GET', '/api/marketing/retouch-trial')).spentUsd;
+  // 가로 사진(1600×1200) + 비율을 안 고르면 = 4:3 · 지시문에 구도·문·입간판 유지
+  const wide = await lib('하이링크 로비 가로.jpg', null, { width: 1600, height: 1200 });
+  const r1 = await trial({ action: 'image', fileId: wide, method: 'premium', model: 'xai/grok-imagine-image-2.0' });
+  assert.equal(r1.status, 200, JSON.stringify(r1.body));
+  const s1 = await st();
+  assert.equal(s1.hf[0].body.aspect_ratio, '4:3', '원본에 가장 가까운 비율');
+  assert.match(s1.hf[0].body.prompt, /Keep the exact camera position, angle, framing and composition/);
+  assert.match(s1.hf[0].body.prompt, /standing signboards/);
+  assert.equal(r1.body.run.aspect, '4:3');
+  // 영상: 예상 금액이 { estimate: { usd } } 모양이어도 읽음
+  const r2 = await trial({ action: 'video', fileId: wide, seconds: 5 });
+  assert.equal(r2.status, 200, JSON.stringify(r2.body));
+  assert.deepEqual([r2.body.run.estUsd, r2.body.run.estFrom], [0.61, 'api']);
+  // 못 읽는 모양(크레딧만) → 보수 단가 $0.2 × 5초 = $1.0 로 세고 실행 · 응답 원문 기록
+  await ctl({ hfEstimateVideoRaw: { cost: { credits: 6 }, note: 'per request' } });
+  const r3 = await trial({ action: 'video', fileId: wide, seconds: 5 });
+  assert.equal(r3.status, 200, JSON.stringify(r3.body));
+  assert.deepEqual([r3.body.run.estUsd, r3.body.run.estFrom], [1, 'fallback']);
+  assert.match(r3.body.run.estRaw, /"credits":6/);
+  assert.equal((await st()).hf.filter((x) => /video/.test(x.path)).length, 2, '영상 두 번 다 제출');
+  const v = await ctx.owner.ok('GET', '/api/marketing/retouch-trial');
+  assert.equal(Math.round((v.spentUsd - v0) * 1000), 40 + 610 + 1000, '사진 0.04 + 영상 0.61 + 보수 단가 1.0');
+  // 사진도 예상 금액 응답을 못 읽으면 보수 단가($0.15)로 셈
+  await ctl({ hfEstimateVideoRaw: null, hfReset: true, hfMode: null });
+  await ctl({ hfEstimateUsd: 'abc' });
+  const r4 = await trial({ action: 'image', fileId: wide, method: 'premium', model: 'alibaba/qwen-image-3/edit' });
+  assert.equal(r4.status, 200, '사진도 못 읽으면 보수 단가($0.15)로 실행');
+  assert.deepEqual([r4.body.run.estUsd, r4.body.run.estFrom], [0.15, 'fallback']);
+  await ctl({ hfEstimateUsd: '0.04' });
 });
 
 test('D-29 글과 관련 없는 사진은 표지에도 안 씀(맞는 사진이 없으면 단색 표지 → 수정 요청) · 회원 신체 사진(비포·애프터)은 관련 있어도 안 씀', async () => {
