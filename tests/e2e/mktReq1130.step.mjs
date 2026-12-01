@@ -52,6 +52,12 @@ export async function mktReq1130({ browser, ctx, sql, BASE, SHOTS, login }) {
     await p.waitForFunction(() => [...document.querySelectorAll('[data-testid="auto-req-refs"] img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 15_000 });
     await card.screenshot({ path: `${SHOTS}/1130-video-request-card-1440.png` });
     const ov = await findOverlaps(p); assert.equal(ov.count, 0, overlapText(ov));
+    // 12/02 로컬(3:4 사진 → 3:4 영상): 재변환 시험 칸에 [영상 비율] — 기본 9:16(서버가 시작 사진을 가운데 잘라 보냄) · 펼쳐도 겹침 0
+    const rt = p.getByTestId('retouch-trial'); await rt.locator('summary').click();
+    assert.equal(await rt.getByTestId('trial-video-aspect').inputValue(), '9:16');
+    assert.match(await rt.getByTestId('trial-video-aspect').innerText(), /원본 비율 그대로/);
+    const ov2 = await findOverlaps(p); assert.equal(ov2.count, 0, overlapText(ov2));
+    await rt.locator('summary').click();
     await card.getByTestId('auto-req-approve').click();
     for (let k = 0; k < 40 && (await sql`select status from mkt_production_requests where content_id = ${c.id}`)[0].status !== 'open'; k++) await new Promise((r) => setTimeout(r, 250));
     assert.equal((await sql`select status from mkt_production_requests where content_id = ${c.id}`)[0].status, 'open', '제작 승인 → 제작 대기');

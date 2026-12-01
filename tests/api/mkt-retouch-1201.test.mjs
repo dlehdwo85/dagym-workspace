@@ -109,10 +109,17 @@ test('12/01 보완: 영상 예상 금액이 다른 모양이면 넓게 읽음({e
   const r2 = await trial({ action: 'video', fileId: wide, seconds: 5 });
   assert.equal(r2.status, 200, JSON.stringify(r2.body));
   assert.deepEqual([r2.body.run.estUsd, r2.body.run.estFrom], [0.61, 'api']);
+  // 12/02 로컬(3:4 사진 → 3:4 영상): 영상 모델은 비율 칸이 없고 시작 사진 비율을 따름 → 기본 9:16 으로 가운데 자른 사진을 보냄
+  const up2 = (await st()).hfUploads.at(-1);
+  assert.deepEqual([up2.contentType, up2.width, up2.height], ['image/jpeg', 675, 1200], '1600×1200 → 가운데 675×1200(9:16)');
+  assert.equal(r2.body.run.aspect, '9:16 가운데 자르기');
+  assert.equal((await st()).hf.at(-1).body.aspect_ratio, undefined, '영상 요청에는 비율 칸을 안 넣음(문서에 없음)');
   // 못 읽는 모양(크레딧만) → 보수 단가 $0.2 × 5초 = $1.0 로 세고 실행 · 응답 원문 기록
   await ctl({ hfEstimateVideoRaw: { cost: { credits: 6 }, note: 'per request' } });
-  const r3 = await trial({ action: 'video', fileId: wide, seconds: 5 });
+  const r3 = await trial({ action: 'video', fileId: wide, seconds: 5, aspect: 'auto' });
   assert.equal(r3.status, 200, JSON.stringify(r3.body));
+  const up3 = (await st()).hfUploads.at(-1);
+  assert.deepEqual([up3.width, up3.height, r3.body.run.aspect], [1600, 1200, '원본 비율'], '원본 비율 = 자르지 않음');
   assert.deepEqual([r3.body.run.estUsd, r3.body.run.estFrom], [1, 'fallback']);
   assert.match(r3.body.run.estRaw, /"credits":6/);
   assert.equal((await st()).hf.filter((x) => /video/.test(x.path)).length, 2, '영상 두 번 다 제출');

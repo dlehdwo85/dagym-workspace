@@ -413,6 +413,7 @@ type TrialRun = { id: string; kind: 'image' | 'video'; at: string; fileId: strin
 function RetouchTrial() {
   const { data, reload } = useApi<{ capUsd: number; spentUsd: number; leftUsd: number; methods: { key: string; label: string }[]; models: { key: string; label: string }[]; runs: TrialRun[] }>('/api/marketing/retouch-trial');
   const [f, setF] = useState({ fileId: '', method: 'remove_people', model: 'alibaba/qwen-image-3/edit', aspect: 'auto' }); const [busy, setBusy] = useState(false);
+  const [va, setVa] = useState('9:16'); // 12/02 영상 비율 — 영상 모델은 시작 사진 비율을 따르므로 서버가 이 비율로 가운데 잘라 보냄
   if (!data) return null;
   const run = async (b: Record<string, unknown>) => { setBusy(true); try { await api('/api/marketing/retouch-trial', { body: b }); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); reload(); } };
   const label = (k?: string) => data.methods.find((m) => m.key === k)?.label ?? '영상';
@@ -429,6 +430,10 @@ function RetouchTrial() {
         <select className={cx(inputCls, 'h-8 !w-auto py-1 text-xs')} value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} aria-label="모델">{data.models.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</select>
         <select className={cx(inputCls, 'h-8 !w-auto py-1 text-xs')} value={f.aspect} onChange={(e) => setF({ ...f, aspect: e.target.value })} aria-label="비율">{['auto', '3:4', '9:16', '1:1', '4:3', '16:9'].map((a) => <option key={a} value={a}>{a === 'auto' ? '원본 비율' : a}</option>)}</select>
         <Button size="sm" disabled={busy || !/^[0-9a-f-]{36}$/i.test(f.fileId)} onClick={() => run({ action: 'image', ...f })} data-testid="trial-run">{busy ? '실행 중…' : '보정 실행'}</Button>
+        <label className="ml-auto flex items-center gap-1 text-ink-3">영상 비율
+          <select className={cx(inputCls, 'h-8 !w-auto py-1 text-xs')} value={va} onChange={(e) => setVa(e.target.value)} aria-label="영상 비율" data-testid="trial-video-aspect">
+            <option value="9:16">9:16 세로(릴스·쇼츠, 가운데 자르기)</option><option value="1:1">1:1 정사각(가운데 자르기)</option><option value="16:9">16:9 가로(가운데 자르기)</option><option value="auto">원본 비율 그대로</option>
+          </select></label>
       </div>
       <ul className="mt-3 space-y-2">{data.runs.map((r) => (
         <li key={r.id} className="flex flex-wrap items-start gap-2 border-t border-line pt-2" data-testid="trial-row">
@@ -439,7 +444,7 @@ function RetouchTrial() {
             {r.estFrom === 'fallback' && r.estRaw && <p className="break-all text-ink-3" data-testid="trial-est-raw">예상 금액 응답: {r.estRaw}</p>}
             <div className="flex flex-wrap gap-1.5">
               {r.status === 'generating' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run({ action: 'check', runId: r.id })}>다시 확인</Button>}
-              {r.kind === 'image' && r.resultId && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run({ action: 'video', fileId: r.resultId, seconds: 5 })} data-testid="trial-video">이 사진으로 영상 5초</Button>}
+              {r.kind === 'image' && r.resultId && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run({ action: 'video', fileId: r.resultId, seconds: 5, aspect: va })} data-testid="trial-video">이 사진으로 영상 5초({va === 'auto' ? '원본 비율' : va})</Button>}
             </div>
           </div>
         </li>))}{!data.runs.length && <li className="text-ink-3">아직 실행한 시험이 없습니다</li>}</ul>

@@ -92,8 +92,10 @@ export function startFakeGoogle(port = 3199) {
   }
 
   const server = http.createServer(async (req, res) => {
-    let raw = '';
-    for await (const c of req) raw += c;
+    const chunks = [];
+    for await (const c of req) chunks.push(typeof c === 'string' ? Buffer.from(c) : c);
+    const rawBuf = Buffer.concat(chunks); // 12/02 올린 사진 크기를 읽으려고 바이트 그대로도 둠
+    let raw = rawBuf.toString();
     const url = new URL(req.url, `http://localhost:${port}`);
     const p = url.pathname;
     state.requests.push({ method: req.method, path: p, query: url.search });
@@ -218,7 +220,8 @@ export function startFakeGoogle(port = 3199) {
     // 189차 가짜 참고 사진 올리기: generate-upload-url 이 준 주소로 PUT(생성 서비스 키 없이, 받은 머리글 그대로) · 올린 사진 주소(public_url)
     const upm = /^\/hf-upload\/([^/]+)$/.exec(p);
     if (upm && req.method === 'PUT') {
-      state.hfUploads.push({ id: upm[1], contentType: req.headers['content-type'] ?? null, size: Buffer.byteLength(raw ?? ''), signed: req.headers['x-test-upload'] === '1', auth: req.headers.authorization ?? null });
+      const md = /^image\//.test(req.headers['content-type'] ?? '') ? await (await import('sharp')).default(rawBuf).metadata().catch(() => null) : null; // 12/02 영상 시작 사진 비율(가운데 자르기) 확인용
+      state.hfUploads.push({ id: upm[1], contentType: req.headers['content-type'] ?? null, size: rawBuf.length, signed: req.headers['x-test-upload'] === '1', auth: req.headers.authorization ?? null, width: md?.width ?? null, height: md?.height ?? null });
       res.writeHead(200); return res.end();
     }
     if (p.startsWith('/hf-files/')) { res.writeHead(200, { 'content-type': 'image/jpeg' }); return res.end(Buffer.from('fakejpg')); }

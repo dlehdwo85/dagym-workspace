@@ -12,7 +12,8 @@ import { tenantOf, type SessionUser } from './types';
  * 관리자 전용 수동 길 — 회사 설정 재변환은 기본 꺼짐 그대로, 정기 실행·자동 제작은 이 길을 부르지 않음.
  *  · 사진: 자료실 사진 + 방식(사람 지우기·시설 채우기·프리미엄 리뉴얼) + 편집 모델(문서 확인: Qwen Image 3 Edit · Grok Image 2.0, 입력 칸 image_urls)
  *    → 결과를 자료실 '마케팅/AI 보정'에 새 파일(원본 id·방식·모델·지시문·예상 달러) — 원본은 그대로. 시설 채우기 = '연출 컷' 꼬리표(대표 12/01 05:20: 막지 않고 기록만)
- *  · 영상: 보정 결과 1장을 시작 장면으로 Kling 3.0 Turbo 이미지→영상(image_url, 5초, 1080p — 화면 비율은 사진을 따름)
+ *  · 영상: 보정 결과 1장을 시작 장면으로 Kling 3.0 Turbo 이미지→영상(image_url, 5초, 1080p). 이 모델은 비율 칸이 없고(문서 확인 12/02) 결과가 시작 사진 비율을 따름
+ *    (12/02 로컬: 3:4 사진 → 1244×1660 영상) → 고른 비율(기본 9:16 = 릴스·쇼츠)로 시작 사진을 가운데 자른 뒤 보냄, '원본 비율'이면 그대로
  *  · 안전장치: 실행 전 Higgsfield 예상 금액(/estimate)을 읽어 이 시험 길의 누적(실패·재시도 포함)이 $3 를 넘으면 거절
  */
 export const TRIAL_CAP_USD = 3;
@@ -55,6 +56,19 @@ const nearest = (want: string, list: readonly string[]) => {
   const r = (a: string) => { const [w, h] = a.split(':').map(Number); return w / h; };
   return list.reduce((b, a) => (Math.abs(Math.log(r(a) / r(want))) < Math.abs(Math.log(r(b) / r(want))) ? a : b));
 };
+/** 사진을 비율(예 '9:16')에 맞게 가운데 자름 — 회전 정보 먼저 반영, 긴 변 2160px 까지(영상 1080p 에 충분) */
+export async function cropTo(data: Buffer, aspect: string): Promise<{ data: Buffer; mime: string; width: number; height: number }> {
+  const sharp = (await import('sharp')).default;
+  const [aw, ah] = aspect.split(':').map(Number); const want = aw / ah;
+  const oriented = await sharp(data).rotate().jpeg({ quality: 95 }).toBuffer();
+  const md = await sharp(oriented).metadata();
+  const w = md.width ?? 0; const h = md.height ?? 0;
+  if (!w || !h) throw badRequest('사진 크기를 읽지 못했습니다');
+  const cw = w / h > want ? Math.round(h * want) : w; const ch = w / h > want ? h : Math.round(w / want);
+  const out = await sharp(oriented).extract({ left: Math.floor((w - cw) / 2), top: Math.floor((h - ch) / 2), width: cw, height: ch })
+    .resize({ width: 2160, height: 2160, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 92 }).toBuffer({ resolveWithObject: true });
+  return { data: out.data, mime: 'image/jpeg', width: out.info.width, height: out.info.height };
+}
 async function libImage(u: SessionUser, id: string) {
   const { libBytes } = await import('./mktVideo');
   const [f] = await db()<{ id: string; title: string; mime_type: string; meta: any }[]>`select id, coalesce(nullif(title, ''), file_name) as title, mime_type, meta from library_files where id = ${id} and tenant = ${tenantOf(u)} and deleted_at is null`;
@@ -75,7 +89,7 @@ export async function trialView(u: SessionUser) {
 
 export const trialInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('image'), fileId: z.string().uuid(), method: z.enum(['remove_people', 'fill', 'premium']), model: z.enum(['alibaba/qwen-image-3/edit', 'xai/grok-imagine-image-2.0']), aspect: z.enum(['auto', '1:1', '3:4', '9:16', '4:3', '16:9']).default('auto') }), // auto = 원본에 가장 가까운 비율(12/01 로컬 제안)
-  z.object({ action: z.literal('video'), fileId: z.string().uuid(), seconds: z.number().int().min(3).max(10).default(5) }),
+  z.object({ action: z.literal('video'), fileId: z.string().uuid(), seconds: z.number().int().min(3).max(10).default(5), aspect: z.enum(['9:16', 'auto', '1:1', '16:9']).default('9:16') }),
   z.object({ action: z.literal('check'), runId: z.string().uuid() }),
 ]);
 export async function trialAct(u: SessionUser, i: z.infer<typeof trialInput>) {
@@ -84,7 +98,9 @@ export async function trialAct(u: SessionUser, i: z.infer<typeof trialInput>) {
   if (i.action === 'check') return checkRun(u, i.runId);
   const s = await load();
   const src = await libImage(u, i.fileId);
-  const up = await H.hfUploadImage(src.data, src.mime);
+  // 영상은 시작 사진 비율이 곧 영상 비율 — 고른 비율로 가운데 자른 사진을 보냄(자료실 원본은 그대로)
+  const start = i.action === 'video' && i.aspect !== 'auto' ? await cropTo(src.data, i.aspect) : { data: src.data, mime: src.mime };
+  const up = await H.hfUploadImage(start.data, start.mime);
   if (!up.ok) throw badRequest(up.error === 'not_configured' ? 'Higgsfield 연동이 꺼져 있습니다(플랫폼 운영 › 생성 연동)' : `사진 올리기 실패: ${up.error}`);
   let path: string; let body: Record<string, unknown>; let prompt: string;
   if (i.action === 'image') {
@@ -114,7 +130,7 @@ export async function trialAct(u: SessionUser, i: z.infer<typeof trialInput>) {
   const id = randomUUID();
   const sub = await H.hfSubmitRaw(path, body, id);
   const run: Run = { id, kind: i.action, at: new Date().toISOString(), by: u.id, fileId: i.fileId, model: path, estUsd, ...estMore, prompt,
-    ...(i.action === 'image' ? { method: i.method, aspect: String(body.aspect_ratio) } : { seconds: i.seconds }),
+    ...(i.action === 'image' ? { method: i.method, aspect: String(body.aspect_ratio) } : { seconds: i.seconds, aspect: i.aspect === 'auto' ? '원본 비율' : `${i.aspect} 가운데 자르기` }),
     ...(sub.ok ? { requestId: sub.requestId, statusUrl: sub.statusUrl, status: 'generating' as const } : { status: 'failed' as const, error: sub.error }) };
   // 실패해도 예상 금액은 누적에 넣음(요청이 실제로 접수됐는지 모를 수 있음 — 보수적으로)
   await save({ spentUsd: s.spentUsd + estUsd, runs: [...s.runs, run].slice(-100) }, u.id);
