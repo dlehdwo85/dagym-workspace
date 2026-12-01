@@ -21,8 +21,10 @@ export async function libFilter1201({ browser, ctx, sql, BASE, SHOTS, login }) {
     await sql`insert into library_files (tenant, space, folder, title, file_name, mime_type, size_bytes, created_by, upload_status, source, scope, created_at, updated_at)
       values ('default', 'work', ${folder}, ${title}, ${name}, ${mime}, ${size}, ${by}, 'ready', 'upload', 'company', ${day(ago)}, ${day(ago)})`;
   }
+  // 12/01 '500개 넘어도': 필터·정렬·폴더를 바꾸면 서버에서 다시 받음 — 새 결과가 온 뒤(aria-busy=false)에 읽기
+  const fresh = (p) => p.locator('[data-testid="library-content"][aria-busy="false"]').waitFor({ timeout: 20_000 });
   // 줄마다 제목 칸(이름 줄의 첫 요소)만 — 꼬리표(등급·팀·AI 정리)는 빼고
-  const names = async (p) => p.getByTestId('library-list').locator('li[data-file]').evaluateAll((els) => els.map((e) => e.querySelector('.font-medium')?.firstElementChild?.textContent?.trim() ?? ''));
+  const names = async (p) => { await fresh(p); return p.getByTestId('library-list').locator('li[data-file]').evaluateAll((els) => els.map((e) => e.querySelector('.font-medium')?.firstElementChild?.textContent?.trim() ?? '')); };
   const [{ name: staffName }] = await sql`select name from users where id = ${staffId}`;
 
   const pc = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
@@ -55,7 +57,7 @@ export async function libFilter1201({ browser, ctx, sql, BASE, SHOTS, login }) {
     await p.keyboard.press('Escape');
     assert.deepEqual((await names(p)).sort(), ['가 견적서 10', '가 견적서 2', '라 계약서'].sort());
     assert.match(await p.getByTestId('lib-filter-kind').innerText(), /유형: PDF 외 1/);
-    assert.equal(await p.getByTestId('lib-filter-count').innerText(), '3개');
+    await fresh(p); assert.equal(await p.getByTestId('lib-filter-count').innerText(), '3개');
     // 수정한 날짜 = 이번 주가 아닌 '작년' 같은 구간과 겹치면 줄어듦 → 날짜 직접 고르기
     await p.getByTestId('lib-filter-date').click();
     await p.getByTestId('lib-filter-date-menu').locator('input[data-date="custom"]').check();
@@ -82,9 +84,36 @@ export async function libFilter1201({ browser, ctx, sql, BASE, SHOTS, login }) {
     await p.getByTestId('lib-filter-size').click();
     await p.getByTestId('lib-filter-size-menu').locator('input[data-size="xl"]').check();
     await p.keyboard.press('Escape');
-    await p.getByTestId('lib-empty-clear').waitFor();
+    await fresh(p); await p.getByTestId('lib-empty-clear').waitFor();
     await p.getByTestId('lib-empty-clear').click();
     assert.equal((await names(p)).length, 6);
+
+    // ⑤ 12/01 '500개 넘어도 되게': 230개 폴더 — 처음 200개 + [30개 더 보기] · 필터는 230개 전체에서(화면에 안 받은 것 포함)
+    const B = 'E2E대량1201';
+    await sql`delete from library_files where tenant = 'default' and folder = ${B}`;
+    await sql`insert into library_files (tenant, space, folder, title, file_name, mime_type, size_bytes, created_by, upload_status, source, scope, created_at, updated_at)
+      select 'default', 'work', ${B}, '대량 ' || i, '대량' || i || case when i % 10 = 0 then '.pdf' else '.txt' end, case when i % 10 = 0 then 'application/pdf' else 'text/plain' end,
+        100 + i, ${ctx.ownerId}, 'ready', 'upload', 'company', now() - make_interval(mins => i), now() - make_interval(mins => i) from generate_series(1, 230) i`;
+    await p.evaluate(() => { try { localStorage.setItem('wos_lib_sort', 'name:asc'); } catch { /* */ } }); // 앞에서 '수정한 날짜'로 바꿔 둔 정렬을 이름 순으로
+    await p.goto(`${BASE}/library?folder=${encodeURIComponent(B)}`);
+    await p.getByTestId('lib-sort-header').waitFor({ timeout: 20_000 });
+    let got = await names(p);
+    assert.equal(got.length, 200); assert.deepEqual(got.slice(0, 3), ['대량 1', '대량 2', '대량 3']); assert.equal(got[9], '대량 10', '숫자 크기대로');
+    assert.match(await p.getByTestId('lib-more-bar').innerText(), /230개 중 200개/);
+    await p.getByTestId('lib-more').click();
+    got = await names(p);
+    assert.equal(got.length, 230); assert.equal(got.at(-1), '대량 230');
+    assert.equal(await p.getByTestId('lib-more-bar').count(), 0, '다 받으면 더 보기 없음');
+    await p.getByTestId('lib-sort-name').click(); // 이름 반대로 → 처음 200개부터 다시
+    got = await names(p);
+    assert.equal(got.length, 200); assert.equal(got[0], '대량 230');
+    await p.getByTestId('lib-filter-kind').click();
+    assert.match(await p.getByTestId('lib-filter-kind-menu').innerText(), /PDF\s*23/, '유형 개수 = 폴더 전체(230개) 기준');
+    await p.getByTestId('lib-filter-kind-menu').locator('input[data-kind="pdf"]').check();
+    await p.keyboard.press('Escape');
+    got = await names(p);
+    assert.equal(got.length, 23); assert.equal(got[0], '대량 230'); assert.equal(got.at(-1), '대량 10');
+    await sql`delete from library_files where tenant = 'default' and folder = ${B}`;
   } finally { await pc.close(); }
 
   // ④ 휴대폰 390: 필터 줄이 한 화면 안에 줄바꿈 · 고르기는 아래 시트 · 겹침 0

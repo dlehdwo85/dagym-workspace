@@ -10,7 +10,7 @@ import { DropZone, PICK_MAX, UploadProgress, fileHash, putFile } from '@/compone
 import { type Role } from '@/lib/types';
 import { Button, ErrorBox, Field, Modal, PageHeader, Skeleton, cx, fmtDateTime, inputCls, toast, AiMark } from '@/components/ui';
 import { ItemShareSelect, ShareModeButton } from '@/components/ShareMode';
-import { LibFilterBar, LibSortHeader, NO_FILTER, SORT_OPTIONS, applyFilter, filterOn, fmtModified, kindLabel, parseSort, sortFiles, type LibFilter, type Sort } from '@/components/libraryFilters';
+import { LibFilterBar, LibSortHeader, NO_FILTER, SORT_OPTIONS, filterOn, filterQuery, fmtModified, kindLabel, parseSort, type LibFacets, type LibFilter, type Sort } from '@/components/libraryFilters';
 
 type Sec = 'public' | 'internal' | 'confidential';
 type F = { id: string; folder: string; title: string; file_name: string; mime_type: string; size_bytes: number; tags: string[]; description: string | null;
@@ -21,7 +21,9 @@ type F = { id: string; folder: string; title: string; file_name: string; mime_ty
   /** 292차 #804·#814 회사 전체 · 팀 · 내 파일 */ scope?: Scope; team_id?: string | null; team_name?: string | null; space?: string };
 type Scope = 'company' | 'team' | 'mine';
 type Fo = { folder: string; n: number; security: Sec; level: string };
-type Data = { files: F[]; folders: Fo[]; review: number; level: string; aiOrganize: boolean; confEdit: boolean; spaces?: string[]; spaceCounts?: Record<string, number>; myTeams?: { id: string; name: string }[] };
+type Data = { files: F[]; folders: Fo[]; review: number; level: string; aiOrganize: boolean; confEdit: boolean; spaces?: string[]; spaceCounts?: Record<string, number>; myTeams?: { id: string; name: string }[];
+  /** 12/01 '500개 넘어도': 필터에 맞는 전체 수 · 필터 칸 개수 · 폴더가 너무 커서 최근 50,000개 안에서만 거름 */ total?: number; facets?: LibFacets; capped?: boolean };
+const PAGE = 200; // 한 번에 받는 자료 수 — [더 보기]로 200개씩
 const RANK: Record<string, number> = { none: 0, view: 1, edit: 2, delete: 3 };
 const SEC: Record<Sec, { label: string; cls: string }> = {
   public: { label: '일반', cls: 'bg-green-50 text-green-700' }, internal: { label: '내부', cls: 'bg-slate-100 text-ink-2' }, confidential: { label: '기밀', cls: 'bg-red-50 text-red-700' } };
@@ -57,16 +59,28 @@ export default function LibraryPage() {
   const [scope, setScope] = useState<'all' | Scope>(['company', 'team', 'mine'].includes(sp.get('scope') ?? '') ? sp.get('scope') as Scope : 'all');
   const [teamPick, setTeamPick] = useState('');
   const scoped = libSpace === 'work' && scope !== 'all' ? scope : null;
-  const url = `/api/library?${new URLSearchParams({ limit: '500', space: libSpace, ...(scoped ? { scope: scoped } : {}), ...(scoped === 'team' && teamPick ? { teamId: teamPick } : {}), ...(query ? { q: query } : {}), ...(review ? { review: '1' } : {}) })}`;
-  const { data, error, loading, reload } = useApi<Data>(url);
   const [view, setView] = useState<'list' | 'grid'>('list');
   // 12/01 대표 '컴퓨터에서 정리하듯': 정렬 = 열(이름·수정한 날짜·유형·크기·올린 사람) + 방향, 필터 = 유형·수정한 날짜·올린 사람·크기·하위 폴더 포함
   const [sort, setSortState] = useState<Sort>({ key: 'name', dir: 'asc' });
   const setSort = (s: Sort) => { setSortState(s); setPref('wos_lib_sort', `${s.key}:${s.dir}`); };
   const [flt, setFlt] = useState<LibFilter>(NO_FILTER);
-  useEffect(() => { setView(pref('wos_lib_view', 'list') as 'list' | 'grid'); setSortState(parseSort(pref('wos_lib_sort', 'name'))); }, []);
+  const [ready, setReady] = useState(false); // 저장된 정렬을 읽은 뒤에 한 번만 불러오기
+  useEffect(() => { setView(pref('wos_lib_view', 'list') as 'list' | 'grid'); setSortState(parseSort(pref('wos_lib_sort', 'name'))); setReady(true); }, []);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [recent, setRecent] = useState<Set<string>>(new Set()); // 방금 올린 파일은 AI 가 다른 폴더로 정리해도 이 화면에 남겨 "→ ○○로 정리됨 · 바꾸기"를 보여 준다
+  // 12/01 대표 '500개 넘어도 되게': 서버가 지금 폴더(하위 포함이면 그 아래까지) 자료 전체에서 거르고 정렬해 200개씩 보냄 — [더 보기]로 이어 받기
+  const baseKey = JSON.stringify([libSpace, scoped, teamPick, query, review, cur]);
+  const listKey = JSON.stringify([baseKey, flt, sort]);
+  const [more, setMore] = useState({ key: '', n: 1 });
+  const pages = more.key === listKey ? more.n : 1; // 폴더·필터·정렬을 바꾸면 처음 200개부터
+  const url = ready ? `/api/library?${new URLSearchParams({ limit: String(PAGE * pages), space: libSpace, ...(scoped ? { scope: scoped } : {}), ...(scoped === 'team' && teamPick ? { teamId: teamPick } : {}),
+    ...(query ? { q: query } : {}), ...(review ? { review: '1' } : {}), ...filterQuery(flt, sort), ...(!query && !review ? { dir: cur } : {}), ...(recent.size ? { extra: [...recent].slice(-50).join(',') } : {}) })}` : null;
+  const { data, error, loading, reload } = useApi<Data>(url);
+  // 새 조건의 결과가 오기 전: 폴더가 바뀌었으면 빈 칸(이전 폴더 자료를 보이지 않게), 필터·정렬·더 보기만 바뀌었으면 흐리게
+  const [shown, setShown] = useState({ url: '', base: '' });
+  useEffect(() => { if (data && !loading && url) setShown({ url, base: baseKey }); }, [data, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stale = !!data && shown.url !== url;
+  const staleBase = stale && shown.base !== baseKey;
   const [busy, setBusy] = useState('');
   const [edit, setEdit] = useState<F | null>(null);
   const [dlg, setDlg] = useState<null | { kind: 'new' | 'rename' | 'move' | 'doc'; value: string }>(null);
@@ -97,10 +111,8 @@ export default function LibraryPage() {
   const folderInfo = (p: string) => folders.find((f) => f.folder === p);
   const countUnder = (p: string) => folders.filter((f) => f.folder === p || f.folder.startsWith(p + '/')).reduce((a, f) => a + f.n, 0);
   const secOf = (p: string) => folderInfo(p)?.security ?? 'public';
-  // 지금 폴더의 자료(하위 폴더 포함이면 그 아래까지) → 필터 → 정렬
-  const inScope = useMemo(() => (data?.files ?? []).filter((f) => (query || review ? true
-    : f.folder === cur || recent.has(f.id) || (flt.sub && (cur === '' || f.folder.startsWith(cur + '/'))))), [data, cur, query, review, recent, flt.sub]);
-  const files = useMemo(() => sortFiles(applyFilter(inScope, flt), sort), [inScope, flt, sort]);
+  // 지금 폴더의 자료(하위 폴더 포함이면 그 아래까지) → 필터 → 정렬 = 서버가 해서 보낸 순서 그대로
+  const files = staleBase ? [] : data?.files ?? [];
   const sub = query || review ? [] : children(cur);
   const crumbs = cur ? cur.split('/').map((_, i, a) => a.slice(0, i + 1).join('/')) : [];
 
@@ -342,7 +354,7 @@ export default function LibraryPage() {
             </div>
           </div>
           {/* 12/01 필터 줄(유형·수정한 날짜·올린 사람·크기·하위 폴더 포함) */}
-          {data && <LibFilterBar files={inScope} f={flt} set={setFlt} inFolder={!query && !review} shown={files.length} />}
+          {data && <LibFilterBar facets={data.facets ?? { kinds: {}, owners: [] }} f={flt} set={setFlt} inFolder={!query && !review} shown={data.total ?? files.length} />}
           {/* 현재 폴더 도구 */}
           <div className="flex flex-wrap items-center gap-1.5">
             {canUpload && <Button size="sm" variant="secondary" onClick={() => setDlg({ kind: 'new', value: '' })} data-testid="folder-new"><FolderPlus />새 폴더</Button>}
@@ -382,8 +394,8 @@ export default function LibraryPage() {
                 <span className="sm:hidden">눌러서 <b className="text-ink">&ldquo;{nameOf(cur)}&rdquo;</b>에 올리기</span>
               </button>
             )}
-            {error ? <ErrorBox error={error} retry={reload} /> : loading && !data ? <Skeleton rows={5} /> : (
-              <>
+            {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Skeleton rows={5} /> : (
+              <div aria-busy={stale} data-testid="library-content" className={cx(stale && !staleBase && 'opacity-60 transition-opacity')}>
                 {sub.length > 0 && (
                   <ul className={cx('mb-2 grid gap-2', view === 'grid' ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2')} data-testid="library-subfolders">
                     {sub.map((c) => (
@@ -395,7 +407,7 @@ export default function LibraryPage() {
                     ))}
                   </ul>
                 )}
-                {!files.length && (!sub.length || filterOn(flt)) ? ( // 필터 결과가 없으면 하위 폴더가 있어도 '조건에 맞는 자료 없음 · 필터 지우기'
+                {staleBase ? <Skeleton rows={4} /> : !files.length && (!sub.length || filterOn(flt)) ? ( // 필터 결과가 없으면 하위 폴더가 있어도 '조건에 맞는 자료 없음 · 필터 지우기'
                   <div className="flex flex-col items-center justify-center gap-1 py-14 text-center text-sm text-ink-3" data-testid="library-empty">
                     <Library className="size-8" />{filterOn(flt) ? <>조건에 맞는 자료가 없습니다<button type="button" className="text-sm text-brand-700 underline" onClick={() => setFlt({ ...NO_FILTER, sub: flt.sub })} data-testid="lib-empty-clear">필터 지우기</button></> : query ? '찾는 자료가 없습니다' : '이 폴더는 비어 있습니다'}
                   </div>
@@ -423,7 +435,15 @@ export default function LibraryPage() {
                     ))}
                   </ul>
                 )}
-              </>
+                {!staleBase && (data.total ?? 0) > files.length && (
+                  <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-ink-3" data-testid="lib-more-bar">
+                    <span className="tabular-nums">{data.total!.toLocaleString('ko-KR')}개 중 {files.length.toLocaleString('ko-KR')}개</span>
+                    <Button size="sm" variant="secondary" onClick={() => setMore({ key: listKey, n: pages + 1 })} disabled={stale} data-testid="lib-more">
+                      {stale && <Loader2 className="animate-spin" />}{Math.min(PAGE, data.total! - files.length).toLocaleString('ko-KR')}개 더 보기</Button>
+                  </div>
+                )}
+                {data.capped && <p className="mt-2 text-center text-xs text-ink-3" data-testid="lib-capped">자료가 아주 많아 최근 바뀐 50,000개 안에서 거르고 있습니다 — 하위 폴더를 끄거나 검색을 함께 쓰세요</p>}
+              </div>
             )}
           </DropZone>
           {data && !data.aiOrganize && <p className="text-xs text-ink-3">올린 파일은 회사가 고친 정리 규칙(파일명)으로 자동 정리됩니다. 내장 AI 가 켜지면 내용까지 보고 정리합니다.</p>}

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { applyFilter, facetsOf, sortFiles, type LibFacets, type LibFilter, type Sort } from './libraryKinds';
 import { db } from './db';
 import { HttpError, badRequest, forbidden, notFound } from './errors';
 import { isAdmin, denyDemo, accessibleUnitIds, isolatedSql, taskVisibleSql, teamScope } from './access';
@@ -168,7 +169,10 @@ async function requireFolder(u: SessionUser, folder: string, need: 'view' | 'edi
 
 /** 대표 지시(10/18): 공간별 자료실 — 볼 수 있는 공간(업무 + 배정된 영업·마케팅)의 자료만, space 를 고르면 그 공간만 */
 export async function librarySpaces(u: SessionUser) { return (await (await import('./spaces')).userSpaces(u)) as string[]; }
-export async function listLibrary(u: SessionUser, q: { q?: string; folder?: string; limit?: number; review?: boolean; space?: string; scope?: string; teamId?: string }) {
+/** 12/01 '500개 넘어도': 자료실 목록 화면이 넘기는 값 — 지금 폴더(dir, null = 폴더 거르지 않음)·필터·정렬·방금 올린 파일(extra, 폴더가 달라도 보임) */
+export type LibraryListQuery = { f: LibFilter; s: Sort; dir: string | null; extra: string[] };
+const LIST_SCAN_MAX = 50000; // 한 폴더(하위 포함)에서 거르고 정렬할 최대 자료 수 — 넘으면 최근 바뀐 것부터 이만큼
+export async function listLibrary(u: SessionUser, q: { q?: string; folder?: string; limit?: number; review?: boolean; space?: string; scope?: string; teamId?: string; list?: LibraryListQuery }) {
   // 스토어 심사(10/19): 체험 계정도 자료실 보기는 됨(예시 파일) — 올리기·폴더 바꾸기는 막음
   const mySpaces = await librarySpaces(u);
   if (q.space && q.space !== 'all' && !mySpaces.includes(q.space)) throw notFound();
@@ -209,18 +213,46 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
   const scopeOk = scope === 'company' ? companyOk : scope === 'team' ? sql`(${teamOk} ${teamPick})` : scope === 'mine' ? mineOk : sql`(${companyOk} or ${teamOk} or ${mineOk})`;
   const terms = (q.q ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 6);
   const like = (t: string) => `%${t.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
-  const rows = await sql`
-    select ${sql.unsafe(COLS)}, u.name as created_by_name, tm.name as team_name,
-      ${terms.length ? sql`substring(f.text_content from greatest(1, strpos(lower(f.text_content), lower(${terms[0]})) - 60) for 200)` : sql`null`} as snippet
-    from library_files f left join users u on u.id = f.created_by left join teams tm on tm.id = f.team_id
-    where f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.upload_status = 'ready'
+  // 12/01 '500개 넘어도': 목록 화면은 지금 폴더(하위 포함이면 그 아래까지)만 서버에서 고름 — 검색·'정리 필요' 보기는 폴더를 거르지 않음(전과 같음)
+  const L = q.list;
+  const dirCond = L && L.dir !== null && !terms.length && !q.review ? (() => {
+    const d = cleanFolder(L.dir);
+    const inDir = L.f.sub ? (d ? sql`(f.folder = ${d} or f.folder like ${d + '/%'})` : sql`true`) : sql`f.folder = ${d}`;
+    return L.extra.length ? sql`and (${inDir} or f.id = any(${L.extra}::uuid[]))` : sql`and ${inDir}`; // 방금 올린 파일은 AI 가 다른 폴더로 정리해도 이 화면에 남김
+  })() : sql``;
+  const where = sql`f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.upload_status = 'ready'
       and ${scopeOk}
       ${q.review ? sql`and f.needs_review` : sql``}
       ${q.folder !== undefined && q.folder !== null && q.folder !== '*' ? sql`and (f.folder = ${cleanFolder(q.folder)} or f.folder like ${cleanFolder(q.folder) + '/%'})` : sql``}
+      ${dirCond}
       ${terms.length ? sql`and ${terms.map((t) => sql`(f.title ilike ${like(t)} or f.file_name ilike ${like(t)} or f.folder ilike ${like(t)} or array_to_string(f.tags, ' ') ilike ${like(t)}
-          or coalesce(f.description, '') ilike ${like(t)} or coalesce(f.text_content, '') ilike ${like(t)})`).reduce((a, b) => sql`${a} and ${b}`)}` : sql``}
+          or coalesce(f.description, '') ilike ${like(t)} or coalesce(f.text_content, '') ilike ${like(t)})`).reduce((a, b) => sql`${a} and ${b}`)}` : sql``}`;
+  const snippet = terms.length ? sql`substring(f.text_content from greatest(1, strpos(lower(f.text_content), lower(${terms[0]})) - 60) for 200)` : sql`null`;
+  let rows: any[];
+  let listInfo: { total: number; facets: LibFacets; capped: boolean } | null = null;
+  if (L) {
+    // 가벼운 칸만 폴더 전체를 받아 → 필터 칸 개수(facets) → 필터 → 정렬(화면과 같은 함수: 이름은 숫자 크기대로) → 이번 쪽 id 만 전체 칸으로 다시 받음
+    const light = (await sql<{ id: string; title: string; file_name: string; mime_type: string; size_bytes: string; updated_at: Date; created_by: string; folder: string; created_by_name: string }[]>`
+      select f.id, f.title, f.file_name, f.mime_type, f.size_bytes, f.updated_at, f.created_by, f.folder, u.name as created_by_name
+      from library_files f left join users u on u.id = f.created_by where ${where} order by f.updated_at desc limit ${LIST_SCAN_MAX}`)
+      .map((r) => ({ ...r, size_bytes: Number(r.size_bytes), updated_at: new Date(r.updated_at).toISOString() }));
+    const hit = sortFiles(applyFilter(light, L.f), L.s);
+    const ids = hit.slice(0, Math.min(Math.max(q.limit ?? 200, 1), 5000)).map((r) => r.id);
+    const full = ids.length ? await sql`
+      select ${sql.unsafe(COLS)}, u.name as created_by_name, tm.name as team_name, ${snippet} as snippet
+      from library_files f left join users u on u.id = f.created_by left join teams tm on tm.id = f.team_id
+      where f.tenant = ${tenantOf(u)} and f.id = any(${ids}::uuid[])` : [];
+    const at = new Map(ids.map((id, i) => [id, i]));
+    rows = [...full].sort((a: any, b: any) => at.get(a.id)! - at.get(b.id)!);
+    listInfo = { total: hit.length, facets: facetsOf(light), capped: light.length >= LIST_SCAN_MAX };
+  } else {
+    rows = await sql`
+    select ${sql.unsafe(COLS)}, u.name as created_by_name, tm.name as team_name, ${snippet} as snippet
+    from library_files f left join users u on u.id = f.created_by left join teams tm on tm.id = f.team_id
+    where ${where}
     order by ${terms.length ? sql`(f.title ilike ${like(terms[0])}) desc,` : sql``} f.updated_at desc
     limit ${Math.min(q.limit ?? 200, 500)}`;
+  }
   const [{ review }] = await sql<{ review: number }[]>`select count(*)::int review from library_files f where f.tenant = ${tenantOf(u)} and f.deleted_at is null
     and f.upload_status = 'ready' and f.needs_review and ${scopeOk}`;
   // 292차: 우리 팀·내 파일 탭의 폴더 = 그 범위 파일의 폴더 + 그 범위 빈 폴더(library_scope_folders) — 회사 폴더 목록과 섞지 않음
@@ -230,7 +262,7 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
           and ${scope === 'mine' ? sql`sf.owner_id = ${u.id}` : q.teamId && /^[0-9a-f-]{36}$/i.test(q.teamId) ? sql`sf.team_id = ${q.teamId}` : sql`sf.team_id = any(${teams}::uuid[])`}) x where folder <> '' group by folder order by folder`)
       .map((f) => ({ folder: f.folder, n: f.n, security: folderSec(sc, f.folder), level: base })) : null;
   const scopeLevel = (r: any) => (r.scope === 'company' ? (r.created_by === u.id && folderLevelOf(u.role, base, perms, r.folder) === 'none' ? 'view' : folderLevelOf(u.role, base, perms, r.folder)) : r.created_by === u.id || isAdmin(u) ? base : 'view');
-  return { secLevels: secs, confEdit: sc.confEdit, files: rows.map((r: any) => ({ ...r, effective_security: effSec(sc, r), level: scopeLevel(r) })),
+  return { secLevels: secs, confEdit: sc.confEdit, files: rows.map((r: any) => ({ ...r, effective_security: effSec(sc, r), level: scopeLevel(r) })), ...(listInfo ?? {}),
     folders: scopeFolders ?? visible, scope: scope ?? 'all', myTeams: await myTeams(u, sql), review, level: base, spaces: mySpaces, spaceCounts: Object.fromEntries((await sql<{ space: string; n: number }[]>`select space, count(*)::int n from library_files f
       where f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.upload_status = 'ready' and f.space = any(${mySpaces}::text[]) group by space`).map((r) => [r.space, r.n])), aiOrganize: (await import('./ai/provider')).aiEnabled() };
 }
