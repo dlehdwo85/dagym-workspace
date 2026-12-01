@@ -10,6 +10,7 @@ import { DropZone, PICK_MAX, UploadProgress, fileHash, putFile } from '@/compone
 import { type Role } from '@/lib/types';
 import { Button, ErrorBox, Field, Modal, PageHeader, Skeleton, cx, fmtDateTime, inputCls, toast, AiMark } from '@/components/ui';
 import { ItemShareSelect, ShareModeButton } from '@/components/ShareMode';
+import { LibFilterBar, LibSortHeader, NO_FILTER, SORT_OPTIONS, applyFilter, filterOn, fmtModified, kindLabel, parseSort, sortFiles, type LibFilter, type Sort } from '@/components/libraryFilters';
 
 type Sec = 'public' | 'internal' | 'confidential';
 type F = { id: string; folder: string; title: string; file_name: string; mime_type: string; size_bytes: number; tags: string[]; description: string | null;
@@ -59,8 +60,11 @@ export default function LibraryPage() {
   const url = `/api/library?${new URLSearchParams({ limit: '500', space: libSpace, ...(scoped ? { scope: scoped } : {}), ...(scoped === 'team' && teamPick ? { teamId: teamPick } : {}), ...(query ? { q: query } : {}), ...(review ? { review: '1' } : {}) })}`;
   const { data, error, loading, reload } = useApi<Data>(url);
   const [view, setView] = useState<'list' | 'grid'>('list');
-  const [sort, setSort] = useState('name');
-  useEffect(() => { setView(pref('wos_lib_view', 'list') as 'list' | 'grid'); setSort(pref('wos_lib_sort', 'name')); }, []);
+  // 12/01 대표 '컴퓨터에서 정리하듯': 정렬 = 열(이름·수정한 날짜·유형·크기·올린 사람) + 방향, 필터 = 유형·수정한 날짜·올린 사람·크기·하위 폴더 포함
+  const [sort, setSortState] = useState<Sort>({ key: 'name', dir: 'asc' });
+  const setSort = (s: Sort) => { setSortState(s); setPref('wos_lib_sort', `${s.key}:${s.dir}`); };
+  const [flt, setFlt] = useState<LibFilter>(NO_FILTER);
+  useEffect(() => { setView(pref('wos_lib_view', 'list') as 'list' | 'grid'); setSortState(parseSort(pref('wos_lib_sort', 'name'))); }, []);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [recent, setRecent] = useState<Set<string>>(new Set()); // 방금 올린 파일은 AI 가 다른 폴더로 정리해도 이 화면에 남겨 "→ ○○로 정리됨 · 바꾸기"를 보여 준다
   const [busy, setBusy] = useState('');
@@ -78,7 +82,7 @@ export default function LibraryPage() {
   const scrolledTo = useRef<string | null>(null);
   useEffect(() => { if (!hi || !data || scrolledTo.current === hi) return; const el = document.querySelector(`[data-file="${hi}"]`); if (el) { scrolledTo.current = hi; el.scrollIntoView({ block: 'center' }); } }, [hi, data]);
   useEffect(() => { const t = setTimeout(() => setQuery(q.trim()), 300); return () => clearTimeout(t); }, [q]);
-  useEffect(() => { setSel(new Set()); }, [cur, query]);
+  useEffect(() => { setSel(new Set()); }, [cur, query, flt]); // 필터를 바꾸면 안 보이게 된 자료가 선택된 채 남지 않게
   useEffect(() => { if (review && data && !data.review) setReview(false); }, [review, data]); // 210차: 다 확인하면 '정리 필요' 보기에서 나옴
   const canUpload = RANK[data?.level ?? 'edit'] >= RANK.edit;
 
@@ -93,12 +97,10 @@ export default function LibraryPage() {
   const folderInfo = (p: string) => folders.find((f) => f.folder === p);
   const countUnder = (p: string) => folders.filter((f) => f.folder === p || f.folder.startsWith(p + '/')).reduce((a, f) => a + f.n, 0);
   const secOf = (p: string) => folderInfo(p)?.security ?? 'public';
-  const files = useMemo(() => {
-    const list = (data?.files ?? []).filter((f) => (query || review ? true : f.folder === cur || recent.has(f.id)));
-    const by: Record<string, (a: F, b: F) => number> = {
-      name: (a, b) => a.title.localeCompare(b.title, 'ko'), updated: (a, b) => b.updated_at.localeCompare(a.updated_at), size: (a, b) => Number(b.size_bytes) - Number(a.size_bytes) };
-    return [...list].sort(by[sort] ?? by.name);
-  }, [data, cur, query, review, sort, recent]);
+  // 지금 폴더의 자료(하위 폴더 포함이면 그 아래까지) → 필터 → 정렬
+  const inScope = useMemo(() => (data?.files ?? []).filter((f) => (query || review ? true
+    : f.folder === cur || recent.has(f.id) || (flt.sub && (cur === '' || f.folder.startsWith(cur + '/'))))), [data, cur, query, review, recent, flt.sub]);
+  const files = useMemo(() => sortFiles(applyFilter(inScope, flt), sort), [inScope, flt, sort]);
   const sub = query || review ? [] : children(cur);
   const crumbs = cur ? cur.split('/').map((_, i, a) => a.slice(0, i + 1).join('/')) : [];
 
@@ -329,8 +331,8 @@ export default function LibraryPage() {
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
               <input className={cx(inputCls, 'h-9 pl-9')} placeholder="자료 검색" title="제목·태그·본문에서 찾습니다" value={q} onChange={(e) => setQ(e.target.value)} aria-label="자료 검색" />
             </label>
-            <select className={cx(inputCls, 'h-9 !w-auto')} value={sort} onChange={(e) => { setSort(e.target.value); setPref('wos_lib_sort', e.target.value); }} aria-label="정렬">
-              <option value="name">이름순</option><option value="updated">최근 바뀐 순</option><option value="size">큰 파일 순</option>
+            <select className={cx(inputCls, 'h-9 !w-auto')} value={`${sort.key}:${sort.dir}`} onChange={(e) => setSort(parseSort(e.target.value))} aria-label="정렬" data-testid="lib-sort">
+              {SORT_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
             </select>
             <div className="flex rounded-input border border-line" role="group" aria-label="보기">
               {([['list', List, '목록'], ['grid', LayoutGrid, '격자']] as const).map(([k, I, l]) => (
@@ -339,6 +341,8 @@ export default function LibraryPage() {
               ))}
             </div>
           </div>
+          {/* 12/01 필터 줄(유형·수정한 날짜·올린 사람·크기·하위 폴더 포함) */}
+          {data && <LibFilterBar files={inScope} f={flt} set={setFlt} inFolder={!query && !review} shown={files.length} />}
           {/* 현재 폴더 도구 */}
           <div className="flex flex-wrap items-center gap-1.5">
             {canUpload && <Button size="sm" variant="secondary" onClick={() => setDlg({ kind: 'new', value: '' })} data-testid="folder-new"><FolderPlus />새 폴더</Button>}
@@ -391,15 +395,19 @@ export default function LibraryPage() {
                     ))}
                   </ul>
                 )}
-                {!files.length && !sub.length ? (
+                {!files.length && (!sub.length || filterOn(flt)) ? ( // 필터 결과가 없으면 하위 폴더가 있어도 '조건에 맞는 자료 없음 · 필터 지우기'
                   <div className="flex flex-col items-center justify-center gap-1 py-14 text-center text-sm text-ink-3" data-testid="library-empty">
-                    <Library className="size-8" />{query ? '찾는 자료가 없습니다' : '이 폴더는 비어 있습니다'}
+                    <Library className="size-8" />{filterOn(flt) ? <>조건에 맞는 자료가 없습니다<button type="button" className="text-sm text-brand-700 underline" onClick={() => setFlt({ ...NO_FILTER, sub: flt.sub })} data-testid="lib-empty-clear">필터 지우기</button></> : query ? '찾는 자료가 없습니다' : '이 폴더는 비어 있습니다'}
                   </div>
                 ) : view === 'list' ? (
-                  <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-white shadow-card" data-testid="library-list">
+                  <div className="overflow-hidden rounded-card border border-line bg-white shadow-card" data-testid="library-list">
+                  <LibSortHeader sort={sort} onSort={setSort} allSel={files.length > 0 && files.every((f) => sel.has(f.id))} someSel={files.some((f) => sel.has(f.id))}
+                    onSelAll={(on) => setSel(on ? new Set(files.map((f) => f.id)) : new Set())} />
+                  <ul className="divide-y divide-line">
                     {files.map((f) => <FileRow key={f.id} f={f} hi={hi === f.id} sel={sel.has(f.id)} onSel={() => toggle(f.id)} onDrag={dragFile(f)} user={user.id} admin={admin} confEdit={!!data?.confEdit} onView={isImg(f) || isVid(f) ? () => setViewer(f) : undefined}
                       showFolder={!!(query || review) || f.folder !== cur} onEdit={() => setEdit({ ...f, tags: f.tags.join(', ') as never })} onRemove={() => remove([f.id])} onOrganize={(a) => organize(f, a)} onSec={(s) => patchSec(f, s)} onOpenFolder={() => { setQ(''); setCur(f.folder); }} onRetext={async () => { try { const r = await api<{ hasText: boolean; chars: number; error: string | null }>(`/api/library/${f.id}/retext`, { method: 'POST', body: {} }); toast[r.hasText ? 'ok' : 'error'](r.hasText ? `본문 ${r.chars.toLocaleString('ko-KR')}자 추출` : `추출 못 함 — ${r.error ?? '이유 모름'}`); reload(); } catch (e: any) { toast.error(e.message); } }} />)}
                   </ul>
+                  </div>
                 ) : (
                   <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" data-testid="library-list">
                     {files.map((f) => (
@@ -409,7 +417,8 @@ export default function LibraryPage() {
                           {isImg(f) ? <img src={`/api/library/${f.id}/download?inline=1`} alt="" className="size-full object-contain" loading="lazy" /> : isVid(f) ? <MediaThumb src={`/api/library/${f.id}/download?inline=1`} mime={f.mime_type} className="size-full" /> : <FileIcon f={f} big />}
                         </a>
                         <div className="p-2"><div className="flex items-center gap-1 text-sm font-medium"><span className="min-w-0 flex-1 truncate">{f.title}</span>{f.effective_security !== 'internal' && <SecBadge s={f.effective_security} />}</div>
-                          <div className="truncate text-[11px] text-ink-3">{fmtSize(Number(f.size_bytes))} · {f.created_by_name}</div></div>
+                          <div className="truncate text-[11px] text-ink-3">{kindLabel(f)} · {fmtSize(Number(f.size_bytes))} · {f.created_by_name}</div>
+                          <div className="truncate text-[11px] tabular-nums text-ink-3" data-testid="lib-grid-date">{fmtModified(f.updated_at)}</div></div>
                       </li>
                     ))}
                   </ul>
@@ -522,7 +531,7 @@ function FileRow({ f, hi, sel, onSel, onDrag, user, admin, confEdit, showFolder,
         {isImg(f) ? <img src={`/api/library/${f.id}/download?inline=1`} alt="" className="size-full object-contain" loading="lazy" /> : isVid(f) ? <MediaThumb src={`/api/library/${f.id}/download?inline=1`} mime={f.mime_type} className="size-full" /> : <FileIcon f={f} />}
       </a>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5 text-sm font-medium">{isDoc(f) ? <a href={openHref(f)} className="min-w-0 truncate hover:underline" data-testid="doc-open">{f.title}</a> : onView ? <a href={openHref(f)} onClick={view} className="min-w-0 truncate hover:underline" data-testid="media-open">{f.title}</a> : <span className="min-w-0 truncate">{f.title}</span>}
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm font-medium">{isDoc(f) ? <a href={openHref(f)} className="min-w-0 truncate hover:underline" data-testid="doc-open">{f.title}</a> : onView ? <a href={openHref(f)} onClick={view} className="min-w-0 truncate hover:underline" data-testid="media-open">{f.title}</a> : <span className="min-w-0 truncate">{f.title}</span>}
           {f.vision?.faces && <span className="inline-flex shrink-0 items-center rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800" title="얼굴이 나온 실사 — 홍보에 쓰려면 촬영·게시 동의를 받았는지 확인" data-testid="photo-faces">얼굴 · 동의 확인</span>}
           {f.effective_security !== 'internal' && <SecBadge s={f.effective_security} />}
           {f.scope === 'team' && <span className="inline-flex shrink-0 items-center rounded bg-sky-50 px-1.5 text-[11px] font-semibold text-sky-800" data-testid="scope-team">{f.team_name ?? '팀'}</span>}
@@ -533,7 +542,7 @@ function FileRow({ f, hi, sel, onSel, onDrag, user, admin, confEdit, showFolder,
         <div className="truncate text-xs text-ink-3">
           {showFolder && <button onClick={onOpenFolder} className="mr-1.5 hover:underline"><Folder className="mr-0.5 inline size-3" />{f.folder || '최상위'}</button>}
           {f.tags.map((t) => <span key={t} className="mr-1 text-brand-600">#{t}</span>)}
-          {fmtSize(Number(f.size_bytes))} · {f.created_by_name} · {fmtDateTime(f.created_at)}
+          <span className="xl:hidden">{fmtSize(Number(f.size_bytes))} · {f.created_by_name} · 수정 {fmtModified(f.updated_at).slice(0, 10)}</span>
         </div>
         {f.snippet && <div className="mt-0.5 line-clamp-1 text-xs text-ink-2">…{f.snippet}…</div>}
         {f.vision?.caption && <div className="mt-0.5 truncate text-xs text-ink-2" title={f.vision.scene} data-testid="photo-vision">AI 사진 설명: {f.vision.caption}{f.vision.promo || (f.vision.kind && f.vision.kind !== 'photo') ? ' · 글자 든 그래픽(시안·블로그에 안 씀)' : f.vision.text === 'much' ? ' · 글자 많은 실사(블로그 본문에만 씀)' : f.vision.text === 'none' ? ' · 글자 없는 실사' : ''}</div>}
@@ -563,12 +572,19 @@ function FileRow({ f, hi, sel, onSel, onDrag, user, admin, confEdit, showFolder,
           </div>
         )}
       </div>
+      {/* 12/01 넓은 화면 열(1280px 이상, 올린 사람은 1440px 이상) — 머리(LibSortHeader)와 같은 폭 */}
+      <span className="hidden w-32 shrink-0 text-xs tabular-nums text-ink-2 xl:block" data-testid="lib-col-date">{fmtModified(f.updated_at)}</span>
+      <span className="hidden w-20 shrink-0 truncate text-xs text-ink-2 xl:block" data-testid="lib-col-type">{kindLabel(f)}</span>
+      <span className="hidden w-16 shrink-0 text-right text-xs tabular-nums text-ink-2 xl:block" data-testid="lib-col-size">{fmtSize(Number(f.size_bytes))}</span>
+      <span className="hidden w-20 shrink-0 truncate text-xs text-ink-2 min-[1440px]:block" data-testid="lib-col-owner">{f.created_by_name}</span>
+      <div className="flex shrink-0 items-center justify-end xl:w-36">
       <a href={`/api/library/${f.id}/download`} className="inline-flex size-9 items-center justify-center rounded-input text-ink-2 hover:bg-slate-100" aria-label={`${f.title} 내려받기`}><Download className="size-4" /></a>
       {f.can_undo && (mine || admin) && <button onClick={() => onOrganize('undo')} className="hidden size-9 items-center justify-center rounded-input text-ink-2 hover:bg-slate-100 sm:inline-flex" aria-label={`${f.title} 정리 되돌리기`} title="AI 정리 되돌리기"><Undo2 className="size-4" /></button>}
       {(mine || admin) && RANK[f.level] >= RANK.edit && <>
         <button onClick={onEdit} className="inline-flex size-9 items-center justify-center rounded-input text-ink-2 hover:bg-slate-100" aria-label={`${f.title} 고치기`}><Pencil className="size-4" /></button>
         {(RANK[f.level] >= RANK.delete || mine) && <button onClick={onRemove} className="hidden size-9 items-center justify-center rounded-input text-red-600 hover:bg-red-50 sm:inline-flex" aria-label={`${f.title} 지우기`}><Trash2 className="size-4" /></button>}
       </>}
+      </div>
     </li>
   );
 }
