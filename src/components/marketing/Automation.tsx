@@ -194,7 +194,7 @@ export function Automation() {
           {/* 대표 10/25 22:20 결정 15-15: 'AI 도움을 받아 제작' 고지 문구는 더 붙이지 않음 — 입력 칸 뺌(예전 글의 줄은 다듬을 때 뗌) */}
           <div className="space-y-1 pt-5 text-xs">
             <label className="flex items-center gap-1.5 font-semibold text-red-700" title="대표 결정(10/25 22:20): 마케팅실 전면 디벨롭 동안 정기 칸 만들기·자동 제작·밤사이 비서·주간 계획·운영 제안 카드를 모두 멈춥니다. 사람이 누르는 [지금 만들기]·[승인 요청]·수정 요청 반영은 그대로. 대표가 새 방향을 승인하면 끄세요."><input type="checkbox" checked={!!s.auto_pause} onChange={(e) => { if (!e.target.checked && !confirm('자동 생성을 다시 켤까요? 대표가 디벨롭한 방향을 승인한 뒤에만 켜세요.')) return; save({ autoPause: e.target.checked }); }} data-testid="auto-pause" />자동 생성 일시정지(대표 방향 승인 전){s.auto_pause ? ' — 지금 멈춤' : ''}</label>
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={s.allow_generated_people} onChange={(e) => save({ allowGeneratedPeople: e.target.checked })} />생성 인물 허용</label>
+            <label className="flex items-center gap-1.5" title="12/03 대표 결정: 사진에 사람이 나와도 됩니다. 켜면 ① 생성 사진에 실제 사람처럼 보이는 인물(실존 인물·유명인 닮지 않게)이 나올 수 있고 ② (우리 회사) 직원 얼굴이 보이는 실사는 모자이크 대신 '보정 대기'로 비워 두고 [보정본으로 다시 만들기]에서 다른 사람으로 바꾼 사본을 넣습니다. 지어낸 고객 후기·체험담 검사는 이 칸과 상관없이 항상 켜져 있습니다."><input type="checkbox" checked={s.allow_generated_people} onChange={(e) => save({ allowGeneratedPeople: e.target.checked })} data-testid="auto-allow-people" />사진에 사람 허용</label>
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={s.allow_slideshow} onChange={(e) => save({ allowSlideshow: e.target.checked })} />슬라이드쇼 허용</label>
             <label className="flex items-center gap-1.5" title="대표 결정(10/24): 브랜드 템플릿이 나올 때까지 정기·밤사이 자동 제작 시안은 승인함에 올리지 않고 초안으로 둡니다. 승인함 아래 '초안 보관'에서 [승인 요청]으로 올릴 수 있습니다."><input type="checkbox" checked={!!s.auto_hold} onChange={(e) => save({ autoHold: e.target.checked })} data-testid="auto-hold" />자동 시안은 초안으로 보관(브랜드 템플릿 전)</label>
             <label className="flex items-center gap-1.5" title="서버 시안에 쓸 실사가 모자라 브랜드 색으로 남은 칸(표지·카드뉴스 장·스토리 프레임)을 같은 브랜드 실사(얼굴이 보이지 않는 사진)를 참고해 실사풍 사진으로 생성해 채웁니다. 한 글에 2장까지, 이번 주·이번 달 크레딧 한도 안에서만. 생성 사진은 자료실 '마케팅/AI 생성(실사 참고)'에 남고 사진 기록에 'AI 생성'으로 보입니다."><input type="checkbox" checked={!!s.photo_gen} onChange={(e) => save({ photoGen: e.target.checked })} data-testid="auto-photo-gen" />사진이 모자라면 실사 참고로 생성(크레딧)</label>
@@ -410,10 +410,10 @@ function TrialView() {
 }
 
 /** 12/01 재변환 시험(관리자·우리 회사): 자료실 사진 → 방식·모델 → 보정 사진(원본 | 결과 나란히) → 그 사진으로 영상 — 누적 $3 넘으면 서버가 거절 */
-type TrialRun = { id: string; kind: 'image' | 'video'; at: string; fileId: string; method?: string; model: string; estUsd: number; estFrom?: 'api' | 'fallback'; estRaw?: string; aspect?: string; status: 'generating' | 'done' | 'failed'; resultId?: string | null; error?: string | null };
+type TrialRun = { id: string; kind: 'image' | 'video'; at: string; fileId: string; method?: string; model: string; estUsd: number; estFrom?: 'api' | 'fallback'; estRaw?: string; aspect?: string; status: 'generating' | 'done' | 'failed'; resultId?: string | null; error?: string | null; check?: { ok: boolean; why: string } };
 function RetouchTrial() {
   const { data, reload } = useApi<{ capUsd: number; spentUsd: number; leftUsd: number; methods: { key: string; label: string }[]; models: { key: string; label: string }[]; runs: TrialRun[] }>('/api/marketing/retouch-trial');
-  const [f, setF] = useState({ fileId: '', method: 'remove_people', model: 'alibaba/qwen-image-3/edit', aspect: 'auto' }); const [busy, setBusy] = useState(false);
+  const [f, setF] = useState({ fileId: '', method: 'swap_people', model: 'alibaba/qwen-image-3/edit', aspect: 'auto' }); const [busy, setBusy] = useState(false);
   const [va, setVa] = useState('9:16'); // 12/02 영상 비율 — 영상 모델은 시작 사진 비율을 따르므로 서버가 이 비율로 가운데 잘라 보냄
   if (!data) return null;
   const run = async (b: Record<string, unknown>) => { setBusy(true); try { await api('/api/marketing/retouch-trial', { body: b }); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); reload(); } };
@@ -442,6 +442,7 @@ function RetouchTrial() {
           <div className="min-w-0 flex-1 space-y-1">
             <p className="font-medium">{label(r.method)} · {r.model.split('/').slice(-2).join('/')}{r.aspect ? ` · ${r.aspect}` : ''} · 약 ${r.estUsd.toFixed(3)}{r.estFrom === 'fallback' ? '(예상 금액을 못 읽어 보수 단가)' : ''}</p>
             <p className="text-ink-3">{fmtDateTime(r.at)}{r.error ? ` · ${r.error}` : ''}</p>
+            {r.check && <p className={r.check.ok ? 'text-green-700' : 'text-red-700'} data-testid="trial-check">{r.check.ok ? '사람 바꾸기 검사 통과' : '사람 바꾸기 검사 걸림'} — {r.check.why}</p>}
             {r.estFrom === 'fallback' && r.estRaw && <p className="break-all text-ink-3" data-testid="trial-est-raw">예상 금액 응답: {r.estRaw}</p>}
             <div className="flex flex-wrap gap-1.5">
               {r.status === 'generating' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run({ action: 'check', runId: r.id })}>다시 확인</Button>}

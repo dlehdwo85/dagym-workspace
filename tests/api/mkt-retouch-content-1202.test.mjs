@@ -39,7 +39,7 @@ async function drafted(title, { channel = 'instagram', kind = 'feed', cover, pag
 }
 const drawnPage = () => lib('장 그림.jpg', { folder: '마케팅/자동 시안', source: 'ai', vision: null, tags: ['자동 시안'] });
 const now = async (id) => (await sql`select c.status, c.current_version, c.quality, v.media_ids, v.note from mkt_contents c join mkt_versions v on v.content_id = c.id and v.version = c.current_version where c.id = ${id}`)[0];
-const go = (id, action, c = ctx.owner) => c.req('POST', `/api/marketing/contents/${id}/retouch`, { action });
+const go = (id, action, c = ctx.owner, more = {}) => c.req('POST', `/api/marketing/contents/${id}/retouch`, { action, ...more }); // 12/03: 사람 기본 = 바꾸기 — 지우기 길은 people 'remove'
 
 before(async () => {
   await resetDb(); await ensureTls(); fake = await startFakeGoogle(); srv = await startServer(); sql = testDb(); ctx = await bootstrap();
@@ -66,7 +66,7 @@ test('피드: 관리자만 · 월 비용 한도 없으면 안 함 · 표지(사�
   assert.equal((await st()).hf.length, 0, '한도가 없으면 요청 안 보냄');
   await ctx.owner.ok('PUT', '/api/marketing/auto', { costCapKrw: 100000 });
   const v0 = (await st()).vision.length;
-  const r = await go(id, 'start');
+  const r = await go(id, 'start', ctx.owner, { people: 'remove' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.retouch.status, 'done', JSON.stringify(r.body.retouch));
   assert.equal(r.body.version, 2);
@@ -91,7 +91,7 @@ test('피드: 관리자만 · 월 비용 한도 없으면 안 함 · 표지(사�
   assert.equal((await sql`select count(*)::int as n from library_files where id in (${P.people}, ${P.empty}) and deleted_at is null`)[0].n, 2, '원본 그대로');
   const led = await sql`select kind, credits, note from mkt_credit_ledger where content_id = ${id} and note like '보정본%'`;
   assert.equal(led.length, 2); assert.ok(led.every((x) => x.kind === 'generate_image' && Number(x.credits) > 0));
-  const again = await go(id, 'start');
+  const again = await go(id, 'start', ctx.owner, { people: 'remove' });
   assert.equal(again.status, 400); assert.match(again.body.error.message, /보정할 실사가 없습니다/);
 });
 
@@ -147,7 +147,7 @@ test('12/02 대표 승인 보정 강도: 강하게 = 모든 사진 광고 리뉴
   const p2 = await lib('하이링크 독서실 전경.jpg', { tags: ['하이링크', '독서실'] });
   const id = await drafted('E2E 게이트·독서실 안내', { cover: p1, pages: [{ role: 'problem', title: '독서실 예약', body: '앱에서 바로', photoId: p2 }, { role: 'cta', title: '지금 예약해 보세요', body: '' }], media: [await drawnPage(), await drawnPage()] });
   await ctl({ hfReset: true, hfPolls: 1, hfMode: null, hfEstimateUsd: '0.08' });
-  const r = await ctx.owner.req('POST', `/api/marketing/contents/${id}/retouch`, { action: 'start', strength: 'strong' });
+  const r = await ctx.owner.req('POST', `/api/marketing/contents/${id}/retouch`, { action: 'start', strength: 'strong', people: 'remove' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.retouch.status, 'done', JSON.stringify(r.body.retouch));
   assert.equal(r.body.retouch.strength, 'strong');
@@ -155,7 +155,7 @@ test('12/02 대표 승인 보정 강도: 강하게 = 모든 사진 광고 리뉴
   assert.equal(s.hf.length, 2);
   assert.ok(s.hf.every((h) => /^Re-shoot this exact place/.test(h.body.prompt) && /Keep the exact camera position/.test(h.body.prompt) && /No people/.test(h.body.prompt)), '모두 강하게 + 구도 유지');
   assert.match((await now(id)).note, /광고 리뉴얼\(강\)/);
-  const again = await ctx.owner.req('POST', `/api/marketing/contents/${id}/retouch`, { action: 'start', strength: 'strong' });
+  const again = await ctx.owner.req('POST', `/api/marketing/contents/${id}/retouch`, { action: 'start', strength: 'strong', people: 'remove' });
   assert.equal(again.status, 400, '같은 강도로 이미 보정한 사진은 다시 안 함');
 });
 

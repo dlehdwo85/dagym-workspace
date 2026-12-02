@@ -19,13 +19,20 @@ import { tenantOf, type SessionUser } from './types';
 export const TRIAL_CAP_USD = 3;
 const KEY = 'mkt_retouch_trial';
 const FOLDER = '마케팅/AI 보정';
+/** 12/03 대표 "사람 나와도 됩니다 대신 우리 직원들 얼굴만 직접 나오지 않도록 실물사진을 리뉴얼 해서 다른 사람처럼 대신 ai 인물이 아닌 실제 인물처럼":
+ *  사람은 지우지 않고 알아볼 수 없는 다른 한국인으로 — 자세·몸 위치·크기·동작·옷 종류는 그대로, 실제 카메라로 찍은 사람처럼(매끈한 AI 피부·어색한 손 금지), 실존 인물·유명인 닮게 금지 */
+export const SWAP = 'Replace every person in this photo with a different ordinary Korean adult who cannot be recognized as the original person: a clearly different face, face shape and hairstyle. Keep each person\'s pose, body position, size, gesture, action and type of clothing exactly as they are. The new people must look like real people photographed with a camera in this same light: natural skin texture, natural hair, correct hands with five natural fingers, consistent shadows. Not airbrushed, no glossy AI skin, not a fashion model, and not resembling any real or famous person.';
 export const METHODS = {
+  swap_people: { label: '사람 바꾸기', prompt: `${SWAP} Keep the room, equipment, furniture, lighting and camera angle exactly the same.` },
   remove_people: { label: '사람 지우기', prompt: 'Remove every person from this photo. Keep the room, equipment, furniture, lighting and camera angle exactly the same, and fill the removed areas naturally with the background.' },
   fill: { label: '시설 채우기', prompt: 'Keep this exact place. Make the space look fully equipped and well organized: add realistic movable equipment and furnishings only on empty floor areas where they fit. Do not add or change anything on the ceiling or walls. Remove any people.' },
   premium: { label: '프리미엄 리뉴얼', prompt: 'Keep the same place and design. Upgrade only the photo quality to premium advertising level: bright balanced lighting, clean and tidy surfaces, natural colors, sharp details, no noise or blur. Do not redesign the space. Remove any people.' },
   // 12/02 대표 승인 '광고 리뉴얼(강)': 프리미엄 리뉴얼 결과가 원본과 거의 같아(로컬 c1d60e88 판 3) 한 단계 강하게 — 구도·고정물 유지(KEEP)는 그대로, 결과에 서버 색 보정(gradeStrong)
   premium_strong: { label: '광고 리뉴얼(강)', prompt: 'Re-shoot this exact place as a premium advertising photograph by a professional interior photographer. Keep the exact camera position, framing, layout and every fixed object. Strongly improve: professional lighting with soft warm highlights and gentle shadows for depth, balanced exposure without blown highlights, rich but natural color grading, crisp detail, polished floors and metal surfaces with clean reflections. Remove clutter, loose cables, tape, stains and paper notices taped to surfaces; keep permanent signs and standing signboards where they are. No people.' },
 } as const;
+export type Method = keyof typeof METHODS;
+/** 방식 지시문 — swap = 사람이 있는 사진을 '사람 바꾸기'로(강하게 = 광고 리뉴얼(강)의 'No people.' 자리에 사람 바꾸기) */
+export const promptOf = (method: Method, swap = false) => (swap && method !== 'swap_people' ? METHODS[method].prompt.replace(/(No people\.|Remove any people\.)/, SWAP) : METHODS[method].prompt);
 // 12/01 로컬 시험(가로 원본에 3:4 → 장면을 다시 짜서 입간판·유리문·게이트 배치가 달라짐): 구도·고정물 유지를 모든 방식에 세게
 export const KEEP = 'Keep the exact camera position, angle, framing and composition of the original photo. Do not move, remove, replace or redesign walls, ceiling, floor, windows, glass doors, doors, gates, turnstiles, signs or standing signboards; every fixed object stays exactly where it is.';
 // 12/03 데스크톱 B: '글자·로고 없음'이 '있던 간판·기기 글자도 지움'으로 읽혀 KEEP(간판 그대로)과 부딪힘 → 새로 넣지만 않게
@@ -39,6 +46,41 @@ export function eraseLine(ours: string[]) {
     + ' A face-recognition terminal or kiosk display shows a simple neutral face-scan guide screen (a plain face outline, no words).'
     + (keep.length ? ` Keep these own brand marks exactly as they are wherever they already appear: ${keep.join(', ')}.` : '');
 }
+/** 12/03 대표(데스크톱 5): 사람 바꾸기 결과 검사 — 원본·보정본 두 장을 AI 가 보고 ① 원본과 같은 얼굴이 남았는지 ② 손가락·얼굴·팔다리 깨진 곳 ③ AI 티(매끈한 피부·인형 얼굴).
+ *  하나라도 걸리면(또는 검사를 못 하면) 그 사진은 시안에 넣지 않음 — 사유는 판 메모·보정 상태에 */
+const CHECK_SYSTEM = `MKT_SWAP_CHECK
+너는 광고 사진 검수자다. 첫째 사진은 원본, 둘째 사진은 원본 속 사람을 다른 사람으로 바꾼 AI 보정본이다.
+same: 보정본의 사람 가운데 원본 속 사람과 같은 사람으로 알아볼 수 있는 얼굴이 하나라도 있으면 true(얼굴 생김새·머리 모양이 거의 같음). 모두 다른 사람이거나 얼굴이 안 보이면 false.
+broken: 보정본에 손가락 수·모양이 이상한 손, 일그러진 얼굴·눈, 녹아내리거나 붙은 팔다리·몸, 사람과 기구가 섞인 곳이 있으면 true.
+fake: 보정본 인물이 매끈한 AI 피부·인형 같은 얼굴처럼 실제 사진이 아닌 티가 나면 true.
+why 는 한국어 60자 안, 근거만.`;
+const CHECK_FORMAT = { type: 'object', additionalProperties: false, required: ['same', 'broken', 'fake', 'why'], properties: { same: { type: 'boolean' }, broken: { type: 'boolean' }, fake: { type: 'boolean' }, why: { type: 'string' } } };
+export type SwapCheck = { ok: boolean; at: string; why: string; same?: boolean; broken?: boolean; fake?: boolean; error?: string };
+export async function swapCheck(tenant: string, actorId: string | null, before: Buffer, after: Buffer): Promise<SwapCheck> {
+  const P = await import('./ai/provider'); const at = new Date().toISOString();
+  if (!P.aiEnabled()) return { ok: false, at, why: 'AI 비서가 꺼져 얼굴 비교 검사를 못 해 넣지 않음', error: 'ai_off' };
+  const sharp = (await import('sharp')).default;
+  const small = (b: Buffer) => sharp(b).rotate().resize(1280, 1280, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+  const img = (b: Buffer) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: b.toString('base64') } });
+  let a: Buffer; let b: Buffer;
+  try { [a, b] = await Promise.all([small(before), small(after)]); } catch (e: any) { return { ok: false, at, why: `사진을 읽지 못해 검사 못 함: ${String(e?.message ?? e).slice(0, 80)}`, error: 'read' }; }
+  const p = P.anthropicProvider({ maxTokens: 400 });
+  let r: Awaited<ReturnType<typeof p.chat>>;
+  try {
+    r = await p.chat({ system: CHECK_SYSTEM, tools: [], format: CHECK_FORMAT, messages: [{ role: 'user', content: [{ type: 'text', text: '1) 원본' }, img(a), { type: 'text', text: '2) 사람 바꾸기 보정본' }, img(b)] as never }] });
+  } catch (e: any) { return { ok: false, at, why: `얼굴 비교 검사 실패: ${String(e?.message ?? e).slice(0, 100)}`, error: 'ai_error' }; }
+  await db()`insert into ai_usage (tenant, user_id, request_id, provider, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, purpose)
+    values (${tenant}, ${actorId}, ${randomUUID()}, ${p.name}, ${r.model ?? p.model}, ${r.usage.input_tokens}, ${r.usage.output_tokens}, ${r.usage.cache_read_input_tokens ?? 0}, ${r.usage.cache_creation_input_tokens ?? 0},
+      ${P.costUsd(r.model ?? p.model, r.usage)}, 'marketing_retouch_check')`.catch(() => {});
+  let j: { same?: unknown; broken?: unknown; fake?: unknown; why?: unknown };
+  try { j = JSON.parse((r.content as any[]).filter((x) => x.type === 'text').map((x) => x.text).join('')); } catch { return { ok: false, at, why: '검사 답을 읽지 못해 넣지 않음', error: 'parse' }; }
+  const same = j.same === true; const broken = j.broken === true; const fake = j.fake === true; const note = String(j.why ?? '').slice(0, 80);
+  const ok = j.same === false && j.broken === false && j.fake === false;
+  const why = ok ? `다른 사람·깨진 곳 없음${note ? ` — ${note}` : ''}` : `${[same ? '원본과 같은 얼굴' : '', broken ? '손·얼굴 등 깨진 곳' : '', fake ? 'AI 티(매끈한 피부 등)' : ''].filter(Boolean).join('·') || '판정 빠짐'}${note ? ` — ${note}` : ''}`;
+  return { ok, at, why, same, broken, fake };
+}
+/** 사진에 사람이 보이는지(AI 설명: 사람 수 또는 얼굴) */
+export const hasPeople = (v: any) => !!v && !('error' in v) && ((Number(v.people) || 0) > 0 || v.faces === true);
 /** 이 회사 모든 브랜드 이름·다른 표기(사진 속 '우리' 표기) */
 export async function oursOf(tenant: string): Promise<string[]> {
   const [b] = await db()<{ id: string }[]>`select id from mkt_brands where tenant = ${tenant} order by created_at limit 1`;
@@ -71,7 +113,7 @@ export const EDIT_MODELS = {
   'xai/grok-imagine-image-2.0': { label: 'Grok Image 2.0', aspects: ['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9'] },
 } as const;
 export const VIDEO_MODEL = 'kling-video/v3.0-turbo/image-to-video';
-type Run = { id: string; kind: 'image' | 'video'; at: string; by: string; fileId: string; method?: keyof typeof METHODS; model: string; aspect?: string; seconds?: number;
+type Run = { id: string; kind: 'image' | 'video'; at: string; by: string; fileId: string; method?: keyof typeof METHODS; check?: SwapCheck; model: string; aspect?: string; seconds?: number;
   estUsd: number; estFrom?: 'api' | 'fallback'; estRaw?: string; requestId?: string; statusUrl?: string; status: 'generating' | 'done' | 'failed'; resultId?: string | null; error?: string | null; prompt: string };
 type State = { spentUsd: number; runs: Run[] };
 
@@ -125,7 +167,7 @@ export async function trialView(u: SessionUser) {
 }
 
 export const trialInput = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('image'), fileId: z.string().uuid(), method: z.enum(['remove_people', 'fill', 'premium', 'premium_strong']), model: z.enum(['alibaba/qwen-image-3/edit', 'xai/grok-imagine-image-2.0']), aspect: z.enum(['auto', '1:1', '3:4', '9:16', '4:3', '16:9']).default('auto') }), // auto = 원본에 가장 가까운 비율(12/01 로컬 제안)
+  z.object({ action: z.literal('image'), fileId: z.string().uuid(), method: z.enum(['swap_people', 'remove_people', 'fill', 'premium', 'premium_strong']), model: z.enum(['alibaba/qwen-image-3/edit', 'xai/grok-imagine-image-2.0']), aspect: z.enum(['auto', '1:1', '3:4', '9:16', '4:3', '16:9']).default('auto') }), // auto = 원본에 가장 가까운 비율(12/01 로컬 제안)
   z.object({ action: z.literal('video'), fileId: z.string().uuid(), seconds: z.number().int().min(3).max(10).default(5), aspect: z.enum(['9:16', 'auto', '1:1', '16:9']).default('9:16') }),
   z.object({ action: z.literal('check'), runId: z.string().uuid() }),
 ]);
@@ -187,8 +229,14 @@ async function checkRun(u: SessionUser, runId: string, waitMs = 0) {
     const st = await H.hfStatus(run.requestId!, run.statusUrl);
     if (st.ok && H.HF_TERMINAL.has(st.status)) {
       if (st.status === 'completed' && st.urls[0]) {
-        try { run.resultId = await saveResult(u, run, st.urls[0]); run.status = 'done'; }
-        catch (e: any) { run.status = 'failed'; run.error = String(e?.message ?? e).slice(0, 200); }
+        try {
+          run.resultId = await saveResult(u, run, st.urls[0]); run.status = 'done';
+          if (run.kind === 'image' && run.method === 'swap_people') { // 12/03: 사람 바꾸기 결과는 얼굴 비교 검사(시험 길은 표시만)
+            const { libBytes } = await import('./mktVideo');
+            const [a, b] = await Promise.all([libBytes(tenantOf(u), run.fileId, /^image\//), libBytes(tenantOf(u), run.resultId, /^image\//)]);
+            run.check = a && b ? await swapCheck(tenantOf(u), u.id, a.data, b.data) : { ok: false, at: new Date().toISOString(), why: '사진을 읽지 못해 검사 못 함', error: 'read' };
+          }
+        } catch (e: any) { if (run.status !== 'done') run.status = 'failed'; run.error = String(e?.message ?? e).slice(0, 200); }
       } else { run.status = 'failed'; run.error = st.error ?? st.status; }
       const fresh = await load();
       await save({ ...fresh, runs: fresh.runs.map((r) => (r.id === run.id ? run : r)) }, u.id);

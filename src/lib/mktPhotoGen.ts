@@ -103,12 +103,15 @@ async function refUrl(H: typeof import('./higgsfield'), tenant: string, refId: s
   cache.set(refId, up.url); return up.url;
 }
 
-/** 생성 지시문 — 참고 실사와 같은 곳·재질·빛, 새 구도 · 글자·로고 없음 · 사람은 회사 설정(생성 인물 허용)에 따라 */
+/** 생성 지시문 — 참고 실사와 같은 곳·재질·빛, 새 구도 · 글자·로고 없음 · 사람은 회사 설정(사진에 사람 허용)에 따라
+ *  12/03 #158 ③: 허용이면 창구 응대 같은 장면에 사람이 나와도 됨 — 실제 사진처럼(매끈한 AI 피부·어색한 손 없이), 실존 인물·유명인 닮지 않게 */
 export function genPrompt(o: { topic: string; refCaption: string; people: boolean; mode: 'fill' | 'regen' }) {
   const lines = [o.mode === 'regen'
     ? 'Recreate the reference photo as a clean, well-lit, sharp photorealistic photograph of the same place and scene: keep the layout, objects, materials and color mood, and fix darkness, blur and noise.'
     : 'Photorealistic photograph for a Korean brand social media card. Use the reference photo as the visual reference: the same kind of place, interior materials, lighting and color mood, but a new natural camera angle and composition.'];
-  lines.push(o.people ? 'If people appear, keep them small, from behind or at a distance, with no recognizable faces.' : 'No people.');
+  lines.push(o.people
+    ? 'People may appear when the scene needs them (for example staff helping a visitor at a front desk): ordinary Korean adults who look like real people photographed with a camera — natural skin texture, natural hair, correct hands with five natural fingers, consistent light and shadows. Not airbrushed, no glossy AI skin, not a fashion model, and not resembling any real or famous person.'
+    : 'No people.');
   lines.push('No text, letters, numbers, signs with writing, logos, watermarks, frames or collage. Natural light, realistic textures, not an illustration, not a 3D render.');
   if (o.topic) lines.push(`Card topic (Korean): ${o.topic}`);
   if (o.refCaption) lines.push(`Reference photo (Korean description): ${o.refCaption}`);

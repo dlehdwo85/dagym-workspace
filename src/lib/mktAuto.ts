@@ -252,7 +252,7 @@ export function qualityCheck(body: string, brief: string, s: MktSettings, banned
   const ph = `${title}\n${body}`.match(PLACEHOLDER);
   if (ph) issues.push(`채우지 않은 자리표시 '${ph[0]}'`);
   for (const w of banned) if (w && body.includes(w)) issues.push(`금지어 '${w}'`);
-  if (!s.allow_generated_people && /(실제\s*(고객|회원)|고객\s*후기|회원\s*후기|체험담|"[^"]{5,}"\s*[-—]\s*\S+\s*(님|회원))/.test(body)) issues.push('생성 인물·후기를 실제 고객처럼 씀');
+  if (/(실제\s*(고객|회원)|고객\s*후기|회원\s*후기|체험담|"[^"]{5,}"\s*[-—]\s*\S+\s*(님|회원))/.test(body)) issues.push('생성 인물·후기를 실제 고객처럼 씀'); // 12/03 #158 ④: 지어낸 후기 검사는 '사진에 사람 허용'과 상관없이 항상 켬
   if (!s.allow_slideshow && (kind === 'reels' || kind === 'video' || kind === 'shorts') && /슬라이드\s*쇼|사진\s*넘기기|느린\s*줌/.test(brief)) issues.push('슬라이드쇼(사진 + 느린 줌) 금지');
   if (emptyBody(body, s.ai_label)) return { passed: false, issues: [...issues, '본문이 비었거나 너무 짧음'], body: body.trim() }; // QA 10/24 ①: 빈 글에 AI 표시 줄만 붙여 '내용 있는 글'로 만들지 않음
   // 대표 10/25 22:20 결정 15-15: 'AI 도움을 받아 제작' 고지 줄을 붙이지 않는다(AI 기본법 제31조 위험 고지함 — 대표 판단). 예전 글에 남은 줄은 뗀다
@@ -511,7 +511,7 @@ async function writeDraft(c: any, s: MktSettings, brand: any, rule: any, extra?:
   const req: Parameters<typeof p.chat>[0] = {
     system: `회사 마케팅 담당 AI 비서입니다. ${kindRule}를 씁니다. JSON 만.
 - 한국어, 브랜드 말투: ${brand?.tone || '친절하고 담백하게'}. 금지어: ${bannedOf(brand).join(', ') || '없음'}.
-- 실사 사진 우선. ${s.allow_generated_people ? '' : '생성 인물을 실제 고객처럼 쓰지 않음(후기·체험담 지어내지 않음). '}${s.allow_slideshow ? '' : '슬라이드쇼(사진 + 느린 줌) 구성 금지. '}
+- 실사 사진 우선. 생성 인물을 실제 고객처럼 쓰지 않음(후기·체험담 지어내지 않음). ${s.allow_slideshow ? '' : '슬라이드쇼(사진 + 느린 줌) 구성 금지. '}
 - 아래 [재료]에 있는 사실만 씁니다. 숫자·연혁·실적·가격·날짜는 재료에 있는 값만 — 없으면 그 문장을 빼고, [확인 필요]·[브랜드] 같은 대괄호 자리표시는 절대 쓰지 않습니다. 과장·최상급 금지.
 - 브랜드 이름은 '${m.name || '우리'}' 그대로 씁니다. 제목에 [시험] 같은 표시는 붙이지 않습니다.
 - brief 에는 이미지/영상 제작 지시(실사 사진 + 글자 렌더 우선, 촬영 구도·필요한 사진)를 씁니다.
@@ -747,7 +747,7 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
   // #235 ⓑ 원고가 '[사진 n]' 줄로 고른 사진들(장면 순서) = 본문 사진(표지 바탕으로는 다시 안 씀) · 고른 사진이 없으면 예전처럼 1장
   const V = await import('./mktAutoVisual');
   let mediaIds: string[] = []; let visualNote = ''; let photoId: string | null = null; let bodyIds: string[] = []; let template: string | null = null; let photoIds: string[] = [];
-  let cover: { photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; need?: 'gen' | null } = {}; // 188차 #621 시안 기록: 표지 사진 보정·영상 장면 · 295차 단색 표지
+  let cover: { photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: 'face' | null; need?: 'gen' | null } = {}; // 188차 #621 시안 기록: 표지 사진 보정·영상 장면 · 295차 단색 표지
   if (V.serverVisual({ channel: c.channel, kind })) {
     try { const dv = await V.drawAutoVisual({ ...c, title: f.title, card: d.card }, q.body, d.photos?.length ? { bodyIds: d.photos } : {}); bodyIds = dv.bodyIds; mediaIds = [dv.fileId, ...bodyIds]; photoId = dv.photoId; template = dv.template; photoIds = dv.photoIds; cover = dv;
       visualNote = ` · 시안 서버 그리기(${[dv.templateLabel ? `틀: ${dv.templateLabel}` : '', dv.photoTitle ? `사진: ${dv.photoTitle}` : '브랜드 색 바탕'].filter(Boolean).join(' · ')})` + (dv.bodyTitle ? ` · 본문 사진: ${dv.bodyTitle}` : '') + V.coverNote(dv); }
