@@ -141,3 +141,33 @@ test('자동(F 정식): 기본 꺼짐 — 켜면 정기 실행이 승인 대기 
   assert.equal(c.current_version, 2); assert.match(c.note, /· 자동$/);
   await ctx.owner.ok('PUT', '/api/marketing/auto', { retouchAuto: false });
 });
+
+test('12/02 대표 승인 보정 강도: 강하게 = 모든 사진 광고 리뉴얼(강)(사람도 지움 · 구도 유지 지시문 그대로) + 서버 색 보정 · 기록에 강도', async () => {
+  const p1 = await lib('하이링크 게이트 이용 모습.jpg', { vision: V({ people: 1, faces: true, faceBoxes: [{ x: 0.3, y: 0.2, w: 0.1, h: 0.1 }] }), tags: ['하이링크', '게이트'] });
+  const p2 = await lib('하이링크 독서실 전경.jpg', { tags: ['하이링크', '독서실'] });
+  const id = await drafted('E2E 게이트·독서실 안내', { cover: p1, pages: [{ role: 'problem', title: '독서실 예약', body: '앱에서 바로', photoId: p2 }, { role: 'cta', title: '지금 예약해 보세요', body: '' }], media: [await drawnPage(), await drawnPage()] });
+  await ctl({ hfReset: true, hfPolls: 1, hfMode: null, hfEstimateUsd: '0.08' });
+  const r = await ctx.owner.req('POST', `/api/marketing/contents/${id}/retouch`, { action: 'start', strength: 'strong' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.retouch.status, 'done', JSON.stringify(r.body.retouch));
+  assert.equal(r.body.retouch.strength, 'strong');
+  const s = await st();
+  assert.equal(s.hf.length, 2);
+  assert.ok(s.hf.every((h) => /^Re-shoot this exact place/.test(h.body.prompt) && /Keep the exact camera position/.test(h.body.prompt) && /No people/.test(h.body.prompt)), '모두 강하게 + 구도 유지');
+  assert.match((await now(id)).note, /광고 리뉴얼\(강\)/);
+  const again = await ctx.owner.req('POST', `/api/marketing/contents/${id}/retouch`, { action: 'start', strength: 'strong' });
+  assert.equal(again.status, 400, '같은 강도로 이미 보정한 사진은 다시 안 함');
+});
+
+test('기본으로 보정한 시안을 강하게: 보정 사진(ai_retouch) 대신 원본에서 다시 · 새 판', async () => {
+  const p = await lib('하이링크 사우나 전경.jpg', { tags: ['하이링크', '사우나'] });
+  const id = await drafted('E2E 사우나 안내', { cover: p, pages: [{ role: 'problem', title: '사우나 예약', body: '앱에서 바로', photoId: P.empty }, { role: 'cta', title: '지금 예약해 보세요', body: '' }], media: [await drawnPage(), await drawnPage()] });
+  await ctl({ hfReset: true, hfPolls: 1, hfMode: null, hfEstimateUsd: '0.08' });
+  assert.equal((await go(id, 'start')).body.retouch.status, 'done');
+  assert.equal((await go(id, 'start')).status, 400, '같은 기본 강도는 다시 안 함');
+  const r = await ctx.owner.req('POST', `/api/marketing/contents/${id}/retouch`, { action: 'start', strength: 'strong' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.retouch.items.map((x) => x.src), [p, P.empty], '원본에서 다시');
+  assert.ok(r.body.retouch.items.every((x) => x.method === 'premium_strong'));
+  assert.equal((await now(id)).current_version, 3);
+});

@@ -23,12 +23,20 @@ export const METHODS = {
   remove_people: { label: '사람 지우기', prompt: 'Remove every person from this photo. Keep the room, equipment, furniture, lighting and camera angle exactly the same, and fill the removed areas naturally with the background.' },
   fill: { label: '시설 채우기', prompt: 'Keep this exact place. Make the space look fully equipped and well organized: add realistic movable equipment and furnishings only on empty floor areas where they fit. Do not add or change anything on the ceiling or walls. Remove any people.' },
   premium: { label: '프리미엄 리뉴얼', prompt: 'Keep the same place and design. Upgrade only the photo quality to premium advertising level: bright balanced lighting, clean and tidy surfaces, natural colors, sharp details, no noise or blur. Do not redesign the space. Remove any people.' },
+  // 12/02 대표 승인 '광고 리뉴얼(강)': 프리미엄 리뉴얼 결과가 원본과 거의 같아(로컬 c1d60e88 판 3) 한 단계 강하게 — 구도·고정물 유지(KEEP)는 그대로, 결과에 서버 색 보정(gradeStrong)
+  premium_strong: { label: '광고 리뉴얼(강)', prompt: 'Re-shoot this exact place as a premium advertising photograph by a professional interior photographer. Keep the exact camera position, framing, layout and every fixed object. Strongly improve: professional lighting with soft warm highlights and gentle shadows for depth, balanced exposure without blown highlights, rich but natural color grading, crisp detail, polished floors and metal surfaces with clean reflections. Remove clutter, loose cables, tape, stains and paper notices taped to surfaces; keep permanent signs and standing signboards where they are. No people.' },
 } as const;
 // 12/01 로컬 시험(가로 원본에 3:4 → 장면을 다시 짜서 입간판·유리문·게이트 배치가 달라짐): 구도·고정물 유지를 모든 방식에 세게
 export const KEEP = 'Keep the exact camera position, angle, framing and composition of the original photo. Do not move, remove, replace or redesign walls, ceiling, floor, windows, glass doors, doors, gates, turnstiles, signs or standing signboards; every fixed object stays exactly where it is.';
 export const TAIL = 'Photorealistic photograph. No text, letters, numbers, logos or watermarks. Not an illustration or 3D render.';
 // 12/01 로컬(영상 예상 금액을 못 읽음): 공급자 응답을 못 읽을 때만 쓰는 보수 단가 — 실제 확인값(사진 $0.075~0.09 · Kling 3 Turbo 서버 표 $0.12/초)보다 높게 잡아 누적 $3 상한이 지켜지게
-export const FALLBACK_USD = { image: 0.15, videoPerSec: 0.2 } as const;
+// 12/02 콘솔 실측(영상 5초 1080p 두 번 모두 $0.52 = 초당 $0.104) → 영상은 실측 × 1.2 = $0.125/초
+export const FALLBACK_USD = { image: 0.15, videoPerSec: 0.125 } as const;
+/** '광고 리뉴얼(강)' 결과에 서버 색 보정(0원): 대비 +6% · 채도 +10% · 밝기 +3% · 약한 선명 */
+export async function gradeStrong(buf: Buffer): Promise<Buffer> {
+  const sharp = (await import('sharp')).default;
+  return sharp(buf).rotate().linear(1.06, -128 * 0.06).modulate({ brightness: 1.03, saturation: 1.1 }).sharpen({ sigma: 0.8 }).jpeg({ quality: 92 }).toBuffer();
+}
 export const EDIT_MODELS = {
   'alibaba/qwen-image-3/edit': { label: 'Qwen Image 3 Edit', aspects: ['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9'] },
   'xai/grok-imagine-image-2.0': { label: 'Grok Image 2.0', aspects: ['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9'] },
@@ -88,7 +96,7 @@ export async function trialView(u: SessionUser) {
 }
 
 export const trialInput = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('image'), fileId: z.string().uuid(), method: z.enum(['remove_people', 'fill', 'premium']), model: z.enum(['alibaba/qwen-image-3/edit', 'xai/grok-imagine-image-2.0']), aspect: z.enum(['auto', '1:1', '3:4', '9:16', '4:3', '16:9']).default('auto') }), // auto = 원본에 가장 가까운 비율(12/01 로컬 제안)
+  z.object({ action: z.literal('image'), fileId: z.string().uuid(), method: z.enum(['remove_people', 'fill', 'premium', 'premium_strong']), model: z.enum(['alibaba/qwen-image-3/edit', 'xai/grok-imagine-image-2.0']), aspect: z.enum(['auto', '1:1', '3:4', '9:16', '4:3', '16:9']).default('auto') }), // auto = 원본에 가장 가까운 비율(12/01 로컬 제안)
   z.object({ action: z.literal('video'), fileId: z.string().uuid(), seconds: z.number().int().min(3).max(10).default(5), aspect: z.enum(['9:16', 'auto', '1:1', '16:9']).default('9:16') }),
   z.object({ action: z.literal('check'), runId: z.string().uuid() }),
 ]);
@@ -179,7 +187,7 @@ async function saveResult(u: SessionUser, run: Run, url: string): Promise<string
     return f.id;
   }
   const sharp = (await import('sharp')).default;
-  const data = await sharp(raw).rotate().jpeg({ quality: 92 }).toBuffer();
+  const data = run.method === 'premium_strong' ? await gradeStrong(raw) : await sharp(raw).rotate().jpeg({ quality: 92 }).toBuffer();
   const f = await saveGeneratedFile(u, { fileName: `${base} — ${label}.jpg`, mime: 'image/jpeg', data, title: `${base} — ${label}`, folder: FOLDER, tags,
     description: `재변환 시험(${label}${staged ? ' · 연출 컷' : ''}, ${EDIT_MODELS[run.model as keyof typeof EDIT_MODELS]?.label ?? run.model}) · 원본 사진 보존`, source: 'ai_ref', space: 'marketing', meta });
   return f.id;

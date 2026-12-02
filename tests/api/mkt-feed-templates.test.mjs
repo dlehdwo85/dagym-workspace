@@ -39,7 +39,7 @@ after(async () => { srv?.proc.kill(); fake?.server.close(); await sql?.end(); })
 
 test('키트 피드 틀: 검증·저장(카탈로그 순서·대문자) · 바탕 색 출처 한 곳(피드 틀) · 미리보기(관리자만·틀마다 540×675)', async () => {
   let v = await ctx.owner.ok('GET', '/api/marketing/auto');
-  assert.equal(v.feedCatalog.templates.length, 13); assert.equal(v.feedCatalog.styles.length, 4); // #262 노트북 화면형 추가
+  assert.equal(v.feedCatalog.templates.length, 14); assert.equal(v.feedCatalog.styles.length, 5); // #262 노트북 화면형 추가 · 12/02 면 배치형(12/01 시안)
   assert.deepEqual(v.feedCatalog.styles.find((s) => s.id === 'trust').templates, ['title', 'list', 'photo_fade', 'grid4']);
   let b = v.brands.find((x) => x.id === P.brand);
   assert.equal(b.draw.from, null, '색을 아무 데도 안 정하면 출처 없음(진한 남색)');
@@ -57,7 +57,7 @@ test('키트 피드 틀: 검증·저장(카탈로그 순서·대문자) · 바�
   assert.deepEqual(pv.images.map((i) => i.template), ['title', 'list', 'price', 'statement', 'report']);
   assert.equal(pv.color.from, 'feed');
   const all = await ctx.owner.ok('POST', `/api/marketing/auto/brands/${P.brand}/feed-preview`, { all: true, feed: { templates: [] } });
-  assert.equal(all.images.length, 13); // #262 노트북 화면형 추가
+  assert.equal(all.images.length, 14); // #262 노트북 화면형 추가 · 12/02 면 배치형
   const m = await sharp(Buffer.from(all.images[0].src.replace(/^data:image\/jpeg;base64,/, ''), 'base64')).metadata();
   assert.deepEqual([m.format, m.width, m.height], ['jpeg', 540, 675]);
   assert.match(all.images.find((i) => i.template === 'photo_fade').note, /시안 바탕\(글자 없는 사진\)/, '사진 자리 안내');

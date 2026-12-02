@@ -543,7 +543,7 @@ async function brandDraw(c: Content) {
   const D = await import('./mktCarouselDraw'); const F = await import('./mktFeedTemplates');
   const [logo, font] = await Promise.all([libBytes(c.tenant, b?.video?.logoFileId, /^image\//).catch(() => null), libBytes(c.tenant, b?.video?.fontFileId, /font|\.(otf|ttf)$/i).catch(() => null)]);
   const kit = F.kitOf(b?.feed, await D.brandColorInfo(c.tenant, b), brand);
-  return { brand, logo: logo?.data ?? null, font: font && /\.(otf|ttf)$/i.test(font.name) ? font.data : null, color: kit.from ? kit.bg : null, D };
+  return { brand, logo: logo?.data ?? null, font: font && /\.(otf|ttf)$/i.test(font.name) ? font.data : null, color: kit.from ? kit.bg : null, D, kit, F };
 }
 const safeTitle = (c: Pick<Content, 'title'>) => c.title.replace(/^\s*\[시험\]\s*/, '').replace(/[\\/:*?"<>|\n]+/g, ' ').trim().slice(0, 50) || '자동 시안';
 /** 171차(로컬 10/26 평가 ⓑ '본문 장이 전부 브랜드색 단색+글자'): 실사를 깔 장 — 172차 절반까지 →
@@ -594,14 +594,16 @@ export const photoNote = (pages: CardPage[] | null | undefined) => {
  *  표지 사진(opts.exclude)·같은 브랜드 가까운 글(nearPosts)의 표지·장 사진은 안 씀. 쓴 사진은 page.photoId 에 적어 quality.pages 로 저장됨(다음 글에서 빼는 데 씀) */
 export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: SessionUser | null; exclude?: Set<string>; keep?: boolean; refill?: boolean; only?: Set<number> } = {}): Promise<string[]> {
   if (!pages.length) return [];
-  const { brand, logo, font, color, D } = await brandDraw(c);
+  const { brand, logo, font, color, D, kit, F } = await brandDraw(c);
+  // 12/02 대표 '둘 다 진행': 브랜드 키트에서 '면 배치형(12/01 시안)'을 고른 브랜드의 피드는 2장부터도 면 배치(흐린 사진 바탕 없음) — 사진 칸은 앞 2장까지, 나머지는 글·구조 장
+  const panel = c.kind !== 'story' && kit.templates.includes('panel');
   const story = c.kind === 'story'; const H = story ? 1920 : 1350;
   const actor = opts.actor ?? (await actorOf(c));
   if (!actor) throw badRequest('자료실에 저장할 사람이 없습니다(활성 계정 없음)');
   const { saveGeneratedFile } = await import('./library'); const { libBytes } = await import('./mktVideo');
   for (const [k, p] of pages.entries()) { if (opts.only && !opts.only.has(k)) continue; delete p.fix; if (!opts.keep && !opts.refill) { delete p.photoId; delete p.rel; delete p.pool; delete p.scene; delete p.gen; delete p.ref; } } // 다시 그릴 때 예전 장의 사진 표시는 지우고 새로 고름 — keep(189차 생성 사진 채우기)은 장마다 정해 둔 사진 그대로
   // 287차 refill = 사진이 남은 장은 그대로 두고 사진을 뺀 장(흔들린 사진)만 새로 고름 — 남은 장 사진은 다시 안 씀
-  const slots = photoSlots(pages, c.kind === 'story').filter((k) => !opts.refill || !pages[k].photoId);
+  const slots = photoSlots(pages, c.kind === 'story').filter((k) => !opts.refill || !pages[k].photoId).slice(0, panel ? 2 : undefined);
   const { enhancePhoto, fixText } = await import('./mktPhotoFix');
   if (slots.length && !opts.keep) {
     const others = otherBrandNames(await otherBrands(c.tenant, c.brand_id, { site: false })).filter((n) => n !== brand);
@@ -634,7 +636,7 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
     // 305차(로컬 11/01 #874 실행 결과: photo_gen 켜짐인데 생성 모델이 준비 안 돼 빈 장이 단색으로 남음): 생성이 실제로 될 때만 빈 장을 남겨 생성 사진을 기다림
     const genOk = empty.length && (await import('./mktManual')).genAllowed(st) && !st.plain_fill ? // 대표 11/30 A: 사람이 누른 제작은 일시정지여도
       (await (await import('./mktPhotoGen')).regenInfo().catch(() => ({ ready: false }))).ready : false;
-    if (empty.length && !st.plain_fill && !genOk) {
+    if (empty.length && !st.plain_fill && !genOk && !panel) { // 면 배치: 사진을 못 찾은 장은 글·구조 장으로 그대로(단색 바탕에 글자 하나가 아님)
       const drop = new Set(empty);
       const lost = empty.map((k) => pages[k].title).filter(Boolean);
       const kept = pages.filter((_, k) => !drop.has(k));
@@ -644,6 +646,8 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
     }
   }
   const safe = safeTitle(c); const n = pages.length + 1; const ids: string[] = [];
+  const pc = panel ? ((await db()<{ card: { left?: string; right?: string; points?: string[] } | null }[]>`select quality->'card' as card from mkt_contents where id = ${c.id}`)[0]?.card ?? null) : null;
+  let compared = false; const pad2 = (x: number) => String(x).padStart(2, '0');
   // 310차(로컬 11/01 ②: 행동 장 '저장해 두세요'가 검정 단색 + 글자 — 대표가 반려한 '배경 단색에 글자 하나 툭'과 같음): 사진을 안 까는 장(행동 장·스토리 마지막 프레임)은
   //  이 글의 다른 장 사진(없으면 표지 사진)을 강하게 흐리고 어둡게 깔아 줌 — 얼굴·글자는 알아볼 수 없고 위 글자는 흰색
   const actionAt = (p: CardPage, k: number) => !p.photoId && (p.role === 'cta' || (story && k === pages.length - 1));
@@ -655,12 +659,19 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
     const pm = photo0 && p.photoId ? await maskedBytes(c.tenant, p.photoId, photo0.data) : null; // 314차: 장 바탕도 얼굴 규칙(자리를 알면 모자이크, 모르면 색 바탕)
     const photo = photo0 && pm ? { ...photo0, data: pm } : null;
     if (p.photoId && !photo) { delete p.photoId; delete p.rel; delete p.scene; delete p.gen; delete p.ref; } // 파일을 못 읽으면 색 바탕
-    const fx = photo ? await enhancePhoto(photo.data, { w: 1080, h: H }) : null; // 188차: 중요 부분 기준 자르기 + 밝기·대비·확대(한 것만 p.fix)
+    const fx = photo ? await enhancePhoto(photo.data, panel ? undefined : { w: 1080, h: H }) : null; // 188차: 중요 부분 기준 자르기 + 밝기·대비·확대(한 것만 p.fix) · 면 배치는 사진 칸이 가로라 색만(자르기는 칸이)
     const fixes = [...(fx?.fixes ?? []), ...(photo && pm !== photo0?.data ? [FACE_FIX] : [])]; // 314차: 얼굴을 가렸으면 사진 기록 '보정'에 남김
     if (fixes.length) p.fix = fixes;
     const back = !photo && actionAt(p, k) && backBuf ? backBuf : null;
     if (back) p.back = backId; else delete p.back;
-    const png = await D.drawSlide({ kind: p.role === 'cta' ? 'cta' : 'body', title: p.title, body: p.body, rows: [], imagePlan: '', imageId: p.photoId ?? null }, k + 1, n, { template: 'bold', color, brand, keyword: '', logo, font, height: H, backdrop: back }, fx?.data ?? null);
+    let png: Buffer;
+    if (panel) { // 장 모양: 마지막 행동 장 = 문의 띠 · 사진 = 사진 칸 · 비교 칸(left·right)이 있으면 한 번 비교 장 · 그 밖 = 말풍선 장. 밝은 면·진한 면 번갈아
+      const kind = p.role === 'cta' ? 'cta' : photo ? 'photo' : !compared && p.role !== 'problem' && pc?.left && pc?.right ? 'compare' : 'quote'; // 비교 장은 문제 장이 아닌 해결·사례 장에서 한 번
+      if (kind === 'compare') compared = true;
+      delete p.back;
+      png = await F.renderPanelPage({ kind, tone: kind === 'compare' ? 'dark' : kind === 'cta' ? 'light' : k % 2 ? 'dark' : 'light', page: `${pad2(k + 2)} / ${pad2(n)}`, title: p.title, body: p.body,
+        photo: photo ? fx?.data ?? photo.data : null, left: pc?.left, right: pc?.right, points: pc?.points ?? [] }, { kit, brand, font, H });
+    } else png = await D.drawSlide({ kind: p.role === 'cta' ? 'cta' : 'body', title: p.title, body: p.body, rows: [], imagePlan: '', imageId: p.photoId ?? null }, k + 1, n, { template: 'bold', color, brand, keyword: '', logo, font, height: H, backdrop: back }, fx?.data ?? null);
     const f = await saveGeneratedFile(actor, { fileName: `${safe}_${story ? '스토리' : '피드'} ${k + 2}of${n}.jpg`, mime: 'image/jpeg', data: await D.toJpeg(png), title: `${safe} — ${story ? '프레임' : '카드'} ${k + 2}/${n}`, folder: '마케팅/자동 시안',
       tags: ['자동 시안', ...(brand ? [brand] : [])], description: `서버 그리기(크레딧 0) · ${story ? '스토리 프레임' : '카드뉴스'} ${k + 2}/${n}${p.role === 'cta' ? ' · 행동 장' : ''}${p.back ? ' · 흐린 사진 바탕' : ''}${photo ? ` · 사진: ${photo.title}${p.scene ? '(영상 장면)' : ''}${p.gen ? '(AI 생성·실사 참고)' : ''}${p.fix?.length ? `(보정: ${fixText(p.fix)})` : ''}` : ''}`, source: 'ai', space: 'marketing', meta: { contentId: c.id, page: k + 2, of: n, role: p.role, kind: story ? 'story' : 'feed', photoId: p.photoId ?? null, ...(p.fix?.length ? { fix: p.fix } : {}) } });
     ids.push(f.id);
@@ -814,7 +825,7 @@ async function drawTemplated(c: Content, body: string, a: { kit: import('./mktFe
     const raw0 = await libBytes(c.tenant, p.id, /^image\//).catch(() => null);
     const masked = raw0 ? await maskedBytes(c.tenant, p.id, raw0.data) : null; // 314차: 틀 사진도 얼굴 규칙(모르면 빈 칸)
     const raw = raw0 && masked ? { ...raw0, data: masked } : null;
-    const fx = raw ? await enhancePhoto(raw.data, need === 'photo' ? { w: 1080, h: a.H } : undefined) : null;
+    const fx = raw ? await enhancePhoto(raw.data, need === 'photo' && template !== 'panel' ? { w: 1080, h: a.H } : undefined) : null; // 면 배치 표지는 사진 칸이 가로라 색만
     return { p, f: raw && fx ? { ...raw, data: fx.data } : null, fixes: [...(fx?.fixes ?? []), ...(raw && masked !== raw0?.data ? [FACE_FIX] : [])] };
   }))).filter((x) => x.f);
   const screen = need === 'screen' ? shots.tall[0] ?? shots.any[0] ?? null : null; // 휴대폰 틀은 세로 캡처 먼저

@@ -23,6 +23,8 @@ export const FEED_TEMPLATES = {
   price: { label: '가격 카드', desc: '제목 + 기간·금액 칸(재료에 있는 금액만)', need: 'prices' },
   statement: { label: '큰 글씨 강조형', desc: '짙은 바탕 + 큰 문장 + 핵심어 동그라미', need: null },
   report: { label: '리포트 표지형', desc: '시리즈 머리말 + 큰 제목 + 아래 한 줄', need: null },
+  /** 12/02 대표 '둘 다 진행' — 12/01 디자인 시안(docs/handoff/design-ref/hilink-feed-1201) 배치: 2장부터도 면 배치(renderPanelPage) */
+  panel: { label: '면 배치형(12/01 시안)', desc: '진한 면 + 머리말 알약 + 큰 제목 + 둥근 사진 칸 + 넘겨 보기 — 2장부터 말풍선·비교·문의 띠 면 배치', need: 'photo' },
 } as const satisfies Record<string, { label: string; desc: string; need: Need }>;
 export type TemplateId = keyof typeof FEED_TEMPLATES;
 export const TEMPLATE_IDS = Object.keys(FEED_TEMPLATES) as [TemplateId, ...TemplateId[]];
@@ -36,6 +38,7 @@ export const FEED_STYLES = {
   tech: { label: '기술·앱형 — 휴대폰 화면·실사 덧칠·비교', templates: ['phone', 'laptop', 'photo_dim', 'vs', 'list'] },
   event: { label: '매장 이벤트형 — 강한 색 포스터·가격·사진', templates: ['poster', 'price', 'photo_caption'] },
   product: { label: '제품 화면형 — 화면 카드·큰 글씨·리포트', templates: ['phone', 'laptop', 'statement', 'report'] },
+  panel: { label: '면 배치형 — 진한 면·포인트 색·밝은 면, 큰 글자, 구조 카드(12/01 시안)', templates: ['panel'] },
 } as const satisfies Record<string, { label: string; templates: readonly TemplateId[] }>;
 export type StyleId = keyof typeof FEED_STYLES;
 /** 이벤트 포스터·가격 카드(매장 이벤트형) 색 세트 — 게시물마다 돌려 씀(바탕·글자·혜택 띠) */
@@ -384,6 +387,23 @@ const DRAW: Record<TemplateId, (x: X) => Promise<Spec>> = {
         titleEl(T.text, T.size, '#FFFFFF', fam, { mark: x.h.keyword, markColor: ink(kit.accent, bg), lh: 1.3 }), subEl(x.h.sub, 38, 'rgba(255,255,255,0.72)', { mt: 36 })].filter(Boolean)),
       contactAt(x, '#FFFFFF')]) };
   },
+  /** 12/01 시안 표지(Main.dc.html): 진한 면 + 머리줄 + 머리말 알약 + 큰 제목(2줄) + 작은 글 + 둥근 사진 칸(남은 높이 전부) + 아래 줄(핵심어 · 넘겨 보기) */
+  async panel(x) {
+    const t = panelTokens(x.kit); const w = W - PP * 2;
+    const T = x.fitT(x.h.head, w, 2, 104, 60); const S = x.h.sub ? x.fitT(x.h.sub, w, 2, 40, 28, { bold: false }) : null;
+    const top = PP + 44 + 72;
+    const kick = x.h.kicker ? 56 + 26 : 0;
+    const photoTop = Math.round(top + kick + T.lines * T.size * 1.16 + (S ? 24 + S.lines * S.size * 1.5 : 0) + 52);
+    const photoH = Math.max(320, x.H - PP - 36 - 40 - photoTop);
+    return { bg: t.navy, layers: x.photo ? [{ input: await cover(x.photo, w, photoH, 28), left: PP, top: photoTop }] : [],
+      el: (fam) => root(x.H, [
+        abs({ left: PP, top: PP }, [panelHead(x.kit, x.brand, t, true, '')]),
+        abs({ left: PP, right: PP, top, flexDirection: 'column' }, [
+          x.h.kicker ? h({ alignSelf: 'flex-start', fontSize: 28, fontWeight: 700, color: t.navy, background: t.pill, padding: '10px 22px', borderRadius: 999, marginBottom: 26 }, x.h.kicker) : null,
+          titleEl(T.text, T.size, '#FFFFFF', fam, { lh: 1.16 }),
+          S ? h({ flexDirection: 'column', marginTop: 24, fontSize: S.size, fontWeight: 400, lineHeight: 1.5, color: t.mutedD, wordBreak: 'keep-all' }, rows(S.text, S.size)) : null].filter(Boolean)),
+        abs({ left: PP, right: PP, bottom: PP, justifyContent: 'space-between', alignItems: 'center', fontSize: 26, color: t.mutedD }, [h({}, x.h.keyword ? cut(x.h.keyword, 22) : ''), h({}, '넘겨 보기 →')])]) };
+  },
   async report(x) {
     const { kit } = x; const T = x.fitT(x.h.head, x.width, 3, 104, 60);
     return { bg: kit.bg, layers: [], el: (fam) => root(x.H, [headerAt(x, kit.text, dark(kit.bg)),
@@ -392,6 +412,91 @@ const DRAW: Record<TemplateId, (x: X) => Promise<Spec>> = {
       kit.contact ? abs({ left: x.b.pad, right: x.b.pad, bottom: x.b.bottom, alignItems: 'center', columnGap: 18 }, [h({ width: 56, height: 6, borderRadius: 3, background: ink(kit.accent, kit.bg) }, ''), contactEl(x, ink(kit.accent, kit.bg), x.width - 80, { weight: 700 })]) : null]) };
   },
 };
+
+// ---------------- 12/01 면 배치형(대표 12/02 '둘 다 진행') ----------------
+// 기준: docs/handoff/design-ref/hilink-feed-1201 — 1080×1350 · 여백 72 · 진한 면/밝은 면 번갈아 · 큰 제목 · 둥근 카드 · 사진은 '사진 칸'에 또렷하게(흐린 사진 바탕 없음).
+// 색은 브랜드 키트(바탕 = 진한 면, 포인트 = 파랑 자리)에서 — 코드에 브랜드 색을 넣지 않음. 글꼴 굵기는 동봉 글꼴(700·400)로(시안의 900·500 대신).
+const PP = 72;
+export function panelTokens(kit: Kit) {
+  const navy = dark(kit.bg) ? kit.bg : mix(kit.bg, '#000000', 0.78);
+  const accent = ink(D.okColor(kit.accent) ?? mix(navy, '#FFFFFF', 0.3), '#FFFFFF'); // 흰 글자를 얹고 밝은 면에 글자로 써도 읽히게(대비 3:1)
+  return { navy, accent, light: mix(navy, '#FFFFFF', 0.95), mutedD: mix(navy, '#FFFFFF', 0.7), mutedL: mix(navy, '#FFFFFF', 0.33), border: mix(navy, '#FFFFFF', 0.84), cardD: mix(navy, '#FFFFFF', 0.08), pill: mix(accent, '#FFFFFF', 0.5) };
+}
+type PT = ReturnType<typeof panelTokens>;
+/** 머리줄: 큰 이름(키트 머리줄) + 작은 이름(브랜드, 다를 때) · 오른쪽 'NN / NN' */
+function panelHead(kit: Kit, brand: string, t: PT, onDark: boolean, page: string) {
+  const big = kit.header || brand; const small = brand && brand !== big ? brand : '';
+  return h({ width: W - PP * 2, justifyContent: 'space-between', alignItems: 'center' }, [
+    h({ alignItems: 'baseline', columnGap: 14 }, [h({ fontSize: 34, fontWeight: 700, letterSpacing: 1, color: onDark ? '#FFFFFF' : t.navy }, big), small ? h({ fontSize: 26, color: onDark ? t.mutedD : t.mutedL }, small) : null].filter(Boolean)),
+    h({ fontSize: 26, fontWeight: 700, letterSpacing: 2, color: onDark ? t.mutedD : t.mutedL }, page)]);
+}
+const sentencesOf = (s: string) => s.split(/(?<=[.?!。])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
+/** 2장부터 한 장: photo = 큰 제목 + 둥근 사진 칸 + 설명 · quote = 말풍선(제목) + 한 문장 + 번호 카드(나머지 문장) · compare = 두 칸 비교 + VS · cta = 큰 포인트 색 제목 + 문장 + 3칸 + 진한 문의 띠 */
+export type PanelPage = { kind: 'photo' | 'quote' | 'compare' | 'cta'; tone: 'light' | 'dark'; page: string; title: string; body: string; photo: Buffer | null; left?: string; right?: string; points?: string[] };
+export async function renderPanelPage(p0: PanelPage, o: { kit: Kit; brand: string; font: Buffer | null; H?: number }): Promise<Buffer> {
+  const f = await D.fonts(); const c = (s: string) => D.clean(s ?? '', f.has); const M = await meter();
+  const fit = (s: string, w: number, n: number, max: number, min: number, op: FitOpts = {}) => fitTo(M, s, w, n, max, min, op);
+  const p = { ...p0, title: c(p0.title), body: c(p0.body), left: c(p0.left ?? ''), right: c(p0.right ?? ''), points: (p0.points ?? []).map(c).filter(Boolean) };
+  const kit: Kit = { ...o.kit, header: c(o.kit.header), contact: c(o.kit.contact) }; const brand = c(o.brand);
+  const H = o.H ?? 1350; const t = panelTokens(kit); const onDark = p.tone === 'dark';
+  const bg = onDark ? t.navy : t.light; const fg = onDark ? '#FFFFFF' : t.navy; const muted = onDark ? t.mutedD : t.mutedL;
+  const w = W - PP * 2; const top = PP + 44 + 64; const layers: { input: Buffer; left: number; top: number }[] = [];
+  const head = abs({ left: PP, top: PP }, [panelHead(kit, brand, t, onDark, p.page)]);
+  const para = (x: Fitted, color: string, weight: number, lh = 1.45) => h({ flexDirection: 'column', fontSize: x.size, fontWeight: weight, lineHeight: lh, color, wordBreak: 'keep-all' }, rows(x.text, x.size));
+  let el: (fam: string) => D.El;
+  if (p.kind === 'photo') {
+    const T = fit(p.title, w, 3, 72, 46); const B = p.body ? fit(p.body, w, 3, 38, 28, { bold: false }) : null;
+    const bodyH = B ? Math.round(B.lines * B.size * 1.5) + 40 : 0;
+    const photoTop = Math.round(top + T.lines * T.size * 1.22 + 44); const photoH = Math.max(320, H - PP - bodyH - photoTop);
+    if (p.photo) layers.push({ input: await cover(p.photo, w, photoH, 32), left: PP, top: photoTop });
+    el = (fam) => root(H, [head, abs({ left: PP, right: PP, top, flexDirection: 'column' }, [titleEl(T.text, T.size, fg, fam, { lh: 1.22 })]),
+      B ? abs({ left: PP, right: PP, bottom: PP, flexDirection: 'column' }, [para(B, muted, 400, 1.5)]) : null]);
+  } else if (p.kind === 'quote') {
+    const ss = sentencesOf(p.body); const lead = ss[0] ?? ''; const rest = ss.slice(1, 3);
+    const Q = fit(p.title, w - 112, 3, 76, 44); const L = lead ? fit(lead, w, 3, 48, 32) : null;
+    const cw = rest.length > 1 ? Math.floor((w - 24) / 2) : w; const R = rest.map((r) => fit(r, cw - 72, 3, 40, 26));
+    const bubble = onDark ? t.accent : t.navy; const card = onDark ? t.cardD : '#FFFFFF';
+    el = (fam) => root(H, [head,
+      abs({ left: PP, right: PP, top, flexDirection: 'column' }, [
+        h({ alignSelf: 'flex-start', maxWidth: w, background: bubble, borderRadius: '36px 36px 36px 8px', padding: '48px 56px', flexDirection: 'column' }, [titleEl(Q.text, Q.size, '#FFFFFF', fam, { lh: 1.25 })]),
+        L && R.length ? h({ marginTop: 64, flexDirection: 'column' }, [titleEl(L.text, L.size, fg, fam, { lh: 1.4 })]) : null].filter(Boolean)),
+      // 번호 카드가 없으면 한 문장을 아래쪽에 — 위 말풍선과 균형(아래가 비지 않게)
+      L && !R.length ? abs({ left: PP, right: PP, bottom: PP + 40, flexDirection: 'column', borderTop: `3px solid ${onDark ? t.mutedD : t.navy}`, paddingTop: 40 }, [titleEl(L.text, L.size, fg, fam, { lh: 1.4 })]) : null,
+      R.length ? abs({ left: PP, right: PP, bottom: PP, columnGap: 24 }, R.map((r, i) => h({ width: cw, background: card, border: onDark ? 'none' : `2px solid ${t.border}`, borderRadius: 24, padding: '36px 36px 40px', flexDirection: 'column', rowGap: 18 }, [
+        h({ fontSize: 30, fontWeight: 700, color: onDark ? t.pill : t.accent }, String(i + 1)), titleEl(r.text, r.size, fg, fam, { lh: 1.3 })]))) : null]);
+  } else if (p.kind === 'compare') {
+    const T = fit(p.title, w, 2, 72, 46); const B = p.body ? fit(p.body, w, 2, 32, 24, { bold: false }) : null;
+    const cw = Math.floor((w - 24) / 2); const cardsTop = Math.round(top + T.lines * T.size * 1.2 + 56);
+    const cardsH = H - PP - (B ? Math.round(B.lines * B.size * 1.5) + 40 : 0) - cardsTop;
+    const lab = (s: string) => fit(s, cw - 80, 3, 60, 34); const A = lab(p.left), Bb = lab(p.right); const d = 96;
+    const box = (x: Fitted, bgc: string, color: string) => h({ width: cw, height: cardsH, background: bgc, borderRadius: 28, padding: '0 40px', flexDirection: 'column', justifyContent: 'center' }, [titleEl(x.text, x.size, color, 'Noto Sans KR', { center: true, lh: 1.25 })]);
+    el = (fam) => root(H, [head, abs({ left: PP, right: PP, top, flexDirection: 'column' }, [titleEl(T.text, T.size, fg, fam, { lh: 1.2 })]),
+      abs({ left: PP, top: cardsTop, width: w, columnGap: 24 }, [box(A, onDark ? t.cardD : '#FFFFFF', onDark ? t.mutedD : t.mutedL), box(Bb, t.accent, '#FFFFFF')]),
+      abs({ left: Math.round(W / 2 - d / 2), top: Math.round(cardsTop + Math.min(cardsH / 2, 86) - d / 2), width: d, height: d, borderRadius: 999, background: '#FFFFFF', alignItems: 'center', justifyContent: 'center', fontSize: 34, fontWeight: 700, color: t.navy }, 'VS'),
+      B ? abs({ left: PP, right: PP, bottom: PP, flexDirection: 'column' }, [para(B, muted, 400, 1.5)]) : null]);
+  } else { // cta — 마지막 장
+    const T = fit(p.title, w, 2, 104, 56); const B = p.body ? fit(p.body, w, 3, 44, 30) : null;
+    const pts = p.points.slice(0, 3); const cw = pts.length ? Math.floor((w - 20 * (pts.length - 1)) / pts.length) : w;
+    const P = pts.map((x) => fit(x, cw - 48, 2, pts.length > 2 ? 40 : 46, 24));
+    const parts = kit.contact.split(/\s*[·|]\s*/).map((x) => x.trim()).filter(Boolean);
+    const main = parts[0] ? fit(parts[0], w - 96, 1, 76, 36) : null; const sub = parts.slice(1).join(' · ');
+    el = (fam) => root(H, [head,
+      abs({ left: PP, right: PP, top, flexDirection: 'column' }, [
+        titleEl(T.text, T.size, t.accent, fam, { lh: 1.1 }), B ? h({ marginTop: 32, flexDirection: 'column' }, [titleEl(B.text, B.size, fg, fam, { lh: 1.45 })]) : null,
+        pts.length ? h({ marginTop: 56, columnGap: 20 }, P.map((x, i) => h({ width: cw, height: 220, background: '#FFFFFF', border: `2px solid ${t.border}`, borderRadius: 24, padding: '0 24px', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', rowGap: 18 }, [
+          h({ fontSize: 34, fontWeight: 700, color: t.accent }, String(i + 1).padStart(2, '0')), titleEl(x.text, x.size, t.navy, fam, { center: true, lh: 1.3 })]))) : null].filter(Boolean)),
+      main ? abs({ left: PP, right: PP, bottom: PP, background: t.navy, borderRadius: 28, padding: '40px 48px', justifyContent: 'space-between', alignItems: 'center', columnGap: 24 }, [
+        h({ fontSize: main.size, fontWeight: 700, color: '#FFFFFF', letterSpacing: -1 }, main.text), sub ? h({ fontSize: 28, color: t.mutedD }, cut(sub, 40)) : null].filter(Boolean)) : null]);
+  }
+  const { ImageResponse } = await import('next/og');
+  const fonts: any[] = [{ name: 'Noto Sans KR', data: f.bold, weight: 700, style: 'normal' }, { name: 'Noto Sans KR', data: f.reg, weight: 400, style: 'normal' }];
+  const render = async (brandFont: boolean) => Buffer.from(await new ImageResponse(el(brandFont ? 'Brand' : 'Noto Sans KR') as any, { width: W, height: H, fonts: brandFont ? [{ name: 'Brand', data: o.font!, weight: 700, style: 'normal' }, ...fonts] : fonts }).arrayBuffer());
+  let layer: Buffer | null = null;
+  if (o.font) { try { layer = await render(true); } catch { /* 브랜드 글꼴을 못 읽으면 기본 글꼴로 */ } }
+  layer ??= await render(false);
+  const sharp = (await import('sharp')).default;
+  return sharp({ create: { width: W, height: H, channels: 4, background: bg } }).composite([...layers, { input: layer, left: 0, top: 0 }]).png().toBuffer();
+}
 
 /** 한 장 그리기 → PNG. 글자는 글꼴에 있는 것만(외부 글꼴을 받으러 가지 않게), 브랜드 글꼴은 제목에만(못 읽으면 기본 글꼴) */
 export async function renderFeed(x: RenderIn): Promise<Buffer> {

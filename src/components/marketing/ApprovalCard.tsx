@@ -108,12 +108,12 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
   // 12/02 대표 '실사 보정·리뉴얼': [보정본으로 다시 만들기] — 시안의 실사를 AI 보정 사본으로 바꿔 같은 글·같은 틀로 새 판(관리자, 생성 비용 한도 안)
   const { user } = useSession(); const admin = user.role === 'owner' || user.role === 'admin';
   const rt = c.quality?.retouch ?? undefined;
-  const [retouching, setRetouching] = useState(false);
+  const [retouching, setRetouching] = useState(false); const [strength, setStrength] = useState<'normal' | 'strong'>('normal');
   async function retouch(action: 'start' | 'check') {
-    if (action === 'start' && !confirm('시안에 쓴 실사를 AI 로 보정한 사본으로 바꿔 수정본을 만듭니다.\n· 사람이 보이는 사진 = 사람 지우기, 그 밖 = 프리미엄 리뉴얼(조명·정돈·화질) — 구도·시설 배치는 그대로\n· 사진 1장 약 $0.08~0.15, 이번 달 생성 비용 한도 안에서만\n· 원본 사진은 자료실에 그대로 남습니다\n진행할까요?')) return;
+    if (action === 'start' && !confirm('시안에 쓴 실사를 AI 로 보정한 사본으로 바꿔 수정본을 만듭니다.\n' + (strength === 'strong' ? '· 강하게 = 모든 사진을 광고 리뉴얼(강): 조명·색·깊이감을 광고 사진 수준으로, 지저분한 물건·테이프·붙인 안내문 정리, 사람 지움 + 색 보정 — 구도·시설 배치는 그대로' : '· 사람이 보이는 사진 = 사람 지우기, 그 밖 = 프리미엄 리뉴얼(조명·정돈·화질) — 구도·시설 배치는 그대로') + '\n· 사진 1장 약 $0.08~0.15, 이번 달 생성 비용 한도 안에서만\n· 원본 사진은 자료실에 그대로 남습니다\n진행할까요?')) return;
     setRetouching(true);
     try {
-      const r = await api<{ retouch: { status: string; items: { status: string }[]; version?: number; note?: string } | null }>(`/api/marketing/contents/${c.id}/retouch`, { body: { action } });
+      const r = await api<{ retouch: { status: string; items: { status: string }[]; version?: number; note?: string } | null }>(`/api/marketing/contents/${c.id}/retouch`, { body: { action, strength } });
       const st = r.retouch;
       if (st?.status === 'done') toast.ok(`보정본 v${st.version}을 올렸습니다 — 실사 ${st.items.filter((x) => x.status === 'done').length}장 보정`);
       else if (st?.status === 'running') toast.info(`보정하는 중 — 실사 ${st.items.length}장(보통 1~3분). 잠시 뒤 [보정 확인]`);
@@ -266,7 +266,10 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
           <Button size="sm" variant="secondary" onClick={() => setMode('changes')} data-testid="card-changes">{c.status === 'approved' ? '게시 전 수정 요청' : '수정 요청'}</Button>
           {/* #516 후속: 서버가 그린 시안이 어색하면(바탕 글자 겹침 등) 브랜드 색 바탕으로 무료로 다시 그림(블로그는 대표 이미지만) */}
           {!simple && c.status !== 'approved' && media.length > 0 && c.quality?.visual?.by === 'server' && drawable && <Button size="sm" variant="secondary" onClick={() => makeNow(true)} disabled={making} data-testid="card-redraw">{making ? '그리는 중…' : c.brand_templates ? '다른 틀로 다시 그리기' : '브랜드 색으로 다시 그리기'}</Button>}
-          {!simple && admin && c.status !== 'approved' && media.length > 0 && c.quality?.visual?.by === 'server' && drawable && rt?.status !== 'running' && <Button size="sm" variant="secondary" onClick={() => retouch('start')} disabled={retouching} data-testid="card-retouch">{retouching ? '보정 요청 중…' : '보정본으로 다시 만들기'}</Button>}
+          {!simple && admin && c.status !== 'approved' && media.length > 0 && c.quality?.visual?.by === 'server' && drawable && rt?.status !== 'running' && <span className="inline-flex items-center gap-1">
+            <Button size="sm" variant="secondary" onClick={() => retouch('start')} disabled={retouching} data-testid="card-retouch">{retouching ? '보정 요청 중…' : '보정본으로 다시 만들기'}</Button>
+            <select className={cx(inputCls, 'h-8 !w-auto py-0 text-xs')} value={strength} onChange={(e) => setStrength(e.target.value as 'normal' | 'strong')} aria-label="보정 강도" data-testid="card-retouch-strength">
+              <option value="normal">보정 기본</option><option value="strong">보정 강하게</option></select></span>}
           {/* #516 (a): 서버가 그린 시안 → Higgsfield AI 이미지로 바꾸기는 크레딧이 들어 따로(제작 요청 카드·한도 확인) */}
           {!simple && c.auto && c.status !== 'approved' && media.length > 0 && c.quality?.visual?.by === 'server' && drawable && <Button size="sm" variant="secondary" data-testid="card-ai-image"
             onClick={() => confirm(`AI 이미지로 다시 만들면 약 ${AI_REGEN_CREDITS}크레딧이 듭니다(이번 달 한도를 넘으면 한도 승인 뒤 제작). 지금 시안은 그대로 두고 새 이미지가 붙으면 다시 승인 요청이 옵니다. 진행할까요?`) && decide('changes', AI_REGEN)}>AI 이미지로 다시 · 약 {AI_REGEN_CREDITS}크레딧</Button>}

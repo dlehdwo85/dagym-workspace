@@ -93,7 +93,7 @@ test('재변환 시험 안전장치: 예상 금액으로 누적 $3 넘으면 실
 });
 
 // 12/01 로컬 시험 결과(사진 3장 $0.24 콘솔 일치 · 영상은 예상 금액을 못 읽어 실행 안 됨 · 가로 원본에 3:4 → 장소가 달라 보임)
-test('12/01 보완: 영상 예상 금액이 다른 모양이면 넓게 읽음({estimate:{usd}}) · 그래도 못 읽으면 보수 단가($0.2/초)로 세고 응답 원문 기록 · 비율 기본 = 원본에 가장 가까운 비율 · 구도·고정물 유지 지시', async () => {
+test('12/01 보완: 영상 예상 금액이 다른 모양이면 넓게 읽음({estimate:{usd}}) · 그래도 못 읽으면 보수 단가($0.125/초)로 세고 응답 원문 기록 · 비율 기본 = 원본에 가장 가까운 비율 · 구도·고정물 유지 지시', async () => {
   await ctl({ hfReset: true, hfPolls: 0, hfMode: null, hfEstimateUsd: '0.04', hfEstimateVideoRaw: { estimate: { usd: '0.61' } } });
   const v0 = (await ctx.owner.ok('GET', '/api/marketing/retouch-trial')).spentUsd;
   // 가로 사진(1600×1200) + 비율을 안 고르면 = 4:3 · 지시문에 구도·문·입간판 유지
@@ -114,17 +114,17 @@ test('12/01 보완: 영상 예상 금액이 다른 모양이면 넓게 읽음({e
   assert.deepEqual([up2.contentType, up2.width, up2.height], ['image/jpeg', 675, 1200], '1600×1200 → 가운데 675×1200(9:16)');
   assert.equal(r2.body.run.aspect, '9:16 가운데 자르기');
   assert.equal((await st()).hf.at(-1).body.aspect_ratio, undefined, '영상 요청에는 비율 칸을 안 넣음(문서에 없음)');
-  // 못 읽는 모양(크레딧만) → 보수 단가 $0.2 × 5초 = $1.0 로 세고 실행 · 응답 원문 기록
+  // 못 읽는 모양(크레딧만) → 보수 단가 $0.125 × 5초 = $0.625 로 세고 실행(12/02 콘솔 실측 $0.104/초 × 1.2) · 응답 원문 기록
   await ctl({ hfEstimateVideoRaw: { cost: { credits: 6 }, note: 'per request' } });
   const r3 = await trial({ action: 'video', fileId: wide, seconds: 5, aspect: 'auto' });
   assert.equal(r3.status, 200, JSON.stringify(r3.body));
   const up3 = (await st()).hfUploads.at(-1);
   assert.deepEqual([up3.width, up3.height, r3.body.run.aspect], [1600, 1200, '원본 비율'], '원본 비율 = 자르지 않음');
-  assert.deepEqual([r3.body.run.estUsd, r3.body.run.estFrom], [1, 'fallback']);
+  assert.deepEqual([r3.body.run.estUsd, r3.body.run.estFrom], [0.625, 'fallback']);
   assert.match(r3.body.run.estRaw, /"credits":6/);
   assert.equal((await st()).hf.filter((x) => /video/.test(x.path)).length, 2, '영상 두 번 다 제출');
   const v = await ctx.owner.ok('GET', '/api/marketing/retouch-trial');
-  assert.equal(Math.round((v.spentUsd - v0) * 1000), 40 + 610 + 1000, '사진 0.04 + 영상 0.61 + 보수 단가 1.0');
+  assert.equal(Math.round((v.spentUsd - v0) * 1000), 40 + 610 + 625, '사진 0.04 + 영상 0.61 + 보수 단가 0.625');
   // 사진도 예상 금액 응답을 못 읽으면 보수 단가($0.15)로 셈
   await ctl({ hfEstimateVideoRaw: null, hfReset: true, hfMode: null });
   await ctl({ hfEstimateUsd: 'abc' });

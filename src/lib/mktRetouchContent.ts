@@ -21,11 +21,11 @@ import type { CardPage } from './mktAutoVisual';
 const FOLDER = '마케팅/AI 보정';
 const MAX_PHOTOS = 8;
 const MODEL = 'alibaba/qwen-image-3/edit';
-type Method = 'remove_people' | 'premium';
+type Method = 'remove_people' | 'premium' | 'premium_strong';
 type Item = { src: string; where: string; method: Method; aspect: string; estUsd: number; estFrom: 'api' | 'fallback'; requestId?: string; statusUrl?: string | null;
   status: 'generating' | 'done' | 'failed'; resultId?: string | null; error?: string | null };
 export type RetouchState = { v: 1; status: 'running' | 'done' | 'failed' | 'stale'; auto: boolean; at: string; by: string | null; fromVersion: number; model: string;
-  items: Item[]; estUsd: number; version?: number; note?: string; doneAt?: string };
+  items: Item[]; estUsd: number; version?: number; note?: string; doneAt?: string; strength?: 'normal' | 'strong' };
 
 type Row = { id: string; tenant: string; brand_id: string | null; title: string; channel: string; kind: string | null; created_by: string | null; is_test: boolean | null; current_version: number;
   status: string; quality: any; auto: boolean | null };
@@ -38,7 +38,8 @@ async function saveState(id: string, st: RetouchState) {
 }
 
 /** 시안에 실제로 쓴 실사 — 표지(4분할이면 여러 장) · 카드뉴스 장 · 블로그 본문. 모자이크 사본은 원본으로, 생성 사진·이미 보정한 사진·서버가 그린 카드는 뺌 */
-export async function photosOf(c: Row, mediaIds: string[]): Promise<{ src: string; where: string; vision: any }[]> {
+/** strength: 이미 보정한 사진(ai_retouch)은 같은 방식이면 건너뛰고, 다른 강도(예: 기본으로 보정한 시안을 '강하게')면 원본에서 다시 — 12/02 로컬 c1d60e88 다시 만들기 */
+export async function photosOf(c: Row, mediaIds: string[], strength: 'normal' | 'strong' = 'normal'): Promise<{ src: string; where: string; vision: any }[]> {
   const q = c.quality ?? {}; const vis = q.visual ?? {};
   const want: { id: string; where: string }[] = [];
   const cover: string[] = Array.isArray(vis.photoIds) && vis.photoIds.length ? vis.photoIds.map(String) : vis.photoId ? [String(vis.photoId)] : [];
@@ -49,13 +50,20 @@ export async function photosOf(c: Row, mediaIds: string[]): Promise<{ src: strin
   const rows = await db()<{ id: string; mime_type: string; source: string | null; folder: string; meta: any; vision: any }[]>`select id::text, mime_type, source, folder, meta, vision from library_files
     where tenant = ${c.tenant} and id = any(${want.map((w) => w.id)}::uuid[])`;
   const by = new Map(rows.map((r) => [r.id, r]));
-  const origIds = rows.filter((r) => r.source === 'mosaic' && /^[0-9a-f-]{36}$/i.test(String(r.meta?.of ?? ''))).map((r) => String(r.meta.of));
+  const parentOf = (r: { source: string | null; meta: any }) => (r.source === 'mosaic' ? String(r.meta?.of ?? '') : r.source === 'ai_retouch' ? String(r.meta?.retouch?.from ?? '') : '');
+  const origIds = rows.map(parentOf).filter((x) => /^[0-9a-f-]{36}$/i.test(x));
   const orig = origIds.length ? new Map((await db()<{ id: string; mime_type: string; source: string | null; folder: string; meta: any; vision: any }[]>`select id::text, mime_type, source, folder, meta, vision from library_files
     where tenant = ${c.tenant} and id = any(${origIds}::uuid[]) and deleted_at is null`).map((r) => [r.id, r])) : new Map();
   const out: { src: string; where: string; vision: any }[] = []; const seen = new Set<string>();
   for (const w of want) {
     let r = by.get(w.id);
     if (r?.source === 'mosaic') r = orig.get(String(r.meta?.of ?? ''));
+    if (r?.source === 'ai_retouch') { // 이미 보정한 사진: 이번 방식과 같으면 건너뜀, 다르면 원본에서 다시
+      const o = orig.get(String(r.meta?.retouch?.from ?? ''));
+      const want0 = o ? (strength === 'strong' ? 'premium_strong' : methodOf(o.vision)) : null;
+      if (!o || want0 === r.meta?.retouch?.method) continue;
+      r = o;
+    }
     if (!r || !/^image\//.test(r.mime_type)) continue;
     if (r.source === 'ai_ref' || r.source === 'ai_retouch' || r.meta?.retouch || r.folder === '마케팅/자동 시안') continue; // 생성 사진·이미 보정한 사진·서버가 그린 카드
     if (seen.has(r.id)) continue;
@@ -77,16 +85,17 @@ async function capReason(tenant: string, usd: number): Promise<string | null> {
   return A.genCapReason(tenant, (usd * hs.usdKrw) / cc.krwPerCreditMax);
 }
 
-export const retouchInput = z.object({ action: z.enum(['start', 'check']) });
+/** strength(12/02 대표 승인): normal = 사람 지우기·프리미엄 리뉴얼 · strong = 모든 사진 '광고 리뉴얼(강)'(사람도 지움) + 서버 색 보정 */
+export const retouchInput = z.object({ action: z.enum(['start', 'check']), strength: z.enum(['normal', 'strong']).default('normal') });
 /** 승인함 카드 [보정본으로 다시 만들기] — 관리자만 */
 export async function retouchAct(u: SessionUser, id: string, i: z.infer<typeof retouchInput>) {
   await assertSpace(u, 'marketing');
   if (!isAdmin(u)) throw forbidden('보정본 만들기는 관리자가 합니다');
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound('콘텐츠를 찾을 수 없습니다');
-  return i.action === 'start' ? retouchStart(u, id) : retouchCheck(tenantOf(u), id, 25000);
+  return i.action === 'start' ? retouchStart(u, id, { strength: i.strength }) : retouchCheck(tenantOf(u), id, 25000);
 }
 
-export async function retouchStart(u: SessionUser, id: string, o: { auto?: boolean } = {}) {
+export async function retouchStart(u: SessionUser, id: string, o: { auto?: boolean; strength?: 'normal' | 'strong' } = {}) {
   const sql = db(); const t = tenantOf(u);
   const c = await contentOf(t, id);
   if (!c) throw notFound('콘텐츠를 찾을 수 없습니다');
@@ -98,7 +107,7 @@ export async function retouchStart(u: SessionUser, id: string, o: { auto?: boole
   const [v] = await sql<{ body: string; media_ids: string[] }[]>`select body, media_ids from mkt_versions where content_id = ${id} and version = ${c.current_version}`;
   const vis = c.quality?.visual;
   if (!(v?.media_ids?.length && vis?.by === 'server' && String(v.media_ids[0]) === vis.fileId)) throw badRequest('서버가 그린 시안에만 보정본을 만듭니다(직접 붙인 시안은 사진을 바꿔 수정본으로)');
-  const photos = await photosOf(c, (v.media_ids ?? []).map(String));
+  const photos = await photosOf(c, (v.media_ids ?? []).map(String), o.strength ?? 'normal');
   if (!photos.length) throw badRequest('이 시안에는 보정할 실사가 없습니다(브랜드 색 바탕·생성 사진·이미 보정한 사진뿐)');
   const H = await import('./higgsfield'); const R = await import('./mktRetouch');
   const sharp = (await import('sharp')).default;
@@ -111,7 +120,7 @@ export async function retouchStart(u: SessionUser, id: string, o: { auto?: boole
     const md = await sharp(src.data).metadata().catch(() => null);
     let w = md?.width ?? 3; let h = md?.height ?? 4; if ((md?.orientation ?? 1) >= 5) [w, h] = [h, w];
     const aspect = R.nearest(`${w}:${h}`, R.EDIT_MODELS[MODEL].aspects);
-    const method = methodOf(p.vision);
+    const method: Method = o.strength === 'strong' ? 'premium_strong' : methodOf(p.vision);
     const body = { prompt: `${R.METHODS[method].prompt}\n${R.KEEP}\n${R.TAIL}`, image_urls: [up.url], aspect_ratio: aspect, resolution: '2k' };
     const est = await H.hfEstimateUsd(MODEL, body);
     if (!est.ok && !est.unreadable) throw badRequest(`예상 금액을 못 읽어 실행하지 않았습니다: ${est.error}`);
@@ -130,7 +139,7 @@ export async function retouchStart(u: SessionUser, id: string, o: { auto?: boole
     await sql`insert into mkt_credit_ledger (tenant, content_id, version, kind, credits, note, title)
       values (${t}, ${id}, ${c.current_version}, 'generate_image', ${Math.round(((x.estUsd * hs.usdKrw) / cc.krwPerCreditMax) * 100) / 100}, ${`보정본 재변환(${R.METHODS[x.method].label}) 약 $${x.estUsd.toFixed(3)}${x.estFrom === 'fallback' ? '(보수 단가)' : ''}`}, ${c.title})`;
   }
-  const st: RetouchState = { v: 1, status: 'running', auto: !!o.auto, at: new Date().toISOString(), by: u.id, fromVersion: c.current_version, model: MODEL, items, estUsd: Math.round(total * 1000) / 1000 };
+  const st: RetouchState = { v: 1, status: 'running', auto: !!o.auto, strength: o.strength ?? 'normal', at: new Date().toISOString(), by: u.id, fromVersion: c.current_version, model: MODEL, items, estUsd: Math.round(total * 1000) / 1000 };
   if (!items.some((x) => x.status === 'generating')) { st.status = 'failed'; st.note = `재변환 요청을 보내지 못했습니다: ${items[0]?.error ?? '이유 모름'}`; }
   await saveState(id, st);
   await audit(sql, u.id, 'mkt.retouch_content', 'mkt_content', id, { tenant: t, auto: !!o.auto, n: items.length, estUsd: st.estUsd, methods: items.map((x) => x.method) }).catch(() => {});
@@ -177,14 +186,14 @@ async function saveResult(actor: SessionUser, c: Row, it: Item, url: string): Pr
   const R = await import('./mktRetouch');
   const label = R.METHODS[it.method].label;
   const base = String(o?.title ?? '사진').replace(/\.[a-z0-9]+$/i, '').replace(/[\\/:*?"<>|\n]+/g, ' ').trim().slice(0, 60) || '사진';
-  const data = await (await import('sharp')).default(raw).rotate().jpeg({ quality: 92 }).toBuffer();
+  const data = it.method === 'premium_strong' ? await R.gradeStrong(raw) : await (await import('sharp')).default(raw).rotate().jpeg({ quality: 92 }).toBuffer();
   const { saveGeneratedFile } = await import('./library');
   const f = await saveGeneratedFile(actor, { fileName: `${base} — ${label}.jpg`, mime: 'image/jpeg', data, title: `${base} — AI 보정`, folder: FOLDER,
     tags: [...new Set([...(o?.tags ?? []).filter((x) => x !== '자동 시안'), 'AI 보정'])], description: `${o?.description ? `${o.description} · ` : ''}AI 보정(${label}, ${R.EDIT_MODELS[MODEL].label}) — 원본 사진 보존`,
     source: 'ai_retouch', space: 'marketing', meta: { retouch: { from: it.src, kind: 'image', method: it.method, model: MODEL, estUsd: it.estUsd, contentId: c.id, at: new Date().toISOString() } } });
   const ok = o?.vision && !('error' in o.vision);
   if (ok) await sql`update library_files set vision = ${sql.json({ ...o.vision, people: 0, faces: false, faceBoxes: [], at: new Date().toISOString(), retouched: true } as never)} where id = ${f.id}`;
-  if (!ok || methodOf(o?.vision) === 'remove_people') { // 사람을 지운 사진은 정말 지워졌는지 AI 로 다시 봄 — 못 보면(AI 꺼짐) 이어받은 설명 그대로
+  if (!ok || methodOf(o?.vision) === 'remove_people') { // (강하게도 사람을 지우므로 사람이 있던 사진은 같게) // 사람을 지운 사진은 정말 지워졌는지 AI 로 다시 봄 — 못 보면(AI 꺼짐) 이어받은 설명 그대로
     await (await import('./mktPhotos')).describePhoto(c.tenant, f.id, actor.id).catch(() => null);
   }
   return f.id;
@@ -194,7 +203,7 @@ async function saveResult(actor: SessionUser, c: Row, it: Item, url: string): Pr
 async function finish(c: Row, st: RetouchState, actor: SessionUser) {
   const sql = db(); const V = await import('./mktAutoVisual');
   const map = new Map(st.items.filter((x) => x.status === 'done' && x.resultId).map((x) => [x.src, x.resultId as string]));
-  const label = (m: Method) => (m === 'remove_people' ? '사람 지우기' : '프리미엄 리뉴얼');
+  const label = (m: Method) => (m === 'remove_people' ? '사람 지우기' : m === 'premium_strong' ? '광고 리뉴얼(강)' : '프리미엄 리뉴얼');
   st.doneAt = new Date().toISOString();
   if (!map.size) { st.status = 'failed'; st.note = `재변환이 모두 실패해 수정본을 만들지 않았습니다(${st.items[0]?.error ?? '이유 모름'})`; await saveState(c.id, st); return; }
   if (c.current_version !== st.fromVersion) { st.status = 'stale'; st.note = '그사이 새 판이 생겨 보정본을 붙이지 않았습니다 — 보정 사진은 자료실 \'마케팅/AI 보정\'에 있습니다(다시 누르면 새 판으로)'; await saveState(c.id, st); return; }
