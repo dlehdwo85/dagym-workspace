@@ -31,7 +31,11 @@ export type VisionOk = { v: 1; at: string; caption: string; scene: string; tags:
   /** 286차: 64px 칸 선명도의 중앙값(가장 선명한 칸 값은 글자·모서리 한 칸만 선명해도 높게 나와 흔들린 사진을 못 거름 — 로컬 10/31 13:35 운영 분포) */
   sharpMed?: number;
   /** 286차 #818 ④ 알아볼 수 있는 얼굴 자리(사진 너비·높이에 대한 0~1 비율, 왼쪽 위 기준) — 시안·블로그에 쓸 때 모자이크 */
-  faceBoxes?: FaceBox[] };
+  faceBoxes?: FaceBox[];
+  /** 12/03 대표 "다른 업체 이름이 보이지 않도록": 사진에 보이는 회사·제품·모델 이름·로고 글자(기기 본체·화면·간판·옷). 예전 설명에는 없음 → otherBrandsShown 이 읽힌 글자(seen)로 판정 */
+  brands?: string[];
+  /** AI 보정 사본: 보정 지시문 판(pv) — 2 = 다른 업체 이름·로고를 지우는 지시문 뒤 */
+  retouched?: boolean; pv?: number };
 export type FaceBox = { x: number; y: number; w: number; h: number };
 export type VisionErr = { v: 1; at: string; error: string; tries: number };
 export const KIND_LABEL: Record<VisionOk['kind'], string> = { photo: '실사', graphic: '글자 그래픽', screen: '화면 캡처', illustration: '그림', document: '문서' };
@@ -171,10 +175,11 @@ const SYSTEM = `회사 마케팅 자료실 사진 한 장을 보고 기록합니
 - pose: 사람 자세 — none(사람 없음) · standing(서 있음·걷기·운동 중) · sitting(앉음) · lying(누움·엎드림·기대 누움) — 여럿이면 가장 크게 보이는 사람
 - facing: 사람이 보이는 방향 — none(사람 없음) · front(얼굴·몸 앞쪽) · side(옆) · back(뒷모습·등)
 - light: 사진 밝기 — bright(밝음) · normal · dark(어두움·야간·조명 약함)
-- subject: 무엇을 찍었는지 — clear(사람·기구·공간·간판·물건 같은 주된 대상이 분명함) · weak(바닥·벽·천장·문짝 같은 빈 면이 화면 대부분이거나, 너무 가까이·낮게 찍혀 무엇인지 알기 어려움)`;
+- subject: 무엇을 찍었는지 — clear(사람·기구·공간·간판·물건 같은 주된 대상이 분명함) · weak(바닥·벽·천장·문짝 같은 빈 면이 화면 대부분이거나, 너무 가까이·낮게 찍혀 무엇인지 알기 어려움)
+- brands: 사진에 읽히는 회사·제품·모델 이름이나 로고 글자(기기 본체·단말기 화면·운동기구·간판·옷·포장에 적힌 것) 그대로. '출구'·'남자'·'EXIT' 같은 안내 낱말은 빼고, 없으면 []`;
 const BOX = { type: 'object', additionalProperties: false, required: ['x', 'y', 'w', 'h'], properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } } };
-const SCHEMA = { type: 'object', additionalProperties: false, required: ['caption', 'scene', 'tags', 'kind', 'text', 'promo', 'seen', 'people', 'faces', 'face_boxes', 'quality', 'pose', 'facing', 'light', 'subject'], properties: {
-  face_boxes: { type: 'array', items: BOX },
+const SCHEMA = { type: 'object', additionalProperties: false, required: ['caption', 'scene', 'tags', 'kind', 'text', 'promo', 'seen', 'people', 'faces', 'face_boxes', 'quality', 'pose', 'facing', 'light', 'subject', 'brands'], properties: {
+  face_boxes: { type: 'array', items: BOX }, brands: { type: 'array', items: { type: 'string' } },
   caption: { type: 'string' }, scene: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, kind: { type: 'string', enum: [...KINDS] },
   text: { type: 'string', enum: ['none', 'little', 'much'] }, promo: { type: 'boolean' }, seen: { type: 'string' }, people: { type: 'integer' }, faces: { type: 'boolean' },
   quality: { type: 'string', enum: ['good', 'ok', 'poor'] }, pose: { type: 'string', enum: [...POSES] }, facing: { type: 'string', enum: [...FACINGS] }, light: { type: 'string', enum: [...LIGHTS] }, subject: { type: 'string', enum: [...SUBJECTS] } } };
@@ -199,8 +204,27 @@ function normalize(j: any): Omit<VisionOk, 'v' | 'at'> {
     ...(boxes.length || j?.faces === true && Array.isArray(j?.face_boxes) ? { faceBoxes: boxes } : {}),
     // 171차: 자세·방향·밝기 — 답에 없으면(예전 가짜 답·옛 모델) 칸을 비워 두고 문장으로 판정
     ...(POSES.includes(j?.pose) ? { pose: j.pose as VisionOk['pose'] } : {}), ...(FACINGS.includes(j?.facing) ? { facing: j.facing as VisionOk['facing'] } : {}), ...(LIGHTS.includes(j?.light) ? { light: j.light as VisionOk['light'] } : {}),
-    ...(SUBJECTS.includes(j?.subject) ? { subject: j.subject as VisionOk['subject'] } : {}) };
+    ...(SUBJECTS.includes(j?.subject) ? { subject: j.subject as VisionOk['subject'] } : {}),
+    ...(Array.isArray(j?.brands) ? { brands: [...new Set(j.brands.map((t: unknown) => clip(t, 30)).filter(Boolean))].slice(0, 8) as string[] } : {}) };
 }
+/**
+ * 12/03 대표(데스크톱 검수 — 하이링크 카드 단말기 화면·본체의 다른 업체 표기): 사진에 보이는 '우리 브랜드가 아닌' 회사·제품 이름.
+ *  새 설명 = AI 가 적은 brands 칸 · 예전 설명(칸 없음) = 읽힌 글자(seen)에서 영문 상표 꼴(대문자 둘 이상·하이픈·숫자 섞임) 낱말만 — '출구·EXIT·GYM' 같은 안내 낱말은 뺌.
+ *  ours = 이 회사 브랜드 이름·다른 표기(하이링크·HI-LINK·다짐·워크인·바디랩 등) — 그 표기는 그대로 둠. AI 보정 사본(pv 2 이상)은 다시 본 설명을 믿음
+ */
+const SIGN_WORDS = new Set(['EXIT', 'PUSH', 'PULL', 'OPEN', 'CLOSE', 'CLOSED', 'IN', 'OUT', 'WC', 'GX', 'PT', 'QR', 'ID', 'GYM', 'SPA', 'NO', 'ON', 'OFF', 'OK', 'STOP', 'STAFF', 'ONLY', 'MEN', 'WOMEN', 'LADIES', 'TOILET', 'WIFI', 'WI-FI', 'LED', 'CCTV', 'EV', 'FAQ', 'VIP', 'TV', 'PC', 'USB', 'AI', 'SMART', 'FACE', 'CARD', 'PASS', 'ENTRANCE', 'WELCOME', 'FITNESS', 'HEALTH', 'SAUNA', 'GOLF', 'YOGA', 'PILATES', 'CAFE', 'LOUNGE', 'LIBRARY', 'KIDS', 'ZONE', 'AREA', 'FLOOR', 'B1', 'B2', '1F', '2F', '3F']);
+const norm = (s: string) => s.toLowerCase().replace(/[\s\-_.·]+/g, '');
+export function otherBrandsShown(v: unknown, ours: string[]): string[] {
+  if (!visionOk(v)) return [];
+  const mine = ours.map(norm).filter((x) => x.length >= 2);
+  const isOurs = (x: string) => { const n = norm(x); return !n || mine.some((m) => n.includes(m) || m.includes(n)); };
+  if (Array.isArray(v.brands)) return v.brands.filter((b) => !isOurs(b) && !SIGN_WORDS.has(b.trim().toUpperCase()));
+  if (v.retouched && (v.pv ?? 1) >= 2) return [];
+  const toks = (v.seen ?? '').match(/[A-Za-z][A-Za-z0-9]*(?:[-.][A-Za-z0-9]+)*/g) ?? [];
+  return [...new Set(toks.filter((t) => t.length >= 3 && !SIGN_WORDS.has(t.toUpperCase()) && !isOurs(t)
+    && (/[A-Z].*[A-Z]/.test(t) || /[-.]/.test(t) || (/\d/.test(t) && /[A-Za-z]/.test(t)))))].slice(0, 8);
+}
+
 /** 크레딧·요청 몰림·서버 불안정 = 사진 탓이 아님(다음에 다시) — 그 밖(형식 오류 등)은 사진에 실패로 남김 */
 const transient = (e: any) => e?.code === 'ai_credit' || e?.status === 429 || /불안정/.test(String(e?.message ?? ''));
 
@@ -417,7 +441,7 @@ export async function assignPhotos(u: SessionUser, i: z.infer<typeof assignInput
   return { updated: rows.length, tag };
 }
 
-export const describeInput = z.object({ ids: z.array(z.string().uuid()).max(20).optional(), redo: z.boolean().optional(), faces: z.boolean().optional() });
+export const describeInput = z.object({ ids: z.array(z.string().uuid()).max(20).optional(), redo: z.boolean().optional(), faces: z.boolean().optional(), brands: z.boolean().optional() });
 /** [설명하기]: 설명 없는 사진을 25초만큼(남으면 화면이 이어서 다시 부름) · ids + redo = 그 사진을 다시 설명 */
 export async function describeNow(u: SessionUser, i: z.infer<typeof describeInput>) {
   await assertSpace(u, 'marketing');
@@ -430,6 +454,14 @@ export async function describeNow(u: SessionUser, i: z.infer<typeof describeInpu
     const ids = (await sql<{ id: string }[]>`select id from library_files where ${noBoxes} order by (space = 'marketing') desc, created_at desc limit 12`).map((r) => r.id);
     const r = ids.length ? await describeBatch(t, { ids, limit: 12, budgetMs: 25e3, actorId: u.id }) : { done: 0, failed: 0, left: 0, stopped: null };
     const [{ left }] = await sql<{ left: number }[]>`select count(*)::int as left from library_files where ${noBoxes}`;
+    return { ...r, left };
+  }
+  if (i.brands) {
+    // 12/03 [업체 이름 다시 읽기]: brands 칸이 없는 예전 설명 중 글자가 보인다고 한 사진(text little·much)만 12장씩 다시 설명 — 글자 없는 사진은 업체 이름도 없음
+    const old = sql`${photoCond(sql, t)} and vision ? 'caption' and not (vision ? 'brands') and coalesce(vision->>'text', 'none') <> 'none'`;
+    const ids = (await sql<{ id: string }[]>`select id from library_files where ${old} order by (space = 'marketing') desc, created_at desc limit 12`).map((r) => r.id);
+    const r = ids.length ? await describeBatch(t, { ids, limit: 12, budgetMs: 25e3, actorId: u.id }) : { done: 0, failed: 0, left: 0, stopped: null };
+    const [{ left }] = await sql<{ left: number }[]>`select count(*)::int as left from library_files where ${old}`;
     return { ...r, left };
   }
   if (i.ids?.length && i.redo) await sql`update library_files set vision = null where id = any(${i.ids}::uuid[]) and ${photoCond(sql, t)}`;

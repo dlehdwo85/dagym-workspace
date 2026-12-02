@@ -42,9 +42,10 @@ export function emptySlots(c: { kind: string | null; channel: string }, q: any, 
   if ((c.kind !== 'feed' && c.kind !== 'story') || c.channel === 'blog') return [];
   const out: Slot[] = []; const vis = q?.visual;
   // 295차 #835: 단색 바탕 + 글자 표지(visual.plain)도 표지 칸 — 피드 틀이 있는 브랜드여도
-  if (vis?.by === 'server' && (vis.plain || (!templates && !vis.template && !vis.photoId && !(Array.isArray(vis.photoIds) && vis.photoIds.length)))) out.push('cover');
+  // 12/03 면 배치: 사진 없는 표지는 글과 맞는 실사가 없을 때만(vis.need) — 다른 업체 이름 때문에 보정 대기(hold)인 칸·일부러 글·구조 장(text)은 생성으로 채우지 않음
+  if (vis?.by === 'server' && !vis.hold && (vis.plain || vis.need === 'gen' || (!templates && !vis.template && !vis.photoId && !(Array.isArray(vis.photoIds) && vis.photoIds.length)))) out.push('cover');
   const pages: CardPage[] = Array.isArray(q?.pages) ? q.pages : []; const story = c.kind === 'story';
-  pages.forEach((p, k) => { if (p.role !== 'cta' && !(story && k === pages.length - 1) && !p.photoId) out.push(k); });
+  pages.forEach((p, k) => { if (p.role !== 'cta' && !(story && k === pages.length - 1) && !p.photoId && !p.hold && !p.text) out.push(k); });
   return out;
 }
 
@@ -193,13 +194,14 @@ async function applyFill(c: Row, f: Fill, actor: SessionUser): Promise<Fill> {
   const got = (f.jobs ?? []).filter((j) => j.fileId);
   const pageJobs = got.filter((j) => j.slot !== 'cover' && pages[j.slot as number]); const coverJob = got.find((j) => j.slot === 'cover');
   if (pageJobs.length && media.length !== 1 + pages.length) return stale('장 수가 달라 생성 사진을 붙이지 못했습니다(자료실에는 남아 있습니다)');
-  for (const j of pageJobs) { const p = pages[j.slot as number]; p.photoId = j.fileId!; p.gen = true; p.ref = j.ref; delete p.rel; }
+  for (const j of pageJobs) { const p = pages[j.slot as number]; p.photoId = j.fileId!; p.gen = true; p.ref = j.ref; delete p.rel; delete p.need; delete p.text; }
   const c2 = { ...c, current_version: f.v };
   if (pageJobs.length) media = [media[0], ...(await V.drawPages(c2, pages, { keep: true, actor }))];
   let visual = { ...(q.visual ?? {}) };
   if (coverJob) {
-    const d = await V.drawAutoVisual(c2, ver?.body ?? '', { photoId: coverJob.fileId!, actor });
+    const d = await V.drawAutoVisual(c2, ver?.body ?? '', { photoId: coverJob.fileId!, actor, template: (visual.template as string | undefined) ?? null });
     media[0] = d.fileId;
+    delete visual.need; delete visual.hold; // 12/03 면 배치: 생성 사진 자리를 채움
     visual = { ...visual, fileId: d.fileId, photoId: coverJob.fileId, gen: true, ref: coverJob.ref, ...(d.photoFix?.length ? { fix: d.photoFix } : {}), tried: [...new Set([...((visual.tried ?? []) as string[]), coverJob.fileId!])].slice(-20) };
     if (d.template) visual.template = d.template;
     if (d.plain) visual.plain = true; else delete visual.plain;

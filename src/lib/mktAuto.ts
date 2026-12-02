@@ -483,6 +483,7 @@ async function writeDraft(c: any, s: MktSettings, brand: any, rule: any, extra?:
   const F = await import('./mktFeedTemplates'); // #544 피드 틀 칸(머리말·핵심·비교·강조 낱말·기간·가격 — 금액·기간은 재료에 있는 것만)
   // 187차 ⑤(대표 '표지 머리말이 다 같다'): 브랜드 키트 머리말을 채웠으면 그 값으로 고정 · 비웠으면 AI 가 글마다 — 게시 시각이 가까운 같은 브랜드 글 머리말과 겹치지 않게
   const kitKicker = String(brand?.feed?.kicker ?? '').trim();
+  const panelKit = c.kind !== 'story' && Array.isArray(brand?.feed?.templates) && (brand.feed.templates as string[]).includes('panel'); // 12/03 데스크톱 C5: 면 배치형은 5장
   const nearKickers = video || kitKicker || !c.brand_id ? [] : (await db()<{ k: string }[]>`select quality->'card'->>'kicker' as k from mkt_contents
     where tenant = ${c.tenant} and brand_id = ${c.brand_id} and id <> ${c.id} and status <> 'canceled' and deleted_at is null and coalesce(quality->'card'->>'kicker', '') <> ''
     order by abs(extract(epoch from (coalesce(scheduled_at, created_at) - ${c.scheduled_at ? new Date(c.scheduled_at) : new Date()}::timestamptz))) limit 12`.catch(() => [])).map((r) => r.k);
@@ -518,7 +519,7 @@ async function writeDraft(c: any, s: MktSettings, brand: any, rule: any, extra?:
 ${Q.hookGuide(hookAt(c.kind), Q.asMode(c.mode))}
 - keyword: ${blog ? '메인 키워드 1개(지역+업종, 2~15자)' : '검색 키워드 1개(재료의 브랜드·지역·상품에서, 2~12자)'}.${blogGuide}${video ? '\n- script: 컷 줄(화면 자막·내레이션) 배열 5~7줄 — 한 컷 2~4초(분당 300음절), 한 줄 30자 안. 숏폼 틀을 지킴: ① 첫 줄(0~3초) = 보는 사람 상황을 짚는 질문·장면(훅) ② 우리 이야기(무엇을 하는 곳인지 한 줄) ③ 반전·몰랐던 사실 ④ 비교(전·후, 따로·한 번에 — 근거 있는 숫자만) ⑤ 마지막 줄 = 행동 권유 하나(문의·상담·신청). 제목 문장을 되풀이하지 말고 줄마다 다른 내용. 전화번호·주소는 넣지 않음(끝 화면에 따로 들어감).' : `\n${F.CARD_GUIDE}${kickerGuide}`}${!paged ? '' : story
     ? '\n- frames: 스토리 3~5프레임 — 배열, 프레임마다 {title: 프레임 글 1줄(16자 안), body: 보조 글 1~2줄(각 24자 안, 줄바꿈으로 — 없으면 빈 문자열)}. 순서 = 질문(첫 프레임, body 첫 줄과 같은 문구) → 답 → 행동(마지막 프레임은 문의·저장·프로필 중 하나). 글자는 그림에 올라가므로 짧게.'
-    : `\n- slides: 카드뉴스 3~5장 — 배열, 장마다 {role: cover|problem|solution|proof|cta 중 하나, title: 장 제목(16자 안), body: 본문 1~3줄(각 24자 안, 줄바꿈으로 — 없으면 빈 문자열)}. 순서 = cover(표지, 첫 줄 훅) → problem(공감) → solution(해결) → proof(근거 — 재료의 사실·숫자만) → cta(행동: 문의·저장·댓글 중 하나${contact ? `, 연락처 '${contact}'` : ''}). 글자는 그림에 올라가므로 짧게.`}${video || blog ? '' : `
+    : `\n- slides: 카드뉴스 ${panelKit ? '5장(cover·problem·solution·proof·cta 한 장씩 — 면 배치형 브랜드: 장마다 한 장면을 말해 그 장면 사진을 고를 수 있게)' : '3~5장'} — 배열, 장마다 {role: cover|problem|solution|proof|cta 중 하나, title: 장 제목(16자 안), body: 본문 1~3줄(각 24자 안, 줄바꿈으로 — 없으면 빈 문자열)}. 순서 = cover(표지, 첫 줄 훅) → problem(공감) → solution(해결) → proof(근거 — 재료의 사실·숫자만) → cta(행동: 문의·저장·댓글 중 하나${contact ? `, 연락처 '${contact}'` : ''}). 글자는 그림에 올라가므로 짧게.`}${video || blog ? '' : `
 - 캡션 가독성(한 눈에 읽히게): 첫 줄은 25자 안의 훅 한 줄 · 한 문장이 끝나면 줄을 바꿈(한 줄에 한 문장) · 문단은 3줄 안에서 끊고 문단 사이 빈 줄 · 나열은 번호(1. 2.)나 줄 바꿈으로 · 이모지·화살표(→ ▶)·체크(✓)·【 】 괄호는 쓰지 않음(대표 #644 가독성) · 강조할 말은 줄을 따로 떼어 씀 · 해시태그는 맨 아래 한 줄에 5개 이하.`}
 - 사람이 쓴 글처럼: 상투어(다양한·혁신적인·놓치지 마세요·지금 바로·~해 보는 건 어떨까요)·느낌표/이모지 나열·특수 대시(—)는 쓰지 않고, 문장 길이를 섞습니다.
 - 문구 기준(표시광고법·신뢰): 최고·1위·유일·최초·100%·무조건·완벽·국내 최대는 [재료]에 근거가 없으면 쓰지 않고, 효과·결과를 단정하지 않으며(매출 2배 보장 같은 말), 다른 회사를 깎아내리지 않습니다. 차세대·올인원 솔루션·시너지·극대화 같은 빈 말도 쓰지 않습니다.
@@ -746,16 +747,16 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
   // #235 ⓑ 원고가 '[사진 n]' 줄로 고른 사진들(장면 순서) = 본문 사진(표지 바탕으로는 다시 안 씀) · 고른 사진이 없으면 예전처럼 1장
   const V = await import('./mktAutoVisual');
   let mediaIds: string[] = []; let visualNote = ''; let photoId: string | null = null; let bodyIds: string[] = []; let template: string | null = null; let photoIds: string[] = [];
-  let cover: { photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean } = {}; // 188차 #621 시안 기록: 표지 사진 보정·영상 장면 · 295차 단색 표지
+  let cover: { photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; need?: 'gen' | null } = {}; // 188차 #621 시안 기록: 표지 사진 보정·영상 장면 · 295차 단색 표지
   if (V.serverVisual({ channel: c.channel, kind })) {
     try { const dv = await V.drawAutoVisual({ ...c, title: f.title, card: d.card }, q.body, d.photos?.length ? { bodyIds: d.photos } : {}); bodyIds = dv.bodyIds; mediaIds = [dv.fileId, ...bodyIds]; photoId = dv.photoId; template = dv.template; photoIds = dv.photoIds; cover = dv;
-      visualNote = ` · 시안 서버 그리기(${[dv.templateLabel ? `틀: ${dv.templateLabel}` : '', dv.photoTitle ? `사진: ${dv.photoTitle}` : '브랜드 색 바탕'].filter(Boolean).join(' · ')})` + (dv.bodyTitle ? ` · 본문 사진: ${dv.bodyTitle}` : ''); }
+      visualNote = ` · 시안 서버 그리기(${[dv.templateLabel ? `틀: ${dv.templateLabel}` : '', dv.photoTitle ? `사진: ${dv.photoTitle}` : '브랜드 색 바탕'].filter(Boolean).join(' · ')})` + (dv.bodyTitle ? ` · 본문 사진: ${dv.bodyTitle}` : '') + V.coverNote(dv); }
     catch (e: any) { visualNote = ` · 시안 그리기 실패: ${String(e?.message ?? e).slice(0, 80)}`; }
   }
   // 요청 C §3-1·3-3(대표 10/25 22:20 '시안이 표지만 있다'): 표지 뒤 장 — 피드 = 카드뉴스 3~5장 · 스토리 = 3~5프레임(원고 AI 의 slides/frames, 없으면 본문 줄로) · 블로그 = 본문 실사가 3장이 안 되면 도표형 카드로 채움 → 못 미치면 승인함 대신 수정 요청
   let pages: import('./mktAutoVisual').CardPage[] | null = null;
   if (mediaIds.length && pagedKind(c)) {
-    try { const Q = await import('./mktQuality'); pages = V.pagesOf(kind, d.pages ?? null, q.body, Q.contactLine(factsOf(brand?.facts))); const ids = await V.drawPages({ ...c, title: f.title }, pages, { exclude: new Set([...(photoId ? [photoId] : []), ...photoIds]) }); mediaIds = [...mediaIds, ...ids]; visualNote += ` · ${kind === 'story' ? '프레임' : '카드'} ${mediaIds.length}장${V.photoNote(pages)}`; }
+    try { const Q = await import('./mktQuality'); pages = V.pagesOf(kind, d.pages ?? null, q.body, Q.contactLine(factsOf(brand?.facts))); const ids = await V.drawPages({ ...c, title: f.title }, pages, { exclude: new Set([...(photoId ? [photoId] : []), ...photoIds, ...(cover.hold ? [cover.hold] : [])]) }); mediaIds = [...mediaIds, ...ids]; visualNote += ` · ${kind === 'story' ? '프레임' : '카드'} ${mediaIds.length}장${V.photoNote(pages)}`; }
     catch (e: any) { visualNote += ` · 장 그리기 실패: ${String(e?.message ?? e).slice(0, 80)}`; }
   }
   // 303차 #869: 도표형 카드(단색 바탕 + 글자)로 채우는 건 회사 설정 plain_fill 일 때만 — 기본은 채우지 않고 자료 요청(사진이 오면 다시 그림)

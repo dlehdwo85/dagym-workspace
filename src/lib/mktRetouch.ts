@@ -28,7 +28,36 @@ export const METHODS = {
 } as const;
 // 12/01 로컬 시험(가로 원본에 3:4 → 장면을 다시 짜서 입간판·유리문·게이트 배치가 달라짐): 구도·고정물 유지를 모든 방식에 세게
 export const KEEP = 'Keep the exact camera position, angle, framing and composition of the original photo. Do not move, remove, replace or redesign walls, ceiling, floor, windows, glass doors, doors, gates, turnstiles, signs or standing signboards; every fixed object stays exactly where it is.';
-export const TAIL = 'Photorealistic photograph. No text, letters, numbers, logos or watermarks. Not an illustration or 3D render.';
+// 12/03 데스크톱 B: '글자·로고 없음'이 '있던 간판·기기 글자도 지움'으로 읽혀 KEEP(간판 그대로)과 부딪힘 → 새로 넣지만 않게
+export const TAIL = 'Photorealistic photograph. Do not add any new text, letters, numbers, logos or watermarks. Not an illustration or 3D render.';
+/** 12/03 데스크톱 B①(대표 '다른 업체 이름이 보이지 않도록'): 보정 지시문(기본·강 모두)에 — 다른 회사 이름·제품·모델명 글자·로고는 지워 무지 화면·무지 표면으로,
+ *  얼굴 인식 단말기 화면은 글자 없는 얼굴 인식 안내 화면으로. 우리 표기(이 회사 브랜드 이름·다른 표기)는 그대로. PROMPT_V = 이 지시문이 든 보정(예전 보정본은 원본에서 다시) */
+export const PROMPT_V = 2;
+export function eraseLine(ours: string[]) {
+  const keep = [...new Set(ours.map((x) => x.trim()).filter((x) => [...x].length >= 2 && /^[\p{L}\p{N}\s\-.&·]+$/u.test(x)))].slice(0, 12);
+  return 'Erase every third-party company name, product name, model name and logo printed on devices, terminal and kiosk bodies and screens, fitness equipment, machines, clothing and packaging; leave those areas as clean plain surfaces or blank screens in the same color and material.'
+    + ' A face-recognition terminal or kiosk display shows a simple neutral face-scan guide screen (a plain face outline, no words).'
+    + (keep.length ? ` Keep these own brand marks exactly as they are wherever they already appear: ${keep.join(', ')}.` : '');
+}
+/** 이 회사 모든 브랜드 이름·다른 표기(사진 속 '우리' 표기) */
+export async function oursOf(tenant: string): Promise<string[]> {
+  const [b] = await db()<{ id: string }[]>`select id from mkt_brands where tenant = ${tenant} order by created_at limit 1`;
+  return b ? ((await (await import('./mktAutoVisual')).photoRule(tenant, b.id)).ours ?? []) : [];
+}
+/** 12/03 데스크톱 C6: 원본 | 보정 나란히 한 장(서버 그리기 0원) — 자료실 '마케팅/AI 보정'에 같이 둠 */
+export async function compareSheet(before: Buffer, after: Buffer): Promise<Buffer> {
+  const sharp = (await import('sharp')).default; const D = await import('./mktCarouselDraw');
+  const box = 900, gap = 24, pad = 24, band = 96;
+  const fitIn = (b: Buffer) => sharp(b).rotate().resize(box, box, { fit: 'inside' }).jpeg({ quality: 90 }).toBuffer({ resolveWithObject: true });
+  const [A, B] = await Promise.all([fitIn(before), fitIn(after)]);
+  const W = pad * 2 + box * 2 + gap; const H = band + pad + Math.max(A.info.height, B.info.height);
+  const f = await D.fonts(); const { ImageResponse } = await import('next/og');
+  const lab = (t: string, left: number, bg: string) => D.h({ position: 'absolute', left, top: 22, height: 56, padding: '0 24px', borderRadius: 999, background: bg, color: '#FFFFFF', fontSize: 30, fontWeight: 700, alignItems: 'center' }, t);
+  const el = D.h({ position: 'relative', width: W, height: band, fontFamily: 'Noto Sans KR' }, [lab('원본', pad, '#4B5563'), lab('AI 보정', pad + box + gap, '#111827')]);
+  const top = Buffer.from(await new ImageResponse(el as never, { width: W, height: band, fonts: [{ name: 'Noto Sans KR', data: f.bold, weight: 700, style: 'normal' }] }).arrayBuffer());
+  return sharp({ create: { width: W, height: H, channels: 3, background: '#FFFFFF' } }).composite([{ input: top, left: 0, top: 0 },
+    { input: A.data, left: pad + Math.round((box - A.info.width) / 2), top: band }, { input: B.data, left: pad + box + gap + Math.round((box - B.info.width) / 2), top: band }]).jpeg({ quality: 88 }).toBuffer();
+}
 // 12/01 로컬(영상 예상 금액을 못 읽음): 공급자 응답을 못 읽을 때만 쓰는 보수 단가 — 실제 확인값(사진 $0.075~0.09 · Kling 3 Turbo 서버 표 $0.12/초)보다 높게 잡아 누적 $3 상한이 지켜지게
 // 12/02 콘솔 실측(영상 5초 1080p 두 번 모두 $0.52 = 초당 $0.104) → 영상은 실측 × 1.2 = $0.125/초
 export const FALLBACK_USD = { image: 0.15, videoPerSec: 0.125 } as const;
@@ -113,7 +142,7 @@ export async function trialAct(u: SessionUser, i: z.infer<typeof trialInput>) {
   let path: string; let body: Record<string, unknown>; let prompt: string;
   if (i.action === 'image') {
     const m = EDIT_MODELS[i.model];
-    prompt = `${METHODS[i.method].prompt}\n${KEEP}\n${TAIL}`;
+    prompt = `${METHODS[i.method].prompt}\n${KEEP}\n${eraseLine(await oursOf(tenantOf(u)))}\n${TAIL}`;
     path = i.model;
     let want: string = i.aspect;
     if (i.aspect === 'auto') { // 원본 가로·세로(사진 회전 정보 반영)에 가장 가까운 비율
