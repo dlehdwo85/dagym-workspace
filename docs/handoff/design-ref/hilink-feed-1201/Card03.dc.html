@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>03 카드 출입 vs 얼굴 출입</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1080px; height: 1350px; box-sizing: border-box; padding: 72px; display: flex; flex-direction: column; background: #162339; color: #FFFFFF; font-family: 'Noto Sans KR', sans-serif">
+<div style="display: flex; justify-content: space-between; align-items: center">
+<div style="display: flex; align-items: baseline; gap: 14px">
+<span style="font-size: 34px; font-weight: 900; letter-spacing: 1px">HI-LINK</span>
+<span style="font-size: 26px; font-weight: 500; color: #B9C6DE">하이링크</span>
+</div>
+<span style="font-size: 26px; font-weight: 700; color: #B9C6DE; letter-spacing: 2px">03 / 04</span>
+</div>
+<h2 style="margin: 80px 0 0; font-size: 72px; line-height: 1.2; font-weight: 900; letter-spacing: -2px">무엇이 달라질까요</h2>
+<div style="margin-top: 56px; position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; flex-grow: 1">
+<div style="background: #24314A; border-radius: 28px; padding: 44px 40px; display: flex; flex-direction: column; gap: 32px">
+<svg aria-hidden="true" width="88" height="88" viewBox="0 0 24 24" fill="none" stroke="#B9C6DE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"></rect><path d="M2.5 10h19"></path><path d="M6.5 15h4"></path></svg>
+<span style="font-size: 52px; font-weight: 900; color: #B9C6DE">카드 출입</span>
+<div style="display: flex; flex-direction: column; gap: 26px; font-size: 36px; line-height: 1.45; font-weight: 500; color: #DCE3F0">
+<span>늘 챙겨 다녀야 합니다</span>
+<span>잃어버리면 창구로 옵니다</span>
+<span>정지와 재발급이 남습니다</span>
+</div>
+</div>
+<div style="background: #1848D0; border-radius: 28px; padding: 44px 40px; display: flex; flex-direction: column; gap: 32px">
+<svg aria-hidden="true" width="88" height="88" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2"></path><path d="M16 4h2a2 2 0 0 1 2 2v2"></path><path d="M20 16v2a2 2 0 0 1-2 2h-2"></path><path d="M8 20H6a2 2 0 0 1-2-2v-2"></path><path d="M9 10v1"></path><path d="M15 10v1"></path><path d="M9.5 15a3.5 3.5 0 0 0 5 0"></path></svg>
+<span style="font-size: 52px; font-weight: 900">얼굴 출입</span>
+<div style="display: flex; flex-direction: column; gap: 26px; font-size: 36px; line-height: 1.45; font-weight: 700">
+<span>입주민 앱에서 얼굴을 등록해 둡니다</span>
+<span>카드 없이 헬스장에 들어갑니다</span>
+<span>앱 해지 시 권한이 자동 종료됩니다</span>
+</div>
+</div>
+<div style="position: absolute; left: 50%; top: 86px; transform: translate(-50%, -50%); width: 96px; height: 96px; border-radius: 50%; background: #FFFFFF; color: #162339; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 900; box-shadow: 0 10px 24px rgba(0,0,0,0.35)">VS</div>
+</div>
+<p style="margin: 40px 0 0; font-size: 30px; font-weight: 500; color: #B9C6DE">관리사무소는 권한 정리가 단순해집니다</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1080,"height":1350}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

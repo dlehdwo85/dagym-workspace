@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>02 창구 장면 — 카드를 잃어버렸어요</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1080px; height: 1350px; box-sizing: border-box; padding: 72px; display: flex; flex-direction: column; background: #F4F6FA; color: #162339; font-family: 'Noto Sans KR', sans-serif">
+<div style="display: flex; justify-content: space-between; align-items: center">
+<div style="display: flex; align-items: baseline; gap: 14px">
+<span style="font-size: 34px; font-weight: 900; letter-spacing: 1px">HI-LINK</span>
+<span style="font-size: 26px; font-weight: 500; color: #5A6780">하이링크</span>
+</div>
+<span style="font-size: 26px; font-weight: 700; color: #5A6780; letter-spacing: 2px">02 / 04</span>
+</div>
+<p style="margin: 96px 0 0; font-size: 36px; font-weight: 700; color: #1848D0">월요일 아침, 관리사무소 창구</p>
+<div style="margin-top: 32px; background: #162339; color: #FFFFFF; border-radius: 36px 36px 36px 8px; padding: 52px 56px; align-self: flex-start; max-width: 860px">
+<p style="margin: 0; font-size: 76px; line-height: 1.25; font-weight: 900; letter-spacing: -2px">“헬스장 카드를<br>잃어버렸어요.”</p>
+</div>
+<p style="margin: 72px 0 0; font-size: 48px; line-height: 1.4; font-weight: 700">새 카드를 만들어 드리면<br>끝날까요?</p>
+<div style="margin-top: auto; display: flex; flex-direction: column; gap: 20px">
+<p style="margin: 0; font-size: 30px; font-weight: 700; color: #5A6780">창구에 남는 일</p>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px">
+<div style="background: #FFFFFF; border: 2px solid #D5DBE6; border-radius: 24px; padding: 36px 36px 40px; display: flex; flex-direction: column; gap: 18px">
+<span style="font-size: 30px; font-weight: 900; color: #1848D0">1</span>
+<span style="font-size: 44px; font-weight: 900; line-height: 1.25">분실 카드<br>정지</span>
+</div>
+<div style="background: #FFFFFF; border: 2px solid #D5DBE6; border-radius: 24px; padding: 36px 36px 40px; display: flex; flex-direction: column; gap: 18px">
+<span style="font-size: 30px; font-weight: 900; color: #1848D0">2</span>
+<span style="font-size: 44px; font-weight: 900; line-height: 1.25">새 카드<br>발급</span>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1080,"height":1350}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
