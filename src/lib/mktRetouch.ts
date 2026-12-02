@@ -25,8 +25,8 @@ export const METHODS = {
   premium: { label: '프리미엄 리뉴얼', prompt: 'Keep the same place and design. Upgrade only the photo quality to premium advertising level: bright balanced lighting, clean and tidy surfaces, natural colors, sharp details, no noise or blur. Do not redesign the space. Remove any people.' },
 } as const;
 // 12/01 로컬 시험(가로 원본에 3:4 → 장면을 다시 짜서 입간판·유리문·게이트 배치가 달라짐): 구도·고정물 유지를 모든 방식에 세게
-const KEEP = 'Keep the exact camera position, angle, framing and composition of the original photo. Do not move, remove, replace or redesign walls, ceiling, floor, windows, glass doors, doors, gates, turnstiles, signs or standing signboards; every fixed object stays exactly where it is.';
-const TAIL = 'Photorealistic photograph. No text, letters, numbers, logos or watermarks. Not an illustration or 3D render.';
+export const KEEP = 'Keep the exact camera position, angle, framing and composition of the original photo. Do not move, remove, replace or redesign walls, ceiling, floor, windows, glass doors, doors, gates, turnstiles, signs or standing signboards; every fixed object stays exactly where it is.';
+export const TAIL = 'Photorealistic photograph. No text, letters, numbers, logos or watermarks. Not an illustration or 3D render.';
 // 12/01 로컬(영상 예상 금액을 못 읽음): 공급자 응답을 못 읽을 때만 쓰는 보수 단가 — 실제 확인값(사진 $0.075~0.09 · Kling 3 Turbo 서버 표 $0.12/초)보다 높게 잡아 누적 $3 상한이 지켜지게
 export const FALLBACK_USD = { image: 0.15, videoPerSec: 0.2 } as const;
 export const EDIT_MODELS = {
@@ -52,7 +52,7 @@ async function guard(u: SessionUser) {
   const s = await (await import('./mktAuto')).settingsOf(tenantOf(u));
   if (!s.internal) throw notFound();
 }
-const nearest = (want: string, list: readonly string[]) => {
+export const nearest = (want: string, list: readonly string[]) => {
   const r = (a: string) => { const [w, h] = a.split(':').map(Number); return w / h; };
   return list.reduce((b, a) => (Math.abs(Math.log(r(a) / r(want))) < Math.abs(Math.log(r(b) / r(want))) ? a : b));
 };
@@ -69,7 +69,7 @@ export async function cropTo(data: Buffer, aspect: string): Promise<{ data: Buff
     .resize({ width: 2160, height: 2160, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 92 }).toBuffer({ resolveWithObject: true });
   return { data: out.data, mime: 'image/jpeg', width: out.info.width, height: out.info.height };
 }
-async function libImage(u: SessionUser, id: string) {
+export async function libImage(u: SessionUser, id: string) {
   const { libBytes } = await import('./mktVideo');
   const [f] = await db()<{ id: string; title: string; mime_type: string; meta: any }[]>`select id, coalesce(nullif(title, ''), file_name) as title, mime_type, meta from library_files where id = ${id} and tenant = ${tenantOf(u)} and deleted_at is null`;
   if (!f) throw notFound('자료실 사진을 찾을 수 없습니다');

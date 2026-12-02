@@ -63,6 +63,8 @@ export async function mktVisual({ owner, ctx, sql, BASE, SHOTS }) {
   assert.deepEqual([w.current_version, w.status], [3, 'pending']);
   assert.match(w.note, /^시안 다시 그리기\(서버·크레딧 0\)/);
   await owner.getByTestId('approval-card').filter({ hasText: 'E2E 시안 없는 자동 글' }).getByTestId('card-approve').waitFor();
+  // 12/02 대표 '실사 보정·리뉴얼': 서버 시안 카드에 [보정본으로 다시 만들기](관리자) — 누르면 비용 확인 창(생성 비용이라 여기서는 누르지 않음, API 시험이 흐름을 봄)
+  assert.equal(await owner.getByTestId('approval-card').filter({ hasText: 'E2E 시안 없는 자동 글' }).getByTestId('card-retouch').innerText(), '보정본으로 다시 만들기');
   // 로컬 10/24 09:00: 옮길 날짜가 없어 멈춘 글은 취소하지 않고 '미뤄진 글' 묶음 → [날짜 골라 다시 올리기] = 승인 대기로
   const from = new Date(Date.now() - 20 * 3600e3);
   await sql`update mkt_contents set status = 'hold', scheduled_at = null, quality = quality || ${sql.json({ postponed: { from: from.toISOString(), at: new Date().toISOString() } })} where id = ${ac.id}`;

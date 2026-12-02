@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { MediaFull, MediaThumb, isVideoMime, mimeOf, posterFrom } from '@/components/MediaView';
 import { VideoDigestButton } from '@/components/VideoDigestButton';
 import { api } from '@/components/client';
+import { useSession } from '@/components/session';
 import { useBackClose } from '@/components/backClose';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Button, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
@@ -67,7 +68,7 @@ export type CardContent = { id: string; title: string; channel: string; kind?: s
   body?: string; media_ids?: string[]; media_info?: { id: string; mime: string | null; faces?: boolean }[] | null; version_note?: string | null; deadline: string | null; late?: boolean; reapprove_from?: number | null; published_url?: string | null;
   revision?: Revision | null; reapprove_comment?: string | null; // #545 수정본 배지(반영한 요청·AI 수정 n번째)
   brand_templates?: boolean; // #544 브랜드 키트 피드 틀이 있으면 [다른 틀로 다시 그리기]
-  auto?: boolean; produce_at?: string | null; produced_at?: string | null; quality?: { passed?: boolean; issues?: string[]; visual?: { by: string } | null; postponed?: { from?: string | null; at?: string; restored?: boolean } | null; held?: { at?: string; reason?: string } | null; /** 267차 #795 주 단위 묶음(그 주 월요일·올린 때) */ batch?: { week: string; status?: string; at?: string; released?: string } | null; failed?: { at?: string; reason?: string; n?: number } | null; report?: { v?: number; needsPolish?: boolean; human?: { score: number }; hook?: { score: number; pass: boolean } | null };
+  auto?: boolean; produce_at?: string | null; produced_at?: string | null; quality?: { passed?: boolean; issues?: string[]; visual?: { by: string } | null; /** 12/02 보정본 */ retouch?: { status: string; items: { status: string }[]; estUsd: number; version?: number; note?: string } | null; postponed?: { from?: string | null; at?: string; restored?: boolean } | null; held?: { at?: string; reason?: string } | null; /** 267차 #795 주 단위 묶음(그 주 월요일·올린 때) */ batch?: { week: string; status?: string; at?: string; released?: string } | null; failed?: { at?: string; reason?: string; n?: number } | null; report?: { v?: number; needsPolish?: boolean; human?: { score: number }; hook?: { score: number; pass: boolean } | null };
     rescheduled?: { from: string; to: string } | null } | null; production?: { id?: string; kind: string; status: string; est?: number | null; reason?: string | null } | null; // 요청 C §3-6: 수정본이 승인 마감을 넘겨 다음 슬롯으로 옮겨진 경우 '원래 m/d → m/d'
   rationale?: { purpose?: string | null; metric?: string | null; message?: string | null; why?: string | null; topic?: string | null; topicFrom?: string | null; week?: number | null; qa?: { needsHuman?: boolean; issues?: string[]; notes?: string[] } | null } | null;
   last_decision?: { decision: string; comment: string | null; at: string; version: number; by: string | null } | null };
@@ -104,6 +105,22 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
   const rep = c.quality?.report?.v === c.current_version ? c.quality.report : null; // #426 이 버전의 품질 보고서만(사람이 고친 새 버전엔 옛 점수 안 붙임)
   const late = !!c.late;
   const noVisual = needsVisual(c); const drawable = canDrawVisual(c); const [making, setMaking] = useState(false);
+  // 12/02 대표 '실사 보정·리뉴얼': [보정본으로 다시 만들기] — 시안의 실사를 AI 보정 사본으로 바꿔 같은 글·같은 틀로 새 판(관리자, 생성 비용 한도 안)
+  const { user } = useSession(); const admin = user.role === 'owner' || user.role === 'admin';
+  const rt = c.quality?.retouch ?? undefined;
+  const [retouching, setRetouching] = useState(false);
+  async function retouch(action: 'start' | 'check') {
+    if (action === 'start' && !confirm('시안에 쓴 실사를 AI 로 보정한 사본으로 바꿔 수정본을 만듭니다.\n· 사람이 보이는 사진 = 사람 지우기, 그 밖 = 프리미엄 리뉴얼(조명·정돈·화질) — 구도·시설 배치는 그대로\n· 사진 1장 약 $0.08~0.15, 이번 달 생성 비용 한도 안에서만\n· 원본 사진은 자료실에 그대로 남습니다\n진행할까요?')) return;
+    setRetouching(true);
+    try {
+      const r = await api<{ retouch: { status: string; items: { status: string }[]; version?: number; note?: string } | null }>(`/api/marketing/contents/${c.id}/retouch`, { body: { action } });
+      const st = r.retouch;
+      if (st?.status === 'done') toast.ok(`보정본 v${st.version}을 올렸습니다 — 실사 ${st.items.filter((x) => x.status === 'done').length}장 보정`);
+      else if (st?.status === 'running') toast.info(`보정하는 중 — 실사 ${st.items.length}장(보통 1~3분). 잠시 뒤 [보정 확인]`);
+      else if (st?.note) toast.error(st.note);
+      onDone();
+    } catch (e: any) { toast.error(e.message); } finally { setRetouching(false); }
+  }
   async function decide(decision: 'approve' | 'changes', comment = memo.trim()) {
     setBusy(true);
     try { const r = await api<{ revision?: DecideRevision; rescheduled?: { from: string; to: string } }>(`/api/marketing/contents/${c.id}/decide`, { body: { version: c.current_version, decision, comment: decision === 'changes' ? comment : undefined } });
@@ -249,6 +266,7 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
           <Button size="sm" variant="secondary" onClick={() => setMode('changes')} data-testid="card-changes">{c.status === 'approved' ? '게시 전 수정 요청' : '수정 요청'}</Button>
           {/* #516 후속: 서버가 그린 시안이 어색하면(바탕 글자 겹침 등) 브랜드 색 바탕으로 무료로 다시 그림(블로그는 대표 이미지만) */}
           {!simple && c.status !== 'approved' && media.length > 0 && c.quality?.visual?.by === 'server' && drawable && <Button size="sm" variant="secondary" onClick={() => makeNow(true)} disabled={making} data-testid="card-redraw">{making ? '그리는 중…' : c.brand_templates ? '다른 틀로 다시 그리기' : '브랜드 색으로 다시 그리기'}</Button>}
+          {!simple && admin && c.status !== 'approved' && media.length > 0 && c.quality?.visual?.by === 'server' && drawable && rt?.status !== 'running' && <Button size="sm" variant="secondary" onClick={() => retouch('start')} disabled={retouching} data-testid="card-retouch">{retouching ? '보정 요청 중…' : '보정본으로 다시 만들기'}</Button>}
           {/* #516 (a): 서버가 그린 시안 → Higgsfield AI 이미지로 바꾸기는 크레딧이 들어 따로(제작 요청 카드·한도 확인) */}
           {!simple && c.auto && c.status !== 'approved' && media.length > 0 && c.quality?.visual?.by === 'server' && drawable && <Button size="sm" variant="secondary" data-testid="card-ai-image"
             onClick={() => confirm(`AI 이미지로 다시 만들면 약 ${AI_REGEN_CREDITS}크레딧이 듭니다(이번 달 한도를 넘으면 한도 승인 뒤 제작). 지금 시안은 그대로 두고 새 이미지가 붙으면 다시 승인 요청이 옵니다. 진행할까요?`) && decide('changes', AI_REGEN)}>AI 이미지로 다시 · 약 {AI_REGEN_CREDITS}크레딧</Button>}
@@ -257,6 +275,13 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
         <div className="mt-2 flex flex-wrap gap-2"><input className={cx(inputCls, 'min-w-0 flex-1')} value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="무엇을 고칠지(사유, 두 글자 이상) — AI 가 반영해 다시 올립니다" aria-label="수정 요청 메모" data-testid="card-changes-memo" />
           <Button size="sm" disabled={busy || memo.trim().length < 2} onClick={() => decide('changes')} data-testid="card-changes-send">{busy ? 'AI 가 고치는 중…' : '수정 요청 보내기'}</Button><Button size="sm" variant="secondary" onClick={() => setMode('idle')}>취소</Button></div>
       ))}
+      {!simple && rt && (
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-2" data-testid="card-retouch-line" data-status={rt.status}>
+          <span>{rt.status === 'running' ? `실사 보정 중 — ${rt.items.filter((x) => x.status !== 'generating').length}/${rt.items.length}장 끝남(약 $${rt.estUsd.toFixed(2)})`
+            : rt.status === 'done' ? `보정본 v${rt.version} — ${rt.note ?? ''}` : rt.note ?? '보정본을 만들지 못했습니다'}</span>
+          {rt.status === 'running' && admin && <button type="button" className="font-semibold text-brand-700 underline" onClick={() => retouch('check')} disabled={retouching} data-testid="card-retouch-check">{retouching ? '확인 중…' : '보정 확인'}</button>}
+        </div>
+      )}
       {canAct && !late && c.status !== 'approved' && !noVisual && <p className="mt-1 hidden text-[11px] text-ink-3 md:block">승인해도 바로 공개되지 않습니다 — 게시 시각에 게시(도우미 또는 연결된 채널)합니다.</p>}
       {full && media.length > 0 && (
         <div className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-black/90 p-4" onClick={() => setFull(false)} data-testid="media-viewer">

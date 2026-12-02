@@ -56,6 +56,8 @@ export async function mktReq1130({ browser, ctx, sql, BASE, SHOTS, login }) {
     const rt = p.getByTestId('retouch-trial'); await rt.locator('summary').click();
     assert.equal(await rt.getByTestId('trial-video-aspect').inputValue(), '9:16');
     assert.match(await rt.getByTestId('trial-video-aspect').innerText(), /원본 비율 그대로/);
+    // 12/02 F 정식: 자동 시안 실사 AI 보정 스위치 — 기본 꺼짐(켜기는 대표 확인 뒤)
+    assert.equal(await p.getByTestId('retouch-auto').count(), 1); assert.equal(await p.getByTestId('retouch-auto').isChecked(), false);
     const ov2 = await findOverlaps(p); assert.equal(ov2.count, 0, overlapText(ov2));
     await rt.locator('summary').click();
     await card.getByTestId('auto-req-approve').click();

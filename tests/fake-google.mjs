@@ -295,6 +295,7 @@ export function startFakeGoogle(port = 3199) {
       if (body.webpushGone) state.webpushGone.add(body.webpushGone);
       if ('hfMode' in body) state.hfMode = body.hfMode;
       if ('hfPolls' in body) state.hfPolls = body.hfPolls;
+      if (body.hfFinishAll) for (const j of Object.values(state.hfJobs)) j.need = 0; // 12/02 진행 중인 생성을 모두 끝냄(오래 걸린 생성 뒤 [확인] 시험)
       if (body.hfReset) { state.hf.length = 0; state.hfJobs = {}; state.hfUploads.length = 0; state.hfDarkNext = 0; }
       if (body.hfEstimateUsd !== undefined) state.hfEstimateUsd = body.hfEstimateUsd;
       if (body.hfEstimateVideoRaw !== undefined) state.hfEstimateVideoRaw = body.hfEstimateVideoRaw;
