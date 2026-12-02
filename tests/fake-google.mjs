@@ -53,6 +53,8 @@ export function startFakeGoogle(port = 3199) {
     anthropicDeleted: [], // 지운 파일 id 기록
     classified: [], classifyQueue: [], // V14 5번 업무 무관 질문 분류
     vision: [], visionQueue: [], // #235 ⓒ 사진 AI 설명(다른 응답 줄과 따로)
+    news: [], newQueue: [], // 12/03 #161 광고 사진으로 새로 검사(지시문 MKT_NEW_CHECK — 기본 답 = 같은 종류·글자 없음·깨진 곳 없음·AI 티 없음·다른 얼굴)
+    looks: [], lookQueue: [], // 12/03 대표 검수 광고 품질 검사(지시문 MKT_LOOK_CHECK — 기본 답 = 빛번짐·싼 집기·다른 업체 이름·깨진 곳·AI 티 없음)
     swaps: [], swapQueue: [], // 12/03 #158 사람 바꾸기 검사(지시문 MKT_SWAP_CHECK — 기본 답 = 다른 얼굴·깨진 곳 없음·AI 티 없음)
     audits: [], auditQueue: [], // 329차 AI 사진·글 대조(지시문 MKT_PHOTO_AUDIT — 다른 응답 줄과 따로, 기본 답 = 모든 칸 ok)
     fcmUnregistered: new Set(),
@@ -166,6 +168,22 @@ export function startFakeGoogle(port = 3199) {
           usage: { input_tokens: 1600, output_tokens: 120, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(out) }] });
       }
       // 329차 AI 사진·글 대조: 받은 칸(slots)마다 판정 — auditQueue 의 { verdicts } 또는 { all: 'mismatch', why } · 없으면 모두 ok
+      if (String(body.system ?? '').startsWith('MKT_NEW_CHECK')) {
+        state.news.push(body);
+        const v = state.newQueue.length ? state.newQueue.shift() : null;
+        if (v?.httpError) return json(res, v.httpError, { type: 'error', error: { type: v.errorType ?? 'api_error', message: v.message ?? 'error' } });
+        const out = { kind: true, text: false, broken: false, fake: false, same: false, why: '같은 종류 게이트 · 글자 없음', ...(v ?? {}) };
+        return json(res, 200, { id: `msg_n${state.news.length}`, type: 'message', role: 'assistant', model: body.model, stop_sequence: null, stop_reason: 'end_turn',
+          usage: { input_tokens: 2400, output_tokens: 60, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(out) }] });
+      }
+      if (String(body.system ?? '').startsWith('MKT_LOOK_CHECK')) {
+        state.looks.push(body);
+        const v = state.lookQueue.length ? state.lookQueue.shift() : null;
+        if (v?.httpError) return json(res, v.httpError, { type: 'error', error: { type: v.errorType ?? 'api_error', message: v.message ?? 'error' } });
+        const out = { glare: false, cheap: false, logo: false, broken: false, fake: false, why: '고르게 밝음 · 정돈됨', ...(v ?? {}) };
+        return json(res, 200, { id: `msg_l${state.looks.length}`, type: 'message', role: 'assistant', model: body.model, stop_sequence: null, stop_reason: 'end_turn',
+          usage: { input_tokens: 2400, output_tokens: 60, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(out) }] });
+      }
       if (String(body.system ?? '').startsWith('MKT_SWAP_CHECK')) {
         state.swaps.push(body);
         const v = state.swapQueue.length ? state.swapQueue.shift() : null;
@@ -295,9 +313,11 @@ export function startFakeGoogle(port = 3199) {
       if ('invalidGrant' in body) state.invalidGrant = body.invalidGrant;
       if ('expireSyncToken' in body) state.expireSyncToken = body.expireSyncToken;
       if (body.fcmUnregister) state.fcmUnregistered.add(body.fcmUnregister);
-      if (body.anthropicReset) { state.anthropicQueue.length = 0; state.classifyQueue.length = 0; state.visionQueue.length = 0; state.auditQueue.length = 0; state.swapQueue.length = 0; } // 비운 다음에 새로 넣는다
+      if (body.anthropicReset) { state.anthropicQueue.length = 0; state.classifyQueue.length = 0; state.visionQueue.length = 0; state.auditQueue.length = 0; state.swapQueue.length = 0; state.newQueue.length = 0; state.lookQueue.length = 0; } // 비운 다음에 새로 넣는다
       if (body.visionQueue) state.visionQueue.push(...body.visionQueue);
       if (body.swapQueue) state.swapQueue.push(...body.swapQueue);
+      if (body.newQueue) state.newQueue.push(...body.newQueue);
+      if (body.lookQueue) state.lookQueue.push(...body.lookQueue);
       if (body.auditQueue) state.auditQueue.push(...body.auditQueue);
       if (body.anthropicQueue) state.anthropicQueue.push(...body.anthropicQueue);
       if (body.anthropicFiles) for (const [k, v] of Object.entries(body.anthropicFiles)) state.anthropicFiles[k] = { at: new Date().toISOString(), ...v };

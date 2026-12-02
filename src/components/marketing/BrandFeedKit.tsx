@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { api } from '@/components/client';
 import { Button, cx, inputCls, toast } from '@/components/ui';
 
-export type Feed = { style?: string | null; templates?: string[]; palette?: { bg?: string | null; bg2?: string | null; accent?: string | null; text?: string | null } | null; header?: string | null; contact?: string | null; kicker?: string | null; hideBrands?: boolean | null };
+export type Feed = { style?: string | null; templates?: string[]; palette?: { bg?: string | null; bg2?: string | null; accent?: string | null; text?: string | null } | null; header?: string | null; contact?: string | null; kicker?: string | null; hideBrands?: boolean | null; photoUse?: 'original' | 'retouch' | 'new' | null };
 export type FeedCatalog = { templates: { id: string; label: string; desc: string; need: string | null }[]; styles: { id: string; label: string; templates: string[] }[] };
 type Draw = { color: string | null; from: 'feed' | 'video' | 'brand' | 'company' | null };
 type Shot = { template: string; label: string; desc: string; note: string | null; src: string };
@@ -14,7 +14,7 @@ const PALETTE = [['bg', '바탕'], ['bg2', '보조'], ['accent', '포인트'], [
  *  틀을 하나 이상 고르고 저장하면 이 브랜드의 정기 자동 시안은 초안 보관 없이 승인함으로 감. 바탕 색은 시안 그림·제작 프롬프트·카드뉴스가 모두 먼저 읽는 한 곳 */
 export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string; name: string; feed?: Feed | null; draw?: Draw | null }; catalog: FeedCatalog; onSaved: () => void }) {
   const init = brand.feed ?? {};
-  const [f, setF] = useState<Feed>({ style: init.style ?? null, templates: init.templates ?? [], palette: { ...(init.palette ?? {}) }, header: init.header ?? '', contact: init.contact ?? '', kicker: init.kicker ?? '', hideBrands: !!init.hideBrands });
+  const [f, setF] = useState<Feed>({ style: init.style ?? null, templates: init.templates ?? [], palette: { ...(init.palette ?? {}) }, header: init.header ?? '', contact: init.contact ?? '', kicker: init.kicker ?? '', hideBrands: !!init.hideBrands, photoUse: init.photoUse ?? 'original' });
   const [shots, setShots] = useState<Shot[] | null>(null); const [busy, setBusy] = useState<'' | 'preview' | 'save'>('');
   const pal = f.palette ?? {}; const chosen = new Set(f.templates ?? []);
   const draw = brand.draw ?? { color: null, from: null };
@@ -22,7 +22,7 @@ export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string;
   const pickStyle = (id: string) => { const st = catalog.styles.find((x) => x.id === id); setF({ ...f, style: id || null, templates: st ? st.templates : f.templates }); setShots(null); };
   const toggle = (id: string) => { const n = new Set(chosen); if (n.has(id)) n.delete(id); else n.add(id); setF({ ...f, templates: catalog.templates.map((t) => t.id).filter((x) => n.has(x)) }); setShots(null); };
   const setPal = (k: string, v: string | null) => { setF({ ...f, palette: { ...pal, [k]: v } }); setShots(null); };
-  const payload = () => ({ style: f.style || null, templates: f.templates ?? [], palette: Object.fromEntries(Object.entries(pal).filter(([, v]) => !!v)), header: f.header || null, contact: f.contact || null, kicker: f.kicker || null, hideBrands: !!f.hideBrands });
+  const payload = () => ({ style: f.style || null, templates: f.templates ?? [], palette: Object.fromEntries(Object.entries(pal).filter(([, v]) => !!v)), header: f.header || null, contact: f.contact || null, kicker: f.kicker || null, hideBrands: !!f.hideBrands, photoUse: f.photoUse && f.photoUse !== 'original' ? f.photoUse : null });
   async function preview() {
     setBusy('preview');
     try { const r = await api<{ images: Shot[] }>(`/api/marketing/auto/brands/${brand.id}/feed-preview`, { body: { feed: payload(), all: !(f.templates ?? []).length } }); setShots(r.images); }
@@ -61,6 +61,16 @@ export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string;
         <label className="flex items-start gap-2 text-ink-2">
           <input type="checkbox" className="mt-0.5 size-4 accent-violet-600" checked={!!f.hideBrands} onChange={(e) => setF({ ...f, hideBrands: e.target.checked })} data-testid="brand-feed-hide-brands" />
           <span>사진 속 다른 업체 이름·로고 안 보이게 — 보이는 사진은 원본을 시안에 넣지 않고 [보정본으로 다시 만들기]에서 그 글자를 지운 사본으로 넣습니다(우리 브랜드 표기는 그대로)</span>
+        </label>
+        {/* 12/03 #161 ③ 대표 "현장사진을 실사에 가까운 사진으로 리뉴얼 … 광고에 더 적합하게" — 새로 → 강하게 보정 → 원본 안 씀 */}
+        <label className="flex flex-wrap items-center gap-2 text-ink-2">
+          <span>시안 사진 쓰는 방식</span>
+          <select className={cx(sm, '!w-auto')} value={f.photoUse ?? 'original'} onChange={(e) => setF({ ...f, photoUse: e.target.value as Feed['photoUse'] })} aria-label={`${brand.name} 시안 사진 쓰는 방식`} data-testid="brand-feed-photo-use">
+            <option value="original">원본도 씀(지금 그대로)</option>
+            <option value="retouch">원본 안 씀 — 강하게 보정한 사진만</option>
+            <option value="new">원본 안 씀 — 광고 사진으로 새로(현장 참고) 먼저, 안 되면 강하게 보정</option>
+          </select>
+          <span className="w-full text-ink-3">원본 안 씀을 고르면 면 배치는 원본 자리를 &lsquo;보정 대기&rsquo;로 비워 두고 [보정본으로 다시 만들기]가 그 자리를 채웁니다. 새로 만든 사진은 &lsquo;실제 설치 현장·특정 고객 사례&rsquo;로 소개하지 않습니다.</span>
         </label>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" size="sm" variant="secondary" onClick={preview} disabled={!!busy} data-testid="brand-feed-preview">{busy === 'preview' ? '그리는 중…' : (f.templates ?? []).length ? '고른 틀 미리보기' : '틀 12종 모두 미리보기'}</Button>

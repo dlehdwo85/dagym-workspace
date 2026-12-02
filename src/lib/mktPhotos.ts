@@ -141,7 +141,7 @@ export const PHOTO_MIME = ['image/jpeg', 'image/png', 'image/webp'];
 /**
  * 188차(대표 #685 '폴더명 말고 모든 사진·영상' · #695 '되도록 모든 화면에 실사'): 사진 후보 = 자료실 전체(공간·폴더 무관) — 예전엔 마케팅 공간만.
  * 빼는 것: AI 가 만든 그림·AI 비서 대화 첨부·매출 근거 · 기밀 파일·기밀 폴더(상위 폴더 등급 포함) · 격리 팀 구성원(대표·관리자 제외)이 올린 자료(마케팅 공간에 둔 것은 씀)
- *  · 영상 장면 사진(mktScenes)은 원본 영상이 지워졌거나 기밀·'쓰지않음'이면 뺌. 마케팅 공간 밖 사진은 AI 설명이 '실사·홍보물 아님·얼굴 없음·화질 괜찮음'일 때만 시안·본문에 씀(outsideOk)
+ *  · 영상 장면 사진(mktScenes)은 원본 영상이 지워졌거나 기밀·'쓰지않음'·재변환 시험 영상이면 뺌. 재변환 시험 결과(meta.retouch.runId)도 뺌(12/03). 마케팅 공간 밖 사진은 AI 설명이 '실사·홍보물 아님·얼굴 없음·화질 괜찮음'일 때만 시안·본문에 씀(outsideOk)
  * library_files 를 별칭 없이 읽는 쿼리에 그대로 넣는다(하위 쿼리가 library_files.칸 으로 바깥 줄을 봄)
  */
 export const poolCond = (sql: ReturnType<typeof db>, tenant: string) => sql`library_files.tenant = ${tenant} and library_files.deleted_at is null and library_files.upload_status = 'ready' and library_files.scope = 'company'
@@ -150,7 +150,8 @@ export const poolCond = (sql: ReturnType<typeof db>, tenant: string) => sql`libr
   and (library_files.space = 'marketing' or not exists (select 1 from team_members mi join teams ti on ti.id = mi.team_id join users uu on uu.id = mi.user_id
     where mi.user_id = library_files.created_by and ti.isolated and not ti.archived and ti.tenant = library_files.tenant and uu.role not in ('owner', 'admin')))
   and (coalesce(library_files.source, '') <> 'video_frame' or exists (select 1 from library_files pv where pv.id::text = library_files.meta->'video'->>'id' and pv.tenant = library_files.tenant
-    and pv.deleted_at is null and coalesce(pv.security, 'internal') <> 'confidential' and not ('쓰지않음' = any(coalesce(pv.tags, '{}')))))`;
+    and pv.deleted_at is null and coalesce(pv.security, 'internal') <> 'confidential' and not ('쓰지않음' = any(coalesce(pv.tags, '{}'))) and not coalesce(pv.meta ? 'retouch', false)))
+  and not coalesce(library_files.meta->'retouch' ? 'runId', false)`; // 12/03 데스크톱(c1d60e88 v6 표지 = 재변환 시험 영상 장면): 재변환 시험 결과(사진·영상)와 그 영상에서 뽑은 장면은 시안 사진 후보에서 뺌
 const photoCond = poolCond;
 /** 얼굴이 보인다는데 얼굴 자리(faceBoxes, 빈 목록 포함)를 모르는 사진 */
 const noBoxesCond = (sql: ReturnType<typeof db>) => sql`vision->>'faces' = 'true' and coalesce(jsonb_array_length(case when jsonb_typeof(vision->'faceBoxes') = 'array' then vision->'faceBoxes' end), 0) = 0`;

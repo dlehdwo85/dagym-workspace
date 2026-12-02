@@ -33,6 +33,20 @@ export async function mktReq1130({ browser, ctx, sql, BASE, SHOTS, login }) {
     ('default', 'e2e1130-2', 'E2E1130 블로그 사진을 실제 매장 사진으로 바꿔 주세요', 'pending', now() - interval '2 days')
     on conflict (tenant, src_id) do nothing`;
 
+  // 12/03 대표 검수: 사진 보정 결과 카드용 — 보정 사진(광고 품질 검사 걸림) + 원본 | 보정 비교 사진
+  const seed = async (title, source, w, h, meta) => {
+    const d = await sharp({ create: { width: w, height: h, channels: 3, background: { r: 200, g: 196, b: 188 } } }).jpeg().toBuffer();
+    const [f] = await sql`insert into library_files (tenant, space, folder, title, file_name, mime_type, size_bytes, created_by, upload_status, source, meta, tags)
+      values ('default', 'marketing', '마케팅/AI 보정', ${title}, ${`${title}.jpg`}, 'image/jpeg', ${d.length}, ${ctx.ownerId}, 'ready', ${source}, ${sql.json(meta)}, ${['AI 보정']}) returning id`;
+    const key = `lib/default/${f.id}/${f.id}.jpg`;
+    await mkdir(path.dirname(path.join(tmpdir(), 'workos-test', 'uploads', key)), { recursive: true });
+    await writeFile(path.join(tmpdir(), 'workos-test', 'uploads', key), d);
+    await sql`update library_files set storage_key = ${key} where id = ${f.id}`;
+    return f.id;
+  };
+  const rid = await seed('E2E1130 매장 1 — AI 보정', 'ai_retouch', 900, 1125, { retouch: { from: refs[0], kind: 'image', method: 'premium_strong', contentId: c.id, check: 'fail', pv: 3 },
+    lookCheck: { ok: false, why: '빛번짐 남음 — 천장등 하이라이트가 날아감', glare: true } });
+  await seed('E2E1130 매장 1 — 원본·보정 비교', 'ai', 1848, 996, { retouchCompare: { from: refs[0], result: rid, contentId: c.id } });
   const pc = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
   try {
     const p = await login(pc, 'ceo@dagym.test', 'owner-pass-1234');
@@ -43,7 +57,16 @@ export async function mktReq1130({ browser, ctx, sql, BASE, SHOTS, login }) {
     // 대표 11/30 C·G: 브랜드 키트 줄에 실사 재고(쓸 수 있는 · 안 쓴)
     assert.match(await p.getByTestId('auto-brand-stock').first().innerText(), /^실사 \d+장 · 안 쓴 \d+장$/);
     // 대표 12/01 03:50 시험 승인: 재변환 시험 칸(관리자·우리 회사만) — 누적 금액 / 상한 $3
-    assert.match(await p.getByTestId('retouch-trial').locator('summary').innerText(), /^재변환 시험\(관리자\) · 쓴 금액 \$\d+\.\d{3} \/ \$3$/);
+    assert.match(await p.getByTestId('retouch-trial').locator('summary').innerText(), /^사진 보정 시험 칸\(관리자\) · 쓴 금액 \$\d+\.\d{3} \/ \$3$/);
+    // 12/03 대표 검수 "지나치기 쉽지 않게": 따로 선 '사진 보정 결과' 카드(기본 펼침) — 원본 | 보정 비교 사진 크게 · 검사 결과 · 들어간 글
+    const res = p.getByTestId('retouch-results'); await res.waitFor();
+    assert.match(await res.locator('h2').innerText(), /^사진 보정 결과$/);
+    const item = res.getByTestId('retouch-result').filter({ hasText: 'E2E1130 매장 1' }); await item.waitFor({ timeout: 15_000 });
+    assert.match(await item.getByTestId('retouch-result-check').innerText(), /^검사 걸림\(시안에 안 넣음\) · 빛번짐 남음/);
+    assert.equal(await item.getByTestId('retouch-result-content').getAttribute('href'), `/s/marketing/approvals?c=${c.id}`);
+    await item.scrollIntoViewIfNeeded();
+    await p.waitForFunction(() => [...document.querySelectorAll('[data-testid="retouch-result"] img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 15_000 });
+    await res.screenshot({ path: `${SHOTS}/1203-retouch-results-1440.png` });
     assert.match(await card.innerText(), /대본\n- 아침 7시 문 여는 곳/);
     await card.getByTestId('auto-req-refs').waitFor();
     assert.equal(await card.getByTestId('auto-req-refs').locator('img').count(), 3, '참고 사진 3장');
@@ -60,6 +83,11 @@ export async function mktReq1130({ browser, ctx, sql, BASE, SHOTS, login }) {
     assert.equal(await p.getByTestId('retouch-auto').count(), 1); assert.equal(await p.getByTestId('retouch-auto').isChecked(), false);
     const ov2 = await findOverlaps(p); assert.equal(ov2.count, 0, overlapText(ov2));
     await rt.locator('summary').click();
+    // 휴대폰 폭에서도 보정 결과 사진·글이 겹치지 않게
+    await p.setViewportSize({ width: 390, height: 844 }); await res.scrollIntoViewIfNeeded();
+    const ov3 = await findOverlaps(p); assert.equal(ov3.count, 0, overlapText(ov3));
+    await res.screenshot({ path: `${SHOTS}/1203-retouch-results-390.png` });
+    await p.setViewportSize({ width: 1440, height: 900 });
     await card.getByTestId('auto-req-approve').click();
     for (let k = 0; k < 40 && (await sql`select status from mkt_production_requests where content_id = ${c.id}`)[0].status !== 'open'; k++) await new Promise((r) => setTimeout(r, 250));
     assert.equal((await sql`select status from mkt_production_requests where content_id = ${c.id}`)[0].status, 'open', '제작 승인 → 제작 대기');

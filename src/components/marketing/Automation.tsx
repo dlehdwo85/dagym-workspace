@@ -156,8 +156,9 @@ export function Automation() {
           {data.production.overMessage && <p className="mt-1 text-xs text-red-800" data-testid="auto-production-over">{inApp ? '이번 달 제작 크레딧을 모두 썼습니다 — 회사 관리자에게 문의하세요.' : data.production.overMessage}</p>}
           {/* 270차 #809(대표 '슈퍼관리자는 무한인데 AI 영상 월 2편?'): 우리 회사(내부)는 요금제 숫자 대신 월 실제 비용 한도(원)로 — 비우면 요금제 숫자 그대로 */}
           {data.production.internal && <CostCap prod={data.production} canEdit={ed} onSaved={reload} />}
-          {data.production.internal && ed && <RetouchTrial />}
         </section>)}
+      {/* 12/03 대표 검수 "지나치기 쉽지 않게": 사진 보정 결과는 따로 선 카드(기본 펼침·원본 | 보정 비교 사진 크게) — 시험 칸은 그 안에 접어 둠 */}
+      {show('now') && ed && data.production?.internal && <RetouchResults />}
       {/* 275차 #809(대표 10/29 '상용화 했을 때 기준으로 시험'): 우리 회사만 — 브랜드별 이번 달 원가·승인률 · 요금제 가격 대비 원가율 */}
       {show('log') && ed && data.production?.internal && !inApp && <TrialView />}{/* 298차 #861: 상용화 시험(요금제 가격·원가)은 앱에서 안 보임 */}
       {/* 295차 #835 레퍼런스 대조표(승인 대기·수정 요청 글 × 레퍼런스 기준) */}
@@ -409,8 +410,41 @@ function TrialView() {
   );
 }
 
+/** 12/03 대표 검수(데스크톱 ①) "지나치기 쉽지 않게": 사진 보정 결과 — 승인함 [보정본으로 다시 만들기]·시험 칸에서 만든 원본 | 보정 비교 사진을 최근 순으로 크게 · 검사 결과 · 들어간 글 */
+type RtItem = { compareId: string; at: string; resultId: string | null; srcTitle: string; method: string | null; swap: boolean; trial: boolean; staged: boolean;
+  check: { ok: boolean; why: string } | null; content: { id: string; title: string; status: string } | null };
+function RetouchResults() {
+  const { data } = useApi<{ items: RtItem[] }>('/api/marketing/retouch-results');
+  const [all, setAll] = useState(false);
+  const items = data?.items ?? []; const shown = all ? items : items.slice(0, 6);
+  return (
+    <section className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="retouch-results">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <h2 className="text-base font-semibold">사진 보정 결과</h2>
+        <span className="text-xs text-ink-3">원본 | 보정 나란히 · 최근 순 · 검사에 걸린 사진은 시안에 넣지 않습니다</span>
+      </div>
+      {!data ? <Skeleton className="mt-3 h-40" /> : !items.length ? <p className="mt-2 text-sm text-ink-3" data-testid="retouch-results-empty">아직 보정한 사진이 없습니다. 승인함 카드의 [보정본으로 다시 만들기]나 아래 시험 칸에서 만들면 여기에 원본과 나란히 보입니다.</p> : (
+        <ul className="mt-3 grid gap-4 md:grid-cols-2">{shown.map((r) => (
+          <li key={r.compareId} className="min-w-0" data-testid="retouch-result">
+            <a href={`/api/library/${r.compareId}/download?inline=1`} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-input border border-line bg-canvas" aria-label={`${r.srcTitle} 원본과 보정 비교 크게 보기`}>
+              <img src={`/api/library/${r.compareId}/download?inline=1`} alt="" loading="lazy" className="block aspect-[2/1] h-auto w-full object-contain" />
+            </a>
+            <p className="mt-1.5 truncate text-sm font-medium">{r.srcTitle}</p>
+            <p className="text-xs text-ink-2">{[r.method ?? '보정', r.swap ? '사람 바꾸기' : '', r.staged ? '연출 컷' : '', r.trial ? '시험 칸' : ''].filter(Boolean).join(' · ')} · {fmtDateTime(r.at)}</p>
+            {r.check && <p className={cx('break-words text-xs', r.check.ok ? 'text-green-700' : 'text-red-700')} data-testid="retouch-result-check">{r.check.ok ? '검사 통과' : '검사 걸림(시안에 안 넣음)'} · {r.check.why}</p>}
+            <div className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-xs">
+              {r.content && <Link href={`/s/marketing/approvals?c=${r.content.id}`} className="min-w-0 break-words font-semibold text-brand-700 underline" data-testid="retouch-result-content">들어간 글: {r.content.title}</Link>}
+              {r.resultId && <a href={`/api/library/${r.resultId}/download?inline=1`} target="_blank" rel="noreferrer" className="text-brand-700 underline">보정 사진만 크게</a>}
+            </div>
+          </li>))}</ul>)}
+      {items.length > 6 && <button type="button" className="mt-3 text-sm font-semibold text-brand-700 underline" onClick={() => setAll(!all)} data-testid="retouch-results-more">{all ? '6장만 보기' : `${items.length}장 모두 보기`}</button>}
+      <RetouchTrial />
+    </section>
+  );
+}
+
 /** 12/01 재변환 시험(관리자·우리 회사): 자료실 사진 → 방식·모델 → 보정 사진(원본 | 결과 나란히) → 그 사진으로 영상 — 누적 $3 넘으면 서버가 거절 */
-type TrialRun = { id: string; kind: 'image' | 'video'; at: string; fileId: string; method?: string; model: string; estUsd: number; estFrom?: 'api' | 'fallback'; estRaw?: string; aspect?: string; status: 'generating' | 'done' | 'failed'; resultId?: string | null; error?: string | null; check?: { ok: boolean; why: string } };
+type TrialRun = { id: string; kind: 'image' | 'video'; at: string; fileId: string; method?: string; model: string; estUsd: number; estFrom?: 'api' | 'fallback'; estRaw?: string; aspect?: string; status: 'generating' | 'done' | 'failed'; resultId?: string | null; compareId?: string | null; error?: string | null; check?: { ok: boolean; why: string } };
 function RetouchTrial() {
   const { data, reload } = useApi<{ capUsd: number; spentUsd: number; leftUsd: number; methods: { key: string; label: string }[]; models: { key: string; label: string }[]; runs: TrialRun[] }>('/api/marketing/retouch-trial');
   const [f, setF] = useState({ fileId: '', method: 'swap_people', model: 'alibaba/qwen-image-3/edit', aspect: 'auto' }); const [busy, setBusy] = useState(false);
@@ -423,8 +457,8 @@ function RetouchTrial() {
     : <a href={`/api/library/${id}/download?inline=1`} target="_blank" rel="noreferrer"><img src={`/api/library/${id}/download?inline=1`} alt="" loading="lazy" className="h-32 w-24 rounded-input border border-line bg-canvas object-cover" /></a>);
   return (
     <details className="mt-3 rounded-input border border-line p-3 text-xs" data-testid="retouch-trial">
-      <summary className="cursor-pointer text-sm font-medium">재변환 시험(관리자) · 쓴 금액 ${data.spentUsd.toFixed(3)} / ${data.capUsd}</summary>
-      <p className="mt-1 text-ink-3">자료실 사진을 사람 지우기·시설 채우기·프리미엄 리뉴얼로 고쳐 &lsquo;마케팅/AI 보정&rsquo;에 새 파일로 저장합니다(원본은 그대로). 실행 전 예상 금액을 읽어 누적 ${data.capUsd}를 넘으면 실행하지 않습니다.</p>
+      <summary className="cursor-pointer text-sm font-medium">사진 보정 시험 칸(관리자) · 쓴 금액 ${data.spentUsd.toFixed(3)} / ${data.capUsd}</summary>
+      <p className="mt-1 text-ink-3">자료실 사진을 사람 바꾸기·사람 지우기·시설 채우기·프리미엄 리뉴얼·광고 사진으로 새로(현장 참고)로 고쳐 &lsquo;마케팅/AI 보정&rsquo;에 새 파일로 저장하고 원본 | 결과 비교 사진도 같이 둡니다(원본은 그대로). 실행 전 예상 금액을 읽어 누적 ${data.capUsd}를 넘으면 실행하지 않습니다.</p>
       <div className="mt-2 flex flex-wrap items-end gap-2">
         <input className={cx(inputCls, 'h-8 w-72 py-1 text-xs')} value={f.fileId} onChange={(e) => setF({ ...f, fileId: e.target.value.trim() })} placeholder="자료실 사진 id" aria-label="자료실 사진 id" data-testid="trial-file" />
         <select className={cx(inputCls, 'h-8 !w-auto py-1 text-xs')} value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })} aria-label="방식">{data.methods.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</select>
@@ -442,10 +476,11 @@ function RetouchTrial() {
           <div className="min-w-0 flex-1 space-y-1">
             <p className="font-medium">{label(r.method)} · {r.model.split('/').slice(-2).join('/')}{r.aspect ? ` · ${r.aspect}` : ''} · 약 ${r.estUsd.toFixed(3)}{r.estFrom === 'fallback' ? '(예상 금액을 못 읽어 보수 단가)' : ''}</p>
             <p className="text-ink-3">{fmtDateTime(r.at)}{r.error ? ` · ${r.error}` : ''}</p>
-            {r.check && <p className={r.check.ok ? 'text-green-700' : 'text-red-700'} data-testid="trial-check">{r.check.ok ? '사람 바꾸기 검사 통과' : '사람 바꾸기 검사 걸림'} — {r.check.why}</p>}
+            {r.check && <p className={r.check.ok ? 'text-green-700' : 'text-red-700'} data-testid="trial-check">{`${r.method === 'ad_new' ? '새 사진' : r.method === 'swap_people' ? '사람 바꾸기' : '광고 품질'} 검사 ${r.check.ok ? '통과' : '걸림'}`} — {r.check.why}</p>}
             {r.estFrom === 'fallback' && r.estRaw && <p className="break-all text-ink-3" data-testid="trial-est-raw">예상 금액 응답: {r.estRaw}</p>}
             <div className="flex flex-wrap gap-1.5">
               {r.status === 'generating' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run({ action: 'check', runId: r.id })}>다시 확인</Button>}
+              {r.compareId && <a className="inline-flex h-8 items-center rounded-input border border-line px-2 text-ink-2 hover:bg-canvas" href={`/api/library/${r.compareId}/download?inline=1`} target="_blank" rel="noreferrer" data-testid="trial-compare">원본 | 결과 비교 사진</a>}
               {r.kind === 'image' && r.resultId && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run({ action: 'video', fileId: r.resultId, seconds: 5, aspect: va })} data-testid="trial-video">이 사진으로 영상 5초({va === 'auto' ? '원본 비율' : va})</Button>}
             </div>
           </div>

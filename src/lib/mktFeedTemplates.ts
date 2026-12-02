@@ -55,13 +55,16 @@ export const feedInput = z.object({
   header: z.string().trim().max(40).nullable().optional(), contact: z.string().trim().max(80).nullable().optional(), kicker: z.string().trim().max(16).nullable().optional(),
   /** 12/03 대표 "다른 업체 이름이 보이지 않도록": 사진에 다른 업체 이름·로고가 보이면 원본은 시안에 안 쓰고(보정본으로), 보정 지시문에 그 글자를 지우라고 넣음 */
   hideBrands: z.boolean().nullable().optional(),
+  /** 12/03 대표 "현장사진을 실사에 가까운 사진으로 리뉴얼 … 광고에 더 적합하게"(데스크톱 #161 ③): 시안 사진 쓰는 방식 —
+   *  original = 원본도 씀(기본, 지금 그대로) · retouch = 원본은 안 씀 → 강하게 보정한 사진 · new = 원본은 안 씀 → 광고 사진으로 새로(현장 참고) 먼저, 검사에 걸리면 강하게 보정 */
+  photoUse: z.enum(['original', 'retouch', 'new']).nullable().optional(),
 });
 export type FeedStored = z.infer<typeof feedInput>;
 /** 저장 값 정리: 틀은 중복 없이 카탈로그 순서로, 빈 글자는 뺌 */
 export function normalizeFeed(i: FeedStored): FeedStored {
   const templates = TEMPLATE_IDS.filter((t) => (i.templates ?? []).includes(t));
   const palette = Object.fromEntries(Object.entries(i.palette ?? {}).filter(([, v]) => !!v).map(([k, v]) => [k, String(v).toUpperCase()]));
-  return { style: i.style ?? null, templates, palette, header: i.header || null, contact: i.contact || null, kicker: i.kicker || null, ...(i.hideBrands ? { hideBrands: true } : {}) };
+  return { style: i.style ?? null, templates, palette, header: i.header || null, contact: i.contact || null, kicker: i.kicker || null, ...(i.hideBrands ? { hideBrands: true } : {}), ...(i.photoUse && i.photoUse !== 'original' ? { photoUse: i.photoUse } : {}) };
 }
 
 export type Kit = { style: StyleId | null; templates: TemplateId[]; bg: string; bg2: string; accent: string; text: string; header: string; contact: string; kicker: string; from: D.ColorFrom | null; hideBrands?: boolean };

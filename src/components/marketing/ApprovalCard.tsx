@@ -108,10 +108,14 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
   // 12/02 대표 '실사 보정·리뉴얼': [보정본으로 다시 만들기] — 시안의 실사를 AI 보정 사본으로 바꿔 같은 글·같은 틀로 새 판(관리자, 생성 비용 한도 안)
   const { user } = useSession(); const admin = user.role === 'owner' || user.role === 'admin';
   const rt = c.quality?.retouch ?? undefined;
-  const [retouching, setRetouching] = useState(false); const [strength, setStrength] = useState<'normal' | 'strong'>('normal');
+  const [retouching, setRetouching] = useState(false); const [strength, setStrength] = useState<'kit' | 'normal' | 'strong' | 'new'>('kit'); // 12/03 #161: 기본 = 브랜드 키트 '시안 사진 쓰는 방식'대로
   const [people, setPeople] = useState<'swap' | 'remove'>('swap'); // 12/03 #158 ①: 사람이 보이는 사진 — 기본 = 다른 사람으로 바꾸기(자세·옷·위치 그대로)
   async function retouch(action: 'start' | 'check') {
-    if (action === 'start' && !confirm('시안에 쓴 실사를 AI 로 보정한 사본으로 바꿔 수정본을 만듭니다.\n' + (strength === 'strong' ? '· 강하게 = 모든 사진을 광고 리뉴얼(강): 조명·색·깊이감을 광고 사진 수준으로, 지저분한 물건·테이프·붙인 안내문 정리 + 색 보정 — 구도·시설 배치는 그대로' : '· 사람이 없는 사진 = 프리미엄 리뉴얼(조명·정돈·화질) — 구도·시설 배치는 그대로') + '\n' + (people === 'swap' ? '· 사람이 보이는 사진 = 다른 사람으로 바꾸기(자세·옷·위치 그대로, 실제 사진처럼) → AI 가 원본과 다른 얼굴인지·깨진 곳이 없는지 다시 보고, 걸리면 승인함에 넣지 않음' : '· 사람이 보이는 사진 = 사람 지우기') + '\n· 사진 1장 약 $0.08~0.15, 이번 달 생성 비용 한도 안에서만\n· 원본 사진은 자료실에 그대로 남습니다\n진행할까요?')) return;
+    const how = strength === 'new' ? '· 광고 사진으로 새로 = 현장 사진은 참고만 — 같은 종류 시설·기기를 광고용 실사로 새로 만듦(배치·조명·각도는 달라질 수 있음, 글자·로고 없음) → AI 가 같은 종류인지·글자·깨진 곳·AI 티를 다시 보고, 걸리면 그 사진만 강하게 보정으로 대신\n· 새로 만든 사진은 \'실제 설치 현장·특정 고객 사례\'로 소개하지 않음(그런 글이면 강하게 보정으로)'
+      : strength === 'strong' ? '· 강하게 = 모든 사진을 광고 리뉴얼(강): 조명·색·깊이감을 광고 사진 수준으로, 지저분한 물건·테이프·붙인 안내문 정리 + 색 보정 — 구도·시설 배치는 그대로'
+      : strength === 'kit' ? '· 브랜드 키트대로 = 키트의 \'시안 사진 쓰는 방식\'(원본도 씀 → 기본 · 원본 안 씀 → 강하게 · 새로 우선 → 광고 사진으로 새로)'
+      : '· 사람이 없는 사진 = 프리미엄 리뉴얼(조명·정돈·화질) — 구도·시설 배치는 그대로';
+    if (action === 'start' && !confirm('시안에 쓴 실사를 AI 로 보정한 사본으로 바꿔 수정본을 만듭니다.\n' + how + '\n' + (people === 'swap' ? '· 사람이 보이는 사진 = 다른 사람으로 바꾸기(자세·옷·위치 그대로, 실제 사진처럼) → AI 가 원본과 다른 얼굴인지·깨진 곳이 없는지 다시 보고, 걸리면 승인함에 넣지 않음' : '· 사람이 보이는 사진 = 사람 지우기') + '\n· 사진 1장 약 $0.08~0.15, 이번 달 생성 비용 한도 안에서만\n· 원본 사진은 자료실에 그대로 남습니다\n진행할까요?')) return;
     setRetouching(true);
     try {
       const r = await api<{ retouch: { status: string; items: { status: string }[]; version?: number; note?: string } | null }>(`/api/marketing/contents/${c.id}/retouch`, { body: { action, strength, people } });
@@ -269,8 +273,8 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
           {!simple && c.status !== 'approved' && media.length > 0 && c.quality?.visual?.by === 'server' && drawable && <Button size="sm" variant="secondary" onClick={() => makeNow(true)} disabled={making} data-testid="card-redraw">{making ? '그리는 중…' : c.brand_templates ? '다른 틀로 다시 그리기' : '브랜드 색으로 다시 그리기'}</Button>}
           {!simple && admin && c.status !== 'approved' && media.length > 0 && c.quality?.visual?.by === 'server' && drawable && rt?.status !== 'running' && <span className="inline-flex items-center gap-1">
             <Button size="sm" variant="secondary" onClick={() => retouch('start')} disabled={retouching} data-testid="card-retouch">{retouching ? '보정 요청 중…' : '보정본으로 다시 만들기'}</Button>
-            <select className={cx(inputCls, 'h-8 !w-auto py-0 text-xs')} value={strength} onChange={(e) => setStrength(e.target.value as 'normal' | 'strong')} aria-label="보정 강도" data-testid="card-retouch-strength">
-              <option value="normal">보정 기본</option><option value="strong">보정 강하게</option></select>
+            <select className={cx(inputCls, 'h-8 !w-auto py-0 text-xs')} value={strength} onChange={(e) => setStrength(e.target.value as 'kit' | 'normal' | 'strong' | 'new')} aria-label="보정 방식" data-testid="card-retouch-strength">
+              <option value="kit">브랜드 키트대로</option><option value="normal">보정 기본</option><option value="strong">보정 강하게</option><option value="new">광고 사진으로 새로(현장 참고)</option></select>
             <select className={cx(inputCls, 'h-8 !w-auto py-0 text-xs')} value={people} onChange={(e) => setPeople(e.target.value as 'swap' | 'remove')} aria-label="사람이 보이는 사진" data-testid="card-retouch-people">
               <option value="swap">사람 바꾸기</option><option value="remove">사람 지우기</option></select></span>}
           {/* #516 (a): 서버가 그린 시안 → Higgsfield AI 이미지로 바꾸기는 크레딧이 들어 따로(제작 요청 카드·한도 확인) */}
@@ -286,8 +290,15 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
           <span>{rt.status === 'running' ? `실사 보정 중 — ${rt.items.filter((x) => x.status !== 'generating').length}/${rt.items.length}장 끝남(약 $${rt.estUsd.toFixed(2)})`
             : rt.status === 'done' ? `보정본 v${rt.version} — ${rt.note ?? ''}` : rt.note ?? '보정본을 만들지 못했습니다'}</span>
           {rt.status === 'running' && admin && <button type="button" className="font-semibold text-brand-700 underline" onClick={() => retouch('check')} disabled={retouching} data-testid="card-retouch-check">{retouching ? '확인 중…' : '보정 확인'}</button>}
-          {/* 12/03 데스크톱 C6: 원본 | 보정 나란히 비교 사진(자료실 '마케팅/AI 보정') */}
-          {rt.items.filter((x) => x.compareId).map((x, k) => <a key={x.compareId!} href={`/api/library/${x.compareId}/download?inline=1`} target="_blank" rel="noreferrer" className="font-semibold text-brand-700 underline" data-testid="card-retouch-compare">{`비교${x.where ? ` ${x.where}` : ` ${k + 1}`}`}</a>)}
+        </div>
+      )}
+      {/* 12/03 데스크톱 C6 · 대표 검수 "지나치기 쉽지 않게": 보정한 사진마다 [원본과 비교] 썸네일 단추(원본 | 보정 나란히 비교 사진을 바로 엶) */}
+      {!simple && rt && rt.items.some((x) => x.compareId) && (
+        <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid="card-retouch-compares">
+          {rt.items.filter((x) => x.compareId).map((x, k) => <a key={x.compareId!} href={`/api/library/${x.compareId}/download?inline=1`} target="_blank" rel="noreferrer"
+            className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-input border border-line bg-white p-1 pr-2 text-xs font-semibold text-brand-700 hover:bg-canvas" data-testid="card-retouch-compare">
+            <img src={`/api/library/${x.compareId}/download?inline=1`} alt="" loading="lazy" className="h-9 w-[72px] shrink-0 rounded object-cover" />
+            <span className="min-w-0 truncate">{`원본과 비교${x.where ? ` · ${x.where}` : ` ${k + 1}`}`}</span></a>)}
         </div>
       )}
       {canAct && !late && c.status !== 'approved' && !noVisual && <p className="mt-1 hidden text-[11px] text-ink-3 md:block">승인해도 바로 공개되지 않습니다 — 게시 시각에 게시(도우미 또는 연결된 채널)합니다.</p>}
