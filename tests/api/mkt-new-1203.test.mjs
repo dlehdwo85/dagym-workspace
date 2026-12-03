@@ -91,8 +91,10 @@ test('④ 재변환 시험 칸: 광고 사진으로 새로 — 참고만·같은
   const s = await st(); const prompt = s.hf.at(-1).body.prompt;
   assert.match(prompt, NEW_HEAD); assert.match(prompt, /same type of facility/); assert.match(prompt, /Show no readable text/); assert.match(prompt, /\nNo people\.\n/);
   assert.doesNotMatch(prompt, /Keep the exact camera position/, '구도 유지 문장 없음(새로 만듦)');
-  // 12/03 대표 검수: 빛번짐·싼 집기(정수기 등)·고급 인테리어 광고 사진 기준
-  assert.match(prompt, /No glare, lens flare/); assert.match(prompt, /water dispensers/); assert.match(prompt, /high-end interior advertising photograph/);
+  // 12/03 대표 검수(빛번짐·싼 집기·고급 광고 사진) → 03:20 데스크톱 실제 결과로 4판: 없앨 물건 이름을 적지 않고 바라는 모습만(적으면 원본에 없던 정수기가 그려짐)
+  assert.match(prompt, /Soft, even, diffused light/); assert.match(prompt, /only the facility's own equipment/); assert.match(prompt, /true-to-life photograph/);
+  assert.match(prompt, /switched off and shows a plain dark screen/, '단말 화면 = 꺼진 화면(글자 비슷한 것이 그려지지 않게)');
+  assert.doesNotMatch(prompt, /\bwater\b|dispenser|cooler|extinguisher|trash|glare|lens flare|face outline/i);
   assert.equal(s.news.length - n0, 1, '새 사진 검사 한 번');
   assert.equal(s.news.at(-1).messages[0].content.filter((x) => x.type === 'image').length, 2, '원본·새 사진 두 장을 함께 보냄');
   assert.equal(run.check.ok, true, JSON.stringify(run.check)); assert.match(run.check.why, /같은 종류 시설·글자 없음/);
@@ -289,14 +291,15 @@ test('12/03 대표 검수: 강하게 보정 지시문에 빛번짐·싼 집기 �
   const l0 = (await st()).looks.length;
   const r = await go(id, { strength: 'strong' });
   const h = (await st()).hf[0].body.prompt;
-  assert.match(h, /^Re-shoot this exact place/); assert.match(h, /No glare, lens flare/); assert.match(h, /water dispensers/); assert.match(h, /high-end interior advertising photograph/);
+  assert.match(h, /^Re-shoot this exact place/); assert.match(h, /Soft, even, diffused light/); assert.match(h, /only the facility's own equipment/); assert.match(h, /high-end interior advertising photograph/);
+  assert.doesNotMatch(h, /\bwater\b|dispenser|cooler|extinguisher|polished floors|glare/i, '4판: 없앨 물건 이름·번들거리는 바닥 없음');
   assert.equal((await st()).looks.length - l0, 1, '광고 품질 검사 한 번');
   assert.equal(r.body.retouch.status, 'failed', JSON.stringify(r.body.retouch));
   assert.match(r.body.retouch.note, /1장은 광고 품질 검사에서 걸려 넣지 않음/); assert.match(r.body.retouch.note, /빛번짐 남음·싸 보이는 집기 남음/);
   assert.equal((await now(id)).current_version, 1, '걸리면 승인함에 안 올림');
   const bad = r.body.retouch.items[0];
   const [f] = await sql`select meta from library_files where id = ${bad.resultId}`;
-  assert.deepEqual([f.meta.retouch.check, f.meta.retouch.pv, f.meta.lookCheck.glare], ['fail', 3, true]);
+  assert.deepEqual([f.meta.retouch.check, f.meta.retouch.pv, f.meta.lookCheck.glare], ['fail', 4, true]);
   // 다시(검사 통과) → 새 판
   await ctl({ hfReset: true });
   const r2 = await go(id, { strength: 'strong' });
@@ -311,4 +314,28 @@ test('12/03 대표 검수: 강하게 보정 지시문에 빛번짐·싼 집기 �
   assert.deepEqual([next.resultId, next.check.ok], [bad.resultId, false]); assert.match(next.check.why, /빛번짐 남음/);
   const trial = v.items.find((x) => x.trial);
   assert.ok(trial && trial.method === '광고 사진으로 새로(현장 참고)' && trial.staged && trial.check, JSON.stringify(trial));
+  // 12/03 03:20 데스크톱: 걸린 보정본은 사진 목록(시안·블로그·원고 후보)에서 빠지고 통과한 보정본은 그대로
+  const ids = (await ctx.owner.ok('GET', '/api/marketing/photos')).items.map((x) => x.id);
+  assert.ok(!ids.includes(bad.resultId), '걸린 보정본은 사진 목록에서 뺌'); assert.ok(ids.includes(r2.body.retouch.items[0].resultId), '통과한 보정본은 그대로');
+});
+
+test('12/03 03:20 데스크톱: [보정 확인] — 다른 곳이 결과를 받는 중이면 지금 상태만(두 번 받거나 강하게 보정을 두 번 보내지 않음) · 끝나면 맡아 둔 표시 지움', async () => {
+  const hall = await lib('하이링크 커뮤니티 홀.jpg', { vision: V({ caption: '커뮤니티 홀' }), tags: ['하이링크', '홀'] });
+  const id = await drafted('E2E 홀 안내', { cover: hall, pages: [{ role: 'problem', title: '문의', body: '앱에서 바로' }, { role: 'cta', title: '지금 예약해 보세요', body: '' }] });
+  await ctl({ hfReset: true, hfPolls: 100, hfMode: null, hfEstimateUsd: '0.075', anthropicReset: true });
+  const r = await act(id, { action: 'start', strength: 'new' });
+  assert.equal(r.body.retouch.status, 'running', JSON.stringify(r.body.retouch));
+  const busy = async () => (await sql`select quality->'retouch' ? 'busyUntil' as b from mkt_contents where id = ${id}`)[0].b;
+  assert.equal(await busy(), false, '접수 뒤 맡아 둔 표시 지움');
+  await ctl({ hfFinishAll: true });
+  await sql`update mkt_contents set quality = jsonb_set(quality, '{retouch,busyUntil}', to_jsonb((now() + interval '60 seconds')::text)) where id = ${id}`;
+  const n0 = (await st()).news.length;
+  const r1 = await act(id, { action: 'check' });
+  assert.deepEqual([r1.body.retouch.status, r1.body.retouch.items.map((x) => x.status)], ['running', ['generating']], '다른 곳이 받는 중 → 지금 상태만');
+  assert.equal((await st()).news.length, n0, '검사도 안 함');
+  await sql`update mkt_contents set quality = quality #- '{retouch,busyUntil}' where id = ${id}`;
+  const r2 = await act(id, { action: 'check' });
+  assert.equal(r2.body.retouch.status, 'done', JSON.stringify(r2.body.retouch));
+  assert.equal((await st()).news.length - n0, 1, '새 사진 검사 한 번');
+  assert.equal(await busy(), false, '끝나면 맡아 둔 표시 지움');
 });

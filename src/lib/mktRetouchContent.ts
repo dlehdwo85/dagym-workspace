@@ -33,13 +33,19 @@ type Item = { src: string; where: string; method: Method; aspect: string; estUsd
   status: 'generating' | 'done' | 'failed'; resultId?: string | null; error?: string | null; pv?: number; compareId?: string | null; hold?: boolean; swap?: boolean; check?: { ok: boolean; why: string };
   /** 12/03 #161: new = 새로 만든 사진에 사람을 둠(사진에 사람 허용) · fellBack = 이 새 사진 대신 강하게 보정을 보냄 · fallback = 대신 보낸 강하게 보정 */ people?: boolean; fellBack?: boolean; fallback?: boolean };
 export type RetouchState = { v: 1; status: 'running' | 'done' | 'failed' | 'stale'; auto: boolean; at: string; by: string | null; fromVersion: number; model: string;
-  items: Item[]; estUsd: number; version?: number; note?: string; doneAt?: string; strength?: Strength; people?: People; /** 시작할 때 방식을 바꾼 까닭(판 메모에) */ why?: string };
+  items: Item[]; estUsd: number; version?: number; note?: string; doneAt?: string; strength?: Strength; people?: People; /** 시작할 때 방식을 바꾼 까닭(판 메모에) */ why?: string;
+  /** 결과를 받는 중(이 시각까지 다른 [보정 확인]·정기 실행은 지금 상태만 돌려줌) */ busyUntil?: string };
 
 type Row = { id: string; tenant: string; brand_id: string | null; title: string; channel: string; kind: string | null; created_by: string | null; is_test: boolean | null; current_version: number;
   status: string; quality: any; auto: boolean | null };
 async function contentOf(tenant: string, id: string): Promise<Row | null> {
   const [c] = await db()<Row[]>`select id, tenant, brand_id, title, channel, kind, created_by, is_test, current_version, status, quality, auto from mkt_contents where id = ${id} and tenant = ${tenant}`;
   return c ?? null;
+}
+/** 12/03 03:20 데스크톱([보정 확인]이 30초를 넘음): 결과 받기는 한 곳만 — [보정 확인]과 정기 실행이 같은 사진을 두 번 받거나 강하게 보정을 두 번 보내지(돈) 않게 90초 맡아 둠 */
+async function lease(id: string) {
+  return (await db()`update mkt_contents set quality = jsonb_set(quality, '{retouch,busyUntil}', to_jsonb(${new Date(Date.now() + 90_000).toISOString()}::text))
+    where id = ${id} and quality->'retouch'->>'status' = 'running' and coalesce((quality->'retouch'->>'busyUntil')::timestamptz, 'epoch'::timestamptz) < now() returning id`).length > 0;
 }
 async function saveState(id: string, st: RetouchState) {
   await db()`update mkt_contents set quality = jsonb_set(coalesce(quality, '{}'::jsonb), '{retouch}', ${db().json(st as never)}::jsonb) where id = ${id}`;
@@ -114,7 +120,7 @@ export async function retouchAct(u: SessionUser, id: string, i: z.infer<typeof r
 }
 
 export async function retouchStart(u: SessionUser, id: string, o: { auto?: boolean; strength?: Strength | 'kit'; people?: People } = {}) {
-  const people: People = o.people ?? 'swap';
+  const t0 = Date.now(); const people: People = o.people ?? 'swap';
   const sql = db(); const t = tenantOf(u);
   const c = await contentOf(t, id);
   if (!c) throw notFound('콘텐츠를 찾을 수 없습니다');
@@ -174,42 +180,57 @@ export async function retouchStart(u: SessionUser, id: string, o: { auto?: boole
   await saveState(id, st);
   await audit(sql, u.id, 'mkt.retouch_content', 'mkt_content', id, { tenant: t, auto: !!o.auto, n: items.length, estUsd: st.estUsd, methods: items.map((x) => x.method), people }).catch(() => {});
   if (st.status === 'failed') throw badRequest(st.note!);
-  return retouchCheck(t, id, o.auto ? 0 : 8000); // 12/03 데스크톱: 첫 응답이 30초를 넘으면 요청이 끊김 — 접수 뒤 잠깐만 보고 나머지는 [보정 확인]·정기 실행
+  return retouchCheck(t, id, o.auto ? 0 : 8000, t0); // 12/03 데스크톱: 첫 응답이 30초를 넘으면 요청이 끊김 — 접수 뒤 잠깐만 보고 나머지는 [보정 확인]·정기 실행
 }
 
 /** 진행 확인 — 끝난 사진은 자료실에 저장, 다 끝나면 수정본. waitMs 동안 기다리며 다시 봄 */
-export async function retouchCheck(tenant: string, id: string, waitMs = 0): Promise<{ retouch: RetouchState | null; version?: number }> {
+/** 12/03 03:20 데스크톱([보정 확인]이 30초를 넘을 때가 있음): 사진 한 장 받기(내려받기·AI 설명·검사·비교 사진)가 15~20초 — 한 번 부를 때 시간 예산 안에서만 받고 나머지는 다음 [보정 확인]·정기 실행이 이어서
+ *  t0 = 요청이 시작된 때(보정 시작은 접수에 쓴 시간도 셈) */
+export async function retouchCheck(tenant: string, id: string, waitMs = 0, t0 = Date.now()): Promise<{ retouch: RetouchState | null; version?: number }> {
   const H = await import('./higgsfield');
-  const until = Date.now() + waitMs; let delay = 1500;
+  const room = (ms: number) => Date.now() - t0 < ms;
+  const until = t0 + Math.min(waitMs, 9000); let delay = 1500; let leased = false;
+  const need = (x: Item) => x.method === 'ad_new' && !x.fellBack && (x.status === 'failed' || (x.status === 'done' && x.check?.ok === false));
+  try {
   for (;;) {
     const c = await contentOf(tenant, id);
     if (!c) throw notFound('콘텐츠를 찾을 수 없습니다');
     const st = c.quality?.retouch as RetouchState | undefined;
     if (!st || st.status !== 'running') return { retouch: st ?? null, version: st?.version };
+    if (!leased) { if (!(await lease(id))) return { retouch: st }; leased = true; continue; } // 다른 곳이 받는 중이면 지금 상태만
     const actor = await (await import('./mktAutoVisual')).actorOf(c);
     if (!actor) { st.status = 'failed'; st.note = '자료실에 저장할 사람이 없습니다(활성 계정 없음)'; await saveState(id, st); return { retouch: st }; }
-    let changed = false;
+    let changed = false; let did = 0;
     for (const it of st.items.filter((x) => x.status === 'generating')) {
+      if (!room(did ? 5000 : 9000)) break; // 처음 9초 안에만 받기 시작, 두 장째는 5초 안일 때만(30초 안에 답)
       const s = await H.hfStatus(it.requestId!, it.statusUrl);
       if (!(s.ok && H.HF_TERMINAL.has(s.status))) continue;
-      changed = true;
+      changed = true; did++;
       if (s.status === 'completed' && s.urls[0]) {
         try { const sv = await saveResult(actor, c, it, s.urls[0]); it.resultId = sv.id; it.compareId = sv.compareId; if (sv.check) it.check = sv.check; it.status = 'done'; }
         catch (e: any) { it.status = 'failed'; it.error = String(e?.message ?? e).slice(0, 200); }
       } else { it.status = 'failed'; it.error = s.error ?? s.status; }
     }
     // 12/03 #161 ③(대표 '새로 → 강하게 보정 → 원본 절대 안 씀'): 새로 만든 사진이 실패하거나 검사에 걸리면 그 사진만 강하게 보정으로 한 번 더(한도 안에서)
-    if (st.strength === 'new') for (const it of st.items.filter((x) => x.method === 'ad_new' && !x.fellBack && (x.status === 'failed' || (x.status === 'done' && x.check?.ok === false)))) {
-      it.fellBack = true; changed = true;
-      const fb = await strongFallback(actor, c, st, it).catch((e: any) => String(e?.message ?? e).slice(0, 200));
-      if (typeof fb === 'string') it.error = `${it.error ? `${it.error} · ` : ''}강하게 보정으로 대신 못 함: ${fb}`;
-      else { st.items.push(fb); st.estUsd = Math.round((st.estUsd + fb.estUsd) * 1000) / 1000; }
+    if (st.strength === 'new') {
+      for (const it of st.items.filter(need)) {
+        if (!room(16000)) break; // 대신 보낼 강하게 보정은 다음 [보정 확인]에서(30초 안에 답)
+        it.fellBack = true; changed = true;
+        const fb = await strongFallback(actor, c, st, it).catch((e: any) => String(e?.message ?? e).slice(0, 200));
+        if (typeof fb === 'string') it.error = `${it.error ? `${it.error} · ` : ''}강하게 보정으로 대신 못 함: ${fb}`;
+        else { st.items.push(fb); st.estUsd = Math.round((st.estUsd + fb.estUsd) * 1000) / 1000; }
+      }
+      if (st.items.some(need)) { if (changed) await saveState(id, st); return { retouch: st }; }
     }
-    if (!st.items.some((x) => x.status === 'generating')) { await finish(c, st, actor); return { retouch: st, version: st.version }; }
+    if (!st.items.some((x) => x.status === 'generating')) {
+      if (!room(18000)) { if (changed) await saveState(id, st); return { retouch: st }; } // 시안에 넣고 다시 그리기는 다음 [보정 확인]에서
+      await finish(c, st, actor); return { retouch: st, version: st.version };
+    }
     if (changed) await saveState(id, st);
     if (Date.now() + delay > until) return { retouch: st };
     await new Promise((r) => setTimeout(r, delay)); delay = Math.min(5000, delay * 1.5);
   }
+  } finally { if (leased) await db()`update mkt_contents set quality = quality #- '{retouch,busyUntil}' where id = ${id}`.catch(() => {}); }
 }
 
 /** 12/03 #161: 새로 만든 사진 대신 같은 원본을 '광고 리뉴얼(강)'으로 — 예상 금액이 이번 달 한도 안일 때만, 원장에 셈 */

@@ -151,7 +151,8 @@ export const poolCond = (sql: ReturnType<typeof db>, tenant: string) => sql`libr
     where mi.user_id = library_files.created_by and ti.isolated and not ti.archived and ti.tenant = library_files.tenant and uu.role not in ('owner', 'admin')))
   and (coalesce(library_files.source, '') <> 'video_frame' or exists (select 1 from library_files pv where pv.id::text = library_files.meta->'video'->>'id' and pv.tenant = library_files.tenant
     and pv.deleted_at is null and coalesce(pv.security, 'internal') <> 'confidential' and not ('쓰지않음' = any(coalesce(pv.tags, '{}'))) and not coalesce(pv.meta ? 'retouch', false)))
-  and not coalesce(library_files.meta->'retouch' ? 'runId', false)`; // 12/03 데스크톱(c1d60e88 v6 표지 = 재변환 시험 영상 장면): 재변환 시험 결과(사진·영상)와 그 영상에서 뽑은 장면은 시안 사진 후보에서 뺌
+  and not coalesce(library_files.meta->'retouch' ? 'runId', false)
+  and not (coalesce(library_files.source, '') = 'ai_retouch' and coalesce(library_files.meta->'retouch'->>'check', '') = 'fail')`; // 12/03 03:20 데스크톱: 검사에 걸린 보정본은 시안·블로그·원고 사진 목록 어디서도 안 씀(자료실·'사진 보정 결과'에는 '걸림'으로 남음) // 12/03 데스크톱(c1d60e88 v6 표지 = 재변환 시험 영상 장면): 재변환 시험 결과(사진·영상)와 그 영상에서 뽑은 장면은 시안 사진 후보에서 뺌
 const photoCond = poolCond;
 /** 얼굴이 보인다는데 얼굴 자리(faceBoxes, 빈 목록 포함)를 모르는 사진 */
 const noBoxesCond = (sql: ReturnType<typeof db>) => sql`vision->>'faces' = 'true' and coalesce(jsonb_array_length(case when jsonb_typeof(vision->'faceBoxes') = 'array' then vision->'faceBoxes' end), 0) = 0`;
