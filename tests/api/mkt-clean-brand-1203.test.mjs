@@ -94,7 +94,7 @@ test('3) 지운 뒤 검사에서 글자가 남으면 그 자리만 한 번 더(�
   assert.equal(rr.retry ?? null, null, '다시 지운 결과는 또 다시 지우지 않음(최대 1회)');
   s = await st(); assert.equal(s.hf.length, 2);
   const [out] = await sql`select description, meta from library_files where id = ${rr.resultId}`;
-  assert.match(out.description, /남은 글자 다시 지움/); assert.equal(out.meta.retouch.from, P.photo, '비교·검사는 원본 기준');
+  assert.match(out.description, /남은 글자·물건 다시 지움/); assert.equal(out.meta.retouch.from, P.photo, '비교·검사는 원본 기준');
   assert.equal((await sql`select count(*)::int as n from audit_logs where action = 'mkt.retouch_trial' and detail->>'retryOf' = ${first.id}`)[0].n, 1);
 });
 

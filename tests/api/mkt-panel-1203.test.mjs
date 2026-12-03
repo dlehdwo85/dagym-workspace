@@ -121,7 +121,7 @@ test('B: [보정본으로 다시 만들기] — 보정 대기 원본도 보정(�
   assert.deepEqual(items.map((x) => [x.where, x.src]).sort(), [['2장', P.desk], ['표지(업체명)', P.gate]].sort());
   const s = await st();
   assert.equal(s.hf.length, 2);
-  assert.ok(s.hf.every((h) => /Erase every third-party company name/.test(h.body.prompt) && /Keep these own brand marks/.test(h.body.prompt) && /하이링크/.test(h.body.prompt)), s.hf[0].body.prompt);
+  assert.ok(s.hf.every((h) => /Erase every manufacturer or third-party company name/.test(h.body.prompt) && !/Keep these own brand marks/.test(h.body.prompt) && !/하이링크/.test(h.body.prompt) && /not even a brand name/.test(h.body.prompt)), s.hf[0].body.prompt);
   assert.ok(s.hf.every((h) => /Keep the exact camera position/.test(h.body.prompt) && /Do not add any new text/.test(h.body.prompt)));
   const c = await now(P.id);
   const gateNew = items.find((x) => x.src === P.gate).resultId;
@@ -131,7 +131,7 @@ test('B: [보정본으로 다시 만들기] — 보정 대기 원본도 보정(�
   assert.match(c.note, /다른 업체 이름·로고 지움/);
   assert.match(c.note, /다른 업체 이름을 지운 사본 1장을 비워 둔 자리에 넣음/);
   const [g] = await sql`select vision, meta from library_files where id = ${gateNew}`;
-  assert.equal(g.meta.retouch.pv, 4, '지시문 판(pv) 기록 — 12/03 03:20 바라는 모습만 적은 4판');
+  assert.equal(g.meta.retouch.pv, 5, '지시문 판(pv) 기록 — 12/03 18:40 브랜드 이름을 뺀 5판');
   assert.ok(!(g.vision.brands ?? []).length, `다시 읽은 설명에 다른 업체 이름 없음 — ${JSON.stringify(g.vision)}`);
   // 원본|보정 비교 한 장: AI 보정 폴더 · 사진 풀에는 안 들어감(source ai)
   for (const it of items) {

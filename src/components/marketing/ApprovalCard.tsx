@@ -13,6 +13,7 @@ import { ModeChip } from './ModeToggle';
 import { ChannelPreview, Slides } from './ChannelPreview';
 import { VersionCompare, partsLabel, requestLabel, requestNote, type Revision } from './VersionCompare';
 import { textOk } from '@/lib/mktMediaRules';
+import { EDIT_MODELS } from '@/lib/mktEditModels';
 
 /** 운영실 화면 명세(OPS_ROOM_SCREEN_SPEC 2-2·5절)에 맞춘 승인 카드·라벨 — 승인함·현황이 같이 씀 */
 const KIND: Record<string, string> = { feed: '피드', blog: '블로그', reels: '릴스', video: '생성 영상', shorts: '쇼츠', story: '스토리', photo: '사진 게시물' };
@@ -108,17 +109,18 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
   // 12/02 대표 '실사 보정·리뉴얼': [보정본으로 다시 만들기] — 시안의 실사를 AI 보정 사본으로 바꿔 같은 글·같은 틀로 새 판(관리자, 생성 비용 한도 안)
   const { user } = useSession(); const admin = user.role === 'owner' || user.role === 'admin';
   const rt = c.quality?.retouch ?? undefined;
-  const [retouching, setRetouching] = useState(false); const [strength, setStrength] = useState<'kit' | 'normal' | 'strong' | 'new'>('kit'); // 12/03 #161: 기본 = 브랜드 키트 '시안 사진 쓰는 방식'대로
+  const [retouching, setRetouching] = useState(false); const [strength, setStrength] = useState<'kit' | 'normal' | 'strong' | 'new' | 'clean_strong'>('kit'); const [model, setModel] = useState('kit'); // 12/03 #168: 모델 — 기본 = 브랜드 키트 '보정 모델' // 12/03 #161: 기본 = 브랜드 키트 '시안 사진 쓰는 방식'대로
   const [people, setPeople] = useState<'swap' | 'remove'>('swap'); // 12/03 #158 ①: 사람이 보이는 사진 — 기본 = 다른 사람으로 바꾸기(자세·옷·위치 그대로)
   async function retouch(action: 'start' | 'check') {
     const how = strength === 'new' ? '· 광고 사진으로 새로 = 현장 사진은 참고만 — 같은 종류 시설·기기를 광고용 실사로 새로 만듦(배치·조명·각도는 달라질 수 있음, 글자·로고 없음) → AI 가 같은 종류인지·글자·깨진 곳·AI 티를 다시 보고, 걸리면 그 사진만 강하게 보정으로 대신\n· 새로 만든 사진은 \'실제 설치 현장·특정 고객 사례\'로 소개하지 않음(그런 글이면 강하게 보정으로)'
+      : strength === 'clean_strong' ? '· 2단계 = AI 가 지울 것(제조사 상표 글자·바닥 소화기·신발장·안내문 등)을 골라 먼저 지운 뒤(Qwen) 그 결과에 광고 리뉴얼(강) — 검사에서 남은 글자·물건은 한 번 더 지움 · 소화기를 지운 사진은 연출 컷으로 기록'
       : strength === 'strong' ? '· 강하게 = 모든 사진을 광고 리뉴얼(강): 조명·색·깊이감을 광고 사진 수준으로, 지저분한 물건·테이프·붙인 안내문 정리 + 색 보정 — 구도·시설 배치는 그대로'
       : strength === 'kit' ? '· 브랜드 키트대로 = 키트의 \'시안 사진 쓰는 방식\'(원본도 씀 → 기본 · 원본 안 씀 → 강하게 · 새로 우선 → 광고 사진으로 새로)'
       : '· 사람이 없는 사진 = 프리미엄 리뉴얼(조명·정돈·화질) — 구도·시설 배치는 그대로';
     if (action === 'start' && !confirm('시안에 쓴 실사를 AI 로 보정한 사본으로 바꿔 수정본을 만듭니다.\n' + how + '\n' + (people === 'swap' ? '· 사람이 보이는 사진 = 다른 사람으로 바꾸기(자세·옷·위치 그대로, 실제 사진처럼) → AI 가 원본과 다른 얼굴인지·깨진 곳이 없는지 다시 보고, 걸리면 승인함에 넣지 않음' : '· 사람이 보이는 사진 = 사람 지우기') + '\n· 사진 1장 약 $0.08~0.15, 이번 달 생성 비용 한도 안에서만\n· 원본 사진은 자료실에 그대로 남습니다\n진행할까요?')) return;
     setRetouching(true);
     try {
-      const r = await api<{ retouch: { status: string; items: { status: string }[]; version?: number; note?: string } | null }>(`/api/marketing/contents/${c.id}/retouch`, { body: { action, strength, people } });
+      const r = await api<{ retouch: { status: string; items: { status: string }[]; version?: number; note?: string } | null }>(`/api/marketing/contents/${c.id}/retouch`, { body: { action, strength, people, model } });
       const st = r.retouch;
       if (st?.status === 'done') toast.ok(`보정본 v${st.version}을 올렸습니다 — 실사 ${st.items.filter((x) => x.status === 'done').length}장 보정`);
       else if (st?.status === 'running') toast.info(`보정하는 중 — 실사 ${st.items.length}장(보통 1~3분). 잠시 뒤 [보정 확인]`);
@@ -273,8 +275,10 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
           {!simple && c.status !== 'approved' && media.length > 0 && c.quality?.visual?.by === 'server' && drawable && <Button size="sm" variant="secondary" onClick={() => makeNow(true)} disabled={making} data-testid="card-redraw">{making ? '그리는 중…' : c.brand_templates ? '다른 틀로 다시 그리기' : '브랜드 색으로 다시 그리기'}</Button>}
           {!simple && admin && c.status !== 'approved' && media.length > 0 && c.quality?.visual?.by === 'server' && drawable && rt?.status !== 'running' && <span className="inline-flex items-center gap-1">
             <Button size="sm" variant="secondary" onClick={() => retouch('start')} disabled={retouching} data-testid="card-retouch">{retouching ? '보정 요청 중…' : '보정본으로 다시 만들기'}</Button>
-            <select className={cx(inputCls, 'h-8 !w-auto py-0 text-xs')} value={strength} onChange={(e) => setStrength(e.target.value as 'kit' | 'normal' | 'strong' | 'new')} aria-label="보정 방식" data-testid="card-retouch-strength">
-              <option value="kit">브랜드 키트대로</option><option value="normal">보정 기본</option><option value="strong">보정 강하게</option><option value="new">광고 사진으로 새로(현장 참고)</option></select>
+            <select className={cx(inputCls, 'h-8 !w-auto py-0 text-xs')} value={strength} onChange={(e) => setStrength(e.target.value as 'kit' | 'normal' | 'strong' | 'new' | 'clean_strong')} aria-label="보정 방식" data-testid="card-retouch-strength">
+              <option value="kit">브랜드 키트대로</option><option value="normal">보정 기본</option><option value="strong">보정 강하게</option><option value="clean_strong">2단계(지운 뒤 광고 리뉴얼(강))</option><option value="new">광고 사진으로 새로(현장 참고)</option></select>
+            <select className={cx(inputCls, 'h-8 !w-auto py-0 text-xs')} value={model} onChange={(e) => setModel(e.target.value)} aria-label="보정 모델" data-testid="card-retouch-model">
+              <option value="kit">모델: 브랜드 키트대로</option>{Object.entries(EDIT_MODELS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
             <select className={cx(inputCls, 'h-8 !w-auto py-0 text-xs')} value={people} onChange={(e) => setPeople(e.target.value as 'swap' | 'remove')} aria-label="사람이 보이는 사진" data-testid="card-retouch-people">
               <option value="swap">사람 바꾸기</option><option value="remove">사람 지우기</option></select></span>}
           {/* #516 (a): 서버가 그린 시안 → Higgsfield AI 이미지로 바꾸기는 크레딧이 들어 따로(제작 요청 카드·한도 확인) */}

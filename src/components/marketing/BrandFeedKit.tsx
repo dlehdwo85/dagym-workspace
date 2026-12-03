@@ -2,8 +2,9 @@
 import { useState } from 'react';
 import { api } from '@/components/client';
 import { Button, cx, inputCls, toast } from '@/components/ui';
+import { EDIT_MODELS } from '@/lib/mktEditModels';
 
-export type Feed = { style?: string | null; templates?: string[]; palette?: { bg?: string | null; bg2?: string | null; accent?: string | null; text?: string | null } | null; header?: string | null; contact?: string | null; kicker?: string | null; hideBrands?: boolean | null; photoUse?: 'original' | 'retouch' | 'new' | null };
+export type Feed = { style?: string | null; templates?: string[]; palette?: { bg?: string | null; bg2?: string | null; accent?: string | null; text?: string | null } | null; header?: string | null; contact?: string | null; kicker?: string | null; hideBrands?: boolean | null; photoUse?: 'original' | 'retouch' | 'new' | null; retouchModel?: string | null; retouchTwoStep?: boolean | null };
 export type FeedCatalog = { templates: { id: string; label: string; desc: string; need: string | null }[]; styles: { id: string; label: string; templates: string[] }[] };
 type Draw = { color: string | null; from: 'feed' | 'video' | 'brand' | 'company' | null };
 type Shot = { template: string; label: string; desc: string; note: string | null; src: string };
@@ -14,7 +15,7 @@ const PALETTE = [['bg', '바탕'], ['bg2', '보조'], ['accent', '포인트'], [
  *  틀을 하나 이상 고르고 저장하면 이 브랜드의 정기 자동 시안은 초안 보관 없이 승인함으로 감. 바탕 색은 시안 그림·제작 프롬프트·카드뉴스가 모두 먼저 읽는 한 곳 */
 export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string; name: string; feed?: Feed | null; draw?: Draw | null }; catalog: FeedCatalog; onSaved: () => void }) {
   const init = brand.feed ?? {};
-  const [f, setF] = useState<Feed>({ style: init.style ?? null, templates: init.templates ?? [], palette: { ...(init.palette ?? {}) }, header: init.header ?? '', contact: init.contact ?? '', kicker: init.kicker ?? '', hideBrands: !!init.hideBrands, photoUse: init.photoUse ?? 'original' });
+  const [f, setF] = useState<Feed>({ style: init.style ?? null, templates: init.templates ?? [], palette: { ...(init.palette ?? {}) }, header: init.header ?? '', contact: init.contact ?? '', kicker: init.kicker ?? '', hideBrands: !!init.hideBrands, photoUse: init.photoUse ?? 'original', retouchModel: init.retouchModel ?? '', retouchTwoStep: !!init.retouchTwoStep });
   const [shots, setShots] = useState<Shot[] | null>(null); const [busy, setBusy] = useState<'' | 'preview' | 'save'>('');
   const pal = f.palette ?? {}; const chosen = new Set(f.templates ?? []);
   const draw = brand.draw ?? { color: null, from: null };
@@ -22,7 +23,7 @@ export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string;
   const pickStyle = (id: string) => { const st = catalog.styles.find((x) => x.id === id); setF({ ...f, style: id || null, templates: st ? st.templates : f.templates }); setShots(null); };
   const toggle = (id: string) => { const n = new Set(chosen); if (n.has(id)) n.delete(id); else n.add(id); setF({ ...f, templates: catalog.templates.map((t) => t.id).filter((x) => n.has(x)) }); setShots(null); };
   const setPal = (k: string, v: string | null) => { setF({ ...f, palette: { ...pal, [k]: v } }); setShots(null); };
-  const payload = () => ({ style: f.style || null, templates: f.templates ?? [], palette: Object.fromEntries(Object.entries(pal).filter(([, v]) => !!v)), header: f.header || null, contact: f.contact || null, kicker: f.kicker || null, hideBrands: !!f.hideBrands, photoUse: f.photoUse && f.photoUse !== 'original' ? f.photoUse : null });
+  const payload = () => ({ style: f.style || null, templates: f.templates ?? [], palette: Object.fromEntries(Object.entries(pal).filter(([, v]) => !!v)), header: f.header || null, contact: f.contact || null, kicker: f.kicker || null, hideBrands: !!f.hideBrands, photoUse: f.photoUse && f.photoUse !== 'original' ? f.photoUse : null, retouchModel: f.retouchModel || null, retouchTwoStep: !!f.retouchTwoStep });
   async function preview() {
     setBusy('preview');
     try { const r = await api<{ images: Shot[] }>(`/api/marketing/auto/brands/${brand.id}/feed-preview`, { body: { feed: payload(), all: !(f.templates ?? []).length } }); setShots(r.images); }
@@ -72,6 +73,18 @@ export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string;
           </select>
           <span className="w-full text-ink-3">원본 안 씀을 고르면 면 배치는 원본 자리를 &lsquo;보정 대기&rsquo;로 비워 두고 [보정본으로 다시 만들기]가 그 자리를 채웁니다. 새로 만든 사진은 &lsquo;실제 설치 현장·특정 고객 사례&rsquo;로 소개하지 않습니다.</span>
         </label>
+        {/* 12/03 17:30 데스크톱 (가)(나): [보정본으로 다시 만들기] '브랜드 키트대로'의 보정 모델·2단계 */}
+        <div className="flex flex-wrap items-center gap-2 text-ink-2">
+          <label className="flex flex-wrap items-center gap-2"><span>보정 모델</span>
+            <select className={cx(sm, '!w-auto')} value={f.retouchModel ?? ''} onChange={(e) => setF({ ...f, retouchModel: e.target.value })} aria-label={`${brand.name} 보정 모델`} data-testid="brand-feed-retouch-model">
+              <option value="">기본({EDIT_MODELS['alibaba/qwen-image-3/edit'].label})</option>
+              {Object.entries(EDIT_MODELS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+            </select></label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" className="size-4 accent-violet-600" checked={!!f.retouchTwoStep} onChange={(e) => setF({ ...f, retouchTwoStep: e.target.checked })} data-testid="brand-feed-retouch-two-step" />
+            <span>강하게 보정은 2단계로(지울 것을 먼저 지운 뒤 광고 리뉴얼(강))</span></label>
+          <span className="w-full text-ink-3">[보정본으로 다시 만들기]에서 &lsquo;브랜드 키트대로&rsquo;를 고르면 이 모델로 보정합니다. 2단계의 지우기는 Qwen 으로 하고, 소화기를 지운 사진은 &lsquo;연출 컷&rsquo;으로 기록합니다.</span>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" size="sm" variant="secondary" onClick={preview} disabled={!!busy} data-testid="brand-feed-preview">{busy === 'preview' ? '그리는 중…' : (f.templates ?? []).length ? '고른 틀 미리보기' : '틀 12종 모두 미리보기'}</Button>
           <Button type="button" size="sm" onClick={save} disabled={!!busy} data-testid="brand-feed-save">{busy === 'save' ? '저장 중…' : '피드 틀 저장'}</Button>

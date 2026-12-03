@@ -79,7 +79,7 @@ export const PHOTO_SOURCES: PhotoSource[] = ['brand', 'screen', 'scenes', 'any']
 const ALLOWED_SCENE = /(출입|입장|들어가|들어서|게이트|출입문|개찰|얼굴\s*인식|안면\s*인식|키오스크|단말기|태블릿|컴퓨터|노트북|모니터|데스크톱|휴대폰|스마트폰|핸드폰|앱\s*화면|키보드|타이핑|업무를\s*보)/;
 export const sceneOk = (r: { vision?: unknown }) => visionOk(r.vision) && ALLOWED_SCENE.test(visionText(r.vision));
 /** ours = 이 회사 모든 브랜드 이름·다른 표기(사진 속 '우리' 표기) · hide = 12/03 브랜드 키트 '사진 속 다른 업체 이름·로고 안 보이게' */
-export type PhotoRule = { own: string[]; src: PhotoSource; strict: boolean; ours?: string[]; hide?: boolean; use?: PhotoUse };
+export type PhotoRule = { own: string[]; src: PhotoSource; strict: boolean; ours?: string[]; hide?: boolean; use?: PhotoUse; /** 12/03 #168 키트 보정 모델·2단계 */ model?: string; twoStep?: boolean };
 /** 12/03 #161 ③ 브랜드 키트 '시안 사진 쓰는 방식' — original = 원본도 씀(기본) · retouch = 원본 안 씀(강하게 보정) · new = 원본 안 씀(광고 사진으로 새로 → 강하게 보정) */
 export type PhotoUse = 'original' | 'retouch' | 'new';
 /** 12/03: 보정 대기 까닭 — face = 직원 얼굴(사람 바꾸기) · raw = 키트가 원본을 안 씀(새로 만들기·강하게 보정) · 없음 = 다른 업체 이름 */
@@ -91,8 +91,9 @@ export async function photoRule(tenant: string, brandId: string | null | undefin
   const src: PhotoSource = PHOTO_SOURCES.includes(me?.video?.photoSource) ? me!.video.photoSource : 'brand';
   const own = me ? brandAliases(me, { site: false }) : [];
   const ours = [...new Set(rows.flatMap((r) => brandAliases(r, { site: false })))];
-  const fd = me?.feed as { hideBrands?: boolean; photoUse?: PhotoUse } | null;
-  return { own, src, strict: rows.length >= 2 && src !== 'any' && own.length > 0, ours, hide: !!fd?.hideBrands, use: fd?.photoUse === 'new' || fd?.photoUse === 'retouch' ? fd.photoUse : 'original' };
+  const fd = me?.feed as { hideBrands?: boolean; photoUse?: PhotoUse; retouchModel?: string; retouchTwoStep?: boolean } | null;
+  return { own, src, strict: rows.length >= 2 && src !== 'any' && own.length > 0, ours, hide: !!fd?.hideBrands, use: fd?.photoUse === 'new' || fd?.photoUse === 'retouch' ? fd.photoUse : 'original',
+    ...(fd?.retouchModel ? { model: fd.retouchModel } : {}), ...(fd?.retouchTwoStep ? { twoStep: true } : {}) };
 }
 /** 앱 화면 캡처 — 자료실 '영상 화면 캡처' 폴더(하위·상위 폴더 이름 포함) 또는 AI 가 화면 캡처로 본 사진 */
 export const isCapture = (r: { folder?: string | null; vision?: unknown }) => /(^|\/)영상 화면 캡처(\/|$)/.test(r.folder ?? '') || (visionOk(r.vision) && r.vision.kind === 'screen');
@@ -129,6 +130,7 @@ async function loadPool(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>): Promise
       case when source = 'ai_retouch' and coalesce(meta->'retouch'->>'pv', '1') = '1' then (select ov.vision from library_files ov where ov.id::text = library_files.meta->'retouch'->>'from' and ov.tenant = library_files.tenant) end as "origVision"
     from library_files where ${poolCond(sql, c.tenant)}
       and not coalesce(meta ? 'closeupBrand', false) -- 12/03 16:40 데스크톱 4): 제조사 글자가 가운데 큰 접사는 후보에서 뺌(넓은 장면 우선) — 사진 판정을 바꾸면 되돌림
+      and coalesce(meta->'retouch'->>'step', '') <> 'erase' -- 12/03 #168: 2단계 보정의 ① 지우기(중간 결과)는 시안에 안 씀
       and (coalesce(meta->'ownerVerdict'->>'ok', '') = 'true' or not (coalesce(source, '') = 'ai_retouch' and meta->'retouch'->>'check' = 'fail'))
       and not ((vision->>'faces' = 'true' or ${noRaw}) and exists (select 1 from library_files rr where rr.tenant = library_files.tenant and rr.source = 'ai_retouch' and rr.meta->'retouch'->>'from' = library_files.id::text
         and rr.deleted_at is null and rr.upload_status = 'ready' and (coalesce(rr.meta->'retouch'->>'check', '') <> 'fail' or coalesce(rr.meta->'ownerVerdict'->>'ok', '') = 'true')

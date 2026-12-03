@@ -146,8 +146,8 @@ test('사진 보정 결과 대표 판단: 쓸 만함 = 검사 걸림·시험 칸
   assert.deepEqual([v.judged, v.differ], [1, 0], '검사 통과 + 쓸 만함 = 같은 판단');
   // 글 보정본(ai_retouch): 검사 통과 → 후보, 안 됨 → 뺌 / 검사 걸림 → 후보 밖, 쓸 만함 → 후보
   const pass = await lib('하이링크 로비 — 프리미엄 리뉴얼.jpg'); const fail = await lib('하이링크 게이트 — 광고 리뉴얼(강).jpg');
-  await sql`update library_files set source = 'ai_retouch', folder = '마케팅/AI 보정', meta = ${sql.json({ retouch: { from: P.photo, kind: 'image', method: 'premium', pv: 4, check: 'pass' } })} where id = ${pass}`;
-  await sql`update library_files set source = 'ai_retouch', folder = '마케팅/AI 보정', meta = ${sql.json({ retouch: { from: P.photo, kind: 'image', method: 'premium_strong', pv: 4, check: 'fail' } })} where id = ${fail}`;
+  await sql`update library_files set source = 'ai_retouch', folder = '마케팅/AI 보정', meta = ${sql.json({ retouch: { from: P.photo, kind: 'image', method: 'premium', pv: 5, check: 'pass' } })} where id = ${pass}`;
+  await sql`update library_files set source = 'ai_retouch', folder = '마케팅/AI 보정', meta = ${sql.json({ retouch: { from: P.photo, kind: 'image', method: 'premium_strong', pv: 5, check: 'fail' } })} where id = ${fail}`;
   let ids = await photoIds();
   assert.ok(ids.includes(pass) && !ids.includes(fail), '처음: 통과만 후보');
   await ctx.owner.ok('POST', '/api/marketing/retouch-results', { resultId: pass, ok: false });

@@ -299,7 +299,7 @@ test('12/03 대표 검수: 강하게 보정 지시문에 빛번짐·싼 집기 �
   assert.equal((await now(id)).current_version, 1, '걸리면 승인함에 안 올림');
   const bad = r.body.retouch.items[0];
   const [f] = await sql`select meta from library_files where id = ${bad.resultId}`;
-  assert.deepEqual([f.meta.retouch.check, f.meta.retouch.pv, f.meta.lookCheck.glare], ['fail', 4, true]);
+  assert.deepEqual([f.meta.retouch.check, f.meta.retouch.pv, f.meta.lookCheck.glare], ['fail', 5, true]);
   // 다시(검사 통과) → 새 판
   await ctl({ hfReset: true });
   const r2 = await go(id, { strength: 'strong' });

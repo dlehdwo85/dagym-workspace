@@ -22,12 +22,13 @@ const fakeMp3 = (sec, hz = 440) => makeMedia(`tone-${sec}-${hz}.mp3`, ['-f', 'la
 export { fakeMp3 };
 // 189차 참고 사진(실사 참고) 생성 결과는 진짜 PNG(서버가 JPEG 로 바꿔 빈 칸에 그림) — 비율별로 한 번만 만듦. 다른 시험의 생성 결과('fakepng')는 그대로
 const pngs = new Map();
-async function fakePng(ar) {
+/** tex = 편집 결과용 잔무늬(바둑판 ±24) — 12/03 #172 선명도 비교가 원본보다 흐리다고 보지 않게. 무늬 없는 부드러운 띠는 __ctl hfSoftOut 으로 */
+async function fakePng(ar, tex = false) {
   const [w, h] = ar === '9:16' ? [720, 1280] : ar === '4:5' || ar === '3:4' ? [864, 1080] : [1024, 1024];
-  const key = `${w}x${h}`; if (pngs.has(key)) return pngs.get(key);
+  const key = `${w}x${h}${tex ? 't' : ''}`; if (pngs.has(key)) return pngs.get(key);
   const sharp = (await import('sharp')).default;
   const raw = Buffer.alloc(w * h * 3);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 3; raw[i] = 90 + ((x * 80) / w) | 0; raw[i + 1] = 110 + ((y * 60) / h) | 0; raw[i + 2] = 130; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 3; const t = tex ? (((x >> 3) + (y >> 3)) % 2 ? 24 : -24) : 0; raw[i] = (90 + ((x * 80) / w) | 0) + t; raw[i + 1] = (110 + ((y * 60) / h) | 0) + t; raw[i + 2] = 130 + t; }
   const out = await sharp(raw, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
   pngs.set(key, out); return out;
 }
@@ -250,7 +251,7 @@ export function startFakeGoogle(port = 3199) {
     if (p.startsWith('/hf-out/')) {
       const job = state.hfJobs[p.slice(8).replace(/\.\w+$/, '')];
       const clip = p.endsWith('.mp4') && job ? fakeClip(job.seconds ?? 5, job.aspect ?? '9:16', !!job.dark) : null;
-      const png = !p.endsWith('.mp4') && job?.ref ? await fakePng(job.aspect) : null;
+      const png = !p.endsWith('.mp4') && job?.ref ? await fakePng(job.aspect, !state.hfSoftOut) : null;
       res.writeHead(200, { 'content-type': p.endsWith('.mp4') ? 'video/mp4' : 'image/png' }); return res.end(clip ?? png ?? Buffer.from(p.endsWith('.mp4') ? 'fakevideo' : 'fakepng'));
     }
     // 189차 가짜 참고 사진 올리기: generate-upload-url 이 준 주소로 PUT(생성 서비스 키 없이, 받은 머리글 그대로) · 올린 사진 주소(public_url)
@@ -339,7 +340,8 @@ export function startFakeGoogle(port = 3199) {
       if ('hfPolls' in body) state.hfPolls = body.hfPolls;
       if (body.hfFinishAll) for (const j of Object.values(state.hfJobs)) j.need = 0; // 12/03: 진행 중인 요청을 다음 상태 조회에서 끝냄
       if (body.hfFinishAll) for (const j of Object.values(state.hfJobs)) j.need = 0; // 12/02 진행 중인 생성을 모두 끝냄(오래 걸린 생성 뒤 [확인] 시험)
-      if (body.hfReset) { state.hf.length = 0; state.hfJobs = {}; state.hfUploads.length = 0; state.hfDarkNext = 0; }
+      if (body.hfReset) { state.hf.length = 0; state.hfJobs = {}; state.hfUploads.length = 0; state.hfDarkNext = 0; state.hfSoftOut = false; }
+      if ('hfSoftOut' in body) state.hfSoftOut = !!body.hfSoftOut;
       if (body.hfEstimateUsd !== undefined) state.hfEstimateUsd = body.hfEstimateUsd;
       if (body.hfEstimateVideoRaw !== undefined) state.hfEstimateVideoRaw = body.hfEstimateVideoRaw;
       if ('hfDarkNext' in body) state.hfDarkNext = body.hfDarkNext; // 초기화 뒤에(같은 호출에서 함께 보낼 때)
