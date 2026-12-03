@@ -172,10 +172,9 @@ export function AssigneePicker({ value, name, onChange, size = 24, role = '담�
 }
 
 /** V12 5번: 담당자 여러 명(체크). 대표 10/23 #475: 2명 이상이면 기본 = 한 업무를 함께 담당(첫 사람 = 주 담당), '각자 1건씩'도 고를 수 있음. 빈 배열 = 담당자 없음 */
-export function MultiAssigneePicker({ values, onChange, mode = 'together', onMode, openKey = 0 }: { values: string[]; onChange: (ids: string[]) => void; mode?: 'together' | 'each'; onMode?: (m: 'together' | 'each') => void; openKey?: number }) {
+export function MultiAssigneePicker({ values, onChange, mode = 'together', onMode }: { values: string[]; onChange: (ids: string[]) => void; mode?: 'together' | 'each'; onMode?: (m: 'together' | 'each') => void }) {
   const { dir, user } = useSession();
   const [open, setOpen] = useState(false);
-  useEffect(() => { if (openKey) setOpen(true); }, [openKey]); // 12/03 대표: 공동 업무 줄에서 한 명만 고르고 저장하면 고르기 창을 연다
   const [q, setQ] = useState('');
   const ref = useRef<HTMLButtonElement>(null);
   const people = [...dir.users].sort((a, b) => (a.id === user.id ? -1 : b.id === user.id ? 1 : a.name.localeCompare(b.name, 'ko')));
@@ -204,6 +203,37 @@ export function MultiAssigneePicker({ values, onChange, mode = 'together', onMod
         {values.length > 0 && <button type="button" onClick={() => onChange([])} className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-sm text-ink-2 hover:bg-slate-50"><UserRound className="size-4" />담당자 없음</button>}
       </Popover>
     </span>
+  );
+}
+
+/** #170(대표 12/03 '공동 업무 묶음 추가 줄 — 담당자 여러 명 고르기가 열린 상태로'): 함께 맡을 사람 칩이 처음부터 펼쳐져 있음.
+ *  누르면 고름·다시 누르면 뺌, 처음 고른 사람 = 주 담당. 사람이 많으면 이름 검색, 칸은 높이 제한(안에서 스크롤) */
+function CollabPeople({ values, onChange, nudge }: { values: string[]; onChange: (ids: string[]) => void; nudge: number }) {
+  const { dir, user } = useSession();
+  const [q, setQ] = useState('');
+  const box = useRef<HTMLDivElement>(null);
+  const people = [...dir.users].sort((a, b) => (a.id === user.id ? -1 : b.id === user.id ? 1 : a.name.localeCompare(b.name, 'ko')));
+  const shown = people.filter((u) => !q || u.name.includes(q) || (u.title ?? '').includes(q));
+  // 한 명만 고르고 저장을 누르면: 칸을 보이게 하고 아직 안 고른 첫 사람에 초점
+  useEffect(() => { if (!nudge || !box.current) return; box.current.scrollIntoView({ block: 'nearest' }); (box.current.querySelector('button[aria-pressed="false"]') as HTMLButtonElement | null)?.focus(); }, [nudge]);
+  return (
+    <div className="px-3 pb-2 pl-12" data-testid="collab-people">
+      <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="text-xs font-semibold text-ink">함께 맡을 사람</span>
+        <span className={cx('text-[11px]', values.length < 2 ? 'text-violet-700' : 'text-ink-3')} data-testid="collab-people-count">{values.length}명 선택 · 2명 이상, 처음 고른 사람이 주 담당</span>
+        {people.length > 8 && <input className="h-7 w-32 rounded-input border border-line px-2 text-xs" placeholder="이름·직책 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="함께 맡을 사람 검색" />}
+      </div>
+      <div ref={box} className="flex max-h-[7.5rem] flex-wrap gap-1.5 overflow-y-auto" role="group" aria-label="함께 맡을 사람">
+        {shown.map((u) => { const on = values.includes(u.id); const i = values.indexOf(u.id); return (
+          <button key={u.id} type="button" aria-pressed={on} onClick={() => onChange(on ? values.filter((x) => x !== u.id) : [...values, u.id])} data-testid="collab-person"
+            title={i === 0 ? '주 담당' : undefined}
+            className={cx('inline-flex h-9 min-w-0 max-w-[11rem] shrink-0 items-center gap-1.5 rounded-full border pl-1 pr-2.5 text-xs sm:h-8', on ? 'border-brand-600 bg-brand-50 font-semibold text-brand-700' : 'border-line bg-white text-ink-2 hover:bg-slate-50')}>
+            <Avatar id={u.id} name={u.name} size={22} /><span className="min-w-0 truncate">{u.name}{u.id === user.id ? ' (나)' : ''}</span>
+            {on && <Check className="size-3.5 shrink-0" aria-hidden />}
+          </button>); })}
+        {!shown.length && <span className="text-xs text-ink-3">찾는 사람이 없습니다</span>}
+      </div>
+    </div>
   );
 }
 
@@ -327,7 +357,7 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
   async function submit(raw?: string, refocus = true) {
     const t = (raw ?? input.current?.value ?? title).trim();
     if (!t || busyRef.current) return;
-    if (needMore) { setPickKey((k) => k + 1); return; } // 공동 업무: 함께 맡을 사람부터(제목은 그대로)
+    if (needMore) { setPickKey((k) => k + 1); return; } // 공동 업무: 함께 맡을 사람부터(제목은 그대로) — 펼쳐 둔 칸으로 초점
     busyRef.current = true; setBusy(true); setErr(null);
     // 속도: 누르는 즉시 입력칸을 비워 다음 업무를 바로 쓸 수 있게(실패하면 되돌림)
     const keepRrule = rrule;
@@ -395,12 +425,13 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
         {title.trim() && <button type="submit" className="h-11 shrink-0 rounded-input bg-brand-600 px-4 text-sm font-semibold text-white shadow-card active:scale-95 sm:h-8 sm:px-3" data-testid="inline-save">{needMore ? '함께 맡을 사람 고르기' : assignees.length > 1 ? (multiMode === 'each' ? `${assignees.length}명에게 각각 만들기` : `${assignees.length}명 함께 담당 · 저장`) : '저장'}</button>}
         {busy && <span className="shrink-0 text-xs text-ink-3" data-testid="inline-saving">저장 중…</span>}
       </div>
+      {collab && <CollabPeople values={assignees} onChange={setAssignees} nudge={pickKey} />}
       {showChips && (
         // V11 4번: 글자 있는 칩, 길면 2줄로 감김(가로 스크롤 없음)
         <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2 pl-12" data-testid="inline-chips">
           {/* 대표(10/16): 요청자 = 로그인한 사람 고정 — 만들 때 고르는 칸 없음(바꾸려면 업무 상세에서) */}
           <DuePicker value={due} onChange={back(setDue)} label="새 업무 마감일" time={dueTime} onTime={setDueTime} emptyText="마감 없음" />
-          <span className="inline-flex items-center gap-1"><span className="text-[11px] text-ink-3">{collab ? '함께 담당' : '담당'}</span><MultiAssigneePicker values={assignees} onChange={setAssignees} mode={multiMode} onMode={setMultiMode} openKey={pickKey} /></span>
+          {!collab && <span className="inline-flex items-center gap-1"><span className="text-[11px] text-ink-3">담당</span><MultiAssigneePicker values={assignees} onChange={setAssignees} mode={multiMode} onMode={setMultiMode} /></span>}
           {needMore && !!title.trim() && <span className="text-[11px] text-violet-700" data-testid="inline-collab-hint">함께 맡을 사람을 2명 이상 고르세요</span>}
           <RepeatChip value={rrule} anchorDate={due} onChange={back(setRrule)} />
           <BellChip value={remind} onChange={setRemind} />

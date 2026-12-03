@@ -75,21 +75,29 @@ export async function coAssign({ owner, staff, ctx, sql, BASE, SHOTS }) {
   for (let i = 0; i < await people.count(); i++) assert.ok(await firstIsAdd(people.nth(i).getByTestId('task-list').first()), `사람별 묶음 ${i + 1} 추가 줄이 맨 위`);
   const cAdd = topBox.getByTestId('inline-add');
   assert.equal(await cAdd.getAttribute('data-collab'), '1');
+  // #170(대표 12/03 '담당자 여러 명 고르기가 열린 상태로'): 제목을 쓰기 전부터 '함께 맡을 사람' 칩이 펼쳐져 있음(창을 열 필요 없음)
+  const panel = cAdd.getByTestId('collab-people');
+  await panel.waitFor();
+  const chips = panel.getByTestId('collab-person');
+  assert.ok((await chips.count()) >= 3, '회사 사람 칩');
+  assert.equal(await chips.filter({ hasText: '(나)' }).getAttribute('aria-pressed'), 'true', '나는 처음부터 고름(주 담당)');
+  assert.match(await cAdd.getByTestId('collab-people-count').innerText(), /^1명 선택/);
+  assert.equal(await cAdd.getByTestId('assignee-picker').count(), 0, '공동 업무 줄은 담당 칩(창) 대신 펼친 칸');
   await cAdd.getByLabel('업무 추가 제목').fill('E2E 공동 업무 줄 추가');
   await cAdd.getByTestId('inline-collab-hint').waitFor();
-  await cAdd.getByTestId('inline-save').click(); // '함께 맡을 사람 고르기'
-  const pick = owner.getByRole('dialog', { name: '담당자 선택 (여러 명 가능)' });
-  await pick.waitFor();
+  await cAdd.getByTestId('inline-save').click(); // '함께 맡을 사람 고르기' → 저장하지 않고 펼친 칸의 아직 안 고른 첫 사람에 초점
+  await owner.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'collab-person' && document.activeElement.getAttribute('aria-pressed') === 'false');
   assert.equal((await sql`select count(*)::int n from tasks where title = 'E2E 공동 업무 줄 추가'`)[0].n, 0, '한 명만이면 저장하지 않음');
-  await pick.getByRole('menuitemcheckbox', { name: /이직원/ }).click();
-  await owner.locator('div.fixed.inset-0.z-\\[70\\]').click({ position: { x: 4, y: 4 } });
+  await chips.filter({ hasText: '이직원' }).first().click();
+  assert.match(await cAdd.getByTestId('collab-people-count').innerText(), /^2명 선택/);
   await cAdd.getByRole('button', { name: '2명 함께 담당 · 저장' }).click();
   await topBox.getByTestId('collab-row').filter({ hasText: 'E2E 공동 업무 줄 추가' }).first().waitFor();
   const [nt] = await sql`select id, assignee_id from tasks where title = 'E2E 공동 업무 줄 추가' and deleted_at is null`;
   assert.equal(nt.assignee_id, ctx.ownerId, '주 담당 = 만든 사람');
   assert.deepEqual((await sql`select user_id from task_assignees where task_id = ${nt.id}`).map((r) => r.user_id), [ctx.staffA.id], '함께 담당 = 고른 사람');
-  for (const w of [1366, 390]) {
+  for (const w of [1280, 768, 390, 360]) { // #170 4폭 겹침 검사(펼친 '함께 맡을 사람' 칸 포함)
     await owner.setViewportSize({ width: w, height: w > 500 ? 900 : 844 });
+    await panel.waitFor();
     await topBox.evaluate((el) => el.scrollIntoView({ block: 'start' }));
     const ov = await findOverlaps(owner); assert.equal(ov.count, 0, `${w}px ${overlapText(ov)}`);
     await topBox.screenshot({ path: `${SHOTS}/1203-collab-add-${w}.png` });

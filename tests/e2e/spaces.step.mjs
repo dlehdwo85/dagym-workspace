@@ -11,6 +11,72 @@ async function go(page, act, url) {
     try { await page.waitForURL(url, { timeout: 10_000, waitUntil: 'commit' }); return; } catch (e) { if (k >= 5) throw e; }
   }
 }
+/** #169(대표 12/03 '절충안'): 같은 날 다른 공간·메뉴를 다녀오면 보던 화면(메뉴·거르기·스크롤) 그대로 · 지금 공간 탭을 다시 누르면 홈 ·
+ *  지금 메뉴를 다시 누르면 그 메뉴 첫 모습 · 날짜가 바뀐 기록은 안 씀(홈) — 끝나면 업무 홈('/')에, 영업의 마지막 화면 = 영업 홈 */
+async function spacesLastView(owner, BASE, SHOTS) {
+  const aside = owner.locator('aside');
+  const lit = async () => (await aside.locator('a[aria-current="page"]').allInnerTexts()).map((x) => x.replace(/\d+$/, '').trim());
+  await owner.setViewportSize({ width: 1366, height: 420 }); // 짧은 화면 = 스크롤할 거리
+  // ⓪ 영업의 마지막 화면은 공통 화면(관리 › 사용자 관리)이었음 → Ctrl+2 = 그 화면 그대로, 공간도 영업
+  await go(owner, () => owner.keyboard.press('Control+2'), /\/admin\/users$/);
+  await owner.waitForFunction(() => document.querySelector('[data-testid="space-current"]')?.textContent === '워크인 · 영업');
+  // ① 영업 › 영업 기회 허브에서 거르기(대상 아님·완료 + 세대수 많은 순) · 스크롤
+  await go(owner, () => aside.getByRole('link', { name: '영업 기회 허브' }).click(), /\/s\/sales\/hub/);
+  await owner.getByTestId('hub-toolbar').waitFor();
+  await owner.getByTestId('hub-box-archive').click();
+  await owner.getByTestId('hub-sort').selectOption('households');
+  await owner.waitForFunction(() => /box=archive/.test(location.search) && /sort=households/.test(location.search));
+  const hubUrl = await owner.evaluate(() => location.pathname + location.search);
+  const y0 = await owner.evaluate(() => { const max = document.documentElement.scrollHeight - innerHeight; window.scrollTo(0, Math.max(0, Math.min(180, max))); return Math.round(window.scrollY); });
+  const atUrl = (u) => (url) => url.pathname + url.search === u;
+  // ② 업무 공간에 갔다가 영업 탭 → 허브 그대로(거르기·스크롤·왼쪽 메뉴 강조)
+  await go(owner, () => owner.getByTestId('space-tab-work').click(), `${BASE}/`);
+  assert.equal(await owner.getByTestId('space-current').textContent(), '워크인 · 업무');
+  await go(owner, () => owner.getByTestId('space-tab-sales').click(), atUrl(hubUrl));
+  await owner.getByTestId('hub-toolbar').waitFor();
+  assert.equal(await owner.getByTestId('space-current').textContent(), '워크인 · 영업');
+  assert.equal(await owner.getByTestId('hub-sort').inputValue(), 'households', '정렬 그대로');
+  assert.equal(await owner.getByTestId('hub-box-archive').getAttribute('aria-pressed'), 'true', '대상 아님·완료 그대로');
+  assert.deepEqual(await lit(), ['영업 기회 허브'], '되살린 화면도 왼쪽 메뉴 강조는 그 메뉴 하나');
+  if (y0 > 20) await owner.waitForFunction((y) => Math.abs(window.scrollY - y) <= 4, y0, { timeout: 6000 });
+  await owner.screenshot({ path: `${SHOTS}/app-space/restore-hub-1366.png` });
+  // ③ 공통 메뉴(캘린더)를 다녀와 왼쪽 메뉴 '영업 기회 허브' → 허브 그대로 · 지금 메뉴를 다시 누르면 첫 모습
+  await go(owner, () => owner.getByTestId('nav-common-v3').getByRole('link', { name: '캘린더', exact: true }).click(), /\/calendar$/);
+  assert.equal(await owner.getByTestId('space-current').textContent(), '워크인 · 영업');
+  await go(owner, () => aside.getByRole('link', { name: '영업 기회 허브' }).click(), atUrl(hubUrl));
+  await owner.getByTestId('hub-toolbar').waitFor();
+  assert.deepEqual(await lit(), ['영업 기회 허브']);
+  await go(owner, () => aside.getByRole('link', { name: '영업 기회 허브' }).click(), /\/s\/sales\/hub$/);
+  await owner.waitForFunction(() => document.querySelector('[data-testid="hub-sort"]')?.value === '');
+  // ③-2 스크롤: 긴 화면(설정)을 내려 보다 영업에 갔다 업무 탭 → 같은 화면·같은 위치
+  await go(owner, () => owner.getByTestId('space-tab-work').click(), `${BASE}/`); // 업무에서 마지막으로 보던 화면 = 홈
+  await owner.goto(`${BASE}/settings`);
+  await owner.getByTestId('prefs').waitFor();
+  await owner.waitForFunction(() => document.documentElement.scrollHeight - innerHeight > 400, null, { timeout: 15_000 });
+  const longUrl = await owner.evaluate(() => location.pathname + location.search);
+  const y1 = await owner.evaluate(() => { window.scrollTo(0, 360); return Math.round(window.scrollY); });
+  assert.ok(y1 > 300, `설정 화면 스크롤 ${y1}`);
+  await go(owner, () => owner.getByTestId('space-tab-sales').click(), /\/s\/sales\/hub$/);
+  await go(owner, () => owner.getByTestId('space-tab-work').click(), atUrl(longUrl));
+  await owner.getByTestId('prefs').waitFor();
+  assert.equal(await owner.getByTestId('space-current').textContent(), '워크인 · 업무');
+  await owner.waitForFunction((y) => Math.abs(window.scrollY - y) <= 4, y1, { timeout: 6000 }).catch(() => {});
+  assert.ok(Math.abs((await owner.evaluate(() => window.scrollY)) - y1) <= 4, `돌아온 위치 ${await owner.evaluate(() => window.scrollY)} = 보던 위치 ${y1}`);
+  await go(owner, () => owner.getByTestId('space-tab-sales').click(), /\/s\/sales\/hub$/);
+  // ④ 영업에 있을 때 영업 탭을 다시 누르면 영업 홈
+  await go(owner, () => owner.getByTestId('space-tab-sales').click(), /\/s\/sales$/);
+  await owner.getByTestId('space-home-sales').waitFor();
+  assert.deepEqual(await lit(), ['홈']);
+  // ⑤ 날짜가 바뀐 기록(어제)은 쓰지 않음 → 업무·영업 모두 홈
+  await go(owner, () => aside.getByRole('link', { name: '영업 기회 허브' }).click(), /\/s\/sales\/hub$/);
+  await owner.evaluate(() => { const v = JSON.parse(sessionStorage.getItem('wos_view_v1')); for (const r of [...Object.values(v.s), ...Object.values(v.p)]) r.d = '2000-01-01'; sessionStorage.setItem('wos_view_v1', JSON.stringify(v)); });
+  await go(owner, () => owner.getByTestId('space-tab-work').click(), `${BASE}/`);
+  await go(owner, () => owner.getByTestId('space-tab-sales').click(), /\/s\/sales$/);
+  await owner.getByTestId('space-home-sales').waitFor();
+  await go(owner, () => owner.keyboard.press('Control+1'), `${BASE}/`);
+  await owner.setViewportSize({ width: 1366, height: 900 });
+}
+
 export async function spaces(ctx) {
   try { await spacesMain(ctx); } finally { await spacesTeardown(ctx).catch(() => {}); }
 }
@@ -36,6 +102,7 @@ async function spacesMain({ browser, desk, owner, staff, BASE, sql, SHOTS }) {
   assert.deepEqual(commonWork.slice(0, 5), ['캘린더', '알림', '메시지', '보낸 메일', '자료실'].filter((l) => commonWork.includes(l)).slice(0, 5), `공통 ${commonWork}`);
   assert.ok(commonWork.includes('보낸 메일'), `공통에 보낸 메일 ${commonWork}`);
   assert.ok(commonWork.includes('연락처') && commonWork.includes('공지'), `공통에 연락처·공지 ${commonWork}`);
+  await owner.evaluate(() => sessionStorage.removeItem('wos_view_v1')); // #169: 앞 단계에서 본 화면 기록 없이(오늘 영업 공간 처음 = 영업 홈)
   await go(owner, () => owner.getByTestId('space-tab-sales').click(), /\/s\/sales$/);
   await owner.getByTestId('space-home-sales').waitFor();
   assert.equal(await owner.getByTestId('space-current').textContent(), '워크인 · 영업');
@@ -64,6 +131,7 @@ async function spacesMain({ browser, desk, owner, staff, BASE, sql, SHOTS }) {
   await spaceIs('워크인 · 업무', '업무 전용 화면(프로젝트)은 업무');
   await go(owner, () => owner.keyboard.press('Control+1'), `${BASE}/`);
   assert.equal(await owner.getByTestId('space-current').textContent(), '워크인 · 업무');
+  await spacesLastView(owner, BASE, SHOTS);
   await go(owner, () => owner.keyboard.press('Control+2'), /\/s\/sales$/);
   await owner.goBack();
   await owner.waitForURL(`${BASE}/`, { timeout: 60_000 });
@@ -94,13 +162,17 @@ async function spacesMain({ browser, desk, owner, staff, BASE, sql, SHOTS }) {
   await go(m, async () => { await sheetOpen('mobile-space-menu', 'profile-menu'); await m.getByTestId('mobile-space-menu').getByRole('link', { name: '데이터 설정' }).tap({ timeout: 8_000 }); }, /\/s\/sales\/sources$/);
   await m.getByTestId('sales-custom').waitFor(); // 로컬 10/19: 직접 추가한 출처(사이트·키워드·엑셀) 칸
   await m.getByTestId('profile-menu').tap();
+  // #169: 이 창에서 업무 공간 화면을 본 적이 없음(처음 연 업무 목록은 마지막 공간 = 영업으로 열림) → 업무 홈
   await go(m, async () => { await sheetOpen('mobile-spaces', 'profile-menu'); await m.getByTestId('mobile-space-work').tap(); }, /\/$/); // 마지막 공간 = 업무로 돌려 둠
   // 대표(10/19): 앱 머리줄 로고·공간 이름 → PC 와 같은 공간 전환 시트(회사 이름·지금 공간 체크)
   await m.getByTestId('mobile-space-switch').tap();
   await m.getByTestId('space-sheet').waitFor();
   await m.getByTestId('sheet-space-work').getByLabel('지금 공간').waitFor();
-  await go(m, async () => { await sheetOpen('space-sheet', 'mobile-space-switch'); await m.getByTestId('sheet-space-sales').tap(); }, /\/s\/sales$/);
+  await go(m, async () => { await sheetOpen('space-sheet', 'mobile-space-switch'); await m.getByTestId('sheet-space-sales').tap(); }, /\/s\/sales\/sources$/); // #169: 영업에서 보던 데이터 설정 그대로
   assert.equal(await m.getByTestId('mobile-space-chip').textContent(), '영업');
+  await m.getByTestId('sales-custom').waitFor();
+  await m.getByTestId('mobile-space-switch').tap();
+  await go(m, async () => { await sheetOpen('space-sheet', 'mobile-space-switch'); await m.getByTestId('sheet-space-sales').tap(); }, /\/s\/sales$/); // #169: 지금 공간을 다시 고르면 영업 홈
   // 로컬 10/19(대표): 앱도 공간 색 — 머리줄 로고(공간 아이콘)·하단 탭 선택 색·강조 버튼이 영업 파랑, 공간 바꾸면 바로
   await m.getByTestId('mobile-space-logo').waitFor();
   const onColor = () => m.getByTestId('mobile-tabs').locator('a.font-bold').first().evaluate((el) => getComputedStyle(el).color);
@@ -118,7 +190,7 @@ async function spacesMain({ browser, desk, owner, staff, BASE, sql, SHOTS }) {
   assert.equal(await m.getByTestId('mobile-space-chip').textContent(), '영업');
   await m.getByTestId('mobile-space-switch').tap();
   await m.getByTestId('sheet-space-sales').getByLabel('지금 공간').waitFor();
-  await go(m, async () => { await sheetOpen('space-sheet', 'mobile-space-switch'); await m.getByTestId('sheet-space-work').tap(); }, /\/$/); // 업무로 돌려 둠
+  await go(m, async () => { await sheetOpen('space-sheet', 'mobile-space-switch'); await m.getByTestId('sheet-space-work').tap(); }, /\/$/); // 업무로 돌려 둠(#169 업무에서 보던 홈 그대로)
   assert.deepEqual(await tabs(), ['홈', '업무', '캘린더', '메시지', '결재']); // 대표 확정 10/22(#422)
   await m.getByTestId('profile-menu').tap();
   const sheet2 = m.getByTestId('more-sheet');

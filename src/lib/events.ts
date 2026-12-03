@@ -143,8 +143,9 @@ export async function listEvents(u: SessionUser, from: Date, to: Date, calendarI
   const attendees = ids.length
     ? await sql<{ event_id: string; user_id: string; name: string; response: string }[]>`
         select a.event_id, a.user_id, u.name, a.response from event_attendees a join users u on u.id = a.user_id
-        where a.event_id = any(${ids}::uuid[])`
-    : [];
+        where a.event_id = any(${ids}::uuid[])
+        order by u.name, a.user_id`
+    : []; // 참석자 차례를 늘 같게(이름순) — 정하지 않으면 응답을 고친 뒤 차례가 바뀜
   // V5 "업무에도 추가"로 연결된 업무 (블록 ✓ 표시·완료 시 취소선)
   const synced = ids.length
     ? await sql<{ event_id: string; id: string; status: string; assignee_id: string | null }[]>`

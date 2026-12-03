@@ -31,6 +31,7 @@ import { TERMS_BASE } from '@/lib/terms';
 import { clearReminders, enableNativePush, initNative, onAppActive, refreshWidget, setNativeBadge } from './native';
 import { PushRehome } from './PushRehome';
 import { restoreScroll, useSheetBack } from './backClose';
+import { lastOfSpace, noteScroll, rememberView, restoreFor, type ViewRec } from './lastView';
 import { QuickAddTask } from './QuickAddTask';
 import { DailyWelcome } from './DailyWelcome';
 import { PermissionIntro } from './PermissionIntro';
@@ -158,6 +159,31 @@ export function AppShell({ session, children }: { session: Sess; children: React
     else { let c: string | null = null; try { c = sessionStorage.getItem('wos_space_ctx') ?? localStorage.getItem('wos_space'); } catch {} if (c && spaces.includes(c as SpaceKey)) setCtxSpace(c as SpaceKey); }
   }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
   const space: SpaceKey = pathSpace !== 'work' ? pathSpace : !workOnly && spaces.includes(ctxSpace) ? ctxSpace : 'work';
+  // #169(대표 12/03 '절충안'): 같은 날 다른 공간·메뉴를 다녀와도 보던 화면(메뉴·탭·거르기·스크롤) 그대로 — 공간·메뉴마다 마지막 화면을 적어 두고(lastView),
+  // 공간 탭·왼쪽 메뉴·하단 탭·더보기 시트 메뉴로 돌아오면 그 화면으로. 다음 날 처음·지금 공간 탭을 다시 누르면 공간 홈, 지금 메뉴를 다시 누르면 그 메뉴 첫 모습
+  const spaceRef = useRef(space); spaceRef.current = space; // Ctrl 1·2·3(한 번 건 키 처리)도 지금 공간으로 판단
+  const pendingView = useRef<ViewRec | null>(null);
+  useEffect(() => {
+    const pv = pendingView.current; pendingView.current = null;
+    if (pv && pv.u === path + (query ? `?${query}` : '')) restoreScroll(pv.y);
+    let sp: SpaceKey = pathSpace;
+    if (pathSpace === 'work' && !workOnly) { let c: string | null = null; try { c = sessionStorage.getItem('wos_space_ctx') ?? localStorage.getItem('wos_space'); } catch {} if (c && spaces.includes(c as SpaceKey)) sp = c as SpaceKey; }
+    rememberView(sp, path, query);
+  }, [path, query]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      noteScroll(window.scrollY); // 다른 화면으로 가기 직전 위치
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.('a[href]');
+      if (!a || !a.closest('[data-menu-restore]') || a.getAttribute('target')) return;
+      const r = restoreFor(a.getAttribute('href') ?? '', location.pathname);
+      if (!r) return;
+      e.preventDefault(); // 링크(Next Link)는 막고 보던 모습으로
+      pendingView.current = r; router.push(r.u);
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [router]);
   const sm = SPACE_META[space];
   // 로컬 10/19(대표): 공간 강조색을 화면 전체(머리줄·하단 탭·강조 버튼·모달)에 — html[data-space] 로 brand 색 변수를 바꿈. 공간을 바꾸면 바로 바뀜
   useEffect(() => { const h = document.documentElement; h.dataset.space = space; return () => { delete h.dataset.space; }; }, [space]);
@@ -177,7 +203,15 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const spaceBadgeN = (sp: SpaceKey) => navC?.sums[sp] ?? spaceInfo.data?.summary[sp]?.badge ?? 0;
   /** 공간 전환 칸 설명 = '업무 41 + 보고 2 = 43'(숫자와 같은 기준 · 로컬 11/26) — 서버 글(괄호 설명 포함)이 지금 숫자와 같으면 그것, 아니면 지금 숫자로 만듦 */
   const spaceText = (sp: SpaceKey) => { const info = spaceInfo.data?.summary[sp]; const live = navC ? spaceBreakdown(navC.counts, sp) : ''; return info && info.badge === spaceBadgeN(sp) ? info.text : live || info?.text || ''; };
-  const goSpace = (sp: SpaceKey) => { setSpaceMenu(false); try { localStorage.setItem('wos_space', sp); } catch {} router.push(SPACE_META[sp].home); };
+  const goSpace = (sp: SpaceKey) => {
+    setSpaceMenu(false); try { localStorage.setItem('wos_space', sp); } catch {}
+    noteScroll(window.scrollY);
+    const r = sp === spaceRef.current ? null : lastOfSpace(sp); // #169: 지금 공간 탭을 다시 누르면·오늘 처음이면 공간 홈
+    if (!r) { router.push(SPACE_META[sp].home); return; }
+    try { sessionStorage.setItem('wos_space_ctx', sp); } catch {} setCtxSpace(sp); // 공통 화면(캘린더 등)을 보던 중이었어도 그 공간으로
+    if (r.u === location.pathname + location.search) { restoreScroll(r.y); return; }
+    pendingView.current = r; router.push(r.u);
+  };
   useEffect(() => { // 앱을 처음 열 때 마지막으로 쓴 공간으로
     if (path !== '/') return;
     let last: string | null = null; try { last = localStorage.getItem('wos_space'); } catch {}
@@ -429,7 +463,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
               ))}
             </div>
           )}
-          <nav className="scrollbar-thin flex-1 space-y-0.5 overflow-y-auto px-2 pb-3" aria-label="주 메뉴">
+          <nav className="scrollbar-thin flex-1 space-y-0.5 overflow-y-auto px-2 pb-3" aria-label="주 메뉴" data-menu-restore>
             {v3 ? <div className={cx('mb-0.5 flex items-center gap-1.5 px-2.5 pb-1 pt-1 text-[11px] font-semibold text-slate-500', collapsed && 'sr-only')} data-testid="nav-space-head"><span className="h-3 w-1 shrink-0 rounded-full" style={{ background: sm.color }} aria-hidden />{sm.short} 메뉴</div>
               : space !== 'work' && !collapsed && <div className="px-2.5 pb-1 pt-0.5 text-[11px] font-semibold text-slate-400">{sm.short}</div>}
             {(v3 ? spaceMenuV3 : space === 'work' ? nav : [...spaceNav, ...commonNav]).map((n, k) => (
@@ -635,7 +669,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
         )}
         {/* 하단 탭 (모바일): 홈 · 업무 · [+] · 캘린더 · 메시지 (+ 정중앙) */}
         {/* 대표 결정(10/19): 가운데 + 버튼 없이 공간마다 같은 크기 5칸 — 4개 메뉴 + 더보기(그 공간 나머지 메뉴·공통·공간 전환·만들기) */}
-        <nav className={cx('fixed bottom-0 left-0 right-0 z-40 grid border-t border-line bg-white pb-[var(--sab)] sm:hidden [[data-chat-room]_&]:hidden', mobileTabs.length >= 5 ? 'grid-cols-5' : 'grid-cols-4')} aria-label="하단 메뉴" data-testid="mobile-tabs" data-space={tabSpace}>
+        <nav className={cx('fixed bottom-0 left-0 right-0 z-40 grid border-t border-line bg-white pb-[var(--sab)] sm:hidden [[data-chat-room]_&]:hidden', mobileTabs.length >= 5 ? 'grid-cols-5' : 'grid-cols-4')} aria-label="하단 메뉴" data-menu-restore data-testid="mobile-tabs" data-space={tabSpace}>
           {mobileTabs.map((n) => <TabLink key={n.href} n={n} on={n.match ? n.match.some((m) => path.startsWith(m)) : active(n.href)} badge={n.badge || menuBadge(n.href)} quiet={!n.badge && !!menuBadge(n.href)} why={(n.badge || menuBadge(n.href)) && n.href !== '/messages' ? menuWhy(n.href) : undefined} />)}
         </nav>
         {/* 대표 10/20 16:20 (#106) 휴대폰 오른쪽 아래 말풍선 — 최근 대화방 바로·안 읽은 수·길게 누르면 AI 비서, 대화방·키보드·알람 띠에서 숨김 */}
@@ -663,7 +697,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
         {more && (
           <div className="fixed inset-0 z-50 bg-slate-900/40 sm:hidden" onClick={() => setMore(false)}>
             {/* 로컬 검수 10/17: 공간 카드가 더해져 화면보다 길어짐 → 화면 90% 까지만, 안에서 스크롤(맨 위 프로필·공간부터 보임) */}
-            <div className="absolute bottom-0 left-0 right-0 max-h-[90dvh] animate-fade-up overflow-y-auto overscroll-contain rounded-t-card bg-white p-3 pb-[calc(var(--sab)+16px)]" onClick={(e) => e.stopPropagation()} data-testid="more-sheet">
+            <div className="absolute bottom-0 left-0 right-0 max-h-[90dvh] animate-fade-up overflow-y-auto overscroll-contain rounded-t-card bg-white p-3 pb-[calc(var(--sab)+16px)]" onClick={(e) => e.stopPropagation()} data-testid="more-sheet" data-menu-restore>
               <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-slate-200" />
               <div className="flex items-center gap-3 px-3 py-2">
                 <Avatar id={session.user.id} name={session.user.name} size={40} />
