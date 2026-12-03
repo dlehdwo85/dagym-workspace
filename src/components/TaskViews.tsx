@@ -1098,7 +1098,8 @@ function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAc
                 </button>
               )}
               {!isFolded && !archive && shown.length > 0 && <ListHeader sortBy={sortBy} onSort={onSort} compact />}
-              {!isFolded && <ListView tasks={shown} onPatch={onPatch} hint={gi === 0} tail={showAll ? undefined : addRow} sortable={draggable} dragHint={!draggable && !archive} onMove={draggable ? (t, to) => {
+              {/* 12/03 대표 "업무 추가가 맨 하단에 있는데 맨 상단이 어떨까요": 묶음 추가 줄은 맨 위(긴 묶음도 내리지 않고, 새 업무도 위에서 바로 보임) */}
+              {!isFolded && <ListView tasks={shown} onPatch={onPatch} hint={gi === 0} add={showAll || !shown.length ? undefined : addRow} tail={showAll || shown.length ? undefined : addRow} sortable={draggable} dragHint={!draggable && !archive} onMove={draggable ? (t, to) => {
                 const ids = shown.map((i) => i.id); const from = ids.indexOf(t.id);
                 const at = to === 'top' ? 0 : to === 'bottom' ? ids.length - 1 : Math.max(0, Math.min(ids.length - 1, from + (to === 'up' ? -1 : 1)));
                 if (at !== from) onReorder(arrayMove(ids, from, at));
@@ -1255,7 +1256,7 @@ function MyGroupedList({ tasks: all, onPatch, onAcked, top }: { tasks: Task[]; o
           <h2 className={cx('mb-1.5 flex items-center gap-2 px-1 text-sm font-semibold', x.key === 'over' ? 'text-red-600' : 'text-ink')}>
             {x.label}<span className="rounded-full bg-slate-100 px-1.5 text-xs font-medium text-ink-2 tabular-nums">{x.items.length}</span>
           </h2>
-          <ListView tasks={x.items} onPatch={onPatch} hint={gi === 0} tail={<InlineAddTask muted defaultDue={DUE_DEFAULT[x.key]?.() ?? null} placeholder="업무 추가" />} onAck={x.key === 'new' ? async (t) => { try { await api(`/api/tasks/${t.id}/ack`, { body: {} }); onAcked(); } catch (e: any) { toast.error(e.message); } } : undefined} />
+          <ListView tasks={x.items} onPatch={onPatch} hint={gi === 0} add={<InlineAddTask muted defaultDue={DUE_DEFAULT[x.key]?.() ?? null} placeholder="업무 추가" />} onAck={x.key === 'new' ? async (t) => { try { await api(`/api/tasks/${t.id}/ack`, { body: {} }); onAcked(); } catch (e: any) { toast.error(e.message); } } : undefined} />
         </section>
       ))}
       <DoneFold tasks={done} onPatch={onPatch} />
@@ -1286,6 +1287,8 @@ function CollabSection({ tasks, onPatch }: { tasks: Task[]; onPatch: (t: Task, b
         <div className="hidden items-center gap-3 border-b border-line bg-slate-50/60 px-3 py-1 text-[11px] font-medium text-ink-3 lg:flex" data-testid="collab-head" aria-hidden>
           <span className="min-w-0 flex-1">업무</span><span className="w-[132px] shrink-0">상태</span><span className="w-[136px] shrink-0">마감</span><span className="w-[132px] shrink-0">함께</span>
         </div>
+        {/* 12/03 대표 "워크인 공동 업무 → 업무 추가 칸이 안 보임": 공동 업무 묶음에도 추가 줄(맨 위) — 함께 맡을 사람 2명 이상 */}
+        <InlineAddTask muted collab placeholder="공동 업무 추가 — 2명 이상 함께 담당" />
         {tasks.map((t) => <div key={t.id} className="border-b border-line last:border-b-0 [&>div]:border-b-0" data-testid="collab-row">
           <ListRow t={t} onPatch={onPatch} handle={NO_HANDLE} collab /></div>)}
       </div>}

@@ -1537,7 +1537,7 @@ await step('HQ-3 캘린더: 빈 칸 클릭 → 빠른 입력(업무 탭) 저장 
 
 await step('저장 버튼: 한 줄 추가는 저장 버튼·Enter 로만 생성(바깥 클릭은 초안 유지), 상세 설명은 입력 후 이동해도 자동 저장', async () => {
   await owner.goto(BASE + '/tasks');
-  const row = owner.getByTestId('inline-add').first();
+  const row = owner.locator('[data-testid="inline-add"]:not([data-collab])').first(); // 12/03: 공동 업무 묶음 추가 줄(함께 맡을 사람 2명 이상)은 빼고
   const inp = row.getByLabel('업무 추가 제목');
   await inp.fill('자동 저장 시험 업무');
   await row.getByTestId('inline-save').waitFor(); // 제목을 쓰면 저장 버튼
@@ -2066,6 +2066,8 @@ await step('V11 휴대폰: 행 상태 칩 → 시트에서 진행 중, 묶기 �
   const sheet = m.locator('[data-sheet]');
   await sheet.getByRole('button', { name: '진행 중' }).tap();
   await row.getByTestId('row-status-chip').filter({ visible: true }).getByText('진행 중').waitFor();
+  // 칩은 먼저 바뀌고(낙관적 표시) 저장은 곧이어 — 저장될 때까지 최대 6초 기다린 뒤 확인(12/03: 바로 재면 0.2초 차이로 'todo')
+  for (let i = 0; i < 30 && (await sql`select status from tasks where id = ${t}`)[0].status !== 'in_progress'; i++) await m.waitForTimeout(200);
   assert.equal((await sql`select status from tasks where id = ${t}`)[0].status, 'in_progress');
   // 완료 칩은 줄 끝에 고정되어 화면 안에 보임
   const box = await m.getByTestId('done-chip').getByRole('button').boundingBox();
@@ -2077,7 +2079,7 @@ await step('V11 휴대폰: 행 상태 칩 → 시트에서 진행 중, 묶기 �
   await m.getByTestId('group-by').selectOption('assignee');
   await m.getByTestId('filter-toggle').click();
   // 한 줄 추가: 글자 칩 + 마감 시트
-  const add = m.getByTestId('inline-add').first();
+  const add = m.locator('[data-testid="inline-add"]:not([data-collab])').first();
   await add.getByLabel('업무 추가 제목').fill('V11 시트 마감 업무');
   await add.getByTestId('repeat-chip').getByText('반복 안 함').waitFor();
   await add.getByTestId('bell-chip').getByText('알림 기본').waitFor();

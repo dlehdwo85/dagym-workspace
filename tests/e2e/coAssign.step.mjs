@@ -2,6 +2,7 @@
 // 업무 등록 시트에서 여러 명 = 기본 '함께 담당'(1건, 완료 규칙 칸 없음) → 상세 '담당자' 칸 하나에 칩 3개(빼기·[+] 추가) → 담당자별 묶음에 같이
 // → 휴대폰(함께 맡은 직원) 상태 칩 '· 0/3' → [내 몫 완료] → '내 몫 완료 · 1/3'(흐리게, 목록에 남음) · 상세 '담당 3명 중 1명 완료'. 서버 규칙은 API 시험 co-assign
 import assert from 'node:assert/strict';
+import { findOverlaps, overlapText } from './overlap.mjs';
 
 export async function coAssign({ owner, staff, ctx, sql, BASE, SHOTS }) {
   // 팀 소속 작성자는 시트가 열릴 때 '내 팀' 태그가 붙는다 — 그래도 '함께 담당'은 고른 사람이 담당(전체 E2E 에서 팀 경로로 빠졌던 것)
@@ -67,6 +68,33 @@ export async function coAssign({ owner, staff, ctx, sql, BASE, SHOTS }) {
     assert.equal(await g.getByText('E2E 공동 담당 점검').count(), 0, '사람별 묶음에는 다시 안 나옴');
     assert.match(await g.getByTestId('group-collab-note').innerText(), /공동 업무 \d+건은 위 '공동 업무' 묶음에/);
   }
+  // 12/03 대표 "공동 업무 → 업무 추가 칸이 안 보임 · 추가는 맨 위가 어떨까요": 공동 업무 묶음에도 추가 줄(맨 위) — 한 명만이면 저장 대신 고르기 창, 2명 이상이면 함께 담당 1건
+  const firstIsAdd = (loc) => loc.evaluate((el) => [...el.children].find((c) => c.getAttribute('aria-hidden') !== 'true' && getComputedStyle(c).display !== 'none')?.dataset.testid === 'inline-add');
+  assert.ok(await firstIsAdd(topBox.getByTestId('task-list')), '공동 업무 추가 줄이 묶음 맨 위');
+  const people = owner.locator('[data-testid="task-groups"] > section[data-group]').filter({ has: owner.getByTestId('task-list') });
+  for (let i = 0; i < await people.count(); i++) assert.ok(await firstIsAdd(people.nth(i).getByTestId('task-list').first()), `사람별 묶음 ${i + 1} 추가 줄이 맨 위`);
+  const cAdd = topBox.getByTestId('inline-add');
+  assert.equal(await cAdd.getAttribute('data-collab'), '1');
+  await cAdd.getByLabel('업무 추가 제목').fill('E2E 공동 업무 줄 추가');
+  await cAdd.getByTestId('inline-collab-hint').waitFor();
+  await cAdd.getByTestId('inline-save').click(); // '함께 맡을 사람 고르기'
+  const pick = owner.getByRole('dialog', { name: '담당자 선택 (여러 명 가능)' });
+  await pick.waitFor();
+  assert.equal((await sql`select count(*)::int n from tasks where title = 'E2E 공동 업무 줄 추가'`)[0].n, 0, '한 명만이면 저장하지 않음');
+  await pick.getByRole('menuitemcheckbox', { name: /이직원/ }).click();
+  await owner.locator('div.fixed.inset-0.z-\\[70\\]').click({ position: { x: 4, y: 4 } });
+  await cAdd.getByRole('button', { name: '2명 함께 담당 · 저장' }).click();
+  await topBox.getByTestId('collab-row').filter({ hasText: 'E2E 공동 업무 줄 추가' }).first().waitFor();
+  const [nt] = await sql`select id, assignee_id from tasks where title = 'E2E 공동 업무 줄 추가' and deleted_at is null`;
+  assert.equal(nt.assignee_id, ctx.ownerId, '주 담당 = 만든 사람');
+  assert.deepEqual((await sql`select user_id from task_assignees where task_id = ${nt.id}`).map((r) => r.user_id), [ctx.staffA.id], '함께 담당 = 고른 사람');
+  for (const w of [1366, 390]) {
+    await owner.setViewportSize({ width: w, height: w > 500 ? 900 : 844 });
+    await topBox.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    const ov = await findOverlaps(owner); assert.equal(ov.count, 0, `${w}px ${overlapText(ov)}`);
+    await topBox.screenshot({ path: `${SHOTS}/1203-collab-add-${w}.png` });
+  }
+  await owner.setViewportSize({ width: 1366, height: 900 });
   // 사람 필터(칩)에서는 그 사람 묶음에 그대로(+2)
   await owner.goto(`${BASE}/tasks?assigneeId=${ctx.managerA.id}`);
   await owner.locator(`[data-group="${ctx.managerA.id}"]`).getByText('E2E 공동 담당 점검').first().waitFor();

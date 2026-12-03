@@ -172,9 +172,10 @@ export function AssigneePicker({ value, name, onChange, size = 24, role = '담�
 }
 
 /** V12 5번: 담당자 여러 명(체크). 대표 10/23 #475: 2명 이상이면 기본 = 한 업무를 함께 담당(첫 사람 = 주 담당), '각자 1건씩'도 고를 수 있음. 빈 배열 = 담당자 없음 */
-export function MultiAssigneePicker({ values, onChange, mode = 'together', onMode }: { values: string[]; onChange: (ids: string[]) => void; mode?: 'together' | 'each'; onMode?: (m: 'together' | 'each') => void }) {
+export function MultiAssigneePicker({ values, onChange, mode = 'together', onMode, openKey = 0 }: { values: string[]; onChange: (ids: string[]) => void; mode?: 'together' | 'each'; onMode?: (m: 'together' | 'each') => void; openKey?: number }) {
   const { dir, user } = useSession();
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (openKey) setOpen(true); }, [openKey]); // 12/03 대표: 공동 업무 줄에서 한 명만 고르고 저장하면 고르기 창을 연다
   const [q, setQ] = useState('');
   const ref = useRef<HTMLButtonElement>(null);
   const people = [...dir.users].sort((a, b) => (a.id === user.id ? -1 : b.id === user.id ? 1 : a.name.localeCompare(b.name, 'ko')));
@@ -292,9 +293,11 @@ export function RepeatChip({ value, anchorDate, onChange }: { value: string | nu
  * Asana 형 한 줄 업무 추가: 제목 입력 → Enter 로 즉시 생성(담당 = 나), 연속 입력.
  * 같은 줄의 담당자·마감일 칩으로 바로 지정. 관리자 최종 확인은 기본 꺼짐, 소속은 프로젝트/내 소속(본사)으로 자동.
  */
-export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssignee, defaultRequester, onCreated, onEscape, autoFocus, muted, placeholder = '업무 추가 — 제목 입력 후 Enter' }: {
+export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssignee, defaultRequester, onCreated, onEscape, autoFocus, muted, collab, placeholder = '업무 추가 — 제목 입력 후 Enter' }: {
   projectId?: string | null; sectionId?: string | null; defaultDue?: string | null; defaultAssignee?: string | null; defaultRequester?: string | null; onCreated?: (id: string) => void;
   onEscape?: () => void; autoFocus?: boolean; muted?: boolean; placeholder?: string;
+  /** 12/03 대표 "공동 업무 묶음에 업무 추가 칸이 안 보임": 공동 업무 묶음의 추가 줄 — 담당 칩이 늘 보이고, 함께 맡을 사람이 2명 미만이면 저장 대신 고르기 창 */
+  collab?: boolean;
 }) {
   const { user } = useSession();
   const [title, setTitle] = useState('');
@@ -314,6 +317,8 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [err, setErr] = useState<string | null>(null);
+  const [pickKey, setPickKey] = useState(0);
+  const needMore = !!collab && assignees.length < 2;
   const { dir } = useSession();
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
@@ -322,6 +327,7 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
   async function submit(raw?: string, refocus = true) {
     const t = (raw ?? input.current?.value ?? title).trim();
     if (!t || busyRef.current) return;
+    if (needMore) { setPickKey((k) => k + 1); return; } // 공동 업무: 함께 맡을 사람부터(제목은 그대로)
     busyRef.current = true; setBusy(true); setErr(null);
     // 속도: 누르는 즉시 입력칸을 비워 다음 업무를 바로 쓸 수 있게(실패하면 되돌림)
     const keepRrule = rrule;
@@ -343,7 +349,7 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
   }
   // 검수(10/16): 홈은 마감 기본값(오늘)이 있어 입력 전부터 칩 6개가 늘 펼쳐져 있었음 → 입력칸을 누르거나 값을 바꿨을 때만
   const [touched, setTouched] = useState(false);
-  const showChips = !!(touched || title || due !== (defaultDue ?? null) || rrule || assignees.join() !== (initAssignee ?? '') || autoFocus);
+  const showChips = !!(collab || touched || title || due !== (defaultDue ?? null) || rrule || assignees.join() !== (initAssignee ?? '') || autoFocus);
   // 업무 "생성"은 저장 버튼·Enter 로만 (WORKIN_SAVE_AND_SPEED, 대표 지시). 바깥을 눌러도 저장하지 않고 입력한 초안은 남긴다.
   // 칩(마감·담당·요청·반복)을 고른 뒤에는 입력칸으로 돌아온다
   const back = <T,>(fn: (v: T) => void) => (v: T) => { fn(v); setTimeout(() => input.current?.focus(), 0); };
@@ -371,7 +377,7 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
     return () => window.removeEventListener('beforeunload', h);
   }, [title]);
   return (
-    <form onSubmit={(e) => { e.preventDefault(); submit(); }} className={cx('border-b border-line last:border-b-0 focus-within:bg-accent-50/40', muted ? 'bg-transparent' : 'bg-white')} data-testid="inline-add">
+    <form onSubmit={(e) => { e.preventDefault(); submit(); }} className={cx('border-b border-line last:border-b-0 focus-within:bg-accent-50/40', muted ? 'bg-transparent' : 'bg-white')} data-testid="inline-add" data-collab={collab ? '1' : undefined}>
       <div className="flex min-h-[44px] items-center gap-2 px-3 py-1.5 sm:gap-3">
         <span className="flex size-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-dashed border-slate-300 text-slate-400"><Plus className="size-3.5" /></span>
         {/* 휴대폰 키보드의 "완료/이동" 은 form 제출로 확실히 저장 (Enter 가 keyCode 229 로 오는 키보드 대비) */}
@@ -386,7 +392,7 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
         {/* V11 4번: 음성은 입력칸 오른쪽 큰 마이크 버튼 */}
         <button type="button" onClick={voice} aria-label={listening ? '녹음 멈추기' : '음성으로 업무 추가'} aria-pressed={listening} data-testid="voice-btn"
           className={cx('flex size-11 shrink-0 items-center justify-center rounded-full sm:size-9', listening ? 'animate-pulse bg-red-500 text-white' : 'bg-accent-50 text-accent-700 hover:bg-accent-100')}><Mic className="size-5" /></button>
-        {title.trim() && <button type="submit" className="h-11 shrink-0 rounded-input bg-brand-600 px-4 text-sm font-semibold text-white shadow-card active:scale-95 sm:h-8 sm:px-3" data-testid="inline-save">{assignees.length > 1 ? (multiMode === 'each' ? `${assignees.length}명에게 각각 만들기` : `${assignees.length}명 함께 담당 · 저장`) : '저장'}</button>}
+        {title.trim() && <button type="submit" className="h-11 shrink-0 rounded-input bg-brand-600 px-4 text-sm font-semibold text-white shadow-card active:scale-95 sm:h-8 sm:px-3" data-testid="inline-save">{needMore ? '함께 맡을 사람 고르기' : assignees.length > 1 ? (multiMode === 'each' ? `${assignees.length}명에게 각각 만들기` : `${assignees.length}명 함께 담당 · 저장`) : '저장'}</button>}
         {busy && <span className="shrink-0 text-xs text-ink-3" data-testid="inline-saving">저장 중…</span>}
       </div>
       {showChips && (
@@ -394,7 +400,8 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
         <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2 pl-12" data-testid="inline-chips">
           {/* 대표(10/16): 요청자 = 로그인한 사람 고정 — 만들 때 고르는 칸 없음(바꾸려면 업무 상세에서) */}
           <DuePicker value={due} onChange={back(setDue)} label="새 업무 마감일" time={dueTime} onTime={setDueTime} emptyText="마감 없음" />
-          <span className="inline-flex items-center gap-1"><span className="text-[11px] text-ink-3">담당</span><MultiAssigneePicker values={assignees} onChange={setAssignees} mode={multiMode} onMode={setMultiMode} /></span>
+          <span className="inline-flex items-center gap-1"><span className="text-[11px] text-ink-3">{collab ? '함께 담당' : '담당'}</span><MultiAssigneePicker values={assignees} onChange={setAssignees} mode={multiMode} onMode={setMultiMode} openKey={pickKey} /></span>
+          {needMore && !!title.trim() && <span className="text-[11px] text-violet-700" data-testid="inline-collab-hint">함께 맡을 사람을 2명 이상 고르세요</span>}
           <RepeatChip value={rrule} anchorDate={due} onChange={back(setRrule)} />
           <BellChip value={remind} onChange={setRemind} />
           <PriorityPicker value={priority} onChange={back(setPriority)} />
