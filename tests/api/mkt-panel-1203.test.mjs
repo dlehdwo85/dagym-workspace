@@ -131,7 +131,7 @@ test('B: [보정본으로 다시 만들기] — 보정 대기 원본도 보정(�
   assert.match(c.note, /다른 업체 이름·로고 지움/);
   assert.match(c.note, /다른 업체 이름을 지운 사본 1장을 비워 둔 자리에 넣음/);
   const [g] = await sql`select vision, meta from library_files where id = ${gateNew}`;
-  assert.equal(g.meta.retouch.pv, 3, '지시문 판(pv) 기록 — 12/03 대표 검수 빛번짐·싼 집기 기준 = 3');
+  assert.equal(g.meta.retouch.pv, 4, '지시문 판(pv) 기록 — 12/03 03:20 바라는 모습만 적은 4판');
   assert.ok(!(g.vision.brands ?? []).length, `다시 읽은 설명에 다른 업체 이름 없음 — ${JSON.stringify(g.vision)}`);
   // 원본|보정 비교 한 장: AI 보정 폴더 · 사진 풀에는 안 들어감(source ai)
   for (const it of items) {
