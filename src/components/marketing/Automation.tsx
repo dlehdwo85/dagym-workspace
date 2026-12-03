@@ -455,7 +455,7 @@ function RetouchResults() {
 
 /** 12/01 재변환 시험(관리자·우리 회사): 자료실 사진 → 방식·모델 → 보정 사진(원본 | 결과 나란히) → 그 사진으로 영상 — 누적 $3 넘으면 서버가 거절 */
 type TrialRun = { id: string; kind: 'image' | 'video'; at: string; fileId: string; method?: string; model: string; estUsd: number; estFrom?: 'api' | 'fallback'; estRaw?: string; aspect?: string; status: 'generating' | 'done' | 'failed'; resultId?: string | null; compareId?: string | null; error?: string | null; check?: { ok: boolean; why: string };
-  remove?: string[]; tone?: string };
+  remove?: string[]; tone?: string; brands?: boolean; refundedUsd?: number; refundWhy?: string; retryOf?: string; retry?: { runId?: string; skipped?: string }; closeup?: boolean };
 function RetouchTrial() {
   const { data, reload } = useApi<{ capUsd: number; spentUsd: number; leftUsd: number; methods: { key: string; label: string }[]; models: { key: string; label: string }[]; runs: TrialRun[] }>('/api/marketing/retouch-trial');
   const [f, setF] = useState({ fileId: '', method: 'swap_people', model: 'alibaba/qwen-image-3/edit', aspect: 'auto' }); const [busy, setBusy] = useState(false);
@@ -486,9 +486,11 @@ function RetouchTrial() {
         <li key={r.id} className="flex flex-wrap items-start gap-2 border-t border-line pt-2" data-testid="trial-row">
           {thumb(r.fileId)}{r.resultId ? thumb(r.resultId, r.kind === 'video') : <span className="flex h-32 w-24 items-center justify-center rounded-input border border-dashed border-line text-ink-3">{r.status === 'failed' ? '실패' : '만드는 중'}</span>}
           <div className="min-w-0 flex-1 space-y-1">
-            <p className="font-medium">{label(r.method)} · {r.model === 'server' ? '서버' : r.model.split('/').slice(-2).join('/')}{r.aspect ? ` · ${r.aspect}` : ''} · 약 ${r.estUsd.toFixed(3)}{r.estFrom === 'fallback' ? '(예상 금액을 못 읽어 보수 단가)' : ''}</p>
+            <p className="font-medium">{r.retryOf ? '남은 글자 다시 지우기 · ' : ''}{label(r.method)} · {r.model === 'server' ? '서버' : r.model.split('/').slice(-2).join('/')}{r.aspect ? ` · ${r.aspect}` : ''} · 약 ${r.estUsd.toFixed(3)}{r.estFrom === 'fallback' ? '(예상 금액을 못 읽어 보수 단가)' : ''}</p>
             <p className="text-ink-3">{fmtDateTime(r.at)}{r.error ? ` · ${r.error}` : ''}</p>
-            {(r.remove || r.tone) && <p className="break-words text-ink-2" data-testid="trial-tone">{[r.remove ? (r.remove.length ? `지운 것: ${r.remove.join('·')}` : '지울 물건 없음 — 색 보정만(0원)') : '', r.tone ? `색 보정: ${r.tone}` : ''].filter(Boolean).join(' · ')}</p>}
+            {!!r.refundedUsd && <p className="text-ink-2" data-testid="trial-refund">{r.refundWhy ?? '과금 없음 — 누적에서 뺌'}(${r.refundedUsd.toFixed(3)})</p>}
+            {(r.remove || r.tone) && <p className="break-words text-ink-2" data-testid="trial-tone">{[r.remove ? (r.remove.length || r.brands ? `지운 것: ${[...r.remove, ...(r.brands ? ['기구·단말 상표·모델명 글자'] : [])].join('·')}` : '지울 물건 없음 — 색 보정만(0원)') : '', r.tone ? `색 보정: ${r.tone}` : ''].filter(Boolean).join(' · ')}</p>}
+            {r.retry && <p className="break-words text-ink-2" data-testid="trial-retry">{r.retry.runId ? '검사에서 글자가 남아 그 자리만 한 번 더 지우는 중 — 위 새 줄' : r.retry.skipped}</p>}
             {r.check && <p className={r.check.ok ? 'text-green-700' : 'text-red-700'} data-testid="trial-check">{`${r.method === 'ad_new' ? '새 사진' : r.method === 'swap_people' ? '사람 바꾸기' : '광고 품질'} 검사 ${r.check.ok ? '통과' : '걸림'}`} — {r.check.why}</p>}
             {r.estFrom === 'fallback' && r.estRaw && <p className="break-all text-ink-3" data-testid="trial-est-raw">예상 금액 응답: {r.estRaw}</p>}
             <div className="flex flex-wrap gap-1.5">

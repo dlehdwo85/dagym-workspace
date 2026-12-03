@@ -481,6 +481,6 @@ export async function markPhoto(u: SessionUser, id: string, i: z.infer<typeof ma
   const [f] = await sql<{ tags: string[] }[]>`select tags from library_files where id = ${id} and ${photoCond(sql, tenantOf(u))}`;
   if (!f) throw notFound('사진을 찾을 수 없습니다');
   const tags = [...(f.tags ?? []).filter((x) => !['글자없음', '글자있음', '쓰지않음'].includes(String(x).replace(/\s+/g, ''))), ...(i.text === 'none' ? ['글자없음'] : i.text === 'has' ? ['글자있음'] : i.text === 'skip' ? ['쓰지않음'] : [])];
-  await sql`update library_files set tags = ${tags}, updated_at = now() where id = ${id}`;
+  await sql`update library_files set tags = ${tags}, meta = coalesce(meta, '{}'::jsonb) - 'closeupBrand', updated_at = now() where id = ${id}`; // 사람 판정 = 접사 제외(#167)도 풂
   return { tags };
 }

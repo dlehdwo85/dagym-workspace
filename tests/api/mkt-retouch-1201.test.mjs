@@ -78,7 +78,7 @@ test('재변환 시험: 관리자만 · 사람 지우기(Qwen Edit, image_urls·
   assert.equal(a.n, 3);
 });
 
-test('재변환 시험 안전장치: 예상 금액으로 누적 $5(12/03 대표 승인, 처음 $3) 넘으면 실행 안 함(요청 0건) · 제출 실패도 예상 금액을 누적에 넣음', async () => {
+test('재변환 시험 안전장치: 예상 금액으로 누적 $5(12/03 대표 승인, 처음 $3) 넘으면 실행 안 함(요청 0건) · 응답 받은 거절(403 크레딧 부족)은 과금 없음 = 누적에 안 넣음(12/03 #167) · 서버 오류(접수됐는지 모름)는 예상 금액을 누적에 넣음', async () => {
   await ctl({ hfReset: true, hfEstimateUsd: '4.95' });
   const r = await trial({ action: 'image', fileId: P.photo, method: 'premium', model: 'alibaba/qwen-image-3/edit' });
   assert.equal(r.status, 400); assert.match(r.body.error.message, /누적 한도 \$5 를 넘습니다/);
@@ -86,9 +86,15 @@ test('재변환 시험 안전장치: 예상 금액으로 누적 $5(12/03 대표 
   await ctl({ hfEstimateUsd: '0.5', hfMode: 'credits' });
   const r2 = await trial({ action: 'image', fileId: P.photo, method: 'premium', model: 'alibaba/qwen-image-3/edit' });
   assert.equal(r2.status, 400); assert.match(r2.body.error.message, /생성 요청 실패/);
-  const v = await ctx.owner.ok('GET', '/api/marketing/retouch-trial');
-  assert.equal(Math.round(v.spentUsd * 1000), 620, '실패도 예상 금액 누적');
-  assert.equal(v.runs[0].status, 'failed');
+  let v = await ctx.owner.ok('GET', '/api/marketing/retouch-trial');
+  assert.equal(Math.round(v.spentUsd * 1000), 120, '403 거절 = 과금 없음 → 누적 그대로');
+  assert.deepEqual([v.runs[0].status, v.runs[0].refundedUsd], ['failed', 0.5]); assert.match(v.runs[0].refundWhy, /요청 거절\(HTTP 403\)/);
+  await ctl({ hfMode: 'server500' });
+  const r3 = await trial({ action: 'image', fileId: P.photo, method: 'premium', model: 'alibaba/qwen-image-3/edit' });
+  assert.equal(r3.status, 400); assert.match(r3.body.error.message, /생성 요청 실패: HTTP 500/);
+  v = await ctx.owner.ok('GET', '/api/marketing/retouch-trial');
+  assert.equal(Math.round(v.spentUsd * 1000), 620, '서버 오류는 접수됐는지 몰라 예상 금액 누적(보수적으로)');
+  assert.deepEqual([v.runs[0].status, v.runs[0].refundedUsd ?? null], ['failed', null]);
   await ctl({ hfMode: null });
 });
 

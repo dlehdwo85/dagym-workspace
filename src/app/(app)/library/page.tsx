@@ -16,6 +16,7 @@ type Sec = 'public' | 'internal' | 'confidential';
 type F = { id: string; folder: string; title: string; file_name: string; mime_type: string; size_bytes: number; tags: string[]; description: string | null;
   created_at: string; updated_at: string; created_by: string; created_by_name: string; has_text: boolean; text_error: string | null; text_tried_at: string | null; snippet: string | null;
   organized_by: 'ai' | 'rule' | null; ai_confidence: number | null; needs_review: boolean; can_undo: boolean; level: string; organize_status: string | null; organize_error: string | null;
+  /** #166 옮기지 않은 AI 제안 폴더·확인 필요 이유 · 정리 전 폴더 */ suggest_folder?: string | null; suggest_confidence?: number | null; organize_note?: string | null; prev_folder?: string | null;
   security: Sec; security_suggested: Sec | null; security_confirmed: boolean; effective_security: Sec;
   vision?: { caption?: string; scene?: string; kind?: string; text?: string; promo?: boolean; faces?: boolean; people?: number; error?: string } | null; // #235 ⓒ 마케팅 사진 AI 설명 · #615 ④ faces = 얼굴 나온 실사(촬영 동의 확인)
   /** 292차 #804·#814 회사 전체 · 팀 · 내 파일 */ scope?: Scope; team_id?: string | null; team_name?: string | null; space?: string };
@@ -152,7 +153,10 @@ export default function LibraryPage() {
         setRecent((s) => new Set(s).add(r.id));
         const dest = c.organized?.folder ?? folder;
         const open = () => { setQ(''); setReview(false); setCur(dest); history.replaceState(null, '', `/library?folder=${encodeURIComponent(dest)}&file=${r.id}`); };
-        if (c.organized?.by === 'ai') {
+        if (c.organized?.by === 'ai' && c.organized?.note) { // #166: 확신 낮음·사진이 문서 폴더 등 — 옮기지 않았거나 확인 필요
+          upd(n, { pct: 100, note: `${dest || '최상위'}에 둠 · 확인 필요 — ${c.organized.note}${c.organized.suggestFolder ? ` (AI 제안: ${c.organized.suggestFolder})` : ''}`, onOpen: open });
+          if (list.length === 1) toast.info(`${file.name}: ${c.organized.note} — '정리 필요'에서 확인하세요`);
+        } else if (c.organized?.by === 'ai') {
           went[dest || '최상위'] = (went[dest || '최상위'] ?? 0) + 1;
           if (list.length === 1) toast.ok(`${file.name} → ${dest || '최상위'} 으로 정리했어요`, { label: '열기', run: open });
           upd(n, { pct: 100, note: `→ ${dest || '최상위'} 으로 정리했어요`, onOpen: open });
@@ -231,10 +235,11 @@ export default function LibraryPage() {
     if (ok) toast.ok(`${ok}개 지웠습니다`);
     setSel(new Set()); reload();
   }
-  async function organize(f: F, action: 'undo' | 'redo') {
+  async function organize(f: F, action: 'undo' | 'redo' | 'accept') {
     try {
       const frames = action === 'redo' && isVid(f) ? await (await import('@/components/videoDigest')).twoFrames(`/api/library/${f.id}/download?inline=1`) : []; // 210차: 영상은 장면 사진 2장(못 읽으면 없이)
-      await api(`/api/library/${f.id}/organize`, { body: { action, ...(frames.length ? { frames } : {}) } }); reload(); toast.ok(action === 'undo' ? '정리 전으로 되돌렸습니다' : '다시 정리했습니다');
+      await api(`/api/library/${f.id}/organize`, { body: { action, ...(frames.length ? { frames } : {}) } }); reload();
+      toast.ok(action === 'undo' ? '정리 전으로 되돌렸습니다' : action === 'accept' ? `AI 제안대로 ${f.suggest_folder || '최상위'}(으)로 옮겼습니다` : '다시 정리했습니다');
     } catch (e: any) { toast.error(e.message); }
   }
   // 210차 #619: '정리 필요' 묶어서 확인 — 폴더·태그가 맞으면 그대로 확인 표시(틀리면 [옮기기] → 회사 학습 예시로 남음)
@@ -255,11 +260,47 @@ export default function LibraryPage() {
         out.push(...r.preview);
         if (r.preview.length < 10) break;
       }
-      if (!out.length) toast.ok('정리할 파일이 없습니다'); else setPreview(out.map((p) => ({ ...p, on: true })));
+      if (!out.length) toast.ok('정리할 파일이 없습니다'); else { setPreviewMode('all'); setPreview(out.map((p) => ({ ...p, on: true }))); }
     } catch (e: any) { toast.error(e.message); } finally { setAllBusy(''); }
   }
   async function applyPreview() {
-    try { const r = await api('/api/library/organize-all', { body: { apply: preview!.filter((p) => p.on).map((p) => p.id) } }); toast.ok(`${r.applied}개 적용했습니다`); setPreview(null); reload(); }
+    const reMode = previewMode === 'review';
+    try {
+      const r = await api('/api/library/organize-all', { body: { apply: preview!.filter((p) => p.on).map((p) => p.id), ...(reMode ? { confirmed: true } : {}) } });
+      setPreview(null); reload();
+      if (reMode && r.ids?.length) { setLastApplied(r.ids); toast.ok(`${r.applied}개 확인 · ${r.moved}개 옮겼습니다`, { label: '되돌리기', run: () => undoReclass(r.ids) }); }
+      else toast.ok(`${r.applied}개 적용했습니다`);
+    } catch (e: any) { toast.error(e.message); }
+  }
+  // ---- #166(대표 12/03 '자료실 전체 정리 검수'): 정리 필요 다시 분류 — 비용 먼저 → AI 제안(옮기지 않음) → 바꾸기 전 → 후 목록 → 고른 것만 → 한 번에 되돌리기 ----
+  const [previewMode, setPreviewMode] = useState<'all' | 'review'>('all');
+  const [reclass, setReclass] = useState<{ total: number; todo: number; ready: number; perUsd: number; maxUsd: number | null; samples: number; estUsd: number; perKrw: number; estKrw: number } | null>(null);
+  const [reBusy, setReBusy] = useState('');
+  const [lastApplied, setLastApplied] = useState<string[] | null>(null);
+  async function reclassEstimate() {
+    try { setReclass(await api('/api/library/organize-all', { body: { review: 'estimate' } })); } catch (e: any) { toast.error(e.message); }
+  }
+  async function reclassRun() {
+    const todo = reclass?.todo ?? 0;
+    try {
+      let left = todo;
+      for (let i = 0; i < 120 && left > 0; i++) {
+        setReBusy(`AI 제안 만드는 중… ${todo - left}/${todo}`);
+        const r = await api('/api/library/organize-all', { body: { review: 'run' } });
+        left = r.left; if (!r.done) break;
+      }
+      setReBusy('목록 만드는 중…');
+      const l = await api('/api/library/organize-all', { body: { review: 'list' } });
+      setReclass(null);
+      const moved = (p: any) => (p.folder ?? '') !== (p.from?.folder ?? '');
+      const items = [...l.items].sort((a: any, b: any) => Number(moved(b)) - Number(moved(a)) || b.confidence - a.confidence);
+      if (!items.length) toast.ok('다시 분류할 자료가 없습니다');
+      else { setPreviewMode('review'); setPreview(items.map((p: any) => ({ ...p, on: moved(p) && p.confidence >= 0.6 && !p.error }))); }
+      reload();
+    } catch (e: any) { toast.error(e.message); } finally { setReBusy(''); }
+  }
+  async function undoReclass(ids: string[]) {
+    try { const r = await api('/api/library/organize-all', { body: { undo: ids } }); toast.ok(`${r.undone}개를 다시 분류 전으로 되돌렸습니다`); setLastApplied(null); reload(); }
     catch (e: any) { toast.error(e.message); }
   }
   const curInfo = folderInfo(cur);
@@ -371,8 +412,16 @@ export default function LibraryPage() {
           </div>
           {review && files.length > 0 && ( // 210차 #619: AI 확신 70% 미만(library.ts REVIEW_BELOW)만 여기 — 묶어서 확인
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="library-review-bar">
-              <span>AI 확신이 70% 아래라 사람 확인이 필요한 자료입니다. 폴더가 맞으면 <b>[정리 맞음]</b>, 아니면 <b>[옮기기]</b> — 옮긴 것은 다음 정리에 배웁니다.</span>
+              <span>AI 확신이 70% 아래이거나 사진·영상이 문서 폴더에 있는 등 사람 확인이 필요한 자료입니다(60% 아래는 옮기지 않고 제안만). 폴더가 맞으면 <b>[정리 맞음]</b>, 아니면 <b>[제안대로 옮기기]</b>·<b>[옮기기]</b> — 옮긴 것은 다음 정리에 배웁니다.</span>
               <button className="hit ml-auto font-semibold underline" onClick={() => setSel(new Set(files.map((f) => f.id)))} data-testid="library-review-all">보이는 {files.length}개 모두 선택</button>
+              {admin && <Button size="sm" variant="secondary" onClick={reclassEstimate} disabled={!!reBusy} data-testid="library-reclass">{reBusy ? <><Loader2 className="animate-spin" />{reBusy}</> : <><FolderTree />AI 로 다시 분류(미리보기)<AiMark /></>}</Button>}
+            </div>
+          )}
+          {lastApplied && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card border border-line bg-white px-3 py-2 text-xs text-ink-2" data-testid="reclass-applied">
+              <span>방금 다시 분류로 {lastApplied.length}개를 확인·정리했습니다.</span>
+              <button className="hit ml-auto font-semibold text-ink underline" onClick={() => undoReclass(lastApplied)} data-testid="reclass-undo"><Undo2 className="mr-0.5 inline size-3.5 align-[-2px]" />한 번에 되돌리기</button>
+              <button className="hit" onClick={() => setLastApplied(null)} aria-label="안내 닫기"><X className="size-3.5" /></button>
             </div>
           )}
           {sel.size > 0 && (
@@ -510,21 +559,37 @@ export default function LibraryPage() {
           </form>
         )}
       </Modal>
-      <Modal open={!!preview} onClose={() => setPreview(null)} title="전체 정리 미리보기" wide>
+      <Modal open={!!reclass} onClose={() => setReclass(null)} title="AI 로 다시 분류 — 비용 먼저 확인">
+        {reclass && (
+          <div className="space-y-3 text-sm" data-testid="reclass-estimate">
+            <p>‘정리 필요’ <b>{reclass.total}개</b> 중 AI 제안이 없는 <b>{reclass.todo}개</b>를 다시 봅니다(사진은 사진 자체와 AI 사진 설명까지).{reclass.ready > 0 && ` 제안이 이미 있는 ${reclass.ready}개는 다시 묻지 않고 목록에 넣습니다.`}</p>
+            <p className="rounded-input bg-slate-50 px-3 py-2" data-testid="reclass-cost">건당 약 ${reclass.perUsd.toFixed(4)}(약 {reclass.perKrw.toLocaleString('ko-KR')}원) · {reclass.samples ? `최근 실제 기록 ${reclass.samples}건 평균` : '기록이 없어 예상값'} · <b>합계 약 ${reclass.estUsd < 0.1 ? reclass.estUsd.toFixed(4) : reclass.estUsd.toFixed(2)}(약 {reclass.estKrw.toLocaleString('ko-KR')}원)</b></p>
+            <p className="text-ink-2">이 단계에서는 <b>아무 파일도 옮기지 않습니다.</b> 제안이 다 모이면 ‘바꾸기 전 → 후’ 목록을 보여 드리고, 고른 것만 옮깁니다. 옮긴 뒤에도 한 번에 되돌릴 수 있습니다.</p>
+            <div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setReclass(null)}>닫기</Button>
+              <Button onClick={reclassRun} disabled={!!reBusy} data-testid="reclass-run">{reBusy ? <><Loader2 className="animate-spin" />{reBusy}</> : reclass.todo ? `제안 만들기 (약 ${reclass.estKrw.toLocaleString('ko-KR')}원)` : '목록 보기'}</Button></div>
+          </div>
+        )}
+      </Modal>
+      <Modal open={!!preview} onClose={() => setPreview(null)} title={previewMode === 'review' ? '다시 분류 미리보기 — 바꾸기 전 → 후' : '전체 정리 미리보기'} wide>
         {preview && (
           <div className="space-y-3" data-testid="organize-preview">
-            <p className="text-sm text-ink-2">AI 가 제안한 정리입니다. 적용할 것만 남기고 [적용]을 누르세요. 적용 전에는 아무것도 바뀌지 않습니다.</p>
+            <p className="text-sm text-ink-2">{previewMode === 'review'
+              ? <>폴더가 바뀌고 AI 확신 60% 이상인 것만 미리 골라 두었습니다. 맞는 것만 남기고 [적용]을 누르세요 — 고른 것은 ‘정리 필요’에서 빠지고, 적용 뒤 <b>한 번에 되돌리기</b>로 되돌릴 수 있습니다.</>
+              : 'AI 가 제안한 정리입니다. 적용할 것만 남기고 [적용]을 누르세요. 적용 전에는 아무것도 바뀌지 않습니다.'}</p>
+            {previewMode === 'review' && <p className="text-xs text-ink-3" data-testid="reclass-summary">전체 {preview.length}개 · 폴더 바뀜 {preview.filter((p) => (p.folder ?? '') !== (p.from?.folder ?? '')).length}개 · 고름 {preview.filter((p) => p.on).length}개</p>}
             <ul className="max-h-[50vh] divide-y divide-line overflow-y-auto rounded-input border border-line text-sm">
               {preview.map((p, i) => (
-                <li key={p.id} className="flex items-start gap-2 px-3 py-2">
+                <li key={p.id} className="flex items-start gap-2 px-3 py-2" data-testid="organize-preview-row">
                   <input type="checkbox" className="mt-1" checked={p.on} onChange={(e) => setPreview(preview.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)))} aria-label={`${p.from?.title} 적용`} />
                   <div className="min-w-0 flex-1"><div className="truncate font-medium">{p.from?.title} → {p.title}</div>
-                    <div className="text-xs text-ink-3">{p.from?.folder || '최상위'} → <b className="text-ink">{p.folder || '최상위'}</b> · {p.tags.slice(0, 4).map((t: string) => '#' + t).join(' ')}
-                      {p.suggestedSecurity === 'confidential' && <span className="ml-1 text-red-700"><Lock className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />기밀 제안</span>}{p.error && <span className="ml-1 text-amber-700">({p.error})</span>}</div></div>
+                    <div className="text-xs text-ink-3">{p.from?.folder || '최상위'} → {(p.folder ?? '') === (p.from?.folder ?? '') ? <b className="text-ink">그대로</b> : <b className="text-ink">{p.folder || '최상위'}</b>} · {(p.tags ?? []).slice(0, 4).map((t: string) => '#' + t).join(' ')}
+                      {previewMode === 'review' && <span className="ml-1 tabular-nums">· 확신 {Math.round((p.confidence ?? 0) * 100)}%</span>}
+                      {p.suggestedSecurity === 'confidential' && <span className="ml-1 text-red-700"><Lock className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />기밀 제안</span>}{p.error && <span className="ml-1 text-amber-700">({p.error})</span>}
+                      {p.note && <span className="ml-1 text-amber-800">({p.note})</span>}</div></div>
                 </li>
               ))}
             </ul>
-            <div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setPreview(null)}>닫기</Button><Button onClick={applyPreview} data-testid="organize-apply">적용 ({preview.filter((p) => p.on).length})</Button></div>
+            <div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setPreview(null)}>닫기</Button><Button onClick={applyPreview} disabled={!preview.some((p) => p.on)} data-testid="organize-apply">적용 ({preview.filter((p) => p.on).length})</Button></div>
           </div>
         )}
       </Modal>
@@ -540,7 +605,7 @@ function FileIcon({ f, big }: { f: F; big?: boolean }) {
 
 function FileRow({ f, hi, sel, onSel, onDrag, user, admin, confEdit, showFolder, onEdit, onRemove, onOrganize, onSec, onOpenFolder, onRetext, onView }: {
   f: F; hi: boolean; sel: boolean; onSel: () => void; onDrag: (e: React.DragEvent) => void; user: string; admin: boolean; confEdit: boolean; showFolder: boolean;
-  onEdit: () => void; onRemove: () => void; onOrganize: (a: 'undo' | 'redo') => void; onSec: (s: Sec) => void; onOpenFolder: () => void; onRetext?: () => void; onView?: () => void }) {
+  onEdit: () => void; onRemove: () => void; onOrganize: (a: 'undo' | 'redo' | 'accept') => void; onSec: (s: Sec) => void; onOpenFolder: () => void; onRetext?: () => void; onView?: () => void }) {
   const view = onView ? (e: React.MouseEvent) => { e.preventDefault(); onView(); } : undefined; // #615 ②: 사진·영상은 앱 안 보기창(새 탭 X)
   const mine = f.created_by === user;
   const suggestConf = f.security_suggested === 'confidential' && f.effective_security !== 'confidential' && !f.security_confirmed;
@@ -567,7 +632,16 @@ function FileRow({ f, hi, sel, onSel, onDrag, user, admin, confEdit, showFolder,
         {f.snippet && <div className="mt-0.5 line-clamp-1 text-xs text-ink-2">…{f.snippet}…</div>}
         {f.vision?.caption && <div className="mt-0.5 truncate text-xs text-ink-2" title={f.vision.scene} data-testid="photo-vision">AI 사진 설명: {f.vision.caption}{f.vision.promo || (f.vision.kind && f.vision.kind !== 'photo') ? ' · 글자 든 그래픽(시안·블로그에 안 씀)' : f.vision.text === 'much' ? ' · 글자 많은 실사(블로그 본문에만 씀)' : f.vision.text === 'none' ? ' · 글자 없는 실사' : ''}</div>}
         {f.organize_status === 'pending' && <div className="mt-0.5 flex items-center gap-1 text-xs text-ink-2" data-testid="organize-pending"><Loader2 className="size-3 animate-spin" />AI 정리 중…</div>}
-        {f.organize_status === 'done' && f.organized_by === 'ai' && (
+        {f.needs_review && (f.organize_note || (f.suggest_folder != null && f.suggest_folder !== f.folder)) && ( // #166: 옮기지 않은 이유·AI 제안
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-amber-800" data-testid="organize-suggest">
+            {f.organize_note && <span className="min-w-0 truncate">{f.organize_note}</span>}
+            {f.suggest_folder != null && f.suggest_folder !== f.folder && <>
+              <span className="min-w-0 truncate">AI 제안 → {f.suggest_folder || '최상위'}</span>
+              {(mine || admin) && <button className="shrink-0 font-semibold underline" onClick={() => onOrganize('accept')} data-testid="organize-accept">제안대로 옮기기</button>}
+            </>}
+          </div>
+        )}
+        {f.organize_status === 'done' && f.organized_by === 'ai' && !(f.needs_review && f.organize_note) && (
           <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-ink-2" data-testid="organize-done">
             <span className="truncate">AI 정리됨 → {f.folder || '최상위'}{f.tags.length > 0 && ` · ${f.tags.slice(0, 4).map((t) => '#' + t).join(' ')}`}</span>
             {(mine || admin) && <button className="shrink-0 font-semibold underline" onClick={onEdit}>바꾸기</button>}

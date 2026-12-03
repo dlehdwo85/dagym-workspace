@@ -115,7 +115,7 @@ function statusUrlFor(base: string, requestId: string, given?: string | null) {
   return `${base}/requests/${encodeURIComponent(requestId)}/status`;
 }
 
-export type HfSubmit = { ok: true; requestId: string; statusUrl: string } | { ok: false; error: string };
+export type HfSubmit = { ok: true; requestId: string; statusUrl: string } | { ok: false; error: string; /** 12/03 #167: 응답을 받은 거절(HTTP 상태) — 없으면 연결·시간 초과(접수됐는지 모름) */ http?: number };
 /** 생성 제출(과금 시작) — 연동이 켜져 있을 때만. 결과는 hfStatus 로 받는다 */
 export async function hfSubmit(opt: { kind: 'image' | 'video'; model: string; prompt: string; negative?: string; aspect: string; seconds?: number; idempotencyKey: string; ref?: { field: string; url: string } }): Promise<HfSubmit> {
   const c = await creds();
@@ -127,7 +127,7 @@ export async function hfSubmit(opt: { kind: 'image' | 'video'; model: string; pr
     const res = await fetch(`${c.base}/${model}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', authorization: c.auth, 'idempotency-key': opt.idempotencyKey },
       body: JSON.stringify(hfBody(model, opt)), signal: AbortSignal.timeout(60000) });
     const j: any = await res.json().catch(() => ({}));
-    if (!res.ok) return { ok: false, error: errText(res.status, j) };
+    if (!res.ok) return { ok: false, error: errText(res.status, j), http: res.status };
     if (!j?.request_id) return { ok: false, error: `응답에 request_id 가 없습니다(${String(j?.status ?? '')})` };
     return { ok: true, requestId: String(j.request_id), statusUrl: statusUrlFor(c.base, String(j.request_id), j.status_url) };
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e).slice(0, 200) }; }
@@ -177,7 +177,7 @@ export async function hfSubmitRaw(path: string, body: Record<string, unknown>, i
   try {
     const res = await fetch(`${c.base}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', authorization: c.auth, 'idempotency-key': idempotencyKey }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
     const j: any = await res.json().catch(() => ({}));
-    if (!res.ok) return { ok: false, error: errText(res.status, j) };
+    if (!res.ok) return { ok: false, error: errText(res.status, j), http: res.status };
     if (!j?.request_id) return { ok: false, error: `응답에 request_id 가 없습니다(${String(j?.status ?? '')})` };
     return { ok: true, requestId: String(j.request_id), statusUrl: statusUrlFor(c.base, String(j.request_id), j.status_url) };
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e).slice(0, 200) }; }

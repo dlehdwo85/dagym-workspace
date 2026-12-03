@@ -69,8 +69,9 @@ export const TAIL = 'Photorealistic photograph. Do not add any new text, letters
 /** 12/03 데스크톱 B①(대표 '다른 업체 이름이 보이지 않도록'): 보정 지시문(기본·강 모두)에 — 다른 회사 이름·제품·모델명 글자·로고는 지워 무지 화면·무지 표면으로,
  *  얼굴 인식 단말기 화면은 글자 없는 얼굴 인식 안내 화면으로. 우리 표기(이 회사 브랜드 이름·다른 표기)는 그대로. PROMPT_V = 이 지시문이 든 보정(예전 보정본은 원본에서 다시) */
 export const PROMPT_V = 4; // 3 = 12/03 대표 검수(빛번짐·저가 집기·고급 광고 사진) · 4 = 12/03 03:20 금지 낱말 대신 바라는 모습·화면 꺼짐·실제 사진 질감 — 그 전 보정본은 [보정본으로 다시 만들기]에서 원본부터 다시
+const ownMarks = (ours: string[]) => [...new Set(ours.map((x) => x.trim()).filter((x) => [...x].length >= 2 && /^[\p{L}\p{N}\s\-.&·]+$/u.test(x)))].slice(0, 12);
 export function eraseLine(ours: string[]) {
-  const keep = [...new Set(ours.map((x) => x.trim()).filter((x) => [...x].length >= 2 && /^[\p{L}\p{N}\s\-.&·]+$/u.test(x)))].slice(0, 12);
+  const keep = ownMarks(ours);
   return 'Erase every third-party company name, product name, model name and logo printed on devices, terminal and kiosk bodies and screens, fitness equipment, machines, clothing and packaging; leave those areas as clean plain surfaces in the same color and material.'
     + ' Every device, terminal and kiosk screen is switched off and shows a plain dark screen.'
     + (keep.length ? ` Keep these own brand marks exactly as they are wherever they already appear: ${keep.join(', ')}.` : '');
@@ -125,7 +126,7 @@ same: 첫째 사진 속 사람과 같은 사람으로 알아볼 수 있는 얼�
 ${LOOK_RULES}
 why 는 한국어 60자 안, 근거만.`;
 const NEW_FORMAT = { type: 'object', additionalProperties: false, required: ['kind', 'text', 'broken', 'fake', 'same', 'glare', 'cheap', 'why'], properties: { kind: { type: 'boolean' }, text: { type: 'boolean' }, broken: { type: 'boolean' }, fake: { type: 'boolean' }, same: { type: 'boolean' }, glare: { type: 'boolean' }, cheap: { type: 'boolean' }, why: { type: 'string' } } };
-export type NewCheck = SwapCheck & { kind?: boolean; text?: boolean; glare?: boolean; cheap?: boolean; logo?: boolean };
+export type NewCheck = SwapCheck & { kind?: boolean; text?: boolean; glare?: boolean; cheap?: boolean; logo?: boolean; /** 12/03 #167: 남은 글자(위치) — 현장 그대로 다듬기 한 번 더 지우기 */ texts?: Clutter[] };
 export async function newCheck(tenant: string, actorId: string | null, before: Buffer, after: Buffer): Promise<NewCheck> {
   const P = await import('./ai/provider'); const at = new Date().toISOString();
   if (!P.aiEnabled()) return { ok: false, at, why: 'AI 비서가 꺼져 새 사진 검사를 못 해 넣지 않음', error: 'ai_off' };
@@ -158,8 +159,10 @@ ${LOOK_RULES}
 logo: 둘째 사진에 ${'${OURS}'} 가 아닌 다른 회사 이름·제품명·로고 글자가 읽히게 남아 있으면 true.
 broken: 휘거나 녹은 기기·가구, 어긋난 직선, 뭉개진 글자, 이상한 손·얼굴이 있으면 true.
 fake: 플라스틱 같은 질감, 비현실적인 조명, 3D 렌더·CG 처럼 실제 사진이 아닌 티가 나면 true.
+texts: 둘째 사진에 아직 남은 글자(${'${OURS}'} 표기는 빼고 — 기구·기기·단말 몸체의 상표·모델명, 종이 안내문·스티커·배너 글자, 뭉개진 글자)마다 en(영어로 그 글자가 있는 물건과 사진 속 위치, 예: "the brand lettering on the treadmill console at the left") · ko(한국어 20자 안). 확실히 보이는 것만, 큰 것부터 최대 6개. 없으면 빈 배열.
 why 는 한국어 60자 안, 근거만.`;
-const LOOK_FORMAT = { type: 'object', additionalProperties: false, required: ['glare', 'cheap', 'logo', 'broken', 'fake', 'why'], properties: { glare: { type: 'boolean' }, cheap: { type: 'boolean' }, logo: { type: 'boolean' }, broken: { type: 'boolean' }, fake: { type: 'boolean' }, why: { type: 'string' } } };
+const LOOK_FORMAT = { type: 'object', additionalProperties: false, required: ['glare', 'cheap', 'logo', 'broken', 'fake', 'texts', 'why'], properties: { glare: { type: 'boolean' }, cheap: { type: 'boolean' }, logo: { type: 'boolean' }, broken: { type: 'boolean' }, fake: { type: 'boolean' },
+  texts: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['en', 'ko'], properties: { en: { type: 'string' }, ko: { type: 'string' } } } }, why: { type: 'string' } } };
 export async function lookCheck(tenant: string, actorId: string | null, before: Buffer, after: Buffer, ours: string[]): Promise<NewCheck | null> {
   const P = await import('./ai/provider'); const at = new Date().toISOString();
   if (!P.aiEnabled()) return null;
@@ -172,28 +175,35 @@ export async function lookCheck(tenant: string, actorId: string | null, before: 
   const p = P.anthropicProvider({ maxTokens: 400 });
   let r: Awaited<ReturnType<typeof p.chat>>;
   try {
-    r = await p.chat({ system: LOOK_SYSTEM.replace('${OURS}', own), tools: [], format: LOOK_FORMAT, messages: [{ role: 'user', content: [{ type: 'text', text: '1) 원본' }, img(a), { type: 'text', text: '2) 광고용 보정 사진' }, img(b)] as never }] });
+    r = await p.chat({ system: LOOK_SYSTEM.split('${OURS}').join(own), tools: [], format: LOOK_FORMAT, messages: [{ role: 'user', content: [{ type: 'text', text: '1) 원본' }, img(a), { type: 'text', text: '2) 광고용 보정 사진' }, img(b)] as never }] });
   } catch (e: any) { return { ok: false, at, why: `광고 품질 검사 실패: ${String(e?.message ?? e).slice(0, 100)}`, error: 'ai_error' }; }
   await db()`insert into ai_usage (tenant, user_id, request_id, provider, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, purpose)
     values (${tenant}, ${actorId}, ${randomUUID()}, ${p.name}, ${r.model ?? p.model}, ${r.usage.input_tokens}, ${r.usage.output_tokens}, ${r.usage.cache_read_input_tokens ?? 0}, ${r.usage.cache_creation_input_tokens ?? 0},
       ${P.costUsd(r.model ?? p.model, r.usage)}, 'marketing_retouch_check')`.catch(() => {});
-  let j: { glare?: unknown; cheap?: unknown; logo?: unknown; broken?: unknown; fake?: unknown; why?: unknown };
+  let j: { glare?: unknown; cheap?: unknown; logo?: unknown; broken?: unknown; fake?: unknown; texts?: unknown; why?: unknown };
   try { j = JSON.parse((r.content as any[]).filter((x) => x.type === 'text').map((x) => x.text).join('')); } catch { return { ok: false, at, why: '검사 답을 읽지 못해 넣지 않음', error: 'parse' }; }
   const glare = j.glare === true; const cheap = j.cheap === true; const logo = j.logo === true; const broken = j.broken === true; const fake = j.fake === true; const note = String(j.why ?? '').slice(0, 80);
+  const texts = cleanItems(j.texts);
   const ok = !glare && !cheap && !logo && !broken && !fake;
   const why = ok ? `빛번짐·싼 집기·다른 업체 이름 없음${note ? ` — ${note}` : ''}`
     : `${[glare ? '빛번짐 남음' : '', cheap ? '싸 보이는 집기 남음' : '', logo ? '다른 업체 이름·로고 남음' : '', broken ? '깨진 곳' : '', fake ? 'AI·CG 티' : ''].filter(Boolean).join('·')}${note ? ` — ${note}` : ''}`;
-  return { ok, at, why, glare, cheap, logo, broken, fake };
+  return { ok, at, why, glare, cheap, logo, broken, fake, ...(texts.length ? { texts } : {}) };
 }
+/** 지시문에 그대로 들어가므로 영어 한 줄(인쇄 가능한 글자)·120자 안만 */
+const cleanItems = (x: unknown): Clutter[] => (Array.isArray(x) ? x : []).map((y: any) => ({ en: String(y?.en ?? '').replace(/\s+/g, ' ').trim().slice(0, 120), ko: String(y?.ko ?? '').replace(/\s+/g, ' ').trim().slice(0, 20) }))
+  .filter((y: Clutter) => y.en.length >= 3 && /^[\x20-\x7E]+$/.test(y.en) && !!y.ko).slice(0, 6);
 /** 12/03 03:50 데스크톱 (가): 이 사진에서 지울 '옮길 수 있는 물건'만 위치와 함께 — 고정 기기·붙박이 가구·간판·우리 표기는 지우지 않음 */
 const CLUTTER_SYSTEM = `MKT_CLUTTER
 너는 광고 사진 정리 담당이다. 이 현장 사진을 광고에 그대로 쓰되, 광고에 거슬리는 옮길 수 있는 물건만 지우려 한다. 지울 것을 사진 속 위치와 함께 고른다.
 지울 것: 플라스틱 정수기·물통·종이컵, 박스·포장재, 늘어진 전선·멀티탭, 청소도구·걸레·양동이, 쓰레기통, 바닥에 놓인 소화기, 유리·벽·기기에 붙인 종이 안내문·테이프·스티커, 다른 회사 이름·로고가 적힌 스티커·포스터·배너, 의자·바닥에 놓인 개인 물건(가방·옷·물병).
 지우지 말 것: 이 시설의 기구·기기(출입 게이트·얼굴 인식 단말·키오스크·헬스 기구·락커), 붙박이 가구, 벽·바닥·천장·창·문·조명, 고정된 간판·안내판, \${OURS} 표기, 사람(따로 처리).
-items: 지울 물건마다 en(영어로 물건 이름과 사진 속 위치, 예: "the white water dispenser at the right edge of the room") · ko(한국어 20자 안, 예: "오른쪽 흰 정수기"). 확실히 보이는 것만, 큰 것부터 최대 6개. 없으면 빈 배열.`;
-const CLUTTER_FORMAT = { type: 'object', additionalProperties: false, required: ['items'], properties: { items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['en', 'ko'], properties: { en: { type: 'string' }, ko: { type: 'string' } } } } } };
+items: 지울 물건마다 en(영어로 물건 이름과 사진 속 위치, 예: "the white water dispenser at the right edge of the room") · ko(한국어 20자 안, 예: "오른쪽 흰 정수기"). 확실히 보이는 것만, 큰 것부터 최대 6개. 없으면 빈 배열.
+brand: 기구·기기·출입 게이트·단말·키오스크 몸체나 화면에 \${OURS} 가 아닌 제조사 상표·모델명·로고 글자가 보이면 true.
+closeup: 기기 한 대(단말·키오스크·기구)를 가까이에서 찍어 사진 대부분을 차지하고, 그 몸체·화면 가운데에 제조사 상표·모델명 글자가 크게 보이면 true. 시설 전체·여러 기구가 보이는 넓은 장면이면 false.`;
+const CLUTTER_FORMAT = { type: 'object', additionalProperties: false, required: ['items', 'brand', 'closeup'], properties: { items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['en', 'ko'], properties: { en: { type: 'string' }, ko: { type: 'string' } } } },
+  brand: { type: 'boolean' }, closeup: { type: 'boolean' } } };
 export type Clutter = { en: string; ko: string };
-export async function clutterOf(tenant: string, actorId: string | null, photo: Buffer, ours: string[]): Promise<{ ok: true; items: Clutter[] } | { ok: false; why: string }> {
+export async function clutterOf(tenant: string, actorId: string | null, photo: Buffer, ours: string[]): Promise<{ ok: true; items: Clutter[]; brand: boolean; closeup: boolean } | { ok: false; why: string }> {
   const P = await import('./ai/provider');
   if (!P.aiEnabled()) return { ok: false, why: 'AI 비서가 꺼져 지울 물건을 못 찾음' };
   const sharp = (await import('sharp')).default;
@@ -203,24 +213,37 @@ export async function clutterOf(tenant: string, actorId: string | null, photo: B
   const p = P.anthropicProvider({ maxTokens: 500 });
   let r: Awaited<ReturnType<typeof p.chat>>;
   try {
-    r = await p.chat({ system: CLUTTER_SYSTEM.replace('${OURS}', own), tools: [], format: CLUTTER_FORMAT, messages: [{ role: 'user', content: [{ type: 'text', text: '현장 사진' }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: a.toString('base64') } }] as never }] });
+    r = await p.chat({ system: CLUTTER_SYSTEM.split('${OURS}').join(own), tools: [], format: CLUTTER_FORMAT, messages: [{ role: 'user', content: [{ type: 'text', text: '현장 사진' }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: a.toString('base64') } }] as never }] });
   } catch (e: any) { return { ok: false, why: `지울 물건 찾기 실패: ${String(e?.message ?? e).slice(0, 100)}` }; }
   await db()`insert into ai_usage (tenant, user_id, request_id, provider, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, purpose)
     values (${tenant}, ${actorId}, ${randomUUID()}, ${p.name}, ${r.model ?? p.model}, ${r.usage.input_tokens}, ${r.usage.output_tokens}, ${r.usage.cache_read_input_tokens ?? 0}, ${r.usage.cache_creation_input_tokens ?? 0},
       ${P.costUsd(r.model ?? p.model, r.usage)}, 'marketing_retouch_check')`.catch(() => {});
-  let j: { items?: unknown };
+  let j: { items?: unknown; brand?: unknown; closeup?: unknown };
   try { j = JSON.parse((r.content as any[]).filter((x) => x.type === 'text').map((x) => x.text).join('')); } catch { return { ok: false, why: '지울 물건 답을 읽지 못함' }; }
-  // 지시문에 그대로 들어가므로 영어 한 줄(인쇄 가능한 글자)·120자 안만
-  const items = (Array.isArray(j.items) ? j.items : []).map((x: any) => ({ en: String(x?.en ?? '').replace(/\s+/g, ' ').trim().slice(0, 120), ko: String(x?.ko ?? '').replace(/\s+/g, ' ').trim().slice(0, 20) }))
-    .filter((x: Clutter) => x.en.length >= 3 && /^[\x20-\x7E]+$/.test(x.en) && x.ko).slice(0, 6);
-  return { ok: true, items };
+  return { ok: true, items: cleanItems(j.items), brand: j.brand === true, closeup: j.closeup === true };
 }
-/** clean 지시문 — 고른 물건만 지우고(주변 바닥·벽·면으로 자연스럽게 메움) 나머지는 원본 그대로, 다시 그리거나 다듬지 않음 */
-export function cleanPrompt(remove: Clutter[]) {
-  return `Edit this real photograph minimally. Remove only the following, nothing else: ${remove.map((x, k) => `(${k + 1}) ${x.en}`).join('; ')}. `
-    + 'Fill each removed area with the floor, wall, glass or surface directly around it, continuing its texture, pattern, color, lighting, shadows and perspective, so it looks as if those things were never there. '
-    + 'Everything else stays exactly as in the original photo: the same camera angle, framing, lighting, colors, materials, textures, reflections, equipment, furniture, signs, screens and text. '
+/** clean 지시문 — 고른 물건만 지우고(주변 바닥·벽·면으로 자연스럽게 메움) 나머지는 원본 그대로, 다시 그리거나 다듬지 않음
+ *  12/03 16:40 데스크톱 2)(MATRIX·'UBio-X Face' 글자가 남음): 기구·단말에 인쇄된 제조사 상표·모델명 글자는 늘 지움(같은 재질의 민무늬 면) · 단말 화면은 꺼진 검은 화면 · 우리 표기는 그대로 */
+export const BRAND_KO = '기구·단말 상표·모델명 글자';
+export function cleanPrompt(remove: Clutter[], ours: string[] = []) {
+  const keep = ownMarks(ours);
+  return `Edit this real photograph minimally. ${remove.length ? `Remove only the following, nothing else: ${remove.map((x, k) => `(${k + 1}) ${x.en}`).join('; ')}. `
+    + 'Fill each removed area with the floor, wall, glass or surface directly around it, continuing its texture, pattern, color, lighting, shadows and perspective, so it looks as if those things were never there. ' : ''}`
+    + `${remove.length ? 'Also erase' : 'Erase only'} every manufacturer brand name, model name, logo and printed lettering on the fitness equipment, machines, gates, terminals and kiosks, leaving a plain clean surface of the same material and color in its place; every terminal and kiosk screen is switched off and plain black.`
+    + (keep.length ? ` Keep these own brand marks exactly as they are wherever they already appear: ${keep.join(', ')}.` : '')
+    + ' Everything else stays exactly as in the original photo: the same camera angle, framing, lighting, colors, materials, textures, reflections, equipment, furniture and fixed signs. '
     + `Do not add anything. Do not restyle, relight, retouch, sharpen or smooth the image; it must remain the same real photograph.\n${TAIL}`;
+}
+/** 12/03 16:40 데스크톱(Seedream 'temporarily unavailable' 실패인데 예상 금액이 누적에 남음): 과금이 없었던 실패 — 누적에서 뺌.
+ *  응답을 받은 거절(HTTP 4xx)·모델 미제공·콘텐츠 검수·취소만. 연결 끊김·시간 초과·그 밖의 생성 실패는 접수됐는지 몰라 그대로 셈(보수적으로) */
+const UNAVAIL = /unavailable|not available|no longer (available|supported)|temporarily|deprecated|사용할 수 없|제공(하지|되지) 않/i;
+export function notCharged(error: string | null | undefined, http?: number): string | null {
+  const e = String(error ?? ''); const code = http ?? Number(/^HTTP (\d{3})/.exec(e)?.[1] ?? 0);
+  if (UNAVAIL.test(e)) return '모델 미제공 — 과금 없음, 누적에서 뺌';
+  if (code >= 400 && code < 500) return `요청 거절(HTTP ${code}) — 과금 없음, 누적에서 뺌`;
+  if (/과금 없음|^nsfw$/i.test(e)) return '콘텐츠 검수에 걸림 — 과금 없음, 누적에서 뺌';
+  if (/^cancel(l)?ed$/i.test(e)) return '취소됨 — 과금 없음, 누적에서 뺌';
+  return null;
 }
 /** 12/03 03:50 데스크톱 (나) 서버 색 보정(0원): 중간 밝기 색 평균으로 화이트밸런스(±6%) · 중간 밝기를 알맞게(감마 0.82~1.15) · 검은 점 조금 내려 깊이 ·
  *  밝은 곳(상위 22%)을 부드럽게 눌러 빛번짐·날아간 천장등을 덜 거슬리게 · 채도 +4%. 하얗게 날아간 부분의 결은 되살리지 못함 · 수평·왜곡 보정은 안 함 */
@@ -307,12 +330,26 @@ export function editBody(model: keyof typeof EDIT_MODELS, prompt: string, url: s
 export const VIDEO_MODEL = 'kling-video/v3.0-turbo/image-to-video';
 type Run = { id: string; kind: 'image' | 'video'; at: string; by: string; fileId: string; method?: keyof typeof METHODS; check?: SwapCheck; compareId?: string | null; model: string; aspect?: string; seconds?: number;
   estUsd: number; estFrom?: 'api' | 'fallback'; estRaw?: string; requestId?: string; statusUrl?: string; status: 'generating' | 'done' | 'failed'; resultId?: string | null; error?: string | null; prompt: string;
-  /** 12/03 clean: 지운 물건(한국어) · 색 보정 메모 */ remove?: string[]; tone?: string };
+  /** 12/03 clean: 지운 물건(한국어) · 색 보정 메모 */ remove?: string[]; tone?: string;
+  /** 12/03 16:40 데스크톱: 상표 글자도 지움 · 과금 없던 실패(누적에서 뺀 금액·까닭) · 남은 글자 다시 지우기(retryOf = 첫 실행 · retry = 다시 지운 실행 또는 안 한 까닭) · 가운데 큰 제조사 글자 접사 */
+  brands?: boolean; refundedUsd?: number; refundWhy?: string; retryOf?: string; retry?: { runId?: string; skipped?: string }; closeup?: boolean };
 type State = { spentUsd: number; runs: Run[] };
 
+/** 과금 없던 실패를 누적에서 뺌(예전 기록 포함 — 한 번만) */
+function settle(s: State): boolean {
+  let changed = false;
+  for (const r of s.runs) {
+    if (r.status !== 'failed' || r.refundedUsd || !(r.estUsd > 0)) continue;
+    const why = notCharged(r.error); if (!why) continue;
+    r.refundedUsd = r.estUsd; r.refundWhy = why; s.spentUsd = Math.max(0, Math.round((s.spentUsd - r.estUsd) * 1e6) / 1e6); changed = true;
+  }
+  return changed;
+}
 async function load(): Promise<State> {
   const [r] = await db()<{ value: State }[]>`select value from app_settings where key = ${KEY}`;
-  return { spentUsd: Number(r?.value?.spentUsd ?? 0), runs: Array.isArray(r?.value?.runs) ? r.value.runs : [] };
+  const s = { spentUsd: Number(r?.value?.spentUsd ?? 0), runs: Array.isArray(r?.value?.runs) ? r.value.runs : [] };
+  if (settle(s)) await save(s, null);
+  return s;
 }
 async function save(s: State, by: string | null) {
   await db()`insert into app_settings (key, value, updated_by) values (${KEY}, ${db().json(s as never)}, ${by}) on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = now()`;
@@ -409,13 +446,23 @@ export async function trialAct(u: SessionUser, i: z.infer<typeof trialInput>) {
   if (i.action === 'check') return checkRun(u, i.runId);
   const s = await load();
   const src = await libImage(u, i.fileId);
-  let remove: Clutter[] = [];
+  let remove: Clutter[] = []; let brandText = false;
   if (i.action === 'image' && i.method === 'clean') {
     const cl = await clutterOf(tenantOf(u), u.id, src.data, await oursOf(tenantOf(u)));
     if (!cl.ok) throw badRequest(`지울 물건을 찾지 못해 실행하지 않았습니다: ${cl.why}`);
+    if (cl.closeup) { // 12/03 16:40 데스크톱 4): 제조사 글자가 가운데 큰 접사 = 시안 사진 후보에서 뺌(넓은 장면 우선) · 편집 안 함(0원)
+      await db()`update library_files set meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('closeupBrand', ${db().json({ at: new Date().toISOString(), by: u.id } as never)}::jsonb) where id = ${i.fileId}`;
+      const run: Run = { id: randomUUID(), kind: 'image', at: new Date().toISOString(), by: u.id, fileId: i.fileId, method: 'clean', model: 'server', estUsd: 0, prompt: '', aspect: '원본 비율', status: 'failed', closeup: true,
+        error: '제조사 글자가 가운데 크게 보이는 접사 — 편집하지 않고(0원) 시안 사진 후보에서 뺌. 게이트·로비·헬스장처럼 넓은 장면을 쓰세요' };
+      const fresh = await load();
+      await save({ ...fresh, runs: [...fresh.runs, run].slice(-100) }, u.id);
+      await audit(db(), u.id, 'mkt.retouch_trial', 'library_file', i.fileId, { tenant: tenantOf(u), run: run.id, kind: 'image', method: 'clean', model: 'server', estUsd: 0, ok: false, closeup: true }).catch(() => {});
+      return { run, ...(await trialView(u)) };
+    }
     remove = [...cl.items, ...(hasPeople(src.vision) ? [{ en: 'every person in the photo', ko: '사람' }] : [])];
+    brandText = cl.brand;
   }
-  if (i.action === 'image' && (i.method === 'tone' || (i.method === 'clean' && !remove.length))) { // 편집 모델 없이 서버 색 보정만(0원)
+  if (i.action === 'image' && (i.method === 'tone' || (i.method === 'clean' && !remove.length && !brandText))) { // 편집 모델 없이 서버 색 보정만(0원) — 지울 물건도 상표 글자도 없을 때
     const run: Run = { id: randomUUID(), kind: 'image', at: new Date().toISOString(), by: u.id, fileId: i.fileId, method: i.method, model: 'server', estUsd: 0, prompt: '', aspect: '원본 비율',
       status: 'generating', ...(i.method === 'clean' ? { remove: [] } : {}) };
     try { await finishRun(u, run, src.data); } catch (e: any) { run.status = 'failed'; run.error = String(e?.message ?? e).slice(0, 200); }
@@ -433,7 +480,7 @@ export async function trialAct(u: SessionUser, i: z.infer<typeof trialInput>) {
     const m = EDIT_MODELS[i.model];
     // 12/03 광고 사진으로 새로: 원본에 사람이 있고 '사진에 사람 허용'이면 다른 사람으로, 아니면 사람 없이
     const allow = i.method === 'ad_new' && hasPeople(src.vision) && !!(await (await import('./mktAuto')).settingsOf(tenantOf(u))).allow_generated_people;
-    prompt = i.method === 'clean' ? cleanPrompt(remove) : promptFor(i.method, { ours: await oursOf(tenantOf(u)), people: allow });
+    prompt = i.method === 'clean' ? cleanPrompt(remove, await oursOf(tenantOf(u))) : promptFor(i.method, { ours: await oursOf(tenantOf(u)), people: allow });
     path = i.model;
     let want: string = i.aspect;
     if (i.aspect === 'auto') { // 원본 가로·세로(사진 회전 정보 반영)에 가장 가까운 비율
@@ -455,12 +502,13 @@ export async function trialAct(u: SessionUser, i: z.infer<typeof trialInput>) {
   if (s.spentUsd + estUsd > TRIAL_CAP_USD + 1e-9) throw badRequest(`재변환 시험 누적 한도 $${TRIAL_CAP_USD} 를 넘습니다(지금 $${s.spentUsd.toFixed(3)} + 이번 약 $${estUsd.toFixed(3)}${est.ok ? '' : ' — 예상 금액을 못 읽어 보수 단가'})`);
   const id = randomUUID();
   const sub = await H.hfSubmitRaw(path, body, id);
+  // 12/03 16:40 데스크톱: 응답을 받은 거절·모델 미제공은 과금이 없어 누적에 안 넣음 — 연결 끊김·시간 초과는 접수됐는지 몰라 예상 금액을 넣음(보수적으로)
+  const free = sub.ok ? null : notCharged(sub.error, sub.http);
   const run: Run = { id, kind: i.action, at: new Date().toISOString(), by: u.id, fileId: i.fileId, model: path, estUsd, ...estMore, prompt,
-    ...(i.action === 'image' ? { method: i.method, aspect: String(body.aspect_ratio), ...(i.method === 'clean' ? { remove: remove.map((x) => x.ko) } : {}) } : { seconds: i.seconds, aspect: i.aspect === 'auto' ? '원본 비율' : `${i.aspect} 가운데 자르기` }),
-    ...(sub.ok ? { requestId: sub.requestId, statusUrl: sub.statusUrl, status: 'generating' as const } : { status: 'failed' as const, error: sub.error }) };
-  // 실패해도 예상 금액은 누적에 넣음(요청이 실제로 접수됐는지 모를 수 있음 — 보수적으로)
-  await save({ spentUsd: s.spentUsd + estUsd, runs: [...s.runs, run].slice(-100) }, u.id);
-  await audit(db(), u.id, 'mkt.retouch_trial', 'library_file', i.fileId, { tenant: tenantOf(u), run: id, kind: i.action, method: run.method ?? null, model: path, estUsd, estFrom: estMore.estFrom, ok: sub.ok }).catch(() => {});
+    ...(i.action === 'image' ? { method: i.method, aspect: String(body.aspect_ratio), ...(i.method === 'clean' ? { remove: remove.map((x) => x.ko), brands: true } : {}) } : { seconds: i.seconds, aspect: i.aspect === 'auto' ? '원본 비율' : `${i.aspect} 가운데 자르기` }),
+    ...(sub.ok ? { requestId: sub.requestId, statusUrl: sub.statusUrl, status: 'generating' as const } : { status: 'failed' as const, error: sub.error }), ...(free ? { refundedUsd: estUsd, refundWhy: free } : {}) };
+  await save({ spentUsd: s.spentUsd + (free ? 0 : estUsd), runs: [...s.runs, run].slice(-100) }, u.id);
+  await audit(db(), u.id, 'mkt.retouch_trial', 'library_file', i.fileId, { tenant: tenantOf(u), run: id, kind: i.action, method: run.method ?? null, model: path, estUsd, estFrom: estMore.estFrom, ok: sub.ok, ...(free ? { refunded: true } : {}) }).catch(() => {});
   if (!sub.ok) throw badRequest(`생성 요청 실패: ${sub.error}`);
   return checkRun(u, id, i.action === 'image' ? 15000 : 3000); // 12/03 데스크톱: 첫 응답이 30초를 넘으면 요청이 끊김 — 15초만 기다리고 나머지는 [다시 확인]
 }
@@ -505,11 +553,42 @@ async function finishRun(u: SessionUser, run: Run, raw: Buffer) {
     run.check = ck;
     await db()`update library_files set meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('trialCheck', ${db().json({ ok: ck.ok, why: ck.why } as never)}::jsonb) where id = ${run.resultId}`.catch(() => {});
   }
+  // 12/03 16:40 데스크톱 3): 현장 그대로 다듬기 뒤 검사에서 글자가 남으면 그 자리만 한 번 더 지움(최대 1회, 시험 한도 안) — 첫 결과(색 보정 전)에서
+  const lk = ck as NewCheck | null;
+  if (run.method === 'clean' && run.model !== 'server' && !run.retryOf && lk && !lk.error && (lk.logo || (lk.texts?.length ?? 0) > 0)) {
+    try { run.retry = await retryErase(u, run, raw, lk.texts ?? []); } catch (e: any) { run.retry = { skipped: `다시 지우기 못 함: ${String(e?.message ?? e).slice(0, 120)}` }; }
+  }
   try { // 12/03 #161 ④: 원본 | 결과 나란히 한 장(0원) — 대표에게 보낼 비교 사진
     const { saveGeneratedFile } = await import('./library'); const lab = METHODS[run.method!].label;
     if (a && b) run.compareId = (await saveGeneratedFile(u, { fileName: `재변환 시험 — 원본·${lab} 비교.jpg`, mime: 'image/jpeg', data: await compareSheet(a.data, b.data, run.method === 'clean' ? '지울 것만 지우기 + 색 보정' : run.method === 'tone' ? '색 보정만' : lab), title: `재변환 시험 — 원본·${lab} 비교`,
       folder: FOLDER, tags: ['AI 보정', '비교'], description: `원본 | ${lab} 나란히 — 서버 그리기(0원)`, source: 'ai', space: 'marketing', meta: { retouchCompare: { from: run.fileId, result: run.resultId, runId: run.id } } })).id;
   } catch { /* 비교 사진 실패는 무시 */ }
+}
+
+/** 남은 글자 자리만 한 번 더 지우기 — 같은 모델·같은 비율, 입력 = 첫 결과(색 보정 전). 새 실행 줄(retryOf)로 남고 결과·검사·비교 사진은 원본 기준 */
+async function retryErase(u: SessionUser, run: Run, data: Buffer, left: Clutter[]): Promise<{ runId?: string; skipped?: string }> {
+  const H = await import('./higgsfield');
+  const model = run.model as keyof typeof EDIT_MODELS;
+  if (!EDIT_MODELS[model]) return { skipped: '편집 모델이 아님' };
+  const items = left.map((x) => ({ en: `the remaining lettering: ${x.en}`.slice(0, 160), ko: x.ko }));
+  const prompt = cleanPrompt(items, await oursOf(tenantOf(u)));
+  const up = await H.hfUploadImage(data, 'image/jpeg');
+  if (!up.ok) return { skipped: `다시 지우기 못 함(사진 올리기 실패: ${up.error})` };
+  const body = editBody(model, prompt, up.url, run.aspect && EDIT_MODELS[model].aspects.includes(run.aspect as never) ? run.aspect : nearest('3:4', EDIT_MODELS[model].aspects));
+  const est = await H.hfEstimateUsd(model, body);
+  if (!est.ok && !est.unreadable) return { skipped: `다시 지우기 안 함(예상 금액을 못 읽음: ${est.error})` };
+  const estUsd = est.ok ? est.usd : FALLBACK_USD.image;
+  const s = await load();
+  if (s.spentUsd + estUsd > TRIAL_CAP_USD + 1e-9) return { skipped: `다시 지우기 안 함 — 누적 한도 $${TRIAL_CAP_USD}(지금 $${s.spentUsd.toFixed(3)} + 약 $${estUsd.toFixed(3)})` };
+  const id = randomUUID();
+  const sub = await H.hfSubmitRaw(model, body, id);
+  const free = sub.ok ? null : notCharged(sub.error, sub.http);
+  const r2: Run = { id, kind: 'image', at: new Date().toISOString(), by: u.id, fileId: run.fileId, method: 'clean', model, estUsd, ...(est.ok ? { estFrom: 'api' as const } : { estFrom: 'fallback' as const, estRaw: est.raw ?? '' }),
+    prompt, aspect: String(body.aspect_ratio), remove: left.map((x) => x.ko), brands: true, retryOf: run.id,
+    ...(sub.ok ? { requestId: sub.requestId, statusUrl: sub.statusUrl, status: 'generating' as const } : { status: 'failed' as const, error: sub.error }), ...(free ? { refundedUsd: estUsd, refundWhy: free } : {}) };
+  await save({ spentUsd: s.spentUsd + (free ? 0 : estUsd), runs: [...s.runs, r2].slice(-100) }, u.id);
+  await audit(db(), u.id, 'mkt.retouch_trial', 'library_file', run.fileId, { tenant: tenantOf(u), run: id, kind: 'image', method: 'clean', model, estUsd, retryOf: run.id, ok: sub.ok }).catch(() => {});
+  return sub.ok ? { runId: id } : { skipped: `다시 지우기 요청 실패: ${sub.error}` };
 }
 
 async function saveResult(u: SessionUser, run: Run, raw: Buffer): Promise<string> {
@@ -532,6 +611,6 @@ async function saveResult(u: SessionUser, run: Run, raw: Buffer): Promise<string
   const sharp = (await import('sharp')).default;
   const data = toned ? toned.data : run.method === 'premium_strong' ? await gradeStrong(raw) : await sharp(raw).rotate().jpeg({ quality: 92 }).toBuffer();
   const f = await saveGeneratedFile(u, { fileName: `${base} — ${label}.jpg`, mime: 'image/jpeg', data, title: `${base} — ${label}`, folder: FOLDER, tags,
-    description: `재변환 시험(${label}${staged ? ' · 연출 컷' : ''}, ${run.model === 'server' ? '서버 색 보정 0원' : EDIT_MODELS[run.model as keyof typeof EDIT_MODELS]?.label ?? run.model}${run.remove?.length ? ` · 지운 것: ${run.remove.join('·')}` : ''}) · 원본 사진 보존`, source: 'ai_ref', space: 'marketing', meta });
+    description: `재변환 시험(${label}${staged ? ' · 연출 컷' : ''}, ${run.model === 'server' ? '서버 색 보정 0원' : EDIT_MODELS[run.model as keyof typeof EDIT_MODELS]?.label ?? run.model}${run.remove?.length || run.brands ? ` · 지운 것: ${[...(run.remove ?? []), ...(run.brands ? [BRAND_KO] : [])].join('·')}` : ''}${run.retryOf ? ' · 남은 글자 다시 지움' : ''}) · 원본 사진 보존`, source: 'ai_ref', space: 'marketing', meta });
   return f.id;
 }

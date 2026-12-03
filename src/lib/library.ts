@@ -72,7 +72,8 @@ async function teamFor(u: SessionUser, teamId: string | undefined, sql = db()) {
 export const spaceForFolder = (folder: string): 'sales' | 'marketing' | null => { const top = folder.split('/')[0]?.trim(); return top === '마케팅' ? 'marketing' : top === '영업' ? 'sales' : null; };
 
 const COLS = `f.id, f.scope, f.share, f.team_id, f.folder, f.security, f.security_suggested, f.security_confirmed, f.title, f.file_name, f.mime_type, f.size_bytes, f.tags, f.description, f.upload_status, f.created_at, f.updated_at, f.created_by,
-  (f.text_content is not null) as has_text, f.text_error, f.text_tried_at, f.organized_by, f.ai_confidence, f.needs_review, (f.ai_prev is not null) as can_undo, f.organize_status, f.organize_error, f.task_id, f.source, f.vision`;
+  (f.text_content is not null) as has_text, f.text_error, f.text_tried_at, f.organized_by, f.ai_confidence, f.needs_review, (f.ai_prev is not null) as can_undo, f.organize_status, f.organize_error, f.task_id, f.source, f.vision,
+  f.organize_preview->>'folder' as suggest_folder, (f.organize_preview->>'confidence')::float8 as suggest_confidence, f.organize_preview->>'note' as organize_note, f.ai_prev->>'folder' as prev_folder`;
 
 // ---------------- V14 15번 보안 등급 (일반·내부·기밀) ----------------
 export type Security = 'public' | 'internal' | 'confidential';
@@ -465,7 +466,8 @@ export async function updateLibraryFile(u: SessionUser, id: string, i: z.infer<t
     await audit(sql, u.id, 'library.security_set', 'library_file', id, { from: f.security, to: i.security }, null);
   } else if (i.security && (await secCtx(u)).confEdit) confirmed = true; // 같은 등급 저장 = 확인
   await sql`update library_files set title = ${i.title ?? f.title}, folder = ${folder}, space = ${space}, scope = ${scope}, team_id = ${teamId}, tags = ${tags}, description = ${i.description !== undefined ? i.description : f.description},
-    needs_review = false, security = ${security}, security_confirmed = ${confirmed}, updated_at = now() where id = ${id}`;
+    needs_review = false, security = ${security}, security_confirmed = ${confirmed}, updated_at = now(),
+    organize_preview = null where id = ${id}`; // #166: [정리 맞음]·직접 옮김·이름 바꿈 = 사람이 확인 → 남은 AI 제안은 지움
   if (space === 'marketing' && f.space !== 'marketing') { // 마케팅 공간으로 들어온 사진은 응답 뒤에 AI 사진 설명(올릴 때와 같게) — 한도·AI 꺼짐이면 건너뜀
     const Ph = await import('./mktPhotos');
     if (Ph.isMarketingPhoto({ ...f, space })) (await import('./later')).runLater('mktVision', async () => {
@@ -546,6 +548,17 @@ export async function assertConfidentialAudience(taskId: string, extraUserIds: s
 // ---------------- V13 3번 자료실 자동 정리 ----------------
 /** 210차 #619: 이 확신 아래면 '정리 필요'(확인 대기) — 그 위는 바로 정리 */
 export const REVIEW_BELOW = 0.7;
+/** 12/03 대표 #166("러닝머신 청소 작업사진이 견적·제안서에 — 자료실 전체 정리 검수"): 이 확신 아래면 옮기지 않는다.
+ *  폴더·제목·태그는 그대로 두고 '정리 필요'만 표시, AI 제안은 organize_preview 에 두어 사람이 [제안대로 옮기기]로 적용 */
+export const MOVE_BELOW = 0.6;
+/** 문서 폴더(견적·제안·재무·인사·계약…) — 폴더 경로의 어느 칸이든 이 말로 시작하면 문서 폴더 */
+const DOC_SEG = /^(견적|제안|재무|인사|계약|회계|급여|세무|법무|정산|HR$|finance)/i;
+export const isDocFolder = (folder: string) => !!folder && folder.split('/').some((s) => DOC_SEG.test(s.trim()));
+/** 사진·영상이라도 문서 폴더에 넣어도 되는 것: 문서를 찍은 사진(스캔)·영수증·증빙 */
+const PROOF = /(스캔|scan|영수증|receipt|증빙|세금계산서|거래명세|명세서|청구서|사업자등록증|계약서 사본)/i;
+/** 카메라·메신저가 붙이는 이름 조각 — 파일명 규칙(회사가 고친 예시) 비교에서 뺀다(KakaoTalk_날짜 사진이 모두 같은 폴더로 가는 것 막기) */
+const GENERIC = /^(kakaotalk|img|image|photo|pic|picture|dsc|dscn|dscf|dcim|pxl|mvimg|screenshot|screen|scan|capture|video|vid|mov|whatsapp|line|telegram|camera|cam|snapshot|사진|스크린샷|캡처|화면|동영상|영상|이미지|복사본|copy|final|최종|수정본|new)$/;
+const meaningful = (t: string) => !GENERIC.test(t) && !/\d{3,}/.test(t) && !/^\d+$/.test(t);
 /** 영상 장면 사진(화면이 뽑은 JPEG base64, 처음 쪽·가운데 2장) — 영상 자체는 AI 에 보내지 않음. 정리 단서일 뿐이라 형식이 틀리면 버리고(나머지 본문은 그대로) 진행 */
 export const framesInput = z.array(z.string().max(400_000).regex(/^[A-Za-z0-9+/=]+$/)).max(2).optional().catch(undefined);
 /** 회사 브랜드(마케팅 브랜드 이름·다른 표기 — brandAliases, 주소 이름 빼고)가 파일 이름·제목·사진 설명에 있으면 그 브랜드. 코드에 회사 낱말을 두지 않음.
@@ -563,15 +576,18 @@ async function brandHits(tenant: string, hay: string) {
 const tokens = (name: string) => name.replace(/\.[^.]+$/, '').toLowerCase().split(/[\s_\-.()[\]]+/).filter((t) => t.length >= 2);
 /** AI 없이: 회사가 고친 예시 중 파일명 낱말이 가장 많이 겹치는 것의 폴더·태그를 따른다 */
 function ruleGuess(fileName: string, rules: { file_name: string; folder: string; tags: string[] }[]) {
-  const mine = new Set(tokens(fileName));
+  const mine = new Set(tokens(fileName).filter(meaningful)); // #166: 카메라·메신저 이름·날짜·번호는 단서가 아님
   let best: (typeof rules)[number] | null = null; let score = 0;
-  for (const r of rules) { const s = tokens(r.file_name).filter((t) => mine.has(t)).length; if (s > score) { score = s; best = r; } }
-  return best && score > 0 ? { folder: best.folder, tags: best.tags, confidence: Math.min(0.9, 0.4 + score * 0.2) } : null;
+  for (const r of rules) { const s = tokens(r.file_name).filter((t) => meaningful(t) && mine.has(t)).length; if (s > score) { score = s; best = r; } }
+  // #166: 낱말 1개만 겹치면 0.5(옮기지 않고 제안만) · 2개 0.7 · 3개 이상 0.9
+  return best && score > 0 ? { folder: best.folder, tags: best.tags, confidence: Math.min(0.9, 0.3 + score * 0.2) } : null;
 }
 const ORG_SYSTEM = `회사 자료실 정리 담당입니다. 파일 하나의 이름·종류·본문 일부(또는 이미지)를 보고 폴더·태그·제목·한 줄 요약을 정해 JSON 으로 답하세요.
 - 폴더는 "상위/하위" 형식. **이미 있는 폴더 목록에서 먼저 고르고**(같은 종류 문서는 늘 같은 폴더 — 손익분기점·관리비는 재무/…, 근로계약·프리랜서 계약은 인사/…, 업무 보고·회의록은 운영/…), 정말 맞는 폴더가 없을 때만 새로 만드세요. 예: 회사명_로고_가로형.png → 브랜드자료/회사명, 태그 로고·회사명·가로형.
 - 본문이 있으면 파일명보다 본문을 믿으세요(파일명이 '업무보고'여도 본문이 근로계약이면 인사/근로계약).
-- 회사가 직접 고친 예시가 있으면 그 규칙(같은 종류는 같은 폴더)을 우선 따르세요.
+- 회사가 직접 고친 예시가 있으면 그 규칙(같은 종류는 같은 폴더)을 우선 따르세요. 단, KakaoTalk_·IMG_·DSC·Screenshot·날짜·번호처럼 카메라·메신저가 붙인 이름은 단서가 아닙니다 — 이름 모양만 같은 예시를 따르지 말고 내용을 보세요.
+- 사진·영상은 찍힌 것(현장·시설·장비·청소·행사·제품·사람)으로 폴더를 정하세요. 견적·제안서·재무·인사·계약 같은 문서 폴더에는 문서를 찍은 사진(스캔)·영수증·증빙 사진만 넣습니다. 예: 러닝머신 청소 작업 사진 → 운영/시설 같은 현장 폴더(견적·제안서 아님).
+- '지금 폴더'는 올릴 때 열려 있던 폴더일 수 있어 참고만 하세요(내용과 맞지 않으면 따르지 마세요).
 - 태그는 3~6개, # 없이 짧게. 제목은 사람이 읽기 좋게(확장자 없이). 요약은 한 문장.
 - confidence 는 0~1, 내용을 확인하지 못했거나 애매하면 0.5 이하.
 - security(보안 등급): 매출·급여·인사·계약서·주민번호·계좌·견적 단가·정산·손익 등 민감하면 "confidential", 회사 내부용이면 "internal", 누구에게 보여도 되는 홍보물·로고면 "public".`;
@@ -588,7 +604,7 @@ export async function organizeLibraryFile(u: SessionUser, id: string, opt: { kee
   let out: { folder: string; tags: string[]; title?: string; summary?: string; confidence: number; security?: Security } | null = null;
   let by: 'ai' | 'rule' = 'rule';
   // 210차 #619: 사진은 AI 사진 설명(있으면) · 브랜드 규칙표(브랜드 이름·다른 이름)
-  const vis = f.vision && !f.vision.error && f.vision.caption ? f.vision as { caption: string; scene?: string; tags?: string[]; kind?: string } : null;
+  const vis = f.vision && !f.vision.error && f.vision.caption ? f.vision as { caption: string; scene?: string; tags?: string[]; kind?: string; text?: string } : null;
   // 영상: 화면이 장면 사진을 안 보냈으면(다시 정리가 저장소 주소를 못 읽음·관리자 전체 정리) 이미 뽑아 둔 장면 사진(188차)의 AI 설명
   const scenes = /^video\//.test(f.mime_type) && !opt.frames?.length ? (await sql<{ c: string }[]>`select vision->>'caption' as c from library_files where tenant = ${tenantOf(u)} and source = 'video_frame'
     and meta->'video'->>'id' = ${id} and deleted_at is null and vision->>'caption' is not null order by created_at limit 4`).map((r) => r.c) : [];
@@ -610,7 +626,7 @@ export async function organizeLibraryFile(u: SessionUser, id: string, opt: { kee
     const isImg = imgOk || (imgBig && !!bin);
     const frames = /^video\//.test(f.mime_type) ? (opt.frames ?? []).slice(0, 2) : [];
     const info = `파일명: ${f.file_name}\n종류: ${f.mime_type}\n지금 폴더: ${f.folder || '(없음)'}\n이미 있는 폴더: ${folders.map((x) => x.folder).join(', ') || '(없음)'}\n` +
-      `회사가 고친 예시: ${rules.slice(0, 20).map((r) => `${r.file_name} → ${r.folder} [${r.tags.join(',')}]`).join(' / ') || '(없음)'}\n` +
+      `회사가 고친 예시: ${rules.filter((r) => tokens(r.file_name).some(meaningful)).slice(0, 20).map((r) => `${r.file_name} → ${r.folder} [${r.tags.join(',')}]`).join(' / ') || '(없음)'}\n` +
       (vis ? `사진 설명(AI): ${vis.caption}${vis.scene ? ` — ${vis.scene}` : ''}${vis.tags?.length ? ` [${vis.tags.join(',')}]` : ''}\n` : '') +
       (frames.length ? `영상 장면 사진 ${frames.length}장(처음 쪽·가운데)을 함께 보냅니다 — 무엇을 찍은 영상인지 보고 정하세요\n` : '') +
       (scenes.length ? `영상 장면 설명(AI): ${scenes.join(' / ')}\n` : '') +
@@ -647,34 +663,57 @@ export async function organizeLibraryFile(u: SessionUser, id: string, opt: { kee
   }
   if (!out) { // AI 꺼짐·한도 소진·실패 → 파일명 규칙
     const g = ruleGuess(f.file_name, rules);
-    out = g ? { ...g } : { folder: '', tags: tokens(f.file_name).slice(0, 4), confidence: 0.3 };
+    out = g ? { ...g } : { folder: '', tags: tokens(f.file_name).filter(meaningful).slice(0, 4), confidence: 0.3 };
   }
-  let folder = opt.keepFolder ? f.folder : cleanFolder(out.folder) || f.folder;
-  if (folder !== f.folder && RANK[await folderLevel(u, folder)] < RANK.edit) folder = f.folder; // 권한 없는 폴더로는 옮기지 않는다
+  // #166: 사진·영상은 문서 스캔·영수증·증빙이 아니면 문서 폴더(견적·제안서·재무·인사 등)로 옮기지 않는다
+  const media = /^(image|video)\//.test(f.mime_type);
+  const docOk = vis ? vis.kind === 'document' || vis.text === 'much' : PROOF.test(`${f.file_name} ${out.title ?? ''} ${out.tags.join(' ')}`);
+  let aiFolder = cleanFolder(out.folder) || f.folder;
+  const notes: string[] = [];
+  if (media && !docOk && isDocFolder(aiFolder) && aiFolder !== f.folder) { notes.push('사진·영상은 문서 폴더로 옮기지 않음(문서 스캔·영수증·증빙만)'); aiFolder = f.folder; }
+  if (aiFolder !== f.folder && RANK[await folderLevel(u, aiFolder)] < RANK.edit) aiFolder = f.folder; // 권한 없는 폴더로는 옮기지 않는다
+  const misplaced = media && !docOk && isDocFolder(f.folder); // 이미(또는 올릴 때 열린) 문서 폴더에 든 사진·영상
+  if (misplaced) notes.push('사진·영상이 문서 폴더에 있음 — 확인 필요');
   const tags = [...new Set([...f.tags, ...out.tags.map((t) => t.replace(/^#/, '').trim().slice(0, 30)).filter(Boolean), ...brands])].slice(0, 20); // 210차: 브랜드 이름은 AI 가 빠뜨려도 태그로
   const title = (out.title || '').trim().slice(0, 200) || f.title;
   const description = f.description || (out.summary || '').trim().slice(0, 500) || null;
   const confidence = Math.max(0, Math.min(1, out.confidence));
+  const hold = !opt.preview && confidence < MOVE_BELOW; // 확신 낮으면 옮기지 않고 제안만
+  if (hold) notes.push(`AI 확신 ${Math.round(confidence * 100)}% — 옮기지 않고 제안만`);
+  let folder = opt.keepFolder || hold ? f.folder : aiFolder;
+  if (misplaced && opt.keepFolder && isDocFolder(aiFolder)) aiFolder = f.folder; // 옮길 곳도 문서 폴더면 제안 없음
+  const needsReview = confidence < REVIEW_BELOW || misplaced || notes.length > 0;
   // V14 15번 등급 제안: AI 답 + 이름·본문 규칙 중 높은 쪽. 등급 자체는 기밀 관리자가 확인할 때까지 그대로(기본 내부) — 화면에 "기밀 제안" 표시
   // V14 32-4: 인사·재무(급여·계약·손익) 폴더로 가면 기밀 제안(기밀 관리자 확인 뒤 적용)
   const hrFin = /^(인사|재무|급여|계약|회계|HR|finance)(\/|$)/i.test(folder);
   const suggested: Security = maxSec(maxSec(out.security ?? 'internal', hrFin ? 'confidential' : 'public'), ruleSecurity(`${f.file_name} ${title} ${tags.join(' ')} ${String(f.text_content ?? '').slice(0, 3000)}`, await confWords(tenantOf(u))) ?? 'public');
   const security: Security = f.security;
-  const result = { by, folder, tags, title, description, confidence, reason, suggested };
+  const note = notes.join(' · ') || null;
+  const result: OrgResult = { by, folder, tags, title, description, confidence, reason, suggested, note, review: needsReview };
   if (opt.preview) { // V14 18번: 관리자 전체 정리 미리보기 — 적용 전까지 아무것도 바꾸지 않는다
     await sql`update library_files set organize_preview = ${sql.json(result as never)} where id = ${id}`;
-    return { by, folder, tags, title, description, confidence, needsReview: confidence < REVIEW_BELOW, error: reason, security, suggestedSecurity: suggested, preview: true };
+    return { by, folder, tags, title, description, confidence, needsReview, error: reason, note, security, suggestedSecurity: suggested, preview: true };
   }
-  await applyOrganize(id, prev, result);
-  return { by, folder, tags, title, description, confidence, needsReview: confidence < REVIEW_BELOW, error: reason, security, suggestedSecurity: suggested };
+  // 옮기지 않은 경우(확신 낮음·올릴 때 정한 폴더): 폴더·제목·태그(브랜드 태그만 더함)·설명은 그대로, AI 제안은 따로 둔다
+  const keep = hold || (opt.keepFolder && aiFolder !== f.folder);
+  const applied: OrgResult = hold ? { ...result, folder: f.folder, title: f.title, tags: [...new Set([...f.tags, ...brands])].slice(0, 20), description: f.description } : result;
+  const sugg: OrgResult | null = (keep && (aiFolder !== f.folder || hold)) || note ? { ...result, folder: aiFolder } : null;
+  await applyOrganize(id, { ...prev, ...restoreOf(f) }, applied, sugg);
+  return { by, folder: applied.folder, tags: applied.tags, title: applied.title, description: applied.description, confidence, needsReview, error: reason, note, held: hold,
+    suggestFolder: sugg && sugg.folder !== f.folder ? sugg.folder : null, security, suggestedSecurity: suggested };
 }
+/** #166: 되돌리기가 '정리하기 바로 전'으로 돌아가도록 AI 정리 상태도 함께 남긴다(한 단계 전 기록까지만) */
+const restoreOf = (f: any) => ({ organized_by: f.organized_by ?? null, ai_confidence: f.ai_confidence ?? null, needs_review: !!f.needs_review,
+  ai_prev: f.ai_prev ? { ...f.ai_prev, ai_prev: null } : null, restore: true });
 export async function undoOrganize(u: SessionUser, id: string) {
   const f = await loadLibraryFile(u, id);
   if (!canEdit(u, f)) throw forbidden('올린 사람 또는 관리자만 되돌릴 수 있습니다');
   if (!f.ai_prev) throw badRequest('되돌릴 자동 정리가 없습니다');
   const p = f.ai_prev;
+  const r = !!p.restore; // #166 뒤 기록: 정리 바로 전 상태(AI 정리됨·확인 필요 포함)로
   await db()`update library_files set folder = ${p.folder ?? ''}, title = ${p.title ?? f.title}, tags = ${p.tags ?? []}, description = ${p.description ?? null},
-    organized_by = null, ai_confidence = null, needs_review = false, ai_prev = null, updated_at = now() where id = ${id}`;
+    organized_by = ${r ? p.organized_by ?? null : null}, ai_confidence = ${r ? p.ai_confidence ?? null : null}, needs_review = ${r ? !!p.needs_review : false},
+    ai_prev = ${r && p.ai_prev ? db().json(p.ai_prev) : null}, organize_preview = null, updated_at = now() where id = ${id}`;
   return { ok: true };
 }
 export async function reorganize(u: SessionUser, id: string, frames?: string[]) {
@@ -684,18 +723,54 @@ export async function reorganize(u: SessionUser, id: string, frames?: string[]) 
   return organizeLibraryFile(u, id, { frames });
 }
 
-type OrgResult = { by: string; folder: string; tags: string[]; title: string; description: string | null; confidence: number; reason: string | null; suggested: Security };
-async function applyOrganize(id: string, prev: unknown, r: OrgResult) {
+type OrgResult = { by: string; folder: string; tags: string[]; title: string; description: string | null; confidence: number; reason: string | null; suggested: Security; note?: string | null; review?: boolean };
+/** keep = 옮기지 않은 AI 제안(정리 필요 목록의 [제안대로 옮기기]·다시 분류 미리보기에 씀) · confirmed = 사람이 보고 적용(정리 필요 해제) */
+async function applyOrganize(id: string, prev: unknown, r: OrgResult, keep: OrgResult | null = null, confirmed = false) {
+  const review = confirmed ? false : r.review ?? r.confidence < REVIEW_BELOW;
   await db()`update library_files set security_suggested = ${r.suggested}, folder = ${r.folder}, tags = ${r.tags}, title = ${r.title}, description = ${r.description}, organized_by = ${r.by},
-    ai_confidence = ${r.confidence}, needs_review = ${r.confidence < REVIEW_BELOW}, ai_prev = ${db().json(prev as never)}, updated_at = now(), organize_preview = null,
+    ai_confidence = ${r.confidence}, needs_review = ${review}, ai_prev = ${db().json(prev as never)}, updated_at = now(), organize_preview = ${keep ? db().json(keep as never) : null},
     organize_status = ${r.by === 'ai' ? 'done' : 'failed'}, organize_error = ${r.reason} where id = ${id}`;
 }
-/** 전체 정리 미리보기를 고른 것만 적용 */
-export async function applyOrganizePreviews(u: SessionUser, ids: string[]) {
+/** 전체 정리 미리보기를 고른 것만 적용 · #166 confirmed: '다시 분류' 목록에서 사람이 보고 고른 것 = 정리 필요 해제 · 한 번에 되돌리기용 ids 를 감사 기록에 */
+export async function applyOrganizePreviews(u: SessionUser, ids: string[], opt: { confirmed?: boolean } = {}) {
   if (!isAdmin(u)) { const t = (await (await import('./termsServer')).termsOfUser(u)); throw forbidden(`${t.role.owner}·${t.role.admin}만 전체 정리할 수 있습니다`); }
-  const rows = await db()<any[]>`select id, folder, title, tags, description, organize_preview from library_files where tenant = ${tenantOf(u)} and id = any(${ids}::uuid[]) and organize_preview is not null`;
-  for (const f of rows) await applyOrganize(f.id, { folder: f.folder, title: f.title, tags: f.tags, description: f.description }, f.organize_preview);
-  return { applied: rows.length };
+  const rows = await db()<any[]>`select * from library_files where tenant = ${tenantOf(u)} and id = any(${ids}::uuid[]) and organize_preview is not null
+    and organize_preview->>'folder' is not null and deleted_at is null`; // 제안을 못 만든 것(다시 분류 실패 표시)은 빼고
+  const moved: { id: string; from: string; to: string }[] = [];
+  for (const f of rows) {
+    const p = f.organize_preview as OrgResult;
+    let folder = p.folder;
+    if (folder !== f.folder && RANK[await folderLevel(u, folder)] < RANK.edit) folder = f.folder; // 그사이 권한이 바뀌었으면 옮기지 않음
+    await applyOrganize(f.id, { folder: f.folder, title: f.title, tags: f.tags, description: f.description, ...restoreOf(f) }, { ...p, folder }, null, !!opt.confirmed);
+    if (folder !== f.folder) moved.push({ id: f.id, from: f.folder, to: folder });
+  }
+  if (opt.confirmed && rows.length) {
+    const { audit } = await import('./log');
+    await audit(db(), u.id, 'library.reorganize_batch', null, null, { applied: rows.length, ids: rows.map((r) => r.id), moved: moved.slice(0, 500) }, null);
+  }
+  return { applied: rows.length, moved: moved.length, ids: rows.map((r) => r.id) };
+}
+/** #166: 파일 하나의 AI 제안대로 옮기기(정리 필요 목록) — 올린 사람·관리자 */
+export async function acceptOrganize(u: SessionUser, id: string) {
+  const f = await loadLibraryFile(u, id);
+  await requireMenu(u, 'library', 'edit');
+  if (!canEdit(u, f)) throw forbidden('올린 사람 또는 관리자만 정리할 수 있습니다');
+  const [row] = await db()<any[]>`select * from library_files where id = ${id}`;
+  if (row?.organize_preview?.folder == null) throw badRequest('AI 제안이 없습니다 — [다시 정리]를 눌러 보세요');
+  const p = row.organize_preview as OrgResult;
+  let folder = p.folder;
+  if (folder !== row.folder && RANK[await folderLevel(u, folder)] < RANK.edit) throw forbidden('제안된 폴더에 올릴 권한이 없습니다');
+  await applyOrganize(id, { folder: row.folder, title: row.title, tags: row.tags, description: row.description, ...restoreOf(row) }, { ...p, folder }, null, true);
+  return { ok: true, folder };
+}
+/** #166: 다시 분류로 적용한 것 한 번에 되돌리기(관리자) */
+export async function undoOrganizeBatch(u: SessionUser, ids: string[]) {
+  if (!isAdmin(u)) { const t = (await (await import('./termsServer')).termsOfUser(u)); throw forbidden(`${t.role.owner}·${t.role.admin}만 전체 정리할 수 있습니다`); }
+  let undone = 0; const failed: string[] = [];
+  for (const id of ids) { try { await undoOrganize(u, id); undone++; } catch { failed.push(id); } }
+  const { audit } = await import('./log');
+  await audit(db(), u.id, 'library.reorganize_undo', null, null, { undone, ids, failed }, null);
+  return { undone, failed: failed.length };
 }
 
 // ---------------- V13 4번 폴더 권한 설정 (대표만) ----------------
@@ -717,10 +792,11 @@ export async function setFolderPerm(u: SessionUser, i: z.infer<typeof folderPerm
 }
 
 /** V14 3번: 관리자 "전체 정리" — 아직 정리하지 않았거나 실패한 파일을 한 번에 최대 10개씩(화면이 반복 호출) */
-export async function organizeAll(u: SessionUser, opt: { preview?: boolean } = {}) {
+export async function organizeAll(u: SessionUser, opt: { preview?: boolean; review?: 'estimate' | 'run' | 'list' } = {}) {
   if (!isAdmin(u)) { const t = (await (await import('./termsServer')).termsOfUser(u)); throw forbidden(`${t.role.owner}·${t.role.admin}만 전체 정리할 수 있습니다`); }
   await requireMenu(u, 'library', 'edit');
   const sql = db();
+  if (opt.review) return reclassify(u, opt.review);
   const rows = await sql<{ id: string }[]>`select id from library_files where tenant = ${tenantOf(u)} and deleted_at is null and upload_status = 'ready'
     and source not in ('revenue', 'ai_attach') and (organize_status is null or organize_status in ('failed', 'pending')) and organized_by is distinct from 'ai'
     ${opt.preview ? sql`and organize_preview is null` : sql``}
@@ -739,6 +815,41 @@ export async function organizeAll(u: SessionUser, opt: { preview?: boolean } = {
   const [{ left }] = await sql<{ left: number }[]>`select count(*)::int left from library_files where tenant = ${tenantOf(u)} and deleted_at is null and upload_status = 'ready'
     and source not in ('revenue', 'ai_attach') and organize_status is null and organized_by is distinct from 'ai'`;
   return { done: rows.length, ai, failed, left };
+}
+
+/** #166 '정리 필요'(확신 낮음·사진이 문서 폴더 등) 다시 분류 — 옮기지 않고 제안(organize_preview)만 만든다. 적용은 사람이 목록을 보고 고른 것만(applyOrganizePreviews confirmed)
+ *  estimate: 남은 수·건당 실제 평균 비용(최근 기록) · run: 10개씩 AI 제안(사진은 이미지·AI 사진 설명까지) · list: 바꾸기 전 → 후 전부 */
+async function reclassify(u: SessionUser, mode: 'estimate' | 'run' | 'list') {
+  const sql = db(); const t = tenantOf(u);
+  const base = sql`tenant = ${t} and deleted_at is null and upload_status = 'ready' and source not in ('revenue', 'ai_attach') and needs_review`;
+  if (mode === 'estimate') {
+    const [[c], [a]] = await Promise.all([
+      sql<{ total: number; todo: number; ready: number }[]>`select count(*)::int total, count(*) filter (where organize_preview is null)::int todo, count(*) filter (where organize_preview is not null)::int ready from library_files where ${base}`,
+      sql<{ n: number; avg: number | null; max: number | null }[]>`select count(*)::int n, avg(cost_usd)::float8 avg, max(cost_usd)::float8 max from (select cost_usd from ai_usage where tenant = ${t} and purpose = 'library_organize' order by created_at desc limit 300) x`,
+    ]);
+    const per = a.n ? Number(a.avg) : 0.0006; // 기록이 없으면 이론값(빠른 모델 · 사진 1장 약 4천 토큰)
+    const rate = (await import('./ai/provider')).usdKrw(); const est = per * c.todo;
+    return { total: c.total, todo: c.todo, ready: c.ready, perUsd: per, maxUsd: a.n ? Number(a.max) : null, samples: a.n, estUsd: Math.round(est * 10000) / 10000,
+      perKrw: Math.round(per * rate * 10) / 10, estKrw: Math.ceil(est * rate) };
+  }
+  if (mode === 'run') {
+    const rows = await sql<{ id: string }[]>`select id from library_files where ${base} and organize_preview is null order by created_at desc limit 10`;
+    let ai = 0, failed = 0;
+    for (const r of rows) {
+      const o: any = await organizeLibraryFile(u, r.id, { preview: true }).catch(async () => { // 실패해도 같은 파일을 계속 고르지 않게 빈 제안을 둔다
+        await sql`update library_files set organize_preview = ${sql.json({ by: 'rule', folder: null, failed: true } as never)} where id = ${r.id}`; return null; });
+      if (o?.by === 'ai') ai++; else failed++;
+    }
+    const [{ left }] = await sql<{ left: number }[]>`select count(*)::int left from library_files where ${base} and organize_preview is null`;
+    return { done: rows.length, ai, failed, left };
+  }
+  const rows = await sql<any[]>`select id, title, folder, file_name, mime_type, ai_confidence, organized_by, organize_preview from library_files where ${base} and organize_preview is not null
+    order by created_at desc limit 1000`;
+  return { items: rows.filter((r) => r.organize_preview?.folder != null).map((r) => {
+    const p = r.organize_preview;
+    return { id: r.id, by: p.by, folder: p.folder, title: p.title || r.title, tags: p.tags ?? [], confidence: p.confidence ?? 0, note: p.note ?? null, error: p.reason ?? null, suggestedSecurity: p.suggested,
+      from: { id: r.id, title: r.title, folder: r.folder, fileName: r.file_name, mime: r.mime_type, confidence: r.ai_confidence, by: r.organized_by } };
+  }) };
 }
 
 // ---------------- V14 15번 폴더 등급 · 기밀 열람 기록 ----------------

@@ -128,6 +128,7 @@ async function loadPool(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>): Promise
       case when source = 'video_frame' then (select concat_ws(' ', coalesce(nullif(pv.title, ''), pv.file_name), pv.folder, array_to_string(pv.tags, ' ')) from library_files pv where pv.id::text = library_files.meta->'video'->>'id' and pv.tenant = library_files.tenant) end as parent,
       case when source = 'ai_retouch' and coalesce(meta->'retouch'->>'pv', '1') = '1' then (select ov.vision from library_files ov where ov.id::text = library_files.meta->'retouch'->>'from' and ov.tenant = library_files.tenant) end as "origVision"
     from library_files where ${poolCond(sql, c.tenant)}
+      and not coalesce(meta ? 'closeupBrand', false) -- 12/03 16:40 데스크톱 4): 제조사 글자가 가운데 큰 접사는 후보에서 뺌(넓은 장면 우선) — 사진 판정을 바꾸면 되돌림
       and (coalesce(meta->'ownerVerdict'->>'ok', '') = 'true' or not (coalesce(source, '') = 'ai_retouch' and meta->'retouch'->>'check' = 'fail'))
       and not ((vision->>'faces' = 'true' or ${noRaw}) and exists (select 1 from library_files rr where rr.tenant = library_files.tenant and rr.source = 'ai_retouch' and rr.meta->'retouch'->>'from' = library_files.id::text
         and rr.deleted_at is null and rr.upload_status = 'ready' and (coalesce(rr.meta->'retouch'->>'check', '') <> 'fail' or coalesce(rr.meta->'ownerVerdict'->>'ok', '') = 'true')

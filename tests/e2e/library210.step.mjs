@@ -29,13 +29,14 @@ export async function library210({ owner, sql, BASE, FAKE, SHOTS }) {
   assert.notEqual(imgs[0].source.data, imgs[1].source.data, '처음 쪽·가운데는 다른 장면');
   assert.match(ask.messages[0].content.find((b) => b.type === 'text').text, /영상 장면 사진 2장/);
 
-  // ② 정리 필요: 0.65·0.5 는 확인 대기, 0.75 는 바로 정리
+  // ② 정리 필요: 0.65 는 옮기고 확인 대기, 0.5 는 #166(12/03) 옮기지 않고 제안만(확인 대기), 0.75 는 바로 정리
   await ctl({ anthropicReset: true, anthropicQueue: [organized('운영/보고', 0.65), organized('운영/보고', 0.5), organized('운영/보고', 0.75)] });
   await owner.getByTestId('library-file').setInputFiles([
     { name: 'E2E 주간보고 초안.txt', mimeType: 'text/plain', buffer: Buffer.from('초안') },
     { name: 'E2E 주간보고 메모.txt', mimeType: 'text/plain', buffer: Buffer.from('메모') },
     { name: 'E2E 주간보고 최종.txt', mimeType: 'text/plain', buffer: Buffer.from('최종') }]);
-  await owner.getByText(/3개 정리: 보고 3/).first().waitFor();
+  await owner.getByText(/3개 정리: 보고 2/).first().waitFor();
+  await owner.getByTestId('upload-note').filter({ hasText: /최상위에 둠 · 확인 필요 — AI 확신 50% — 옮기지 않고 제안만 \(AI 제안: 운영\/보고\)/ }).first().waitFor();
   const flags = async () => Object.fromEntries((await sql`select file_name, needs_review from library_files where file_name like 'E2E 주간보고%' and deleted_at is null`).map((r) => [r.file_name, r.needs_review]));
   assert.deepEqual(await flags(), { 'E2E 주간보고 초안.txt': true, 'E2E 주간보고 메모.txt': true, 'E2E 주간보고 최종.txt': false });
   await owner.getByTestId('library-review').click();
@@ -58,4 +59,6 @@ export async function library210({ owner, sql, BASE, FAKE, SHOTS }) {
   await owner.getByTestId('library-review').waitFor({ state: 'detached' }); // 다 확인 → '정리 필요' 보기에서 나옴
   assert.deepEqual(await flags(), { 'E2E 주간보고 초안.txt': false, 'E2E 주간보고 메모.txt': false, 'E2E 주간보고 최종.txt': false });
   assert.equal((await sql`select folder from library_files where file_name = 'E2E 주간보고 초안.txt'`)[0].folder, '운영/보고', '폴더는 그대로');
+  const [memo] = await sql`select folder, organize_preview from library_files where file_name = 'E2E 주간보고 메모.txt'`;
+  assert.equal(memo.folder, '', '확신 50%는 옮기지 않은 채 [정리 맞음] = 그 자리'); assert.equal(memo.organize_preview, null, '사람이 확인하면 남은 AI 제안은 지움');
 }

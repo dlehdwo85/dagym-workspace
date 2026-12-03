@@ -87,21 +87,23 @@ test('현장 그대로 다듬기: AI 가 고른 물건만 지우라는 지시(�
   const pr = s.hf[0].body.prompt;
   assert.match(pr, /^Edit this real photograph minimally\. Remove only the following, nothing else: \(1\) the white water dispenser at the right edge of the room; \(2\) the paper notice taped on the glass door\. /);
   assert.match(pr, /Everything else stays exactly as in the original photo/); assert.match(pr, /Do not restyle, relight, retouch/);
-  assert.doesNotMatch(pr, /정수기|\(3\)|switched off|Erase every third-party|Create a brand-new/, '고른 것만 · 다른 줄 없음');
+  // 12/03 16:40 데스크톱 2): 기구·단말 제조사 상표·모델명 글자는 늘 함께 지움(같은 재질 민무늬 면) · 단말 화면은 꺼진 검은 화면
+  assert.match(pr, /\. Also erase every manufacturer brand name, model name, logo and printed lettering on the fitness equipment, machines, gates, terminals and kiosks, leaving a plain clean surface of the same material and color in its place; every terminal and kiosk screen is switched off and plain black\./);
+  assert.doesNotMatch(pr, /정수기|\(3\)|Erase every third-party|Create a brand-new/, '고른 것만 · 다른 줄 없음');
   assert.equal(s.hf[0].body.aspect_ratio, '3:4', '원본 비율');
   let run = r.body.run;
   for (let k = 0; k < 5 && run.status === 'generating'; k++) run = (await trial({ action: 'check', runId: run.id })).body.run;
   assert.equal(run.status, 'done', JSON.stringify(run));
-  assert.deepEqual(run.remove, ['오른쪽 흰 정수기', '유리문 종이 안내문']);
+  assert.deepEqual([run.remove, run.brands], [['오른쪽 흰 정수기', '유리문 종이 안내문'], true]);
   assert.match(run.tone, /밝기/);
   const [out] = await sql`select tags, meta, description from library_files where id = ${run.resultId}`;
   assert.deepEqual([out.meta.retouch.method, out.meta.retouch.removed, !!out.meta.retouch.staged], ['clean', ['오른쪽 흰 정수기', '유리문 종이 안내문'], false], '연출 컷 아님(현장 그대로)');
-  assert.match(out.meta.retouch.tone, /밝기/); assert.ok(out.tags.includes('현장 그대로')); assert.match(out.description, /지운 것: 오른쪽 흰 정수기·유리문 종이 안내문/);
+  assert.match(out.meta.retouch.tone, /밝기/); assert.ok(out.tags.includes('현장 그대로')); assert.match(out.description, /지운 것: 오른쪽 흰 정수기·유리문 종이 안내문·기구·단말 상표·모델명 글자/);
   assert.equal(Math.round(((await ctx.owner.ok('GET', '/api/marketing/retouch-trial')).spentUsd - v0) * 1000), 50, '예상 금액만큼 누적');
   P.clean = run.resultId;
 });
 
-test('현장 그대로 다듬기: 지울 물건이 없으면 편집 모델 없이 색 보정만(0원) · 사람이 보이는 사진은 사람도 지울 목록에 · AI 비서가 답을 못 하면 실행 안 함', async () => {
+test('현장 그대로 다듬기: 지울 물건도 상표 글자도 없으면 편집 모델 없이 색 보정만(0원) · 사람이 보이는 사진은 사람도 지울 목록에 · AI 비서가 답을 못 하면 실행 안 함', async () => {
   await ctl({ hfReset: true, anthropicReset: true });
   const r = await trial({ action: 'image', fileId: P.photo, method: 'clean', model: 'alibaba/qwen-image-3/edit' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
