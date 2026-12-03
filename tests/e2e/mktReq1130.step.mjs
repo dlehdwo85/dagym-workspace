@@ -56,14 +56,27 @@ export async function mktReq1130({ browser, ctx, sql, BASE, SHOTS, login }) {
     assert.match(await card.innerText(), /실제 영상 생성 약 3크레딧/);
     // 대표 11/30 C·G: 브랜드 키트 줄에 실사 재고(쓸 수 있는 · 안 쓴)
     assert.match(await p.getByTestId('auto-brand-stock').first().innerText(), /^실사 \d+장 · 안 쓴 \d+장$/);
-    // 대표 12/01 03:50 시험 승인: 재변환 시험 칸(관리자·우리 회사만) — 누적 금액 / 상한 $3
-    assert.match(await p.getByTestId('retouch-trial').locator('summary').innerText(), /^사진 보정 시험 칸\(관리자\) · 쓴 금액 \$\d+\.\d{3} \/ \$3$/);
+    // 대표 12/01 03:50 시험 승인: 재변환 시험 칸(관리자·우리 회사만) — 누적 금액 / 상한 $3 → 12/03 대표 승인 $5
+    assert.match(await p.getByTestId('retouch-trial').locator('summary').innerText(), /^사진 보정 시험 칸\(관리자\) · 쓴 금액 \$\d+\.\d{3} \/ \$5$/);
     // 12/03 대표 검수 "지나치기 쉽지 않게": 따로 선 '사진 보정 결과' 카드(기본 펼침) — 원본 | 보정 비교 사진 크게 · 검사 결과 · 들어간 글
     const res = p.getByTestId('retouch-results'); await res.waitFor();
     assert.match(await res.locator('h2').innerText(), /^사진 보정 결과$/);
     const item = res.getByTestId('retouch-result').filter({ hasText: 'E2E1130 매장 1' }); await item.waitFor({ timeout: 15_000 });
     assert.match(await item.getByTestId('retouch-result-check').innerText(), /^검사 걸림\(시안에 안 넣음\) · 빛번짐 남음/);
     assert.equal(await item.getByTestId('retouch-result-content').getAttribute('href'), `/s/marketing/approvals?c=${c.id}`);
+    // 12/03 데스크톱 03:50 ④: 대표 [쓸 만함] = 검사에 걸렸어도 시안 후보에 · 다시 누르면 지움(AI 검사와 다른 판단 수)
+    const okBtn = item.getByTestId('retouch-owner-ok');
+    assert.equal(await okBtn.getAttribute('aria-pressed'), 'false');
+    await okBtn.click();
+    await p.waitForFunction((id) => document.querySelector(`[data-testid="retouch-result"] [data-testid="retouch-owner-ok"][aria-pressed="true"]`), null, { timeout: 10_000 });
+    assert.match(await item.getByTestId('retouch-result-check').innerText(), /^검사 걸림\(대표가 쓸 만함 — 시안 후보에 넣음\)/);
+    assert.equal(await res.getByTestId('retouch-results-differ').innerText(), '대표 판단 1장 중 AI 검사와 다른 판단 1장');
+    assert.equal((await sql`select meta->'ownerVerdict'->>'ok' as ok from library_files where id = ${rid}`)[0].ok, 'true');
+    await res.screenshot({ path: `${SHOTS}/1203-retouch-owner-ok-1440.png` });
+    await okBtn.click();
+    await p.waitForFunction(() => !document.querySelector('[data-testid="retouch-results-differ"]'), null, { timeout: 10_000 });
+    assert.equal(await okBtn.getAttribute('aria-pressed'), 'false');
+    assert.equal((await sql`select meta ? 'ownerVerdict' as has from library_files where id = ${rid}`)[0].has, false);
     await item.scrollIntoViewIfNeeded();
     await p.waitForFunction(() => [...document.querySelectorAll('[data-testid="retouch-result"] img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 15_000 });
     await res.screenshot({ path: `${SHOTS}/1203-retouch-results-1440.png` });

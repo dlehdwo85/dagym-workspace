@@ -412,16 +412,20 @@ function TrialView() {
 
 /** 12/03 대표 검수(데스크톱 ①) "지나치기 쉽지 않게": 사진 보정 결과 — 승인함 [보정본으로 다시 만들기]·시험 칸에서 만든 원본 | 보정 비교 사진을 최근 순으로 크게 · 검사 결과 · 들어간 글 */
 type RtItem = { compareId: string; at: string; resultId: string | null; srcTitle: string; method: string | null; swap: boolean; trial: boolean; staged: boolean;
-  check: { ok: boolean; why: string } | null; content: { id: string; title: string; status: string } | null };
+  check: { ok: boolean; why: string } | null; content: { id: string; title: string; status: string } | null;
+  removed: string[] | null; tone: string | null; owner: { ok: boolean; at: string } | null };
 function RetouchResults() {
-  const { data } = useApi<{ items: RtItem[] }>('/api/marketing/retouch-results');
+  const { data, reload } = useApi<{ items: RtItem[]; judged: number; differ: number }>('/api/marketing/retouch-results');
+  // 12/03 03:50 데스크톱 3): 대표 눈 검수 — AI 검사가 지나치게 엄격한지 가리는 근거 · 쓸 만함 = 시안 사진 후보에 넣음, 안 됨 = 뺌(같은 단추를 다시 누르면 판단 지우기)
+  const judge = async (id: string, ok: boolean | null) => { try { await api('/api/marketing/retouch-results', { body: { resultId: id, ok } }); reload(); } catch (e: any) { toast.error(e.message); } };
   const [all, setAll] = useState(false);
   const items = data?.items ?? []; const shown = all ? items : items.slice(0, 6);
   return (
     <section className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="retouch-results">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <h2 className="text-base font-semibold">사진 보정 결과</h2>
-        <span className="text-xs text-ink-3">원본 | 보정 나란히 · 최근 순 · 검사에 걸린 사진은 시안에 넣지 않습니다</span>
+        <span className="text-xs text-ink-3">원본 | 보정 나란히 · 최근 순 · 검사에 걸린 사진은 시안에 넣지 않습니다(대표가 [쓸 만함]을 누르면 넣음)</span>
+        {!!data?.judged && <span className="text-xs text-ink-2" data-testid="retouch-results-differ">대표 판단 {data.judged}장 중 AI 검사와 다른 판단 {data.differ}장</span>}
       </div>
       {!data ? <Skeleton className="mt-3 h-40" /> : !items.length ? <p className="mt-2 text-sm text-ink-3" data-testid="retouch-results-empty">아직 보정한 사진이 없습니다. 승인함 카드의 [보정본으로 다시 만들기]나 아래 시험 칸에서 만들면 여기에 원본과 나란히 보입니다.</p> : (
         <ul className="mt-3 grid gap-4 md:grid-cols-2">{shown.map((r) => (
@@ -431,7 +435,13 @@ function RetouchResults() {
             </a>
             <p className="mt-1.5 truncate text-sm font-medium">{r.srcTitle}</p>
             <p className="text-xs text-ink-2">{[r.method ?? '보정', r.swap ? '사람 바꾸기' : '', r.staged ? '연출 컷' : '', r.trial ? '시험 칸' : ''].filter(Boolean).join(' · ')} · {fmtDateTime(r.at)}</p>
-            {r.check && <p className={cx('break-words text-xs', r.check.ok ? 'text-green-700' : 'text-red-700')} data-testid="retouch-result-check">{r.check.ok ? '검사 통과' : '검사 걸림(시안에 안 넣음)'} · {r.check.why}</p>}
+            {r.check && <p className={cx('break-words text-xs', r.check.ok ? 'text-green-700' : 'text-red-700')} data-testid="retouch-result-check">{r.check.ok ? '검사 통과' : `검사 걸림(${r.owner?.ok ? '대표가 쓸 만함 — 시안 후보에 넣음' : '시안에 안 넣음'})`} · {r.check.why}</p>}
+            {(r.removed || r.tone) && <p className="break-words text-xs text-ink-2" data-testid="retouch-result-tone">{[r.removed ? (r.removed.length ? `지운 것: ${r.removed.join('·')}` : '지울 물건 없음') : '', r.tone ? `색 보정: ${r.tone}` : ''].filter(Boolean).join(' · ')}</p>}
+            {r.resultId && <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs" data-testid="retouch-result-owner">
+              <span className="text-ink-3">대표 판단</span>
+              <Button size="sm" variant={r.owner?.ok === true ? 'primary' : 'secondary'} aria-pressed={r.owner?.ok === true} onClick={() => judge(r.resultId!, r.owner?.ok === true ? null : true)} data-testid="retouch-owner-ok">쓸 만함</Button>
+              <Button size="sm" variant={r.owner?.ok === false ? 'primary' : 'secondary'} aria-pressed={r.owner?.ok === false} onClick={() => judge(r.resultId!, r.owner?.ok === false ? null : false)} data-testid="retouch-owner-no">안 됨</Button>
+            </div>}
             <div className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-xs">
               {r.content && <Link href={`/s/marketing/approvals?c=${r.content.id}`} className="min-w-0 break-words font-semibold text-brand-700 underline" data-testid="retouch-result-content">들어간 글: {r.content.title}</Link>}
               {r.resultId && <a href={`/api/library/${r.resultId}/download?inline=1`} target="_blank" rel="noreferrer" className="text-brand-700 underline">보정 사진만 크게</a>}
@@ -444,7 +454,8 @@ function RetouchResults() {
 }
 
 /** 12/01 재변환 시험(관리자·우리 회사): 자료실 사진 → 방식·모델 → 보정 사진(원본 | 결과 나란히) → 그 사진으로 영상 — 누적 $3 넘으면 서버가 거절 */
-type TrialRun = { id: string; kind: 'image' | 'video'; at: string; fileId: string; method?: string; model: string; estUsd: number; estFrom?: 'api' | 'fallback'; estRaw?: string; aspect?: string; status: 'generating' | 'done' | 'failed'; resultId?: string | null; compareId?: string | null; error?: string | null; check?: { ok: boolean; why: string } };
+type TrialRun = { id: string; kind: 'image' | 'video'; at: string; fileId: string; method?: string; model: string; estUsd: number; estFrom?: 'api' | 'fallback'; estRaw?: string; aspect?: string; status: 'generating' | 'done' | 'failed'; resultId?: string | null; compareId?: string | null; error?: string | null; check?: { ok: boolean; why: string };
+  remove?: string[]; tone?: string };
 function RetouchTrial() {
   const { data, reload } = useApi<{ capUsd: number; spentUsd: number; leftUsd: number; methods: { key: string; label: string }[]; models: { key: string; label: string }[]; runs: TrialRun[] }>('/api/marketing/retouch-trial');
   const [f, setF] = useState({ fileId: '', method: 'swap_people', model: 'alibaba/qwen-image-3/edit', aspect: 'auto' }); const [busy, setBusy] = useState(false);
@@ -458,11 +469,12 @@ function RetouchTrial() {
   return (
     <details className="mt-3 rounded-input border border-line p-3 text-xs" data-testid="retouch-trial">
       <summary className="cursor-pointer text-sm font-medium">사진 보정 시험 칸(관리자) · 쓴 금액 ${data.spentUsd.toFixed(3)} / ${data.capUsd}</summary>
-      <p className="mt-1 text-ink-3">자료실 사진을 사람 바꾸기·사람 지우기·시설 채우기·프리미엄 리뉴얼·광고 사진으로 새로(현장 참고)로 고쳐 &lsquo;마케팅/AI 보정&rsquo;에 새 파일로 저장하고 원본 | 결과 비교 사진도 같이 둡니다(원본은 그대로). 실행 전 예상 금액을 읽어 누적 ${data.capUsd}를 넘으면 실행하지 않습니다.</p>
+      <p className="mt-1 text-ink-3">&lsquo;현장 그대로 다듬기&rsquo;는 AI 가 이 사진에서 지울 물건(정수기·박스·전선·종이 안내문 등)을 골라 그것만 지운 뒤 서버 색 보정을 합니다(지울 것이 없으면 색 보정만, 0원). &lsquo;색 보정만&rsquo;은 편집 모델 없이 0원입니다.
+        그 밖에 자료실 사진을 사람 바꾸기·사람 지우기·시설 채우기·프리미엄 리뉴얼·광고 사진으로 새로(현장 참고)로 고쳐 &lsquo;마케팅/AI 보정&rsquo;에 새 파일로 저장하고 원본 | 결과 비교 사진도 같이 둡니다(원본은 그대로). 실행 전 예상 금액을 읽어 누적 ${data.capUsd}를 넘으면 실행하지 않습니다.</p>
       <div className="mt-2 flex flex-wrap items-end gap-2">
         <input className={cx(inputCls, 'h-8 w-72 py-1 text-xs')} value={f.fileId} onChange={(e) => setF({ ...f, fileId: e.target.value.trim() })} placeholder="자료실 사진 id" aria-label="자료실 사진 id" data-testid="trial-file" />
         <select className={cx(inputCls, 'h-8 !w-auto py-1 text-xs')} value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })} aria-label="방식">{data.methods.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</select>
-        <select className={cx(inputCls, 'h-8 !w-auto py-1 text-xs')} value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} aria-label="모델">{data.models.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</select>
+        <select className={cx(inputCls, 'h-8 !w-auto py-1 text-xs')} value={f.model} disabled={f.method === 'tone'} onChange={(e) => setF({ ...f, model: e.target.value })} aria-label="모델">{data.models.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</select>
         <select className={cx(inputCls, 'h-8 !w-auto py-1 text-xs')} value={f.aspect} onChange={(e) => setF({ ...f, aspect: e.target.value })} aria-label="비율">{['auto', '3:4', '9:16', '1:1', '4:3', '16:9'].map((a) => <option key={a} value={a}>{a === 'auto' ? '원본 비율' : a}</option>)}</select>
         <Button size="sm" disabled={busy || !/^[0-9a-f-]{36}$/i.test(f.fileId)} onClick={() => run({ action: 'image', ...f })} data-testid="trial-run">{busy ? '실행 중…' : '보정 실행'}</Button>
         <label className="ml-auto flex items-center gap-1 text-ink-3">영상 비율
@@ -474,8 +486,9 @@ function RetouchTrial() {
         <li key={r.id} className="flex flex-wrap items-start gap-2 border-t border-line pt-2" data-testid="trial-row">
           {thumb(r.fileId)}{r.resultId ? thumb(r.resultId, r.kind === 'video') : <span className="flex h-32 w-24 items-center justify-center rounded-input border border-dashed border-line text-ink-3">{r.status === 'failed' ? '실패' : '만드는 중'}</span>}
           <div className="min-w-0 flex-1 space-y-1">
-            <p className="font-medium">{label(r.method)} · {r.model.split('/').slice(-2).join('/')}{r.aspect ? ` · ${r.aspect}` : ''} · 약 ${r.estUsd.toFixed(3)}{r.estFrom === 'fallback' ? '(예상 금액을 못 읽어 보수 단가)' : ''}</p>
+            <p className="font-medium">{label(r.method)} · {r.model === 'server' ? '서버' : r.model.split('/').slice(-2).join('/')}{r.aspect ? ` · ${r.aspect}` : ''} · 약 ${r.estUsd.toFixed(3)}{r.estFrom === 'fallback' ? '(예상 금액을 못 읽어 보수 단가)' : ''}</p>
             <p className="text-ink-3">{fmtDateTime(r.at)}{r.error ? ` · ${r.error}` : ''}</p>
+            {(r.remove || r.tone) && <p className="break-words text-ink-2" data-testid="trial-tone">{[r.remove ? (r.remove.length ? `지운 것: ${r.remove.join('·')}` : '지울 물건 없음 — 색 보정만(0원)') : '', r.tone ? `색 보정: ${r.tone}` : ''].filter(Boolean).join(' · ')}</p>}
             {r.check && <p className={r.check.ok ? 'text-green-700' : 'text-red-700'} data-testid="trial-check">{`${r.method === 'ad_new' ? '새 사진' : r.method === 'swap_people' ? '사람 바꾸기' : '광고 품질'} 검사 ${r.check.ok ? '통과' : '걸림'}`} — {r.check.why}</p>}
             {r.estFrom === 'fallback' && r.estRaw && <p className="break-all text-ink-3" data-testid="trial-est-raw">예상 금액 응답: {r.estRaw}</p>}
             <div className="flex flex-wrap gap-1.5">

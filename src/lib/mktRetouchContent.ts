@@ -82,7 +82,7 @@ export async function photosOf(c: Row, mediaIds: string[], strength: Strength = 
       const o = orig.get(String(r.meta?.retouch?.from ?? ''));
       const want0 = o ? (strength === 'strong' ? 'premium_strong' : strength === 'new' ? 'ad_new' : methodOf(o.vision, people)) : null; const swap0 = !!o && hasPeople(o.vision) && people === 'swap' && strength !== 'new';
       // 12/03: 다른 업체 이름 지우기 전(pv 1) 보정본·사람 처리(바꾸기/지우기)가 다른 보정본·검사에서 걸린 보정본은 원본에서 다시
-      if (!o || (want0 === r.meta?.retouch?.method && !!r.meta?.retouch?.swap === swap0 && r.meta?.retouch?.check !== 'fail' && (Number(r.meta?.retouch?.pv) || 1) >= PROMPT_V)) continue;
+      if (!o || (want0 === r.meta?.retouch?.method && !!r.meta?.retouch?.swap === swap0 && (r.meta?.retouch?.check !== 'fail' || r.meta?.ownerVerdict?.ok === true) && r.meta?.ownerVerdict?.ok !== false && (Number(r.meta?.retouch?.pv) || 1) >= PROMPT_V)) continue;
       r = o;
     }
     if (!r || !/^image\//.test(r.mime_type)) continue;

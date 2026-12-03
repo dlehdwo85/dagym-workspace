@@ -128,9 +128,10 @@ async function loadPool(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>): Promise
       case when source = 'video_frame' then (select concat_ws(' ', coalesce(nullif(pv.title, ''), pv.file_name), pv.folder, array_to_string(pv.tags, ' ')) from library_files pv where pv.id::text = library_files.meta->'video'->>'id' and pv.tenant = library_files.tenant) end as parent,
       case when source = 'ai_retouch' and coalesce(meta->'retouch'->>'pv', '1') = '1' then (select ov.vision from library_files ov where ov.id::text = library_files.meta->'retouch'->>'from' and ov.tenant = library_files.tenant) end as "origVision"
     from library_files where ${poolCond(sql, c.tenant)}
-      and not (coalesce(source, '') = 'ai_retouch' and meta->'retouch'->>'check' = 'fail')
+      and (coalesce(meta->'ownerVerdict'->>'ok', '') = 'true' or not (coalesce(source, '') = 'ai_retouch' and meta->'retouch'->>'check' = 'fail'))
       and not ((vision->>'faces' = 'true' or ${noRaw}) and exists (select 1 from library_files rr where rr.tenant = library_files.tenant and rr.source = 'ai_retouch' and rr.meta->'retouch'->>'from' = library_files.id::text
-        and rr.deleted_at is null and rr.upload_status = 'ready' and coalesce(rr.meta->'retouch'->>'check', '') <> 'fail' and coalesce(rr.vision->>'faces', '') <> 'true'))
+        and rr.deleted_at is null and rr.upload_status = 'ready' and (coalesce(rr.meta->'retouch'->>'check', '') <> 'fail' or coalesce(rr.meta->'ownerVerdict'->>'ok', '') = 'true')
+        and coalesce(rr.meta->'ownerVerdict'->>'ok', '') <> 'false' and coalesce(rr.vision->>'faces', '') <> 'true'))
     order by (space = 'marketing') desc, created_at desc limit 400`; // 12/03 대표(사람 바꾸기): 검사에서 걸린 보정본은 안 씀 · 직원 얼굴이 보이는 원본은 얼굴을 바꾸거나 지운 보정본이 있으면 그 보정본으로(원본 대신)
   const used = new Set((await sql<{ id: string }[]>`select distinct u.x as id from mkt_contents k join mkt_versions v on v.content_id = k.id and v.version = k.current_version
     cross join lateral unnest(coalesce(v.media_ids::text[], '{}') || array[k.quality->'visual'->>'photoId']

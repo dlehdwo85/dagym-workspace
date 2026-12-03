@@ -16,7 +16,7 @@ import { tenantOf, type SessionUser } from './types';
  *    (12/02 로컬: 3:4 사진 → 1244×1660 영상) → 고른 비율(기본 9:16 = 릴스·쇼츠)로 시작 사진을 가운데 자른 뒤 보냄, '원본 비율'이면 그대로
  *  · 안전장치: 실행 전 Higgsfield 예상 금액(/estimate)을 읽어 이 시험 길의 누적(실패·재시도 포함)이 $3 를 넘으면 거절
  */
-export const TRIAL_CAP_USD = 3;
+export const TRIAL_CAP_USD = 5; // 12/03 대표 승인(데스크톱 03:50 전달): 비교 시험 목적으로 $3 → $5
 const KEY = 'mkt_retouch_trial';
 const FOLDER = '마케팅/AI 보정';
 /** 12/03 대표 "사람 나와도 됩니다 대신 우리 직원들 얼굴만 직접 나오지 않도록 실물사진을 리뉴얼 해서 다른 사람처럼 대신 ai 인물이 아닌 실제 인물처럼":
@@ -41,6 +41,11 @@ export const METHODS = {
   // 12/03 대표 "현장 인테리어를 그대로 쓰기보단 현장사진을 실사에 가까운 사진으로 리뉴얼하는건 어떨지 광고에 더 적합하게": 원본은 '참고'만 —
   //  같은 종류의 시설·핵심 기기(게이트·얼굴 인식 단말·헬스 기구 등)와 그 기본 모양은 지키고, 배치·조명·각도·마감은 광고에 맞게 새로(구도 유지 KEEP 대신 NEW_KEEP)
   ad_new: { label: '광고 사진으로 새로(현장 참고)', prompt: `Use this photo only as a reference for what kind of place this is and which core equipment it has. Create a brand-new premium advertising photograph of the same type of facility, shot by a professional commercial photographer for a Korean brand campaign. You may change the layout, background, interior finish, lighting and camera angle to make the most attractive, modern, clean and well-organized shot. ${STYLE} ${CHEAP} ${GLARE} ${REAL}` },
+  // 12/03 03:50 데스크톱 방향 재검토: '통째로 새로'는 Qwen·Grok 모두 CG 티(6/6) — 실사 느낌은 원본 질감에서 나옴 → 원본은 그대로 두고 부분만 손질
+  //  clean = 사진마다 AI 가 지울 물건(정수기·박스·전선·종이 안내문·다른 업체 스티커 등)을 위치와 함께 뽑음 → 편집 모델에 '이것들만 지우고 나머지는 그대로' → 서버 색 보정(toneFix, 0원)
+  //          지울 물건이 없으면 편집 모델을 부르지 않고 색 보정만(0원) · tone = 서버 색 보정만(0원, 비교 기준)
+  clean: { label: '현장 그대로 다듬기(지울 것만 지우기 + 색 보정)', prompt: 'Remove only the listed movable clutter objects and keep everything else in the real photograph exactly the same.' },
+  tone: { label: '색 보정만(서버, 0원)', prompt: '' },
   premium_strong: { label: '광고 리뉴얼(강)', prompt: `Re-shoot this exact place as a premium advertising photograph by a professional interior photographer. Keep the exact camera position, framing, layout and every fixed object. Strongly improve: professional lighting with soft warm highlights and gentle shadows for depth, balanced exposure without blown highlights, rich but natural color grading, crisp detail, clean floors and metal surfaces. Tidy the scene: loose movable items that are not part of the facility's equipment or fixed furniture are taken away, and surfaces are clean; keep permanent signs and standing signboards where they are. ${CHEAP} ${GLARE} ${REAL} Make materials, finishes and lighting look like a high-end interior advertising photograph. No people.` },
 } as const;
 export type Method = keyof typeof METHODS;
@@ -180,6 +185,81 @@ export async function lookCheck(tenant: string, actorId: string | null, before: 
     : `${[glare ? '빛번짐 남음' : '', cheap ? '싸 보이는 집기 남음' : '', logo ? '다른 업체 이름·로고 남음' : '', broken ? '깨진 곳' : '', fake ? 'AI·CG 티' : ''].filter(Boolean).join('·')}${note ? ` — ${note}` : ''}`;
   return { ok, at, why, glare, cheap, logo, broken, fake };
 }
+/** 12/03 03:50 데스크톱 (가): 이 사진에서 지울 '옮길 수 있는 물건'만 위치와 함께 — 고정 기기·붙박이 가구·간판·우리 표기는 지우지 않음 */
+const CLUTTER_SYSTEM = `MKT_CLUTTER
+너는 광고 사진 정리 담당이다. 이 현장 사진을 광고에 그대로 쓰되, 광고에 거슬리는 옮길 수 있는 물건만 지우려 한다. 지울 것을 사진 속 위치와 함께 고른다.
+지울 것: 플라스틱 정수기·물통·종이컵, 박스·포장재, 늘어진 전선·멀티탭, 청소도구·걸레·양동이, 쓰레기통, 바닥에 놓인 소화기, 유리·벽·기기에 붙인 종이 안내문·테이프·스티커, 다른 회사 이름·로고가 적힌 스티커·포스터·배너, 의자·바닥에 놓인 개인 물건(가방·옷·물병).
+지우지 말 것: 이 시설의 기구·기기(출입 게이트·얼굴 인식 단말·키오스크·헬스 기구·락커), 붙박이 가구, 벽·바닥·천장·창·문·조명, 고정된 간판·안내판, \${OURS} 표기, 사람(따로 처리).
+items: 지울 물건마다 en(영어로 물건 이름과 사진 속 위치, 예: "the white water dispenser at the right edge of the room") · ko(한국어 20자 안, 예: "오른쪽 흰 정수기"). 확실히 보이는 것만, 큰 것부터 최대 6개. 없으면 빈 배열.`;
+const CLUTTER_FORMAT = { type: 'object', additionalProperties: false, required: ['items'], properties: { items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['en', 'ko'], properties: { en: { type: 'string' }, ko: { type: 'string' } } } } } };
+export type Clutter = { en: string; ko: string };
+export async function clutterOf(tenant: string, actorId: string | null, photo: Buffer, ours: string[]): Promise<{ ok: true; items: Clutter[] } | { ok: false; why: string }> {
+  const P = await import('./ai/provider');
+  if (!P.aiEnabled()) return { ok: false, why: 'AI 비서가 꺼져 지울 물건을 못 찾음' };
+  const sharp = (await import('sharp')).default;
+  let a: Buffer;
+  try { a = await sharp(photo).rotate().resize(1280, 1280, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer(); } catch (e: any) { return { ok: false, why: `사진을 읽지 못함: ${String(e?.message ?? e).slice(0, 80)}` }; }
+  const own = ours.filter((x) => [...x.trim()].length >= 2).slice(0, 8).map((x) => `'${x.trim()}'`).join('·') || '이 회사 브랜드';
+  const p = P.anthropicProvider({ maxTokens: 500 });
+  let r: Awaited<ReturnType<typeof p.chat>>;
+  try {
+    r = await p.chat({ system: CLUTTER_SYSTEM.replace('${OURS}', own), tools: [], format: CLUTTER_FORMAT, messages: [{ role: 'user', content: [{ type: 'text', text: '현장 사진' }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: a.toString('base64') } }] as never }] });
+  } catch (e: any) { return { ok: false, why: `지울 물건 찾기 실패: ${String(e?.message ?? e).slice(0, 100)}` }; }
+  await db()`insert into ai_usage (tenant, user_id, request_id, provider, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, purpose)
+    values (${tenant}, ${actorId}, ${randomUUID()}, ${p.name}, ${r.model ?? p.model}, ${r.usage.input_tokens}, ${r.usage.output_tokens}, ${r.usage.cache_read_input_tokens ?? 0}, ${r.usage.cache_creation_input_tokens ?? 0},
+      ${P.costUsd(r.model ?? p.model, r.usage)}, 'marketing_retouch_check')`.catch(() => {});
+  let j: { items?: unknown };
+  try { j = JSON.parse((r.content as any[]).filter((x) => x.type === 'text').map((x) => x.text).join('')); } catch { return { ok: false, why: '지울 물건 답을 읽지 못함' }; }
+  // 지시문에 그대로 들어가므로 영어 한 줄(인쇄 가능한 글자)·120자 안만
+  const items = (Array.isArray(j.items) ? j.items : []).map((x: any) => ({ en: String(x?.en ?? '').replace(/\s+/g, ' ').trim().slice(0, 120), ko: String(x?.ko ?? '').replace(/\s+/g, ' ').trim().slice(0, 20) }))
+    .filter((x: Clutter) => x.en.length >= 3 && /^[\x20-\x7E]+$/.test(x.en) && x.ko).slice(0, 6);
+  return { ok: true, items };
+}
+/** clean 지시문 — 고른 물건만 지우고(주변 바닥·벽·면으로 자연스럽게 메움) 나머지는 원본 그대로, 다시 그리거나 다듬지 않음 */
+export function cleanPrompt(remove: Clutter[]) {
+  return `Edit this real photograph minimally. Remove only the following, nothing else: ${remove.map((x, k) => `(${k + 1}) ${x.en}`).join('; ')}. `
+    + 'Fill each removed area with the floor, wall, glass or surface directly around it, continuing its texture, pattern, color, lighting, shadows and perspective, so it looks as if those things were never there. '
+    + 'Everything else stays exactly as in the original photo: the same camera angle, framing, lighting, colors, materials, textures, reflections, equipment, furniture, signs, screens and text. '
+    + `Do not add anything. Do not restyle, relight, retouch, sharpen or smooth the image; it must remain the same real photograph.\n${TAIL}`;
+}
+/** 12/03 03:50 데스크톱 (나) 서버 색 보정(0원): 중간 밝기 색 평균으로 화이트밸런스(±6%) · 중간 밝기를 알맞게(감마 0.82~1.15) · 검은 점 조금 내려 깊이 ·
+ *  밝은 곳(상위 22%)을 부드럽게 눌러 빛번짐·날아간 천장등을 덜 거슬리게 · 채도 +4%. 하얗게 날아간 부분의 결은 되살리지 못함 · 수평·왜곡 보정은 안 함 */
+export async function toneFix(buf: Buffer): Promise<{ data: Buffer; note: string }> {
+  const sharp = (await import('sharp')).default;
+  const { data, info } = await sharp(buf).rotate().resize(3200, 3200, { fit: 'inside', withoutEnlargement: true }).removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
+  const ch = info.channels; const n = info.width * info.height;
+  const hist = new Uint32Array(256); let sr = 0, sg = 0, sb = 0, m = 0;
+  for (let i = 0; i < n * ch; i += ch) {
+    const r = data[i], g = data[i + 1], b = data[i + 2]; const y = (r * 54 + g * 183 + b * 19) >> 8; hist[y]++;
+    if (y > 40 && y < 220) { sr += r; sg += g; sb += b; m++; }
+  }
+  const pct = (q: number) => { let acc = 0; const t = n * q; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= t) return v; } return 255; };
+  const p01 = pct(0.01), p50 = pct(0.5);
+  const avg = m ? (sr + sg + sb) / (3 * m) : 0;
+  const gain = (sum: number) => (m && sum ? Math.min(1.06, Math.max(0.94, avg / (sum / m))) : 1);
+  const gains = [gain(sr), gain(sg), gain(sb)];
+  const mid = Math.min(250, Math.max(5, p50));
+  const gamma = Math.min(1.15, Math.max(0.82, Math.log(118 / 255) / Math.log(mid / 255)));
+  const black = Math.min(16, Math.max(0, p01 - 6)) / 255; const k = 0.78; const soft = 0.18;
+  const luts = gains.map((gn) => {
+    const t = new Uint8Array(256);
+    for (let v = 0; v < 256; v++) {
+      let x = Math.min(1, (v / 255) * gn);
+      x = Math.max(0, (x - black) / (1 - black));
+      x = Math.pow(x, gamma);
+      if (x > k) x = k + (x - k) * (1 - soft * (x - k) / (1 - k));
+      t[v] = Math.round(Math.min(1, Math.max(0, x)) * 255);
+    }
+    return t;
+  });
+  const out = Buffer.allocUnsafe(n * 3);
+  for (let i = 0, o = 0; i < n * ch; i += ch, o += 3) { out[o] = luts[0][data[i]]; out[o + 1] = luts[1][data[i + 1]]; out[o + 2] = luts[2][data[i + 2]]; }
+  const jpg = await sharp(out, { raw: { width: info.width, height: info.height, channels: 3 } }).modulate({ saturation: 1.04 }).jpeg({ quality: 93 }).toBuffer();
+  const pctTxt = (x: number) => `${x >= 1 ? '+' : ''}${Math.round((x - 1) * 100)}%`;
+  const bright = Math.pow(mid / 255, gamma) * 255 / mid;
+  const note = [`밝기 ${pctTxt(bright)}`, `색 R${pctTxt(gains[0])}·G${pctTxt(gains[1])}·B${pctTxt(gains[2])}`, '밝은 곳 눌러 빛번짐 줄임', ...(black > 0 ? ['검은 점 조금 내림'] : [])].join(' · ');
+  return { data: jpg, note };
+}
 /** 사진에 사람이 보이는지(AI 설명: 사람 수 또는 얼굴) */
 export const hasPeople = (v: any) => !!v && !('error' in v) && ((Number(v.people) || 0) > 0 || v.faces === true);
 /** 이 회사 모든 브랜드 이름·다른 표기(사진 속 '우리' 표기) */
@@ -212,10 +292,22 @@ export async function gradeStrong(buf: Buffer): Promise<Buffer> {
 export const EDIT_MODELS = {
   'alibaba/qwen-image-3/edit': { label: 'Qwen Image 3 Edit', aspects: ['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9'] },
   'xai/grok-imagine-image-2.0': { label: 'Grok Image 2.0', aspects: ['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9'] },
+  // 12/03 03:50 데스크톱 (나) 후보 — Higgsfield 문서(콘솔 모델 페이지 llms.txt) 확인: 둘 다 prompt + image_urls(필수) + resolution + aspect_ratio, 마스크(부분 지정) 칸은 없음
+  //  Seedream 5.0 Pro edit: resolution 1k·1.5k·2k(2k = 공개 표 $0.108) · Kling Image 4.0 edit: resolution 2k·4k·8k(2k = 공개 표 $0.063), 입력 사진은 지시문에서 @image_1 로 부름
+  'bytedance/seedream/v5.0/pro/edit': { label: 'Seedream 5.0 Pro', aspects: ['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9', '21:9'] },
+  'kling-image/v4.0/edit': { label: 'Kling Image 4.0', aspects: ['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9', '21:9'] },
 } as const;
+/** 모델마다 받는 칸이 달라(추가 칸을 넣으면 거절하는 모델 있음) 몸체를 따로 — Grok 만 quality, Kling 은 입력 사진을 @image_1 로 */
+export function editBody(model: keyof typeof EDIT_MODELS, prompt: string, url: string, aspect: string): Record<string, unknown> {
+  const base = { prompt, image_urls: [url], aspect_ratio: aspect, resolution: '2k' };
+  if (model === 'xai/grok-imagine-image-2.0') return { ...base, quality: 'medium' };
+  if (model === 'kling-image/v4.0/edit') return { ...base, prompt: `The photo to edit is @image_1. ${prompt}` };
+  return base;
+}
 export const VIDEO_MODEL = 'kling-video/v3.0-turbo/image-to-video';
 type Run = { id: string; kind: 'image' | 'video'; at: string; by: string; fileId: string; method?: keyof typeof METHODS; check?: SwapCheck; compareId?: string | null; model: string; aspect?: string; seconds?: number;
-  estUsd: number; estFrom?: 'api' | 'fallback'; estRaw?: string; requestId?: string; statusUrl?: string; status: 'generating' | 'done' | 'failed'; resultId?: string | null; error?: string | null; prompt: string };
+  estUsd: number; estFrom?: 'api' | 'fallback'; estRaw?: string; requestId?: string; statusUrl?: string; status: 'generating' | 'done' | 'failed'; resultId?: string | null; error?: string | null; prompt: string;
+  /** 12/03 clean: 지운 물건(한국어) · 색 보정 메모 */ remove?: string[]; tone?: string };
 type State = { spentUsd: number; runs: Run[] };
 
 async function load(): Promise<State> {
@@ -272,9 +364,9 @@ export async function trialView(u: SessionUser) {
 export async function retouchResults(u: SessionUser) {
   await guard(u);
   const sql = db(); const t = tenantOf(u);
-  const rows = await sql<{ id: string; at: Date; rc: any; result_id: string | null; result_title: string | null; retouch: any; ck: any; tags: string[] | null; src_title: string | null; content_id: string | null; content_title: string | null; content_status: string | null }[]>`
+  const rows = await sql<{ id: string; at: Date; rc: any; result_id: string | null; result_title: string | null; retouch: any; ck: any; tags: string[] | null; owner: any; src_title: string | null; content_id: string | null; content_title: string | null; content_status: string | null }[]>`
     select c.id::text, c.created_at as at, c.meta->'retouchCompare' as rc, r.id::text as result_id, coalesce(nullif(r.title, ''), r.file_name) as result_title, r.meta->'retouch' as retouch,
-      coalesce(r.meta->'newCheck', r.meta->'swapCheck', r.meta->'lookCheck', r.meta->'trialCheck') as ck, r.tags,
+      coalesce(r.meta->'newCheck', r.meta->'swapCheck', r.meta->'lookCheck', r.meta->'trialCheck') as ck, r.tags, r.meta->'ownerVerdict' as owner,
       coalesce(nullif(o.title, ''), o.file_name) as src_title, mc.id::text as content_id, mc.title as content_title, mc.status as content_status
     from library_files c
     left join library_files r on r.id::text = c.meta->'retouchCompare'->>'result' and r.tenant = c.tenant
@@ -282,14 +374,32 @@ export async function retouchResults(u: SessionUser) {
     left join mkt_contents mc on mc.id::text = coalesce(c.meta->'retouchCompare'->>'contentId', r.meta->'retouch'->>'contentId') and mc.tenant = c.tenant
     where c.tenant = ${t} and c.deleted_at is null and c.meta ? 'retouchCompare' and (r.id is null or r.deleted_at is null)
     order by c.created_at desc limit 30`;
-  return { items: rows.map((r) => ({ compareId: r.id, at: new Date(r.at).toISOString(), resultId: r.result_id, srcTitle: r.src_title ?? '사진',
+  const items = rows.map((r) => ({ compareId: r.id, at: new Date(r.at).toISOString(), resultId: r.result_id, srcTitle: r.src_title ?? '사진',
     method: r.retouch?.method && r.retouch.method in METHODS ? METHODS[r.retouch.method as Method].label : r.retouch?.method ?? null, swap: !!r.retouch?.swap, trial: !!r.rc?.runId,
     check: r.ck && typeof r.ck.ok === 'boolean' ? { ok: !!r.ck.ok, why: String(r.ck.why ?? '') } : null, staged: !!r.retouch?.staged,
-    content: r.content_id ? { id: r.content_id, title: r.content_title ?? '', status: r.content_status ?? '' } : null })) };
+    removed: Array.isArray(r.retouch?.removed) ? r.retouch.removed.map(String) : null, tone: r.retouch?.tone ? String(r.retouch.tone) : null,
+    owner: r.owner && typeof r.owner.ok === 'boolean' ? { ok: !!r.owner.ok, at: String(r.owner.at ?? '') } : null,
+    content: r.content_id ? { id: r.content_id, title: r.content_title ?? '', status: r.content_status ?? '' } : null }));
+  // 12/03 03:50 데스크톱 3): AI 검사와 대표 판단이 다른 장 수 — 검사 기준을 고칠 근거
+  const judged = items.filter((x) => x.check && x.owner);
+  return { items, judged: judged.length, differ: judged.filter((x) => x.check!.ok !== x.owner!.ok).length };
+}
+/** 12/03 03:50 데스크톱 3): '사진 보정 결과' 카드에서 대표가 [쓸 만함]/[안 됨] — 쓸 만함 = 검사에 걸렸거나 시험 칸 결과여도 시안 사진 후보에 넣음 · 안 됨 = 검사 통과여도 뺌 · null = 판단 지우기 */
+export const verdictInput = z.object({ resultId: z.string().uuid(), ok: z.boolean().nullable() });
+export async function retouchVerdict(u: SessionUser, i: z.infer<typeof verdictInput>) {
+  await guard(u);
+  const sql = db();
+  const [f] = i.ok === null
+    ? await sql<{ id: string }[]>`update library_files set meta = meta - 'ownerVerdict' where id = ${i.resultId} and tenant = ${tenantOf(u)} and deleted_at is null and meta ? 'retouch' returning id`
+    : await sql<{ id: string }[]>`update library_files set meta = meta || jsonb_build_object('ownerVerdict', ${sql.json({ ok: i.ok, by: u.id, at: new Date().toISOString() } as never)}::jsonb)
+        where id = ${i.resultId} and tenant = ${tenantOf(u)} and deleted_at is null and meta ? 'retouch' returning id`;
+  if (!f) throw notFound('보정 사진을 찾을 수 없습니다');
+  await audit(sql, u.id, 'mkt.retouch_verdict', 'library_file', i.resultId, { tenant: tenantOf(u), ok: i.ok }).catch(() => {});
+  return retouchResults(u);
 }
 
 export const trialInput = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('image'), fileId: z.string().uuid(), method: z.enum(['swap_people', 'remove_people', 'fill', 'premium', 'premium_strong', 'ad_new']), model: z.enum(['alibaba/qwen-image-3/edit', 'xai/grok-imagine-image-2.0']), aspect: z.enum(['auto', '1:1', '3:4', '9:16', '4:3', '16:9']).default('auto') }), // auto = 원본에 가장 가까운 비율(12/01 로컬 제안)
+  z.object({ action: z.literal('image'), fileId: z.string().uuid(), method: z.enum(['swap_people', 'remove_people', 'fill', 'premium', 'premium_strong', 'ad_new', 'clean', 'tone']), model: z.enum(['alibaba/qwen-image-3/edit', 'xai/grok-imagine-image-2.0', 'bytedance/seedream/v5.0/pro/edit', 'kling-image/v4.0/edit']), aspect: z.enum(['auto', '1:1', '3:4', '9:16', '4:3', '16:9']).default('auto') }), // auto = 원본에 가장 가까운 비율(12/01 로컬 제안)
   z.object({ action: z.literal('video'), fileId: z.string().uuid(), seconds: z.number().int().min(3).max(10).default(5), aspect: z.enum(['9:16', 'auto', '1:1', '16:9']).default('9:16') }),
   z.object({ action: z.literal('check'), runId: z.string().uuid() }),
 ]);
@@ -299,6 +409,21 @@ export async function trialAct(u: SessionUser, i: z.infer<typeof trialInput>) {
   if (i.action === 'check') return checkRun(u, i.runId);
   const s = await load();
   const src = await libImage(u, i.fileId);
+  let remove: Clutter[] = [];
+  if (i.action === 'image' && i.method === 'clean') {
+    const cl = await clutterOf(tenantOf(u), u.id, src.data, await oursOf(tenantOf(u)));
+    if (!cl.ok) throw badRequest(`지울 물건을 찾지 못해 실행하지 않았습니다: ${cl.why}`);
+    remove = [...cl.items, ...(hasPeople(src.vision) ? [{ en: 'every person in the photo', ko: '사람' }] : [])];
+  }
+  if (i.action === 'image' && (i.method === 'tone' || (i.method === 'clean' && !remove.length))) { // 편집 모델 없이 서버 색 보정만(0원)
+    const run: Run = { id: randomUUID(), kind: 'image', at: new Date().toISOString(), by: u.id, fileId: i.fileId, method: i.method, model: 'server', estUsd: 0, prompt: '', aspect: '원본 비율',
+      status: 'generating', ...(i.method === 'clean' ? { remove: [] } : {}) };
+    try { await finishRun(u, run, src.data); } catch (e: any) { run.status = 'failed'; run.error = String(e?.message ?? e).slice(0, 200); }
+    const fresh = await load();
+    await save({ ...fresh, runs: [...fresh.runs, run].slice(-100) }, u.id);
+    await audit(db(), u.id, 'mkt.retouch_trial', 'library_file', i.fileId, { tenant: tenantOf(u), run: run.id, kind: 'image', method: i.method, model: 'server', estUsd: 0, ok: run.status === 'done' }).catch(() => {});
+    return { run, ...(await trialView(u)) };
+  }
   // 영상은 시작 사진 비율이 곧 영상 비율 — 고른 비율로 가운데 자른 사진을 보냄(자료실 원본은 그대로)
   const start = i.action === 'video' && i.aspect !== 'auto' ? await cropTo(src.data, i.aspect) : { data: src.data, mime: src.mime };
   const up = await H.hfUploadImage(start.data, start.mime);
@@ -308,7 +433,7 @@ export async function trialAct(u: SessionUser, i: z.infer<typeof trialInput>) {
     const m = EDIT_MODELS[i.model];
     // 12/03 광고 사진으로 새로: 원본에 사람이 있고 '사진에 사람 허용'이면 다른 사람으로, 아니면 사람 없이
     const allow = i.method === 'ad_new' && hasPeople(src.vision) && !!(await (await import('./mktAuto')).settingsOf(tenantOf(u))).allow_generated_people;
-    prompt = promptFor(i.method, { ours: await oursOf(tenantOf(u)), people: allow });
+    prompt = i.method === 'clean' ? cleanPrompt(remove) : promptFor(i.method, { ours: await oursOf(tenantOf(u)), people: allow });
     path = i.model;
     let want: string = i.aspect;
     if (i.aspect === 'auto') { // 원본 가로·세로(사진 회전 정보 반영)에 가장 가까운 비율
@@ -316,9 +441,7 @@ export async function trialAct(u: SessionUser, i: z.infer<typeof trialInput>) {
       let w = md?.width ?? 3; let h = md?.height ?? 4; if ((md?.orientation ?? 1) >= 5) [w, h] = [h, w];
       want = `${w}:${h}`;
     }
-    body = i.model === 'alibaba/qwen-image-3/edit'
-      ? { prompt, image_urls: [up.url], aspect_ratio: nearest(want, m.aspects), resolution: '2k' }
-      : { prompt, image_urls: [up.url], aspect_ratio: nearest(want, m.aspects), resolution: '2k', quality: 'medium' };
+    body = editBody(i.model, prompt, up.url, nearest(want, m.aspects));
   } else {
     prompt = 'Slow cinematic camera push-in on this exact place, subtle natural light movement, calm and premium mood. No people appear. No text, letters or logos.';
     path = VIDEO_MODEL;
@@ -333,7 +456,7 @@ export async function trialAct(u: SessionUser, i: z.infer<typeof trialInput>) {
   const id = randomUUID();
   const sub = await H.hfSubmitRaw(path, body, id);
   const run: Run = { id, kind: i.action, at: new Date().toISOString(), by: u.id, fileId: i.fileId, model: path, estUsd, ...estMore, prompt,
-    ...(i.action === 'image' ? { method: i.method, aspect: String(body.aspect_ratio) } : { seconds: i.seconds, aspect: i.aspect === 'auto' ? '원본 비율' : `${i.aspect} 가운데 자르기` }),
+    ...(i.action === 'image' ? { method: i.method, aspect: String(body.aspect_ratio), ...(i.method === 'clean' ? { remove: remove.map((x) => x.ko) } : {}) } : { seconds: i.seconds, aspect: i.aspect === 'auto' ? '원본 비율' : `${i.aspect} 가운데 자르기` }),
     ...(sub.ok ? { requestId: sub.requestId, statusUrl: sub.statusUrl, status: 'generating' as const } : { status: 'failed' as const, error: sub.error }) };
   // 실패해도 예상 금액은 누적에 넣음(요청이 실제로 접수됐는지 모를 수 있음 — 보수적으로)
   await save({ spentUsd: s.spentUsd + estUsd, runs: [...s.runs, run].slice(-100) }, u.id);
@@ -354,27 +477,10 @@ async function checkRun(u: SessionUser, runId: string, waitMs = 0) {
     if (st.ok && H.HF_TERMINAL.has(st.status)) {
       if (st.status === 'completed' && st.urls[0]) {
         try {
-          run.resultId = await saveResult(u, run, st.urls[0]); run.status = 'done';
-          if (run.kind === 'image') { // 12/03: 결과는 원본과 나란히 검사(시험 길은 표시만) — 사람 바꾸기·광고 사진으로 새로는 각자 검사, 그 밖은 광고 품질(빛번짐·싼 집기·다른 업체 이름)
-            const { libBytes } = await import('./mktVideo');
-            const [a, b] = await Promise.all([libBytes(tenantOf(u), run.fileId, /^image\//), libBytes(tenantOf(u), run.resultId, /^image\//)]);
-            const ck = !(a && b) ? { ok: false, at: new Date().toISOString(), why: '사진을 읽지 못해 검사 못 함', error: 'read' }
-              : run.method === 'ad_new' ? await newCheck(tenantOf(u), u.id, a.data, b.data) : run.method === 'swap_people' ? await swapCheck(tenantOf(u), u.id, a.data, b.data)
-              : await lookCheck(tenantOf(u), u.id, a.data, b.data, await oursOf(tenantOf(u)));
-            if (ck) {
-              run.check = ck;
-              await db()`update library_files set meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('trialCheck', ${db().json({ ok: ck.ok, why: ck.why } as never)}::jsonb) where id = ${run.resultId}`.catch(() => {});
-            }
-          }
-          if (run.kind === 'image') { // 12/03 #161 ④: 원본 | 결과 나란히 한 장(0원) — 대표에게 보낼 비교 사진
-            try {
-              const { libBytes } = await import('./mktVideo'); const { saveGeneratedFile } = await import('./library');
-              const [a, b] = await Promise.all([libBytes(tenantOf(u), run.fileId, /^image\//), libBytes(tenantOf(u), run.resultId, /^image\//)]);
-              if (a && b) run.compareId = (await saveGeneratedFile(u, { fileName: `재변환 시험 — 원본·${METHODS[run.method!].label} 비교.jpg`, mime: 'image/jpeg', data: await compareSheet(a.data, b.data, METHODS[run.method!].label), title: `재변환 시험 — 원본·${METHODS[run.method!].label} 비교`,
-                folder: FOLDER, tags: ['AI 보정', '비교'], description: `원본 | ${METHODS[run.method!].label} 나란히 — 서버 그리기(0원)`, source: 'ai', space: 'marketing', meta: { retouchCompare: { from: run.fileId, result: run.resultId, runId: run.id } } })).id;
-            } catch { /* 비교 사진 실패는 무시 */ }
-          }
-        } catch (e: any) { if (run.status !== 'done') run.status = 'failed'; run.error = String(e?.message ?? e).slice(0, 200); }
+          const res = await fetch(st.urls[0], { signal: AbortSignal.timeout(90000) });
+          if (!res.ok) throw new Error(`결과 내려받기 실패 ${res.status}`);
+          await finishRun(u, run, Buffer.from(await res.arrayBuffer()));
+        } catch (e: any) { if ((run.status as Run['status']) !== 'done') run.status = 'failed'; run.error = String(e?.message ?? e).slice(0, 200); }
       } else { run.status = 'failed'; run.error = st.error ?? st.status; }
       const fresh = await load();
       await save({ ...fresh, runs: fresh.runs.map((r) => (r.id === run.id ? run : r)) }, u.id);
@@ -385,25 +491,47 @@ async function checkRun(u: SessionUser, runId: string, waitMs = 0) {
   }
 }
 
-async function saveResult(u: SessionUser, run: Run, url: string): Promise<string> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(90000) });
-  if (!res.ok) throw new Error(`결과 내려받기 실패 ${res.status}`);
-  const raw = Buffer.from(await res.arrayBuffer());
+/** 결과 바이트 → 자료실 저장 → (사진) 원본과 나란히 검사 + 비교 사진 한 장 */
+async function finishRun(u: SessionUser, run: Run, raw: Buffer) {
+  run.resultId = await saveResult(u, run, raw); run.status = 'done';
+  if (run.kind !== 'image') return;
+  const { libBytes } = await import('./mktVideo');
+  const [a, b] = await Promise.all([libBytes(tenantOf(u), run.fileId, /^image\//), libBytes(tenantOf(u), run.resultId, /^image\//)]);
+  // 12/03: 결과는 원본과 나란히 검사(시험 길은 표시만) — 사람 바꾸기·광고 사진으로 새로는 각자 검사, 그 밖(현장 그대로 다듬기·색 보정만 포함)은 광고 품질
+  const ck = !(a && b) ? { ok: false, at: new Date().toISOString(), why: '사진을 읽지 못해 검사 못 함', error: 'read' }
+    : run.method === 'ad_new' ? await newCheck(tenantOf(u), u.id, a.data, b.data) : run.method === 'swap_people' ? await swapCheck(tenantOf(u), u.id, a.data, b.data)
+    : await lookCheck(tenantOf(u), u.id, a.data, b.data, await oursOf(tenantOf(u)));
+  if (ck) {
+    run.check = ck;
+    await db()`update library_files set meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('trialCheck', ${db().json({ ok: ck.ok, why: ck.why } as never)}::jsonb) where id = ${run.resultId}`.catch(() => {});
+  }
+  try { // 12/03 #161 ④: 원본 | 결과 나란히 한 장(0원) — 대표에게 보낼 비교 사진
+    const { saveGeneratedFile } = await import('./library'); const lab = METHODS[run.method!].label;
+    if (a && b) run.compareId = (await saveGeneratedFile(u, { fileName: `재변환 시험 — 원본·${lab} 비교.jpg`, mime: 'image/jpeg', data: await compareSheet(a.data, b.data, run.method === 'clean' ? '지울 것만 지우기 + 색 보정' : run.method === 'tone' ? '색 보정만' : lab), title: `재변환 시험 — 원본·${lab} 비교`,
+      folder: FOLDER, tags: ['AI 보정', '비교'], description: `원본 | ${lab} 나란히 — 서버 그리기(0원)`, source: 'ai', space: 'marketing', meta: { retouchCompare: { from: run.fileId, result: run.resultId, runId: run.id } } })).id;
+  } catch { /* 비교 사진 실패는 무시 */ }
+}
+
+async function saveResult(u: SessionUser, run: Run, raw: Buffer): Promise<string> {
   if (raw.length > 80 * 1024 * 1024) throw new Error('결과 파일이 너무 큽니다');
   const [src] = await db()<{ title: string }[]>`select coalesce(nullif(title, ''), file_name) as title from library_files where id = ${run.fileId}`;
   const base = String(src?.title ?? '사진').replace(/\.[a-z0-9]+$/i, '').replace(/[\\/:*?"<>|\n]+/g, ' ').trim().slice(0, 50) || '사진';
   const { saveGeneratedFile } = await import('./library');
   const staged = run.method === 'fill' || run.method === 'ad_new'; // 12/03: 광고 사진으로 새로 = 실제 현장 그대로가 아님(연출 컷 — 글에서 '실제 설치 현장'처럼 쓰지 않음)
   const label = run.kind === 'video' ? '영상' : METHODS[run.method!].label;
-  const meta = { retouch: { from: run.fileId, kind: run.kind, method: run.method ?? null, model: run.model, estUsd: run.estUsd, runId: run.id, at: new Date().toISOString(), ...(staged ? { staged: true } : {}) } };
-  const tags = ['AI 보정', ...(staged ? ['연출 컷'] : []), ...(run.method === 'ad_new' ? ['광고용 새 사진'] : []), ...(run.kind === 'video' ? ['AI 영상'] : [])];
+  // 12/03 현장 그대로 다듬기·색 보정만: 결과(또는 원본)에 서버 색 보정 — 메모는 실행 기록·자료실 meta 에
+  const toned = run.method === 'clean' || run.method === 'tone' ? await toneFix(raw) : null;
+  if (toned) run.tone = toned.note;
+  const meta = { retouch: { from: run.fileId, kind: run.kind, method: run.method ?? null, model: run.model, estUsd: run.estUsd, runId: run.id, at: new Date().toISOString(), ...(staged ? { staged: true } : {}),
+    ...(run.remove ? { removed: run.remove } : {}), ...(toned ? { tone: toned.note } : {}) } };
+  const tags = run.method === 'tone' ? ['보정', '색 보정'] : ['AI 보정', ...(staged ? ['연출 컷'] : []), ...(run.method === 'ad_new' ? ['광고용 새 사진'] : []), ...(run.method === 'clean' ? ['현장 그대로'] : []), ...(run.kind === 'video' ? ['AI 영상'] : [])];
   if (run.kind === 'video') {
     const f = await saveGeneratedFile(u, { fileName: `${base} — AI 보정 영상.mp4`, mime: 'video/mp4', data: raw, title: `${base} — AI 보정 영상`, folder: FOLDER, tags, description: `재변환 시험(이미지→영상, ${run.model}) · 원본 사진 보존`, source: 'ai_ref', space: 'marketing', meta });
     return f.id;
   }
   const sharp = (await import('sharp')).default;
-  const data = run.method === 'premium_strong' ? await gradeStrong(raw) : await sharp(raw).rotate().jpeg({ quality: 92 }).toBuffer();
+  const data = toned ? toned.data : run.method === 'premium_strong' ? await gradeStrong(raw) : await sharp(raw).rotate().jpeg({ quality: 92 }).toBuffer();
   const f = await saveGeneratedFile(u, { fileName: `${base} — ${label}.jpg`, mime: 'image/jpeg', data, title: `${base} — ${label}`, folder: FOLDER, tags,
-    description: `재변환 시험(${label}${staged ? ' · 연출 컷' : ''}, ${EDIT_MODELS[run.model as keyof typeof EDIT_MODELS]?.label ?? run.model}) · 원본 사진 보존`, source: 'ai_ref', space: 'marketing', meta });
+    description: `재변환 시험(${label}${staged ? ' · 연출 컷' : ''}, ${run.model === 'server' ? '서버 색 보정 0원' : EDIT_MODELS[run.model as keyof typeof EDIT_MODELS]?.label ?? run.model}${run.remove?.length ? ` · 지운 것: ${run.remove.join('·')}` : ''}) · 원본 사진 보존`, source: 'ai_ref', space: 'marketing', meta });
   return f.id;
 }

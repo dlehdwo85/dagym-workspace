@@ -43,7 +43,7 @@ after(async () => { srv?.proc.kill(); fake?.server.close(); await sql?.end(); })
 test('재변환 시험: 관리자만 · 사람 지우기(Qwen Edit, image_urls·3:4) → AI 보정 새 파일(원본 보존·기록) · 시설 채우기(Grok) = 연출 컷 · 그 사진으로 영상(Kling 3.0 Turbo 1080p 5초)', async () => {
   assert.equal((await ctx.staffA.client.req('GET', '/api/marketing/retouch-trial')).status, 403, '관리자만');
   let v = await ctx.owner.ok('GET', '/api/marketing/retouch-trial');
-  assert.deepEqual([v.capUsd, v.spentUsd, v.runs.length], [3, 0, 0]);
+  assert.deepEqual([v.capUsd, v.spentUsd, v.runs.length], [5, 0, 0], '12/03 대표 승인: 비교 시험용 $3 → $5');
   await ctl({ hfReset: true, hfPolls: 1, hfMode: null, hfEstimateUsd: '0.04' });
   const r1 = await trial({ action: 'image', fileId: P.photo, method: 'remove_people', model: 'alibaba/qwen-image-3/edit', aspect: '3:4' });
   assert.equal(r1.status, 200, JSON.stringify(r1.body));
@@ -78,10 +78,10 @@ test('재변환 시험: 관리자만 · 사람 지우기(Qwen Edit, image_urls·
   assert.equal(a.n, 3);
 });
 
-test('재변환 시험 안전장치: 예상 금액으로 누적 $3 넘으면 실행 안 함(요청 0건) · 제출 실패도 예상 금액을 누적에 넣음', async () => {
-  await ctl({ hfReset: true, hfEstimateUsd: '2.95' });
+test('재변환 시험 안전장치: 예상 금액으로 누적 $5(12/03 대표 승인, 처음 $3) 넘으면 실행 안 함(요청 0건) · 제출 실패도 예상 금액을 누적에 넣음', async () => {
+  await ctl({ hfReset: true, hfEstimateUsd: '4.95' });
   const r = await trial({ action: 'image', fileId: P.photo, method: 'premium', model: 'alibaba/qwen-image-3/edit' });
-  assert.equal(r.status, 400); assert.match(r.body.error.message, /누적 한도 \$3 를 넘습니다/);
+  assert.equal(r.status, 400); assert.match(r.body.error.message, /누적 한도 \$5 를 넘습니다/);
   assert.equal((await st()).hf.length, 0, '생성 요청 없음');
   await ctl({ hfEstimateUsd: '0.5', hfMode: 'credits' });
   const r2 = await trial({ action: 'image', fileId: P.photo, method: 'premium', model: 'alibaba/qwen-image-3/edit' });
