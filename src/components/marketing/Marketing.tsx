@@ -853,7 +853,7 @@ export function Calls() {
 }
 
 /** 188차 #621(대표 10/25 '시안 기록에 어떤 사진·왜·보정 내용'): 표지·카드뉴스 장·블로그 본문마다 쓴 실사(자료실 이름·폴더)·고른 까닭·보정 — 서버가 그린 시안만 */
-type PhotoRow = { where: string; id: string | null; title: string | null; folder: string | null; space: string | null; scene: boolean; gen?: boolean; why: string; fix: string[]; face?: 'masked' | 'dropped' };
+type PhotoRow = { where: string; id: string | null; title: string | null; folder: string | null; space: string | null; scene: boolean; gen?: boolean; why: string; fix: string[]; face?: 'masked' | 'dropped'; small?: number };
 const SPACE_KO: Record<string, string> = { work: '업무 공간', sales: '영업 공간', marketing: '마케팅 공간' };
 /** 189차 빈 사진 칸 · 실사 참고 생성 상태(고객사엔 상태·까닭·장 수만, 우리 회사·슈퍼관리자는 detail) */
 type FillView = { status: string | null; reason: string | null; total: number; made: number; credits: number | null; by: string | null; empty: number; canStart: boolean; detail?: { model: string | null; error: string | null } };
@@ -895,6 +895,7 @@ function PhotoRecord({ rows }: { rows: PhotoRow[] }) {
           {r.gen && <span className="rounded bg-amber-50 px-1 text-amber-800" data-testid="mkt-photo-gen">AI 생성(실사 참고)</span>}
           {r.face === 'dropped' && <span className="rounded bg-red-50 px-1 text-red-800" data-testid="mkt-photo-face-dropped">뺌 — 얼굴</span>}
           {r.fix.length > 0 && <span className="rounded bg-emerald-50 px-1 text-emerald-800" data-testid="mkt-photo-fix">보정: {r.fix.join('·')}</span>}
+          {!!r.small && <span className="rounded bg-amber-50 px-1 text-amber-800" title="원본 긴 변이 1,600px 보다 작은 사진(카카오톡으로 줄여 받은 사진 등) — 사진 고르기에서 뒤로 두고, 같은 장면의 큰 원본이 있으면 그것을 씁니다" data-testid="mkt-photo-small">작은 원본 {r.small.toLocaleString()}px</span>}
           <span className="basis-full pl-0.5 text-ink-3">{r.why}</span>
         </li>))}</ul>
     </details>

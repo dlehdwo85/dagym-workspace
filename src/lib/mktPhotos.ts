@@ -35,7 +35,9 @@ export type VisionOk = { v: 1; at: string; caption: string; scene: string; tags:
   /** 12/03 대표 "다른 업체 이름이 보이지 않도록": 사진에 보이는 회사·제품·모델 이름·로고 글자(기기 본체·화면·간판·옷). 예전 설명에는 없음 → otherBrandsShown 이 읽힌 글자(seen)로 판정 */
   brands?: string[];
   /** AI 보정 사본: 보정 지시문 판(pv) — 2 = 다른 업체 이름·로고를 지우는 지시문 뒤 */
-  retouched?: boolean; pv?: number };
+  retouched?: boolean; pv?: number;
+  /** #174(데스크톱 12/03): 원본 크기(방향 맞춘 가로·세로 px, 읽지 못하면 -1)·같은 장면 지문(9×8 흑백 차이 해시 16자) — 서버 계산(AI 호출 없음) */
+  w?: number; h?: number; ph?: string };
 export type FaceBox = { x: number; y: number; w: number; h: number };
 export type VisionErr = { v: 1; at: string; error: string; tries: number };
 export const KIND_LABEL: Record<VisionOk['kind'], string> = { photo: '실사', graphic: '글자 그래픽', screen: '화면 캡처', illustration: '그림', document: '문서' };
@@ -110,6 +112,45 @@ export async function sharpnessStats(buf: Buffer): Promise<{ max: number; med: n
     const r1 = (n: number) => Math.round(n * 10) / 10;
     return { max: r1(max), med: r1(med) };
   } catch { return null; }
+}
+/**
+ * #174(데스크톱 12/03 '시안 사진 후보에 원본 긴 변 1,600px 미만은 낮은 순위·표시, 같은 장면의 큰 원본이 있으면 그것 우선'
+ *  — 예: 카카오톡으로 줄여 받은 960×1280 사진과 같은 장면의 4032×3024 원본): 원본 크기와 같은 장면 지문.
+ *  지문 = 방향을 맞춰 9×8 흑백으로 줄이고 옆 칸보다 밝은지(64비트) — 크기를 줄이거나 다시 저장해도 거의 같음
+ */
+export const SMALL_LONG = 1600;
+export async function photoPrint(buf: Buffer): Promise<{ w: number; h: number; ph: string } | null> {
+  try {
+    const sharp = (await import('sharp')).default;
+    const md = await sharp(buf, { failOn: 'none', limitInputPixels: 80e6 }).metadata();
+    let w = md.width ?? 0, h = md.height ?? 0; if ((md.orientation ?? 1) >= 5) [w, h] = [h, w];
+    if (!w || !h) return null;
+    const { data, info } = await sharp(buf, { failOn: 'none', limitInputPixels: 80e6 }).rotate().greyscale().resize(9, 8, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true });
+    const ch = info.channels; let ph = '';
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x += 4) {
+      let nib = 0;
+      for (let k = 0; k < 4; k++) { const i = (y * 9 + x + k) * ch; nib = (nib << 1) | (data[i] > data[i + ch] ? 1 : 0); }
+      ph += nib.toString(16);
+    }
+    return { w, h, ph };
+  } catch { return null; }
+}
+/** 원본 긴 변(px) — 모르면 null */
+export const photoLong = (v: unknown): number | null => {
+  const x = v as { w?: unknown; h?: unknown } | null;
+  return x && typeof x.w === 'number' && typeof x.h === 'number' && x.w > 0 && x.h > 0 ? Math.max(x.w, x.h) : null;
+};
+/** 작은 원본 — 긴 변 1,600px 미만(크기를 모르면 아님) */
+export const smallPhoto = (v: unknown) => { const n = photoLong(v); return n !== null && n < SMALL_LONG; };
+const bits = (n: number) => { let c = 0; while (n) { c += n & 1; n >>= 1; } return c; };
+/** 같은 장면 — 지문 차이 64비트 중 6 이하 + 가로세로 비율 차이 3% 안 */
+export function sameScene(a: unknown, b: unknown): boolean {
+  const x = a as { w?: number; h?: number; ph?: unknown } | null, y = b as { w?: number; h?: number; ph?: unknown } | null;
+  if (!x || !y || typeof x.ph !== 'string' || typeof y.ph !== 'string' || x.ph.length !== 16 || y.ph.length !== 16) return false;
+  if (!photoLong(x) || !photoLong(y)) return false;
+  const ra = x.w! / x.h!, rb = y.w! / y.h!; if (Math.abs(ra - rb) / Math.max(ra, rb) > 0.03) return false;
+  let d = 0; for (let i = 0; i < 16; i++) d += bits(parseInt(x.ph[i], 16) ^ parseInt(y.ph[i], 16));
+  return d <= 6;
 }
 export const visionOk = (x: unknown): x is VisionOk => !!x && typeof x === 'object' && typeof (x as VisionOk).caption === 'string' && !('error' in (x as object));
 const tagOn = (tags: string[] | null | undefined, t: string) => (tags ?? []).some((x) => String(x).replace(/\s+/g, '') === t);
@@ -241,10 +282,11 @@ export async function describePhoto(tenant: string, id: string, actorId: string 
   if (!f?.storage_key) return null;
   const tries = (f.vision && 'error' in f.vision ? Number(f.vision.tries) || 1 : 0) + 1;
   const fail = async (error: string) => { const v: VisionErr = { v: 1, at: new Date().toISOString(), error: clip(error, 200), tries }; await sql`update library_files set vision = ${sql.json(v as never)} where id = ${id}`; return v; };
-  let img: { data: Buffer; mime: string } | null;
-  try { img = await shrink(await (await import('./storage')).getObject(f.storage_key), f.mime_type); } catch (e: any) { return fail(`사진 읽기 실패: ${e?.message ?? e}`); }
+  let img: { data: Buffer; mime: string } | null; let raw: Buffer;
+  try { raw = await (await import('./storage')).getObject(f.storage_key); img = await shrink(raw, f.mime_type); } catch (e: any) { return fail(`사진 읽기 실패: ${e?.message ?? e}`); }
   if (!img) return fail('사진이 너무 크거나 읽을 수 없는 형식입니다');
   const st = await sharpnessStats(img.data); // 282차 #818 — AI 호출 없이 서버에서
+  const pr = await photoPrint(raw); // #174 원본 크기·같은 장면 지문(줄이기 전 원본으로)
   const p = P.anthropicProvider({ tier: 'fast' });
   let r: Awaited<ReturnType<typeof p.chat>>;
   try {
@@ -256,7 +298,7 @@ export async function describePhoto(tenant: string, id: string, actorId: string 
       ${P.costUsd(r.model ?? p.model, r.usage)}, 'marketing_vision')`;
   let j: any;
   try { j = JSON.parse((r.content as any[]).filter((b) => b.type === 'text').map((b) => b.text).join('')); } catch { return fail('AI 답을 읽지 못했습니다'); }
-  const v: VisionOk = { v: 1, at: new Date().toISOString(), ...normalize(j), sharp: st?.max ?? -1, sharpMed: st?.med ?? -1 }; // -1 = 쟀지만 판단 못함(한 색 그림 등)
+  const v: VisionOk = { v: 1, at: new Date().toISOString(), ...normalize(j), sharp: st?.max ?? -1, sharpMed: st?.med ?? -1, w: pr?.w ?? -1, h: pr?.h ?? -1, ...(pr ? { ph: pr.ph } : {}) }; // -1 = 쟀지만 판단 못함(한 색 그림 등)
   if (!v.caption) return fail('AI 가 설명을 비워 답했습니다');
   await sql`update library_files set vision = ${sql.json(v as never)}, description = coalesce(nullif(description, ''), ${v.caption}) where id = ${id}`;
   // 188차(#619 '영상 = 화면 설명으로 분류'): 영상 장면 사진이면 설명이 비어 있던 원본 영상에 '영상 장면: …' 한 줄(자료실 검색·정리에 씀)
@@ -265,24 +307,27 @@ export async function describePhoto(tenant: string, id: string, actorId: string 
   return v;
 }
 
-/** 282차 #818: 설명은 있는데 선명도가 없는 사진(282차 전에 설명한 것) — 서버 계산만(AI 호출 없음), 한 번에 30장. 못 읽은 사진은 -1(다시 안 봄) */
+/** 282차 #818: 설명은 있는데 선명도가 없는 사진(282차 전에 설명한 것) — 서버 계산만(AI 호출 없음), 한 번에 30장. 못 읽은 사진은 -1(다시 안 봄)
+ *  #174: 원본 크기·같은 장면 지문이 없는 사진도(선명도가 이미 있으면 크기·지문만) */
 export async function sharpBatch(tenant: string, limit = 30, budgetMs = 20e3) {
   const sql = db(); const t0 = Date.now(); let done = 0, blurry = 0;
-  const rows = await sql<{ id: string; storage_key: string }[]>`select id, storage_key from library_files where ${photoCond(sql, tenant)} and storage_key is not null
-    and vision ? 'caption' and not (vision ? 'sharpMed') order by created_at desc limit ${limit}`;
+  const rows = await sql<{ id: string; storage_key: string; has: boolean }[]>`select id, storage_key, vision ? 'sharpMed' as has from library_files where ${photoCond(sql, tenant)} and storage_key is not null
+    and vision ? 'caption' and (not (vision ? 'sharpMed') or not (vision ? 'w')) order by created_at desc limit ${limit}`;
   for (const r of rows) {
     if (Date.now() - t0 > budgetMs) break;
-    let st: { max: number; med: number } | null = null;
-    try { st = await sharpnessStats(await (await import('./storage')).getObject(r.storage_key)); } catch { st = null; }
-    await sql`update library_files set vision = vision || ${sql.json({ sharp: st?.max ?? -1, sharpMed: st?.med ?? -1 } as never)}::jsonb where id = ${r.id}`;
-    done++; if (st && st.max < SHARP_MIN) blurry++;
+    let st: { max: number; med: number } | null = null; let pr: Awaited<ReturnType<typeof photoPrint>> = null;
+    try { const buf = await (await import('./storage')).getObject(r.storage_key); if (!r.has) st = await sharpnessStats(buf); pr = await photoPrint(buf); } catch { st = null; }
+    await sql`update library_files set vision = vision || ${sql.json({ ...(r.has ? {} : { sharp: st?.max ?? -1, sharpMed: st?.med ?? -1 }), w: pr?.w ?? -1, h: pr?.h ?? -1, ...(pr ? { ph: pr.ph } : {}) } as never)}::jsonb where id = ${r.id}`;
+    done++; if (!r.has && st && st.max < SHARP_MIN) blurry++;
   }
   return { done, blurry, left: Math.max(0, rows.length - done) };
 }
 
 /** 정기 실행: 선명도가 비어 있는 사진이 있는 회사마다(한 번에 3곳) sharpBatch */
 export async function sharpTick() {
-  const ts = await db()<{ tenant: string }[]>`select distinct tenant from library_files where deleted_at is null and upload_status = 'ready' and vision ? 'caption' and not (vision ? 'sharpMed') limit 3`;
+  // #174: 사진 후보가 아닌 파일(모자이크 사본 등)에 크기가 비어 있어도 한 회사만 계속 뽑히지 않게 — 사진 형식만 · 뽑는 차례는 무작위
+  const ts = await db()<{ tenant: string }[]>`select tenant from (select distinct tenant from library_files where deleted_at is null and upload_status = 'ready' and storage_key is not null
+    and mime_type = any(${PHOTO_MIME}::text[]) and vision ? 'caption' and (not (vision ? 'sharpMed') or not (vision ? 'w'))) t order by random() limit 3`;
   const out = []; for (const t of ts) out.push({ tenant: t.tenant, ...(await sharpBatch(t.tenant, 30, 15e3)) });
   return out;
 }

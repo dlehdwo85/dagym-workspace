@@ -16,6 +16,7 @@ import { RANK, menuLevel, requireMenu } from './menuPerms';
  */
 export { tenantOf } from './types';
 import { tenantOf } from './types';
+import { SCENE_FOLDER } from './mktScenes';
 const BLOCKED_EXT = /\.(exe|bat|cmd|com|msi|scr|ps1|vbs|jar|apk|ipa|dll|sh)$/i;
 export const cleanFolder = (f?: string | null) => (f ?? '').split('/').map((s) => s.trim()).filter(Boolean).join('/').slice(0, 200);
 
@@ -563,16 +564,48 @@ const meaningful = (t: string) => !GENERIC.test(t) && !/\d{3,}/.test(t) && !/^\d
 export const framesInput = z.array(z.string().max(400_000).regex(/^[A-Za-z0-9+/=]+$/)).max(2).optional().catch(undefined);
 /** 회사 브랜드(마케팅 브랜드 이름·다른 표기 — brandAliases, 주소 이름 빼고)가 파일 이름·제목·사진 설명에 있으면 그 브랜드. 코드에 회사 낱말을 두지 않음.
  *  영문은 앞뒤에 영문·숫자가 붙지 않을 때(abc_로고 O · abcd X), 두 글자 한글은 앞뒤에 한글이 붙지 않을 때만(일반 낱말과 구분) */
-async function brandHits(tenant: string, hay: string) {
+async function brandMatcher(tenant: string): Promise<(hay: string) => string[]> {
   const { brandAliases } = await import('./mktQuality');
   const rows = await db()<{ name: string; facts: unknown; feed: unknown }[]>`select name, facts, feed from mkt_brands where tenant = ${tenant}`.catch(() => []);
-  const hit = (w: string) => {
+  const re = (w: string) => {
     const esc = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const g = /[A-Za-z]/.test(w) ? 'A-Za-z0-9' : [...w].length >= 3 ? '' : '가-힣';
-    return new RegExp(g ? `(?<![${g}])${esc}(?![${g}])` : esc, 'i').test(hay);
+    return new RegExp(g ? `(?<![${g}])${esc}(?![${g}])` : esc, 'i');
   };
-  return [...new Set(rows.map((b) => brandAliases(b, { site: false })).filter((all) => all.some(hit)).map((all) => all[0]))];
+  const sets = rows.map((b) => brandAliases(b, { site: false })).filter((all) => all.length).map((all) => ({ name: all[0], res: all.map(re) }));
+  return (hay: string) => [...new Set(sets.filter((b) => b.res.some((r) => r.test(hay))).map((b) => b.name))];
 }
+
+/** 12/03 데스크톱 다시 분류 검토(보류 권고 ①~⑥): AI 가 옮기자고 해도 그대로 두는 경우 — 이유 한 줄(null = 옮겨도 됨).
+ *  제안 만들 때(organizeLibraryFile)와 목록·적용 때(이미 만든 제안 — AI 를 다시 돌리지 않고) 둘 다 쓴다 */
+const DATE_SEG = /^(\d{4}([-._/]\d{1,2}([-._/]\d{1,2})?)?|\d{6}|\d{8}|\d{4}년(\s*\d{1,2}월)?(\s*\d{1,2}일)?|\d{1,2}월(\s*\d{1,2}일)?)(\s|$|[_(\-])/;
+const BUNDLE_SEG = /(고정|묶음|모음|보관)/;
+const QUOTE_DOC = /(산출|견적|제안|내역서)/;
+type HoldFile = { folder: string; source: string | null; file_name: string; title: string | null; tags: string[] | null; vision?: { caption?: string; tags?: string[] } | null };
+export function moveHold(f: HoldFile, to: string, confidence: number, brandsIn: (hay: string) => string[]): string | null {
+  if (!to || to === f.folder) return null;
+  // ⑤ 업무에 붙은 파일(업무 첨부/…)은 업무 화면에서 찾으므로 옮기지 않는다
+  if (f.source === 'task_attach') return '업무에 붙은 파일은 그대로(업무 첨부)';
+  // ④ '영상 장면' 폴더는 영상에서 뽑은 장면 사진 자리 — 영상 원본·다른 사진은 넣지 않는다
+  if ((to === SCENE_FOLDER || to.startsWith(`${SCENE_FOLDER}/`)) && f.source !== 'video_frame') return '영상 장면 폴더에는 영상에서 뽑은 장면 사진만';
+  // ② 사람이 날짜·'상단 고정' 같은 묶음으로 나눈 폴더는 윗폴더로 합치거나 흩지 않는다(그 안의 하위 폴더로는 됨)
+  if (!to.startsWith(`${f.folder}/`) && f.folder.split('/').some((s) => DATE_SEG.test(s.trim()) || BUNDLE_SEG.test(s))) return '사람이 나눈 날짜·묶음 폴더는 그대로';
+  // ① 브랜드 묶음(폴더 경로에 브랜드) 자료는 그 브랜드 밖으로 흩지 않는다 · 태그로 브랜드가 정해진 자료는 다른 브랜드 폴더로 옮기지 않는다
+  const toB = brandsIn(to);
+  const lost = brandsIn(f.folder).filter((b) => !toB.includes(b));
+  if (lost.length) return `${lost.join('·')} 묶음은 다른 곳으로 흩지 않음`;
+  const tagB = brandsIn((f.tags ?? []).join(' '));
+  if (tagB.length && toB.length && !toB.some((b) => tagB.includes(b))) return `${tagB.join('·')} 자료라 다른 브랜드 폴더로 옮기지 않음`;
+  // ③ 브랜드 단서(파일 이름·제목·태그·AI 사진 설명) 없이 브랜드 폴더로 옮기는 것은 확신이 높을 때만
+  const evid = brandsIn(`${f.file_name} ${f.title ?? ''} ${(f.tags ?? []).join(' ')} ${f.vision?.caption ?? ''} ${(f.vision?.tags ?? []).join(' ')}`);
+  const extra = toB.filter((b) => !evid.includes(b));
+  if (extra.length && confidence < BRAND_MOVE_MIN) return `${extra.join('·')} 단서가 없고 확신 ${Math.round(confidence * 100)}% — 그 브랜드 폴더로 옮기지 않음`;
+  // ⑥ 견적·산출내역·제안 자료는 재무 폴더가 아니라 견적·제안서 쪽
+  if (QUOTE_DOC.test(`${f.file_name} ${f.title ?? ''}`) && /^(재무|회계|세무|정산|finance)/i.test(to.split('/')[0].trim())) return '견적·산출·제안 자료는 재무 폴더로 옮기지 않음(견적·제안서)';
+  return null;
+}
+/** ③ 브랜드 단서 없이 브랜드 폴더로 옮길 때 필요한 확신 */
+export const BRAND_MOVE_MIN = 0.75;
 const tokens = (name: string) => name.replace(/\.[^.]+$/, '').toLowerCase().split(/[\s_\-.()[\]]+/).filter((t) => t.length >= 2);
 /** AI 없이: 회사가 고친 예시 중 파일명 낱말이 가장 많이 겹치는 것의 폴더·태그를 따른다 */
 function ruleGuess(fileName: string, rules: { file_name: string; folder: string; tags: string[] }[]) {
@@ -587,7 +620,8 @@ const ORG_SYSTEM = `회사 자료실 정리 담당입니다. 파일 하나의 �
 - 본문이 있으면 파일명보다 본문을 믿으세요(파일명이 '업무보고'여도 본문이 근로계약이면 인사/근로계약).
 - 회사가 직접 고친 예시가 있으면 그 규칙(같은 종류는 같은 폴더)을 우선 따르세요. 단, KakaoTalk_·IMG_·DSC·Screenshot·날짜·번호처럼 카메라·메신저가 붙인 이름은 단서가 아닙니다 — 이름 모양만 같은 예시를 따르지 말고 내용을 보세요.
 - 사진·영상은 찍힌 것(현장·시설·장비·청소·행사·제품·사람)으로 폴더를 정하세요. 견적·제안서·재무·인사·계약 같은 문서 폴더에는 문서를 찍은 사진(스캔)·영수증·증빙 사진만 넣습니다. 예: 러닝머신 청소 작업 사진 → 운영/시설 같은 현장 폴더(견적·제안서 아님).
-- '지금 폴더'는 올릴 때 열려 있던 폴더일 수 있어 참고만 하세요(내용과 맞지 않으면 따르지 마세요).
+- '지금 폴더'는 올릴 때 열려 있던 폴더일 수 있어 참고만 하세요(내용과 맞지 않으면 따르지 마세요). 단, 사람이 나눈 날짜 폴더(2026-10-22 등)·'상단 고정' 같은 묶음 폴더·브랜드 이름이 든 묶음 폴더, 업무 첨부 폴더에 있으면 지금 폴더를 그대로 답하세요.
+- 영상 원본은 '영상 장면' 폴더(영상에서 뽑은 장면 사진 자리)에 넣지 마세요. 견적·산출내역서·제안 자료는 재무가 아니라 견적·제안서 쪽입니다. 브랜드 단서(이름·글자·로고)가 없으면 브랜드 폴더로 옮기지 마세요.
 - 태그는 3~6개, # 없이 짧게. 제목은 사람이 읽기 좋게(확장자 없이). 요약은 한 문장.
 - confidence 는 0~1, 내용을 확인하지 못했거나 애매하면 0.5 이하.
 - security(보안 등급): 매출·급여·인사·계약서·주민번호·계좌·견적 단가·정산·손익 등 민감하면 "confidential", 회사 내부용이면 "internal", 누구에게 보여도 되는 홍보물·로고면 "public".`;
@@ -608,7 +642,8 @@ export async function organizeLibraryFile(u: SessionUser, id: string, opt: { kee
   // 영상: 화면이 장면 사진을 안 보냈으면(다시 정리가 저장소 주소를 못 읽음·관리자 전체 정리) 이미 뽑아 둔 장면 사진(188차)의 AI 설명
   const scenes = /^video\//.test(f.mime_type) && !opt.frames?.length ? (await sql<{ c: string }[]>`select vision->>'caption' as c from library_files where tenant = ${tenantOf(u)} and source = 'video_frame'
     and meta->'video'->>'id' = ${id} and deleted_at is null and vision->>'caption' is not null order by created_at limit 4`).map((r) => r.c) : [];
-  const brands = await brandHits(tenantOf(u), `${f.file_name} ${f.title ?? ''} ${vis ? `${vis.caption} ${(vis.tags ?? []).join(' ')}` : ''} ${scenes.join(' ')}`);
+  const brandsIn = await brandMatcher(tenantOf(u));
+  const brands = brandsIn(`${f.file_name} ${f.title ?? ''} ${vis ? `${vis.caption} ${(vis.tags ?? []).join(' ')}` : ''} ${scenes.join(' ')}`);
   let reason: string | null = null; // V14 3번: AI 로 정리하지 못한 이유(화면에 표시)
   if (!opt.preview) await sql`update library_files set organize_status = 'pending', organize_error = null where id = ${id}`;
   const { aiEnabled, anthropicProvider, costUsd } = await import('./ai/provider');
@@ -672,6 +707,8 @@ export async function organizeLibraryFile(u: SessionUser, id: string, opt: { kee
   const notes: string[] = [];
   if (media && !docOk && isDocFolder(aiFolder) && aiFolder !== f.folder) { notes.push('사진·영상은 문서 폴더로 옮기지 않음(문서 스캔·영수증·증빙만)'); aiFolder = f.folder; }
   if (aiFolder !== f.folder && RANK[await folderLevel(u, aiFolder)] < RANK.edit) aiFolder = f.folder; // 권한 없는 폴더로는 옮기지 않는다
+  const held = moveHold(f, aiFolder, Math.max(0, Math.min(1, out.confidence)), brandsIn); // 12/03 보류 ①~⑥
+  if (held) { notes.push(held); aiFolder = f.folder; }
   const misplaced = media && !docOk && isDocFolder(f.folder); // 이미(또는 올릴 때 열린) 문서 폴더에 든 사진·영상
   if (misplaced) notes.push('사진·영상이 문서 폴더에 있음 — 확인 필요');
   const tags = [...new Set([...f.tags, ...out.tags.map((t) => t.replace(/^#/, '').trim().slice(0, 30)).filter(Boolean), ...brands])].slice(0, 20); // 210차: 브랜드 이름은 AI 가 빠뜨려도 태그로
@@ -737,10 +774,12 @@ export async function applyOrganizePreviews(u: SessionUser, ids: string[], opt: 
   const rows = await db()<any[]>`select * from library_files where tenant = ${tenantOf(u)} and id = any(${ids}::uuid[]) and organize_preview is not null
     and organize_preview->>'folder' is not null and deleted_at is null`; // 제안을 못 만든 것(다시 분류 실패 표시)은 빼고
   const moved: { id: string; from: string; to: string }[] = [];
+  const brandsIn = await brandMatcher(tenantOf(u));
   for (const f of rows) {
     const p = f.organize_preview as OrgResult;
     let folder = p.folder;
     if (folder !== f.folder && RANK[await folderLevel(u, folder)] < RANK.edit) folder = f.folder; // 그사이 권한이 바뀌었으면 옮기지 않음
+    if (folder !== f.folder && moveHold(f, folder, p.confidence ?? 0, brandsIn)) folder = f.folder; // 12/03 보류 ①~⑥ — 규칙 전에 만든 제안도
     await applyOrganize(f.id, { folder: f.folder, title: f.title, tags: f.tags, description: f.description, ...restoreOf(f) }, { ...p, folder }, null, !!opt.confirmed);
     if (folder !== f.folder) moved.push({ id: f.id, from: f.folder, to: folder });
   }
@@ -843,11 +882,14 @@ async function reclassify(u: SessionUser, mode: 'estimate' | 'run' | 'list') {
     const [{ left }] = await sql<{ left: number }[]>`select count(*)::int left from library_files where ${base} and organize_preview is null`;
     return { done: rows.length, ai, failed, left };
   }
-  const rows = await sql<any[]>`select id, title, folder, file_name, mime_type, ai_confidence, organized_by, organize_preview from library_files where ${base} and organize_preview is not null
+  const rows = await sql<any[]>`select id, title, folder, file_name, mime_type, ai_confidence, organized_by, organize_preview, source, tags, vision from library_files where ${base} and organize_preview is not null
     order by created_at desc limit 1000`;
+  const brandsIn = await brandMatcher(t);
   return { items: rows.filter((r) => r.organize_preview?.folder != null).map((r) => {
     const p = r.organize_preview;
-    return { id: r.id, by: p.by, folder: p.folder, title: p.title || r.title, tags: p.tags ?? [], confidence: p.confidence ?? 0, note: p.note ?? null, error: p.reason ?? null, suggestedSecurity: p.suggested,
+    const held = moveHold(r, p.folder, p.confidence ?? 0, brandsIn); // 12/03 보류 ①~⑥ — 규칙 전에 만든 제안도 AI 를 다시 돌리지 않고 '그대로'
+    return { id: r.id, by: p.by, folder: held ? r.folder : p.folder, title: p.title || r.title, tags: p.tags ?? [], confidence: p.confidence ?? 0,
+      note: held ? [p.note, held].filter(Boolean).join(' · ') : p.note ?? null, held: held ?? null, error: p.reason ?? null, suggestedSecurity: p.suggested,
       from: { id: r.id, title: r.title, folder: r.folder, fileName: r.file_name, mime: r.mime_type, confidence: r.ai_confidence, by: r.organized_by } };
   }) };
 }

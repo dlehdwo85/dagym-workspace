@@ -6,7 +6,8 @@ import { Button, ErrorBox, cx, inputCls, toast } from '@/components/ui';
 /** #235 ⓒ 사진 AI 설명 — 자료실 사진을 AI 가 한 번 보고 한 줄 설명·태그·글자 여부를 답니다(188차: 마케팅 공간만 → 자료실 전체 + 영상 장면 사진).
  *  시안 바탕(글자 없는 실사)·블로그 본문 사진 고르기·원고의 사진 설명에 쓰고, 판정이 틀리면 사진마다 고칩니다(자료실 태그 '글자없음'·'글자있음'·'쓰지않음').
  *  로컬 10/25: 글자 있음 = 바탕에서만 뺌(블로그 본문에는 씀) · 쓰지 않음 = 바탕·본문 모두 뺌 */
-type VisionOk = { caption: string; scene: string; tags: string[]; kind: 'photo' | 'graphic' | 'screen' | 'illustration' | 'document'; text: 'none' | 'little' | 'much'; promo: boolean; seen: string; people: number; faces: boolean; quality: 'good' | 'ok' | 'poor' };
+type VisionOk = { caption: string; scene: string; tags: string[]; kind: 'photo' | 'graphic' | 'screen' | 'illustration' | 'document'; text: 'none' | 'little' | 'much'; promo: boolean; seen: string; people: number; faces: boolean; quality: 'good' | 'ok' | 'poor';
+  /** #174 원본 크기(px, 모르면 -1) */ w?: number; h?: number };
 type Mark = 'none' | 'has' | 'skip';
 type Item = { id: string; title: string; folder: string; tags: string[]; vision: VisionOk | { error: string; tries: number } | null; mark: Mark | null; cover: boolean; body: boolean; at: string; space: string; scene: boolean;
   /** 189차: AI 생성(실사 참고) 사진 · [AI로 다시 만들기] 상태 */ gen: boolean; regen: { status: string; fileId: string | null } | null };
@@ -22,6 +23,8 @@ const TEXT: Record<VisionOk['text'], string> = { none: '글자 없음', little: 
 const MARKED: Record<Mark | 'auto', string> = { auto: 'AI 판정대로 씁니다', none: '글자 없는 사진으로 고쳤습니다 — 시안 바탕으로 씁니다', has: '글자 있는 사진으로 고쳤습니다 — 시안 바탕에는 쓰지 않고 블로그 본문에는 씁니다', skip: '쓰지 않는 사진으로 표시했습니다 — 바탕·본문 모두 뺍니다' };
 const ok = (v: Item['vision']): v is VisionOk => !!v && 'caption' in v;
 const chip = 'rounded px-1.5 py-px text-[11px]';
+/** #174: 원본 긴 변 1,600px 미만 = 작은 원본(시안 사진 고르기에서 뒤로) */
+const smallLong = (v: VisionOk) => { const n = typeof v.w === 'number' && typeof v.h === 'number' && v.w > 0 && v.h > 0 ? Math.max(v.w, v.h) : 0; return n && n < 1600 ? n : 0; };
 const REGEN: Record<string, string> = { generating: '다시 만드는 중', done: '다시 만듦', failed: '다시 만들지 못함' };
 
 export function MktPhotos() {
@@ -103,7 +106,8 @@ export function MktPhotos() {
                   {v && !ok(v) && <span className={cx(chip, 'bg-amber-100 text-amber-800')} title={v.error}>설명 못 함</span>}
                   {ok(v) && <><span className={cx(chip, 'bg-slate-100 text-ink-2')}>{KIND[v.kind]}</span><span className={cx(chip, 'bg-slate-100 text-ink-2')}>{TEXT[v.text]}</span>
                     {v.promo && <span className={cx(chip, 'bg-red-50 text-red-700')}>홍보물</span>}{v.faces && <span className={cx(chip, 'bg-amber-50 text-amber-800')} title="얼굴을 알아볼 수 있는 사람이 있어 시안 바탕으로는 자동으로 쓰지 않습니다">얼굴 보임</span>}
-                    {v.quality === 'poor' && <span className={cx(chip, 'bg-amber-50 text-amber-800')}>흐림·어두움</span>}</>}
+                    {v.quality === 'poor' && <span className={cx(chip, 'bg-amber-50 text-amber-800')}>흐림·어두움</span>}
+                    {!!smallLong(v) && <span className={cx(chip, 'bg-amber-50 text-amber-800')} title="원본 긴 변이 1,600px 보다 작은 사진(카카오톡으로 줄여 받은 사진 등) — 시안 사진 고르기에서 뒤로 두고, 같은 장면의 큰 원본이 있으면 그것을 씁니다" data-testid="photo-small">작은 원본 {smallLong(v).toLocaleString()}px</span>}</>}
                   {it.cover ? <span className={cx(chip, 'bg-emerald-50 text-emerald-700')} data-testid="photo-cover">시안 바탕 가능</span>
                     : !it.body ? <span className={cx(chip, 'bg-red-50 text-red-700')} data-testid="photo-skip">쓰지 않음</span> : <span className={cx(chip, 'bg-violet-50 text-violet-700')}>블로그 본문 가능</span>}
                 </div>

@@ -313,7 +313,8 @@ async function saveResult(actor: SessionUser, c: Row, it: Item, url: string): Pr
   const branded = P.otherBrandsShown(o?.vision, ours).length > 0; // 12/03: 원본에 다른 업체 이름이 보였음 → 결과를 AI 로 다시 읽어 정말 지워졌는지
   // 이어받은 설명: 사람·얼굴 지움 + 보정 표시(pv) · 원본에서 읽은 업체 이름(brands)은 넘기지 않음(지우라고 했음 — 다시 읽으면 그 값으로)
   let copy: Record<string, unknown> | null = null;
-  if (ok) { const x: Record<string, unknown> = { ...o.vision, people: 0, faces: false, faceBoxes: [], at: new Date().toISOString(), retouched: true, pv: it.pv ?? 1 }; delete x.brands; copy = x; }
+  if (ok) { const x: Record<string, unknown> = { ...o.vision, people: 0, faces: false, faceBoxes: [], at: new Date().toISOString(), retouched: true, pv: it.pv ?? 1 }; delete x.brands;
+    const pr = await P.photoPrint(data); delete x.w; delete x.h; delete x.ph; if (pr) Object.assign(x, pr); copy = x; } // #174: 크기·지문은 보정본 것으로(원본 것을 이어받지 않음)
   if (copy) await sql`update library_files set vision = ${sql.json(copy as never)} where id = ${f.id}`;
   const orig = await (await import('./mktVideo')).libBytes(c.tenant, it.src, /^image\//).catch(() => null);
   let check: { ok: boolean; why: string } | undefined;

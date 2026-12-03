@@ -6,7 +6,7 @@ import { badRequest, forbidden, notFound } from './errors';
 import { tenantOf, type SessionUser } from './types';
 import { PLAIN_ISSUE } from './mktMediaRules';
 import { brandAliases, contactLine, factsOf, otherBrandNames, otherBrands } from './mktQuality';
-import { markedNoText, markedSkip, markedText, photoFlags, visionBackdrop, visionGraphic, visionOk, visionText } from './mktPhotos';
+import { SMALL_LONG, markedNoText, markedSkip, markedText, photoFlags, photoLong as photoLongOf, visionBackdrop, visionGraphic, visionOk, visionText } from './mktPhotos';
 
 /**
  * #516 자동 제작 시안 = 우리 서버가 그림(외부 유료 생성 없음, 크레딧 0) — 대표 10/24 "승인 대기 시안이 안 보임".
@@ -178,7 +178,7 @@ export async function photoStock(tenant: string, brandId: string | null): Promis
 /** #544 사진 순위(점수 높은 순, 같은 점수면 최근 사진) — 피드 틀의 사진 4분할은 앞의 4장 · pool = 미리 읽은 후보(장마다 다시 읽지 않게) */
 /** holds = 12/03 면 배치: 다른 업체 이름이 보여 원본을 못 쓰는 사진도 hold 표시로 돌려줌(보정본으로 그 자리에 넣을 후보) — 기본은 빼고 돌려줌 */
 async function rankPhotos(c: Content, brand: string, others: string[], text: string, exclude: Set<string> = new Set(), mode: 'cover' | 'body' = 'cover', pool?: Pool, facText?: string, holds = false) {
-  const { outsideOk, blurryPhoto, facesToHide, otherBrandsShown } = await import('./mktPhotos');
+  const { outsideOk, blurryPhoto, facesToHide, otherBrandsShown, smallPhoto, sameScene, photoLong } = await import('./mktPhotos');
   // 320차(대표 11/01 23:3x — 다짐 「사우나랑 독서실도 맡길 수 있나요?」 표지·4분할이 헬스장·GX룸): 글 제목(표지는 표지 첫 줄까지)에 시설 이름이 있으면 그 시설 사진만
   const { facilitiesIn, facilityMatch, facilityForeign, CLASSES, SCENES, classesIn, scenesIn, groupForeign } = await import('./mktFacility');
   const fac = facilitiesIn(facText ?? c.title.replace(/^\s*\[시험\]\s*/, ''));
@@ -197,11 +197,17 @@ async function rankPhotos(c: Content, brand: string, others: string[], text: str
   // #235 ⓒ 사진 AI 설명(한 줄·장면·태그·읽히는 글자)도 브랜드·낱말 맞추기에 — 낱말 점수는 제한(설명이 긴 사진이 브랜드 사진을 앞지르지 않게) · 흐린 사진 −3
   const has = photoHas;
   const mine = (r: (typeof rows)[number]) => own.some((n) => has(r, n));
-  const out: { id: string; title: string; score: number; k: number; vision: unknown; description: string | null; hit: number; brand: boolean; scene: boolean; gen: boolean; hash: string | null; hold?: boolean; holdWhy?: HoldWhy }[] = []; // gen = 189차 실사 참고 생성 사진(source ai_ref) · hit = 180차 제목·본문 낱말이 맞은 수(0 = 글과 관련 없음) · brand = 181차 이 브랜드 이름이 사진에 있음 · scene = 188차 영상 장면 사진
+  const out: { id: string; title: string; score: number; k: number; vision: unknown; description: string | null; hit: number; brand: boolean; scene: boolean; gen: boolean; hash: string | null; hold?: boolean; holdWhy?: HoldWhy; small?: number; twins?: string[] }[] = []; // gen = 189차 실사 참고 생성 사진(source ai_ref) · hit = 180차 제목·본문 낱말이 맞은 수(0 = 글과 관련 없음) · brand = 181차 이 브랜드 이름이 사진에 있음 · scene = 188차 영상 장면 사진
   // 317차(로컬 11/01 315차 확인: 다짐 표지 4분할 중 2칸이 같은 사진): 같은 그림을 두 번 올린 파일(내용 해시 같음)은 한 장으로 — 뺀 사진과 같은 그림도 뺌
   const goneHash = new Set(rows.filter((r) => r.hash && exclude.has(r.id)).map((r) => r.hash as string));
+  // #174(데스크톱 12/03): 작은 원본(긴 변 1,600px 미만 — 카카오톡으로 줄여 받은 사진 등)마다 같은 장면의 큰 원본(같은 지문·같은 비율) —
+  //  큰 원본이 후보에 있으면 작은 것은 안 씀(아래 끝에서) · 이미 뺐거나 다른 글에 쓴 큰 원본과 같은 장면이면 작은 것도 안 씀(같은 사진을 두 번 쓰지 않음)
+  const bigs = rows.filter((r) => photoLong(r.vision) !== null && !smallPhoto(r.vision));
+  const twinsOf = (r: PoolRow) => (smallPhoto(r.vision) ? bigs.filter((b) => b.id !== r.id && sameScene(r.vision, b.vision)).map((b) => b.id) : []);
   for (const [k, r] of rows.entries()) {
     if (exclude.has(r.id) || (r.hash && goneHash.has(r.hash))) continue;
+    const twins = twinsOf(r);
+    if (twins.some((id) => exclude.has(id) || (used.has(id) && !pool?.allowUsed))) continue; // #174: 뺐거나 쓴 큰 원본과 같은 장면
     if (used.has(r.id) && !pool?.allowUsed) continue; // 대표 11/30 G: 다른 글(시안·게시)에 쓴 실사는 다시 안 씀 — 모자라면 그 장을 빼고 '사진 모자람'으로 알림
     if (fac.length && !facilityMatch(photoText(r), fac)) continue; // 320차: 제목의 시설이 아닌 사진은 안 씀(다른 시설 사진으로 채우지 않음)
     if (facilityForeign(photoStrongText(r), facAll)) continue; // 323차: 글에 없는 다른 시설(카페·주차장·사우나…) 사진은 안 씀
@@ -245,6 +251,8 @@ async function rankPhotos(c: Content, brand: string, others: string[], text: str
     const syn = [...facAll, ...clsAll].some((f) => f.re.test(photoStrongText(r))) || scnAll.some((f) => f.re.test(`${r.title} ${(r.tags ?? []).join(' ')}`)) ? 1 : 0;
     if (blurryPhoto(r.vision)) continue; // 282차 #818(대표 "흔들리거나 초점이 안맞음에도 그대로"): 흔들림·초점 나감·화질 나쁨은 아예 안 씀(예전 −3점)
     if (mode === 'body' && visionOk(r.vision) && r.vision.text === 'much') score -= 2; // 로컬 10/25: 안내판 글자가 많은 실사는 본문에 쓰되 뒤로
+    const small = smallPhoto(r.vision) ? photoLong(r.vision)! : 0;
+    if (small) score -= mode === 'cover' ? 4 : 2; // #174: 작은 원본은 뒤로(표지·장 바탕은 크게 쓰여 더) — 빼지는 않음(다른 사진이 없으면 씀)
     if (r.source === 'ai_ref') score -= 3; // 189차: 실사 참고로 생성한 사진은 실사가 다 쓰였을 때만(같은 점수면 실사가 먼저)
     // 12/03 대표 "다른 업체 이름이 보이지 않도록"(브랜드 키트 hideBrands): 다른 업체 이름·로고가 보이는 사진은 원본으로 안 씀 — 면 배치만 hold(보정본 후보)로 돌려줌
     const brandHold = !!rule?.hide && (otherBrandsShown(r.vision, rule.ours ?? own).length > 0 || otherBrandsShown(r.origVision, rule.ours ?? own).length > 0); // 12/03 데스크톱 질문 3: 예전 보정본은 원본 설명도 봄
@@ -253,14 +261,16 @@ async function rankPhotos(c: Content, brand: string, others: string[], text: str
     const rawHold = !!rule?.use && rule.use !== 'original' && !['ai_retouch', 'ai_ref', 'ai'].includes(r.source ?? '') && !isCapture(r);
     const hold = brandHold || faceHold || rawHold;
     if (hold && !holds) continue;
-    if (score > -5) out.push({ id: r.id, title: r.title, score, k, vision: r.vision, description: r.description, hit: rel + syn || loose, brand: mine(r), scene: r.source === 'video_frame', gen: r.source === 'ai_ref', hash: r.hash ?? null, ...(hold ? { hold: true } : {}), ...(brandHold ? {} : faceHold ? { holdWhy: 'face' as const } : rawHold ? { holdWhy: 'raw' as const } : {}) });
+    if (score > -5) out.push({ id: r.id, title: r.title, score, k, vision: r.vision, description: r.description, hit: rel + syn || loose, brand: mine(r), scene: r.source === 'video_frame', gen: r.source === 'ai_ref', hash: r.hash ?? null, ...(hold ? { hold: true } : {}), ...(brandHold ? {} : faceHold ? { holdWhy: 'face' as const } : rawHold ? { holdWhy: 'raw' as const } : {}), ...(small ? { small } : {}), ...(twins.length ? { twins } : {}) });
   }
   // 282차 #818 ②(대표 "사진이 문구와 전혀 관련이 없거나 … 실사를 바탕으로 다시 제작하거나 새로 만들어서"): 사진 생성을 켠 회사는 제목·본문 낱말이 사진 이름·설명·태그에
   //  하나도 안 맞는 사진(브랜드만 같음)은 안 씀 → 빈 칸은 실사 참고 생성이 채움. 끈 회사는 예전처럼(#685 '모든 장 실사' — 관련 높은 사진이 앞)
   const seenHash = new Set<string>(); // 317차: 같은 그림은 점수 높은 한 장만
   // 대표 12/01 D-29 '내용과 관련 없는 사진은 절대 사용 금지': 표지·블로그 본문·영상 장면 모두 글 낱말이 사진 이름·설명·태그·AI 설명에 하나라도 맞는 사진만(생성 사진은 그 글로 만든 것).
   //  생성·보정 사진도 같은 기준(그 글을 위해 만든 생성 사진은 고르지 않고 바로 붙음). 맞는 사진이 없으면 빈 칸 → 표지는 단색(수정 요청·자료 요청), 장·본문은 '사진 모자람'. 참고 사진·틀 미리보기(allowUsed)만 예외
-  return (pool?.allowUsed ? out : out.filter((o) => o.hit > 0)).sort((a, b) => b.score - a.score || a.k - b.k) // 같은 점수면 최근 사진(목록 순서)
+  const fit = pool?.allowUsed ? out : out.filter((o) => o.hit > 0);
+  const fitIds = new Set(fit.map((o) => o.id)); // #174: 같은 장면의 큰 원본이 후보에 있으면 작은 원본은 뺌
+  return fit.filter((o) => !o.twins?.some((id) => fitIds.has(id))).sort((a, b) => b.score - a.score || a.k - b.k) // 같은 점수면 최근 사진(목록 순서)
     .filter((o) => !o.hash || (seenHash.has(o.hash) ? false : (seenHash.add(o.hash), true)));
 }
 
@@ -438,7 +448,10 @@ export async function drawAutoVisual(c: Content, body: string, opts: DrawOpts = 
  * 188차 #621(대표 10/25 '시안 기록에 어떤 사진·왜·보정 내용'): 콘텐츠 상세의 '사진 기록' — 표지·카드뉴스 장·블로그 본문마다 쓴 사진(자료실 이름·폴더·공간)·고른 까닭·보정.
  * quality.visual(표지 photoId·photoIds·fix·scene·bodyIds) + quality.pages(장 photoId·rel·fix·scene)에서 만들고, 사진 이름은 자료실에서(지워진 사진도 이름은 보임). 서버가 그린 시안이 아니면 null
  */
-export type PhotoRecordRow = { where: string; id: string | null; title: string | null; folder: string | null; space: string | null; scene: boolean; gen: boolean; why: string; fix: string[]; face?: 'masked' | 'dropped' };
+export type PhotoRecordRow = { where: string; id: string | null; title: string | null; folder: string | null; space: string | null; scene: boolean; gen: boolean; why: string; fix: string[]; face?: 'masked' | 'dropped';
+  /** #174: 작은 원본 — 긴 변(px, 1,600 미만일 때만) */ small?: number };
+/** #174: 작은 원본이면 긴 변(px) */
+const smallOf = (v: unknown) => { const n = photoLongOf(v); return n !== null && n < SMALL_LONG ? { small: n } : {}; };
 export async function photoRecord(tenant: string, q: any, contentId?: string): Promise<PhotoRecordRow[] | null> {
   const vis = q?.visual;
   const scenes = contentId ? await sceneRecord(tenant, contentId).catch(() => []) : [];
@@ -448,11 +461,11 @@ export async function photoRecord(tenant: string, q: any, contentId?: string): P
   const bodyIds: string[] = Array.isArray(vis.bodyIds) ? vis.bodyIds.map(String) : [];
   const refs = [vis.ref, vis.hold, ...pages.map((p) => p.ref), ...pages.map((p) => p.hold)].filter((x): x is string => typeof x === 'string'); // 189차 생성 사진의 참고 실사 · 12/03 보정 대기 원본
   const ids = [...new Set([...coverIds, ...pages.map((p) => p.photoId).filter((x): x is string => !!x), ...bodyIds, ...refs])].filter((x) => /^[0-9a-f-]{36}$/i.test(x));
-  const info = new Map((ids.length ? await db()<{ id: string; title: string; folder: string; space: string; source: string | null }[]>`select id::text, coalesce(nullif(title, ''), file_name) as title, folder, space, source
+  const info = new Map((ids.length ? await db()<{ id: string; title: string; folder: string; space: string; source: string | null; vision: unknown }[]>`select id::text, coalesce(nullif(title, ''), file_name) as title, folder, space, source, vision
     from library_files where id = any(${ids}::uuid[]) and tenant = ${tenant}` : []).map((r) => [r.id, r]));
   const row = (where: string, id: string | null, why: string, fix: string[] = [], scene = false): PhotoRecordRow => {
     const f = id ? info.get(id) : undefined;
-    return { where, id, title: f?.title ?? null, folder: f?.folder ?? null, space: f?.space ?? null, scene: scene || f?.source === 'video_frame', gen: f?.source === 'ai_ref', why, fix };
+    return { where, id, title: f?.title ?? null, folder: f?.folder ?? null, space: f?.space ?? null, scene: scene || f?.source === 'video_frame', gen: f?.source === 'ai_ref', why, fix, ...smallOf(f?.vision) };
   };
   const genWhy = (ref?: string | null) => `실사가 모자라 생성 — 참고 실사: ${(ref && info.get(ref)?.title) || '같은 브랜드 사진'}`;
   const out: PhotoRecordRow[] = [];
@@ -489,7 +502,7 @@ async function sceneRecord(tenant: string, contentId: string): Promise<PhotoReco
   const origs = await look([...new Set([...info.values()].map((f) => f.of).filter((x): x is string => !!x && /^[0-9a-f-]{36}$/i.test(x)))]);
   const base = (where: string, id: string, why: string, face?: 'masked' | 'dropped'): PhotoRecordRow => {
     const f = info.get(id);
-    return { where, id, title: f?.title ?? null, folder: f?.folder ?? null, space: f?.space ?? null, scene: f?.source === 'video_frame', gen: f?.source === 'ai_ref', why, fix: face === 'masked' ? [FACE_FIX] : [], ...(face ? { face } : {}) };
+    return { where, id, title: f?.title ?? null, folder: f?.folder ?? null, space: f?.space ?? null, scene: f?.source === 'video_frame', gen: f?.source === 'ai_ref', why, fix: face === 'masked' ? [FACE_FIX] : [], ...(face ? { face } : {}), ...smallOf(f?.vision) };
   };
   const out = used.map((id, k) => {
     const f = info.get(id); const first = k === 0 ? '첫 장면 · ' : '';
