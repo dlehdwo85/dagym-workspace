@@ -414,7 +414,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
         {!fixed?.teamId && teamChips.length > 0 && (
           <div className="flex items-center gap-2 border-t border-line pt-2" data-testid="team-chips">
             <span className="shrink-0 text-xs font-medium text-ink-3">팀별</span>
-            <div className="scrollbar-none flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
+            <div className="chip-row scrollbar-none flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
               <ViewChip on={!filters.teamId} onClick={() => setFilters((f) => ({ ...f, teamId: '' }))} label="모든 팀">전체</ViewChip>
               {teamChips.map((t) => (
                 <ViewChip key={t.id} on={filters.teamId === t.id} onClick={() => setFilters((f) => ({ ...f, teamId: f.teamId === t.id ? '' : t.id }))} label={`팀 ${t.name}`}>
@@ -427,7 +427,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
         {people.length > 0 && (
           <div className="flex items-center gap-2 border-t border-line pt-2" data-testid="people-row">
             <span className="shrink-0 text-[11px] font-semibold text-ink-3">직원별</span>
-            <div className="-mr-3 flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 pr-3 sm:mr-0 sm:pr-0" data-testid="people-chips" aria-label="사람별 업무">
+            <div className="chip-row -mr-3 flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 pr-3 sm:mr-0 sm:pr-0" data-testid="people-chips" aria-label="사람별 업무">
               {people.map((u) => {
                 const on = filters.assigneeId === u.id;
                 return (

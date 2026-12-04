@@ -198,3 +198,24 @@ body.modal-open [data-testid="comment-form"] { display: none; }
 .wos-doc .wos-doc-body p.is-editor-empty:first-child::before { content: '여기에 쓰세요. 다른 사람도 같은 문서를 동시에 고칠 수 있습니다.'; color: #94a3b8; float: left; height: 0; pointer-events: none; }
 .wos-doc .collaboration-carets__caret { position: relative; margin-left: -1px; margin-right: -1px; border-left: 1px solid; border-right: 1px solid; word-break: normal; pointer-events: none; }
 .wos-doc .collaboration-carets__label { position: absolute; top: -1.4em; left: -1px; border-radius: 3px 3px 3px 0; padding: 1px 5px; font-size: 11px; font-weight: 600; line-height: normal; color: #fff; white-space: nowrap; user-select: none; }
+
+/* #213(대표 12/05 '상단 글자 배치가 잘려 있음') 칩·탭 줄 공통 규칙 — class="chip-row" 를 가로 스크롤 칩 줄에 붙인다.
+   ① 칩 글자는 줄바꿈 금지(두 줄로 꺾이지 않음) ② 넘치면 가로로 밀기(줄 자체는 원래 overflow-x-auto)
+   ③ 더 있는 쪽 가장자리를 흐리게 = '옆에 더 있음' 신호. 스크롤 위치로 흐림을 켜고 끔(넘치지 않으면 흐림 없음, 지원 안 하는 브라우저는 흐림만 없음) */
+.chip-row > * { flex-shrink: 0; white-space: nowrap; }
+@property --chip-fade-l { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --chip-fade-r { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes chip-row-fade {
+  0% { --chip-fade-l: 0px; --chip-fade-r: 28px; }
+  4% { --chip-fade-l: 20px; }
+  96% { --chip-fade-r: 28px; }
+  100% { --chip-fade-l: 20px; --chip-fade-r: 0px; }
+}
+@supports (animation-timeline: scroll()) {
+  .chip-row {
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--chip-fade-l), #000 calc(100% - var(--chip-fade-r)), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 var(--chip-fade-l), #000 calc(100% - var(--chip-fade-r)), transparent 100%);
+    animation: chip-row-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}

@@ -35,7 +35,7 @@ export function CheckHome() {
     <div className="mx-auto max-w-4xl" data-testid="check-home">
       <PageHeader title={C.menu} sub={canRun || canView ? C.sub : C.subShared} icon={ClipboardCheck} />
       {(canView || canRun || canReport) && (
-        <div role="tablist" aria-label={C.menu} className="mb-3 flex gap-1 overflow-x-auto rounded-input border border-line bg-white p-0.5 text-sm shadow-card">
+        <div role="tablist" aria-label={C.menu} className="chip-row mb-3 flex gap-1 overflow-x-auto rounded-input border border-line bg-white p-0.5 text-sm shadow-card">
           {tabs.map(([k, l]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-testid={`check-tab-${k}`}
               className={cx('shrink-0 rounded-md px-3 py-1.5 font-medium', tab === k ? 'bg-brand-600 text-white shadow-card' : 'text-ink-2 hover:bg-slate-100')}>{l}</button>

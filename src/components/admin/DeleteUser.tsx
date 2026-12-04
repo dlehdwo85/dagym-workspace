@@ -1,15 +1,22 @@
 'use client';
 // #211 ①(데스크톱 12/05 · 대표 확정): [계정 삭제] 창 — 잘못 만든 계정을 지운다(남긴 자료 0일 때만, 대표·관리자만, 되돌릴 수 없음).
 // 남긴 자료가 있으면 지우지 않고 항목·개수와 함께 [퇴사 처리]·[인수인계]로 안내한다.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { api, useApi } from '@/components/client';
+import { api } from '@/components/client';
 import { Button, Modal, Skeleton, toast } from '@/components/ui';
 
 type Check = { user: { id: string; name: string; email: string; status: string }; items: { key: string; label: string; count: number }[]; blockers: string[]; hint: string | null; canDelete: boolean };
 
 export function DeleteUserModal({ userId, onClose, onDone, onLeave, onHandover }: { userId: string; onClose: () => void; onDone: () => void; onLeave: () => void; onHandover: () => void }) {
-  const { data, error } = useApi<Check>(`/api/admin/users/${userId}/delete`);
+  // #213(데스크톱 12/05 작은 문제): 확인 내용은 창을 열 때 한 번만 부른다 — 화면 새로 고침 신호(삭제 직후 사용자 목록 갱신)에 다시 불러
+  // 이미 지운 계정 주소를 부르면 404 콘솔 오류가 남았음
+  const [data, setData] = useState<Check | null>(null); const [error, setError] = useState<Error | null>(null);
+  useEffect(() => {
+    let live = true;
+    api<Check>(`/api/admin/users/${userId}/delete`).then((d) => { if (live) setData(d); }, (e: Error) => { if (live) setError(e); });
+    return () => { live = false; };
+  }, [userId]);
   const [ack, setAck] = useState(false); const [busy, setBusy] = useState(false);
   async function go() {
     setBusy(true);

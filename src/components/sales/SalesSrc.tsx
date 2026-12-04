@@ -577,7 +577,7 @@ function LeadProgress({ id, data, onSaved, go }: { id: string; data: any; onSave
     <div className="space-y-3 text-sm" data-testid="lead-progress">
       {/* 단계 띠: 지난 단계 채움, 현재 강조, 누르면 이동 */}
       <div className="rounded-input border border-line p-2">
-        <div className="-mx-1 flex gap-1 overflow-x-auto px-1" role="group" aria-label="단계 이동" data-testid="lead-stage-strip">
+        <div className="chip-row -mx-1 flex gap-1 overflow-x-auto px-1" role="group" aria-label="단계 이동" data-testid="lead-stage-strip">
           {stages.map((st, i) => <button key={st} type="button" disabled={!ed} onClick={() => move(st)} className={cx('shrink-0 rounded-full border px-2.5 py-1 text-xs', st === l.status ? 'border-transparent font-semibold text-white' : i < idx ? 'border-transparent bg-blue-100 text-blue-900' : 'border-line bg-white text-ink-2 hover:border-blue-300')} style={st === l.status ? { background: C } : undefined} aria-pressed={st === l.status} data-testid={`lead-stage-${st}`}>{ST.name(st)}</button>)}
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
@@ -675,7 +675,7 @@ function LeadDetail({ id, onClose, onChange, onOpen }: { id: string; onClose: ()
               : <span className="flex flex-1 flex-wrap items-center gap-1.5"><input className={cx(inputCls, 'h-8 min-w-40 flex-1 py-1 text-xs')} value={rv} onChange={(e) => setRv(e.target.value)} placeholder="사유(선택)" aria-label="되돌리기 사유" maxLength={300} data-testid="lead-revert-reason" /><Button size="sm" onClick={revert} data-testid="lead-revert-go">되돌리기</Button><Button size="sm" variant="secondary" onClick={() => setRv(null)}>취소</Button></span>)}</div>}
           {data.raw?.from === 'meta_lead' && <MetaLeadBox id={id} raw={data.raw} phone={data.lead.phone} />}
           <div className="flex flex-wrap gap-1.5 text-xs"><StageChip k={data.lead.status} />{chip(data.lead.priority)}{chip(data.lead.facility)}{chip(data.lead.region)}{data.lead.owner && <span className="text-ink-2">담당 {data.lead.owner}</span>}{data.lead.next && <span className="text-ink-2">다음 연락 {kd(data.lead.next)}{data.lead.nextAction ? ` · ${data.lead.nextAction}` : ''}</span>}</div>
-          <div className="-mx-1 flex gap-1 overflow-x-auto border-b border-line px-1">{tabs.map(([k, l]) => <button key={k} type="button" onClick={() => setTab(k)} className={cx('shrink-0 px-2 py-1 text-xs', tab === k ? 'border-b-2 font-semibold' : 'text-ink-2')} style={tab === k ? { borderColor: C, color: C } : undefined} data-testid={`lead-tab-${k}`}>{l}</button>)}</div>
+          <div className="chip-row -mx-1 flex gap-1 overflow-x-auto border-b border-line px-1">{tabs.map(([k, l]) => <button key={k} type="button" onClick={() => setTab(k)} className={cx('shrink-0 px-2 py-1 text-xs', tab === k ? 'border-b-2 font-semibold' : 'text-ink-2')} style={tab === k ? { borderColor: C, color: C } : undefined} data-testid={`lead-tab-${k}`}>{l}</button>)}</div>
           {tab === 'progress' ? <LeadProgress key={data.lead.status} id={id} data={data} onSaved={() => { reload(); onChange?.(); }} go={setTab} />
             : tab === 'events' ? <LeadEvents data={data} />
             : tab === 'info' ? <>{data.readOnly === false && <LeadEdit key={data.lead.status + (data.lead.next ?? '') + (data.lead.updated ?? '')} id={id} data={data} onSaved={() => { reload(); onChange?.(); }} />}
@@ -925,14 +925,14 @@ export function Leads({ initialId, initialView }: { initialId?: string; initialD
       {!data ? <Skeleton rows={5} /> : (
         <>
         {/* 197차(#461) '오늘 볼 것' 띠 — 진행 중 거래처 기준, 누르면 '전체 진행 중'에서 그 조건만(다시 누르면 풂) */}
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5" role="group" aria-label="오늘 볼 것" data-testid="leads-strip">
+        <div className="chip-row -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5" role="group" aria-label="오늘 볼 것" data-testid="leads-strip">
           {LEAD_STRIP.filter(([k]) => k !== 'unassigned' || stripN.unassigned > 0).map(([k, label]) => { const n = stripN[k] ?? 0; const on = focus === k && lv === 'open';
             const hot = n > 0 && (k === 'overdue' || k === 'none' || k === 'unassigned') ? 'text-red-600' : n > 0 && (k === 'today' || k === 'stale') ? 'text-amber-600' : 'text-ink';
             return <button key={k} type="button" onClick={() => pickStrip(k)} className={cx('min-w-[6.5rem] shrink-0 rounded-card border px-3 py-1.5 text-left', on ? 'border-brand-600 bg-brand-50' : 'border-line bg-white hover:border-brand-300', !n && !on && 'opacity-60')} aria-pressed={on} data-testid={`leads-strip-${k}`}>
               <span className="block text-[11px] text-ink-2">{label}</span><b className={cx('text-lg leading-tight tabular-nums', hot)} data-testid={`leads-strip-${k}-n`}>{n}</b></button>; })}
         </div>
         {/* 보기 탭 7개 + 내 보기(서버 저장 — 다른 기기에서도 그대로) */}
-        <div ref={tabsRef} className="-mx-1 flex items-end gap-0.5 overflow-x-auto border-b border-line px-1" role="tablist" aria-label="보기" data-testid="leads-tabs">
+        <div ref={tabsRef} className="chip-row -mx-1 flex items-end gap-0.5 overflow-x-auto border-b border-line px-1" role="tablist" aria-label="보기" data-testid="leads-tabs">
           {LEAD_TABS.map(([k, label]) => { const on = !activeUv && lv === k; return <button key={k} type="button" role="tab" aria-selected={on} onClick={() => pickTab(k)} className={cx('shrink-0 border-b-2 px-2.5 py-1.5 text-sm', on ? 'font-semibold' : 'border-transparent text-ink-2 hover:text-ink')} style={on ? { borderColor: C, color: C } : undefined} data-testid={`leads-tab-${k}`}>{label} <span className="text-xs tabular-nums text-ink-3">{tabN[k] ?? 0}</span></button>; })}
           {myViews.map((x) => { const on = activeUv === x.id; return <span key={x.id} className={cx('flex shrink-0 items-center border-b-2', on ? '' : 'border-transparent')} style={on ? { borderColor: C } : undefined}>
             <button type="button" role="tab" aria-selected={on} onClick={() => applyView(x)} className={cx('py-1.5 pl-2.5 pr-1 text-sm', on ? 'font-semibold' : 'text-ink-2 hover:text-ink')} style={on ? { color: C } : undefined} data-testid="leads-uview">{x.name}</button>
@@ -943,7 +943,7 @@ export function Leads({ initialId, initialView }: { initialId?: string; initialD
         </div>
         {focus && STRIP_FN[focus] && lv === 'open' && <p className="flex flex-wrap items-center gap-2 text-xs text-ink-2" data-testid="leads-focus">‘{LEAD_STRIP.find(([k]) => k === focus)?.[1]}’만 보는 중<button type="button" onClick={() => setFocus('')} className="underline" style={{ color: C }}>모두 보기</button></p>}
         {/* 단계 요약 줄(누르면 단계 필터) + 빠른 칩 + 정렬·필터(우선·담당·지역·출처)·보기·열·CSV */}
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 text-xs" data-testid="leads-stage-summary">{(data.stages ?? statuses).filter((st: string) => stageCount.get(st)).map((st: string) => <button key={st} type="button" onClick={() => pickStatus(status === st ? '' : st)} className={cx('shrink-0 rounded-full border px-2.5 py-0.5', status === st ? 'border-transparent text-white' : 'border-line bg-white')} style={status === st ? { background: C } : undefined} data-testid="leads-stage-chip">{ST.name(st)} <b>{stageCount.get(st)}</b></button>)}</div>
+        <div className="chip-row -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 text-xs" data-testid="leads-stage-summary">{(data.stages ?? statuses).filter((st: string) => stageCount.get(st)).map((st: string) => <button key={st} type="button" onClick={() => pickStatus(status === st ? '' : st)} className={cx('shrink-0 rounded-full border px-2.5 py-0.5', status === st ? 'border-transparent text-white' : 'border-line bg-white')} style={status === st ? { background: C } : undefined} data-testid="leads-stage-chip">{ST.name(st)} <b>{stageCount.get(st)}</b></button>)}</div>
         <div className="flex flex-wrap items-center gap-1.5 text-xs" data-testid="leads-toolbar">
           {LEAD_CHIPS.map(([k, l]) => { const on = chips.includes(k); return <button key={k} type="button" onClick={() => setChips(on ? chips.filter((x) => x !== k) : [...chips, k])} className={cx('rounded-full border px-2.5 py-0.5', on ? 'border-blue-300 bg-blue-50 font-semibold text-blue-800' : 'border-line bg-white text-ink-2')} aria-pressed={on} data-testid={`leads-chip-${k}`}>{l}</button>; })}
           <span className="mx-1 hidden h-4 w-px bg-line sm:block" />
@@ -1079,7 +1079,7 @@ export function Pipeline({ embedded }: { embedded?: boolean } = {}) {
         </div>}
         {/* 대표 검수 10/20 ②: 휴대폰은 가로 칸반(빈 칸 많고 좁음) 대신 단계 칩 + 목록, PC 는 칸반 그대로 */}
         <div className="md:hidden" data-testid="pipeline-list">
-          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">{([['', `전체 ${total}`], ...used.map((c) => [c.status, `${ST.name(c.status)} ${c.items.length}`])] as [string, string][]).map(([k, l]) => (
+          <div className="chip-row -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">{([['', `전체 ${total}`], ...used.map((c) => [c.status, `${ST.name(c.status)} ${c.items.length}`])] as [string, string][]).map(([k, l]) => (
             <button key={k} type="button" onClick={() => setStage(k)} className={cx('shrink-0 rounded-full border px-3 py-1 text-xs', stage === k ? 'border-transparent text-white' : 'border-line bg-white')} style={stage === k ? { background: C } : undefined} data-testid="pipeline-stage">{l}</button>))}</div>
           <ul className="mt-2 space-y-2">{shown.flatMap((c) => c.items.map((l: any) => <li key={l.id}><button type="button" onClick={() => setOpen(l.id)} className="w-full rounded-card border border-line bg-white p-3 text-left text-sm" data-testid="pipeline-item">
             <span className="flex flex-wrap items-center gap-1.5"><b>{l.name}</b><StageChip k={c.status} /></span>
@@ -1339,7 +1339,7 @@ export function Hub({ initialSub }: { initialTab?: string; initialDay?: string; 
   const idQ = sp.get('id'); useEffect(() => { if (idQ && !sub) reopen.current = idQ; }, [idQ, sub]); // 243차 #764 [전체]에서 누른 줄(같은 화면 안 이동)도 상세로
   useEffect(() => { if (!reopen.current || !data?.items) return; const r = data.items.find((x: any) => String(x.id) === reopen.current); reopen.current = null; if (r) setDetail({ tab, r }); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   // 243차 #764(대표 '앱에서는 칸들이 이상하게 정렬'): 휴대폰은 탭을 한 줄로 두고 가로로 밀기(PC 는 줄바꿈)
-  const tabRow = (cls: (on: boolean) => string, style?: (on: boolean) => React.CSSProperties | undefined) => <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&>*]:shrink-0 [&>*]:whitespace-nowrap" data-testid="sales-hub-tabs">{tabs.map(([k, l]) => <button key={k} type="button" onClick={() => setTab(k)} data-testid={`sales-hub-${k}`} className={cls(tab === k)} style={style?.(tab === k)}>{l}</button>)}
+  const tabRow = (cls: (on: boolean) => string, style?: (on: boolean) => React.CSSProperties | undefined) => <div className="chip-row -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&>*]:shrink-0 [&>*]:whitespace-nowrap" data-testid="sales-hub-tabs">{tabs.map(([k, l]) => <button key={k} type="button" onClick={() => setTab(k)} data-testid={`sales-hub-${k}`} className={cls(tab === k)} style={style?.(tab === k)}>{l}</button>)}
     <Link href="/s/sales/support" data-testid="sales-hub-support" className={cls(false)} style={style?.(false)}>지원사업</Link></div>; // #647(대표 10/25 22:20): 앱 하단 '영업기회'에서도 지원사업 화면으로 — 수집 DB 종류 설정과 무관하게 항상
   if (sub) return (
     <div className="space-y-3" data-testid="sales-hub">

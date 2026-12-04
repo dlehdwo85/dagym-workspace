@@ -228,7 +228,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
       )}
       <form ref={formRef} onSubmit={submit} className="space-y-3" onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); (e.currentTarget as HTMLFormElement).requestSubmit(); } }}>
         {!defaults?.parentId && (templates.data?.templates.length ?? 0) > 0 && (
-          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5" role="group" aria-label="템플릿에서 만들기" data-testid="tpl-chips">
+          <div className="chip-row -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5" role="group" aria-label="템플릿에서 만들기" data-testid="tpl-chips">
             <span className="shrink-0 self-center text-xs text-ink-2">템플릿</span>
             {templates.data!.templates.map((t) => (
               <button key={t.id} type="button" aria-pressed={tpl === t.id} onClick={() => (tpl === t.id ? setTpl('') : pickTpl(t.id))}

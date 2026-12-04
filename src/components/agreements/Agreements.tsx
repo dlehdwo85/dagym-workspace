@@ -55,7 +55,7 @@ export function AgreementsHome() {
         <div className="rounded-card border border-line bg-white p-3 shadow-card"><p className="text-xs text-ink-2">챙길 것 <span className="text-ink-3">(만료·연장 확인·통보 기한 지남)</span></p><p className={cx('mt-0.5 text-xl font-bold tabular-nums', c.attention ? 'text-red-600' : 'text-ink')} data-testid="agr-attention">{c.attention}</p></div>
       </div>}
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="flex gap-1 overflow-x-auto rounded-input border border-line bg-white p-0.5 text-sm shadow-card" role="tablist" aria-label="계약 상태">
+        <div className="chip-row flex gap-1 overflow-x-auto rounded-input border border-line bg-white p-0.5 text-sm shadow-card" role="tablist" aria-label="계약 상태">
           {chips.map(([k, l, n]) => <button key={k} role="tab" aria-selected={state === k} onClick={() => setState(k)} data-testid={`agr-state-${k}`}
             className={cx('shrink-0 rounded-md px-2.5 py-1.5 font-medium', state === k ? 'bg-brand-600 text-white shadow-card' : 'text-ink-2 hover:bg-slate-100')}>{l}{n !== undefined ? ` ${n}` : ''}</button>)}
         </div>

@@ -1,7 +1,7 @@
 'use client';
 import { dtf } from '@/lib/dtf';
 import { RoleBadge } from '@/components/RoleBadge';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SpacesTab } from '@/components/SpacesTab';
 import { api, useApi } from '@/components/client';
 import { useMultiSite, useSession, useTerms } from '@/components/session';
@@ -13,7 +13,8 @@ import { MenuPermsTab } from '@/components/MenuPerms';
 import { APP_GET_URL, inviteGuideText } from '@/lib/storeLinks';
 import { LeadChip, TeamsTab } from '@/components/Teams';
 import { iGa, leadTitle } from '@/lib/orgKinds';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, MoreHorizontal } from 'lucide-react';
+import { Popover } from '@/components/TaskQuick';
 import { OffboardModal } from '@/components/admin/Offboard';
 import { DeleteUserModal } from '@/components/admin/DeleteUser';
 import { AssigneeRulesTab } from '@/components/admin/AssigneeRules';
@@ -24,6 +25,26 @@ import { nameKey } from '@/lib/sameName';
 import { siteLabel } from '@/lib/siteLabel';
 
 const STATUS: Record<string, string> = { invited: '초대됨', active: '사용 중', disabled: '사용 중지', left: '퇴사' };
+/** #213-3(대표 12/05): 사용자 표 — 768 이상은 표, 그보다 좁으면 같은 줄을 카드로(이름 한 줄 · 권한·상태·최근 로그인 한 줄 · 소속 한 줄, 단추는 오른쪽 위 ⋯) */
+const TBL = 'block w-full text-sm md:table';
+const THEAD = 'hidden bg-slate-50 text-left text-xs text-slate-500 md:table-header-group';
+const TBODY = 'block divide-y md:table-row-group';
+const TR = 'relative flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-2.5 md:static md:table-row md:p-0';
+const TD = 'min-w-0 md:table-cell md:p-2';
+const ACT = 'absolute right-1 top-1.5 md:static md:table-cell md:whitespace-nowrap md:p-2 md:text-right';
+/** 줄 단추: PC 는 그대로 나란히, 휴대폰은 ⋯ 를 누르면 아래에서 올라오는 목록(열 때만 그려서 단추가 두 벌 생기지 않음).
+ *  목록은 단추 자기 동작이 끝난 뒤(바깥으로 올라온 클릭에서) 닫는다 — 먼저 닫으면 단추가 사라져 [편집] 창이 안 열림 */
+function RowActions({ name, children }: { name: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
+  return (<>
+    <span className="hidden md:inline">{children}</span>
+    <button ref={ref} type="button" className="inline-flex size-9 items-center justify-center rounded-full text-ink-2 hover:bg-slate-100 md:hidden" onClick={() => setOpen(true)} aria-label={`${name} 관리`} aria-haspopup="dialog" aria-expanded={open} data-testid="user-actions"><MoreHorizontal className="size-5" /></button>
+    <Popover open={open} onClose={() => setOpen(false)} anchor={ref} width={200} title={name}>
+      <div className="flex flex-col items-stretch [&>button]:justify-start" onClick={(e) => { if ((e.target as HTMLElement).closest('button')) setOpen(false); }} data-testid="user-actions-menu">{children}</div>
+    </Popover>
+  </>);
+}
 
 function UnitChecks({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   // 관리자 화면: 앱 심사용 격리 조직도 포함한 전체 조직
@@ -51,10 +72,11 @@ export default function UsersPage() {
   const tabs = [['users', '사용자'], ['teams', '부서·팀'], ...(user.role === 'owner' ? [['menus', '메뉴 권한']] : []), ...(['owner', 'admin'].includes(user.role) ? [['spaces', '공간'], ['assignees', '담당자 지정'], ['contracts', '전자계약서']] : [])] as ['users' | 'teams' | 'menus' | 'spaces' | 'assignees' | 'contracts', string][];
   return (
     <div className="space-y-3">
-      <div className="flex gap-1.5" role="tablist" aria-label="사용자 관리">
+      {/* #213-1(대표 12/05 '상단 글자가 잘림'): 휴대폰(768 미만)은 탭을 3×2 격자로 한눈에(4개 이하면 2열, 3개 이하는 한 줄) · 글자 줄바꿈 금지 */}
+      <div className={cx('gap-1.5 md:flex', tabs.length > 3 ? cx('grid', tabs.length > 4 ? 'grid-cols-3' : 'grid-cols-2') : 'flex')} role="tablist" aria-label="사용자 관리" data-testid="users-tabs">
         {tabs.map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-testid={`tab-${k}`}
-            className={cx('rounded-full border px-3 py-1 text-sm', tab === k ? 'border-brand-600 bg-brand-50 font-semibold text-brand-700' : 'border-line bg-white text-ink-2')}>{l}</button>
+            className={cx('whitespace-nowrap rounded-full border px-2 py-1 text-sm md:px-3', tab === k ? 'border-brand-600 bg-brand-50 font-semibold text-brand-700' : 'border-line bg-white text-ink-2')}>{l}</button>
         ))}
       </div>
       {tab === 'users' ? <Users /> : tab === 'teams' ? <TeamsTab /> : tab === 'spaces' ? <SpacesTab /> : tab === 'assignees' ? <AssigneeRulesTab /> : tab === 'contracts' ? <ContractsTab /> : <MenuPermsTab users={list.data?.users ?? []} />}
@@ -164,22 +186,22 @@ function Users() {
       {error ? <ErrorBox error={error} retry={reload} /> : loading && !data ? <Loading /> : showLeft ? (
         /* #211 ② 퇴사자 탭: 퇴사일 · 복직 기한 · 인수인계 받은 사람 · 처리한 사람 · [인수인계] [복직] [계정 삭제] */
         <div className="overflow-x-auto rounded-lg border bg-white">
-          <table className="w-full text-sm" data-testid="users" data-view="left">
-            <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr><th className="p-2">이름</th><th className="p-2">퇴사일</th><th className="p-2">복직 기한</th><th className="p-2">인수인계 받은 사람</th><th className="p-2">처리한 사람</th><th className="p-2"></th></tr></thead>
-            <tbody className="divide-y">{data!.users.filter((u: any) => u.status === 'left' && (showDemo || !u.is_demo)).map((u) => {
+          <table className={TBL} data-testid="users" data-view="left">
+            <thead className={THEAD}><tr><th className="p-2">이름</th><th className="p-2">퇴사일</th><th className="p-2">복직 기한</th><th className="p-2">인수인계 받은 사람</th><th className="p-2">처리한 사람</th><th className="p-2"></th></tr></thead>
+            <tbody className={TBODY}>{data!.users.filter((u: any) => u.status === 'left' && (showDemo || !u.is_demo)).map((u) => {
               const canRejoin = !!u.rejoin_until && u.rejoin_until >= todayK;
               return (
-                <tr key={u.id}>
-                  <td className="p-2"><div className="font-medium">{u.name}</div><div className="break-all text-xs text-slate-500">{u.email}{u.title ? ` · ${u.title}` : ''}</div></td>
-                  <td className="p-2 whitespace-nowrap" data-testid="user-status" title={u.left_at ?? ''}>{u.left_at ? `퇴사(${mmdd(u.left_at)})` : '퇴사'}</td>
-                  <td className="p-2 whitespace-nowrap text-xs" data-testid="user-rejoin-until">{canRejoin ? `~${mmdd(u.rejoin_until)} (${daysLeft(u.rejoin_until)}일 남음)` : <span className="text-ink-3">{u.rejoin_until ? '지남' : '-'}</span>}</td>
-                  <td className="p-2 text-xs" data-testid="user-handover-to">{u.handover_name ?? <span className="text-ink-3">아직 안 함</span>}</td>
-                  <td className="p-2 text-xs">{u.left_by_name ?? '-'}</td>
-                  <td className="p-2 text-right whitespace-nowrap">{canEdit && <>
+                <tr key={u.id} className={TR}>
+                  <td className={cx(TD, 'basis-full pr-10 md:pr-2')}><div className="font-medium">{u.name}</div><div className="break-all text-xs text-slate-500">{u.email}{u.title ? ` · ${u.title}` : ''}</div></td>
+                  <td className={cx(TD, 'whitespace-nowrap')} data-testid="user-status" title={u.left_at ?? ''}>{u.left_at ? `퇴사(${mmdd(u.left_at)})` : '퇴사'}</td>
+                  <td className={cx(TD, 'whitespace-nowrap text-xs')} data-testid="user-rejoin-until"><span className="text-ink-3 md:hidden">복직 기한 </span>{canRejoin ? `~${mmdd(u.rejoin_until)} (${daysLeft(u.rejoin_until)}일 남음)` : <span className="text-ink-3">{u.rejoin_until ? '지남' : '-'}</span>}</td>
+                  <td className={cx(TD, 'text-xs')} data-testid="user-handover-to"><span className="text-ink-3 md:hidden">인수인계 · </span>{u.handover_name ?? <span className="text-ink-3">아직 안 함</span>}</td>
+                  <td className={cx(TD, 'text-xs')}><span className="text-ink-3 md:hidden">처리 · </span>{u.left_by_name ?? '-'}</td>
+                  <td className={ACT}>{canEdit && <RowActions name={u.name}>
                     <Button size="sm" variant="ghost" onClick={() => setOff({ id: u.id, mode: 'handover' })} data-testid="user-handover">인수인계</Button>
                     {canRejoin && <Button size="sm" variant="ghost" onClick={() => rejoin(u)} data-testid="user-rejoin">복직</Button>}
                     {canDel(u) && <Button size="sm" variant="ghost" className="text-red-700" onClick={() => setDel(u.id)} data-testid="user-delete-open">계정 삭제</Button>}
-                  </>}</td>
+                  </RowActions>}</td>
                 </tr>);
             })}</tbody>
           </table>
@@ -187,16 +209,16 @@ function Users() {
         </div>
       ) : (
         <div className="overflow-x-auto rounded-lg border bg-white">
-          <table className="w-full text-sm" data-testid="users">
-            <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr><th className="p-2">이름</th><th className="p-2">권한</th><th className="p-2">소속</th><th className="p-2">상태</th><th className="p-2">최근 로그인</th><th className="p-2"></th></tr></thead>
-            <tbody className="divide-y">{data!.users.filter((u: any) => (showDemo || !u.is_demo) && u.status !== 'left').map((u) => (
-              <tr key={u.id} className={cx(u.status !== 'active' && u.status !== 'invited' && 'text-slate-400')}>
-                <td className="p-2"><div className="font-medium">{u.name}{u.is_demo && <span className="ml-1.5 rounded bg-amber-100 px-1.5 text-[11px] font-medium text-amber-800">심사용</span>}{!u.has_password && u.social?.length > 0 && <span className="ml-1.5 rounded bg-sky-50 px-1.5 text-[11px] font-medium text-sky-800" title="아이폰 앱은 이메일·비밀번호로만 로그인합니다 — 아이폰을 쓰면 [재설정 링크]로 비밀번호를 만들게 해 주세요" data-testid="user-social-only">{u.social.map((p: string) => ({ kakao: '카카오', naver: '네이버', google: 'Google', apple: 'Apple' } as Record<string, string>)[p] ?? p).join('·')}만 · 비밀번호 없음</span>}</div><div className="text-xs text-slate-500">{u.email}{u.title ? ` · ${u.title}` : ''}{u.title_short ? ` (${u.title_short})` : ''}</div>{siteRefs(u.site_ids).length > 0 && <div className="text-xs text-brand-700" title={siteRefs(u.site_ids).map((x) => x.name).join(', ')} data-testid="user-sites">담당 현장 · {siteLabel(siteRefs(u.site_ids))}</div>}</td>
-                <td className="p-2"><span className="flex items-center gap-1.5"><RoleBadge role={u.role} guest={u.is_demo} size="sm" /><span className="text-xs text-ink-2">{T.role[u.role as Role]}</span></span></td>
-                <td className="p-2 text-xs">{(u.teams ?? []).length ? (u.teams as any[]).map((t, i) => <span key={t.id} className="mr-1.5 inline-flex items-center gap-0.5"><TeamPath path={t.path} />{t.primary && (u.teams as any[]).length > 1 && <span className="rounded bg-brand-50 px-1 text-[10px] text-brand-700">주</span>}{t.lead && <LeadChip kind={t.kind} />}{i < (u.teams as any[]).length - 1 ? '' : ''}</span>) : <span className="text-ink-3">{u.org_unit_ids.map(unitName).join(', ') || '-'}</span>}</td>
-                <td className="p-2" data-testid="user-status">{u.status === 'left' && u.left_at ? `퇴사(${u.left_at.slice(5).replace('-', '/')})` : u.status === 'disabled' && !u.has_password && !u.last_login_at ? '초대 취소됨' : STATUS[u.status]}{u.status === 'invited' && u.invite_expires_at && <div className="text-xs text-slate-400">만료 {fmtDateTime(u.invite_expires_at)}</div>}{u.status === 'invited' && u.invite_mail?.status && u.invite_mail.status !== 'off' && <div className={cx('text-xs', u.invite_mail.status === 'failed' ? 'text-red-600' : 'text-slate-400')} data-testid="user-invite-mail">{u.invite_mail.status === 'failed' ? '초대 메일 못 보냄 — 링크를 직접 전달' : u.invite_mail.status === 'sent' ? `메일 보냄${u.invite_mail.at ? ` ${fmtDateTime(u.invite_mail.at)}` : ''}` : '메일 안 보냄(시험 환경)'}</div>}{u.status === 'left' && u.rejoin_until && u.rejoin_until >= todayK && <div className="text-xs text-slate-400">복직 가능 ~{u.rejoin_until.slice(5).replace('-', '/')}</div>}</td>
-                <td className="p-2 text-xs">{u.last_login_at ? fmtDateTime(u.last_login_at) : '-'}</td>
-                <td className="p-2 text-right whitespace-nowrap">{canEdit && <>
+          <table className={TBL} data-testid="users">
+            <thead className={THEAD}><tr><th className="p-2">이름</th><th className="p-2">권한</th><th className="p-2">소속</th><th className="p-2">상태</th><th className="p-2">최근 로그인</th><th className="p-2"></th></tr></thead>
+            <tbody className={TBODY}>{data!.users.filter((u: any) => (showDemo || !u.is_demo) && u.status !== 'left').map((u) => (
+              <tr key={u.id} className={cx(TR, u.status !== 'active' && u.status !== 'invited' && 'text-slate-400')}>
+                <td className={cx(TD, 'basis-full pr-10 md:pr-2')}><div className="font-medium">{u.name}{u.is_demo && <span className="ml-1.5 rounded bg-amber-100 px-1.5 text-[11px] font-medium text-amber-800">심사용</span>}{!u.has_password && u.social?.length > 0 && <span className="ml-1.5 rounded bg-sky-50 px-1.5 text-[11px] font-medium text-sky-800" title="아이폰 앱은 이메일·비밀번호로만 로그인합니다 — 아이폰을 쓰면 [재설정 링크]로 비밀번호를 만들게 해 주세요" data-testid="user-social-only">{u.social.map((p: string) => ({ kakao: '카카오', naver: '네이버', google: 'Google', apple: 'Apple' } as Record<string, string>)[p] ?? p).join('·')}만 · 비밀번호 없음</span>}</div><div className="break-all text-xs text-slate-500">{u.email}{u.title ? ` · ${u.title}` : ''}{u.title_short ? ` (${u.title_short})` : ''}</div>{siteRefs(u.site_ids).length > 0 && <div className="text-xs text-brand-700" title={siteRefs(u.site_ids).map((x) => x.name).join(', ')} data-testid="user-sites">담당 현장 · {siteLabel(siteRefs(u.site_ids))}</div>}</td>
+                <td className={TD}><span className="flex items-center gap-1.5 whitespace-nowrap"><RoleBadge role={u.role} guest={u.is_demo} size="sm" /><span className="text-xs text-ink-2">{T.role[u.role as Role]}</span></span></td>
+                <td className={cx(TD, 'order-last basis-full text-xs md:order-none')}>{(u.teams ?? []).length ? (u.teams as any[]).map((t, i) => <span key={t.id} className="mr-1.5 inline-flex items-center gap-0.5"><TeamPath path={t.path} />{t.primary && (u.teams as any[]).length > 1 && <span className="rounded bg-brand-50 px-1 text-[10px] text-brand-700">주</span>}{t.lead && <LeadChip kind={t.kind} />}{i < (u.teams as any[]).length - 1 ? '' : ''}</span>) : <span className="text-ink-3">{u.org_unit_ids.map(unitName).join(', ') || '-'}</span>}</td>
+                <td className={TD} data-testid="user-status">{u.status === 'left' && u.left_at ? `퇴사(${u.left_at.slice(5).replace('-', '/')})` : u.status === 'disabled' && !u.has_password && !u.last_login_at ? '초대 취소됨' : STATUS[u.status]}{u.status === 'invited' && u.invite_expires_at && <div className="text-xs text-slate-400">만료 {fmtDateTime(u.invite_expires_at)}</div>}{u.status === 'invited' && u.invite_mail?.status && u.invite_mail.status !== 'off' && <div className={cx('text-xs', u.invite_mail.status === 'failed' ? 'text-red-600' : 'text-slate-400')} data-testid="user-invite-mail">{u.invite_mail.status === 'failed' ? '초대 메일 못 보냄 — 링크를 직접 전달' : u.invite_mail.status === 'sent' ? `메일 보냄${u.invite_mail.at ? ` ${fmtDateTime(u.invite_mail.at)}` : ''}` : '메일 안 보냄(시험 환경)'}</div>}{u.status === 'left' && u.rejoin_until && u.rejoin_until >= todayK && <div className="text-xs text-slate-400">복직 가능 ~{u.rejoin_until.slice(5).replace('-', '/')}</div>}</td>
+                <td className={cx(TD, 'whitespace-nowrap text-xs')}><span className="text-ink-3 md:hidden">최근 로그인 </span>{u.last_login_at ? fmtDateTime(u.last_login_at) : '-'}</td>
+                <td className={ACT}>{canEdit && <RowActions name={u.name}>
                   <Button size="sm" variant="ghost" onClick={() => setEdit({ ...u })}>편집</Button>
                   {u.status !== 'left' && !u.is_demo && !(u.status === 'disabled' && !u.has_password && !u.last_login_at) /* 초대 취소됨에는 안 보임(로컬 11/21) */ && <Button size="sm" variant="ghost" onClick={() => setContract({ userId: u.id, name: u.name, email: u.email, phone: u.phone })} data-testid="user-contract">전자계약서</Button>}
                   {u.status === 'active' && <Button size="sm" variant="ghost" onClick={() => reset(u)}>비번 재설정 링크</Button>}
@@ -204,7 +226,7 @@ function Users() {
                   {u.status === 'invited' && <Button size="sm" variant="ghost" onClick={() => cancelInv(u)} data-testid="user-cancel-invite" title="보낸 초대 링크를 취소합니다(가입 전인 사람만)">초대 취소</Button>}
                   {u.status === 'active' && u.id !== user.id && <Button size="sm" variant="ghost" onClick={() => setOff({ id: u.id, mode: 'leave' })} data-testid="user-leave">퇴사 처리</Button>}
                   {canDel(u) && <Button size="sm" variant="ghost" className="text-red-700" onClick={() => setDel(u.id)} data-testid="user-delete-open" title="잘못 만든 계정 지우기(남긴 자료가 없을 때만 · 되돌릴 수 없음)">계정 삭제</Button>}
-                </>}</td>
+                </RowActions>}</td>
               </tr>))}
             </tbody>
           </table>

@@ -233,7 +233,7 @@ export function RoomList({ activeId, onOpen, live, compact }: { activeId?: strin
           </form>
           <Button size="sm" className="h-9 shrink-0" onClick={() => setNewOpen(true)} data-testid="chat-new" aria-label="새 대화"><Plus />{!compact && '새 대화'}</Button>
         </div>
-        <div className="scrollbar-thin flex gap-1 overflow-x-auto" role="tablist" aria-label="대화방 종류">
+        <div className="chip-row scrollbar-thin flex gap-1 overflow-x-auto" role="tablist" aria-label="대화방 종류">
           {TABS.map(([k, label]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
               className={cx('shrink-0 rounded-full px-2.5 py-1 text-xs', tab === k ? 'bg-teal-700 font-semibold text-white' : 'bg-slate-100 text-ink-2 hover:bg-slate-200')}>

@@ -16,7 +16,7 @@ export function ReportTabs() {
   const tabs = reportTabs(s);
   if (tabs.length < 2) return null;
   return (
-    <nav className="-mt-1 mb-3 flex gap-1 overflow-x-auto border-b border-line text-sm" aria-label="보고 종류" data-testid="report-tabs">
+    <nav className="chip-row -mt-1 mb-3 flex gap-1 overflow-x-auto border-b border-line text-sm" aria-label="보고 종류" data-testid="report-tabs">
       {tabs.map((t) => { const on = t.href === '/reports' ? path === '/reports' : path === t.href || path.startsWith(t.href + '/');
         return <Link key={t.href} href={t.href} aria-current={on ? 'page' : undefined} className={cx('-mb-px whitespace-nowrap border-b-2 px-3 py-2', on ? 'border-brand-700 font-semibold text-ink' : 'border-transparent text-ink-2 hover:text-ink')}>{t.label}</Link>; })}
     </nav>

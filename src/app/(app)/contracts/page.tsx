@@ -41,7 +41,7 @@ export default function ContractsPage() {
           <Button onClick={() => setCreating(true)} data-testid="contract-new"><Plus />새 계약</Button>
         </div>
       </div>
-      <div className="scrollbar-thin flex gap-1.5 overflow-x-auto" role="tablist" data-testid="contract-buckets">
+      <div className="chip-row scrollbar-thin flex gap-1.5 overflow-x-auto" role="tablist" data-testid="contract-buckets">
         {BUCKETS.map(([k, label]) => {
           const n = k === 'all' ? total : list.data?.counts?.[k] ?? 0;
           return <button key={k} role="tab" aria-selected={bucket === k} onClick={() => setBucket(k)} data-testid={`bucket-${k}`}

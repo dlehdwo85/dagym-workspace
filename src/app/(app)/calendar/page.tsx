@@ -518,7 +518,7 @@ function CalendarPage() {
   const visibleStart = range ? seoulDate(range.start) : seoulDate(new Date());
 
   const peopleFilter = (
-          <div className={cx('-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 text-sm', mobile ? 'sticky bottom-0 z-10 mt-2 border-t border-line bg-white pt-2' : 'mb-2')} role="group" aria-label="누구의 일정" data-testid="people-filter">
+          <div className={cx('chip-row -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 text-sm', mobile ? 'sticky bottom-0 z-10 mt-2 border-t border-line bg-white pt-2' : 'mb-2')} role="group" aria-label="누구의 일정" data-testid="people-filter">
             <PeopleChip on={who === 'all'} onClick={() => setWho('all')}>전체</PeopleChip>
             <PeopleChip on={who === 'mine'} onClick={() => setWho('mine')}>내 일정</PeopleChip>
             {people.filter((p) => p.id !== user.id).map((p) => (

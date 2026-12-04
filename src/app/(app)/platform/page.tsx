@@ -404,7 +404,7 @@ function TodayCards({ go }: { go: (k: TabKey) => void }) {
 function PlatformTabs({ tab, go }: { tab: TabKey; go: (k: TabKey) => void }) {
   return (
     <div>
-      <div role="tablist" aria-label="플랫폼 운영 종류" className="flex gap-1 overflow-x-auto border-b border-line" data-testid="platform-tabs">
+      <div role="tablist" aria-label="플랫폼 운영 종류" className="chip-row flex gap-1 overflow-x-auto border-b border-line" data-testid="platform-tabs">
         {TABS.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => go(t.key)}
             className={cx('shrink-0 border-b-2 px-3 py-2 text-sm font-medium', tab === t.key ? 'border-accent-600 text-accent-700' : 'border-transparent text-ink-2 hover:text-slate-900')} data-testid={`platform-tab-${t.key}`}>{t.label}</button>

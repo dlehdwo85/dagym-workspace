@@ -144,7 +144,7 @@ export function AdOps() {
   return (
     <div className="space-y-4" data-testid="ad-ops">
       <h1 className="text-xl font-bold" style={{ color: C }}>광고 집행</h1>
-      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5" role="tablist" aria-label="광고 집행 보기" data-testid="ad-tabs">{AD_TABS.map(([k, l]) => (
+      <div className="chip-row -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5" role="tablist" aria-label="광고 집행 보기" data-testid="ad-tabs">{AD_TABS.map(([k, l]) => (
         <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => goTab(k)} data-testid={`ad-tab-${k}`}
           className={cx('shrink-0 rounded-full border px-3 py-1 text-sm', tab === k ? 'border-transparent font-semibold text-white' : 'border-line bg-white text-ink-2 hover:bg-slate-50')} style={tab === k ? { background: C } : undefined}>
           {l}{k === 'naver' && data.plans.length ? <span className="ml-1 text-xs tabular-nums">{data.plans.length}</span> : null}</button>))}</div>
