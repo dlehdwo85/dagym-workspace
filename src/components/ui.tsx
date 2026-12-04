@@ -230,15 +230,17 @@ export function initials(name: string) {
   const parts = n.split(/\s+/);
   return (parts[0][0] + (parts[1]?.[0] ?? '')).toUpperCase();
 }
-/** V14 24번: 직책 약칭(없으면 직책) — 한 번 받아 두고 모든 아바타가 같이 쓴다 */
-let badgeCache: Record<string, string> | null = null;
+/** V14 24번: 직책 약칭(없으면 직책) — 한 번 받아 두고 모든 아바타가 같이 쓴다.
+ *  #212 담당 현장: sites = 표시 글(1곳 전체 이름 · 2곳 'A·B' · 3곳 이상 'A·B 외 n'), siteNames = 전체 이름 */
+type Badges = { people: Record<string, string>; sites: Record<string, string>; siteNames: Record<string, string> };
+let badgeCache: Badges | null = null;
 let badgeLoading = false;
 const badgeSubs = new Set<() => void>();
 function loadBadges() {
   if (badgeLoading || badgeCache) return;
   badgeLoading = true;
-  fetch('/api/people/badges').then((r) => (r.ok ? r.json() : { people: {} })).catch(() => ({ people: {} }))
-    .then((j) => { badgeCache = j.people ?? {}; badgeLoading = false; badgeSubs.forEach((f) => f()); });
+  fetch('/api/people/badges').then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
+    .then((j: Partial<Badges>) => { badgeCache = { people: j.people ?? {}, sites: j.sites ?? {}, siteNames: j.siteNames ?? {} }; badgeLoading = false; badgeSubs.forEach((f) => f()); });
 }
 export function refreshBadges() { badgeCache = null; badgeLoading = false; loadBadges(); }
 /** V35 2·V36 1 근무 상태(휴가·출장·외근·미팅) — 5분마다 새로 받음. 근무 중은 점 없음 */
@@ -275,11 +277,14 @@ function useBadge(id: string | null | undefined) {
     loadBadges();
     return () => { badgeSubs.delete(f); };
   }, [id]);
-  return id ? badgeCache?.[id] ?? null : null;
+  return id && badgeCache ? { label: badgeCache.people[id] ?? null, site: badgeCache.sites[id] ?? null, full: badgeCache.siteNames[id] ?? null } : null;
 }
 
 export function Avatar({ name, id, size = 24, className, ring, badge = true }: { name: string | null | undefined; id?: string | null; size?: number; className?: string; ring?: boolean; badge?: boolean }) {
-  const label = useBadge(badge && !ring && name ? id : null);
+  const b = useBadge(badge && !ring && name ? id : null);
+  const site = b?.site ?? null;
+  const label = [b?.label, site].filter(Boolean).join(' · ') || null; // #212: '직책 · 담당 현장'
+  const full = [b?.label, b?.full].filter(Boolean).join(' · ');
   const pres = usePresence(name ? id : null);
   const press = useRef<ReturnType<typeof setTimeout> | null>(null);
   if (!name) {
@@ -300,9 +305,9 @@ export function Avatar({ name, id, size = 24, className, ring, badge = true }: {
   if (!label) return withPres;
   const end = () => { if (press.current) clearTimeout(press.current); press.current = null; };
   return (
-    <span className={clsx('inline-flex min-w-0 shrink-0 items-center gap-1', className)} title={`${name} · ${label}`} data-testid="avatar-badge"
-      onTouchStart={() => { end(); press.current = setTimeout(() => toast.info(`${name} · ${label}`), 500); }} onTouchEnd={end} onTouchMove={end}>
-      {withPres}<span className="max-w-[4.5rem] truncate text-[10px] font-medium leading-none text-ink-3">{label}</span>
+    <span className={clsx('inline-flex min-w-0 shrink-0 items-center gap-1', className)} title={`${name} · ${full}`} data-testid="avatar-badge" data-site={site ?? undefined}
+      onTouchStart={() => { end(); press.current = setTimeout(() => toast.info(`${name} · ${full}`), 500); }} onTouchEnd={end} onTouchMove={end}>
+      {withPres}<span className={clsx('truncate text-[10px] font-medium leading-none text-ink-3', site ? 'max-w-[6.5rem]' : 'max-w-[4.5rem]')}>{label}</span>
     </span>
   );
 }

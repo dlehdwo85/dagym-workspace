@@ -7,9 +7,11 @@ import { TERMS_BASE, type Terms } from '@/lib/terms';
 export interface Dir {
   brands: { id: string; name: string; color: string }[];
   orgUnits: { id: string; parent_id: string | null; brand_id: string | null; type: string; name: string; active: boolean }[];
-  users: { id: string; name: string; title: string | null; role: Role; email: string; org_unit_ids: string[]; /** #101 심사용·체험 계정 → Guest 배지 */ is_demo?: boolean }[];
+  users: { id: string; name: string; title: string | null; role: Role; email: string; org_unit_ids: string[]; /** #101 심사용·체험 계정 → Guest 배지 */ is_demo?: boolean; /** #212 담당 현장(표시·담당 후보 정렬용) */ site_ids?: string[] }[];
   /** 대표 12/04 '현장 → 본사 업무 요청': 내 사람 목록 밖의 본사 사람 — 업무 담당자 고르기에만 쓴다(이름·직책·역할만) */
-  askUsers?: { id: string; name: string; title: string | null; role: Role }[];
+  askUsers?: { id: string; name: string; title: string | null; role: Role; site_ids?: string[] }[];
+  /** #212 담당 현장 목록(지점 보고 현장 목록 · 숨김 빼고) — 현장 목록이 없는 회사는 빈 목록 */
+  sites?: { id: string; name: string; short: string }[];
   /** 본사 사람 id(업무 줄 '본사 요청'·'본사에 요청' 표시) — 본사·현장 구분이 없는 회사는 빈 목록 */
   hqIds?: string[];
   isAdmin: boolean;

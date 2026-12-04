@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FileDown, FileUp, Loader2, PenLine, Plus, Printer, Settings2, Trash2 } from 'lucide-react';
 import { api, useApi } from '@/components/client';
-import { Button, Empty, ErrorBox, Field, Loading, Modal, PageHeader, askConfirm, cx, fmtDateTime, inputCls, toast, AiMark } from '@/components/ui';
+import { Button, Empty, ErrorBox, Field, Loading, Modal, PageHeader, askConfirm, cx, fmtDateTime, inputCls, toast, AiMark, refreshBadges } from '@/components/ui';
+import { suggestShort } from '@/lib/siteLabel';
 import { ReportView, STATE_TONE, type Body, type Line } from './ReportView';
 import { ReportTabs } from '@/components/ReportTabs';
 import { DropZone } from '@/components/upload';
@@ -457,23 +458,23 @@ function MonthlySubmitted({ r, rv, canReopen, onChange, onEvidence }: { r: any; 
 }
 
 /** 보고 지점 목록(관리자): 이름 한 번에 붙여 넣기 · 이름·숨김·작성 담당(자기 지점만)·검토 담당(전체) — 다짐 조직 단위는 건드리지 않음 */
-type SiteRow = { key: string; id?: string; name: string; hidden: boolean; writer: string; reviewer: string; reports: number };
+type SiteRow = { key: string; id?: string; name: string; /** #212 줄임 이름(비우면 자동 제안) */ short: string; hidden: boolean; writer: string; reviewer: string; reports: number };
 function Setup({ onClose }: { onClose: () => void }) {
   const s = useApi<{ sites: any[]; users: { id: string; name: string; title: string | null }[] }>('/api/branch-reports/setup');
   const [rows, setRows] = useState<SiteRow[] | null>(null);
   const [names, setNames] = useState(''); const [busy, setBusy] = useState(false);
-  useEffect(() => { if (s.data && !rows) setRows(s.data.sites.map((x) => ({ key: x.id, id: x.id, name: x.name, hidden: x.hidden, writer: x.writer_user_id ?? '', reviewer: x.reviewer_user_id ?? '', reports: x.reports }))); }, [s.data, rows]);
+  useEffect(() => { if (s.data && !rows) setRows(s.data.sites.map((x) => ({ key: x.id, id: x.id, name: x.name, short: x.short_name ?? '', hidden: x.hidden, writer: x.writer_user_id ?? '', reviewer: x.reviewer_user_id ?? '', reports: x.reports }))); }, [s.data, rows]);
   const addNames = () => {
     const have = new Set((rows ?? []).map((r) => r.name.replace(/\s+/g, '')));
     const fresh = Array.from(new Set(names.split(/\n|·|,/).map((x) => x.trim().replace(/\s+/g, ' ')).filter(Boolean))).filter((n) => !have.has(n.replace(/\s+/g, '')));
-    setRows([...(rows ?? []), ...fresh.map((name, k) => ({ key: `n${Date.now()}${k}`, name, hidden: false, writer: '', reviewer: '', reports: 0 }))]); setNames('');
+    setRows([...(rows ?? []), ...fresh.map((name, k) => ({ key: `n${Date.now()}${k}`, name, short: '', hidden: false, writer: '', reviewer: '', reports: 0 }))]); setNames('');
     toast.ok(fresh.length ? `${fresh.length}곳을 넣었습니다 — [저장]을 눌러야 반영됩니다` : '새로 넣을 이름이 없습니다(이미 있음)');
   };
   const set = (key: string, p: Partial<SiteRow>) => setRows((rows ?? []).map((r) => (r.key === key ? { ...r, ...p } : r)));
   const move = (k: number, d: number) => { if (!rows) return; const n = [...rows]; const j = k + d; if (j < 0 || j >= n.length) return; [n[k], n[j]] = [n[j], n[k]]; setRows(n); };
   const save = async () => {
     if (!rows) return; setBusy(true);
-    try { await api('/api/branch-reports/setup', { method: 'PUT', body: { sites: rows.map((r) => ({ id: r.id, name: r.name, hidden: r.hidden, writerUserId: r.writer || null, reviewerUserId: r.reviewer || null })) } }); toast.ok('저장했습니다'); onClose(); }
+    try { await api('/api/branch-reports/setup', { method: 'PUT', body: { sites: rows.map((r) => ({ id: r.id, name: r.name, shortName: r.short.trim() || null, hidden: r.hidden, writerUserId: r.writer || null, reviewerUserId: r.reviewer || null })) } }); refreshBadges(); toast.ok('저장했습니다'); onClose(); }
     catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   };
   const person = (v: string, on: (v: string) => void, label: string) => <select className={cx(inputCls, 'h-8 w-36 py-1 text-[13px]')} value={v} onChange={(e) => on(e.target.value)} aria-label={label}>
@@ -481,13 +482,14 @@ function Setup({ onClose }: { onClose: () => void }) {
   return (
     <Modal open onClose={onClose} title="보고 지점" wide>
       {!s.data || !rows ? <Loading /> : <div className="space-y-3 text-sm" data-testid="branch-setup">
-        <p className="text-xs text-ink-3">조직 단위와 따로인 목록입니다. 작성 담당(지점 관리자)은 자기 지점만, 검토 담당은 모든 지점을 봅니다. 지점 관리자는 [사람 관리]에서 &lsquo;직원&rsquo;으로 초대한 뒤 여기서 작성 담당으로 고르세요.</p>
+        <p className="text-xs text-ink-3">조직 단위와 따로인 목록입니다. 작성 담당(지점 관리자)은 자기 지점만, 검토 담당은 모든 지점을 봅니다. 지점 관리자는 [사람 관리]에서 &lsquo;직원&rsquo;으로 초대한 뒤 여기서 작성 담당으로 고르세요. 이 목록은 [사람 관리]의 &lsquo;담당 현장&rsquo;에도 쓰입니다 — 두 곳 이상 맡은 사람은 줄임 이름으로 &lsquo;A·B&rsquo;처럼 보입니다(비우면 회색 글자로 자동 제안).</p>
         <Field label="지점 이름 한 번에 넣기(한 줄에 하나)"><textarea className={cx(inputCls, 'min-h-[72px]')} value={names} onChange={(e) => setNames(e.target.value)} data-testid="branch-setup-names" /></Field>
         <div><Button size="sm" variant="secondary" onClick={addNames} disabled={!names.trim()} data-testid="branch-setup-add"><Plus />목록에 넣기</Button></div>
         {!rows.length ? <p className="text-xs text-ink-3">아직 지점이 없습니다.</p> : <ul className="max-h-[50vh] divide-y divide-line overflow-auto rounded-input border border-line">{rows.map((r, k) => (
           <li key={r.key} className="flex flex-wrap items-center gap-2 px-2 py-1.5" data-testid="branch-setup-site" data-name={r.name}>
-            <span className="flex flex-col text-[10px] leading-none text-ink-3"><button type="button" onClick={() => move(k, -1)} aria-label="위로">▲</button><button type="button" onClick={() => move(k, 1)} aria-label="아래로">▼</button></span>
+            <span className="flex flex-col gap-0.5 text-[10px] text-ink-3"><button type="button" className="block h-3.5 leading-[14px]" onClick={() => move(k, -1)} aria-label="위로">▲</button><button type="button" className="block h-3.5 leading-[14px]" onClick={() => move(k, 1)} aria-label="아래로">▼</button></span>
             <input className={cx(inputCls, 'h-8 min-w-[160px] flex-1 py-1 text-[13px]', r.hidden && 'text-ink-3')} value={r.name} maxLength={60} onChange={(e) => set(r.key, { name: e.target.value })} aria-label="지점 이름" />
+            <input className={cx(inputCls, 'h-8 w-24 py-1 text-[13px]')} value={r.short} maxLength={12} placeholder={suggestShort(r.name) || '줄임 이름'} onChange={(e) => set(r.key, { short: e.target.value })} aria-label="줄임 이름" title="두 곳 이상 맡은 사람 이름 옆에 'A·B'로 보이는 짧은 이름 — 비우면 회색 글자(자동 제안)를 씁니다" data-testid="branch-setup-short" />
             {person(r.writer, (v) => set(r.key, { writer: v }), '작성 담당')}
             {person(r.reviewer, (v) => set(r.key, { reviewer: v }), '검토 담당')}
             <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={r.hidden} onChange={(e) => set(r.key, { hidden: e.target.checked })} />숨김</label>

@@ -10,6 +10,8 @@ export const GET = handler(async ({ user }) => {
     select u.id, u.email, u.name, u.title, u.title_short, u.role, u.status, u.last_login_at, u.created_at, u.is_demo, u.left_at::text as left_at, u.rejoin_until::text as rejoin_until, u.handover_to,
       -- #211 ② 퇴사자 탭: 인수인계 받은 사람 · 퇴사 처리한 사람
       (select x.name from users x where x.id = u.handover_to) as handover_name, (select x.name from users x where x.id = u.left_by) as left_by_name,
+      -- #212 담당 현장(숨긴 현장 빼고, 현장 목록 순서)
+      (select coalesce(array_agg(us.site_id order by s.sort, s.name), '{}') from user_sites us join branch_sites s on s.id = us.site_id and not s.hidden where us.user_id = u.id) as site_ids,
       coalesce(array_agg(m.org_unit_id) filter (where m.org_unit_id is not null), '{}') as org_unit_ids,
       (select count(*)::int from sessions s where s.user_id = u.id and s.revoked_at is null and s.expires_at > now()) as active_sessions,
       (select max(i.expires_at) from invitations i where i.user_id = u.id and i.accepted_at is null and i.revoked_at is null) as invite_expires_at,

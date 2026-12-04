@@ -171,6 +171,8 @@ export const userPatch = z.object({
   primaryTeamId: zUuid.nullable().optional(),
   /** #681: 이 사람이 장이던 곳에서 빠질 때 새 장(그 곳 구성원 중) — 고르지 않으면 '장 없음'으로 남고 응답 leadless 로 알려 준다 */
   newLeads: z.array(z.object({ teamId: zUuid, userId: zUuid })).max(10).optional(),
+  /** #212 담당 현장(여러 곳) — 표시·담당 후보 정렬용, 보는 권한과는 따로 */
+  siteIds: z.array(zUuid).max(30).optional(),
 });
 
 export async function updateUser(actor: SessionUser, id: string, p: z.infer<typeof userPatch>, ip: string | null) {
@@ -209,6 +211,11 @@ export async function updateUser(actor: SessionUser, id: string, p: z.infer<type
     // #681(로컬 10/26 15:33 본부장 사례): 소속에서 빠지면 그곳의 장이 비는데 알 길이 없었음 → 새 장을 같이 정하거나, 빈 곳을 돌려줘 화면이 알림
     const ledBefore = p.teamIds ? (await tx<{ team_id: string }[]>`select team_id from team_members where user_id = ${id} and is_lead`).map((r) => r.team_id) : [];
     if (p.teamIds) await (await import('./teams')).setUserTeams(tx, tenantOf(actor), id, p.teamIds, p.primaryTeamId ?? null);
+    if (p.siteIds) {
+      const [t] = await tx<{ tenant: string; is_demo: boolean }[]>`select tenant, coalesce(is_demo, false) as is_demo from users where id = ${id}`;
+      if (p.siteIds.length && (t.tenant !== tenantOf(actor) || t.is_demo)) throw badRequest('심사용 계정에는 담당 현장을 정하지 않습니다');
+      await (await import('./sites')).setUserSites(tx, tenantOf(actor), id, p.siteIds);
+    }
     for (const nl of p.newLeads ?? []) {
       const [tm] = await tx<{ id: string }[]>`select id from teams where id = ${nl.teamId} and tenant = ${tenantOf(actor)} and not archived`;
       const [nu] = await tx<{ id: string }[]>`select id from users where id = ${nl.userId} and tenant = ${tenantOf(actor)} and status = 'active'`;
@@ -367,7 +374,13 @@ export async function directory(u: SessionUser, sql: Sql = db()) {
     group by u.id order by u.name`;
   // 브랜드(다짐·하이링크·바디랩)는 기존 회사 전용 — 다른 회사에는 보이지 않게(AI·음성 단어에도 섞이지 않음)
   const brands = tenantOf(u) === 'default' ? await sql`select id, name, color from brands order by sort` : [];
-  return { brands, orgUnits, users, ...(await hqPeople(u, users.map((x) => x.id as string), sql)), accessibleUnitIds: units, isAdmin: isAdmin(u) };
+  // #212 담당 현장: 현장 목록이 있는 회사만 — 사람마다 site_ids(표시·담당 후보 정렬용, 보는 범위는 그대로)
+  const { tenantSites, userSiteIds } = await import('./sites');
+  const sites = u.isDemo ? [] : await tenantSites(tenantOf(u), sql);
+  const sm = sites.length ? await userSiteIds(tenantOf(u), sql) : new Map<string, string[]>();
+  const hq = await hqPeople(u, users.map((x) => x.id as string), sql);
+  return { brands, orgUnits, users: users.map((x) => ({ ...x, site_ids: sm.get(x.id as string) ?? [] })), ...hq,
+    askUsers: hq.askUsers.map((x) => ({ ...x, site_ids: sm.get(x.id) ?? [] })), sites, accessibleUnitIds: units, isAdmin: isAdmin(u) };
 }
 
 /**

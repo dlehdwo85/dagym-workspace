@@ -142,6 +142,28 @@ export function DuePicker({ value, onChange, status, label = '마감일', compac
 }
 
 const byMeThenName = (me: string) => (a: { id: string; name: string }, b: { id: string; name: string }) => (a.id === me ? -1 : b.id === me ? 1 : a.name.localeCompare(b.name, 'ko'));
+/**
+ * #212 담당 현장(대표 12/05 '본사에서 팀장들에게 업무 내릴 때'): 담당자 고르기에서 현장을 고르면 그 현장 담당이 맨 위(나머지는 그대로 아래).
+ * 회사에 현장 목록이 있고 담당 현장을 정한 사람이 있을 때만 보인다 · 이름 검색에 현장 이름도 맞춘다 · 보는 권한과는 상관없음
+ */
+function useSiteSort(people: TaskPerson[]) {
+  const { dir } = useSession();
+  const [site, setSite] = useState('');
+  const sites = dir.sites ?? [];
+  const on = sites.length > 0 && people.some((p) => p.site_ids?.length);
+  const names = (p: TaskPerson) => (p.site_ids ?? []).map((id) => sites.find((x) => x.id === id)).filter(Boolean).map((x) => `${x!.name} ${x!.short}`).join(' ');
+  const sorted = on && site ? [...people.filter((p) => p.site_ids?.includes(site)), ...people.filter((p) => !p.site_ids?.includes(site))] : people;
+  const hit = (p: TaskPerson) => !!site && !!p.site_ids?.includes(site);
+  const el = on ? (
+    <select className="mb-1 h-8 w-full rounded-input border border-line bg-white px-2 text-[13px] text-ink-2" value={site} onChange={(e) => setSite(e.target.value)} aria-label="현장 고르기 — 그 현장 담당이 맨 위" data-testid="assignee-site">
+      <option value="">현장 고르기 — 그 현장 담당이 맨 위</option>
+      {sites.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+    </select>
+  ) : null;
+  return { sorted, el, hit, match: (p: TaskPerson, q: string) => !q || p.name.includes(q) || (p.title ?? '').includes(q) || (on && names(p).includes(q)) };
+}
+/** 고른 현장의 담당 표시(담당자 고르기 줄) */
+const SiteHit = () => <span className="shrink-0 rounded bg-brand-50 px-1 text-[10.5px] font-medium text-brand-700" data-testid="site-hit">현장 담당</span>;
 /** 대표 12/04: 내 사람 목록 밖의 본사 사람(업무 요청 전용)에 붙는 작은 표시 — 이 사람의 다른 업무·일정은 보이지 않는다 */
 export function HqTag({ p }: { p: TaskPerson }) {
   return p.ask ? <span className="shrink-0 rounded bg-slate-100 px-1 text-[10.5px] font-medium text-ink-2" data-testid="hq-tag" title="본사 직원 — 업무를 요청할 수 있어요(이 사람의 다른 업무는 보이지 않습니다)">본사</span> : null;
@@ -152,8 +174,8 @@ export function AssigneePicker({ value, name, onChange, size = 24, role = '담�
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const all = useTaskPeople(); // 대표 12/04: 담당자 고르기에는 본사 사람도(업무 요청) — 요청자 고르기는 내 사람 목록 그대로
-  const people = [...(role === '담당자' ? all : dir.users)].sort(byMeThenName(user.id));
-  const shown = people.filter((u) => !q || u.name.includes(q) || (u.title ?? '').includes(q));
+  const ss = useSiteSort([...(role === '담당자' ? all : dir.users)].sort(byMeThenName(user.id)));
+  const shown = ss.sorted.filter((u) => ss.match(u, q));
   const cur = all.find((u) => u.id === value);
   const ref = useRef<HTMLButtonElement>(null);
   return (
@@ -163,11 +185,12 @@ export function AssigneePicker({ value, name, onChange, size = 24, role = '담�
         <Avatar id={value} name={cur?.name ?? name ?? null} size={size} />{withName && <span className="truncate">{cur?.name ?? name ?? '없음'}{cur?.title && <span className="hidden text-ink-3 sm:inline"> · {cur.title}</span>}</span>}
       </button>
       <Popover open={open} onClose={() => setOpen(false)} anchor={ref} title={`${role} 선택`}>
+        {role === '담당자' && ss.el}
         <input autoFocus={typeof window !== 'undefined' && window.innerWidth >= 640} className="mb-1 w-full rounded-input border border-line px-2 py-1 text-sm" placeholder="이름·직책 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="담당자 검색" />
         <div className="max-h-60 overflow-y-auto">
           {shown.map((u) => (
-            <button key={u.id} type="button" onClick={() => { onChange(u.id); setOpen(false); }} className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-sm hover:bg-slate-50">
-              <Avatar id={u.id} name={u.name} size={22} /><span className="min-w-0 flex-1">{u.name}{u.id === user.id ? ' (나)' : ''} <RoleBadge role={u.role} guest={u.is_demo} />{u.title && <span className="text-xs text-ink-3"> · {u.title}</span>}</span><HqTag p={u} />{u.id === value && <Check className="size-4 text-accent-600" />}
+            <button key={u.id} type="button" onClick={() => { onChange(u.id); setOpen(false); }} className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-sm hover:bg-slate-50" data-testid="assignee-option">
+              <Avatar id={u.id} name={u.name} size={22} /><span className="min-w-0 flex-1">{u.name}{u.id === user.id ? ' (나)' : ''} <RoleBadge role={u.role} guest={u.is_demo} />{u.title && <span className="text-xs text-ink-3"> · {u.title}</span>}</span>{ss.hit(u) && <SiteHit />}<HqTag p={u} />{u.id === value && <Check className="size-4 text-accent-600" />}
             </button>
           ))}
         </div>
@@ -184,8 +207,8 @@ export function MultiAssigneePicker({ values, onChange, mode = 'together', onMod
   const [q, setQ] = useState('');
   const ref = useRef<HTMLButtonElement>(null);
   const all = useTaskPeople();
-  const people = [...all].sort(byMeThenName(user.id));
-  const shown = people.filter((u) => !q || u.name.includes(q) || (u.title ?? '').includes(q));
+  const ss = useSiteSort([...all].sort(byMeThenName(user.id)));
+  const shown = ss.sorted.filter((u) => ss.match(u, q));
   const names = values.map((id) => all.find((u) => u.id === id)?.name ?? '').filter(Boolean);
   const label = !values.length ? '없음' : values.length === 1 ? names[0] : `${names[0]} 외 ${values.length - 1}명`;
   return (
@@ -199,12 +222,13 @@ export function MultiAssigneePicker({ values, onChange, mode = 'together', onMod
         {onMode && values.length > 1 && <div className="mb-1 flex flex-wrap gap-2 px-2 text-xs" role="radiogroup" aria-label="여러 명 방식">
           <label className="flex items-center gap-1"><input type="radio" name="inlineMultiMode" checked={mode === 'together'} onChange={() => onMode('together')} data-testid="inline-multi-together" />함께 담당(1건)</label>
           <label className="flex items-center gap-1"><input type="radio" name="inlineMultiMode" checked={mode === 'each'} onChange={() => onMode('each')} data-testid="inline-multi-each" />각자 1건씩</label></div>}
+        {ss.el}
         <input autoFocus={typeof window !== 'undefined' && window.innerWidth >= 640} className="mb-1 w-full rounded-input border border-line px-2 py-1 text-sm" placeholder="이름·직책 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="담당자 검색" />
         <div className="max-h-60 overflow-y-auto">
           {shown.map((u) => { const on = values.includes(u.id); return (
-            <button key={u.id} type="button" role="menuitemcheckbox" aria-checked={on} onClick={() => onChange(on ? values.filter((x) => x !== u.id) : [...values, u.id])} className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-sm hover:bg-slate-50">
+            <button key={u.id} type="button" role="menuitemcheckbox" aria-checked={on} onClick={() => onChange(on ? values.filter((x) => x !== u.id) : [...values, u.id])} className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-sm hover:bg-slate-50" data-testid="assignee-option">
               <span className={cx('flex size-4 items-center justify-center rounded border', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300')}>{on && <Check className="size-3" />}</span>
-              <Avatar id={u.id} name={u.name} size={22} /><span className="min-w-0 flex-1">{u.name}{u.id === user.id ? ' (나)' : ''} <RoleBadge role={u.role} guest={u.is_demo} />{u.title && <span className="text-xs text-ink-3"> · {u.title}</span>}</span><HqTag p={u} />
+              <Avatar id={u.id} name={u.name} size={22} /><span className="min-w-0 flex-1">{u.name}{u.id === user.id ? ' (나)' : ''} <RoleBadge role={u.role} guest={u.is_demo} />{u.title && <span className="text-xs text-ink-3"> · {u.title}</span>}</span>{ss.hit(u) && <SiteHit />}<HqTag p={u} />
             </button>); })}
         </div>
         {values.length > 0 && <button type="button" onClick={() => onChange([])} className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-sm text-ink-2 hover:bg-slate-50"><UserRound className="size-4" />담당자 없음</button>}
@@ -220,7 +244,8 @@ function CollabPeople({ values, onChange, nudge }: { values: string[]; onChange:
   const [q, setQ] = useState('');
   const box = useRef<HTMLDivElement>(null);
   const people = [...useTaskPeople()].sort(byMeThenName(user.id));
-  const shown = people.filter((u) => !q || u.name.includes(q) || (u.title ?? '').includes(q));
+  const ss = useSiteSort(people);
+  const shown = ss.sorted.filter((u) => ss.match(u, q));
   // 한 명만 고르고 저장을 누르면: 칸을 보이게 하고 아직 안 고른 첫 사람에 초점
   useEffect(() => { if (!nudge || !box.current) return; box.current.scrollIntoView({ block: 'nearest' }); (box.current.querySelector('button[aria-pressed="false"]') as HTMLButtonElement | null)?.focus(); }, [nudge]);
   return (
@@ -229,6 +254,7 @@ function CollabPeople({ values, onChange, nudge }: { values: string[]; onChange:
         <span className="text-xs font-semibold text-ink">함께 맡을 사람</span>
         <span className={cx('text-[11px]', values.length < 2 ? 'text-violet-700' : 'text-ink-3')} data-testid="collab-people-count">{values.length}명 선택 · 2명 이상, 처음 고른 사람이 주 담당</span>
         {people.length > 8 && <input className="h-7 w-32 rounded-input border border-line px-2 text-xs" placeholder="이름·직책 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="함께 맡을 사람 검색" />}
+        {ss.el && <span className="w-44 [&>select]:mb-0 [&>select]:h-7 [&>select]:text-xs">{ss.el}</span>}
       </div>
       <div ref={box} className="flex max-h-[7.5rem] flex-wrap gap-1.5 overflow-y-auto" role="group" aria-label="함께 맡을 사람">
         {shown.map((u) => { const on = values.includes(u.id); const i = values.indexOf(u.id); return (

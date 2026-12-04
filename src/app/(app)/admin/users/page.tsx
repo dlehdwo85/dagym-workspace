@@ -21,6 +21,7 @@ import { ContractsTab, SendContractModal, type ContractPreset } from '@/componen
 import { JoinLinkPanel } from '@/components/admin/JoinLinkPanel';
 import { SameNameWarn } from '@/components/admin/SameName';
 import { nameKey } from '@/lib/sameName';
+import { siteLabel } from '@/lib/siteLabel';
 
 const STATUS: Record<string, string> = { invited: '초대됨', active: '사용 중', disabled: '사용 중지', left: '퇴사' };
 
@@ -73,6 +74,9 @@ function Users() {
   const [link, setLink] = useState('');
   const [mailRes, setMailRes] = useState<{ mail: string; to: string } | null>(null); // 대표 11/20 #1083: 방금 만든 초대의 메일 결과(보냄·못 보냄)
   const [edit, setEdit] = useState<any>(null);
+  // #212 담당 현장 — 현장 목록(지점 보고의 목록)이 있는 회사만. 표시·담당 후보 정렬용이고 보는 권한과는 따로
+  const sites = dir.sites ?? [];
+  const siteRefs = (ids?: string[]) => (ids ?? []).map((id) => sites.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x);
   const [contract, setContract] = useState<ContractPreset | null>(null); // #116 전자계약서 보내기(초대 직후·줄 버튼)
   const [withContract, setWithContract] = useState(false);
   const [sameOk, setSameOk] = useState(false); // #211 ③-1 같은 이름 계정 확인
@@ -109,7 +113,7 @@ function Users() {
     const lostIds = new Set(lostLeads(edit).map((t: any) => t.id));
     const newLeads = Object.entries((edit.newLeads ?? {}) as Record<string, string>).filter(([tid, uid]) => uid && lostIds.has(tid)).map(([teamId, userId]) => ({ teamId, userId }));
     try {
-      const r = await api(`/api/admin/users/${edit.id}`, { method: 'PATCH', body: { name: edit.name, title: edit.title, titleShort: edit.title_short ?? null, role: edit.role, status: edit.status === 'invited' ? undefined : edit.status, orgUnitIds: edit.org_unit_ids , ...(edit.teamIds ? { teamIds: edit.teamIds, primaryTeamId: edit.primaryTeamId ?? null } : {}), ...(newLeads.length ? { newLeads } : {})} });
+      const r = await api(`/api/admin/users/${edit.id}`, { method: 'PATCH', body: { name: edit.name, title: edit.title, titleShort: edit.title_short ?? null, role: edit.role, status: edit.status === 'invited' ? undefined : edit.status, orgUnitIds: edit.org_unit_ids , ...(edit.teamIds ? { teamIds: edit.teamIds, primaryTeamId: edit.primaryTeamId ?? null } : {}), ...(newLeads.length ? { newLeads } : {}), ...(sites.length && !edit.is_demo ? { siteIds: edit.siteIds ?? edit.site_ids ?? [] } : {})} });
       const empty: { name: string; kind: string }[] = r?.leadless ?? [];
       if (empty.length) toast.info(`저장했습니다 — ${empty.map((t) => `${t.name}의 ${leadTitle(t.kind)}`).join(', ')}${iGa(leadTitle(empty[empty.length - 1].kind))} 비었습니다. 부서·팀 탭에서 정하세요`);
       else toast.ok('저장했습니다');
@@ -187,7 +191,7 @@ function Users() {
             <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr><th className="p-2">이름</th><th className="p-2">권한</th><th className="p-2">소속</th><th className="p-2">상태</th><th className="p-2">최근 로그인</th><th className="p-2"></th></tr></thead>
             <tbody className="divide-y">{data!.users.filter((u: any) => (showDemo || !u.is_demo) && u.status !== 'left').map((u) => (
               <tr key={u.id} className={cx(u.status !== 'active' && u.status !== 'invited' && 'text-slate-400')}>
-                <td className="p-2"><div className="font-medium">{u.name}{u.is_demo && <span className="ml-1.5 rounded bg-amber-100 px-1.5 text-[11px] font-medium text-amber-800">심사용</span>}{!u.has_password && u.social?.length > 0 && <span className="ml-1.5 rounded bg-sky-50 px-1.5 text-[11px] font-medium text-sky-800" title="아이폰 앱은 이메일·비밀번호로만 로그인합니다 — 아이폰을 쓰면 [재설정 링크]로 비밀번호를 만들게 해 주세요" data-testid="user-social-only">{u.social.map((p: string) => ({ kakao: '카카오', naver: '네이버', google: 'Google', apple: 'Apple' } as Record<string, string>)[p] ?? p).join('·')}만 · 비밀번호 없음</span>}</div><div className="text-xs text-slate-500">{u.email}{u.title ? ` · ${u.title}` : ''}{u.title_short ? ` (${u.title_short})` : ''}</div></td>
+                <td className="p-2"><div className="font-medium">{u.name}{u.is_demo && <span className="ml-1.5 rounded bg-amber-100 px-1.5 text-[11px] font-medium text-amber-800">심사용</span>}{!u.has_password && u.social?.length > 0 && <span className="ml-1.5 rounded bg-sky-50 px-1.5 text-[11px] font-medium text-sky-800" title="아이폰 앱은 이메일·비밀번호로만 로그인합니다 — 아이폰을 쓰면 [재설정 링크]로 비밀번호를 만들게 해 주세요" data-testid="user-social-only">{u.social.map((p: string) => ({ kakao: '카카오', naver: '네이버', google: 'Google', apple: 'Apple' } as Record<string, string>)[p] ?? p).join('·')}만 · 비밀번호 없음</span>}</div><div className="text-xs text-slate-500">{u.email}{u.title ? ` · ${u.title}` : ''}{u.title_short ? ` (${u.title_short})` : ''}</div>{siteRefs(u.site_ids).length > 0 && <div className="text-xs text-brand-700" title={siteRefs(u.site_ids).map((x) => x.name).join(', ')} data-testid="user-sites">담당 현장 · {siteLabel(siteRefs(u.site_ids))}</div>}</td>
                 <td className="p-2"><span className="flex items-center gap-1.5"><RoleBadge role={u.role} guest={u.is_demo} size="sm" /><span className="text-xs text-ink-2">{T.role[u.role as Role]}</span></span></td>
                 <td className="p-2 text-xs">{(u.teams ?? []).length ? (u.teams as any[]).map((t, i) => <span key={t.id} className="mr-1.5 inline-flex items-center gap-0.5"><TeamPath path={t.path} />{t.primary && (u.teams as any[]).length > 1 && <span className="rounded bg-brand-50 px-1 text-[10px] text-brand-700">주</span>}{t.lead && <LeadChip kind={t.kind} />}{i < (u.teams as any[]).length - 1 ? '' : ''}</span>) : <span className="text-ink-3">{u.org_unit_ids.map(unitName).join(', ') || '-'}</span>}</td>
                 <td className="p-2" data-testid="user-status">{u.status === 'left' && u.left_at ? `퇴사(${u.left_at.slice(5).replace('-', '/')})` : u.status === 'disabled' && !u.has_password && !u.last_login_at ? '초대 취소됨' : STATUS[u.status]}{u.status === 'invited' && u.invite_expires_at && <div className="text-xs text-slate-400">만료 {fmtDateTime(u.invite_expires_at)}</div>}{u.status === 'invited' && u.invite_mail?.status && u.invite_mail.status !== 'off' && <div className={cx('text-xs', u.invite_mail.status === 'failed' ? 'text-red-600' : 'text-slate-400')} data-testid="user-invite-mail">{u.invite_mail.status === 'failed' ? '초대 메일 못 보냄 — 링크를 직접 전달' : u.invite_mail.status === 'sent' ? `메일 보냄${u.invite_mail.at ? ` ${fmtDateTime(u.invite_mail.at)}` : ''}` : '메일 안 보냄(시험 환경)'}</div>}{u.status === 'left' && u.rejoin_until && u.rejoin_until >= todayK && <div className="text-xs text-slate-400">복직 가능 ~{u.rejoin_until.slice(5).replace('-', '/')}</div>}</td>
@@ -276,6 +280,13 @@ function Users() {
           <fieldset data-testid="edit-teams"><legend className="mb-1 text-xs font-medium text-slate-600">소속</legend>
             <TeamPicker testid="edit-team" teamIds={edit.teamIds ?? (edit.teams ?? []).map((t: any) => t.id)} primaryTeamId={edit.primaryTeamId ?? (edit.teams ?? []).find((t: any) => t.primary)?.id ?? null}
               onChange={({ teamIds, primaryTeamId }) => setEdit({ ...edit, teamIds, primaryTeamId })} /></fieldset>
+          {sites.length > 0 && !edit.is_demo && (() => { const cur: string[] = edit.siteIds ?? edit.site_ids ?? []; return (
+            <fieldset data-testid="edit-sites"><legend className="mb-1 text-xs font-medium text-slate-600">담당 현장 <span className="font-normal text-ink-3">(고르지 않아도 됩니다 · 이름 옆 표시와 담당자 고르기 순서에만 쓰고, 보는 권한은 위 소속 그대로)</span></legend>
+              <div className="flex flex-wrap gap-1.5">{sites.map((x) => { const on = cur.includes(x.id); return (
+                <label key={x.id} className={cx('inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs', on ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-line text-ink-2')} data-testid="edit-site" data-name={x.name}>
+                  <input type="checkbox" className="sr-only" checked={on} onChange={() => setEdit({ ...edit, siteIds: on ? cur.filter((y) => y !== x.id) : sites.map((y) => y.id).filter((y) => y === x.id || cur.includes(y)) })} />{x.name}</label>); })}</div>
+              {cur.length > 1 && <p className="mt-1 text-[11px] text-ink-3">이름 옆에는 &lsquo;{siteLabel(siteRefs(cur))}&rsquo;로 보입니다 — 줄임 이름은 [보고 → 고객사 보고(지점) → 보고 지점]에서 고칩니다</p>}
+            </fieldset>); })()}
           {lostLeads(edit).length > 0 && (
             <div className="space-y-1 rounded-input border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900" data-testid="lead-loss">
               {lostLeads(edit).map((t: any) => {

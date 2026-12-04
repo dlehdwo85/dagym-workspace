@@ -190,6 +190,7 @@ export async function deleteUser(actor: SessionUser, id: string, ip: string | nu
     await tx`delete from team_members where user_id = ${id}`;
     await tx`delete from team_view_grants where user_id = ${id}`;
     await tx`delete from memberships where user_id = ${id}`;
+    await tx`delete from user_sites where user_id = ${id}`; // #212 담당 현장
     await audit(tx, actor.id, 'user.delete', 'user', id, { name: u.name, email: u.email, status: u.status, role: u.role }, ip);
   });
   return { ok: true };

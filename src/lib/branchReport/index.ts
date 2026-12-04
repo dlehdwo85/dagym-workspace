@@ -74,12 +74,14 @@ export async function branchHome(u: SessionUser, q: { siteId?: string | null }) 
 export async function branchSetup(u: SessionUser) {
   requireOn(u); if (!isAdmin(u)) throw forbidden('관리자만 정할 수 있습니다');
   const sql = db();
-  const sites = await sql<any[]>`select s.id, s.name, s.hidden, s.writer_user_id, s.reviewer_user_id, (select count(*)::int from branch_reports r where r.site_id = s.id) as reports
+  const sites = await sql<any[]>`select s.id, s.name, s.short_name, s.hidden, s.writer_user_id, s.reviewer_user_id, (select count(*)::int from branch_reports r where r.site_id = s.id) as reports
     from branch_sites s where s.tenant = ${tenantOf(u)} order by s.sort, s.name`;
   const users = await sql<any[]>`select id, name, title, role from users where tenant = ${tenantOf(u)} and status in ('active', 'invited') and not is_demo order by name`;
   return { sites, users };
 }
 export const setupInput = z.object({ sites: z.array(z.object({ id: z.string().uuid().optional(), name: z.string().trim().min(1).max(60), hidden: z.boolean().default(false),
+  /** #212 줄임 이름(담당 현장이 2곳 이상일 때 'A·B') — 비우면 자동 제안. 보내지 않으면 지금 값 그대로 */
+  shortName: z.string().trim().max(12).nullable().optional(),
   writerUserId: z.string().uuid().nullable().optional(), reviewerUserId: z.string().uuid().nullable().optional() })).max(100) });
 export async function saveBranchSetup(u: SessionUser, i: z.infer<typeof setupInput>, ip: string | null) {
   requireOn(u); if (!isAdmin(u)) throw forbidden('관리자만 정할 수 있습니다');
@@ -98,7 +100,8 @@ export async function saveBranchSetup(u: SessionUser, i: z.infer<typeof setupInp
     await tx`update branch_sites set name = '~' || id::text where tenant = ${tn}`; // 이름 바꾸기·맞바꾸기에서 이름 겹침(unique) 피하기
     let n = 0;
     for (const [k, x] of i.sites.entries()) {
-      const v = { name: names[k], hidden: x.hidden, sort: n++, writer_user_id: x.writerUserId ?? null, reviewer_user_id: x.reviewerUserId ?? null };
+      const v = { name: names[k], hidden: x.hidden, sort: n++, writer_user_id: x.writerUserId ?? null, reviewer_user_id: x.reviewerUserId ?? null,
+        ...(x.shortName !== undefined ? { short_name: x.shortName || null } : {}) };
       if (x.id) await tx`update branch_sites set ${tx(v)} where id = ${x.id}`;
       else await tx`insert into branch_sites ${tx({ ...v, tenant: tn })}`;
     }
