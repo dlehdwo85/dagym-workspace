@@ -10,13 +10,11 @@ const waitText = async (pg, s, ms = 15000) => { await pg.waitForFunction(([code,
 export async function docsCoedit({ browser, owner, staff, ctx, sql, BASE, SHOTS, login }) {
   // 만들기
   await owner.goto(BASE + '/library');
-  // 293차 #837: 대표도 새 문서 기본 올릴 곳 = 주 팀 — 앞 단계에서 대표가 팀에 들어가 있으면 그 팀 밖 직원은 못 연다 → 함께 쓸 문서는 '회사 전체'로
-  // CI 11/20(e839445): 직원 화면이 문서를 404 로 받음 — 화면이 자리 잡는 동안(공간·범위가 정해질 때) '올릴 곳' 선택이 기본값(주 팀)으로 되돌아가 팀 문서로 만들어진 것 → 고른 값이 남아 있는지 보고 만들고, 만든 뒤 회사 전체 문서인지 확인
-  const upSel = owner.getByTestId('library-upload-to');
-  for (let i = 0; i < 6; i++) { await upSel.selectOption('company'); await owner.waitForTimeout(400); if ((await upSel.inputValue()) === 'company') break; }
+  // #179(대표 12/04 확정 A): 올릴 곳 = 지금 보고 있는 조직 폴더 — 자료실은 늘 '회사 공통'에서 열리므로 함께 쓸 문서가 회사 공통 문서로 만들어진다
+  // (그 전 293차 #837 에서는 기본 올릴 곳이 주 팀이어서 '올릴 곳' 고르기로 회사 전체를 골랐다 — 고르기가 없어져 화면이 자리 잡는 동안 되돌아가던 흔들림도 없어짐)
+  await owner.locator('[data-testid="library-roots"] [data-root="company"][aria-current="true"]').waitFor({ timeout: 20_000 });
   await owner.getByTestId('library-new-doc').click();
   await owner.getByLabel('문서 제목').fill('E2E 공동 편집 회의록');
-  assert.equal(await upSel.inputValue(), 'company', '올릴 곳 = 회사 전체');
   await owner.getByTestId('folder-save').click();
   await owner.waitForURL(/\/library\/doc\//);
   const id = owner.url().split('/').pop();
