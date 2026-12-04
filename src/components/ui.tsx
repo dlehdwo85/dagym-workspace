@@ -280,7 +280,8 @@ function useBadge(id: string | null | undefined) {
   return id && badgeCache ? { label: badgeCache.people[id] ?? null, site: badgeCache.sites[id] ?? null, full: badgeCache.siteNames[id] ?? null } : null;
 }
 
-export function Avatar({ name, id, size = 24, className, ring, badge = true }: { name: string | null | undefined; id?: string | null; size?: number; className?: string; ring?: boolean; badge?: boolean }) {
+/** wide: 담당자별 묶음 머리처럼 자리가 있는 곳 — '직책 · 담당 현장'을 PC 에선 자르지 않음(#220 데스크톱 12/05 '묶음 머리 현장 2곳 글자가 1366폭에서도 잘림') */
+export function Avatar({ name, id, size = 24, className, ring, badge = true, wide }: { name: string | null | undefined; id?: string | null; size?: number; className?: string; ring?: boolean; badge?: boolean; wide?: boolean }) {
   const b = useBadge(badge && !ring && name ? id : null);
   const site = b?.site ?? null;
   const label = [b?.label, site].filter(Boolean).join(' · ') || null; // #212: '직책 · 담당 현장'
@@ -307,7 +308,7 @@ export function Avatar({ name, id, size = 24, className, ring, badge = true }: {
   return (
     <span className={clsx('inline-flex min-w-0 shrink-0 items-center gap-1', className)} title={`${name} · ${full}`} data-testid="avatar-badge" data-site={site ?? undefined}
       onTouchStart={() => { end(); press.current = setTimeout(() => toast.info(`${name} · ${full}`), 500); }} onTouchEnd={end} onTouchMove={end}>
-      {withPres}<span className={clsx('truncate text-[10px] font-medium leading-none text-ink-3', site ? 'max-w-[6.5rem]' : 'max-w-[4.5rem]')}>{label}</span>
+      {withPres}<span className={clsx('truncate text-[10px] font-medium leading-none text-ink-3', wide ? 'max-w-[45vw] sm:max-w-none' : site ? 'max-w-[6.5rem]' : 'max-w-[4.5rem]')} data-testid="avatar-badge-text">{label}</span>
     </span>
   );
 }

@@ -1,10 +1,11 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { showTask } from './TaskPanelHost';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, broadcastRefresh, useApi } from './client';
 import { Button, Field, Modal, cx, fmtMinutes, inputCls, toast, todayStr } from './ui';
 import { UserSelect } from './pickers';
+import { OthersBtn, TeamPeopleCtx, useTeamScope, type TeamScope } from './teamScope';
 import { BellChip, RepeatChip, ReviewChip, noteAway, quickDueChoices, voiceInput } from './TaskQuick';
 import { LibraryPickModal } from './Attachments';
 import { VoiceButton } from './voice';
@@ -119,6 +120,17 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
   const day = avail.data?.days?.[0];
   const taskPeople = useTaskPeople(); // 대표 12/04: 담당자 고르기에는 본사 사람도(업무 요청)
   const who = taskPeople.find((x) => x.id === f.assigneeId)?.name;
+  // #220(대표 12/05 '본사에서 업무 추가하려는데 다른 팀원들도 전부 다 보임'): 업무 화면에서 고른 팀(또는 이 창에서 직접 고른 팀)의 사람만 먼저 —
+  //   담당·함께 맡을 사람 모두 [다른 팀 사람 보기]로 전원(본사 → 다른 팀장에게 내리는 길은 그대로). 팀을 안 고른 화면은 예전처럼 전원
+  const tctx = useContext(TeamPeopleCtx);
+  const scopeId: string | null = f.teamTouched ? (f.teamId || null) : (defaults?.teamId ?? null);
+  const scope = useMemo<TeamScope | null>(() => {
+    if (!scopeId) return null;
+    if (tctx?.teamId === scopeId) return tctx; // 업무 화면의 '아래 팀 포함'까지 같게
+    const t = teams.data?.teams.find((x) => x.id === scopeId);
+    return t ? { teamId: t.id, name: t.name, ids: new Set(t.members.map((m) => m.id)) } : null;
+  }, [scopeId, tctx, teams.data]);
+  const multiTs = useTeamScope(taskPeople, [f.assigneeId, ...(f.more ?? [])], undefined, scope);
   const parsed = (f.title ?? '').trim().length > 3 ? parseTaskText(f.title, dir.users, todayStr(), projects.data?.projects ?? []) : null;
   // 검수 20: 인식 결과는 "적용" 없이 바로 칩에 반영, 저장할 때 제목에서 그 말을 뺀다 (✕ 로 끌 수 있음)
   const [noAuto, setNoAuto] = useState(false);
@@ -312,7 +324,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
           {/* 검수 20: 마감·담당·요청도 같은 칩 줄에 */}
           <label className="inline-flex items-center gap-1 text-[11px] text-ink-3">마감<input type="date" className="min-h-8 rounded-md border border-line bg-white px-1.5 text-xs text-ink" value={f.dueDate ?? ''} onChange={(e) => set('dueDate')(e.target.value)} aria-label="마감일" /></label>
           {f.dueDate && <TimePick className="min-h-8 rounded-md border border-line bg-white px-1.5 text-xs" value={f.dueTime} onChange={(v) => set('dueTime')(v ?? '')} ariaLabel="마감 시각" />}
-          <label className="inline-flex items-center gap-1 text-[11px] text-ink-3">담당<UserSelect className="min-h-8 max-w-[8.5rem] rounded-md border border-line bg-white px-1.5 text-xs text-ink" ariaLabel="담당자" value={f.assigneeId} onChange={set('assigneeId')} ask /></label>
+          <label className="inline-flex items-center gap-1 text-[11px] text-ink-3">담당<UserSelect className="min-h-8 max-w-[8.5rem] rounded-md border border-line bg-white px-1.5 text-xs text-ink" ariaLabel="담당자" value={f.assigneeId} onChange={set('assigneeId')} ask scope={scope} /></label>
           {/* 대표(10/16): 요청자 = 로그인한 사람 고정(고르는 칸 없음) */}
           <RepeatChip value={f.rrule ?? null} anchorDate={f.dueDate || null} onChange={set('rrule')} />
           <BellChip value={f.remind ?? null} onChange={set('remind')} />
@@ -337,13 +349,14 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
                   <label className="flex items-center gap-1"><input type="radio" name="multiMode" checked={f.multiMode !== 'each'} onChange={() => set('multiMode')('together')} data-testid="multi-together" />함께 담당(업무 1개 · 각자 완료, 모두 끝나면 완료)</label>
                   <label className="flex items-center gap-1"><input type="radio" name="multiMode" checked={f.multiMode === 'each'} onChange={() => set('multiMode')('each')} data-testid="multi-each" />각자 1건씩(사람마다 따로)</label>
                 </div>
-                {taskPeople.map((x) => {
+                {multiTs.list.map((x) => {
                   const on = (f.more ?? []).includes(x.id) || x.id === f.assigneeId;
                   return <button key={x.id} type="button" aria-pressed={on} disabled={x.id === f.assigneeId}
                     onClick={() => set('more')(on ? (f.more ?? []).filter((y: string) => y !== x.id) : [...(f.more ?? []), x.id])}
                     className={cx('rounded-full border px-2.5 py-1 text-xs font-medium', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-line bg-white text-ink-2')}>{x.name}{x.ask ? ' (본사)' : ''}</button>;
                 })}
-                <button type="button" className="rounded-full px-2 py-1 text-xs text-ink-2 underline" onClick={() => set('more')(dir.users.filter((x) => x.id !== f.assigneeId).map((x) => x.id))}>전체 선택</button>
+                <OthersBtn ts={multiTs} />
+                <button type="button" className="rounded-full px-2 py-1 text-xs text-ink-2 underline" onClick={() => set('more')((multiTs.scope ? multiTs.list : dir.users).filter((x) => x.id !== f.assigneeId).map((x) => x.id))}>{multiTs.scope && !multiTs.wide ? `${multiTs.scope.name} 전체 선택` : '전체 선택'}</button>
               </div>
             )}
           </div>

@@ -13,6 +13,7 @@ import { api, broadcastRefresh, useApi } from './client';
 import { useSession, useTaskPeople, type TaskPerson } from './session';
 import { Avatar, Button, DueChip, Modal, cx, inputCls, toast, todayStr } from './ui';
 import { showTask } from './TaskPanelHost';
+import { OthersBtn, useTeamScope } from './teamScope';
 
 const addDays = (d: string, n: number) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 /** 마감 빠른 선택: 오늘 · 내일 · 이번 주 금요일 · 다음 주 월요일 */
@@ -82,6 +83,16 @@ export function Popover({ open, onClose, anchor, children, width = 224, title }:
       <div role="dialog" aria-label={title} data-popover className="fixed z-[71] animate-fade-up overflow-y-auto overscroll-contain rounded-card border border-line bg-white p-1 shadow-pop" style={{ ...pos, width }} onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>{children}</div>
     </>,
     document.body,
+  );
+}
+
+/** #220 ③: 고르기 목록 이름은 자르지도 꺾지도 않는다 — 직함·현장은 아래 줄에서 줄여 보인다 */
+function PersonLabel({ u, me }: { u: { name: string; role?: string | null; is_demo?: boolean | null; title?: string | null }; me: boolean }) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="flex items-center gap-1"><span className="whitespace-nowrap" data-testid="option-name">{u.name}{me ? ' (나)' : ''}</span><RoleBadge role={u.role} guest={u.is_demo} /></span>
+      {u.title && <span className="block truncate text-xs text-ink-3" title={u.title}>{u.title}</span>}
+    </span>
   );
 }
 
@@ -175,7 +186,8 @@ export function AssigneePicker({ value, name, onChange, size = 24, role = '담�
   const [q, setQ] = useState('');
   const all = useTaskPeople(); // 대표 12/04: 담당자 고르기에는 본사 사람도(업무 요청) — 요청자 고르기는 내 사람 목록 그대로
   const ss = useSiteSort([...(role === '담당자' ? all : dir.users)].sort(byMeThenName(user.id)));
-  const shown = ss.sorted.filter((u) => ss.match(u, q));
+  const ts = useTeamScope(ss.sorted, [value], (u) => ss.match(u, q), role === '담당자' ? undefined : null); // #220 고른 팀 사람 먼저
+  const shown = ts.list.filter((u) => ss.match(u, q));
   const cur = all.find((u) => u.id === value);
   const ref = useRef<HTMLButtonElement>(null);
   return (
@@ -190,10 +202,12 @@ export function AssigneePicker({ value, name, onChange, size = 24, role = '담�
         <div className="max-h-60 overflow-y-auto">
           {shown.map((u) => (
             <button key={u.id} type="button" onClick={() => { onChange(u.id); setOpen(false); }} className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-sm hover:bg-slate-50" data-testid="assignee-option">
-              <Avatar id={u.id} name={u.name} size={22} /><span className="min-w-0 flex-1">{u.name}{u.id === user.id ? ' (나)' : ''} <RoleBadge role={u.role} guest={u.is_demo} />{u.title && <span className="text-xs text-ink-3"> · {u.title}</span>}</span>{ss.hit(u) && <SiteHit />}<HqTag p={u} />{u.id === value && <Check className="size-4 text-accent-600" />}
+              <Avatar id={u.id} name={u.name} size={22} badge={false} /><PersonLabel u={u} me={u.id === user.id} />{ss.hit(u) && <SiteHit />}<HqTag p={u} />{u.id === value && <Check className="size-4 text-accent-600" />}
             </button>
           ))}
+          {!shown.length && <p className="px-2 py-1.5 text-xs text-ink-3">찾는 사람이 없습니다</p>}
         </div>
+        <div className="px-1 pt-1 empty:hidden"><OthersBtn ts={ts} q={q} /></div>
         {value && role === '담당자' && <button type="button" onClick={() => { onChange(null); setOpen(false); }} className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-sm text-ink-2 hover:bg-slate-50"><UserRound className="size-4" />담당자 없음</button>}
       </Popover>
     </span>
@@ -208,7 +222,8 @@ export function MultiAssigneePicker({ values, onChange, mode = 'together', onMod
   const ref = useRef<HTMLButtonElement>(null);
   const all = useTaskPeople();
   const ss = useSiteSort([...all].sort(byMeThenName(user.id)));
-  const shown = ss.sorted.filter((u) => ss.match(u, q));
+  const ts = useTeamScope(ss.sorted, values, (u) => ss.match(u, q)); // #220
+  const shown = ts.list.filter((u) => ss.match(u, q));
   const names = values.map((id) => all.find((u) => u.id === id)?.name ?? '').filter(Boolean);
   const label = !values.length ? '없음' : values.length === 1 ? names[0] : `${names[0]} 외 ${values.length - 1}명`;
   return (
@@ -228,9 +243,11 @@ export function MultiAssigneePicker({ values, onChange, mode = 'together', onMod
           {shown.map((u) => { const on = values.includes(u.id); return (
             <button key={u.id} type="button" role="menuitemcheckbox" aria-checked={on} onClick={() => onChange(on ? values.filter((x) => x !== u.id) : [...values, u.id])} className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-sm hover:bg-slate-50" data-testid="assignee-option">
               <span className={cx('flex size-4 items-center justify-center rounded border', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300')}>{on && <Check className="size-3" />}</span>
-              <Avatar id={u.id} name={u.name} size={22} /><span className="min-w-0 flex-1">{u.name}{u.id === user.id ? ' (나)' : ''} <RoleBadge role={u.role} guest={u.is_demo} />{u.title && <span className="text-xs text-ink-3"> · {u.title}</span>}</span>{ss.hit(u) && <SiteHit />}<HqTag p={u} />
+              <Avatar id={u.id} name={u.name} size={22} badge={false} /><PersonLabel u={u} me={u.id === user.id} />{ss.hit(u) && <SiteHit />}<HqTag p={u} />
             </button>); })}
+          {!shown.length && <p className="px-2 py-1.5 text-xs text-ink-3">찾는 사람이 없습니다</p>}
         </div>
+        <div className="px-1 pt-1 empty:hidden"><OthersBtn ts={ts} q={q} /></div>
         {values.length > 0 && <button type="button" onClick={() => onChange([])} className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-sm text-ink-2 hover:bg-slate-50"><UserRound className="size-4" />담당자 없음</button>}
       </Popover>
     </span>
@@ -245,7 +262,8 @@ function CollabPeople({ values, onChange, nudge }: { values: string[]; onChange:
   const box = useRef<HTMLDivElement>(null);
   const people = [...useTaskPeople()].sort(byMeThenName(user.id));
   const ss = useSiteSort(people);
-  const shown = ss.sorted.filter((u) => ss.match(u, q));
+  const ts = useTeamScope(ss.sorted, values, (u) => ss.match(u, q)); // #220 고른 팀 사람만, [다른 팀 사람 보기]로 전원
+  const shown = ts.list.filter((u) => ss.match(u, q));
   // 한 명만 고르고 저장을 누르면: 칸을 보이게 하고 아직 안 고른 첫 사람에 초점
   useEffect(() => { if (!nudge || !box.current) return; box.current.scrollIntoView({ block: 'nearest' }); (box.current.querySelector('button[aria-pressed="false"]') as HTMLButtonElement | null)?.focus(); }, [nudge]);
   return (
@@ -258,13 +276,15 @@ function CollabPeople({ values, onChange, nudge }: { values: string[]; onChange:
       </div>
       <div ref={box} className="flex max-h-[7.5rem] flex-wrap gap-1.5 overflow-y-auto" role="group" aria-label="함께 맡을 사람">
         {shown.map((u) => { const on = values.includes(u.id); const i = values.indexOf(u.id); return (
-          <button key={u.id} type="button" aria-pressed={on} onClick={() => onChange(on ? values.filter((x) => x !== u.id) : [...values, u.id])} data-testid="collab-person"
-            title={i === 0 ? '주 담당' : undefined}
-            className={cx('inline-flex h-9 min-w-0 max-w-[11rem] shrink-0 items-center gap-1.5 rounded-full border pl-1 pr-2.5 text-xs sm:h-8', on ? 'border-brand-600 bg-brand-50 font-semibold text-brand-700' : 'border-line bg-white text-ink-2 hover:bg-slate-50')}>
-            <Avatar id={u.id} name={u.name} size={22} /><span className="min-w-0 truncate">{u.name}{u.id === user.id ? ' (나)' : ''}</span><HqTag p={u} />
+          <button key={u.id} type="button" aria-pressed={on} onClick={() => onChange(on ? values.filter((x) => x !== u.id) : [...values, u.id])} data-testid="collab-person" data-name={u.name}
+            title={[i === 0 ? '주 담당' : '', u.name, u.title].filter(Boolean).join(' · ')}
+            className={cx('inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border pl-1 pr-2.5 text-xs sm:h-8', on ? 'border-brand-600 bg-brand-50 font-semibold text-brand-700' : 'border-line bg-white text-ink-2 hover:bg-slate-50')}>
+            {/* #220(대표 12/05 '칩 이름이 잘려 누구인지 안 보임'): 이름은 자르지 않고, 직함·현장 글자는 칩에서 뺌(누르고 있으면·마우스를 올리면 전체) */}
+            <Avatar id={u.id} name={u.name} size={22} badge={false} /><span className="whitespace-nowrap" data-testid="collab-person-name">{u.name}{u.id === user.id ? ' (나)' : ''}</span><HqTag p={u} />
             {on && <Check className="size-3.5 shrink-0" aria-hidden />}
           </button>); })}
         {!shown.length && <span className="text-xs text-ink-3">찾는 사람이 없습니다</span>}
+        <OthersBtn ts={ts} q={q} />
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 'use client';
 import { dtf } from '@/lib/dtf';
+import { useTeamScope, type TeamScope } from './teamScope';
 import { RoleBadge } from '@/components/RoleBadge';
 import { useMemo, useState } from 'react';
 import { useMultiSite, useSession, useTaskPeople, useTerms, type TaskPerson } from './session';
@@ -40,14 +41,19 @@ export function UnitSelect({ value, onChange, allowEmpty, id, className }: { val
 }
 
 /** exclude: 목록에서 뺄 사람(#475 공동 담당 추가 — 주 담당·이미 붙은 사람은 골라도 아무 일이 없으니 안 보임) */
-export function UserSelect({ value, onChange, placeholder = '담당자 없음', id, className, ariaLabel, exclude, ask }: { value: string | null | undefined; onChange: (v: string | null) => void; placeholder?: string; id?: string; className?: string; ariaLabel?: string; exclude?: (string | null | undefined)[]; /** 대표 12/04: 업무 담당자 고르기 — 본사 사람(업무 요청 전용)도 목록에 */ ask?: boolean }) {
+export function UserSelect({ value, onChange, placeholder = '담당자 없음', id, className, ariaLabel, exclude, ask, scope = null }: { value: string | null | undefined; onChange: (v: string | null) => void; placeholder?: string; id?: string; className?: string; ariaLabel?: string; exclude?: (string | null | undefined)[]; /** 대표 12/04: 업무 담당자 고르기 — 본사 사람(업무 요청 전용)도 목록에 */ ask?: boolean;
+  /** #220: 고른 팀 사람만 먼저 — 맨 아래 '다른 팀 사람 보기'를 고르면 전원(값은 그대로) */ scope?: TeamScope | null }) {
   const { dir } = useSession();
   const taskPeople = useTaskPeople();
   const list: TaskPerson[] = ask ? taskPeople : dir.users;
+  const ts = useTeamScope(list, [value], undefined, scope);
   return (
-    <select id={id} className={className ?? inputCls} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} aria-label={ariaLabel}>
+    <select id={id} className={className ?? inputCls} value={value ?? ''} aria-label={ariaLabel} data-scoped={ts.scope && !ts.wide ? '1' : undefined}
+      onChange={(e) => { const v = e.target.value; if (v === '__others') ts.setWide(true); else if (v === '__team') ts.setWide(false); else onChange(v || null); }}>
       <option value="">{placeholder}</option>
-      {list.filter((u) => u.id === value || !exclude?.includes(u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}{u.title ? ` · ${u.title}` : ''}{u.ask ? ' (본사)' : ''}</option>)}
+      {ts.list.filter((u) => u.id === value || !exclude?.includes(u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}{u.title ? ` · ${u.title}` : ''}{u.ask ? ' (본사)' : ''}</option>)}
+      {ts.scope && ts.others > 0 && <option value="__others">— 다른 팀 사람 보기 ({ts.others}명) —</option>}
+      {ts.scope && ts.wide && <option value="__team">— {ts.scope.name} 사람만 보기 —</option>}
     </select>
   );
 }

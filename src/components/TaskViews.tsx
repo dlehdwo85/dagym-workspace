@@ -27,6 +27,7 @@ import { UnitSelect } from './pickers';
 import { TaskDetail } from './TaskDetail';
 import { PANEL_SWAP_EVENT } from './TaskPanelHost';
 import { keepScroll, useSheetBack } from './backClose';
+import { TeamPeopleCtx } from './teamScope';
 import { AddTeamCtx, AssigneePicker, DuePicker, ExtendDialog, extendRole, InlineAddTask, OrderMenu, Popover, PriorityPicker, isFresh, quickDues } from './TaskQuick';
 import { coOf, confirmFinishAll, multiOf, myPartDone, partMsg, partsOf, type Co } from './CoAssignees';
 import { CollabFaces, collabSort, isCollab } from './CollabTasks';
@@ -322,9 +323,10 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
   const hqSet = useHqSet();
   const [peopleOpen, setPeopleOpen] = useState(false);
   const teamList = useApi<{ teams: TeamRow[] }>('/api/teams'); // V14 8번 팀 필터
-  // #218(대표 12/05 '운영팀을 눌렀는데 본사 직원만 보임'): 팀 칩을 고르면 사람 칩·빈 묶음 = 그 팀(하위 팀 포함) 사람 — 고른 팀 장 → 하위 팀 장 → 이름순
-  //   [전체]·본사 화면 = 본사 사람 + 다른 팀 장(본사 → 팀장 지시용), [+n명]을 누르면 나머지 전원
-  const roster = useMemo(() => teamRoster(teamList.data?.teams ?? [], filters.teamId ?? '', dir.users, hqSet, hqSet.has(sess.user.id)), [teamList.data, filters.teamId, dir.users, hqSet, sess.user.id]);
+  // #218(대표 12/05 '운영팀을 눌렀는데 본사 직원만 보임'): 팀 칩을 고르면 사람 칩·빈 묶음 = 그 팀 사람 — 장 → 이름순
+  //   #220: 그 팀에 직접 속한 사람만(하위 팀은 '아래 팀 포함'을 켤 때) · [전체]·본사 화면 = 본사 사람 + 다른 팀 장(본사 → 팀장 지시용), [+n명]을 누르면 나머지 전원
+  const [withSub, setWithSub] = useState(false);
+  const roster = useMemo(() => teamRoster(teamList.data?.teams ?? [], filters.teamId ?? '', dir.users, hqSet, hqSet.has(sess.user.id), withSub), [teamList.data, filters.teamId, dir.users, hqSet, sess.user.id, withSub]);
   const peopleAll = peopleOpen ? roster.all : roster.base;
   const groupPeople = roster.groups;
   const people = peopleOpen ? peopleAll : peopleAll.filter((u, i) => i < roster.show || u.id === filters.assigneeId);
@@ -424,7 +426,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
           </div>
         )}
         {/* 대표(10/16): 보기 버튼과 직원 이름이 섞여 보임 → 직원 줄은 구분선·"직원별" 머리·둥근 이름표로 따로 */}
-        {people.length > 0 && (
+        {(people.length > 0 || roster.hasSub) && (
           <div className="flex items-center gap-2 border-t border-line pt-2" data-testid="people-row">
             <span className="shrink-0 text-[11px] font-semibold text-ink-3">직원별</span>
             <div className="chip-row -mr-3 flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 pr-3 sm:mr-0 sm:pr-0" data-testid="people-chips" aria-label="사람별 업무">
@@ -441,7 +443,14 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
                 <button type="button" data-testid="people-more" aria-expanded={peopleOpen} onClick={() => setPeopleOpen(!peopleOpen)}
                   className="inline-flex h-8 shrink-0 items-center rounded-full bg-slate-100 px-3 text-[13px] text-ink-2 transition hover:bg-slate-200">{peopleOpen ? '접기' : `+${peopleMore}명`}</button>
               )}
+              {!people.length && <span className="self-center whitespace-nowrap text-xs text-ink-3">이 부서에 직접 속한 사람이 없습니다</span>}
             </div>
+            {/* #220: 아래 팀이 있는 부서·팀을 고르면 '아래 팀 포함'(기본 꺼짐 — 그 부서에 직접 속한 사람만) */}
+            {roster.hasSub && (
+              <label className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap text-xs text-ink-2" data-testid="roster-sub">
+                <input type="checkbox" checked={withSub} onChange={(e) => setWithSub(e.target.checked)} className="size-3.5" />아래 팀 포함
+              </label>
+            )}
           </div>
         )}
         </div>
@@ -549,7 +558,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
             reload(); broadcastRefresh();
           }} />}
           {/* #219: 팀 칩을 고른 화면의 '업무 추가' 줄 = 그 팀 업무 */}
-          <AddTeamCtx.Provider value={filters.teamId || null}><SearchCtx.Provider value={sq}><SelectCtx.Provider value={mode === 'list' || mode === 'board' ? selCtx : null}>
+          <AddTeamCtx.Provider value={filters.teamId || null}><TeamPeopleCtx.Provider value={roster.scope}><SearchCtx.Provider value={sq}><SelectCtx.Provider value={mode === 'list' || mode === 'board' ? selCtx : null}>
           {/* 대표 12/04 확정 B: '내가 요청한 업무' 맨 위 — 검토할 것 · 최근 완료(바로 끝낸 것) */}
           {mode === 'list' && !projectId && curView === 'requested' && <ReviewBox onOpen={openTask} />}
           {mode === 'list' && (projectId ? <SectionedList projectId={projectId} sections={sections} tasks={tasks} onPatch={onPatch} reloadSections={sectionsApi.reload} reloadTasks={reload} />
@@ -565,7 +574,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
             </div>
           )}
           {mode === 'board' && (boardBy === 'section' && projectId ? <SectionBoard sections={sections} tasks={tasks} onPatch={onPatch} /> : <BoardView tasks={tasks} onPatch={onPatch} />)}
-          </SelectCtx.Provider></SearchCtx.Provider></AddTeamCtx.Provider>
+          </SelectCtx.Provider></SearchCtx.Provider></TeamPeopleCtx.Provider></AddTeamCtx.Provider>
           {/* V14 20번: 처음 쓰는 사람에게 "선택" 안내 (목록 아래 — 늦게 떠도 행이 밀리지 않게) */}
           {!selOn && selTip && (mode === 'list' || mode === 'board') && (
             <p className="mt-2 flex items-center gap-2 rounded-input border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-800" data-testid="select-tip">
@@ -580,7 +589,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
       )}
     </div>
     {exportOpen && <ExportTasks qs={qs} onClose={() => setExportOpen(false)} />}
-    <QuickAddTask open={quickOpen} onClose={() => setQuickOpen(false)} defaults={{ projectId, assigneeId: filters.assigneeId || undefined, teamId: filters.teamId || undefined }} onCreated={() => { setQuickOpen(false); reload(); }} />
+    <TeamPeopleCtx.Provider value={roster.scope}><QuickAddTask open={quickOpen} onClose={() => setQuickOpen(false)} defaults={{ projectId, assigneeId: filters.assigneeId || undefined, teamId: filters.teamId || undefined }} onCreated={() => { setQuickOpen(false); reload(); }} /></TeamPeopleCtx.Provider>
     {fu.node}{rs.node}
     {panelId && (
       <aside className="fixed inset-0 z-40 animate-slide-in overflow-y-auto bg-white shadow-pop sm:inset-y-0 sm:left-auto sm:right-0 sm:w-[min(560px,100vw-240px)] sm:border-l sm:border-line" data-testid="task-panel" aria-label="업무 상세 패널">
@@ -1003,7 +1012,7 @@ function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAc
       const k = id ?? 'none';
       if (!m.has(k)) {
         const nm = id ? (name ?? nameOf(id) ?? '알 수 없음') : isReq ? '요청자 없음' : '담당자 없음';
-        m.set(k, { key: k, label: nm, head: <Avatar id={id} name={id ? nm : null} size={24} />, items: [], add: isReq ? { defaultRequester: id } : { defaultAssignee: id } });
+        m.set(k, { key: k, label: nm, head: <Avatar id={id} name={id ? nm : null} size={24} wide />, items: [], add: isReq ? { defaultRequester: id } : { defaultAssignee: id } });
       }
       return m.get(k)!;
     };
@@ -1899,8 +1908,10 @@ type TeamRow = { id: string; name: string; color?: string; kind?: string; parent
   members?: { id: string; lead: boolean }[] };
 type DirUser = Dir['users'][number];
 /** #218 업무 화면 사람 명단(사람 칩·빈 담당자 묶음).
- *  팀을 고르면 그 팀 + 하위 팀 사람(고른 팀 장 → 하위 팀 장 → 이름순) · 본사 화면 [전체] = 본사 사람 + 다른 팀 장, 펼치면 나머지 전원 · 그 밖은 예전처럼 */
-function teamRoster(teams: TeamRow[], teamId: string, users: DirUser[], hq: Set<string>, iAmHq: boolean) {
+ *  #220(대표 12/05 '본사에서 업무 추가하려는데 다른 팀원들도 전부 다 보임'): 팀을 고르면 그 팀에 직접 속한 사람만(장 → 이름순, 겸직이면 양쪽 팀에 다 나옴).
+ *  아래 팀이 있는 부서는 '아래 팀 포함'(withSub)을 켜야 하위 팀 사람까지 · 본사 화면 [전체] = 본사 사람 + 다른 팀 장, 펼치면 나머지 전원 · 그 밖은 예전처럼.
+ *  scope = 담당자·함께 맡을 사람 고르기의 기본 명단(구성원 id — 내 사람 목록 밖의 본사 사람도 포함되게 dir 로 거르지 않음) */
+function teamRoster(teams: TeamRow[], teamId: string, users: DirUser[], hq: Set<string>, iAmHq: boolean, withSub: boolean) {
   const byId = new Map(users.map((u) => [u.id, u]));
   const pick = (ids: string[]) => [...new Set(ids)].map((id) => byId.get(id)).filter((u): u is DirUser => !!u);
   const ms = (x: TeamRow) => x.members ?? [];
@@ -1909,17 +1920,19 @@ function teamRoster(teams: TeamRow[], teamId: string, users: DirUser[], hq: Set<
     const ids = new Set([t.id]);
     for (let grew = true; grew;) { grew = false; for (const x of teams) if (x.parent_id && ids.has(x.parent_id) && !ids.has(x.id)) { ids.add(x.id); grew = true; } }
     const sub = teams.filter((x) => ids.has(x.id) && x.id !== t.id);
-    const leads = pick([t, ...sub].flatMap((x) => ms(x).filter((m) => m.lead).map((m) => m.id)));
+    const units = withSub ? [t, ...sub] : [t];
+    const leads = pick(units.flatMap((x) => ms(x).filter((m) => m.lead).map((m) => m.id)));
     const lead = new Set(leads.map((u) => u.id));
-    const list = [...leads, ...pick([t, ...sub].flatMap((x) => ms(x).map((m) => m.id))).filter((u) => !lead.has(u.id)).sort((a, b) => a.name.localeCompare(b.name, 'ko'))];
-    return { base: list, all: list, groups: list, show: 10 };
+    const list = [...leads, ...pick(units.flatMap((x) => ms(x).map((m) => m.id))).filter((u) => !lead.has(u.id)).sort((a, b) => a.name.localeCompare(b.name, 'ko'))];
+    const scope = { teamId: t.id, name: t.name, ids: new Set(units.flatMap((x) => ms(x).map((m) => m.id))) };
+    return { base: list, all: list, groups: list, show: 10, hasSub: sub.length > 0, scope };
   }
   if (iAmHq) {
     const base = [...users.filter((u) => hq.has(u.id)), ...pick(teams.flatMap((x) => ms(x).filter((m) => m.lead).map((m) => m.id)).filter((id) => !hq.has(id)))];
     const seen = new Set(base.map((u) => u.id));
-    return { base, all: [...base, ...users.filter((u) => !seen.has(u.id))], groups: base, show: 10 };
+    return { base, all: [...base, ...users.filter((u) => !seen.has(u.id))], groups: base, show: 10, hasSub: false, scope: null };
   }
-  return { base: users, all: users, groups: users.slice(0, 5), show: 5 }; // 현장 직원 화면·본사 구분 없는 회사는 예전처럼
+  return { base: users, all: users, groups: users.slice(0, 5), show: 5, hasSub: false, scope: null }; // 현장 직원 화면·본사 구분 없는 회사는 예전처럼
 }
 
 /** V14 12번 선택한 업무 작업 막대: 담당자·마감·프로젝트 변경, (본인 업무만) 완료, 휴지통. 권한 없는 건 건너뛰고 안내, 되돌리기 */

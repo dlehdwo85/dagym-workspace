@@ -1,5 +1,5 @@
 // #218(데스크톱 12/05 · 대표) 조직 정리 — 화면 시험(부서·팀 이름은 지어낸 이름)
-// ① 업무 화면 팀 칩을 고르면 '직원별' 줄 = 그 팀(하위 팀 포함) 사람, 장 먼저
+// ① 업무 화면 팀 칩을 고르면 '직원별' 줄 = 그 팀 사람, 장 먼저(#220: 직접 속한 사람만 — 하위 팀은 '아래 팀 포함'을 켤 때)
 // ② 본사 사람 화면 [전체] = 본사 사람 + 팀장들(펼치면 나머지)
 // ④ 선택 → '부서 옮기기…' 로 남의 업무도 부서만 옮김(알림 없음·이력) → 되돌리기
 // 화면 1366/390 겹침 0
@@ -36,11 +36,14 @@ export async function team218({ owner, ctx, sql, BASE, SHOTS }) {
     assert.equal(all[0], org.users.find((u) => org.hqIds.includes(u.id)).name, '본사 사람이 맨 앞');
     if (!org.hqIds.includes(ctx.staffB.id) && !leads.has(ctx.staffB.id)) assert.ok(!all.includes('박직원'), `팀 장 아닌 현장 직원은 접힘: ${all.join(',')}`);
     if (org.users.length > all.length) await owner.getByTestId('people-more').waitFor();
-    // ① 팀 칩 → 그 팀 + 하위 팀 사람, 장 먼저(부서장 → 하위 팀장 → 이름순)
+    // ① 팀 칩 → 그 팀에 직접 속한 사람(#220) · '아래 팀 포함'을 켜면 하위 팀 사람까지, 장 먼저(부서장 → 하위 팀장 → 이름순)
     const chips = owner.getByTestId('team-chips');
     await chips.getByRole('button', { name: '팀 운영부 E2E218' }).click();
+    await owner.waitForFunction(() => [...document.querySelectorAll('[data-testid="people-chips"] button[aria-label$=" 업무"]')].length === 1);
+    assert.deepEqual(await names(), ['최매니저'], '#220 부서 칩 기본 = 직접 속한 사람만');
+    await owner.getByTestId('roster-sub').getByRole('checkbox').check();
     await owner.waitForFunction(() => [...document.querySelectorAll('[data-testid="people-chips"] button[aria-label$=" 업무"]')].length === 3);
-    assert.deepEqual(await names(), ['최매니저', '이직원', '박직원']);
+    assert.deepEqual(await names(), ['최매니저', '이직원', '박직원'], '아래 팀 포함');
     assert.equal(await owner.getByTestId('people-more').count(), 0, '3명이면 더 보기 없음');
     await owner.getByText('E2E218 본부장 업무 1').first().waitFor(); // 운영부에 잘못 들어간 업무
     await clean('팀 칩 명단(1366)');
@@ -78,6 +81,8 @@ export async function team218({ owner, ctx, sql, BASE, SHOTS }) {
     await owner.goto(`${BASE}/tasks?group=none&q=${encodeURIComponent('E2E218 본부장')}`);
     await owner.getByText('E2E218 본부장 업무 2').first().waitFor();
     await owner.getByTestId('team-chips').getByRole('button', { name: '팀 운영부 E2E218' }).click();
+    await owner.waitForFunction(() => [...document.querySelectorAll('[data-testid="people-chips"] button[aria-label$=" 업무"]')].length === 1);
+    await owner.getByTestId('roster-sub').getByRole('checkbox').check();
     await owner.waitForFunction(() => [...document.querySelectorAll('[data-testid="people-chips"] button[aria-label$=" 업무"]')].length === 3);
     await clean('팀 칩 명단(390)');
     await owner.screenshot({ path: `${SHOTS}/218-3-roster-390.png` });
