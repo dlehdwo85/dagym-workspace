@@ -83,7 +83,7 @@ export default function UsersPage() {
     if (t === 'spaces') { setTab('teams'); return; }
     if (t === 'teams' || t === 'menus' || t === 'assignees') setTabState(t);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const list = useApi<{ users: any[] }>(user.role === 'owner' ? '/api/admin/users' : null);
+  const [openPerson, setOpenPerson] = useState<string | null>(null); // 데스크톱 12/05: [권한 묶음] 탭 '사람별 예외' → 그 사람 설정 ⑤
   const isAdm = ['owner', 'admin'].includes(user.role);
   const tabs = [['users', '사람'], ['teams', '부서·팀'], ...(user.role === 'owner' ? [['menus', '권한 묶음']] : []), ...(isAdm ? [['assignees', '자동 담당']] : [])] as [Tab, string][];
   return (
@@ -95,7 +95,7 @@ export default function UsersPage() {
             className={cx('whitespace-nowrap rounded-full border px-2 py-1 text-sm md:px-3', tab === k ? 'border-brand-600 bg-brand-50 font-semibold text-brand-700' : 'border-line bg-white text-ink-2')}>{l}</button>
         ))}
       </div>
-      {tab === 'users' ? <Users onTab={setTab} /> : tab === 'teams' ? <>{isAdm && <SpacesTab />}<TeamsTab /><SitesSection /></> : tab === 'assignees' ? <AssigneeRulesTab /> : <MenuPermsTab users={list.data?.users ?? []} />}
+      {tab === 'users' ? <Users onTab={setTab} openId={openPerson} onOpened={() => setOpenPerson(null)} /> : tab === 'teams' ? <>{isAdm && <SpacesTab />}<TeamsTab /><SitesSection /></> : tab === 'assignees' ? <AssigneeRulesTab /> : <MenuPermsTab onOpenPerson={(id) => { setOpenPerson(id); setTab('users'); }} />}
     </div>
   );
 }
@@ -111,7 +111,7 @@ function Sec({ id, n, title, hint, children }: { id: string; n: string; title: s
   );
 }
 
-function Users({ onTab }: { onTab: (t: Tab) => void }) {
+function Users({ onTab, openId, onOpened }: { onTab: (t: Tab) => void; openId?: string | null; onOpened?: () => void }) {
   const T = useTerms(); // 범용화 2단계: 회사별 용어(다짐은 지금 표현 그대로)
   const { user, dir, menus, tenant } = useSession(); const multiSite = useMultiSite();
   const badgeKo = (tenant?.roleBadge ?? 'en') === 'ko'; // 데스크톱 12/05: 한글 배지면 배지 글자 = 권한 이름 → 권한 칸에 한 번만
@@ -124,6 +124,15 @@ function Users({ onTab }: { onTab: (t: Tab) => void }) {
   const [link, setLink] = useState('');
   const [mailRes, setMailRes] = useState<{ mail: string; to: string } | null>(null); // 대표 11/20 #1083: 방금 만든 초대의 메일 결과(보냄·못 보냄)
   const [edit, setEdit] = useState<any>(null);
+  // 데스크톱 12/05: [권한 묶음] 탭 '사람 설정에서 고치기' → 이 사람 설정을 열고 ⑤ 메뉴 권한으로
+  useEffect(() => {
+    if (!openId || !data) return;
+    const u = data.users.find((x) => x.id === openId);
+    onOpened?.();
+    if (!u) return;
+    setEdit({ ...u });
+    setTimeout(() => document.getElementById('ps-menus')?.scrollIntoView({ block: 'start' }), 250); // openId 가 곧 비워지므로 정리 함수로 끊지 않음
+  }, [openId, data]); // eslint-disable-line react-hooks/exhaustive-deps
   // #212 담당 현장 — 현장 목록(지점 보고의 목록)이 있는 회사만. 표시·담당 후보 정렬용이고 보는 권한과는 따로
   const sites = dir.sites ?? [];
   const siteRefs = (ids?: string[]) => (ids ?? []).map((id) => sites.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x);

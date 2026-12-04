@@ -2756,7 +2756,7 @@ await step('S1-2 진행 기록 쓰기(390): 입찰 상세 원본 상태 버튼·
 
 await step('386차 일정 배정: 배정받은 일정 = 누구 일정 나·배정한 사람 안내 → 누구 일정을 박직원으로 → 박직원 캘린더·참석자 빠짐·알림 → 미리보기 내가 배정', () => eventAssign386({ owner, ctx, sql, BASE, SHOTS }));
 await step('로컬 10/20 캘린더 재발: 빠른 입력 첫 화면 색 줄 → 생성 직후 편집(새로고침 신호에도 입력 유지·저장) → 다른 기기 충돌 뒤 [완료] 자동 재시도', () => calEditFlow({ browser, desk, owner, ctx, sql, BASE, SHOTS }));
-await step('대표 10/20 4) 팀별 보기: 업무 화면 팀 칩(볼 수 있는 팀만) → 칩으로 그 팀 업무만 → 메뉴 권한 \'팀 업무 보기\' 지정 팀 → 직원 화면에 그 팀 칩', () => teamChipsFlow({ browser, owner, ctx, sql, BASE, SHOTS, login }));
+await step('대표 10/20 4) 팀별 보기: 업무 화면 팀 칩(볼 수 있는 팀만) → 칩으로 그 팀 업무만 → 사람 설정 ⑤ \'팀 업무 보기\' 지정 팀 · [권한 묶음] 탭 요약 → [사람 설정에서 고치기] → 직원 화면에 그 팀 칩', () => teamChipsFlow({ browser, owner, ctx, sql, BASE, SHOTS, login }));
 await step('대표 10/20 7) 퇴사 처리·인수인계: 창에서 퇴사일·받을 사람·항목 개수 → 퇴사(날짜)·접힘·인수인계·복직 버튼 → 로그인 차단·업무 이전', () => offboardFlow({ owner, ctx, BASE, SHOTS }));
 await step('메신저 1차(대표 10/20): 새 대화 다중 선택·그룹 자동 이름·방 정보(초대·내보내기)·시스템 메시지·안 읽은 수(이름)·공지 바·전달', () => messengerV3({ owner, ctx, BASE, SHOTS }));
 await step('#1163·#1164·#1165 고객사 관리 고도화(목록 매출·다음 결제·미납·정렬·해지 위험·메일·공지 미리 보기·타임라인·환불 사유 통계) · 영업 업무 일정 없음 띠·배지·거르기 → 일정 잡기 · 업무 주소 = 목록 + 오른쪽 패널', () => ops1163({ owner, ctx, sql, BASE, SHOTS }));

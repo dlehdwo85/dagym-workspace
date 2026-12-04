@@ -187,7 +187,7 @@ export function TeamBundlePick({ teamId, owner }: { teamId: string; owner: boole
   );
 }
 
-type PersonMenus = { role: Role; admin: boolean; groups: Group[]; teams: { id: string; name: string; bundle: string | null }[]; personal: number;
+type PersonMenus = { role: Role; admin: boolean; groups: Group[]; teams: { id: string; name: string; bundle: string | null }[]; personal: number; teamGrants: string[]; isolated: boolean;
   menus: { key: string; label: string; level: string; source: 'owner' | 'personal' | 'bundle' | 'role'; via: { team: string; bundle: string }[]; roleLevel: string; personal: string | null; inherited: string; inheritedVia: { team: string; bundle: string }[]; levels: Level[] }[] };
 /** 사람 설정 ⑤ 메뉴 권한 — 메뉴마다 지금 단계 · 받은 곳(역할 기본 / ○○팀 묶음 / 개인 지정) · 여기서 바로 예외 */
 export function PersonMenusSection({ userId, name, canEdit, onChange }: { userId: string; name: string; canEdit: boolean; onChange?: () => void }) {
@@ -206,7 +206,7 @@ export function PersonMenusSection({ userId, name, canEdit, onChange }: { userId
     : m.source === 'personal' ? <><span className="rounded bg-amber-50 px-1 text-[11px] font-medium text-amber-800">개인 지정</span> <span className="text-ink-3">{m.inheritedVia.length ? `${m.inheritedVia.map((v) => v.team).join(', ')} 묶음은` : '역할 기본은'} {m.levels.find((l) => l.value === m.inherited)?.label ?? m.inherited}</span></>
     : m.source === 'bundle' ? <span>{m.via.map((v) => `${v.team} 묶음 '${v.bundle}'`).join(', ')}에서 받음</span>
     : <span className="text-ink-3">역할 기본({T.role[d.role]})</span>;
-  const groups = d.groups.map((g) => ({ ...g, rows: g.menus.map((k) => d.menus.find((m) => m.key === k)!).filter(Boolean).filter((m) => all || m.level !== 'none' || m.source === 'personal' || g.key === 'salesmkt') }));
+  const groups = d.groups.map((g) => ({ ...g, rows: g.menus.map((k) => d.menus.find((m) => m.key === k)!).filter(Boolean).filter((m) => all || m.level !== 'none' || m.source === 'personal' || g.key === 'salesmkt' || (m.key === 'team_tasks_all' && !d.admin)) })); // 팀 업무 보기는 지정 팀 칸이 있어 늘 보임
   const hidden = d.menus.length - groups.reduce((n, g) => n + g.rows.length, 0);
   return (
     <div className="space-y-2" data-testid="person-menus" data-personal={d.personal}>
@@ -228,11 +228,41 @@ export function PersonMenusSection({ userId, name, canEdit, onChange }: { userId
               ) : <b className={cx('text-xs', tone(m.level))}>{m.levels.find((l) => l.value === m.level)?.label ?? m.level}</b>}
               <span className="order-last basis-full text-xs text-ink-2" data-testid={`person-menu-src-${m.key}`}>{src(m)}
                 {canEdit && m.source === 'personal' && <> · <button type="button" className="underline" disabled={busy === m.key} onClick={() => put(m.key, null)} data-testid={`person-menu-reset-${m.key}`}>예외 지우기</button></>}</span>
+              {m.key === 'team_tasks_all' && !d.admin && <TeamGrantPick userId={userId} name={name} level={m.level} granted={d.teamGrants} own={d.teams.map((t) => t.id)} isolated={d.isolated} canEdit={canEdit} reload={() => { st.reload(); onChange?.(); }} />}
             </li>))}</ul>
         </fieldset>
       ))}
       {hidden > 0 && <button type="button" className="text-xs text-ink-2 underline" onClick={() => setAll(!all)} data-testid="person-menus-all">{all ? '켠 메뉴만 보기' : `안 보이는 메뉴 ${hidden}개도 보기`}</button>}
       <p className="text-[11px] text-ink-3">단계를 고르면 바로 저장되고 &lsquo;개인 지정&rsquo;이 됩니다(이 사람만 다르게). 팀 전체를 바꾸려면 [권한 묶음] 탭에서 묶음을 고치세요.</p>
+    </div>
+  );
+}
+
+/** 데스크톱 12/05: 사람 예외는 사람 설정 ⑤ 한 곳에서 — 예전 [권한 묶음] 탭 '팀 업무 보기 — 사람마다'의 지정 팀을 여기로.
+ *  '팀 업무 보기(다른 팀 전체)'가 안 보임이면 다른 팀 중 고른 팀 업무만 봄(업무 화면 '팀별' 칩). 격리 팀원은 무엇을 골라도 자기 팀만 */
+function TeamGrantPick({ userId, name, level, granted, own, isolated, canEdit, reload }: { userId: string; name: string; level: string; granted: string[]; own: string[]; isolated: boolean; canEdit: boolean; reload: () => void }) {
+  const teams = useApi<{ teams: { id: string; name: string; parent_path?: string | null }[] }>('/api/teams');
+  const [busy, setBusy] = useState(false);
+  const picked = new Set(granted);
+  if (level !== 'none') return granted.length ? <p className="order-last basis-full text-xs text-ink-3" data-testid="person-team-grants" data-n={granted.length}>지정 팀 {granted.length}개 — 지금은 다른 팀 전체를 봐서 쓰지 않습니다</p> : null;
+  const list = (teams.data?.teams ?? []).filter((t) => !own.includes(t.id) || picked.has(t.id));
+  async function toggle(id: string) {
+    const next = new Set(picked); if (next.has(id)) next.delete(id); else next.add(id);
+    setBusy(true);
+    try { await api('/api/admin/menu-perms', { body: { userId, teamIds: [...next] } }); reload(); toast.ok(`${name}님 지정 팀을 바꿨습니다`); }
+    catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+  }
+  const label = (t: { name: string; parent_path?: string | null }) => `${t.parent_path ? `${t.parent_path} › ` : ''}${t.name}`;
+  return (
+    <div className="order-last basis-full pt-1" data-testid="person-team-grants" data-n={granted.length}>
+      <p className="text-xs text-ink-2">지정 팀만 보기 <span className="text-ink-3">— 다른 팀 중 고른 팀 업무만 봅니다(업무 화면 ‘팀별’ 칩){isolated && ' · 격리 팀이라 무엇을 골라도 자기 팀만'}</span></p>
+      <div className="mt-1 flex flex-wrap gap-1.5">
+        {canEdit ? list.map((t) => (
+          <label key={t.id} className={cx('inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs', picked.has(t.id) ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-line')} data-testid="person-team-grant" data-team={t.name} data-on={picked.has(t.id) ? 1 : 0}>
+            <input type="checkbox" className="sr-only" checked={picked.has(t.id)} disabled={busy} onChange={() => toggle(t.id)} />{label(t)}</label>))
+          : <span className="text-xs">{list.filter((t) => picked.has(t.id)).map(label).join(' · ') || '없음(자기 팀만)'}</span>}
+        {canEdit && teams.data && !list.length && <span className="text-xs text-ink-3">다른 부서·팀이 없습니다</span>}
+      </div>
     </div>
   );
 }

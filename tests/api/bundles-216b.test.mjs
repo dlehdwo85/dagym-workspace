@@ -200,6 +200,14 @@ describe('#216 2단계 권한 묶음', () => {
     const list = (await ctx.managerA.client.ok('GET', '/api/tasks?view=all')).tasks ?? [];
     assert.ok(!list.some((t) => t.id === T.opsTask || t.id === T.salesTask), '목록에도 없음');
     assert.equal(await taskStatus(ctx.staffB.client, T.opsTask), 200, '격리 아닌 영업부 직원은 그대로 열림');
+    // 데스크톱 12/05: 지정 팀도 사람 설정 ⑤에서 — 격리 표시, 지정 팀을 줘도 격리 팀원은 다른 팀 업무 404
+    assert.equal(p.isolated, true, '사람 설정 ⑤ 격리 표시');
+    await ctx.owner.ok('POST', '/api/admin/menu-perms', { userId: ctx.managerA.id, teamIds: [T.ops] });
+    assert.deepEqual((await person(ctx.managerA.id)).teamGrants, [T.ops]);
+    assert.equal(await taskStatus(ctx.managerA.client, T.opsTask), 404, '격리 팀원은 지정 팀이어도 404');
+    await ctx.owner.ok('POST', '/api/admin/menu-perms', { userId: ctx.managerA.id, teamIds: [] });
+    assert.deepEqual((await person(ctx.managerA.id)).teamGrants, []);
+    assert.equal((await person(ctx.staffB.id)).isolated, false);
     await ctx.owner.ok('POST', '/api/admin/menu-perms/bundles', { action: 'attach', teamId: T.iso, bundleId: null });
   });
 

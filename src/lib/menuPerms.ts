@@ -380,6 +380,11 @@ export async function personMenus(u: SessionUser, userId: string) {
     return { key: m, label: MENUS[m].label, level: r.level, source: r.source, via: r.via, roleLevel: r.roleLevel, personal: c.personal[m] ?? null, inherited: r0.level, inheritedVia: r0.via,
       levels: (MENUS[m].levels as readonly string[]).map((l) => ({ value: l, label: levelLabel(m, l) })) };
   });
+  // 데스크톱 12/05: 사람별 '지정 팀'(team_view_grants)도 사람 설정 ⑤에서 — 격리 팀원은 무엇을 골라도 자기 팀만
+  const [g] = await sql<{ grants: string[]; isolated: boolean }[]>`select
+    coalesce((select array_agg(tg.id::text order by tg.name) from team_view_grants vg join teams tg on tg.id = vg.team_id and tg.tenant = ${t} where vg.user_id = ${x.id}), '{}') as grants,
+    exists (select 1 from teams ti join team_members mi on mi.team_id = ti.id where mi.user_id = ${x.id} and ti.isolated and not ti.archived and ti.tenant = ${t}) as isolated`;
   return { role: x.role, admin: x.role === 'owner' || x.role === 'admin', groups: MENU_GROUPS, menus: rows,
-    teams: c.teams.map((y) => ({ id: y.teamId, name: y.team, bundle: y.bundle })), personal: Object.keys(c.personal).length };
+    teams: c.teams.map((y) => ({ id: y.teamId, name: y.team, bundle: y.bundle })), personal: Object.keys(c.personal).length,
+    teamGrants: g?.grants ?? [], isolated: !!g?.isolated };
 }
