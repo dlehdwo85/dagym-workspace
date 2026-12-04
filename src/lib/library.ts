@@ -213,7 +213,11 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
   // #1129: 회사 전체 공유(회사 설정 또는 이 파일만)면 같은 회사 격리 아닌 팀의 '우리 팀' 자료도 봄 — 등급(기밀)·격리 팀 구성원은 그대로
   const shareTeam = sql`(coalesce(f.share, (select tn.share_mode from tenants tn where tn.id = ${tenantOf(u)})) = 'company' and not ${isolatedSql(sql, u)}
     and exists (select 1 from teams st where st.id = f.team_id and st.tenant = ${tenantOf(u)} and not st.isolated and not st.archived))`;
-  const teamOk = sql`(f.scope = 'team' and f.space = any(${spaceList}::text[]) and (f.created_by = ${u.id} or (f.security = any(${secs}::text[]) and (f.team_id = any(${teams}::uuid[]) or ${shareTeam}))))`;
+  // #222(데스크톱 12/05): 부서·팀 자료도 폴더 등급(그 폴더와 모든 상위 폴더 설정)을 따름 — 상세·내려받기(canSeeSec = effSec)와 같은 규칙.
+  //   목록·개수·뿌리 숫자·전체 검색·AI 검색이 모두 이 조건을 거침 · 올린 사람 본인은 그대로 봄 · 폴더 등급 값은 바꾸지 않음
+  const blockedFolders = sc.folders.filter((x) => x.folder && !secAllowed(sc, x.security)).map((x) => x.folder);
+  const folderSecOk = blockedFolders.length ? sql`not exists (select 1 from unnest(${blockedFolders}::text[]) bf(p) where f.folder = bf.p or left(f.folder, length(bf.p) + 1) = bf.p || '/')` : sql`true`;
+  const teamOk = sql`(f.scope = 'team' and f.space = any(${spaceList}::text[]) and (f.created_by = ${u.id} or (f.security = any(${secs}::text[]) and ${folderSecOk} and (f.team_id = any(${teams}::uuid[]) or ${shareTeam}))))`;
   const mineOk = sql`(f.scope = 'mine' and f.created_by = ${u.id})`;
   const allOk = sql`(${companyOk} or ${teamOk} or ${mineOk})`;
   const live = sql`f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.upload_status = 'ready'`;
@@ -280,6 +284,7 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
         select f.folder, 1 as n from library_files f where f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.upload_status = 'ready' and ${scope === 'team' ? sql`(${teamOk} ${teamPick})` : mineOk}
         union all select path, 0 from library_scope_folders sf where sf.tenant = ${tenantOf(u)} and sf.scope = ${scope}
           and ${scope === 'mine' ? sql`sf.owner_id = ${u.id}` : teamId ? sql`sf.team_id = ${teamId}` : sql`sf.team_id = any(${teams}::uuid[])`}) x where folder <> '' group by folder order by folder`)
+      .filter((f) => scope !== 'team' || f.n > 0 || secAllowed(sc, folderSec(sc, f.folder))) // #222: 부서·팀의 볼 수 없는 등급 빈 폴더는 회사 공통처럼 숨김(내 자료가 있으면 보임, 내 파일은 그대로)
       .map((f) => ({ folder: f.folder, n: f.n, security: folderSec(sc, f.folder), level: base })) : null;
   const scopeLevel = (r: any) => (r.scope === 'company' ? (r.created_by === u.id && folderLevelOf(u.role, base, perms, r.folder) === 'none' ? 'view' : folderLevelOf(u.role, base, perms, r.folder)) : r.created_by === u.id || isAdmin(u) ? base : 'view');
   const mine = await myTeams(u, sql);
