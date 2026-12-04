@@ -11,6 +11,7 @@ import { call } from './api';
 import { shareLink } from '@/components/native';
 import { Button, Empty, ErrorBox, Modal, PageHeader, Skeleton, btnCls, cx, fmtDateTime, fmtMinutes, fmtTimeRange, toast } from '@/components/ui';
 import { MinutesCard } from './MinutesCard';
+import { MeetSwitch } from './MeetSwitch';
 import type { MinutesInfo } from './minutesRec';
 
 type Made = { id: string; code: string; url: string; title: string };
@@ -56,6 +57,7 @@ export function MeetingsHome() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-4" data-testid="meetings-home">
+      <MeetSwitch on="meetings" className="sm:max-w-xs" />{/* #207 메시지 탭 위 [메시지 | 화상회의] — 메시지 화면과 같은 전환 */}
       <PageHeader title="화상회의" icon={Video} sub="설치 없이 주소만 누르면 들어옵니다. 회사 밖 손님은 대기실에서 기다렸다가 허락하면 들어옵니다." />
 
       {/* ② 진행 중 — 맨 위 참여 띠 */}

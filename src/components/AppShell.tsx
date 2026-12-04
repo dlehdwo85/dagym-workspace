@@ -370,18 +370,20 @@ export function AppShell({ session, children }: { session: Sess; children: React
   // 공간별 하단 탭 4개(+ 더보기) — 배지: 메시지 안 읽음 · 마케팅 승인 대기
   // 대표 10/24 저녁(#567): 하단 탭도 사이드바와 같은 지금 공간 기준 — 영업 하단 '메시지'·공통·관리 화면으로 가도 영업 탭 유지(로컬 검수 10/19 '공통 화면 = 업무 탭'을 바꿈)
   const tabSpace = space;
+  // #207: 메시지 화면 위 [메시지 | 화상회의] 전환으로 간 화상회의 화면에서도 하단 '메시지' 탭이 켜져 있게
+  const msgMatch = session.features.meetings ? ['/messages', '/meetings'] : undefined;
   const mobileTabs: (NavItem & { badge?: number; match?: string[] })[] = tabSpace === 'sales'
     // 대표 확정 10/24(#537·#518 로컬 추천 A): 영업 하단 = 홈 · 영업기회(오늘 새 공고 배지) · 리드 · 제안·계약 · 메시지. 입찰은 하단 칸이 아니라 영업기회 안 '입찰' 탭(켠 회사만, #438)
     // — 영업기회 칸은 허브·입찰·계약만료·공공데이터·지원사업 화면에서도 켜짐
     ? [{ href: '/s/sales', label: '홈', icon: TrendingUp },
         { href: session.features.salesBids ? '/s/sales/hub?tab=bids&bt=today' : '/s/sales/hub', label: '영업기회', icon: Building2, /* #613: 허브 입찰 기본은 '진행 중'이지만 앱 하단 칸은 그대로 오늘 새 공고로 */ badge: menuBadge(HUB_AREA), match: ['/s/sales/hub', '/s/sales/bids', '/s/sales/contracts', '/s/sales/prospects', '/s/sales/support', '/s/sales/regions'] },
-        { href: '/s/sales/leads', label: '영업 진행', icon: Users } /* 대표 10/25 22:20 결정 15-14(#642): '리드' → '영업 진행' — 5탭 통일(#630)은 대표 확인 뒤 */, { href: '/s/sales/deals', label: '제안·계약', icon: FileText }, { ...byHref('/messages'), badge: chatUnread }]
+        { href: '/s/sales/leads', label: '영업 진행', icon: Users } /* 대표 10/25 22:20 결정 15-14(#642): '리드' → '영업 진행' — 5탭 통일(#630)은 대표 확인 뒤 */, { href: '/s/sales/deals', label: '제안·계약', icon: FileText }, { ...byHref('/messages'), badge: chatUnread, match: msgMatch }]
     : tabSpace === 'marketing'
       ? [{ href: '/s/marketing', label: '홈', icon: Megaphone }, { href: '/s/marketing/approvals', label: '승인함', icon: ClipboardCheck, badge: menuBadge('/s/marketing/approvals') },
         { href: '/s/marketing/calendar', label: '캘린더', icon: CalendarDays }, { href: '/s/marketing/ads', label: '광고 성과', icon: BarChart3 }]
       // 대표 핫픽스 10/20 19:10(앱 캡처): 업무 공간 하단 = 홈 · 업무 · 캘린더 · 결재 · 더보기 — 프로젝트는 더보기 › 업무 메뉴로. 탭 구성 변경은 앞으로 대표 확인 뒤에만
       // 대표 확정 10/22(#422): 업무 공간 하단 = 홈 · 업무 · 캘린더 · 메시지 · 결재, 더보기 없음 — 나머지 메뉴는 오른쪽 위 프로필 버튼 시트로
-      : v3 ? [byHref('/'), byHref('/tasks'), byHref('/calendar'), { ...byHref('/messages'), badge: chatUnread }, { ...byHref('/approvals'), badge: approvalsTodo }] : [NAV[0], NAV[1], NAV[3], { ...NAV[4], badge: chatUnread }];
+      : v3 ? [byHref('/'), byHref('/tasks'), byHref('/calendar'), { ...byHref('/messages'), badge: chatUnread, match: msgMatch }, { ...byHref('/approvals'), badge: approvalsTodo }] : [NAV[0], NAV[1], NAV[3], { ...NAV[4], badge: chatUnread }];
   const tabHrefs = new Set(mobileTabs.map((n) => n.href.split('?')[0]));
   // 프로필 시트: 하단 탭·머리줄(알림·AI)과 겹치는 메뉴는 빼고, 남은 공통 메뉴 + 설정만(#422 b·d)
   const sheetLinks: NavItem[] = [...commonV3.filter((n) => !tabHrefs.has(n.href.split('?')[0]) && n.href !== '/notifications' && !n.href.startsWith('/assistant')), { href: '/settings', label: '설정·알림', icon: Settings }];

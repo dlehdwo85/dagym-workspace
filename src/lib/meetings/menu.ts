@@ -6,6 +6,7 @@
  * 화상회의가 꺼진 회사는 404(있는 줄도 모르게) — [바로 회의] 단추가 보이는 조건(meetingsOn)과 같다.
  */
 import { db, type Sql } from '../db';
+import { dtf } from '../dtf';
 import { notFound } from '../errors';
 import { tenantOf, type SessionUser } from '../types';
 import { createMeeting, meetingsOn } from './index';
@@ -34,12 +35,9 @@ async function canSeeEvent(u: SessionUser, eventId: string, sql: Sql) {
   return (await import('../events')).loadEvent(u, eventId, sql).then((x) => x.event).catch(() => null);
 }
 
-export async function meetingsOverview(u: SessionUser) {
+/** ① 지금 진행 중 — 안에 사람이 있는(최근 2분 안 신호) 회의 가운데 내가 들어갈 수 있는 것(화상회의 메뉴·홈 띠 같은 규칙) */
+async function liveFor(u: SessionUser, sql: Sql) {
   const t = tenantOf(u);
-  if (!meetingsOn(t)) throw notFound(NF);
-  const sql = db();
-
-  // ① 지금 진행 중 — 안에 사람이 있는(최근 2분 안 신호) 회의 가운데 내가 들어갈 수 있는 것
   const liveRows = await sql<(Row & { inside: number })[]>`
     select m.id, m.code, m.kind, m.title, m.status, m.event_id, m.room_id, m.host_id, m.created_by, m.started_at, m.ended_at, a.inside
     from meetings m cross join lateral (select count(*)::int as inside from meeting_participants x
@@ -54,21 +52,59 @@ export async function meetingsOverview(u: SessionUser) {
     else if (m.host_id !== u.id && m.created_by !== u.id && !(await sql`select 1 from meeting_participants where meeting_id = ${m.id} and user_id = ${u.id} and state in ('admitted', 'joined', 'left')`).length) continue;
     live.push({ id: m.id, path: pathOf(m.code), title: title || KIND_LABEL[m.kind], kind: m.kind, kindLabel: KIND_LABEL[m.kind], inside: m.inside, startedAt: m.started_at });
   }
+  return live;
+}
 
-  // ② 예정 회의 — 내가 볼 수 있는 일정(캘린더와 같은 규칙) 가운데 화상회의가 붙은 것. 남의 비공개 일정은 뺀다
-  const now = new Date();
-  const evs = (await (await import('../events')).listEvents(u, now, new Date(now.getTime() + UPCOMING_DAYS * 86_400_000))).filter((e: any) => !e.masked && e.meetingUrl && e.kind !== 'task_block');
+/** ② 예정 회의 — from~to 사이에 걸친, 내가 볼 수 있는 일정(캘린더와 같은 규칙) 가운데 화상회의가 붙은 것. 남의 비공개 일정은 뺀다 */
+async function upcomingFor(u: SessionUser, from: Date, to: Date, sql: Sql, liveIds: Set<string>) {
+  const evs = (await (await import('../events')).listEvents(u, from, to)).filter((e: any) => !e.masked && e.meetingUrl && e.kind !== 'task_block');
   const masters = [...new Set(evs.map((e: any) => (e.seriesId ?? e.id) as string))];
   const ems = masters.length ? await sql<Row[]>`select id, code, kind, title, status, event_id, room_id, host_id, created_by, started_at, ended_at from meetings
-    where tenant = ${t} and kind = 'event' and status <> 'ended' and event_id = any(${masters}::uuid[])` : [];
-  const liveIds = new Set(live.map((x) => x.id));
-  const upcoming = evs.flatMap((e: any) => {
+    where tenant = ${tenantOf(u)} and kind = 'event' and status <> 'ended' and event_id = any(${masters}::uuid[])` : [];
+  return evs.flatMap((e: any) => {
     const m = ems.find((x) => x.event_id === (e.seriesId ?? e.id));
     if (!m) return [];
     return [{ id: m.id, path: pathOf(m.code), title: (e.title as string) || '화상회의', start: e.start as Date, end: e.end as Date, allDay: !!e.allDay, recurring: !!e.recurring,
       eventId: e.id as string, calendarName: (e.calendarName as string) || '', people: (e.attendees as unknown[]).length, mine: e.createdBy === u.id || (e.attendees as { user_id: string }[]).some((a) => a.user_id === u.id),
       live: liveIds.has(m.id) }];
-  }).slice(0, UPCOMING_MAX);
+  });
+}
+
+/** 서울 날짜로 내일 0시 */
+function seoulDayEnd(now: Date) {
+  const d = dtf('en-CA', { timeZone: 'Asia/Seoul' }).format(now);
+  return new Date(new Date(`${d}T00:00:00+09:00`).getTime() + 86_400_000);
+}
+const SOON_MIN = 10;
+
+/**
+ * #207 홈 화상회의 입구(대표 승인): '오늘 회의' 칸 숫자 + 진행 중 회의 띠.
+ *  · live: 지금 진행 중(화상회의 메뉴와 같은 규칙) · today: 오늘(서울) 아직 끝나지 않은 화상회의 일정
+ *  · soon: 진행 중이 아닌데 10분 안에 시작하거나 시작 시각이 지난 일정 회의 — 띠에 '곧 시작'으로
+ * 지난 회의·회의록은 읽지 않는다(홈은 가볍게). 화상회의가 꺼진 회사는 404.
+ */
+export async function meetingsToday(u: SessionUser) {
+  if (!meetingsOn(tenantOf(u))) throw notFound(NF);
+  const sql = db(); const now = new Date();
+  const live = await liveFor(u, sql);
+  const liveIds = new Set(live.map((x) => x.id));
+  const today = (await upcomingFor(u, now, seoulDayEnd(now), sql, liveIds)).filter((x) => new Date(x.end).getTime() > now.getTime())
+    .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime()).slice(0, UPCOMING_MAX)
+    .map((x) => ({ id: x.id, path: x.path, title: x.title, start: x.start, end: x.end, allDay: x.allDay, live: x.live,
+      soon: !x.live && !x.allDay && new Date(x.start).getTime() <= now.getTime() + SOON_MIN * 60_000 }));
+  // 칸 숫자 = 지금 진행 중 + 오늘 남은 일정 회의(같은 회의는 한 번)
+  const count = live.length + new Set(today.filter((x) => !liveIds.has(x.id)).map((x) => `${x.id}|${new Date(x.start).getTime()}`)).size;
+  return { live: live.map(({ id, path, title, kindLabel, inside }) => ({ id, path, title, kindLabel, inside })), today, count, soonMin: SOON_MIN };
+}
+
+export async function meetingsOverview(u: SessionUser) {
+  const t = tenantOf(u);
+  if (!meetingsOn(t)) throw notFound(NF);
+  const sql = db();
+  const live = await liveFor(u, sql);
+  const now = new Date();
+  const liveIds = new Set(live.map((x) => x.id));
+  const upcoming = (await upcomingFor(u, now, new Date(now.getTime() + UPCOMING_DAYS * 86_400_000), sql, liveIds)).slice(0, UPCOMING_MAX);
 
   // ③ 지난 회의 — 참가 기록 기준(내가 들어간 적 있음) 또는 내가 만든·주최한 것. 지금 진행 중인 것은 위 띠에
   const pastRows = await sql<(Row & { my_seconds: number | null; joined: boolean; people: number; last_at: Date | null })[]>`

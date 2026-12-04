@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { findOverlaps, overlapText } from './overlap.mjs';
 import { minutes208 } from './minutes208.step.mjs';
 import { minutes217 } from './minutes217.step.mjs';
+import { meetEntry207 } from './meetEntry207.step.mjs';
 
 /** 시험 서버를 화상회의 스위치(가짜 엔진)를 켠 채 다시 띄워 확인하고, 끝나면 기본 설정으로 되돌린다(219차 단계와 같은 방식). server = run.mjs 의 srv 를 읽고 바꾸는 손잡이 */
 export async function meetMenu({ owner, staff, ctx, sql, BASE, SHOTS, FAKE, browser, startServer, server }) {
@@ -28,6 +29,7 @@ export async function meetMenu({ owner, staff, ctx, sql, BASE, SHOTS, FAKE, brow
     await screens({ owner, staff, ctx, sql, BASE, SHOTS, browser });
     await minutes208({ owner, ctx, sql, BASE, FAKE, SHOTS }); // #208 AI 회의록(같은 화상회의 서버에서)
     await minutes217({ owner, ctx, sql, BASE, FAKE, SHOTS }); // #217 기기 받아쓰기(기본)
+    await meetEntry207({ owner, ctx, sql, BASE, SHOTS }); // #207 홈 띠·오늘 회의 칸·[바로 회의]·[메시지|화상회의]
   } finally { await stop(); server.set(await startServer()); }
 }
 

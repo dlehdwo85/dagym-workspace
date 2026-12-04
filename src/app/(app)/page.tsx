@@ -1,9 +1,9 @@
 'use client';
 import { dtf } from '@/lib/dtf';
 import Link from 'next/link';
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { useSheetBack } from '@/components/backClose';
-import { CalendarPlus, Plus, SquarePen, Stamp } from 'lucide-react';
+import { CalendarClock, CalendarPlus, Plus, Radio, SquarePen, Stamp, Video } from 'lucide-react';
 import { api, broadcastRefresh, useApi } from '@/components/client';
 import { ClockCard } from '@/components/ClockCard';
 import { useSession, useTerms } from '@/components/session';
@@ -15,6 +15,7 @@ import type { EventKind } from '@/lib/terms';
 import { useRowOpen } from '@/components/rowOpen';
 import { showTask } from '@/components/TaskPanelHost';
 import { ConnectCard } from '@/components/ConnectCard';
+import { QuickMeetingButton } from '@/components/meet/QuickMeeting';
 import { useRouter } from 'next/navigation';
 
 /**
@@ -52,6 +53,44 @@ type Summary = {
   notices: { id: string; title: string; important: boolean; read: boolean; at: string }[];
   review: null | { count: number; items: { id: string; title: string; requested_by: string | null; requested_by_name: string | null; mine?: boolean }[] }; me: string;
 };
+
+/** #207 홈 화상회의 입구 — GET /api/meetings?today=1 */
+type MeetToday = {
+  live: { id: string; path: string; title: string; kindLabel: string; inside: number }[];
+  today: { id: string; path: string; title: string; start: string; end: string; allDay: boolean; live: boolean; soon: boolean }[];
+  count: number; soonMin: number;
+};
+
+/** #207(대표 승인 12/05) 진행 중 회의 띠 — 지금 진행 중이거나 10분 안에 시작하는 회의를 홈 맨 위에. 많으면 2줄까지 + [화상회의] */
+function MeetBand({ d }: { d: MeetToday }) {
+  const now = Date.now();
+  const rows = [
+    ...d.live.map((m) => ({ key: `l${m.id}`, state: 'live' as const, path: m.path, title: m.title, sub: `지금 진행 중 · ${m.inside}명 참여 중` })),
+    ...d.today.filter((m) => m.soon).map((m) => {
+      const t = new Date(m.start).getTime(); const left = Math.ceil((t - now) / 60_000);
+      return { key: `s${m.id}${m.start}`, state: 'soon' as const, path: m.path, title: m.title, sub: left > 0 ? `${fmtHM(m.start)} 시작 · ${left}분 뒤` : `${fmtHM(m.start)} 시작 · 아직 들어온 사람 없음` };
+    }),
+  ];
+  if (!rows.length) return null;
+  const shown = rows.slice(0, 2);
+  return (
+    <section className="space-y-2" aria-label="진행 중인 회의" data-testid="home-meet-band">
+      {shown.map((r) => (
+        <div key={r.key} className={cx('flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-card border px-3 py-2.5', r.state === 'live' ? 'border-emerald-200 bg-emerald-50' : 'border-brand-200 bg-brand-50')}
+          data-testid="home-meet-band-row" data-state={r.state} data-title={r.title}>
+          {r.state === 'live' ? <Radio className="size-4 shrink-0 text-emerald-600" aria-hidden /> : <CalendarClock className="size-4 shrink-0 text-brand-600" aria-hidden />}
+          <div className="min-w-0 flex-1 basis-40">
+            <p className="truncate text-sm font-semibold text-ink" title={r.title}>{r.title}</p>
+            <p className="truncate text-xs text-ink-2">{r.sub}</p>
+          </div>
+          <a href={r.path} className={cx('inline-flex h-8 shrink-0 items-center gap-1.5 rounded-input px-3 text-sm font-semibold text-white', r.state === 'live' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-brand-600 hover:bg-brand-700')}
+            data-testid="home-meet-band-join"><Video className="size-4" aria-hidden />{r.state === 'live' ? '참여' : '들어가기'}</a>
+        </div>
+      ))}
+      {rows.length > shown.length && <Link prefetch={false} href="/meetings" className="block text-right text-xs font-medium text-accent-600 hover:underline" data-testid="home-meet-band-more">회의 {rows.length - shown.length}건 더 · 화상회의</Link>}
+    </section>
+  );
+}
 
 type WeekItem = { key: string; time: string; title: string; personal: boolean; tag: string; href: string; task: any | null; kind?: 'event' | 'task' | 'space' | 'overdue'; space?: 'sales' | 'marketing' };
 /** V14 47: 같은 날·같은 제목의 일정과 업무(연결 안 된 것 포함)는 한 줄로 — 시각은 일정 기준, 꼬리표 "업무 n · 일정 m" */
@@ -123,8 +162,12 @@ function ListRow({ r, colors, today }: { r: WeekItem & { day: string }; colors: 
 
 export default function Dashboard() {
   const T = useTerms(); // 범용화 2단계: 회사별 용어(다짐은 지금 표현 그대로)
-  const { user } = useSession();
+  const { user, features } = useSession();
   const { data, error, reload } = useApi<Summary>('/api/home');
+  // #207 오늘 회의 칸·진행 중 띠(화상회의가 켜진 회사만) — 1분마다 새로(화면이 보일 때만)
+  const meet = useApi<MeetToday>(features.meetings ? '/api/meetings?today=1' : null);
+  const meetReload = meet.reload;
+  useEffect(() => { if (!features.meetings) return; const t = setInterval(() => { if (document.visibilityState === 'visible') meetReload(); }, 60_000); return () => clearInterval(t); }, [features.meetings, meetReload]);
   const { colors: calColors } = useCalColors();
   const [newMenu, setNewMenu] = useState(false);
   useSheetBack(newMenu, () => setNewMenu(false)); // 로컬 11/27 33번(대표 "뒤로가기를 누르면 홈으로"): 앱 뒤로 버튼 = 이 창만 닫기(만들기 메뉴)
@@ -169,6 +212,8 @@ export default function Dashboard() {
     !!data?.review?.count && { k: 'review', label: '검토 대기', value: data.review.count, sub: '완료 확인', href: '/tasks?view=review', tone: 'amber' as const },
     td.approvals > 0 && { k: 'approvals', label: '결재 대기', value: td.approvals, sub: '내 차례', href: '/approvals?view=todo', tone: 'amber' as const },
     td.dueToday > 0 && { k: 'today', label: '오늘 마감', value: td.dueToday, sub: '내 업무', href: '/tasks?view=today' },
+    !!meet.data?.count && { k: 'meetings', label: '오늘 회의', value: meet.data.count, href: '/meetings',
+      sub: meet.data.live.length ? `진행 중 ${meet.data.live.length}` : ((n) => (n ? (n.allDay ? '종일 회의' : `다음 ${fmtHM(n.start)}`) : '화상회의'))(meet.data.today.find((x) => !x.live)) },
     !!td.marketing && { k: 'marketing', label: '마케팅 승인', value: td.marketing, sub: td.marketingSplit ? `시안 ${td.marketingSplit.drafts} · 운영 ${td.marketingSplit.ops}` : '승인할 것', href: '/s/marketing/approvals' },
     !!td.bids && { k: 'bids', label: '새 입찰 공고', value: td.bids, sub: '오늘 아침 메일', href: '/s/sales/hub?tab=bids&bt=today' },
     td.unread > 0 && { k: 'unread', label: '안 읽은 메시지', value: td.unread, sub: '메시지', href: '/messages' },
@@ -216,6 +261,7 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+      {meet.data && <MeetBand d={meet.data} />}
       <ConnectCard />
 
       {/* 2) 오늘 처리할 것 — 모든 직원, 0인 칸은 숨김 */}
@@ -272,6 +318,8 @@ export default function Dashboard() {
             <div className="grid grid-cols-3 gap-2">
               {QUICK.map((q) => <Link key={q.label} prefetch={false} href={q.href(today)} data-testid={`home-quick-${q.key}`}
                 className="flex flex-col items-center gap-1 rounded-input border border-line px-2 py-2.5 text-xs font-medium hover:bg-slate-50"><q.icon className="size-5 text-ink-2" />{q.label}</Link>)}
+              {/* #207 일정 없이 바로 회의 — 칸 폭 전체 한 줄(화상회의가 켜진 회사만) */}
+              <QuickMeetingButton variant="tile" className="col-span-3" />
             </div>
           </section>
           <section className="rounded-card border border-line bg-white p-3" data-testid="home-notices">
