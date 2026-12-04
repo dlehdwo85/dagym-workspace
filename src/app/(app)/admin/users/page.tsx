@@ -17,7 +17,7 @@ import { PersonMenusSection } from '@/components/admin/PermBundles';
 import { APP_GET_URL, inviteGuideText } from '@/lib/storeLinks';
 import { LeadChip, TeamsTab } from '@/components/Teams';
 import { iGa, leadTitle } from '@/lib/orgKinds';
-import { AlertTriangle, MoreHorizontal } from 'lucide-react';
+import { AlertTriangle, Lock, MoreHorizontal } from 'lucide-react';
 import { Popover } from '@/components/TaskQuick';
 import { OffboardModal } from '@/components/admin/Offboard';
 import { DeleteUserModal } from '@/components/admin/DeleteUser';
@@ -230,7 +230,8 @@ function Users({ onTab, openId, onOpened }: { onTab: (t: Tab) => void; openId?: 
   const userRow = (u: any) => (
               <tr key={u.id} className={cx(TR, u.status !== 'active' && u.status !== 'invited' && 'text-slate-400')}>
                 <td className={cx(TD, 'basis-full pr-10 md:pr-2')}><div className="font-medium">{u.name}{u.is_demo && <span className="ml-1.5 rounded bg-amber-100 px-1.5 text-[11px] font-medium text-amber-800">심사용</span>}{!u.has_password && u.social?.length > 0 && <span className="ml-1.5 rounded bg-sky-50 px-1.5 text-[11px] font-medium text-sky-800" title="아이폰 앱은 이메일·비밀번호로만 로그인합니다 — 아이폰을 쓰면 [재설정 링크]로 비밀번호를 만들게 해 주세요" data-testid="user-social-only">{u.social.map((p: string) => ({ kakao: '카카오', naver: '네이버', google: 'Google', apple: 'Apple' } as Record<string, string>)[p] ?? p).join('·')}만 · 비밀번호 없음</span>}</div><div className="break-all text-xs text-slate-500">{u.email}{u.title ? ` · ${u.title}` : ''}{u.title_short ? ` (${u.title_short})` : ''}</div>{siteRefs(u.site_ids).length > 0 && <div className="text-xs text-brand-700" title={siteRefs(u.site_ids).map((x) => x.name).join(', ')} data-testid="user-sites">담당 현장 · {siteLabel(siteRefs(u.site_ids))}</div>}</td>
-                <td className={TD}><span className="flex items-center gap-1.5 whitespace-nowrap"><RoleBadge role={u.role} guest={u.is_demo} size="sm" />{(!badgeKo || u.is_demo) && <span className="text-xs text-ink-2" data-testid="user-role-name">{T.role[u.role as Role]}</span>}</span></td>
+                <td className={TD}><span className="flex items-center gap-1.5 whitespace-nowrap"><RoleBadge role={u.role} guest={u.is_demo} size="sm" />{(!badgeKo || u.is_demo) && <span className="text-xs text-ink-2" data-testid="user-role-name">{T.role[u.role as Role]}</span>}</span>
+                  {u.confidential && <span className={cx('mt-0.5 inline-flex items-center gap-0.5 whitespace-nowrap rounded px-1 text-[11px] font-medium', u.confidential !== 'none' ? 'bg-red-50 text-red-800' : 'text-ink-3')} title="기밀 자료 열람 — 사람 설정 ⑤ 메뉴 권한에서 바꿉니다" data-testid="user-confidential" data-level={u.confidential}>{u.confidential !== 'none' && <Lock size={11} aria-hidden />}기밀 {u.confidential !== 'none' ? '가능' : '불가'}</span>}</td>
                 <td className={cx(TD, 'text-xs')} data-testid="user-spaces"><span className="flex flex-wrap items-center gap-1">
                   {onExtra.length > 0 && isAdminRole(u.role) ? <span className="text-ink-3" title="대표·관리자는 회사가 켠 공간을 모두 씁니다">공간 모두</span>
                     : !onExtra.some((k) => (u.spaces ?? []).includes(k)) ? <span className="whitespace-nowrap text-ink-3" title={onExtra.length ? '영업·마케팅 공간은 쓰지 않습니다' : '회사가 켠 공간이 업무뿐입니다'} data-testid="user-space-work">업무만</span> /* 데스크톱 12/05: 빈칸이면 빠진 것처럼 보임 */

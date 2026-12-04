@@ -100,7 +100,10 @@ describe('#179 자료실 조직 폴더(뿌리)', () => {
     await up(ctx.staffA.client, '주간 점검 2.txt', { scope: 'team', teamId: T.ops1, folder: '점검' });
     const [row] = await sql`select scope, team_id, folder from library_files where id = ${F.chk}`;
     assert.deepEqual([row.scope, row.team_id, row.folder], ['team', T.ops1, '점검']);
+    assert.equal((await ctx.staffA.client.req('POST', '/api/library/folders', { path: '회의록', scope: 'team', teamId: T.ops1 })).status, 403, '#221 팀 폴더 만들기 = 자료 정리');
+    await ctx.owner.ok('PUT', '/api/admin/menu-perms', { menu: 'library_manage', userId: ctx.staffA.id, level: 'use' });
     await ctx.staffA.client.ok('POST', '/api/library/folders', { path: '회의록', scope: 'team', teamId: T.ops1 });
+    await ctx.owner.ok('PUT', '/api/admin/menu-perms', { menu: 'library_manage', userId: ctx.staffA.id, level: null });
     const d = await lib(ctx.staffA.client, at(T.ops1));
     assert.deepEqual(d.folders.map((f) => f.folder), ['점검', '회의록'], '그 뿌리의 폴더(빈 폴더 포함)');
     assert.equal(d.roots.find((r) => r.key === `team:${T.ops1}`).n, 3);
@@ -110,7 +113,7 @@ describe('#179 자료실 조직 폴더(뿌리)', () => {
     assert.deepEqual((await lib(ctx.managerA.client, at(T.ops))).folders, [], '위 부서 뿌리에도 안 섞임');
     // 위 부서 구성원(그 팀 구성원 아님)·다른 부서 직원은 그 뿌리에 못 올림
     for (const c of [ctx.managerA.client, ctx.staffB.client]) assert.equal((await c.req('POST', '/api/library', { fileName: 'x.txt', size: 1, scope: 'team', teamId: T.ops1 })).status, 400);
-    assert.equal((await ctx.staffB.client.req('POST', '/api/library/folders', { path: '남의 폴더', scope: 'team', teamId: T.ops1 })).status, 400);
+    assert.ok([400, 403].includes((await ctx.staffB.client.req('POST', '/api/library/folders', { path: '남의 폴더', scope: 'team', teamId: T.ops1 })).status), '#221: 자료 정리 권한이 없으면 403, 있어도 구성원이 아니면 400');
     // 서버 정렬·필터·페이징(12/01)은 뿌리 안에서 그대로
     const page = await lib(ctx.staffA.client, `${at(T.ops1)}&sort=name:desc&dir=${encodeURIComponent('점검')}&limit=1`);
     assert.equal(page.total, 2); assert.deepEqual(names(page), ['주간 점검 2.txt']);

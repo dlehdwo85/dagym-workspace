@@ -36,6 +36,7 @@ export const sharesInput = z.object({ shares: z.array(z.object({ userId: z.strin
 export async function createDoc(u: SessionUser, i: z.infer<typeof docCreateInput>) {
   denyDemo(u);
   await requireMenu(u, 'library', 'edit');
+  if ((i.scope ?? 'company') !== 'mine') await (await import('./library')).requireLibraryManage(u); // #221 새 문서 만들기 = 자료 정리(올리기만 가진 사람은 403) — 내 파일은 자기 정리
   const folder = cleanFolder(i.folder);
   const space = i.space ?? 'work';
   const scope = i.scope ?? 'company';

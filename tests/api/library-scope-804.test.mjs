@@ -57,6 +57,9 @@ test('옮기기: 내 파일 → 회사 전체(다른 사람에게 보임) · 남
   await ctx.staffA.client.ok('PATCH', `/api/library/${F.mine}`, { scope: 'company' });
   assert.ok((await names(ctx.staffB.client)).includes('이력서 초안.txt'));
   assert.equal((await ctx.owner.req('PATCH', `/api/library/${F.mine}`, { scope: 'mine' })).status, 403);
+  // #221: 회사 공통·팀 자료를 옮기는 것은 '자료 정리'(내 파일에서 꺼내 올리는 것은 올리기와 같아 그대로)
+  assert.equal((await ctx.staffA.client.req('PATCH', `/api/library/${F.mine}`, { scope: 'team' })).status, 403);
+  await ctx.owner.ok('PUT', '/api/admin/menu-perms', { menu: 'library_manage', userId: ctx.staffA.id, level: 'use' });
   await ctx.staffA.client.ok('PATCH', `/api/library/${F.mine}`, { scope: 'team' });
   assert.equal((await sql`select team_id from library_files where id = ${F.mine}`)[0].team_id, T.team1);
   assert.equal((await ctx.staffB.client.req('GET', `/api/library/${F.mine}`)).status, 404);

@@ -1308,8 +1308,11 @@ await step('V13 메뉴 권한: 대표만 "메뉴 권한" 탭 → 현장 관리�
   await owner.goto(BASE + '/admin/users');
   await owner.getByTestId('tab-menus').click();
   const mp = owner.getByTestId('menu-perms');
-  // V14 17번: 단계마다 독립 스위치
+  // V14 17번: 단계마다 독립 스위치 · #221: 역할 기본도 '바뀌는 사람' 미리 보기 → [적용]
   await mp.getByRole('switch', { name: '매출 현장 관리자 보기' }).click();
+  await owner.getByTestId('bundle-preview').waitFor();
+  assert.ok(Number(await owner.getByTestId('bundle-preview').getAttribute('data-n')) >= 1, '현장 관리자 1명 이상 바뀜');
+  await owner.getByTestId('bundle-preview-apply').click();
   await owner.getByText('바꿨습니다').first().waitFor();
   await owner.screenshot({ path: `${SHOTS}/62-menu-perms.png`, fullPage: true });
   const c = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
@@ -1320,10 +1323,14 @@ await step('V13 메뉴 권한: 대표만 "메뉴 권한" 탭 → 현장 관리�
   await m.goto(BASE + '/admin/users');
   assert.equal(await m.getByTestId('tab-menus').count(), 0, '대표 외에는 권한 탭 없음');
   await mp.getByRole('switch', { name: '매출 현장 관리자 보기' }).click();
-  await owner.getByText('바꿨습니다').first().waitFor();
-  // 자료실 행 펼침 → 내부·기밀 열람 행 + 폴더별 권한·등급
-  await mp.getByTestId('perm-library-toggle').click();
-  await mp.locator('[data-menu="confidential"]').waitFor();
+  await owner.getByTestId('bundle-preview-apply').click();
+  await owner.getByTestId('bundle-preview').waitFor({ state: 'detached' });
+  // #221(대표 12/05): 자료실 묶음(자료 정리·내부·기밀 열람)과 '자료실 보안'(폴더 권한·등급)은 펼치지 않아도 보임
+  await mp.locator('tr[data-menu="confidential"]').waitFor();
+  await mp.locator('tr[data-menu="library_manage"]').waitFor();
+  await mp.getByTestId('perm-library-hint').waitFor();
+  await mp.getByTestId('library-security').waitFor();
+  assert.ok(await mp.getByRole('switch', { name: '자료실 직원 올리기' }).count(), '자료실 단계 이름 = 보기/올리기/삭제');
   assert.equal(await mp.getByRole('switch', { name: '기밀 자료 열람 현장 관리자 보기' }).getAttribute('aria-checked'), 'false', '기밀 기본은 대표만');
   await owner.waitForTimeout(500);
   assert.equal((await ctx.managerA.client.get('/api/revenue')).status, 404);

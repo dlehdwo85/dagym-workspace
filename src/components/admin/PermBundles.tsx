@@ -1,6 +1,6 @@
 'use client';
 import { Fragment, useState, type ReactNode } from 'react';
-import { Copy, Layers, Pencil, Trash2, X } from 'lucide-react';
+import { Copy, Layers, Lock, Pencil, Trash2, X } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { Button, Modal, Skeleton, cx, inputCls, toast } from '@/components/ui';
 import { useTerms } from '@/components/session';
@@ -21,18 +21,19 @@ type Changed = { userId: string; name: string; diffs: { menu: string; label: str
 type Body = Record<string, unknown>;
 const URL = '/api/admin/menu-perms/bundles';
 
-/** 미리보기(dryRun) → '바뀌는 사람 n명(전 → 후)' 창 → [적용] */
-export function useBundlePreview(onDone: () => void) {
+/** 미리보기(dryRun) → '바뀌는 사람 n명(전 → 후)' 창 → [적용] · #221 역할 기본도 같은 창(url·method 를 바꿔서) */
+export function useBundlePreview(onDone: () => void, opt: { url?: string; method?: string } = {}) {
+  const url = opt.url ?? URL; const method = opt.method;
   const [p, setP] = useState<{ title: string; body: Body; changed: Changed; ok: string; note?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   async function preview(title: string, body: Body, ok: string, note?: string) {
     setBusy(true);
-    try { const r = await api<{ changed: Changed }>(URL, { body: { ...body, dryRun: true } }); setP({ title, body, changed: r.changed, ok, note }); }
+    try { const r = await api<{ changed: Changed }>(url, { method, body: { ...body, dryRun: true } }); setP({ title, body, changed: r.changed, ok, note }); }
     catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
   async function apply() {
     if (!p) return; setBusy(true);
-    try { const r = await api<{ changed: Changed }>(URL, { body: p.body }); toast.ok(`${p.ok} — 바뀐 사람 ${r.changed.length}명`); setP(null); onDone(); }
+    try { const r = await api<{ changed: Changed }>(url, { method, body: p.body }); toast.ok(`${p.ok} — 바뀐 사람 ${r.changed.length}명`); setP(null); onDone(); }
     catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
   const node = (
@@ -206,10 +207,13 @@ export function PersonMenusSection({ userId, name, canEdit, onChange }: { userId
     : m.source === 'personal' ? <><span className="rounded bg-amber-50 px-1 text-[11px] font-medium text-amber-800">개인 지정</span> <span className="text-ink-3">{m.inheritedVia.length ? `${m.inheritedVia.map((v) => v.team).join(', ')} 묶음은` : '역할 기본은'} {m.levels.find((l) => l.value === m.inherited)?.label ?? m.inherited}</span></>
     : m.source === 'bundle' ? <span>{m.via.map((v) => `${v.team} 묶음 '${v.bundle}'`).join(', ')}에서 받음</span>
     : <span className="text-ink-3">역할 기본({T.role[d.role]})</span>;
-  const groups = d.groups.map((g) => ({ ...g, rows: g.menus.map((k) => d.menus.find((m) => m.key === k)!).filter(Boolean).filter((m) => all || m.level !== 'none' || m.source === 'personal' || g.key === 'salesmkt' || (m.key === 'team_tasks_all' && !d.admin)) })); // 팀 업무 보기는 지정 팀 칸이 있어 늘 보임
+  const groups = d.groups.map((g) => ({ ...g, rows: g.menus.map((k) => d.menus.find((m) => m.key === k)!).filter(Boolean).filter((m) => all || m.level !== 'none' || m.source === 'personal' || g.key === 'salesmkt' || g.key === 'library' || (m.key === 'team_tasks_all' && !d.admin)) })); // 팀 업무 보기는 지정 팀 칸이 있어 늘 보임 · #221 자료실(기밀 열람 포함)도 늘 보임
   const hidden = d.menus.length - groups.reduce((n, g) => n + g.rows.length, 0);
+  const conf = d.menus.find((m) => m.key === 'confidential'); // #221(대표 12/05): 기밀 열람 가능/불가를 맨 위에 한눈에
   return (
     <div className="space-y-2" data-testid="person-menus" data-personal={d.personal}>
+      {conf && <p className={cx('inline-flex items-center gap-1.5 rounded-input border px-2.5 py-1 text-xs font-medium', conf.level !== 'none' ? 'border-red-200 bg-red-50 text-red-800' : 'border-line bg-canvas text-ink-2')} data-testid="person-confidential" data-level={conf.level}>
+        <Lock size={13} aria-hidden />기밀 자료 열람: {conf.level !== 'none' ? '가능' : '불가'}{conf.level === 'edit' && ' (기밀 지정까지)'}</p>}
       <p className="text-xs text-ink-2" data-testid="person-menus-teams">
         {d.admin ? `${T.role[d.role]}는 부서·팀 권한 묶음을 타지 않고 역할 기본을 씁니다.`
           : d.teams.length ? <>소속: {d.teams.map((t) => <span key={t.id} className="mr-1.5">{t.name}{t.bundle ? <> · 묶음 <b>{t.bundle}</b></> : ' · 묶음 없음(역할 기본)'}</span>)}{d.teams.length > 1 && ' — 두 팀 이상이면 높은 쪽'}</> : '소속 부서·팀이 없어 역할 기본을 씁니다.'}

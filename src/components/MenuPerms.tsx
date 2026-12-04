@@ -1,27 +1,25 @@
 'use client';
-import { Fragment, useState } from 'react';
+import { useState } from 'react';
 import { ChevronDown, ChevronRight, Lock, ShieldCheck } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { Button, ErrorBox, Skeleton, cx, inputCls, toast } from '@/components/ui';
 import { type Role } from '@/lib/types';
 import { useTerms } from '@/components/session';
-import { BundlesSection, type Bundle, type Group, type TeamRow, type Template } from '@/components/admin/PermBundles';
+import { BundlesSection, useBundlePreview, type Bundle, type Group, type TeamRow, type Template } from '@/components/admin/PermBundles';
 import { RoleNamesSetting } from '@/components/admin/RoleNames';
 
 type Level = { value: string; label: string };
-type M = { teamGrants: { user_id: string; name: string; team_id: string; team_name: string }[]; menus: { key: string; label: string; levels: Level[] }[]; roles: Role[]; matrix: Record<string, Record<string, string>>; overrides: { menu: string; user_id: string; level: string; name: string }[];
+type M = { teamGrants: { user_id: string; name: string; team_id: string; team_name: string }[]; menus: { key: string; label: string; levels: Level[]; defaults?: Record<string, string> }[]; roles: Role[]; matrix: Record<string, Record<string, string>>; overrides: { menu: string; user_id: string; level: string; name: string }[];
   groups: Group[]; bundles: Bundle[]; teams: TeamRow[]; templates: Template[] };
 
 /** V13 2·4번 메뉴 권한 (대표만): 행 = 메뉴, 열 = 등급, 칸 = 단계. 아래에 사람별 예외 */
 export function MenuPermsTab({ onOpenPerson }: { onOpenPerson: (id: string) => void }) {
   const T = useTerms(); // 범용화 2단계: 회사별 용어(다짐은 지금 표현 그대로)
   const { data, error, loading, reload } = useApi<M>('/api/admin/menu-perms');
-  const [busy, setBusy] = useState('');
-  const [libOpen, setLibOpen] = useState(false);
-  async function put(b: Record<string, unknown>, key: string) {
-    setBusy(key);
-    try { await api('/api/admin/menu-perms', { method: 'PUT', body: b }); reload(); toast.ok('바꿨습니다'); } catch (e: any) { toast.error(e.message); } finally { setBusy(''); }
-  }
+  // #221(데스크톱 12/05 '바뀌는 사람 미리 보기에 표시'): 역할 기본 칸을 바꾸기 전에 그 역할을 쓰는 사람 중 실제로 바뀌는 사람(전 → 후)을 먼저 보여 줌
+  const pv = useBundlePreview(reload, { url: '/api/admin/menu-perms', method: 'PUT' });
+  const busy = pv.busy ? 'preview' : '';
+  const put = (b: Record<string, unknown>, title: string) => pv.preview(title, b, '역할 기본을 바꿨습니다', '개인 지정이나 부서·팀 묶음으로 단계를 받는 사람은 바뀌지 않습니다.');
   if (error) return <ErrorBox error={error} retry={reload} />;
   if (loading && !data) return <Skeleton rows={4} />;
   const d = data!;
@@ -36,23 +34,17 @@ export function MenuPermsTab({ onOpenPerson }: { onOpenPerson: (id: string) => v
         <table className="w-full min-w-[760px] text-sm">
           <thead><tr className="border-b border-line bg-slate-50 text-left text-xs text-ink-2"><th className="p-2">메뉴</th>{d.roles.map((r) => <th key={r} className="p-2">{T.role[r]}</th>)}</tr></thead>
           <tbody className="divide-y divide-line">
-            {d.groups.flatMap((g) => [{ g }, ...g.menus.filter((k) => !NESTED.includes(k)).map((k) => d.menus.find((m) => m.key === k)!).filter(Boolean)]).map((x) => 'g' in x ? (
-              <tr key={`g-${x.g.key}`} data-testid="perm-group" data-group={x.g.key}><td colSpan={d.roles.length + 1} className="bg-slate-50 px-2 py-1 text-xs font-semibold text-ink-2">{x.g.label}</td></tr>
-            ) : ((m) => (
-              <Fragment key={m.key}>
-                <Row m={m} d={d} busy={busy} put={put} open={m.key === 'library' ? libOpen : undefined} onToggle={m.key === 'library' ? () => setLibOpen(!libOpen) : undefined} />
-                {m.key === 'library' && libOpen && <>
-                  {d.menus.filter((x) => NESTED.includes(x.key)).map((x) => <Row key={x.key} m={x} d={d} busy={busy} put={put} nested />)}
-                  <tr><td colSpan={d.roles.length + 1} className="bg-slate-50/60 p-2"><LibraryFolders roles={d.roles} /></td></tr>
-                </>}
-              </Fragment>
-            ))(x))}
+            {d.groups.flatMap((g) => [{ g }, ...g.menus.map((k) => d.menus.find((m) => m.key === k)!).filter(Boolean)]).map((x) => 'g' in x ? (
+              <tr key={`g-${x.g.key}`} data-testid="perm-group" data-group={x.g.key}><td colSpan={d.roles.length + 1} className="bg-slate-50 px-2 py-1 text-xs font-semibold text-ink-2">{x.g.label}
+                {x.g.key === 'library' && <span className="ml-1.5 font-normal text-ink-3" data-testid="perm-library-hint">— 보기 · 올리기(파일 올리기만) · 삭제(파일·빈 폴더 지우기) · 자료 정리는 따로(폴더 만들기·옮기기·이름 바꾸기·새 문서)</span>}</td></tr>
+            ) : <Row key={x.key} m={x} d={d} busy={busy} put={put} />)}
           </tbody>
         </table>
       </div>
+      {pv.node}
+      <LibrarySecurity roles={d.roles} />
       <RoleNamesSetting />
       <PeopleExceptions d={d} label={label} onOpenPerson={onOpenPerson} />
-      <p className="text-xs text-ink-3">자료실 행을 펼치면 보안 등급(내부·기밀)별 열람과 폴더별 권한·등급을 같은 화면에서 정합니다. 폴더 설정은 하위 폴더에 그대로 이어집니다.</p>
     </div>
   );
 }
@@ -81,17 +73,15 @@ function PeopleExceptions({ d, label, onOpenPerson }: { d: M; label: (menu: stri
   );
 }
 
-/** 자료실 아래에 펼쳐 보이는 행: 보안 등급별 열람 (V14 15·17번) */
-const NESTED = ['library_internal', 'confidential'];
-/** 단계별 독립 스위치 — 저장은 기존 단계(편집을 켜면 조회도, 조회를 끄면 나머지도) */
-function Switches({ levels, value, onSet, label, disabled }: { levels: Level[]; value: string; onSet: (v: string) => void; label: string; disabled?: boolean }) {
+/** 단계별 독립 스위치 — 저장은 기존 단계(편집을 켜면 조회도, 조회를 끄면 나머지도) · named = 서버가 준 단계 이름 그대로(자료실 보기/올리기/삭제) */
+function Switches({ levels, value, onSet, label, disabled, named }: { levels: Level[]; value: string; onSet: (v: string) => void; label: string; disabled?: boolean; named?: boolean }) {
   const idx = levels.findIndex((l) => l.value === value);
   const steps = levels.slice(1);
   return (
     <div className="flex flex-wrap gap-1">
       {steps.map((l, j) => {
         const on = j + 1 <= idx;
-        const name = steps.length === 1 ? '켬' : SHORT[l.value] ?? l.label;
+        const name = steps.length === 1 ? '켬' : named ? l.label : SHORT[l.value] ?? l.label;
         return (
           <button key={l.value} type="button" role="switch" aria-checked={on} disabled={disabled} aria-label={`${label} ${name}`}
             onClick={() => onSet(on ? levels[j].value : l.value)}
@@ -104,30 +94,51 @@ function Switches({ levels, value, onSet, label, disabled }: { levels: Level[]; 
     </div>
   );
 }
-const SHORT: Record<string, string> = { view: '보기', edit: '쓰기', delete: '관리', use: '켬' }; // #216 2단계: 안 보임/보기/쓰기/관리
-function Row({ m, d, busy, put, nested, open, onToggle }: { m: M['menus'][number]; d: M; busy: string; put: (b: Record<string, unknown>, key: string) => void; nested?: boolean; open?: boolean; onToggle?: () => void }) {
+const SHORT: Record<string, string> = { view: '보기', edit: '쓰기', delete: '삭제', use: '켬' }; // #216 2단계: 안 보임/보기/쓰기 · #221 자료실은 보기/올리기/삭제(서버 이름 그대로)
+/** #221 자료실 묶음 줄: 회사 설정이 추천 기본과 다르면 칸 아래에 [추천 ○○] — 누르면 바뀌는 사람 미리 보기 */
+const RECOMMEND = new Set(['library', 'library_manage']);
+function Row({ m, d, busy, put }: { m: M['menus'][number]; d: M; busy: string; put: (b: Record<string, unknown>, title: string) => void }) {
   const T = useTerms(); // 범용화 2단계: 회사별 용어(다짐은 지금 표현 그대로)
-  const levels = m.key === 'library' ? m.levels.map((l) => (l.value === 'edit' ? { ...l, label: '올리기·수정' } : l)) : m.levels;
   const lib = m.key === 'library';
+  const lv = (v: string) => m.levels.find((l) => l.value === v)?.label ?? v;
+  const title = (r: Role, from: string, to: string) => `역할 기본 · ${T.role[r]} · ${m.label}: ${lv(from)} → ${lv(to)}`;
   return (
-    <tr data-menu={m.key} className={nested ? 'bg-slate-50/60' : ''}>
-      <td className={cx('p-2 font-medium', nested && 'pl-7 text-ink-2')}>
-        {onToggle ? <button type="button" onClick={onToggle} aria-expanded={open} className="inline-flex items-center gap-1 hover:underline" data-testid="perm-library-toggle">
-          {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}{m.label}</button>
-          : <span className="inline-flex items-center gap-1">{m.key === 'confidential' && <Lock className="size-3.5 text-red-600" />}{m.label}</span>}
+    <tr data-menu={m.key}>
+      <td className="p-2 font-medium">
+        <span className="inline-flex items-center gap-1">{m.key === 'confidential' && <Lock className="size-3.5 text-red-600" />}{m.label}</span>
       </td>
-      {d.roles.map((r) => (
-        <td key={r} className="p-2">
-          <Switches levels={lib ? levels.map((l) => ({ ...l, label: l.value === 'edit' ? '올리기·수정' : l.label })) : levels} value={d.matrix[m.key][r]} label={`${m.label} ${T.role[r]}`}
-            disabled={r === 'owner' || busy === `${m.key}.${r}`} onSet={(v) => put({ menu: m.key, role: r, level: v }, `${m.key}.${r}`)} />
-          {r === 'owner' && <span className="text-[10px] text-ink-3">고정</span>}
-        </td>
-      ))}
+      {d.roles.map((r) => {
+        const cur = d.matrix[m.key][r]; const rec = m.defaults?.[r];
+        return (
+          <td key={r} className="p-2" data-role={r} data-level={cur}>
+            <Switches levels={m.levels} named={lib} value={cur} label={`${m.label} ${T.role[r]}`}
+              disabled={r === 'owner' || !!busy} onSet={(v) => put({ menu: m.key, role: r, level: v }, title(r, cur, v))} />
+            {r === 'owner' && <span className="text-[10px] text-ink-3">고정</span>}
+            {r !== 'owner' && RECOMMEND.has(m.key) && rec && rec !== cur && (
+              <button type="button" className="mt-0.5 block text-[11px] text-amber-800 underline" disabled={!!busy} onClick={() => put({ menu: m.key, role: r, level: rec }, title(r, cur, rec))}
+                data-testid="perm-recommend" data-menu={m.key} data-role={r}>추천: {lv(rec)}</button>
+            )}
+          </td>
+        );
+      })}
     </tr>
   );
 }
 type Folder = { folder: string; n: number; security?: string };
-/** 자료실 행 펼침: 폴더별 등급 + 등급(역할)별 폴더 권한 */
+/** #221(대표 12/05 '자료실 줄을 펼쳐야 기밀 권한이 보임'): 역할 기본 표 아래 '자료실 보안' 칸 — 펼치지 않아도 늘 보임 */
+function LibrarySecurity({ roles }: { roles: Role[] }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <section className="rounded-card border border-line bg-white p-3" data-testid="library-security">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-1 text-left text-sm font-semibold" data-testid="library-security-toggle">
+        {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}<Lock className="size-4 text-red-600" />자료실 보안 — 폴더별 보안 등급·권한
+      </button>
+      <p className="mt-1 text-xs text-ink-2">내부·기밀 자료를 누가 여는지는 위 표의 <b>자료실 › 내부 자료 열람·기밀 자료 열람</b> 줄(사람마다 다르면 [사람] › 편집 › ⑤)에서 정합니다. 여기서는 폴더마다 등급을 정합니다 — 기밀 폴더 안 자료는 기밀 열람 권한이 있는 사람과 올린 사람만 봅니다.</p>
+      {open && <div className="mt-2"><LibraryFolders roles={roles} /></div>}
+    </section>
+  );
+}
+/** 폴더별 등급 + 등급(역할)별 폴더 권한 */
 function LibraryFolders({ roles }: { roles: Role[] }) {
   const T = useTerms(); // 범용화 2단계: 회사별 용어(다짐은 지금 표현 그대로)
   const lib = useApi<{ folders: Folder[] }>('/api/library');
@@ -139,7 +150,7 @@ function LibraryFolders({ roles }: { roles: Role[] }) {
     try { await api(url, { method: 'PUT', body }); fp.reload(); fs.reload(); lib.reload(); toast.ok('바꿨습니다'); } catch (e: any) { toast.error(e.message); } finally { setBusy(''); }
   }
   const folders = (lib.data?.folders ?? []).filter((f) => f.folder);
-  const levels: Level[] = [{ value: 'none', label: '끔' }, { value: 'view', label: '조회' }, { value: 'edit', label: '올리기·수정' }, { value: 'delete', label: '삭제' }];
+  const levels: Level[] = [{ value: 'none', label: '안 보임' }, { value: 'view', label: '보기' }, { value: 'edit', label: '올리기' }, { value: 'delete', label: '삭제' }];
   const others = roles.filter((r) => r !== 'owner');
   if (!folders.length) return <p className="text-xs text-ink-3">아직 폴더가 없습니다. 자료실에서 폴더를 만들면 여기서 폴더별 권한·등급을 정할 수 있습니다.</p>;
   return (
@@ -163,7 +174,7 @@ function LibraryFolders({ roles }: { roles: Role[] }) {
                   const p = fp.data?.perms.find((x) => x.folder === f.folder && x.role === r);
                   return (
                     <td key={r} className="p-1.5">
-                      {p ? <div className="flex items-center gap-1"><Switches levels={levels} value={p.level} label={`${f.folder} ${T.role[r]}`} disabled={busy === `fp.${f.folder}.${r}`}
+                      {p ? <div className="flex items-center gap-1"><Switches levels={levels} named value={p.level} label={`${f.folder} ${T.role[r]}`} disabled={busy === `fp.${f.folder}.${r}`}
                         onSet={(v) => call('/api/library/folder-perms', { folder: f.folder, role: r, level: v }, `fp.${f.folder}.${r}`)} />
                         <button className="text-ink-3 underline" onClick={() => call('/api/library/folder-perms', { folder: f.folder, role: r, level: null }, `fp.${f.folder}.${r}`)}>기본</button></div>
                         : <button className="text-ink-3 underline" onClick={() => call('/api/library/folder-perms', { folder: f.folder, role: r, level: 'view' }, `fp.${f.folder}.${r}`)} aria-label={`${f.folder} ${T.role[r]} 따로 정하기`}>자료실 설정 따름 · 따로 정하기</button>}

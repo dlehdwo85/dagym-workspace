@@ -122,6 +122,12 @@ export async function libraryRoots({ owner, staff, ctx, sql, BASE, SHOTS, FAKE }
     const ov2 = await findOverlaps(staff); assert.equal(ov2.issues.length, 0, overlapText(ov2));
     assert.ok(await staff.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '390 가로 넘침 없음');
     await staff.screenshot({ path: `${SHOTS}/179-library-roots-390.png` });
+    // #221(대표 12/05): 직원(올리기) — 팀·회사 자료실에는 [새 폴더]·[새 문서]·폴더 이름 바꾸기 없음 · 내 파일에서는 [새 폴더](자기 정리)
+    assert.equal(await staff.getByTestId('folder-new').count(), 0, '#221 올리기만 = 새 폴더 없음');
+    assert.equal(await staff.getByTestId('library-new-doc').count(), 0, '#221 올리기만 = 새 문서 없음');
+    assert.equal(await staff.getByTestId('folder-rename').count(), 0);
+    await pick.selectOption('mine');
+    await staff.getByTestId('folder-new').waitFor({ timeout: 15_000 });
     // 볼 수 없는 부서 뿌리를 주소로 열면 — 서버 404, 화면은 회사 공통으로
     assert.equal((await ctx.staffA.client.req('GET', `/api/library?roots=1&scope=team&teamId=${sales}`)).status, 404);
     await staff.goto(`${BASE}/library?root=team:${sales}`);

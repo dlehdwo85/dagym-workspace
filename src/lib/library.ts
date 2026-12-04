@@ -7,11 +7,11 @@ import { activity } from './log';
 import { BIG_FILE_NOTE, CONTENT_READ_MAX, assertFileSize, completeMultipart, downloadUrl, getObject, objectSize, putObject, uploadTargetFor } from './storage';
 import { extractText, extractTextDeep, extractTextResult } from './textExtract';
 import type { Role, SessionUser } from './types';
-import { RANK, menuLevel, requireMenu } from './menuPerms';
+import { RANK, canUse, menuLevel, requireMenu, requireUse } from './menuPerms';
 
 /**
  * V9 회사 자료실: 로고·소개서·단가표·보고서. 업무 첨부와 같은 저장소(S3 호환/로컬)를 쓰고, 저장 키에 고객 회사(tenant)가 들어간다.
- * V13 4번 권한: 메뉴 권한(자료실: 보기 / 올리기·수정 / 삭제) × 폴더 권한(가까운 상위 폴더 설정을 상속, 메뉴 권한보다 넓힐 수 없음).
+ * V13 4번 권한: 메뉴 권한(자료실: 보기 / 올리기 / 삭제 — #221 폴더 만들기·옮기기·이름 바꾸기·새 문서는 '자료 정리' 따로) × 폴더 권한(가까운 상위 폴더 설정을 상속, 메뉴 권한보다 넓힐 수 없음).
  * 내려받기 주소 발급·AI 비서 검색·읽기 모두 listLibrary / loadLibraryFile 을 거치므로 같은 검사를 받는다.
  */
 export { tenantOf } from './types';
@@ -167,7 +167,7 @@ async function requireFolder(u: SessionUser, folder: string, need: 'view' | 'edi
   const lv = await folderLevel(u, folder);
   if (RANK[lv] >= RANK[need]) return lv;
   if (lv === 'none') throw notFound('자료가 없습니다');
-  throw forbidden(`"${folder || '최상위'}" 폴더: ${need === 'delete' ? '삭제' : '올리기·수정'} 권한이 없습니다`);
+  throw forbidden(`"${folder || '최상위'}" 폴더: ${need === 'delete' ? '삭제' : '올리기'} 권한이 없습니다`);
 }
 
 /** 대표 지시(10/18): 공간별 자료실 — 볼 수 있는 공간(업무 + 배정된 영업·마케팅)의 자료만, space 를 고르면 그 공간만 */
@@ -322,7 +322,7 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
   return { secLevels: secs, confEdit: sc.confEdit, files: rows.map((r: any) => ({ ...r, conf_cand: candOf(r), effective_security: effSec(sc, r), level: scopeLevel(r) })), ...(listInfo ?? {}),
     ...(cand.length ? { cand: { total: cand.reduce((a, c) => a + c.n, 0), folders: cand } } : {}),
     ...(roots ? { roots, root: scope === 'team' ? (teamId ? `team:${teamId}` : null) : scope } : {}),
-    folders: scopeFolders ?? visible, scope: scope ?? 'all', myTeams: mine, review, level: base, spaces: mySpaces, spaceCounts: Object.fromEntries((await sql<{ space: string; n: number }[]>`select space, count(*)::int n from library_files f
+    folders: scopeFolders ?? visible, scope: scope ?? 'all', myTeams: mine, review, level: base, manage: !u.isDemo && RANK[base] >= RANK.edit && (await canManageLibrary(u)), spaces: mySpaces, spaceCounts: Object.fromEntries((await sql<{ space: string; n: number }[]>`select space, count(*)::int n from library_files f
       where f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.upload_status = 'ready' and f.space = any(${mySpaces}::text[]) group by space`).map((r) => [r.space, r.n])), aiOrganize: (await import('./ai/provider')).aiEnabled() };
 }
 
@@ -415,6 +415,20 @@ export async function loadLibraryFile(u: SessionUser, id: string, purpose: 'open
   return f;
 }
 const canEdit = (u: SessionUser, f: { created_by?: string | null }) => f.created_by === u.id || isAdmin(u);
+/**
+ * #221(대표 12/05 '직원도 올릴 수는 있어야 함, 지우거나 만들고 옮기는 건 관리자급 이상 — 그 권한은 별도로'):
+ * 자료 정리 = 폴더 만들기·이름 바꾸기·지우기 · 파일 옮기기 · 새 문서 · 자료 정보(제목·태그·설명) 고치기 · AI 정리 확인·되돌리기. '올리기'만 가진 사람은 403
+ */
+export const canManageLibrary = (u: SessionUser) => canUse(u, 'library_manage');
+export async function requireLibraryManage(u: SessionUser) { await requireUse(u, 'library_manage'); }
+/** 이 자료를 정리할 수 있는지: 자료 정리 권한 + (올린 사람·대표·관리자 · 회사 공통(폴더 권한은 부른 곳에서) · 그 부서·팀 구성원) */
+async function assertManageFile(u: SessionUser, f: { created_by?: string | null; scope?: string | null; team_id?: string | null }) {
+  if (f.scope === 'mine' && f.created_by === u.id) return; // 내 파일(나만 보는 곳)은 자기 정리 — 회사·팀 자료만 '자료 정리' 권한
+  await requireLibraryManage(u);
+  if (canEdit(u, f) || (f.scope ?? 'company') === 'company') return;
+  if (f.scope === 'team' && f.team_id && (await myTeams(u)).some((t) => t.id === f.team_id)) return;
+  throw forbidden('이 부서·팀 구성원이나 관리자만 정리할 수 있습니다');
+}
 
 export async function completeLibraryFile(u: SessionUser, id: string, uploadId?: string, frames?: string[]) {
   const f = await loadLibraryFile(u, id);
@@ -494,8 +508,11 @@ export async function resetTextRetry(u: SessionUser, limit = 300) {
 export async function updateLibraryFile(u: SessionUser, id: string, i: z.infer<typeof libraryPatch>) {
   const f = await loadLibraryFile(u, id);
   await requireMenu(u, 'library', 'edit');
+  // #221: 보안 등급만 바꾸는 것(기밀로 올리기 등)은 예전 규칙(올린 사람·관리자, 내리기는 기밀 편집 권한) — 그 밖의 고치기·옮기기·[정리 맞음]은 자료 정리 권한
+  const secOnly = i.security !== undefined && Object.entries(i).every(([k, v]) => k === 'security' || v === undefined);
+  if (secOnly) { if (!canEdit(u, f)) throw forbidden('올린 사람 또는 관리자만 고칠 수 있습니다'); }
+  else await assertManageFile(u, f);
   if (f.created_by !== u.id && f.scope === 'company') await requireFolder(u, f.folder, 'edit');
-  if (!canEdit(u, f)) throw forbidden('올린 사람 또는 관리자만 고칠 수 있습니다');
   const folder = i.folder !== undefined ? cleanFolder(i.folder) : f.folder;
   // 292차 [옮기기: 회사 전체 / 팀 / 내 파일] — 업무 첨부·업무 공간 밖 파일은 회사 전체 그대로, 내 파일로는 올린 사람만
   let scope: Scope = f.scope ?? 'company'; let teamId: string | null = f.team_id ?? null;
@@ -555,10 +572,11 @@ export async function listConfidentialSuggestions(u: SessionUser, limit = 50) {
 }
 export async function deleteLibraryFile(u: SessionUser, id: string) {
   const f = await loadLibraryFile(u, id);
-  // 삭제 단계 권한이 있으면 누구 파일이든, 올리기·수정 단계면 내가 올린 파일만
+  // #221(대표 12/05): 지우기는 '삭제' 단계만 — '올리기'는 내가 올린 파일도 지우지 못함(예전: 올리기·수정이면 내 파일은 지움)
   const lv = await folderLevel(u, f.folder);
-  if (!(RANK[lv] >= RANK.delete || (f.created_by === u.id && RANK[await menuLevel(u, 'library')] >= RANK.edit)))
-    throw forbidden(`자료실: 삭제 권한이 없습니다 — ${await (await import('./termsServer')).ownerWord(u)}에게 요청하세요`);
+  const ownMine = f.scope === 'mine' && f.created_by === u.id && RANK[await menuLevel(u, 'library')] >= RANK.edit; // 내 파일(나만 보는 곳)은 자기 정리
+  if (!(RANK[lv] >= RANK.delete) && !ownMine)
+    throw forbidden(`자료실: 삭제 권한이 없습니다(올리기 권한으로는 지울 수 없음) — ${await (await import('./termsServer')).ownerWord(u)}에게 요청하세요`);
   await db()`update library_files set deleted_at = now() where id = ${id}`;
   return { ok: true };
 }
@@ -841,9 +859,11 @@ const restoreOf = (f: any) => ({ organized_by: f.organized_by ?? null, ai_confid
   ai_prev: f.ai_prev ? { ...f.ai_prev, ai_prev: null } : null, restore: true });
 export async function undoOrganize(u: SessionUser, id: string) {
   const f = await loadLibraryFile(u, id);
-  if (!canEdit(u, f)) throw forbidden('올린 사람 또는 관리자만 되돌릴 수 있습니다');
+  await requireMenu(u, 'library', 'edit');
+  await assertManageFile(u, f); // #221 되돌리기도 옮기기 — 자료 정리 권한
   if (!f.ai_prev) throw badRequest('되돌릴 자동 정리가 없습니다');
   const p = f.ai_prev;
+  if (f.scope === 'company' && f.created_by !== u.id && (p.folder ?? '') !== f.folder) await requireFolder(u, p.folder ?? '', 'edit');
   const r = !!p.restore; // #166 뒤 기록: 정리 바로 전 상태(AI 정리됨·확인 필요 포함)로
   await db()`update library_files set folder = ${p.folder ?? ''}, title = ${p.title ?? f.title}, tags = ${p.tags ?? []}, description = ${p.description ?? null},
     organized_by = ${r ? p.organized_by ?? null : null}, ai_confidence = ${r ? p.ai_confidence ?? null : null}, needs_review = ${r ? !!p.needs_review : false},
@@ -853,7 +873,7 @@ export async function undoOrganize(u: SessionUser, id: string) {
 export async function reorganize(u: SessionUser, id: string, frames?: string[]) {
   const f = await loadLibraryFile(u, id);
   await requireMenu(u, 'library', 'edit');
-  if (!canEdit(u, f)) throw forbidden('올린 사람 또는 관리자만 다시 정리할 수 있습니다');
+  await assertManageFile(u, f); // #221 다시 정리 = 옮길 수 있음 — 자료 정리 권한
   return organizeLibraryFile(u, id, { frames });
 }
 
@@ -868,6 +888,7 @@ async function applyOrganize(id: string, prev: unknown, r: OrgResult, keep: OrgR
 /** 전체 정리 미리보기를 고른 것만 적용 · #166 confirmed: '다시 분류' 목록에서 사람이 보고 고른 것 = 정리 필요 해제 · 한 번에 되돌리기용 ids 를 감사 기록에 */
 export async function applyOrganizePreviews(u: SessionUser, ids: string[], opt: { confirmed?: boolean } = {}) {
   if (!isAdmin(u)) { const t = (await (await import('./termsServer')).termsOfUser(u)); throw forbidden(`${t.role.owner}·${t.role.admin}만 전체 정리할 수 있습니다`); }
+  await requireLibraryManage(u); // #221 관리자라도 자료 정리를 끈 사람은 못 함
   const rows = await db()<any[]>`select * from library_files where tenant = ${tenantOf(u)} and id = any(${ids}::uuid[]) and organize_preview is not null
     and organize_preview->>'folder' is not null and deleted_at is null`; // 제안을 못 만든 것(다시 분류 실패 표시)은 빼고
   const moved: { id: string; from: string; to: string }[] = [];
@@ -891,7 +912,7 @@ export async function applyOrganizePreviews(u: SessionUser, ids: string[], opt: 
 export async function acceptOrganize(u: SessionUser, id: string) {
   const f = await loadLibraryFile(u, id);
   await requireMenu(u, 'library', 'edit');
-  if (!canEdit(u, f)) throw forbidden('올린 사람 또는 관리자만 정리할 수 있습니다');
+  await assertManageFile(u, f); // #221 자료 정리 권한
   const [row] = await db()<any[]>`select * from library_files where id = ${id}`;
   if (row?.organize_preview?.folder == null) throw badRequest('AI 제안이 없습니다 — [다시 정리]를 눌러 보세요');
   const p = row.organize_preview as OrgResult;
@@ -903,6 +924,7 @@ export async function acceptOrganize(u: SessionUser, id: string) {
 /** #166: 다시 분류로 적용한 것 한 번에 되돌리기(관리자) */
 export async function undoOrganizeBatch(u: SessionUser, ids: string[]) {
   if (!isAdmin(u)) { const t = (await (await import('./termsServer')).termsOfUser(u)); throw forbidden(`${t.role.owner}·${t.role.admin}만 전체 정리할 수 있습니다`); }
+  await requireLibraryManage(u);
   let undone = 0; const failed: string[] = [];
   for (const id of ids) { try { await undoOrganize(u, id); undone++; } catch { failed.push(id); } }
   const { audit } = await import('./log');
@@ -932,6 +954,7 @@ export async function setFolderPerm(u: SessionUser, i: z.infer<typeof folderPerm
 export async function organizeAll(u: SessionUser, opt: { preview?: boolean; review?: 'estimate' | 'run' | 'list' } = {}) {
   if (!isAdmin(u)) { const t = (await (await import('./termsServer')).termsOfUser(u)); throw forbidden(`${t.role.owner}·${t.role.admin}만 전체 정리할 수 있습니다`); }
   await requireMenu(u, 'library', 'edit');
+  await requireLibraryManage(u);
   const sql = db();
   if (opt.review) return reclassify(u, opt.review);
   const rows = await sql<{ id: string }[]>`select id from library_files where tenant = ${tenantOf(u)} and deleted_at is null and upload_status = 'ready'
@@ -1038,6 +1061,7 @@ async function scopeFolderKey(u: SessionUser, i: { scope?: string; teamId?: stri
 export async function createFolder(u: SessionUser, i: z.infer<typeof folderInput>) {
   denyDemo(u);
   await requireMenu(u, 'library', 'edit');
+  if (i.scope !== 'mine') await requireLibraryManage(u); // #221 폴더 만들기 = 자료 정리(팀 폴더도) — 내 파일(나만 보는 곳)은 자기 정리
   const path = cleanFolder(i.path);
   if (!path) throw badRequest('폴더 이름을 입력하세요');
   const k = await scopeFolderKey(u, i);
@@ -1050,6 +1074,7 @@ const under = (path: string) => [path, path + '/%'];
 export async function renameFolder(u: SessionUser, i: z.infer<typeof folderRenameInput>, ip: string | null) {
   denyDemo(u);
   await requireMenu(u, 'library', 'edit');
+  if (i.scope !== 'mine') await requireLibraryManage(u); // #221 이름 바꾸기·폴더 옮기기 = 자료 정리(내 파일은 자기 정리)
   const from = cleanFolder(i.from), to = cleanFolder(i.to);
   if (!from || !to) throw badRequest('폴더를 고르세요');
   if (to === from || to.startsWith(from + '/')) throw badRequest('자기 안으로는 옮길 수 없습니다');
@@ -1092,6 +1117,9 @@ export async function renameFolder(u: SessionUser, i: z.infer<typeof folderRenam
 }
 export async function deleteFolder(u: SessionUser, i: z.infer<typeof folderInput>) {
   denyDemo(u);
+  // #221 폴더 지우기 = 삭제 단계 + 자료 정리(예전엔 팀의 빈 폴더는 누구나) · 내 파일의 빈 폴더는 자기 정리
+  if (i.scope === 'mine') await requireMenu(u, 'library', 'edit');
+  else { await requireMenu(u, 'library', 'delete'); await requireLibraryManage(u); }
   const path = cleanFolder(i.path);
   const k = await scopeFolderKey(u, i);
   if (k) { // 292차: 빈 팀·내 파일 폴더만
@@ -1111,6 +1139,8 @@ export async function deleteFolder(u: SessionUser, i: z.infer<typeof folderInput
 }
 /** 여러 파일 한 번에 옮기기 — 파일마다 기존 권한 검사, 못 옮긴 것은 이유와 함께 */
 export async function moveFiles(u: SessionUser, i: z.infer<typeof moveInput>) {
+  await requireMenu(u, 'library', 'edit');
+  if (i.scope !== 'mine') await requireLibraryManage(u); // #221 옮기기 = 자료 정리 — 파일마다 건너뛰지 않고 처음부터 403(내 파일 안 옮기기는 자기 정리)
   const folder = cleanFolder(i.folder);
   const done: string[] = []; const skipped: { id: string; reason: string }[] = [];
   for (const id of i.ids) {

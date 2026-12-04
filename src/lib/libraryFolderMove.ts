@@ -44,6 +44,7 @@ async function requireMover(u: SessionUser) {
   denyDemo(u);
   if (!isAdmin(u)) throw forbidden('폴더를 통째로 부서·팀으로 옮기기는 대표·관리자만 할 수 있습니다');
   await requireMenu(u, 'library', 'edit');
+  await (await import('./library')).requireLibraryManage(u); // #221 자료 정리를 끈 관리자는 못 옮김
 }
 async function rootOf(u: SessionUser, key: string, sql = db()): Promise<Root> {
   if (key === 'company') return { key, scope: 'company', teamId: null, name: '회사 공통', archived: false, isolated: false, unit: null };

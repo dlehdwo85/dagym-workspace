@@ -1,6 +1,7 @@
 import { handler, body, clientIp } from '@/lib/api';
 import { db } from '@/lib/db';
-import { requireMenu } from '@/lib/menuPerms';
+import { menuLevelOfMany, requireMenu } from '@/lib/menuPerms';
+import type { Role } from '@/lib/types';
 import { homeTenants, inviteInput, inviteUser } from '@/lib/admin';
 import { leftItemCounts } from '@/lib/offboard';
 
@@ -8,7 +9,7 @@ export const GET = handler(async ({ user }) => {
   await requireMenu(user, 'admin_users', 'view');
   const sql = db();
   const users = await sql`
-    select u.id, u.email, u.name, u.title, u.title_short, u.role, u.status, u.last_login_at, u.created_at, u.is_demo, u.left_at::text as left_at, u.rejoin_until::text as rejoin_until, u.handover_to,
+    select u.id, u.tenant, u.email, u.name, u.title, u.title_short, u.role, u.status, u.last_login_at, u.created_at, u.is_demo, u.left_at::text as left_at, u.rejoin_until::text as rejoin_until, u.handover_to,
       -- #211 ② 퇴사자 탭: 인수인계 받은 사람 · 퇴사 처리한 사람
       (select x.name from users x where x.id = u.handover_to) as handover_name, (select x.name from users x where x.id = u.left_by) as left_by_name,
       u.left_teams, -- #215 퇴사 당시 소속 팀(퇴사 처리 때 적어 둠, 그 전 퇴사자는 null)
@@ -38,7 +39,9 @@ export const GET = handler(async ({ user }) => {
   const left = leftIds.length ? await leftItemCounts(leftIds) : {};
   // #216 공간을 어느 부서·팀에서 받는지(사람 설정 ④ · 목록 공간 칸)
   const from = await (await import('@/lib/spaces')).teamSpaceSources(sql, users.map((u) => u.id as string));
-  return { users: users.map((u) => ({ ...u, space_from: from[u.id as string] ?? { sales: [], marketing: [] }, ...(u.status === 'left' ? { left_items: left[u.id as string] ?? [] } : {}) })) };
+  // #221(대표 12/05): 사람 목록에 '기밀 열람 가능/불가' — 기밀 자료 열람 단계(개인 지정 > 묶음 > 역할 기본)
+  const conf = await menuLevelOfMany(sql, users.filter((u) => u.status !== 'left').map((u) => ({ id: u.id as string, role: u.role as Role, tenant: u.tenant as string, is_demo: u.is_demo as boolean })), 'confidential');
+  return { users: users.map((u) => ({ ...u, space_from: from[u.id as string] ?? { sales: [], marketing: [] }, ...(conf[u.id as string] ? { confidential: conf[u.id as string] } : {}), ...(u.status === 'left' ? { left_items: left[u.id as string] ?? [] } : {}) })) };
 });
 
 export const POST = handler(async ({ req, user }) => {

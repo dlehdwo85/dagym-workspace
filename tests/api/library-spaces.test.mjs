@@ -54,6 +54,8 @@ test('#615 ① 폴더 → 공간: 마케팅/… 폴더로 옮기면 마케팅 �
   await ctx.owner.ok('POST', '/api/library/move', { ids: [a], folder: '일반' });
   assert.equal((await sql`select space from library_files where id = ${a}`)[0].space, 'marketing', '공간 이름이 아닌 폴더로 옮기면 공간은 그대로(넓어지지 않음)');
   const b = await up(ctx.staffB.client, '내 메모.txt');
+  assert.equal((await ctx.staffB.client.req('POST', '/api/library/move', { ids: [b], folder: '마케팅/메모' })).status, 403, '#221 올리기만 = 옮기기 못 함');
+  await ctx.owner.ok('PUT', '/api/admin/menu-perms', { menu: 'library_manage', userId: ctx.staffB.id, level: 'use' }); // #221 자료 정리 켬
   await ctx.staffB.client.ok('POST', '/api/library/move', { ids: [b], folder: '마케팅/메모' });
   assert.equal((await sql`select space from library_files where id = ${b}`)[0].space, 'work', '마케팅 배정이 없는 직원은 폴더만 바뀜');
   assert.equal((await ctx.staffB.client.req('PATCH', `/api/library/${b}`, { space: 'marketing' })).status, 404, '못 쓰는 공간은 존재도 숨김');
