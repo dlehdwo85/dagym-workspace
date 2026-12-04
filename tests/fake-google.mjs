@@ -251,7 +251,7 @@ export function startFakeGoogle(port = 3199) {
     if (p.startsWith('/hf-out/')) {
       const job = state.hfJobs[p.slice(8).replace(/\.\w+$/, '')];
       const clip = p.endsWith('.mp4') && job ? fakeClip(job.seconds ?? 5, job.aspect ?? '9:16', !!job.dark) : null;
-      const png = !p.endsWith('.mp4') && job?.ref ? await fakePng(job.aspect, !state.hfSoftOut) : null;
+      const png = !p.endsWith('.mp4') && job && !job.video ? await fakePng(job.aspect, !state.hfSoftOut) : null;
       res.writeHead(200, { 'content-type': p.endsWith('.mp4') ? 'video/mp4' : 'image/png' }); return res.end(clip ?? png ?? Buffer.from(p.endsWith('.mp4') ? 'fakevideo' : 'fakepng'));
     }
     // 189차 가짜 참고 사진 올리기: generate-upload-url 이 준 주소로 PUT(생성 서비스 키 없이, 받은 머리글 그대로) · 올린 사진 주소(public_url)

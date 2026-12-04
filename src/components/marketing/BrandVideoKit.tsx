@@ -36,7 +36,7 @@ export function BrandVideoKit({ brand, onSaved }: { brand: { id: string; name: s
           <option value="scenes">앱 화면 + 출입·업무 장면 실사만</option>
           <option value="any">이름 없는 사진도 씀(예전 방식)</option>
         </select>
-        <span className="text-ink-3">{(v.photoSource ?? 'brand') === 'brand' ? `자료실 폴더·파일 이름·태그·설명에 '${brand.name}'(또는 다른 표기)이 든 사진만 씁니다 — 브랜드가 하나뿐인 회사는 모든 사진` : v.photoSource === 'screen' ? "표지·카드 장은 브랜드 색·휴대폰/노트북 틀, 블로그 본문은 자료실 '영상 화면 캡처'의 이 브랜드 화면만 씁니다" : v.photoSource === 'scenes' ? '이 브랜드 화면 캡처와, AI 사진 설명이 출입·입장·얼굴 인식 단말이나 컴퓨터·휴대폰으로 업무·앱을 쓰는 장면인 실사만 씁니다(현장·시설 사진은 안 씀)' : '브랜드 이름이 없는 사진도 씁니다(다른 브랜드 이름이 든 사진은 뒤로)'}</span>
+        <span className="text-ink-3">{(v.photoSource ?? 'brand') === 'brand' ? `자료실 폴더·파일 이름·태그·설명에 '${brand.name}'(또는 다른 표기)이 든 사진만 씁니다 — 브랜드가 하나뿐인 회사는 모든 사진` : v.photoSource === 'screen' ? "표지·카드 장은 브랜드 색·휴대폰/노트북 틀, 블로그 본문은 자료실 '영상 화면 캡처'의 이 브랜드 화면만 씁니다" : v.photoSource === 'scenes' ? '이 브랜드 화면 캡처와, AI 사진 설명이 출입·입장·얼굴 인식 단말이나 컴퓨터·휴대폰으로 업무·앱을 쓰는 장면인 실사만 씁니다(현장·시설 사진은 안 씀 — 단, 사람이 [광고에 씀]으로 고른 사진은 씀)' : '브랜드 이름이 없는 사진도 씁니다(다른 브랜드 이름이 든 사진은 뒤로)'}</span>
       </label>
       <span className="text-ink-3">영상 끝 화면·자막(제작의뢰실 영상 합성)</span>
       <div className="flex flex-wrap items-center gap-1.5">

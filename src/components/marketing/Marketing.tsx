@@ -876,7 +876,7 @@ function FillBox({ id, f, onDone }: { id: string; f: FillView; onDone: () => voi
       {(f.canStart || f.status === 'generating') && <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         {f.canStart && <Button size="sm" variant="secondary" disabled={busy} onClick={() => go('start')} data-testid="mkt-fill-start">{busy ? '요청하는 중…' : '빈 칸 생성으로 채우기'}</Button>}
         {f.status === 'generating' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => go('check')} data-testid="mkt-fill-check">지금 확인</Button>}
-        {f.canStart && <span className="text-ink-3">같은 브랜드 실사(얼굴 안 보이는 사진)를 참고로 실사풍 사진을 만들어 그 칸만 다시 그립니다 — 한 글 2장까지 · 마케팅 크레딧 한도 안 · 생성 사진은 자료실 «마케팅/AI 생성(실사 참고)»에 남습니다.</span>}
+        {f.canStart && <span className="text-ink-3">같은 브랜드 실사(얼굴 안 보이는 사진)를 참고로 실사풍 사진을 만들어 그 칸만 다시 그립니다(참고할 실사가 없으면 글 내용으로) — 한 글 4장까지(블로그는 대표 이미지·본문 사진 3장까지) · 마케팅 크레딧 한도 안 · 글자·로고 없는 사진 · 생성 사진은 자료실 «마케팅/AI 생성(실사 참고)»에 남습니다.</span>}
       </div>}
     </div>
   );

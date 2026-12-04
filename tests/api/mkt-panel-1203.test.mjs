@@ -107,7 +107,7 @@ test('A·B: 장마다 그 장 글과 맞는 사진 · 맞는 사진 없는 장 =
   const det = await ctx.owner.ok('GET', `/api/marketing/contents/${id}`);
   const txt = JSON.stringify(det.photoRecord);
   assert.match(txt, /다른 업체 이름이 보여 원본은 안 씀\(하이링크 얼굴 출입 게이트/);
-  assert.match(txt, /생성 사진 자리\(D-27/);
+  assert.match(txt, /생성 사진 자리\(회사 설정 '사진 생성'/);
   assert.match(txt, /사진 칸 없이 글·구조 장/);
 });
 

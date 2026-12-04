@@ -113,7 +113,7 @@ test('사진 설명: 줄인 JPEG·빠른 모델로 한 번 · 저장(설명이 �
   await ctx.owner.ok('PATCH', `/api/marketing/photos/${work}`, { text: 'auto' });
   const chat = await libFile('대화 첨부 사진.jpg', { space: 'work' });
   await sql`update library_files set source = 'ai_attach' where id = ${chat}`;
-  assert.equal((await ctx.owner.req('PATCH', `/api/marketing/photos/${chat}`, { text: 'none' })).status, 404);
+  { const r = await ctx.owner.req('PATCH', `/api/marketing/photos/${chat}`, { text: 'none' }); assert.equal(r.status, 400); assert.match(JSON.stringify(r.body), /AI 비서 대화 첨부/); } // #224 ⑤: 볼 수 있는 파일은 404 대신 까닭
   assert.equal((await ctx.owner.ok('POST', '/api/marketing/photos/describe', { ids: [chat], redo: true })).done, 0, 'AI 대화 첨부 사진은 설명하지 않음');
 });
 

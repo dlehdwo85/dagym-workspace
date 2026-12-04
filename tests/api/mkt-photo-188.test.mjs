@@ -108,7 +108,7 @@ test('188차 ①②③ 후보 = 자료실 전체(공간 밖 실사 포함·기�
   assert.ok(it[nodesc] && !it[nodesc].body, '설명 전 공간 밖 사진 = 아직 안 씀');
   for (const x of [conf, iso, chat]) assert.equal(it[x], undefined, `빼는 사진이 목록에 있음 ${x}`);
   assert.equal(view.outside, 3, `공간 밖 사진(업무 실사·얼굴·설명 전) ${view.outside}`);
-  assert.equal((await ctx.owner.req('PATCH', `/api/marketing/photos/${conf}`, { text: 'skip' })).status, 404);
+  { const r = await ctx.owner.req('PATCH', `/api/marketing/photos/${conf}`, { text: 'skip' }); assert.equal(r.status, 400); assert.match(JSON.stringify(r.body), /기밀 자료/); } // #224 ⑤: 볼 수 있는 파일은 404 대신 까닭
   assert.deepEqual((await ctx.owner.ok('PATCH', `/api/marketing/photos/${nodesc}`, { text: 'skip' })).tags, ['쓰지않음']);
 });
 

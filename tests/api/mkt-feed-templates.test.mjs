@@ -60,7 +60,7 @@ test('키트 피드 틀: 검증·저장(카탈로그 순서·대문자) · 바�
   assert.equal(all.images.length, 14); // #262 노트북 화면형 추가 · 12/02 면 배치형
   const m = await sharp(Buffer.from(all.images[0].src.replace(/^data:image\/jpeg;base64,/, ''), 'base64')).metadata();
   assert.deepEqual([m.format, m.width, m.height], ['jpeg', 540, 675]);
-  assert.match(all.images.find((i) => i.template === 'photo_fade').note, /시안 바탕\(글자 없는 사진\)/, '사진 자리 안내');
+  assert.match(all.images.find((i) => i.template === 'photo_fade').note, /\[광고에 씀\]으로 고르면/, '사진 자리 안내');
   assert.match(all.images.find((i) => i.template === 'phone').note, /영상 화면 캡처/);
   assert.equal(all.images.find((i) => i.template === 'title').note, null);
   // '영상 화면 캡처'에 올린 화면이 휴대폰 틀 안에 — 세로 캡처는 폭에 맞춰 위에서부터(양옆 빨간 띠가 잘리지 않고 보임)

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { db } from './db';
 import { assertSpace } from './spaces';
 import { isAdmin } from './access';
-import { forbidden, notFound } from './errors';
+import { badRequest, forbidden, notFound } from './errors';
 import { tenantOf, type SessionUser } from './types';
 
 /**
@@ -391,7 +391,7 @@ export async function photoLines(tenant: string, brand: string, others: string[]
   const hay = (r: PhotoRow) => `${r.title} ${r.folder} ${(r.tags ?? []).join(' ')} ${r.description ?? ''} ${visionText(r.vision)}`.toLowerCase();
   const own = rule?.own.length ? rule.own : brand ? [brand] : [];
   const mine = (r: PhotoRow) => own.some((x) => hay(r).includes(x.toLowerCase()));
-  const pick = rows.filter((r) => poolUsable(r) && V.bodyOk(r) && !others.some((o) => !!o && hay(r).includes(o.toLowerCase())) && (!rule?.strict || mine(r)) && (rule?.src !== 'scenes' || V.sceneOk(r)))
+  const pick = rows.filter((r) => poolUsable(r) && V.bodyOk(r) && !others.some((o) => !!o && hay(r).includes(o.toLowerCase())) && (!rule?.strict || mine(r)) && (rule?.src !== 'scenes' || V.sceneOk(r) || markedAd(r.tags))) // #224 ①: 사람이 고른 사진은 '장면만' 규칙 예외
     .map((r, k) => ({ r, k })).sort((a, b) => Number(mine(b.r)) - Number(mine(a.r)) || a.k - b.k).slice(0, n);
   return pick.map(({ r }) => `- ${r.title}: ${visionOk(r.vision) ? `${r.vision.caption}${r.vision.scene ? ` — ${clip(r.vision.scene.split(/(?<=[.!?])\s/)[0], 80)}` : ''}` : clip(r.description, 120) || '(설명 없음)'}`);
 }
@@ -407,15 +407,20 @@ export type PhotoItem = { id: string; title: string; folder: string; tags: strin
   /** 189차: AI 생성(실사 참고) 사진 · [AI로 다시 만들기] 상태(생성 중·완료 → 새 사진 id·실패) */
   gen: boolean; regen: { status: string; fileId: string | null } | null;
   /** #223: 사람이 [광고에 씀]으로 고른 사진 · 광고에 그대로 쓰면 안 되는 장면(고르지 않았으면 시안에 안 씀) */
-  ad: boolean; warn: keyof typeof WARN_LABEL | null };
+  ad: boolean; warn: keyof typeof WARN_LABEL | null;
+  /** #224 ①: 사진에 이름이 든 브랜드 · 브랜드 이름 규칙 때문에 시안에 안 쓰이는 사진(이름 없음) */
+  brands: string[]; noBrand: boolean };
 /** 자동 제작 › 사진 AI 설명: 숫자(전체·설명·아직·실패·바탕 가능·그래픽) + 최근 60장(설명·판정·쓰임) */
-export async function photosView(u: SessionUser) {
+export const photosQuery = z.object({ q: z.string().trim().max(60).optional(), folder: z.string().max(200).optional(), only: z.enum(['ad', 'notad', 'cover', 'warn', 'gen', 'scene', 'pending', 'nobrand']).optional(),
+  offset: z.coerce.number().int().min(0).max(100000).optional(), limit: z.coerce.number().int().min(1).max(200).optional() });
+/** #224 ③(데스크톱 12/05 '최근 60장만 · 광고에 씀 수가 최근 600장만'): 검색·폴더·거르기·쪽 넘기기 — 숫자는 상한 없이 전체 */
+export async function photosView(u: SessionUser, f: z.infer<typeof photosQuery> = {}) {
   await assertSpace(u, 'marketing');
   const sql = db(); const t = tenantOf(u); const V = await import('./mktAutoVisual');
-  const rows = await sql<PhotoRow[]>`select id, coalesce(nullif(title, ''), file_name) as title, file_name, folder, tags, description, vision, created_at, space, source, meta->'regen' as regen from library_files where ${photoCond(sql, t)} order by created_at desc limit 600`;
+  const rows = await sql<PhotoRow[]>`select id, coalesce(nullif(title, ''), file_name) as title, file_name, folder, tags, description, vision, created_at, space, source, meta->'regen' as regen from library_files where ${photoCond(sql, t)} order by created_at desc limit 20000`; // #224 ③: 600장 상한 없앰(숫자·거르기가 전체 기준)
   const items: PhotoItem[] = rows.map((r) => ({ id: r.id, title: r.title, folder: r.folder, tags: r.tags ?? [], vision: r.vision ?? null, mark: markedSkip(r.tags) ? 'skip' : markedNoText(r.tags) ? 'none' : markedText(r.tags) ? 'has' : null,
     cover: poolUsable(r) && V.backdropOk(r), body: poolUsable(r) && V.bodyOk(r), at: new Date(r.created_at).toISOString(), space: r.space, scene: r.source === 'video_frame',
-    gen: r.source === 'ai_ref', regen: r.regen?.status ? { status: String(r.regen.status), fileId: r.regen.fileId ?? null } : null, ad: markedAd(r.tags), warn: photoWarn(r) }));
+    gen: r.source === 'ai_ref', regen: r.regen?.status ? { status: String(r.regen.status), fileId: r.regen.fileId ?? null } : null, ad: markedAd(r.tags), warn: photoWarn(r), brands: [], noBrand: false }));
   const n = (f: (x: PhotoItem) => boolean) => items.filter(f).length;
   const P = await import('./ai/provider');
   const regen = isAdmin(u) ? await (await import('./mktPhotoGen')).regenInfo().catch(() => null) : null; // 189차 [AI로 다시 만들기] 준비됨·장당 크레딧
@@ -425,10 +430,21 @@ export async function photosView(u: SessionUser) {
     count(*) filter (where vision->>'faces' = 'true')::int as faces, count(*) filter (where ${noBoxesCond(sql)} and coalesce(vision->>'fv', '1') <> '2')::int as "noBoxes",
     count(*) filter (where ${noBoxesCond(sql)} and vision->>'fv' = '2')::int as stuck from library_files where ${photoCond(sql, t)}`;
   // 288차 #814-2: 브랜드마다 시안에 쓸 수 있는 사진 수(브랜드 키트 '시안 사진' 규칙 그대로) — 이름 없는 사진은 브랜드가 둘 이상이면 안 쓰므로 어느 브랜드에도 안 걸린 사진 수도
-  const brands = await brandPhotoCounts(t);
-  return { all, brands, total: items.length, described: n((x) => visionOk(x.vision)), pending: n((x) => !x.vision), failed: n((x) => !!x.vision && 'error' in x.vision),
+  const bc = await brandPhotoCounts(t);
+  const brands = bc ? { list: bc.list, unnamed: bc.unnamed, strict: bc.strict } : null;
+  // #224 ①: 사진마다 걸린 브랜드 — 브랜드 이름 규칙(strict)이 켜진 회사는 이름 없는 고른 사진이 시안에 안 쓰임 → 화면에 표시하고 [브랜드로 지정]
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  for (const x of items) { const r = byId.get(x.id)!; x.brands = (bc?.owns ?? []).filter((b) => b.own.some((n) => V.photoHas(r, n))).map((b) => b.name); x.noBrand = !!bc?.strict && bc.owns.length > 1 && !x.brands.length && !x.scene && !x.gen; }
+  const q = (f.q ?? '').toLowerCase();
+  const pick = items.filter((x) => (!f.folder || x.folder === f.folder || x.folder.startsWith(`${f.folder}/`))
+    && (!q || `${x.title} ${x.folder} ${x.tags.join(' ')} ${visionOk(x.vision) ? `${x.vision.caption} ${x.vision.scene ?? ''}` : ''}`.toLowerCase().includes(q))
+    && (!f.only || (f.only === 'ad' ? x.ad : f.only === 'notad' ? !x.ad : f.only === 'cover' ? x.cover : f.only === 'warn' ? !!x.warn && !x.ad : f.only === 'gen' ? x.gen : f.only === 'scene' ? x.scene : f.only === 'pending' ? !x.vision : x.noBrand && x.ad)));
+  const folderN = new Map<string, number>(); for (const x of items) folderN.set(x.folder, (folderN.get(x.folder) ?? 0) + 1);
+  const folders = [...folderN].map(([folder, n]) => ({ folder, n })).sort((a, b) => b.n - a.n || a.folder.localeCompare(b.folder, 'ko')).slice(0, 200);
+  const offset = f.offset ?? 0; const limit = f.limit ?? 60;
+  return { all, brands, total: items.length, shown: pick.length, offset, limit, folders, brandList: (bc?.owns ?? []).map((b) => ({ id: b.id, name: b.name })), described: n((x) => visionOk(x.vision)), pending: n((x) => !x.vision), failed: n((x) => !!x.vision && 'error' in x.vision),
     cover: n((x) => x.cover), graphic: n((x) => !x.body), outside: n((x) => x.space !== 'marketing'), scenes: n((x) => x.scene), ad: n((x) => x.ad), warned: n((x) => !!x.warn && !x.ad),
-    videos: await (await import('./mktScenes')).scenesView(t), ai: P.aiEnabled(), perPhotoKrw: await perPhotoKrw(), canEdit: isAdmin(u), regen, gens: n((x) => x.gen), items: items.slice(0, 60) };
+    videos: await (await import('./mktScenes')).scenesView(t), ai: P.aiEnabled(), perPhotoKrw: await perPhotoKrw(), canEdit: isAdmin(u), regen, gens: n((x) => x.gen), noBrand: n((x) => x.noBrand && x.ad), items: pick.slice(offset, offset + limit) };
 }
 
 /** 288차: 브랜드별 쓸 수 있는 사진 — 실사(블로그 본문 규칙)·시안 바탕(표지 규칙)·앱 화면 캡처, 그리고 어느 브랜드 이름도 없는 실사 수(전체 사진, 600장 상한 없음) */
@@ -440,18 +456,19 @@ async function brandPhotoCounts(t: string) {
       case when source = 'video_frame' then (select concat_ws(' ', coalesce(nullif(pv.title, ''), pv.file_name), pv.folder, array_to_string(pv.tags, ' ')) from library_files pv where pv.id::text = library_files.meta->'video'->>'id' and pv.tenant = library_files.tenant) end as parent
     from library_files where ${photoCond(sql, t)}`;
   const real = rows.filter((r) => poolUsable(r) && V.bodyOk(r) && !markedSkip(r.tags));
-  const list = [];
+  const list = []; const owns: { id: string; name: string; own: string[] }[] = [];
   const any = new Set<string>();
   for (const b of bs) {
     const rule = await V.photoRule(t, b.id);
     const own = rule.own.length ? rule.own : [b.name];
+    owns.push({ id: b.id, name: b.name.replace(/^\s*\[시험\]\s*/, ''), own });
     const mine = (r: (typeof rows)[number]) => own.some((n) => V.photoHas(r, n));
     for (const r of rows) if (mine(r)) any.add(r.id);
     list.push({ id: b.id, name: b.name.replace(/^\s*\[시험\]\s*/, ''), src: rule.src, strict: rule.strict,
-      photos: rule.src === 'screen' ? 0 : real.filter((r) => mine(r) && (rule.src !== 'scenes' || V.sceneOk(r))).length, cover: rule.src === 'screen' ? 0 : real.filter((r) => mine(r) && V.backdropOk(r) && (rule.src !== 'scenes' || V.sceneOk(r))).length,
+      photos: rule.src === 'screen' ? 0 : real.filter((r) => mine(r) && (rule.src !== 'scenes' || V.sceneOk(r) || markedAd(r.tags))).length, cover: rule.src === 'screen' ? 0 : real.filter((r) => mine(r) && V.backdropOk(r) && (rule.src !== 'scenes' || V.sceneOk(r) || markedAd(r.tags))).length, // #224 ①: 고른 사진은 '장면만' 예외
       captures: rows.filter((r) => V.isCapture(r) && !markedSkip(r.tags) && mine(r)).length });
   }
-  return { list, unnamed: real.filter((r) => !any.has(r.id)).length, strict: list.some((b) => b.strict) };
+  return { list, unnamed: real.filter((r) => !any.has(r.id)).length, strict: list.some((b) => b.strict), owns };
 }
 
 /**
@@ -545,13 +562,28 @@ export async function describeNow(u: SessionUser, i: z.infer<typeof describeInpu
 export const markInput = z.object({ text: z.enum(['auto', 'none', 'has', 'skip']).optional(), /** #223 [광고에 씀]·[광고에서 뺌] */ ad: z.boolean().optional() })
   .refine((x) => x.text !== undefined || x.ad !== undefined, { message: '바꿀 판정이 없습니다' });
 /** 사람이 고친 판정: none = 글자 없음(시안 바탕으로 씀) · has = 글자 있음(바탕에서만 뺌 — 블로그 본문에는 씀) · skip = 쓰지 않음(바탕·본문 모두 뺌) · auto = AI 판정대로 — 자료실 태그 '글자없음'·'글자있음'·'쓰지않음'으로 남김 */
+/** #224 ⑤(데스크톱 12/05 cf7a20b6 팀 자료 → 404): 광고 사진 후보(poolCond)가 아닌 까닭 — 그 사람이 볼 수 없는 자료는 loadLibraryFile 이 404(다른 회사·남의 내 파일·팀 밖 팀 자료) */
+async function notInPoolWhy(u: SessionUser, id: string): Promise<string> {
+  const f = await (await import('./library')).loadLibraryFile(u, id, 'meta');
+  if (f.upload_status !== 'ready') return '아직 올리는 중인 파일입니다 — 올리기가 끝난 뒤 다시 눌러 주세요';
+  if (!PHOTO_MIME.includes(String(f.mime_type))) return '사진(JPG·PNG·WEBP) 파일만 광고 사진으로 고를 수 있습니다';
+  if (f.scope === 'team') return '팀 자료라 광고 사진 후보에 넣지 않습니다 — 자료실에서 공개 범위를 「회사 전체」로 바꾼 뒤 [광고에 씀]을 눌러 주세요';
+  if (f.scope === 'mine') return '내 파일(올린 사람만 보기)이라 광고 사진 후보에 넣지 않습니다 — 자료실에서 「회사 전체」로 옮긴 뒤 [광고에 씀]을 눌러 주세요';
+  if (f.effective_security === 'confidential' || f.security === 'confidential') return '기밀 자료(또는 기밀 폴더 안 자료)라 광고에 쓰지 않습니다';
+  if (['ai', 'ai_attach', 'revenue', 'mosaic'].includes(String(f.source ?? ''))) return 'AI 가 만든 그림·AI 비서 대화 첨부·매출 근거·얼굴 가림 사본은 광고 사진 후보가 아닙니다';
+  if (f.meta?.ownerVerdict?.ok === false) return "'사진 보정 결과'에서 [안 됨]으로 판단한 사진입니다";
+  if (f.source === 'video_frame') return '원본 영상이 지워졌거나 기밀·쓰지 않음·시험 영상이라 이 장면 사진은 쓰지 않습니다';
+  if (f.meta?.retouch?.runId || (f.source === 'ai_retouch' && f.meta?.retouch?.check === 'fail')) return "재변환 시험 결과이거나 검사에 걸린 보정본입니다 — '사진 보정 결과'에서 [쓸 만함]으로 판단하면 씁니다";
+  if (f.space !== 'marketing') return '격리된 팀 구성원이 올린 자료라 마케팅 밖에서는 쓰지 않습니다 — 마케팅 공간으로 옮기면 씁니다';
+  return '광고 사진 후보가 아닌 자료입니다';
+}
 export async function markPhoto(u: SessionUser, id: string, i: z.infer<typeof markInput>) {
   await assertSpace(u, 'marketing');
   if (!isAdmin(u)) throw forbidden('사진 판정은 관리자만 바꿀 수 있습니다');
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound('사진을 찾을 수 없습니다');
   const sql = db();
   const [f] = await sql<{ tags: string[] }[]>`select tags from library_files where id = ${id} and ${photoCond(sql, tenantOf(u))}`;
-  if (!f) throw notFound('사진을 찾을 수 없습니다');
+  if (!f) throw badRequest(await notInPoolWhy(u, id)); // #224 ⑤: 볼 수 있는 자료면 404 대신 '왜 광고 사진 후보가 아닌지'(못 보는 자료는 그대로 404)
   let tags = f.tags ?? [];
   if (i.text !== undefined) tags = [...tags.filter((x) => !['글자없음', '글자있음', '쓰지않음'].includes(String(x).replace(/\s+/g, ''))), ...(i.text === 'none' ? ['글자없음'] : i.text === 'has' ? ['글자있음'] : i.text === 'skip' ? ['쓰지않음'] : [])];
   // #223: [광고에 씀] = 태그 '광고사용'(시안·블로그 본문은 기본으로 이 사진들만 씀) · [광고에서 뺌] = 그 태그를 뗌 — 누가 언제 골랐는지 감사 기록

@@ -3,6 +3,7 @@
 //    (참고 사진 올리기 → 생성 제출(참고 사진 칸·비율·멱등 키) → 상태 확인 → 자료실 '마케팅/AI 생성(실사 참고)' → 원장 · 사진 기록 '생성')
 // ② 주간 크레딧 한도(진행 중 생성도 셈) · 그사이 글이 바뀌면 붙이지 않음 ③ 참고 실사 없음 · 생성 연동 꺼짐 · 모델 표 '참고 사진 칸' 검사
 // ④ 회사 설정(기본 꺼짐) → 정기 실행 ⑤ [AI로 다시 만들기](관리자·얼굴 없는 사진만) ⑥ 고객사 응답에 서비스 이름·모델·요청 주소 없음(#602)
+// #225 ⑦ 블로그 대표 이미지·본문 3장 생성 ⑧ 키트(장면만·새로) 원본도 참고 실사 ⑨ 수정 요청 뒤 빈 칸 생성 시작 — ③ 은 참고 실사가 없으면 글 내용으로 생성
 // 가짜 생성 서버(tests/fake-google.mjs /hf)로만 시험 — 실제 생성·과금 없음. 실제 사진 품질·운영 모델의 참고 사진 칸 이름은 운영에서
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -180,17 +181,37 @@ test('189차 ② 주간 크레딧 한도(진행 중 생성도 셈) · 표지 칸
   assert.equal(left.length, 3, '만든 사진은 자료실에 남음 — 296차: 5장 중 절반(3장)이 되게 표지 + 장 2');
 });
 
-test('189차 ③ 참고 실사 없음(얼굴 사진만) · 생성 연동 꺼짐 · 모델 표 참고 사진 칸 형식 검사', async () => {
+test('189차 ③(#225 바뀜) 참고 실사 없음(얼굴 사진만) → 글 내용으로 실사풍 생성(참고 사진 안 올림) · 생성 연동 꺼짐 · 모델 표 참고 사진 칸 형식 검사', async () => {
+  await ctx.owner.ok('PUT', '/api/marketing/auto', { weeklyCredits: 500 });
   await lib('빈브랜드 단체 사진.jpg', await normal(), { vision: V({ caption: '회원 단체 사진', tags: ['단체'], faces: true, people: 4 }) });
   const e = await slot(P.bare, '빈브랜드 가을 이벤트', { at: day(14) });
   const ce = await produce(e, '가을 이벤트', SLIDES('가을 이벤트'));
   assert.equal(ce.quality.visual.photoId ?? null, null);
-  await ctl({ hfReset: true });
-  const r = await fill(e);
-  assert.equal(r.status, 400); assert.match(r.body.error.message, /참고할 실사가 없습니다/);
+  await ctl({ hfReset: true, hfPolls: 1 });
+  const r = await ctx.owner.ok('POST', `/api/marketing/contents/${e}/fill`, {});
+  assert.equal(r.status, 'generating', JSON.stringify(r));
+  const s = await st();
+  assert.equal(s.hfUploads.length, 0, '얼굴 사진은 참고로 올리지 않음');
+  assert.ok(s.hf.length >= 1);
+  for (const h of s.hf) {
+    assert.equal(h.body.image_url, undefined, '참고 사진 칸 없이 글 → 사진');
+    assert.match(h.body.prompt, /as if shot on a real camera/); assert.match(h.body.prompt, /No text, letters/); assert.doesNotMatch(h.body.prompt, /Reference photo/);
+  }
+  await ctx.owner.ok('POST', `/api/marketing/contents/${e}/fill`, { action: 'check' });
+  const f = await ctx.owner.ok('POST', `/api/marketing/contents/${e}/fill`, { action: 'check' });
+  assert.equal(f.status, 'done', JSON.stringify(f));
+  const c = await cur(e);
+  assert.match(c.note, new RegExp(`^사진 생성 ${s.hf.length}장\\(같은 브랜드 실사가 없어 글 내용으로 ${s.hf.length}장\\)으로 빈 사진 칸을 채웠습니다`), c.note);
+  const made = await sql`select tags, title, meta from library_files where source = 'ai_ref' and meta->'gen'->>'contentId' = ${e}`;
+  assert.equal(made.length, s.hf.length);
+  for (const m of made) {
+    assert.ok(m.tags.includes('글로 생성') && !m.tags.includes('실사 참고'), m.tags.join(','));
+    assert.equal(m.meta.gen.ref ?? null, null); assert.match(m.title, /AI 생성\(글 내용\)$/);
+  }
   const d = await ctx.owner.ok('GET', `/api/marketing/contents/${e}`);
-  assert.deepEqual([d.fill.status, d.fill.canStart], ['skipped', true]); assert.match(d.fill.reason, /얼굴이 보이지 않는 실사가 필요합니다/);
-  assert.equal((await st()).hf.length, 0, '제출 없음');
+  const g = d.photoRecord.filter((x) => x.gen);
+  assert.ok(g.length >= 1 && g.every((x) => /같은 브랜드 실사가 없어 글 내용으로 실사풍/.test(x.why)), JSON.stringify(d.photoRecord));
+  await sql`update mkt_contents set status = 'canceled' where id = ${e}`; // ④ 정기 실행 후보(일정 순 3건) 자리를 비움 — 채운 판도 296차 규칙상 다시 후보가 됨
   // 생성 연동을 끄면 버튼은 '준비 안 됨'(운영사 설정)
   await ctx.owner.ok('PUT', '/api/platform/higgsfield', { enabled: false });
   const off = await fill(P.a);
@@ -299,4 +320,87 @@ test('189차 ⑥ #602 고객사: 상세·목록·자료실 상세에 생성 서�
   await sql`update library_files set meta = meta || ${sql.json({ regen: { status: 'failed', statusUrl: 'https://api.higgsfield.ai/requests/req-3/status', model: 'higgsfield-ai/soul/v2/standard', error: err } })} where id = ${P.face}`;
   const own = await ctx.owner.ok('GET', `/api/library/${P.face}`);
   assert.match(own.file.meta.regen.statusUrl, /requests\/req-3/);
+});
+
+// #225(데스크톱 12/05 '블로그는 빈 칸이 0이라 생성이 안 됨'): 블로그 = 사진 없는 대표 이미지 + 본문 사진 3장이 될 때까지(도표형 카드는 셈에서 뺌)
+test('#225 ⑦ 블로그: 대표 이미지(사진 없음) + 본문 사진 3장 자리 = 생성 대상 · 소제목 순서대로 주제 · 표지 1:1·본문 4:3 · 다 되면 [표지, 생성 3장] · 사진 기록', async () => {
+  await ctx.owner.ok('PUT', '/api/marketing/auto', { weeklyCredits: 500 });
+  const cover = await lib('빈브랜드 블로그 표지.jpg', await normal(), { source: 'ai' });
+  const card = await lib('빈브랜드 블로그 도표.jpg', await normal(), { source: 'ai', meta: { kind: 'blog_card' } });
+  const body = ['빈브랜드 겨울 운동 안내를 모았습니다.', '■ 아침 운동 시간', '아침 여섯 시부터 문을 엽니다.', '[사진 1] 도표', '■ 스트레칭 공간', '스트레칭 매트를 새로 깔았습니다.', '■ 상담 안내', '궁금한 점은 전화로 물어보세요.'].join('\n');
+  const quality = { passed: true, issues: [], visual: { by: 'server', fileId: cover, at: new Date().toISOString() } };
+  const [c] = await sql`insert into mkt_contents (tenant, brand_id, title, channel, kind, scheduled_at, status, current_version, created_by, auto, is_test, cross_channels, mode, quality)
+    values ('default', ${P.bare}, '빈브랜드 겨울 운동 안내', 'blog', 'blog', ${day(9)}, 'pending', 1, ${ctx.ownerId}, true, false, ${[]}, 'content', ${sql.json(quality)}) returning id`;
+  await sql`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${c.id}, 1, ${body}, ${[cover, card]}, '시험', ${ctx.ownerId})`;
+  const d0 = await ctx.owner.ok('GET', `/api/marketing/contents/${c.id}`);
+  assert.deepEqual([d0.fill.empty, d0.fill.canStart], [4, true], JSON.stringify(d0.fill));
+  await ctl({ hfReset: true, hfPolls: 1 });
+  const f1 = await ctx.owner.ok('POST', `/api/marketing/contents/${c.id}/fill`, {});
+  assert.deepEqual([f1.status, f1.total], ['generating', 4], JSON.stringify(f1));
+  const s = await st();
+  assert.deepEqual(s.hf.map((h) => h.body.aspect_ratio), ['1:1', '4:3', '4:3', '4:3'], '대표 이미지 1:1 · 본문 4:3');
+  assert.match(s.hf[1].body.prompt, /Card topic \(Korean\): 아침 운동 시간/);
+  assert.match(s.hf[2].body.prompt, /Card topic \(Korean\): 스트레칭 공간/);
+  assert.match(s.hf[3].body.prompt, /Card topic \(Korean\): 상담 안내/);
+  assert.ok(s.hf.every((h) => !h.body.prompt.includes('[사진')), '사진 자리 줄은 주제에서 뺌');
+  await ctx.owner.ok('POST', `/api/marketing/contents/${c.id}/fill`, { action: 'check' });
+  const f2 = await ctx.owner.ok('POST', `/api/marketing/contents/${c.id}/fill`, { action: 'check' });
+  assert.equal(f2.status, 'done', JSON.stringify(f2));
+  const v = await cur(c.id);
+  const gens = (await sql`select id::text from library_files where source = 'ai_ref' and meta->'gen'->>'contentId' = ${c.id}`).map((r) => r.id);
+  assert.equal(gens.length, 4);
+  const media = v.media_ids.map(String);
+  assert.deepEqual([v.current_version, media.length], [2, 4], '대표 이미지 + 본문 사진 3장');
+  assert.ok(media.slice(1).every((x) => gens.includes(x)), '본문 = 생성 사진(도표형 카드 대신)');
+  assert.ok(!media.includes(card) && media[0] !== cover, '도표 카드 빠짐 · 대표 이미지는 생성 사진으로 다시 그림');
+  assert.ok(gens.includes(v.quality.visual.photoId), JSON.stringify(v.quality.visual));
+  assert.deepEqual(Object.keys(v.quality.visual.bodyGen ?? {}).sort(), media.slice(1).sort(), '본문 생성 사진 기록');
+  assert.match(v.note, /빈 사진 칸을 채웠습니다\(서버 그리기\) · 블로그 본문 사진 3장/, v.note);
+  const d1 = await ctx.owner.ok('GET', `/api/marketing/contents/${c.id}`);
+  assert.ok(d1.photoRecord.filter((x) => /같은 브랜드 실사가 없어 글 내용으로 실사풍/.test(x.why ?? '')).length >= 3, JSON.stringify(d1.photoRecord));
+  assert.equal(d1.fill.empty, 0, '다 채움');
+});
+
+// #225(데스크톱 12/05 'c1d60e88 → 400 참고할 실사가 없습니다'): 키트(장면만·광고 사진으로 새로)라 시안 바탕으로는 못 쓰는 같은 브랜드 원본도 참고 실사로는 씀
+test('#225 ⑧ 키트 장면만·광고 사진으로 새로: 같은 브랜드·얼굴 없음·홍보물 아님 = 참고 실사 · 얼굴·홍보물은 안 씀', async () => {
+  P.kitBrand = (await ctx.owner.ok('POST', '/api/marketing/brands', { name: '장면브랜드' })).id;
+  await ctx.owner.ok('PATCH', `/api/marketing/auto/brands/${P.kitBrand}`, { intro: '출입 관리 서비스', products: '출입 단말기', facts: { phone: '032-111-2222' } });
+  await sql`update mkt_brands set video = coalesce(video, '{}'::jsonb) || '{"photoSource":"scenes"}'::jsonb, feed = coalesce(feed, '{}'::jsonb) || '{"photoUse":"new"}'::jsonb where id = ${P.kitBrand}`;
+  P.kitRef = await lib('장면브랜드 로비 소파.jpg', await normal(), { vision: V({ caption: '밝은 로비 소파', tags: ['로비'] }) });
+  await lib('장면브랜드 회원 행사.jpg', await normal(), { vision: V({ caption: '회원 행사 단체', tags: ['행사'], faces: true, people: 5 }) });
+  await lib('장면브랜드 행사 포스터.jpg', await normal(), { vision: V({ caption: '행사 안내 포스터', tags: ['포스터'], promo: true }) });
+  const id = await slot(P.kitBrand, '장면브랜드 로비 새 단장', { at: day(22) });
+  const c = await produce(id, '로비 새 단장', SLIDES('로비 새 단장'));
+  assert.notEqual(c.quality.visual.photoId ?? null, P.kitRef, '키트 규칙상 원본은 시안 바탕으로 안 씀');
+  await ctl({ hfReset: true, hfPolls: 1 });
+  const f = await ctx.owner.ok('POST', `/api/marketing/contents/${id}/fill`, {});
+  assert.equal(f.status, 'generating', JSON.stringify(f));
+  const s = await st();
+  assert.equal(s.hfUploads.length, 1, '참고 실사 1장만 올림');
+  assert.ok(s.hf.length >= 1);
+  for (const h of s.hf) {
+    assert.equal(h.body.image_url, `${FAKE}/hf-files/${s.hfUploads[0].id}.jpg`);
+    assert.match(h.body.prompt, /Use the reference photo/); assert.match(h.body.prompt, /밝은 로비 소파/);
+  }
+  const v = await cur(id);
+  assert.ok(v.quality.fill.jobs.every((j) => j.ref === P.kitRef), JSON.stringify(v.quality.fill.jobs));
+});
+
+test('#225 ⑨ 수정 요청 뒤 빈 사진 칸이 있으면 바로 생성 시작(회사 설정 사진 생성 켜짐일 때만) · D-27 문구 없음', async () => {
+  await ctx.owner.ok('PUT', '/api/marketing/auto', { photoGen: false, weeklyCredits: 500 });
+  const id = await slot(P.kitBrand, '장면브랜드 출입 안내', { at: day(24) });
+  const c = await produce(id, '출입 안내', SLIDES('출입 안내'));
+  assert.equal(c.quality.fill, undefined, '꺼져 있으면 만들 때 손대지 않음');
+  await ctx.owner.ok('PUT', '/api/marketing/auto', { photoGen: true });
+  await ctl({ hfReset: true, hfPolls: 1, anthropicReset: true, anthropicQueue: [] });
+  const r = await ctx.owner.ok('POST', `/api/marketing/contents/${id}/decide`, { version: c.current_version, decision: 'changes', comment: '사진만 다른 걸로 바꿔 주세요, 글은 그대로 두세요' });
+  assert.ok(r.revision && !r.revision.error, JSON.stringify(r));
+  const v = await cur(id);
+  assert.equal(v.current_version, c.current_version + 1, '수정본');
+  assert.equal(v.quality.fill?.status, 'generating', JSON.stringify(v.quality.fill));
+  assert.equal(v.quality.fill.v, v.current_version, '수정본에 붙일 생성');
+  assert.ok((await st()).hf.length >= 1, '생성 제출');
+  const d = await ctx.owner.ok('GET', `/api/marketing/contents/${id}`);
+  assert.ok(!JSON.stringify(d).includes('D-27'), 'D-27 은 12/03 승인으로 닫힘(문구 없음)');
+  await ctx.owner.ok('PUT', '/api/marketing/auto', { photoGen: false });
 });

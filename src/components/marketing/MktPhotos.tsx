@@ -11,12 +11,17 @@ type VisionOk = { caption: string; scene: string; tags: string[]; kind: 'photo' 
 type Mark = 'none' | 'has' | 'skip';
 type Item = { id: string; title: string; folder: string; tags: string[]; vision: VisionOk | { error: string; tries: number } | null; mark: Mark | null; cover: boolean; body: boolean; at: string; space: string; scene: boolean;
   /** 189차: AI 생성(실사 참고) 사진 · [AI로 다시 만들기] 상태 */ gen: boolean; regen: { status: string; fileId: string | null } | null;
-  /** #223: 사람이 [광고에 씀]으로 고른 사진 · 작업 기록·테이프·다른 회사 화면으로 보이는 사진 */ ad?: boolean; warn?: 'work' | 'tape' | 'screen' | null };
+  /** #223: 사람이 [광고에 씀]으로 고른 사진 · 작업 기록·테이프·다른 회사 화면으로 보이는 사진 */ ad?: boolean; warn?: 'work' | 'tape' | 'screen' | null;
+  /** #224 ①: 이름이 든 브랜드 · 브랜드 이름 규칙 때문에 시안에 안 쓰이는 사진 */ brands?: string[]; noBrand?: boolean };
 type Videos = { total: number; done: number; failed: number; skipped: number; frames: number; pending: number };
 type BrandCount = { id: string; name: string; src: 'brand' | 'screen' | 'any'; strict: boolean; photos: number; cover: number; captures: number };
 type View = { /** 287차 600장 상한 없이 센 숫자 */ all?: { total: number; described: number; faces: number; noBoxes: number; stuck?: number };
   /** 288차 브랜드별 쓸 수 있는 사진 */ brands?: { list: BrandCount[]; unnamed: number; strict: boolean } | null; total: number; described: number; pending: number; failed: number; cover: number; graphic: number; outside: number; scenes: number; /** #223 */ ad?: number; warned?: number; videos: Videos; ai: boolean; perPhotoKrw: number; canEdit: boolean; items: Item[];
-  /** 189차 [AI로 다시 만들기] — 운영사 생성 연동이 켜져 있으면 ready · 장당 마케팅 크레딧 */ regen: { ready: boolean; credits: number | null } | null; gens: number };
+  /** 189차 [AI로 다시 만들기] — 운영사 생성 연동이 켜져 있으면 ready · 장당 마케팅 크레딧 */ regen: { ready: boolean; credits: number | null } | null; gens: number;
+  /** #224 ③ 거른 목록: 맞는 사진 수·쪽 · 폴더별 수 · 브랜드(지정용) · 고른 사진 중 브랜드 이름 없음 */ shown?: number; offset?: number; limit?: number; folders?: { folder: string; n: number }[]; brandList?: { id: string; name: string }[]; noBrand?: number };
+type Only = '' | 'ad' | 'notad' | 'cover' | 'warn' | 'gen' | 'scene' | 'pending' | 'nobrand';
+const ONLY: Record<Exclude<Only, ''>, string> = { ad: '광고에 씀(사람이 고름)', notad: '아직 안 고른 사진', cover: '시안 바탕 가능', warn: '작업 기록·테이프·다른 회사 화면', gen: 'AI 생성', scene: '영상 장면', pending: '설명 아직', nobrand: '고른 사진 중 브랜드 이름 없음' };
+const PAGE = 60;
 type SceneRun = { done?: number; failed?: number; skipped?: number; frames?: number; described?: number; left?: number; busy?: boolean; via?: string };
 const SPACE: Record<string, string> = { work: '업무 공간', sales: '영업 공간' };
 const KIND: Record<VisionOk['kind'], string> = { photo: '실사', graphic: '글자 그래픽', screen: '화면 캡처', illustration: '그림', document: '문서' };
@@ -30,8 +35,18 @@ const smallLong = (v: VisionOk) => { const n = typeof v.w === 'number' && typeof
 const REGEN: Record<string, string> = { generating: '다시 만드는 중', done: '다시 만듦', failed: '다시 만들지 못함' };
 
 export function MktPhotos() {
-  const { data, error, reload } = useApi<View>('/api/marketing/photos');
+  // #224 ③(데스크톱 12/05 '최근 60장만'): 검색·폴더·거르기·쪽 넘기기 — 숫자는 서버가 전체(상한 없음)로 셈
+  const [q, setQ] = useState(''); const [qOn, setQOn] = useState(''); const [folder, setFolder] = useState(''); const [only, setOnly] = useState<Only>(''); const [offset, setOffset] = useState(0);
+  const qs = new URLSearchParams({ ...(qOn ? { q: qOn } : {}), ...(folder ? { folder } : {}), ...(only ? { only } : {}), ...(offset ? { offset: String(offset) } : {}) }).toString();
+  const { data, error, reload } = useApi<View>(`/api/marketing/photos${qs ? `?${qs}` : ''}`);
   const [busy, setBusy] = useState('');
+  const [listOpen, setListOpen] = useState(false);
+  /** #224 ①: 고른 사진에 브랜드 이름 태그(브랜드 이름 규칙이 켜진 회사는 이름 없는 사진을 시안에 안 씀) */
+  async function setBrand(id: string, brandId: string) {
+    if (!brandId) return;
+    try { const r = await api<{ updated: number; tag: string }>('/api/marketing/photos/assign', { body: { ids: [id], brandId } }); toast.ok(`'${r.tag}' 태그를 달았습니다 — 이제 ${r.tag} 시안에 씁니다`); reload(); }
+    catch (e) { toast.error((e as Error).message); }
+  }
   /** 설명 없는 사진 전부(한 번에 25초씩 이어서) · ids = 그 사진 다시 설명 */
   async function describe(ids?: string[], faces = false) {
     setBusy(faces ? 'faces' : ids?.[0] ?? 'all'); let done = 0; let failed = 0;
@@ -93,9 +108,22 @@ export function MktPhotos() {
         <span className="text-xs text-ink-3">{data.ai ? `사진 1장 약 ${data.perPhotoKrw < 1 ? '1원 미만' : `${data.perPhotoKrw}원`}(빠른 모델) · 새로 올린 마케팅 사진은 올리자마자, 남은 사진(다른 공간·영상 장면 포함)은 정기 실행마다 6장씩 설명합니다.` : 'AI 가 꺼져 있어 설명하지 않습니다.'}</span>
       </div>
       {!data.total && <p className="mt-2 text-xs text-ink-3">자료실에 사진이 없습니다 — 매장·현장 실사나 영상을 올리면 시안과 블로그에 씁니다.</p>}
-      {!!data.items.length && (
-        <details className="mt-2 rounded-input border border-line p-2" data-testid="photos-list">
-          <summary className="cursor-pointer text-xs font-medium">사진별 설명·판정 보기(최근 {data.items.length}장) — 틀리면 사진마다 고칠 수 있습니다</summary>
+      {!!data.total && (
+        <details className="mt-2 rounded-input border border-line p-2" data-testid="photos-list" open={listOpen} onToggle={(e) => setListOpen((e.target as HTMLDetailsElement).open)}>
+          <summary className="cursor-pointer text-xs font-medium">사진별 설명·판정 보기(전체 {data.total}장 — 검색·폴더·거르기) — 틀리면 사진마다 고칠 수 있습니다</summary>
+          <form className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" data-testid="photos-filter" onSubmit={(e) => { e.preventDefault(); setQOn(q.trim()); setOffset(0); }}>
+            <input className={cx(inputCls, 'h-8 w-40 py-0 text-xs')} value={q} onChange={(e) => setQ(e.target.value)} placeholder="이름·설명·태그 검색" aria-label="사진 검색" data-testid="photos-q" />
+            <Button size="sm" variant="secondary" type="submit" data-testid="photos-q-go">찾기</Button>
+            <select className={cx(inputCls, 'h-8 w-auto max-w-[14rem] py-0 text-xs')} value={folder} onChange={(e) => { setFolder(e.target.value); setOffset(0); }} aria-label="폴더" data-testid="photos-folder">
+              <option value="">모든 폴더</option>{(data.folders ?? []).map((f) => <option key={f.folder} value={f.folder}>{f.folder || '(폴더 없음)'} ({f.n})</option>)}
+            </select>
+            <select className={cx(inputCls, 'h-8 w-auto py-0 text-xs')} value={only} onChange={(e) => { setOnly(e.target.value as Only); setOffset(0); }} aria-label="거르기" data-testid="photos-only">
+              <option value="">모든 사진</option>{(Object.keys(ONLY) as Exclude<Only, ''>[]).map((k) => <option key={k} value={k}>{ONLY[k]}{k === 'ad' ? ` (${data.ad ?? 0})` : k === 'nobrand' && data.noBrand ? ` (${data.noBrand})` : ''}</option>)}
+            </select>
+            <span className="text-ink-3" data-testid="photos-shown">{data.shown ?? data.items.length}장{data.items.length ? ` 중 ${(data.offset ?? 0) + 1}~${(data.offset ?? 0) + data.items.length}` : ''}</span>
+          </form>
+          {!!data.noBrand && <p className="mt-1 text-xs text-red-700" data-testid="photos-nobrand-note">고른 사진 {data.noBrand}장에 브랜드 이름이 없어 시안에 쓰지 않습니다 — 사진마다 «브랜드 지정»에서 브랜드를 골라 주세요(거르기 «고른 사진 중 브랜드 이름 없음»).</p>}
+          {!data.items.length && <p className="mt-2 text-xs text-ink-3" data-testid="photos-none">맞는 사진이 없습니다.</p>}
           <ul className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">{data.items.map((it) => {
             const v = it.vision;
             return (
@@ -104,6 +132,8 @@ export function MktPhotos() {
                 <div className="mt-1 break-words font-medium" title={ok(v) ? v.scene : undefined} data-testid="photo-caption">{ok(v) ? v.caption : it.title}</div>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {it.ad && <span className={cx(chip, 'bg-emerald-100 text-emerald-800')} data-testid="photo-ad-on">광고에 씀</span>}
+                  {it.noBrand && it.ad && <span className={cx(chip, 'bg-red-50 text-red-700')} title="브랜드가 둘 이상이라 사진에 브랜드 이름(폴더·태그·설명)이 있어야 그 브랜드 시안에 씁니다" data-testid="photo-nobrand">브랜드 이름 없음 — 시안에 안 씀</span>}
+                  {!!it.brands?.length && <span className={cx(chip, 'bg-slate-100 text-ink-2')} data-testid="photo-brands">{it.brands.join('·')}</span>}
                   {it.warn && !it.ad && <span className={cx(chip, 'bg-red-50 text-red-700')} title="이런 사진은 사람이 [광고에 씀]으로 고르기 전에는 시안에 쓰지 않습니다" data-testid="photo-warn">{WARN[it.warn]}</span>}
                   {it.scene && <span className={cx(chip, 'bg-sky-50 text-sky-800')} data-testid="photo-scene">영상 장면</span>}
                   {it.gen && <span className={cx(chip, 'bg-amber-50 text-amber-800')} title="같은 브랜드 실사를 참고로 AI 가 만든 사진 — 실사가 모자랄 때만 쓰고, 사진 기록에 '생성'으로 남습니다" data-testid="photo-gen">AI 생성</span>}
@@ -128,11 +158,21 @@ export function MktPhotos() {
                     <button type="button" className={cx('shrink-0 underline', it.ad ? 'text-ink-3' : 'font-medium text-emerald-800')} onClick={() => markAd(it.id, !it.ad)} aria-label={`${it.title} ${it.ad ? '광고에서 뺌' : '광고에 씀'}`} data-testid="photo-ad">{it.ad ? '광고에서 뺌' : '광고에 씀'}</button>
                     <button type="button" className="shrink-0 text-ink-3 underline disabled:opacity-50" disabled={!!busy || !data.ai} onClick={() => describe([it.id])} data-testid="photo-redo">{busy === it.id ? '…' : '다시'}</button>
                   </div>)}
+                {data.canEdit && it.noBrand && it.ad && !!data.brandList?.length && (
+                  <select className={cx(inputCls, 'mt-1 h-7 py-0 text-[11px]')} value="" onChange={(e) => setBrand(it.id, e.target.value)} aria-label={`${it.title} 브랜드 지정`} data-testid="photo-brand-set">
+                    <option value="">브랜드 지정…</option>{data.brandList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </select>)}
                 {data.canEdit && data.regen?.ready && !it.gen && ok(v) && !v.faces && it.regen?.status !== 'generating' && (
                   <button type="button" className={cx('mt-1 text-[11px] underline disabled:opacity-50', v.quality === 'poor' ? 'font-medium text-violet-800' : 'text-ink-3')} disabled={!!busy} onClick={() => regen(it)} data-testid="photo-regen">
                     {busy === `regen:${it.id}` ? '요청하는 중…' : `AI로 다시 만들기${data.regen.credits ? ` · 크레딧 ${data.regen.credits}` : ''}`}</button>)}
               </li>);
           })}</ul>
+          {(data.shown ?? 0) > PAGE && (
+            <div className="mt-2 flex items-center gap-2 text-xs" data-testid="photos-pages">
+              <Button size="sm" variant="secondary" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))} data-testid="photos-prev">앞 {PAGE}장</Button>
+              <span>{offset + 1}~{offset + data.items.length} / {data.shown}장</span>
+              <Button size="sm" variant="secondary" disabled={offset + data.items.length >= (data.shown ?? 0)} onClick={() => setOffset(offset + PAGE)} data-testid="photos-next">다음 {PAGE}장</Button>
+            </div>)}
         </details>)}
     </section>
   );

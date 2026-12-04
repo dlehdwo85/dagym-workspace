@@ -5,6 +5,7 @@ import { isAdmin } from './access';
 import { assertSpace } from './spaces';
 import { badRequest, forbidden, notFound } from './errors';
 import { zUuid } from './api';
+import { noPhotoWhy, type PickSum } from './mktPickWhy';
 import { layoutBody, layoutCaption, placePhotos } from './mktText';
 import { VISUAL_ISSUE_IMAGE, textOk } from './mktMediaRules';
 import { JSON_LIKE, avoidOf, voiceInput, factsInput, otherBrands, otherBrandNames, otherBrandLabels, activeNews, newsText, dayAdd, todayKst, factsOf,
@@ -747,7 +748,7 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
   // #235 ⓑ 원고가 '[사진 n]' 줄로 고른 사진들(장면 순서) = 본문 사진(표지 바탕으로는 다시 안 씀) · 고른 사진이 없으면 예전처럼 1장
   const V = await import('./mktAutoVisual');
   let mediaIds: string[] = []; let visualNote = ''; let photoId: string | null = null; let bodyIds: string[] = []; let template: string | null = null; let photoIds: string[] = [];
-  let cover: { photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: 'face' | 'raw' | null; need?: 'gen' | null } = {}; // 188차 #621 시안 기록: 표지 사진 보정·영상 장면 · 295차 단색 표지
+  let cover: { photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: 'face' | 'raw' | null; need?: 'gen' | null; skipped?: PickSum | null } = {}; // 188차 #621 시안 기록: 표지 사진 보정·영상 장면 · 295차 단색 표지
   if (V.serverVisual({ channel: c.channel, kind })) {
     try { const dv = await V.drawAutoVisual({ ...c, title: f.title, card: d.card }, q.body, d.photos?.length ? { bodyIds: d.photos } : {}); bodyIds = dv.bodyIds; mediaIds = [dv.fileId, ...bodyIds]; photoId = dv.photoId; template = dv.template; photoIds = dv.photoIds; cover = dv;
       visualNote = ` · 시안 서버 그리기(${[dv.templateLabel ? `틀: ${dv.templateLabel}` : '', dv.photoTitle ? `사진: ${dv.photoTitle}` : '브랜드 색 바탕'].filter(Boolean).join(' · ')})` + (dv.bodyTitle ? ` · 본문 사진: ${dv.bodyTitle}` : '') + V.coverNote(dv); }
@@ -1171,6 +1172,12 @@ export async function mktAutoTick() {
 
 /** 수정 요청 나누기(V43 5 → #545·#534): 글(문구·첫 줄·해시태그·말투…) · 사진(바탕·이미지 바꾸기) · AI 이미지(Higgsfield 재생성) · 영상 다시 — 한 요청에 여럿이면 함께 */
 const REV_TEXT = /(글|문구|문장|카피|제목|첫\s*줄|훅|본문|해시태그|말투|표현|오타|맞춤법|짧게|길게|줄여|늘려)/;
+/** #224 ④(데스크톱 12/05 d828031c '사진만 바꿔 주세요, 글은 그대로'가 글도 다시 씀): '글은 그대로·글은 두고·문구 유지·본문 바꾸지 말고'는 글을 고치지 말라는 말 —
+ *  REV_TEXT 의 '글'에 걸리지 않게 먼저 지우고 본다 */
+const KEEP_TEXT = /(글|문구|문장|카피|본문|내용|제목|텍스트)\s*(은|는|도|을|를|이|가)?\s*(그대로|유지|두고|놔두고|놓고|살리고|건드리지\s*말|손대지\s*말|바꾸지\s*말|고치지\s*말|수정하지\s*말|바꾸지\s*않|고치지\s*않)[^\s,.·]*/g;
+/** '글자 없는 사진으로'처럼 사진 속 글자를 말하는 것도 글 수정이 아님 */
+const PHOTO_LETTERS = /글자\s*(가|이|는)?\s*(없는|없이|있는|든|들어간|많은|적은|보이는|안\s*보이는)/g;
+export const wantsText = (comment: string) => REV_TEXT.test(comment.replace(KEEP_TEXT, ' ').replace(PHOTO_LETTERS, ' '));
 /** 289차 #814-2(로컬 10/31 08:50 대표 수정 요청 유형 — 문구와 사진 불일치 5·단색 배경에 글자만 3·다른 브랜드 사진 3·얼굴 모자이크·흔들림·중복 5·워크인 사진 없음 1):
  *  사진 쪽 요청 종류 — 예전엔 '사진 … 바꿔/다시'만 사진 요청으로 봐서 '다짐 운영 사진 갖다 쓰지 마세요'는 글만 고쳤음 */
 export const PHOTO_ASKS = {
@@ -1206,7 +1213,7 @@ export function revisionParts(comment: string, kind?: string | null) {
   const video = /(영상|동영상|컷|클립).{0,12}(다시|새로|바꿔|교체|재생성)|재촬영/.test(comment) || (VIDEO_KINDS.includes(kind ?? '') && /영상|화면|장면|배경|퀄리티|품질|화질|인물|외국|촬영|분위기/.test(comment));
   const ai = !video && /AI\s*이미지/i.test(comment); // 승인함 [AI 이미지로 다시](크레딧) 버튼 문구
   const photo = !video && (ai || /(사진|이미지|그림|썸네일|배경|바탕).{0,12}(다시|새로|바꿔|교체|재생성|다른)|재생성/.test(comment) || photoAsks(comment).length > 0);
-  const text = !(video || photo) || REV_TEXT.test(comment);
+  const text = !(video || photo) || wantsText(comment); // #224 ④: '글은 그대로'는 글 수정이 아님
   return { text, photo, video, ai };
 }
 export function classifyRevision(comment: string): 'text' | 'regen_image' | 'regen_video' {
@@ -1228,7 +1235,7 @@ export function repeatStreak(comment: string, prior: { request: string | null; s
  *  첫 줄·글 길이 · 해시태그·이모지 수 · 따옴표 낱말 빼기/넣기 · 사진 바꾸기. 잴 수 없는 요청(말투·내용)은 unknown(글이 바뀌었으면 '반영한 요청'),
  *  글을 고치라 했는데 글이 그대로면 unmet — 화면·메모·알림이 '반영한 요청 / 일부 반영 / 요청(이미 충족) / 반영 안 됨'으로 나뉨 */
 export type RevisionCheck = { status: 'applied' | 'partial' | 'already' | 'unmet' | 'unknown'; detail: string };
-type CheckSide = { body: string; photoId?: string | null; template?: string | null };
+type CheckSide = { body: string; photoId?: string | null; template?: string | null; skipped?: PickSum | null };
 export function checkRevision(comment: string, a: CheckSide, b: CheckSide & { drawn: boolean }, parts: { text: boolean; photo: boolean }, extra: CheckItem[] = []): RevisionCheck {
   const r: CheckItem[] = [];
   const len = (x: string) => [...x.trim()].length;
@@ -1264,7 +1271,7 @@ export function checkRevision(comment: string, a: CheckSide, b: CheckSide & { dr
     if (!b.drawn) r.push({ s: 'unmet', d: '시안을 다시 그리지 못함' });
     else if (b.photoId && b.photoId !== a.photoId) r.push({ s: 'applied', d: '바탕 사진 바꿈' });
     else if (b.template && b.template !== a.template) r.push({ s: 'partial', d: '바꿀 바탕 사진이 없어 다른 틀로 다시 그림' });
-    else r.push({ s: 'unmet', d: "바꿀 바탕 사진이 없어 같은 바탕으로 다시 그림 — 자료실 '마케팅/시안 바탕(글자 없는 사진)'에 사진을 올려 주세요" });
+    else r.push({ s: 'unmet', d: `바꿀 바탕 사진이 없어 같은 바탕으로 다시 그림 — ${noPhotoWhy(b.skipped)}` }); // #224 ①②: 폴더 탓이 아니라 실제 까닭
   }
   r.push(...extra); // 289차 사진 요청 판정
   if (!r.length) return { status: 'unknown', detail: '' };
@@ -1287,7 +1294,7 @@ export async function onChangesRequested(contentId: string, comment: string, by?
   let parts = revisionParts(comment, c.kind);
   // 사람이 쓴 글의 사진 바꾸기·사진/파일 넣기는 작성자가(AI 가 대신 붙일 수 없음) — 글도 고치라면 글만 수정본, 아니면 예전처럼 작성자의 새 버전을 기다림
   if (!c.auto && !parts.video && !parts.ai && (parts.photo || /(사진|이미지|그림|파일|자료).{0,8}(넣|추가|첨부|붙이|붙여|올려)/.test(comment))) {
-    if (!REV_TEXT.test(comment)) return null;
+    if (!wantsText(comment)) return null;
     parts = { ...parts, photo: false, text: true };
   }
   const prior = await sql<{ request: string | null; status: string | null }[]>`select revision->>'request' as request, revision->'check'->>'status' as status from mkt_versions
@@ -1309,6 +1316,9 @@ export async function onChangesRequested(contentId: string, comment: string, by?
   }
   const text = parts.text && !repeat;
   const r = await reviseText(c, comment, { text, photo: parts.photo, by, n: n + 1 });
+  // #225(데스크톱 12/05): 수정본을 그린 뒤 빈 사진 칸(맞는 실사 없음)이 있으면 바로 생성으로 채우기 시작 — 회사 설정 '사진 생성'·한도·시험 글 제외는 그대로(사람이 남긴 요청이라 일시정지여도)
+  const M = await import('./mktManual');
+  await M.manualRun(async () => (await import('./mktPhotoGen')).fillAfterManual(c.id)).catch((e) => console.error('[mkt] 수정본 뒤 빈 칸 생성', c.id, e?.message ?? e));
   return { kind: text && parts.photo ? 'both' : parts.photo ? 'visual' : 'text', ...r, ...(repeat ? { repeat: same } : {}) };
 }
 /** 글·시안 고치기(수정 요청·AI로 다듬기 공용) → 새 버전 1개 · 0크레딧 원장.
@@ -1385,7 +1395,7 @@ async function reviseText(c: any, comment: string, o: { text?: boolean; photo?: 
   const asks = o.n ? photoAsks(comment) : [];
   const audit = asks.length ? await V.photoAudit(c, media, visual, pages, body).catch(() => null) : null; // 289차 사진 요청 = 수정본 사진을 세어 판정
   const check = o.n ? checkRevision(comment, { body: old, photoId: c.quality?.visual?.photoId ?? null, template: c.quality?.visual?.template ?? null },
-    { body, drawn: !!drawn, photoId: drawn?.photoId ?? null, template: drawn?.template ?? null }, { text: o.text !== false, photo: !!o.photo }, audit ? photoCheckItems(asks, audit) : []) : null;
+    { body, drawn: !!drawn, photoId: drawn?.photoId ?? null, template: drawn?.template ?? null, skipped: drawn?.skipped ?? null }, { text: o.text !== false, photo: !!o.photo }, audit ? photoCheckItems(asks, audit) : []) : null;
   const revision = o.n ? { ai: true, n: o.n, from: c.current_version, request: comment.slice(0, 500), by: o.by?.name ?? null, at: new Date().toISOString(), parts: changed, backdrop: drawn ? (drawn.photoTitle ?? '브랜드 색 바탕') : null, check } : null;
   const drawnNote = drawn ? ` · 시안 다시 그림(${[drawn.templateLabel ? `틀: ${drawn.templateLabel}` : '', drawn.photoTitle ? `사진: ${drawn.photoTitle}` : '브랜드 색 바탕'].filter(Boolean).join(' · ')})${tailNote}` : '';
   const checkNote = check?.detail ? ` (${check.status === 'applied' ? '확인: ' : ''}${check.detail})` : '';

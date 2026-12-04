@@ -66,7 +66,7 @@ test('규칙 → 제작 → 승인함 → 수정 요청 → 원장', async () =>
   const n0 = fake.state.anthropic.length;
   const d2 = await ctx.owner.ok('POST', `/api/marketing/contents/${good.id}/decide`, { version: 2, decision: 'changes', comment: '사진을 다시 만들어 주세요' });
   assert.deepEqual([d2.revision.kind, d2.revision.version, d2.revision.parts, d2.revision.card, d2.revision.backdrop], ['visual', 3, ['visual'], undefined, '브랜드 색 바탕']);
-  assert.equal(d2.revision.check.status, 'unmet', '바꿀 바탕 사진이 없으면 반영 안 됨'); assert.match(d2.revision.check.detail, /^바꿀 바탕 사진이 없어 같은 바탕으로 다시 그림 — 자료실/);
+  assert.equal(d2.revision.check.status, 'unmet', '바꿀 바탕 사진이 없으면 반영 안 됨'); assert.match(d2.revision.check.detail, /^바꿀 바탕 사진이 없어 같은 바탕으로 다시 그림 — (광고에 쓸 사진|고른 사진)/);
   assert.match((await sql`select note from mkt_versions where content_id = ${good.id} and version = 3`)[0].note, /^수정본\(AI 수정 2번째\) — 반영 안 됨: 사진을 다시 만들어 주세요 \(바꿀 바탕 사진이 없어/);
   assert.equal(fake.state.anthropic.length, n0, '사진만 바꿀 때는 글을 다시 쓰지 않음');
   const [gv3] = await sql`select body, media_ids from mkt_versions where content_id = ${good.id} and version = 3`;

@@ -32,7 +32,7 @@ export const FEED_TEMPLATES = {
 export type TemplateId = keyof typeof FEED_TEMPLATES;
 export const TEMPLATE_IDS = Object.keys(FEED_TEMPLATES) as [TemplateId, ...TemplateId[]];
 export const NEED_LABEL: Record<Exclude<Need, null>, string> = {
-  photo: "사진 필요 — 자료실 '마케팅/시안 바탕(글자 없는 사진)' 폴더", photos4: '시안 바탕 사진 4장 이상', screen: "화면 캡처 필요 — 자료실 '영상 화면 캡처' 폴더", screen_wide: "PC 화면 캡처(가로) 필요 — 자료실 '영상 화면 캡처' 폴더",
+  photo: "사진 필요 — 사진 AI 설명에서 [광고에 씀]으로 고른 글자 없는 실사(또는 '마케팅/시안 바탕' 폴더)", photos4: '시안 바탕 사진 4장 이상', screen: "화면 캡처 필요 — 자료실 '영상 화면 캡처' 폴더", screen_wide: "PC 화면 캡처(가로) 필요 — 자료실 '영상 화면 캡처' 폴더",
   points: '글에 핵심 3개 이상일 때', compare: '글이 두 가지를 견줄 때', prices: '브랜드 키트 재료(주력 상품)에 금액이 2개 이상 있을 때',
 };
 /** 브랜드 성격별 묶음(레퍼런스 문서 4번 표의 브랜드별 틀을 업종 중립 이름으로) — 고른 뒤 틀을 하나씩 켜고 끌 수 있음 */
