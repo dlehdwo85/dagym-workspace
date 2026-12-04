@@ -100,6 +100,12 @@ function ApproveModal({ r, teams, onClose, onDone }: { r: Req; teams: { id: stri
   const [sameOk, setSameOk] = useState(false); // #211 ③-1
   const [role, setRole] = useState('staff'); const [team, setTeam] = useState(''); const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState(''); const [titleShort, setTitleShort] = useState(''); // 대표 11/29: 직책은 승인할 때 대표가 정함
+  async function merge(u: SameNameUser) { // #211 ③-2
+    if (!(await askConfirm(`${u.name}님의 기존 계정(${u.email})에 신청 이메일 ${r.email} 을 넣을까요?\n\n· 새 계정은 만들지 않습니다. 기존 계정의 업무·소속·권한은 그대로이고 로그인 이메일만 ${r.email} 로 바뀝니다.\n· 로그인은 신청할 때 쓴 방법(이메일·비밀번호 또는 소셜 계정)으로 합니다. 예전 이메일로는 더 로그인할 수 없고, 로그인돼 있던 기기는 로그아웃됩니다.\n· 같은 사람일 때만 하세요 — 다른 사람이면 그 사람이 기존 계정의 업무를 모두 보게 됩니다.`, { title: '이 계정에 이메일 바꿔 넣기', ok: '바꿔 넣기', danger: true }))) return;
+    setBusy(true);
+    try { await api(`/api/admin/join/${r.id}`, { body: { action: 'merge', userId: u.id } }); toast.ok(`${u.name}님 계정의 이메일을 ${r.email} 로 바꿨습니다 — 이제 그 이메일로 로그인할 수 있습니다`); onDone(); }
+    catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+  }
   async function go(action: 'approve' | 'reject') {
     setBusy(true);
     try {
@@ -111,7 +117,7 @@ function ApproveModal({ r, teams, onClose, onDone }: { r: Req; teams: { id: stri
     <Modal open onClose={onClose} title={`합류 신청 — ${r.name}`}>
       <div className="space-y-3 text-sm" data-testid="join-approve">
         <p className="text-ink-2">{r.email} · {VIA[r.via] ?? r.via}</p>
-        <SameNameWarn list={pv?.sameName ?? []} ok={sameOk} onOk={setSameOk} kind="join" testid="join-same" />
+        <SameNameWarn list={pv?.sameName ?? []} ok={sameOk} onOk={setSameOk} kind="join" testid="join-same" onMerge={(u) => void merge(u)} busy={busy} />
         <Field label="역할"><select className={inputCls} value={role} onChange={(e) => setRole(e.target.value)} data-testid="join-role">
           {(['staff', 'site_manager', 'dept_lead', 'admin'] as const).map((x) => <option key={x} value={x}>{T.role[x]}</option>)}</select></Field>
         <Field label="부서·팀(선택)"><select className={inputCls} value={team} onChange={(e) => setTeam(e.target.value)} data-testid="join-team"><option value="">고르지 않음(본사 소속)</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>

@@ -1,0 +1,59 @@
+'use client';
+// #211 ①(데스크톱 12/05 · 대표 확정): [계정 삭제] 창 — 잘못 만든 계정을 지운다(남긴 자료 0일 때만, 대표·관리자만, 되돌릴 수 없음).
+// 남긴 자료가 있으면 지우지 않고 항목·개수와 함께 [퇴사 처리]·[인수인계]로 안내한다.
+import { useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
+import { api, useApi } from '@/components/client';
+import { Button, Modal, Skeleton, toast } from '@/components/ui';
+
+type Check = { user: { id: string; name: string; email: string; status: string }; items: { key: string; label: string; count: number }[]; blockers: string[]; hint: string | null; canDelete: boolean };
+
+export function DeleteUserModal({ userId, onClose, onDone, onLeave, onHandover }: { userId: string; onClose: () => void; onDone: () => void; onLeave: () => void; onHandover: () => void }) {
+  const { data, error } = useApi<Check>(`/api/admin/users/${userId}/delete`);
+  const [ack, setAck] = useState(false); const [busy, setBusy] = useState(false);
+  async function go() {
+    setBusy(true);
+    try { await api(`/api/admin/users/${userId}/delete`, { body: {} }); toast.ok(`${data?.user.name ?? ''} 계정을 삭제했습니다`); onDone(); }
+    catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+  }
+  const u = data?.user;
+  return (
+    <Modal open onClose={onClose} title={`계정 삭제 — ${u?.name ?? ''}`}>
+      {error ? <p className="text-sm text-red-700">{error.message}</p> : !data ? <Skeleton rows={4} /> : (
+        <div className="space-y-3 text-sm" data-testid="user-delete" data-can={data.canDelete ? '1' : '0'}>
+          <p className="break-all text-ink-2">{u!.email}</p>
+          {data.blockers.length > 0 ? (
+            <ul className="space-y-1 rounded-input bg-slate-50 p-2.5 text-ink-2" data-testid="user-delete-blockers">{data.blockers.map((b) => <li key={b}>{b}</li>)}</ul>
+          ) : !data.canDelete ? (<>
+            <div className="space-y-1.5 rounded-input border border-amber-300 bg-amber-50 p-2.5 text-amber-900" role="alert" data-testid="user-delete-items">
+              <p className="flex items-center gap-1.5 font-semibold"><AlertTriangle className="size-3.5 shrink-0" aria-hidden />{data.hint}</p>
+              <ul className="space-y-0.5 text-xs">{data.items.map((i) => <li key={i.key} className="flex justify-between gap-3"><span>{i.label}</span><b>{i.count}</b></li>)}</ul>
+              <p className="text-xs">계정 삭제는 잘못 만든 계정(남긴 자료가 없는 계정)을 지울 때만 씁니다. 일하던 사람은 퇴사로 처리하면 기록이 그대로 남고 30일 안에 복직할 수 있습니다.</p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={onClose}>닫기</Button>
+              {u!.status === 'left'
+                ? <Button onClick={onHandover} data-testid="user-delete-handover">인수인계</Button>
+                : u!.status === 'active' && <Button onClick={onLeave} data-testid="user-delete-leave">퇴사 처리</Button>}
+            </div>
+          </>) : (<>
+            <div className="space-y-1.5 rounded-input border border-red-300 bg-red-50 p-2.5 text-red-900" role="alert">
+              <p className="flex items-center gap-1.5 font-semibold"><AlertTriangle className="size-3.5 shrink-0" aria-hidden />삭제하면 되돌릴 수 없습니다</p>
+              <ul className="list-disc space-y-0.5 pl-5 text-xs">
+                <li>이 계정으로 더 로그인할 수 없고, 로그인돼 있던 기기도 모두 로그아웃됩니다</li>
+                <li>이메일이 비워져 같은 이메일로 다시 초대하거나 가입할 수 있습니다</li>
+                <li>부서·팀·대화방·소셜 연결에서 빠지고 사용자 목록에서 사라집니다</li>
+                <li>지난 업무·댓글 기록은 &lsquo;삭제된 계정&rsquo;으로 남습니다</li>
+              </ul>
+            </div>
+            <label className="flex items-center gap-2 font-medium"><input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} data-testid="user-delete-ack" />되돌릴 수 없다는 것을 확인했습니다</label>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={onClose}>취소</Button>
+              <Button variant="danger" disabled={!ack || busy} onClick={() => void go()} data-testid="user-delete-go">계정 삭제</Button>
+            </div>
+          </>)}
+        </div>
+      )}
+    </Modal>
+  );
+}

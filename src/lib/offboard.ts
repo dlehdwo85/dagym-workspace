@@ -5,6 +5,7 @@ import { audit } from './log';
 import { tenantOf, type SessionUser } from './types';
 import { assertHomeUser } from './admin';
 import { zUuid } from './api';
+import { denyTestLink, isAdmin } from './access';
 
 /**
  * 대표 10/20 오후 7) 사용자 관리 — 퇴사 처리 / 계정 인수인계
@@ -135,6 +136,61 @@ export async function rejoinUser(actor: SessionUser, id: string, ip: string | nu
     await tx`update users set status = 'active', left_at = null, left_by = null, rejoin_until = null, updated_at = now() where id = ${id}`;
     await tx`update google_calendar_links set status = 'active' where user_id = ${id} and status = 'paused'`;
     await audit(tx, actor.id, 'user.rejoin', 'user', id, { name: u.name }, ip);
+  });
+  return { ok: true };
+}
+
+/**
+ * #211 ①(데스크톱 12/05 · 대표 확정): 잘못 만든 계정 삭제 — 남긴 자료(인수인계 항목)가 하나도 없을 때만, 대표·관리자만.
+ * 지우면: 로그인 막힘 · 이메일 비움(같은 이메일로 다시 초대·가입 가능) · 이름 '삭제된 계정' · 소속·팀·대화방·소셜 연결·세션 정리 · 사용자 목록에서 사라짐.
+ * 지난 업무·댓글 기록은 '삭제된 계정'으로 남는다. 되돌릴 수 없음 — 감사 기록에 원래 이름·이메일·상태를 남긴다.
+ * 남긴 자료가 있으면 지우지 않고 '퇴사로 처리하세요'(이미 퇴사면 '[인수인계]로 넘긴 뒤').
+ */
+type DelUser = { id: string; name: string; email: string; status: string; role: string; is_demo: boolean };
+async function deleteTarget(actor: SessionUser, id: string, sql: ReturnType<typeof db>) {
+  await assertHomeUser(actor, id, sql);
+  const [u] = await sql<DelUser[]>`select id, name, email, status, role, coalesce(is_demo, false) as is_demo from users where id = ${id} and deleted_at is null`;
+  if (!u) throw notFound('사용자가 없습니다');
+  const items: { key: string; label: string; count: number }[] = [];
+  for (const [key, it] of Object.entries(ITEMS)) { const c = await it.count(sql, id); if (c > 0) items.push({ key, label: it.label, count: c }); }
+  const blockers: string[] = [];
+  if (!isAdmin(actor)) blockers.push('계정 삭제는 대표·관리자만 할 수 있습니다');
+  if (actor.support) blockers.push('지원(대신 보기) 중에는 계정을 지울 수 없습니다');
+  if (u.id === actor.id) blockers.push('본인 계정은 지울 수 없습니다');
+  if (u.role === 'owner') blockers.push('대표 계정은 지울 수 없습니다 — 먼저 다른 권한으로 바꾸세요');
+  if (u.is_demo) blockers.push('심사용 체험 계정은 여기서 지우지 않습니다');
+  const hint = items.length ? (u.status === 'left' ? '남긴 자료를 [인수인계]로 넘긴 뒤 삭제할 수 있습니다' : '남긴 자료가 있어 삭제할 수 없습니다 — 퇴사로 처리하세요') : null;
+  return { u, items, blockers, hint, canDelete: !blockers.length && !items.length };
+}
+
+export async function deleteCheck(actor: SessionUser, id: string) {
+  await (await import('./menuPerms')).requireMenu(actor, 'admin_users', 'view');
+  const { u, items, blockers, hint, canDelete } = await deleteTarget(actor, id, db());
+  return { user: { id: u.id, name: u.name, email: u.email, status: u.status }, items, blockers, hint, canDelete };
+}
+
+export async function deleteUser(actor: SessionUser, id: string, ip: string | null) {
+  await requireEdit(actor);
+  denyTestLink(actor);
+  if (!isAdmin(actor)) throw forbidden('계정 삭제는 대표·관리자만 할 수 있습니다');
+  if (actor.support) throw forbidden('지원(대신 보기) 중에는 계정을 지울 수 없습니다');
+  const sql = db();
+  const { u, items, blockers, hint } = await deleteTarget(actor, id, sql);
+  if (blockers.length) throw badRequest(blockers[0]);
+  if (items.length) throw badRequest(`${hint} (${items.map((x) => `${x.label} ${x.count}`).join(', ')})`);
+  const { anonymize } = await import('./account');
+  await sql.begin(async (tx) => {
+    for (const r of await tx<{ room_id: string }[]>`select room_id from chat_members where user_id = ${id}`)
+      await tx`update chat_rooms set owner_id = (select user_id from chat_members where room_id = ${r.room_id} and user_id <> ${id} order by joined_at limit 1) where id = ${r.room_id} and owner_id = ${id}`;
+    await anonymize(tx, id);
+    await tx`update users set name = '삭제된 계정', title_short = null, phone = null, work_email = null, alimtalk_phone = null, alimtalk_ok = false,
+      rejoin_until = null, left_at = coalesce(left_at, (now() at time zone 'Asia/Seoul')::date), left_by = coalesce(left_by, ${actor.id}) where id = ${id}`;
+    await tx`update invitations set revoked_at = now() where user_id = ${id} and accepted_at is null and revoked_at is null`;
+    await tx`delete from chat_members where user_id = ${id}`;
+    await tx`delete from team_members where user_id = ${id}`;
+    await tx`delete from team_view_grants where user_id = ${id}`;
+    await tx`delete from memberships where user_id = ${id}`;
+    await audit(tx, actor.id, 'user.delete', 'user', id, { name: u.name, email: u.email, status: u.status, role: u.role }, ip);
   });
   return { ok: true };
 }

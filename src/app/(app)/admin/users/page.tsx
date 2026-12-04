@@ -15,6 +15,7 @@ import { LeadChip, TeamsTab } from '@/components/Teams';
 import { iGa, leadTitle } from '@/lib/orgKinds';
 import { AlertTriangle } from 'lucide-react';
 import { OffboardModal } from '@/components/admin/Offboard';
+import { DeleteUserModal } from '@/components/admin/DeleteUser';
 import { AssigneeRulesTab } from '@/components/admin/AssigneeRules';
 import { ContractsTab, SendContractModal, type ContractPreset } from '@/components/admin/Contracts'; // #116 전자계약서
 import { JoinLinkPanel } from '@/components/admin/JoinLinkPanel';
@@ -81,8 +82,14 @@ function Users() {
   const [showDemo, setShowDemo] = useState(false);
   // 대표 10/20 7): 퇴사 처리·인수인계·복직 + 목록 필터(사용 중 / 퇴사)
   const [off, setOff] = useState<{ id: string; mode: 'leave' | 'handover' } | null>(null);
-  const [showLeft, setShowLeft] = useState(false);
-  const leftN = data?.users.filter((u: any) => u.status === 'left').length ?? 0;
+  const [showLeft, setShowLeft] = useState(false); // #211 ② [재직 중 n] / [퇴사자 n] 나눠 보기
+  const [del, setDel] = useState<string | null>(null); // #211 ① 계정 삭제 창
+  const leftN = data?.users.filter((u: any) => u.status === 'left' && (showDemo || !u.is_demo)).length ?? 0;
+  const activeN = data?.users.filter((u: any) => u.status !== 'left' && (showDemo || !u.is_demo)).length ?? 0;
+  // #211 ① 계정 삭제 단추: 대표·관리자(편집 권한) · 본인·대표 계정·심사용 계정 빼고(남긴 자료 확인은 창에서)
+  const canDel = (u: any) => canEdit && (user.role === 'owner' || user.role === 'admin') && u.id !== user.id && u.role !== 'owner' && !u.is_demo;
+  const mmdd = (d: string) => d.slice(5, 10).replace('-', '/');
+  const daysLeft = (d: string) => Math.round((Date.parse(`${d}T00:00:00Z`) - Date.parse(`${todayK}T00:00:00Z`)) / 864e5);
   const todayK = dtf('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
   async function rejoin(u: any) { if (!(await askConfirm(`${u.name}님을 복직 처리할까요? (퇴사일부터 30일 안)`, { title: '복직 처리', ok: '복직' }))) return; try { await api(`/api/admin/users/${u.id}/rejoin`, { body: {} }); toast.ok('복직 처리했습니다'); reload(); } catch (e: any) { toast.error(e.message); } }
   const demoN = data?.users.filter((u: any) => u.is_demo).length ?? 0;
@@ -140,14 +147,45 @@ function Users() {
           {canEdit ? <Button onClick={() => { setInvKey((k) => k + 1); allUnits.reload(); teamsList.reload(); setInv({ email: '', name: '', role: 'staff', orgUnitIds: [], teamIds: [] }); setSameOk(false); }} data-testid="invite-open">+ 직원 초대</Button> : <span className="text-xs text-ink-3" data-testid="users-readonly">조회 권한 — 바꾸려면 {T.role.owner}에게 &ldquo;편집&rdquo;을 요청하세요</span>}
         </span>
       </div>
+      <div className="flex flex-wrap items-center gap-3">
+      <div className="inline-flex rounded-full border border-line bg-white p-0.5 text-xs" role="tablist" aria-label="재직 중·퇴사자" data-testid="users-view">
+        <button type="button" role="tab" aria-selected={!showLeft} onClick={() => setShowLeft(false)} data-testid="active-toggle"
+          className={cx('rounded-full px-3 py-1', !showLeft ? 'bg-brand-50 font-semibold text-brand-700' : 'text-ink-2')}>재직 중 {activeN}명</button>
+        <button type="button" role="tab" aria-selected={showLeft} onClick={() => setShowLeft(true)} data-testid="left-toggle"
+          className={cx('rounded-full px-3 py-1', showLeft ? 'bg-brand-50 font-semibold text-brand-700' : 'text-ink-2')}>퇴사자 {leftN}명</button>
+      </div>
       {demoN > 0 && <button type="button" className="text-xs text-ink-2 underline" onClick={() => setShowDemo((x) => !x)} data-testid="demo-toggle">{showDemo ? '심사용 체험 계정 숨기기' : `심사용 체험 계정 ${demoN}개 보기`}</button>}
-      {leftN > 0 && <button type="button" className="ml-3 text-xs text-ink-2 underline" onClick={() => setShowLeft((x) => !x)} data-testid="left-toggle">{showLeft ? '퇴사자 숨기기' : `퇴사자 ${leftN}명 보기`}</button>}
+      </div>
       {(user.role === 'owner' || user.role === 'admin') && <JoinLinkPanel canEdit={canEdit} />}{/* #1176 회사 초대 링크 · 합류 신청 · 회사 메일 도메인 */}
-      {error ? <ErrorBox error={error} retry={reload} /> : loading && !data ? <Loading /> : (
+      {error ? <ErrorBox error={error} retry={reload} /> : loading && !data ? <Loading /> : showLeft ? (
+        /* #211 ② 퇴사자 탭: 퇴사일 · 복직 기한 · 인수인계 받은 사람 · 처리한 사람 · [인수인계] [복직] [계정 삭제] */
+        <div className="overflow-x-auto rounded-lg border bg-white">
+          <table className="w-full text-sm" data-testid="users" data-view="left">
+            <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr><th className="p-2">이름</th><th className="p-2">퇴사일</th><th className="p-2">복직 기한</th><th className="p-2">인수인계 받은 사람</th><th className="p-2">처리한 사람</th><th className="p-2"></th></tr></thead>
+            <tbody className="divide-y">{data!.users.filter((u: any) => u.status === 'left' && (showDemo || !u.is_demo)).map((u) => {
+              const canRejoin = !!u.rejoin_until && u.rejoin_until >= todayK;
+              return (
+                <tr key={u.id}>
+                  <td className="p-2"><div className="font-medium">{u.name}</div><div className="break-all text-xs text-slate-500">{u.email}{u.title ? ` · ${u.title}` : ''}</div></td>
+                  <td className="p-2 whitespace-nowrap" data-testid="user-status" title={u.left_at ?? ''}>{u.left_at ? `퇴사(${mmdd(u.left_at)})` : '퇴사'}</td>
+                  <td className="p-2 whitespace-nowrap text-xs" data-testid="user-rejoin-until">{canRejoin ? `~${mmdd(u.rejoin_until)} (${daysLeft(u.rejoin_until)}일 남음)` : <span className="text-ink-3">{u.rejoin_until ? '지남' : '-'}</span>}</td>
+                  <td className="p-2 text-xs" data-testid="user-handover-to">{u.handover_name ?? <span className="text-ink-3">아직 안 함</span>}</td>
+                  <td className="p-2 text-xs">{u.left_by_name ?? '-'}</td>
+                  <td className="p-2 text-right whitespace-nowrap">{canEdit && <>
+                    <Button size="sm" variant="ghost" onClick={() => setOff({ id: u.id, mode: 'handover' })} data-testid="user-handover">인수인계</Button>
+                    {canRejoin && <Button size="sm" variant="ghost" onClick={() => rejoin(u)} data-testid="user-rejoin">복직</Button>}
+                    {canDel(u) && <Button size="sm" variant="ghost" className="text-red-700" onClick={() => setDel(u.id)} data-testid="user-delete-open">계정 삭제</Button>}
+                  </>}</td>
+                </tr>);
+            })}</tbody>
+          </table>
+          {leftN === 0 && <p className="p-4 text-center text-sm text-ink-3" data-testid="users-left-empty">퇴사 처리된 사람이 없습니다</p>}
+        </div>
+      ) : (
         <div className="overflow-x-auto rounded-lg border bg-white">
           <table className="w-full text-sm" data-testid="users">
             <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr><th className="p-2">이름</th><th className="p-2">권한</th><th className="p-2">소속</th><th className="p-2">상태</th><th className="p-2">최근 로그인</th><th className="p-2"></th></tr></thead>
-            <tbody className="divide-y">{data!.users.filter((u: any) => (showDemo || !u.is_demo) && (showLeft || u.status !== 'left')).map((u) => (
+            <tbody className="divide-y">{data!.users.filter((u: any) => (showDemo || !u.is_demo) && u.status !== 'left').map((u) => (
               <tr key={u.id} className={cx(u.status !== 'active' && u.status !== 'invited' && 'text-slate-400')}>
                 <td className="p-2"><div className="font-medium">{u.name}{u.is_demo && <span className="ml-1.5 rounded bg-amber-100 px-1.5 text-[11px] font-medium text-amber-800">심사용</span>}{!u.has_password && u.social?.length > 0 && <span className="ml-1.5 rounded bg-sky-50 px-1.5 text-[11px] font-medium text-sky-800" title="아이폰 앱은 이메일·비밀번호로만 로그인합니다 — 아이폰을 쓰면 [재설정 링크]로 비밀번호를 만들게 해 주세요" data-testid="user-social-only">{u.social.map((p: string) => ({ kakao: '카카오', naver: '네이버', google: 'Google', apple: 'Apple' } as Record<string, string>)[p] ?? p).join('·')}만 · 비밀번호 없음</span>}</div><div className="text-xs text-slate-500">{u.email}{u.title ? ` · ${u.title}` : ''}{u.title_short ? ` (${u.title_short})` : ''}</div></td>
                 <td className="p-2"><span className="flex items-center gap-1.5"><RoleBadge role={u.role} guest={u.is_demo} size="sm" /><span className="text-xs text-ink-2">{T.role[u.role as Role]}</span></span></td>
@@ -161,8 +199,7 @@ function Users() {
                   {u.status === 'invited' && <Button size="sm" variant="ghost" onClick={() => reinvite(u)} data-testid="user-reinvite" title="새 초대 링크를 만들어 메일로 다시 보냅니다(예전 링크는 더 이상 쓸 수 없음)">초대 메일 다시 보내기</Button>}
                   {u.status === 'invited' && <Button size="sm" variant="ghost" onClick={() => cancelInv(u)} data-testid="user-cancel-invite" title="보낸 초대 링크를 취소합니다(가입 전인 사람만)">초대 취소</Button>}
                   {u.status === 'active' && u.id !== user.id && <Button size="sm" variant="ghost" onClick={() => setOff({ id: u.id, mode: 'leave' })} data-testid="user-leave">퇴사 처리</Button>}
-                  {u.status === 'left' && <Button size="sm" variant="ghost" onClick={() => setOff({ id: u.id, mode: 'handover' })} data-testid="user-handover">인수인계</Button>}
-                  {u.status === 'left' && u.rejoin_until && u.rejoin_until >= todayK && <Button size="sm" variant="ghost" onClick={() => rejoin(u)} data-testid="user-rejoin">복직</Button>}
+                  {canDel(u) && <Button size="sm" variant="ghost" className="text-red-700" onClick={() => setDel(u.id)} data-testid="user-delete-open" title="잘못 만든 계정 지우기(남긴 자료가 없을 때만 · 되돌릴 수 없음)">계정 삭제</Button>}
                 </>}</td>
               </tr>))}
             </tbody>
@@ -222,6 +259,8 @@ function Users() {
           </div>
         )}
       </Modal>
+      {del && <DeleteUserModal userId={del} onClose={() => setDel(null)} onDone={() => { setDel(null); reload(); }}
+        onLeave={() => { const id = del; setDel(null); setOff({ id, mode: 'leave' }); }} onHandover={() => { const id = del; setDel(null); setOff({ id, mode: 'handover' }); }} />}
       {off && <OffboardModal userId={off.id} mode={off.mode} onClose={() => setOff(null)} onDone={() => { setOff(null); reload(); }} />}
       {contract && <SendContractModal preset={contract} onClose={() => setContract(null)} />}
       <Modal open={!!edit} onClose={() => setEdit(null)} title="사용자 편집">

@@ -38,7 +38,7 @@ export async function joinAdminView(u: SessionUser) {
     select r.id, r.email, r.name, r.via, (r.email_verified_at is not null) as verified, r.status, r.created_at, r.decided_at, d.name as by, r.reject_reason,
       -- #211 ③-1 같은 이름 계정 수(승인 대기만) — sameName.ts 와 같은 비교
       case when r.status = 'pending' then (select count(*)::int from users x where x.tenant = r.tenant and regexp_replace(lower(x.name), '\\s+', '', 'g') = regexp_replace(lower(r.name), '\\s+', '', 'g')
-        and not coalesce(x.is_demo, false) and lower(x.email) <> lower(r.email)) else 0 end as same_name
+        and not coalesce(x.is_demo, false) and x.deleted_at is null and lower(x.email) <> lower(r.email)) else 0 end as same_name
     from join_requests r left join users d on d.id = r.decided_by
     where r.tenant = ${t} and (r.status = 'pending' or r.decided_at > now() - interval '30 days') order by (r.status = 'pending') desc, r.created_at desc limit 50`;
   const [tn] = await sql<{ join_domain: string | null }[]>`select join_domain from tenants where id = ${t}`;
@@ -133,6 +133,46 @@ export async function approveJoin(u: SessionUser, id: string, i: z.infer<typeof 
   });
   await mailUser(r.email, r.tenant, true).catch(() => {});
   return { ok: true, userId: inv.userId };
+}
+/**
+ * #211 ③-2(데스크톱 12/05 · 대표 확정): [이 계정에 이메일 바꿔 넣기] — 이미 있는 같은 이름 계정이 같은 사람일 때(예: 예전 메일로 잘못 초대),
+ * 새 계정을 만들지 않고 그 계정의 로그인 이메일을 신청 이메일로 바꾼다. 업무·소속·권한은 그대로, 비밀번호는 신청할 때 정한 것(소셜 신청이면 그 소셜 연결).
+ * 막는 것: 메일 확인 전 · 다른 회사·지운·심사용 계정 · 대표·관리자 계정(관리자 탈취 방지) · 퇴사·사용 중지 계정(먼저 [복직]·사용 중으로) · 이름이 다른 계정 · 신청 이메일을 다른 계정이 이미 씀.
+ * 바꾼 계정은 로그인돼 있던 기기에서 모두 로그아웃되고, 예전 초대 링크는 못 쓴다. 감사 기록 join.merge(예전·새 이메일).
+ */
+export const mergeInput = z.object({ userId: zUuid });
+export async function mergeJoin(u: SessionUser, id: string, i: z.infer<typeof mergeInput>, ip: string | null) {
+  requireJoinAdmin(u);
+  const sql = db(); const r = await openRequest(sql, u, id);
+  if (!r.email_verified_at) throw badRequest('신청한 분이 아직 메일 확인을 하지 않았습니다 — 메일의 확인 링크를 누른 뒤 할 수 있습니다');
+  const [t] = await sql<{ id: string; tenant: string; name: string; email: string; status: string; role: string; is_demo: boolean; deleted_at: Date | null }[]>`
+    select id, tenant, name, email, status, role, coalesce(is_demo, false) as is_demo, deleted_at from users where id = ${i.userId}`;
+  if (!t || t.tenant !== r.tenant || t.deleted_at || t.is_demo) throw notFound('계정이 없습니다');
+  if (t.role === 'owner' || t.role === 'admin') throw forbidden('대표·관리자 계정의 이메일은 여기서 바꿀 수 없습니다 — 본인이 내 정보에서 바꾸게 하세요');
+  if (t.status === 'left') throw badRequest('퇴사 처리된 계정입니다 — 먼저 사용자 목록에서 [복직]한 뒤 바꿔 넣으세요');
+  if (t.status !== 'active' && t.status !== 'invited') throw badRequest('사용 중지된 계정입니다 — 먼저 사용자 편집에서 사용 중으로 바꾸세요');
+  const { nameKey } = await import('./sameName');
+  if (nameKey(t.name) !== nameKey(r.name)) throw badRequest('이름이 같은 계정에만 바꿔 넣을 수 있습니다');
+  const newEmail = r.email.trim().toLowerCase();
+  if ((await sql`select 1 from users where lower(email) = ${newEmail} and id <> ${t.id}`).length) throw conflict('이미 다른 계정이 쓰는 이메일입니다 — 신청을 거절하고 그 계정으로 로그인하게 안내해 주세요');
+  await sql.begin(async (tx) => {
+    const [ok] = await tx<{ id: string }[]>`update join_requests set status = 'approved', decided_by = ${u.id}, decided_at = now(), user_id = ${t.id}, password_hash = null, secret = null where id = ${r.id} and status = 'pending' returning id`;
+    if (!ok) throw badRequest('이미 처리한 신청입니다');
+    await tx`update users set email = ${newEmail}, email_verified_at = now(), password_hash = coalesce(${r.password_hash}, password_hash),
+      status = 'active', updated_at = now() where id = ${t.id}`;
+    await tx`update sessions set revoked_at = now() where user_id = ${t.id} and revoked_at is null`;
+    await tx`update invitations set revoked_at = now() where user_id = ${t.id} and accepted_at is null and revoked_at is null`;
+    if (r.provider && r.subject) await tx`insert into user_identities (provider, subject, user_id, email, secret) values (${r.provider}, ${r.subject}, ${t.id}, ${newEmail}, ${r.secret}) on conflict (provider, subject) do nothing`;
+    if (t.status === 'invited') { // 초대만 받고 들어온 적 없는 계정: 신청 때 받은 동의를 남김(승인과 같게)
+      await ensurePersonalCalendar(t.id, t.name, tx as unknown as Sql);
+      const { TERMS_VERSION } = await import('./signup');
+      for (const [kind, agreed] of Object.entries(r.agree ?? {})) if (kind !== 'ai') await tx`insert into consents (user_id, kind, version, agreed) values (${t.id}, ${kind}, ${TERMS_VERSION}, ${!!agreed})`;
+      if (r.agree?.ai) await (await import('./ai/consent')).recordAiAgree(tx as unknown as Sql, t.id, 'invite');
+    }
+    await audit(tx as unknown as Sql, u.id, 'join.merge', 'user', t.id, { request: r.id, via: r.via, oldEmail: t.email, newEmail, wasStatus: t.status }, ip);
+  });
+  await mailUser(newEmail, r.tenant, true).catch(() => {});
+  return { ok: true, userId: t.id };
 }
 export const rejectInput = z.object({ reason: z.string().trim().max(200).optional() });
 export async function rejectJoin(u: SessionUser, id: string, i: z.infer<typeof rejectInput>, ip: string | null) {

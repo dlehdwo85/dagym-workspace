@@ -8,6 +8,8 @@ export const GET = handler(async ({ user }) => {
   const sql = db();
   const users = await sql`
     select u.id, u.email, u.name, u.title, u.title_short, u.role, u.status, u.last_login_at, u.created_at, u.is_demo, u.left_at::text as left_at, u.rejoin_until::text as rejoin_until, u.handover_to,
+      -- #211 ② 퇴사자 탭: 인수인계 받은 사람 · 퇴사 처리한 사람
+      (select x.name from users x where x.id = u.handover_to) as handover_name, (select x.name from users x where x.id = u.left_by) as left_by_name,
       coalesce(array_agg(m.org_unit_id) filter (where m.org_unit_id is not null), '{}') as org_unit_ids,
       (select count(*)::int from sessions s where s.user_id = u.id and s.revoked_at is null and s.expires_at > now()) as active_sessions,
       (select max(i.expires_at) from invitations i where i.user_id = u.id and i.accepted_at is null and i.revoked_at is null) as invite_expires_at,
@@ -21,7 +23,7 @@ export const GET = handler(async ({ user }) => {
           select path from up where parent_id is null limit 1) tp on true
         where tm.user_id = u.id) as teams
     from users u left join memberships m on m.user_id = u.id
-    where u.tenant = any(${homeTenants(user)})
+    where u.tenant = any(${homeTenants(user)}) and u.deleted_at is null -- #211 ① 지운 계정은 목록에서 뺌
     group by u.id order by u.status = 'active' desc, u.name`;
   return { users };
 });

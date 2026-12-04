@@ -6,14 +6,14 @@ import type { Sql } from './db';
  */
 export const nameKey = (s: string) => s.replace(/\s+/g, '').toLowerCase();
 
-export type SameNameUser = { id: string; name: string; email: string; status: string; title: string | null; leftAt: string | null; lastLoginAt: Date | null };
+export type SameNameUser = { id: string; name: string; email: string; status: string; role: string; title: string | null; leftAt: string | null; lastLoginAt: Date | null };
 
 export async function sameNameUsers(sql: Sql, tenant: string, name: string, excludeEmail?: string | null): Promise<SameNameUser[]> {
   const key = nameKey(name);
   if (!key) return [];
   return sql<SameNameUser[]>`
-    select id, name, email, status, title, left_at::text as "leftAt", last_login_at as "lastLoginAt" from users
-    where tenant = ${tenant} and regexp_replace(lower(name), '\\s+', '', 'g') = ${key} and not coalesce(is_demo, false)
+    select id, name, email, status, role, title, left_at::text as "leftAt", last_login_at as "lastLoginAt" from users
+    where tenant = ${tenant} and regexp_replace(lower(name), '\\s+', '', 'g') = ${key} and not coalesce(is_demo, false) and deleted_at is null
       and lower(email) <> ${(excludeEmail ?? '').toLowerCase()}
     order by (status = 'active') desc, created_at limit 5`;
 }
