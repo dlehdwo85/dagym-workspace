@@ -64,6 +64,8 @@ describe('#184 기존 회사(여러 조직): 기본은 지금 그대로 · 켜�
     assert.equal(await st(B, N.open), 200, '담당자는 그대로');
     // 본사 사람(본사 조직 구성원 · 조직이 여러 개인 회사)·대표는 전부 그대로
     for (const id of [N.open, N.site, N.hq]) { assert.equal(await st(HQ.client, id), 200, '본사 직원'); assert.equal(await st(ctx.owner, id), 200, '대표'); }
+    const oall = await listed(ctx.owner, '?view=all'), hall = await listed(HQ.client, '?view=all');
+    for (const id of [N.open, N.site, N.hq]) { assert.ok(oall.includes(id), '대표 목록'); assert.ok(hall.includes(id), '본사 직원 목록'); }
     // 업무마다 고르던 '공개 범위'는 이 설정에서는 쓰지 않음(상세가 알려 줌)
     assert.equal((await ctx.owner.ok('GET', `/api/tasks/${N.site}`)).orgOwnOnly, true);
   });
@@ -116,13 +118,16 @@ describe('#184 새로 가입한 회사(조직 하나): 기본 켬 — 직원은 
     await hidden(X.client, N.ceo, '급여184', '대표 업무');
     await hidden(X.client, N.byY, '메모184', '다른 직원이 만든 업무');
     for (const id of [N.toX, N.ceo, N.byY]) assert.equal(await st(C, id), 200, '대표는 전부');
+    const all = await listed(C, '?view=all');
+    for (const id of [N.toX, N.ceo, N.byY]) assert.ok(all.includes(id), '대표 목록에도 전부');
     // 직원이 자기 업무를 '회사 전체'로 열려고 해도 넓어지지 않음(회사 공유 길이 닫혀 있음)
     await X.client.req('PUT', `/api/tasks/${N.toX}/share`, { share: 'company' });
     assert.equal(await st(Y.client, N.toX), 404);
   });
 
   test('부서·팀 업무: 구성원만 · 팀장은 팀원이 맡은 업무도 봄 · 본사 팀 구성원은 전부 봄', async () => {
-    T.dev = (await C.ok('POST', '/api/teams', { name: '개발팀', kind: 'team', members: [{ userId: L.id, lead: true }, { userId: X.id, lead: false }] })).id;
+    T.dept = (await C.ok('POST', '/api/teams', { name: '개발부', kind: 'dept', members: [] })).id;
+    T.dev = (await C.ok('POST', '/api/teams', { name: '개발팀', kind: 'team', parentId: T.dept, members: [{ userId: L.id, lead: true }, { userId: X.id, lead: false }] })).id;
     N.team = await mk(C, { title: '개발팀 배포184 점검', orgUnitId: unit, teamId: T.dev, assigneeId: L.id });
     assert.equal(await st(X.client, N.team), 200, '같은 팀');
     await hidden(Y.client, N.team, '배포184', '다른 팀 업무');

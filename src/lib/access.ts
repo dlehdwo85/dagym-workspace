@@ -90,6 +90,7 @@ export function companyShareTaskSql(sql: Sql, u: SessionUser) {
  * 본사 사람 = 본사 부서(kind='hq') 구성원, 또는 조직이 둘 이상인 회사의 본사 조직 구성원(admin.hqPeople 과 같은 기준). 대표·관리자는 이 함수를 타지 않는다(전체).
  */
 export function ownOnlySql(sql: Sql, u: SessionUser) {
+  if (isAdmin(u)) return sql`false`; // 대표·관리자는 늘 회사 전체(조직 목록이 null 이 아니라 전체 목록으로 오므로 여기서 뺀다)
   const tn = tenantOf(u);
   return sql`(coalesce((select oo.staff_own_only from tenants oo where oo.id = ${tn}), false)
     and not exists (select 1 from team_members ohm join teams oht on oht.id = ohm.team_id where ohm.user_id = ${u.id} and oht.kind = 'hq' and not oht.archived and oht.tenant = ${tn})
