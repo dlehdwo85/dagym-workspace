@@ -3,6 +3,7 @@
 // (대표 11/19 보강) 아래 도구줄 7개 · 채팅 주고받기 · 휴대폰 공유 창(화면 전체 공유 미지원 안내 + 사진·PDF 보여 주기) · 참가자 관리 · 더보기(반응·손들기·대기실 설명) →
 // 잠금(다른 손님 요청 막힘) → 회의 끝내기 → 손님 '회의가 끝났습니다' → 일정 미리보기 [회의 참가] = 워크인 주소 · 회의 기록(직원 1 · 손님 1)
 import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
 
 export async function meet219({ owner, ctx, sql, BASE, SHOTS, browser }) {
   const day = (n) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(Date.now() + n * 864e5));
@@ -123,6 +124,9 @@ export async function meet219({ owner, ctx, sql, BASE, SHOTS, browser }) {
     assert.match(await host.getByTestId('meet-lobby-help').innerText(), /대기실은 회의에 들어오기 전에 잠깐 기다리는 곳입니다.*\[들여보내기\]를 눌러야 들어옵니다/);
     assert.deepEqual(await host.getByTestId('meet-lobby-policy').locator('option').allInnerTexts(), ['회사 밖 손님만 기다림(직원은 바로 들어옴)', '모두 기다림(주최자가 들여보냄)', '초대받지 않은 사람만 기다림', '대기실 끔(누구나 바로 들어옴)']);
     await owner.screenshot({ path: `${SHOTS}/575-meet-more-host.png` });
+    // #195(대표 12/04 손님 목소리): 더보기 '소리' 칸 — 내 마이크 막대·[마이크 다시 연결]
+    await more.getByTestId('meet-sound').getByTestId('meet-level-self').waitFor();
+    await more.getByTestId('meet-sound').getByTestId('meet-mic-reconnect').waitFor();
     await more.getByTestId('meet-react').first().click();
     await owner.getByTestId('meet-self').getByTestId('meet-tile-react').waitFor();
     await owner.getByTestId('meet-more').click();
@@ -133,6 +137,23 @@ export async function meet219({ owner, ctx, sql, BASE, SHOTS, browser }) {
     await owner.getByTestId('meet-leave').click();
     await owner.getByTestId('meet-leave-panel').getByTestId('meet-leave-only').waitFor();
     await owner.getByTestId('meet-leave-panel').getByText('취소').click();
+    await owner.getByTestId('meet-tile-level').first().waitFor(); // #195 사람 칸 이름 옆 소리 막대(마이크 켠 사람)
+    // #195 실제 마이크 소리 막대: 가짜 마이크(삐 소리)가 있는 브라우저로 손님 참가 전 화면 — 막대가 움직이는지
+    const fb = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
+      .catch(() => chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }));
+    try {
+      const fctx = await fb.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['microphone', 'camera'] });
+      const fp = await fctx.newPage();
+      await fp.goto(url);
+      const mt = fp.getByTestId('meet-pre-mic-test'); await mt.waitFor();
+      await fp.getByTestId('meet-name').click(); // 첫 누름 = 브라우저 소리 계산 켜기
+      let peak = 0;
+      for (let i = 0; i < 40 && peak === 0; i++) { peak = Math.max(peak, Number(await mt.getByTestId('meet-pre-level').getAttribute('data-level'))); await fp.waitForTimeout(100); }
+      assert.ok(peak > 0, '참가 전 마이크 막대가 소리에 따라 움직임');
+      assert.match(await mt.innerText(), /말해 보세요.*이어폰/);
+      await fp.screenshot({ path: `${SHOTS}/195-meet-pre-mic-390.png` });
+      assert.ok(await fp.evaluate(() => document.documentElement.scrollWidth <= 390), '휴대폰 폭 넘침 없음(마이크 시험 줄)');
+    } finally { await fb.close(); }
     // 잠금 → 새 손님 요청 막힘
     await owner.getByTestId('meet-more').click();
     await host.getByTestId('meet-lock').click();
@@ -143,7 +164,14 @@ export async function meet219({ owner, ctx, sql, BASE, SHOTS, browser }) {
     owner.once('dialog', (dl) => dl.accept());
     await host.getByTestId('meet-end').click();
     await owner.getByTestId('meet-ended').waitFor();
+    // #195 회의 끝 화면: 직원 [화상회의로 돌아가기]·[홈으로], 손님 [창 닫기]
+    assert.equal(await owner.getByTestId('meet-exit').getByTestId('meet-exit-meetings').getAttribute('href'), '/meetings');
+    assert.equal(await owner.getByTestId('meet-exit').getByTestId('meet-exit-home').getAttribute('href'), '/');
+    await owner.screenshot({ path: `${SHOTS}/195-meet-ended-staff.png` });
     await g.reload(); await g.getByTestId('meet-ended').waitFor();
+    await g.getByTestId('meet-exit-guest').getByTestId('meet-close').waitFor();
+    assert.equal(await g.getByTestId('meet-exit').count(), 0, '손님에게는 직원용 단추 없음');
+    await g.screenshot({ path: `${SHOTS}/195-meet-ended-guest-390.png` });
   } finally { await gctx.close(); }
   // 일정 미리보기: [회의 참가] = 워크인 주소 · 회의 기록
   await owner.goto(`${BASE}/calendar?date=${d}`);
