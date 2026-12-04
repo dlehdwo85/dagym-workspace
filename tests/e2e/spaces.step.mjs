@@ -91,15 +91,17 @@ async function spacesMain({ browser, desk, owner, staff, BASE, sql, SHOTS }) {
   // ⑦ 사이드바 3구역(대표 승인 10/20 오후): ① 맨 위 공간 전환 탭(요약은 title) ② '업무 메뉴'(홈·업무·프로젝트·보고·결재) ③ '공통'(캘린더·알림·메시지·자료실·연락처·공지·AI 비서) + 관리(접힘)
   await owner.getByTestId('space-tabs').waitFor();
   await owner.waitForFunction(() => /내 업무 \d+|(업무|보고|결재|프로젝트|매출) \d+/.test(document.querySelector('[data-testid="space-tab-work"]')?.getAttribute('title') ?? '')); // 요약은 /api/spaces 가 온 뒤 · #1171 숫자가 있으면 '업무 41 + 보고 2 = 43'
-  const navLabels = async (tid) => (await owner.getByTestId(tid).getByRole('link').allInnerTexts()).map((x) => x.replace(/\d+$/, '').trim());
+  const navLabels = async (tid) => (await owner.getByTestId(tid).locator('a:not([href^="/projects/"])').allInnerTexts()).map((x) => x.replace(/\d+$/, '').trim());
   assert.equal(await owner.getByTestId('nav-space-head').innerText(), '업무 메뉴');
   const side = owner.getByRole('navigation', { name: '주 메뉴' });
   const sideLabels = async () => (await side.getByRole('link').allInnerTexts()).map((x) => x.replace(/\d+$/, '').trim());
   const workLabels = await sideLabels();
-  assert.deepEqual(workLabels.slice(0, 5), ['홈', '업무', '프로젝트', '보고', '결재'], `업무 메뉴 ${workLabels}`); // #1119 보고 하나
+  assert.deepEqual(workLabels.slice(0, 5), ['홈', '업무', '프로젝트', '캘린더', '알림'], `업무 메뉴 ${workLabels}`); // #185(대표 12/04): 소분류 '내 일'이 맨 위
+  assert.deepEqual(await owner.getByTestId('nav-cgroup').allInnerTexts(), ['내 일', '소통', '자료', '현장·결재']);
+  assert.ok(workLabels.includes('보고') && workLabels.includes('결재'), `현장·결재에 결재·보고(#1119 보고 하나) ${workLabels}`);
   const commonWork = await navLabels('nav-common-v3');
   // 375차 #997: 공통에 '보낸 메일'(메시지 다음)
-  assert.deepEqual(commonWork.slice(0, 5), ['캘린더', '알림', '메시지', '보낸 메일', '자료실'].filter((l) => commonWork.includes(l)).slice(0, 5), `공통 ${commonWork}`);
+  assert.deepEqual(commonWork.filter((l) => ['메시지', '공지', '보낸 메일'].includes(l)), ['메시지', '공지', '보낸 메일'], `소통 ${commonWork}`);
   assert.ok(commonWork.includes('보낸 메일'), `공통에 보낸 메일 ${commonWork}`);
   assert.ok(commonWork.includes('연락처') && commonWork.includes('공지'), `공통에 연락처·공지 ${commonWork}`);
   await owner.evaluate(() => sessionStorage.removeItem('wos_view_v1')); // #169: 앞 단계에서 본 화면 기록 없이(오늘 영업 공간 처음 = 영업 홈)
@@ -109,7 +111,9 @@ async function spacesMain({ browser, desk, owner, staff, BASE, sql, SHOTS }) {
   assert.equal(await owner.locator('.app-shell').getAttribute('data-space'), 'sales');
   assert.equal(await owner.getByTestId('nav-space-head').innerText(), '영업 메뉴');
   const commonSales = await navLabels('nav-common-v3');
-  assert.deepEqual(commonSales, ['업무', ...commonWork.map((l) => (l === 'AI 비서' ? 'AI 세일즈' : l))], '공통은 어느 공간에서나 같은 자리(영업·마케팅은 맨 위 업무만 더) — 대표 10/21 12:20: 영업의 AI 는 AI 세일즈');
+  assert.deepEqual(commonSales, commonWork.filter((l) => !['홈', '프로젝트', '결재', '보고'].includes(l)).map((l) => (l === 'AI 비서' ? 'AI 세일즈' : l)), '#185: 영업의 공통 묶음 = 업무 공간과 같은 머리·순서에서 업무 전용 줄(홈·프로젝트·결재·보고)만 빠짐 — 대표 10/21 12:20: 영업의 AI 는 AI 세일즈');
+  assert.deepEqual(await owner.locator('aside').getByTestId('nav-group').allInnerTexts(), ['영업', '영업 설정'], '#185 영업 메뉴 소분류');
+  assert.deepEqual(await owner.getByTestId('nav-cgroup').allInnerTexts(), ['내 일', '소통', '자료', '현장·결재']);
   // 대표 10/24 저녁(#567): 영업에서 공통(업무·캘린더·연락처)·관리(사용자 관리) 메뉴를 눌러도 상단 공간·사이드바는 영업 그대로 — 새로고침해도 유지, 업무 전용 화면(프로젝트)으로 갈 때만 업무
   const spaceIs = async (label, why) => {
     await owner.waitForFunction((l) => document.querySelector('[data-testid="space-current"]')?.textContent === l, label, { timeout: 5000 }).catch(() => {});
@@ -194,7 +198,8 @@ async function spacesMain({ browser, desk, owner, staff, BASE, sql, SHOTS }) {
   assert.deepEqual(await tabs(), ['홈', '업무', '캘린더', '메시지', '결재']); // 대표 확정 10/22(#422)
   await m.getByTestId('profile-menu').tap();
   const sheet2 = m.getByTestId('more-sheet');
-  assert.deepEqual(await sheet2.getByTestId('mobile-space-menu').getByRole('link').allInnerTexts(), ['보고'], '#422 c: 업무 메뉴 = 보고만(#1119)');
+  assert.equal(await sheet2.getByTestId('mobile-space-menu').count(), 0, '#185: 업무 공간은 따로 된 공간 메뉴 칸 없이 소분류 묶음으로');
+  assert.deepEqual(await sheet2.locator('[data-testid="profile-links"] [data-group="field"] a').allInnerTexts(), ['점검', '보고'], '#422 c·#185: 현장·결재 = 점검·보고(결재는 하단 탭, 프로젝트는 업무 화면 안에서)');
   for (const dup of ['홈', '업무', '캘린더', '메시지', '결재', '알림']) assert.equal(await sheet2.getByRole('link', { name: dup, exact: true }).count(), 0, `#422 d: 하단 탭·머리줄과 겹치는 '${dup}' 없음`);
   await sheet2.getByTestId('profile-links').getByRole('link', { name: '설정·알림' }).waitFor();
   assert.equal(await sheet2.getByTestId('more-create').count(), 0, '#422 b: 만들기 줄 없음');

@@ -109,7 +109,7 @@ export async function marketing({ owner, BASE, sql, SHOTS }) {
   await owner.getByTestId('call-phone').waitFor();
   assert.deepEqual(await owner.locator('aside a[aria-current="page"]').allInnerTexts(), ['전화 문의']);
   // 대표 지적(10/18): 공간 메뉴 아래 '공통'(업무·캘린더·메시지·자료실·AI 비서), 공통 메뉴로 가도 마케팅 공간 유지
-  await owner.getByTestId('nav-common').waitFor();
+  await owner.getByTestId('nav-common-v3').getByTestId('nav-cgroup').first().waitFor(); // #185: '공통' 머리 대신 소분류 머리(내 일·소통·자료·현장·결재)
   await owner.locator('aside').getByRole('link', { name: '업무', exact: true }).click();
   await owner.waitForURL(/\/tasks/);
   assert.equal(await owner.locator('.app-shell').getAttribute('data-space'), 'marketing');

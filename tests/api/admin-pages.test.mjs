@@ -18,6 +18,16 @@ describe('V36 3 관리 메뉴 권한', () => {
     for (const k of keys) assert.ok(menus.includes(k), `메뉴 권한 표에 ${k}`);
     assert.equal(mx.matrix.company.admin, 'edit'); assert.equal(mx.matrix.company.staff, 'none');
   });
+  test('#185 관리 메뉴 소분류: 사이드바에 나오는 관리 화면은 모두 한 묶음에만 들어 있음', () => {
+    const src = readFileSync(new URL('../../src/lib/adminPages.ts', import.meta.url), 'utf8');
+    const side = [...src.matchAll(/\{ href: '([^']+)'[^\n]*sidebar: true/g)].map((m) => m[1]);
+    const block = src.slice(src.indexOf('export const ADMIN_GROUPS'), src.indexOf('export function groupAdmin'));
+    const grouped = [...block.matchAll(/'(\/[a-z\-\/]+)'/g)].map((m) => m[1]);
+    assert.ok(side.length >= 10, `사이드바 관리 화면 ${side.length}`);
+    for (const h of side) assert.equal(grouped.filter((g) => g === h).length, 1, `${h} 는 소분류 한 곳에`);
+    for (const g of grouped) assert.ok(src.includes(`{ href: '${g}'`), `소분류의 ${g} 는 관리 화면 표에 있음`);
+    assert.deepEqual([...block.matchAll(/label: '([^']+)'/g)].map((m) => m[1]), ['사람·조직', '계약·매출', '회사 설정']);
+  });
   test('회사 정보·디자인: 직원 기본 404 → 대표가 그 사람만 조회로 켜면 조회 200·저장 403 → 끄면 다시 404', async () => {
     assert.equal((await ctx.staffA.client.get('/api/org/company-profiles')).status, 404);
     await ctx.owner.ok('PUT', '/api/admin/menu-perms', { menu: 'company', userId: ctx.staffA.id, level: 'view' });

@@ -7,7 +7,7 @@ import { TitleBar } from '@/components/TitleBar';
 import { IOS_ADMIN_NOTE, billingNote, useInApp } from './inApp';
 import { SITE_HOME } from './AuthCard';
 import { TaskPanelHost } from './TaskPanelHost';
-import { ADMIN_PAGES } from '@/lib/adminPages';
+import { ADMIN_PAGES, groupAdmin } from '@/lib/adminPages';
 import Link, { useLinkStatus } from 'next/link';
 import { Fragment, Suspense } from 'react';
 import { AiDock } from './AiDock';
@@ -61,6 +61,8 @@ const NAV: NavItem[] = [
 /** 사이드바 "관리" 묶음 — 주소·이름·메뉴 키는 lib/adminPages(V36 3 한 곳), 여기는 아이콘만 */
 const ADMIN_ICON: Record<string, NavItem['icon']> = { '/reports': FileBarChart, '/revenue': BarChart3, '/admin/users': Users, '/contracts': FileSignature, '/agreements': FolderClock, '/admin/ops': Activity, '/admin/audit': ScrollText, '/admin/company': Building2, '/admin/mail': Mail, '/admin/usage': Gauge, '/admin/ai-logs': ScrollText, '/admin/approval-settings': Stamp };
 const ADMIN_MENU: NavItem[] = ADMIN_PAGES.filter((p) => p.sidebar).map((p) => ({ href: p.href, label: p.label, icon: ADMIN_ICON[p.href] ?? Activity }));
+/** #185: 사이드바 소분류 머리 글씨 — 공간 묶음(영업·마케팅)과 공통 묶음(내 일·소통·자료·현장·결재)이 같은 모양 */
+const GROUP_HEAD = 'px-2.5 pb-1 pt-2.5 text-[11px] font-semibold text-slate-400';
 /** V14 7번: 관리 메뉴 ↔ 메뉴 권한 키 (꺼진 메뉴는 숨김) */
 const ADMIN_KEY: Record<string, string> = Object.fromEntries(ADMIN_PAGES.map((p) => [p.href, p.sideGate ?? p.gate ?? p.menu]));
 const SHORTCUTS: [string, string][] = [
@@ -228,12 +230,12 @@ export function AppShell({ session, children }: { session: Sess; children: React
   // #1119(대표 11/22): 사이드바에는 '보고' 하나 — 누르면 위 탭(사내 업무 보고 · 고객사 보고(지점) · 회사 주간 요약). 지점 작성 담당은 고객사 보고부터
   const relabel = (n: NavItem): NavItem => (n.href === '/reports/mine' ? { ...n, label: '보고', href: session.features.branchWriter ? '/branch-reports' : '/reports/mine' } : n);
   const adminMenu = ADMIN_MENU.filter((n) => n.href !== '/reports' && (menus[ADMIN_KEY[n.href]] ?? 'none') !== 'none').map((n) => (inApp && n.href === '/admin/usage' ? { ...n, label: '사용량' } : n)); // 앱 안: 요금제 글자 없이
-  const nav: NavItem[] = [...NAV.map(relabel), ...(!admin && (menus.revenue ?? 'none') !== 'none' ? [{ href: '/revenue', label: '매출', icon: BarChart3 }] : []), ...(session.features.library ? [{ href: '/library', label: '자료실', icon: Library }] : []),
+  const nav: NavItem[] = [...NAV.filter((n) => n.href !== '/meetings' || session.features.meetings).map(relabel), ...(!admin && (menus.revenue ?? 'none') !== 'none' ? [{ href: '/revenue', label: '매출', icon: BarChart3 }] : []), ...(session.features.library ? [{ href: '/library', label: '자료실', icon: Library }] : []),
     ...(session.features.ai ? [{ href: '/assistant', label: 'AI 비서', icon: MessageSquareText }] : []),
     ...((menus.memos ?? 'use') !== 'none' ? [{ href: '/memos', label: '메모', icon: NotebookPen }] : [])]; // #1135 메모·주요 메모(메모마다 볼 사람)
   // V41: 영업·마케팅 공간 메뉴(단계 2·4에서 채움) — 업무·일정·자료·AI 는 업무 공간 것을 함께 씀
   // 대표 10/21 12:00 영업 재편 3): 홈 → 영업 기회 허브(모든 원천 입구: 신규 현장·시설·협력사·계약만료·공공데이터·지역별) → 입찰·공고 → 리드·거래처(진행 단계 포함) → 제안·계약 → 데이터 설정. '파이프라인' 메뉴 없음(리드 안 단계별 보기)
-  const spaceNav: NavItem[] = space === 'sales' ? [{ href: '/s/sales', label: '홈', icon: TrendingUp }, { href: '/s/sales/hub', label: '영업 기회 허브', icon: Building2 } /* #611(대표 10/25): '입찰·공고' 메뉴는 허브 '입찰' 탭으로 합침(옛 주소는 넘김) */, { href: '/s/sales/leads', label: '영업 진행', icon: Users } /* #614 대표 결정 10/25 19:00: '리드·거래처' → '영업 진행' */, { href: '/s/sales/deals', label: '제안·계약', icon: FileText }, { href: '/s/sales/support', label: '지원사업', icon: Landmark } /* #450 — 하단 탭에는 안 넣음(#438) */, { href: '/s/sales/sources', label: '데이터 설정', icon: SlidersIcon }] : space === 'marketing' ? [
+  const spaceNav0: NavItem[] = space === 'sales' ? [{ href: '/s/sales', label: '홈', icon: TrendingUp }, { href: '/s/sales/hub', label: '영업 기회 허브', icon: Building2 } /* #611(대표 10/25): '입찰·공고' 메뉴는 허브 '입찰' 탭으로 합침(옛 주소는 넘김) */, { href: '/s/sales/leads', label: '영업 진행', icon: Users } /* #614 대표 결정 10/25 19:00: '리드·거래처' → '영업 진행' */, { href: '/s/sales/deals', label: '제안·계약', icon: FileText }, { href: '/s/sales/support', label: '지원사업', icon: Landmark } /* #450 — 하단 탭에는 안 넣음(#438) */, { href: '/s/sales/sources', label: '데이터 설정', icon: SlidersIcon }] : space === 'marketing' ? [
     // #481(대표 10/23 승인 · docs/handoff/MARKETING_MENU_AUDIT_2026-10-21.md): 계획 → 제작 → 게시 → 성과 흐름으로 묶고, 이름 4개(운영실→운영 계획 · 광고 운영→광고 집행 · 승인 대기→승인함 · 운영실 기록→이전 요청 기록), 제작의뢰실은 탭에서 메뉴로(주소 ?tab=studio 그대로)
     { href: '/s/marketing', label: '홈', icon: Megaphone },
     { href: '/s/marketing/goals', label: '월 운영 목표', icon: Target, group: '계획' }, { href: '/s/marketing/ops', label: '운영 계획', icon: Briefcase, group: '계획' }, { href: '/s/marketing/team', label: 'AI 마케팅팀', icon: Users, group: '계획' } /* #499-7 */,
@@ -241,6 +243,8 @@ export function AppShell({ session, children }: { session: Sess; children: React
     { href: '/s/marketing/calendar', label: '콘텐츠 캘린더', icon: CalendarDays, group: '게시' }, { href: '/s/marketing/connections', label: '연결 계정', icon: Link2, group: '게시' },
     { href: '/s/marketing/ads', label: '광고 성과', icon: BarChart3, group: '성과' }, { href: '/s/marketing/ad-ops', label: '광고 집행', icon: Rocket, group: '성과' }, { href: '/s/marketing/sites', label: '사이트별 집계', icon: Globe, group: '성과' }, { href: '/s/marketing/calls', label: '전화 문의', icon: Phone, group: '성과' }, ...(admin ? [{ href: '/s/marketing/report', label: '월간 보고', icon: FileBarChart, group: '성과' }] : []),
     ...(session.user.platformAdmin ? [{ href: '/s/marketing/history', label: '이전 요청 기록', icon: History, group: '설정' }] : []) /* 로컬 10/19: 예전 운영실 이관 기록은 플랫폼 관리자만(고객 화면에 없음) */] : [];
+  // #185(대표 12/04 메뉴 대/소분류): 영업 메뉴 소분류 — [영업] 홈…지원사업 / [영업 설정] 데이터 설정. 마케팅은 #481 묶음(계획·제작·게시·성과·설정) 그대로
+  const spaceNav: NavItem[] = space === 'sales' ? spaceNav0.map((n) => ({ ...n, group: n.href === '/s/sales/sources' ? '영업 설정' : '영업' })) : spaceNav0;
 
   const commonNav: NavItem[] = [{ href: '/tasks', label: '업무', icon: CircleCheck }, { href: '/calendar', label: '캘린더', icon: CalendarDays }, { href: '/messages', label: '메시지', icon: MessageCircle }, { href: '/mail/outbox', label: '보낸 메일', icon: Send },
     ...(session.features.library ? [{ href: `/library?space=${space}`, label: '자료실', icon: Library }] : []), ...(session.features.ai ? [{ href: `/assistant?space=${space}`, label: aiName(space), icon: MessageSquareText }] : [])];
@@ -256,6 +260,18 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const homeDots = atSpaceHome ? spaceMenuV3.filter((n) => menuDot(n.href)).map((n) => n.label) : [];
   const commonV3: NavItem[] = [...(space !== 'work' ? [byHref('/tasks')] : []), byHref('/calendar'), byHref('/notifications'), byHref('/messages'), ...(session.features.meetings ? [byHref('/meetings')] : []), byHref('/mail/outbox'),
     ...(session.features.library ? [{ href: `/library${sp_}`, label: '자료실', icon: Library }] : []), byHref('/contacts'), ...((menus.memos ?? 'use') !== 'none' ? [{ href: '/memos', label: '메모', icon: NotebookPen }] : []) /* #1135 */, byHref('/notices'), ...(session.features.check !== false ? [byHref('/check')] : []) /* #1181 회사별 기능 켜기 */, ...(session.features.ai ? [{ href: `/assistant${sp_}`, label: aiName(space), icon: MessageSquareText }] : [])];
+  // #185(대표 12/04 메뉴 대/소분류): 사이드바와 휴대폰 더보기가 함께 쓰는 소분류 — 내 일 · 소통 · 자료 · 현장·결재.
+  // 영업·마케팅 공간은 업무 전용 줄(홈·프로젝트·결재·보고)만 빠지고 머리·순서는 같다. 켜고 끄는 조건(기능·권한)은 위 commonV3 한 곳
+  const cm = (h: string) => commonV3.filter((n) => n.href.split('?')[0] === h);
+  const wk = (h: string) => (space === 'work' ? [byHref(h)] : []);
+  const menuGroups: { key: string; label: string; items: NavItem[] }[] = [
+    { key: 'mine', label: '내 일', items: [...wk('/'), byHref('/tasks'), ...wk('/projects'), ...cm('/calendar'), ...cm('/notifications')] },
+    { key: 'talk', label: '소통', items: [...cm('/messages'), ...cm('/meetings'), ...cm('/notices'), ...cm('/mail/outbox')] },
+    { key: 'docs', label: '자료', items: [...cm('/library'), ...cm('/memos'), ...cm('/contacts'), ...cm('/assistant')] },
+    { key: 'field', label: '현장·결재', items: [...cm('/check'), ...wk('/approvals'), ...wk('/reports/mine')] },
+  ].filter((g) => g.items.length > 0);
+  // 관리 메뉴 소분류(사람·조직 / 계약·매출 / 회사 설정) — 줄은 메뉴 권한 표가 정한다(PC·휴대폰 같은 목록)
+  const adminGroups: { key: string; label: string; items: NavItem[] }[] = [...groupAdmin(adminMenu), ...(session.user.platformAdmin ? [{ key: 'platform', label: '플랫폼', items: [{ href: '/platform', label: '플랫폼 운영', icon: Building2 }] }] : [])];
 
   // 단축키: Ctrl K, N, ?, g h / g m / g c
   const gPressed = useRef(0);
@@ -355,6 +371,11 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const sheetLinks: NavItem[] = [...commonV3.filter((n) => !tabHrefs.has(n.href.split('?')[0]) && n.href !== '/notifications' && !n.href.startsWith('/assistant')), { href: '/settings', label: '설정·알림', icon: Settings }];
   // #422 c: 업무 공간 메뉴 칸은 '내 주간 보고'(+ 매출 권한)만 — 홈·업무·결재는 하단 탭, 프로젝트는 업무 화면 안에서
   const sheetSpaceMenu: NavItem[] = (v3 ? spaceMenuV3 : spaceNav).filter((n) => !tabHrefs.has(n.href.split('?')[0]) && !(space === 'work' && n.href === '/projects'));
+  // #185: 더보기 = 사이드바와 같은 소분류 머리·순서. 하단 탭·머리줄(알림·AI 비서)과 겹치는 줄, 업무 공간의 프로젝트(#422 c)는 뺀다. 맨 끝 '설정'
+  const sheetGroups: { key: string; label: string; items: NavItem[] }[] = [...menuGroups.map((g) => ({ ...g, items: g.items.filter((n) => !tabHrefs.has(n.href.split('?')[0]) && n.href !== '/notifications' && !n.href.startsWith('/assistant') && !(space === 'work' && n.href === '/projects')) })).filter((g) => g.items.length > 0),
+    { key: 'me', label: '설정', items: [{ href: '/settings', label: '설정·알림', icon: Settings }] }];
+  // 영업·마케팅 메뉴 칸: 그 공간 묶음 머리(영업·영업 설정 / 계획·제작·게시·성과·설정)로 나눔
+  const sheetSpaceGroups = sheetSpaceMenu.reduce<{ label: string; items: NavItem[] }[]>((acc, n) => { const l = n.group ?? `${sm.short} 메뉴`; const last = acc[acc.length - 1]; if (last && last.label === l) last.items.push(n); else acc.push({ label: l, items: [n] }); return acc; }, []);
   const active = (href: string) => {
     const [p, q] = href.split('?');
     if (p === '/reports/mine' || p === '/branch-reports') return path === '/reports' || path.startsWith('/reports/') || path.startsWith('/branch-reports'); // #1119 '보고' 하나
@@ -404,6 +425,8 @@ export function AppShell({ session, children }: { session: Sess; children: React
       </Link>
     );
   };
+  /** 사이드바 한 줄 — 알림·메시지는 안 읽은 수, 나머지는 그 메뉴 영역 숫자(#1171) */
+  const navRow = (n: NavItem) => (n.href === '/notifications' ? navLink(n, unread) : n.href === '/messages' ? navLink(n, chatUnread) : navLink(n, menuBadge(n.href), true, menuDot(n.href)));
 
   return (
     <SessionCtx.Provider value={session}>
@@ -468,12 +491,12 @@ export function AppShell({ session, children }: { session: Sess; children: React
           <nav className="scrollbar-thin flex-1 space-y-0.5 overflow-y-auto px-2 pb-3" aria-label="주 메뉴" data-menu-restore>
             {v3 ? <div className={cx('mb-0.5 flex items-center gap-1.5 px-2.5 pb-1 pt-1 text-[11px] font-semibold text-slate-500', collapsed && 'sr-only')} data-testid="nav-space-head"><span className="h-3 w-1 shrink-0 rounded-full" style={{ background: sm.color }} aria-hidden />{sm.short} 메뉴</div>
               : space !== 'work' && !collapsed && <div className="px-2.5 pb-1 pt-0.5 text-[11px] font-semibold text-slate-400">{sm.short}</div>}
-            {(v3 ? spaceMenuV3 : space === 'work' ? nav : [...spaceNav, ...commonNav]).map((n, k) => (
+            {(v3 ? (space === 'work' ? [] : spaceNav) : space === 'work' ? nav : [...spaceNav, ...commonNav]).map((n, k) => (
               <div key={n.href}>
-                {/* 로컬 검수 10/19 → #481(대표 10/23): 마케팅 메뉴 묶음 계획·제작·게시·성과·설정 */}
-                {k < spaceNav.length && n.group && n.group !== spaceNav[k - 1]?.group && <div className={cx('px-2.5 pb-1 pt-2.5 text-[11px] font-semibold text-slate-400', collapsed && 'sr-only')} data-testid="nav-group">{n.group}</div>}
+                {/* 로컬 검수 10/19 → #481(대표 10/23): 마케팅 메뉴 묶음 계획·제작·게시·성과·설정 · #185: 영업 묶음 영업·영업 설정 */}
+                {k < spaceNav.length && n.group && n.group !== spaceNav[k - 1]?.group && <div className={cx(GROUP_HEAD, collapsed && 'sr-only')} data-testid="nav-group">{n.group}</div>}
                 {!v3 && space !== 'work' && k === spaceNav.length && <div className={cx('px-2.5 pb-1 pt-3 text-[11px] font-semibold text-slate-400', collapsed && 'sr-only')} data-testid="nav-common">공통</div>}
-                {n.href === '/notifications' ? navLink(n, unread) : n.href === '/messages' ? navLink(n, chatUnread) : navLink(n, menuBadge(n.href), true, menuDot(n.href))}
+                {navRow(n)}
                 {/* 즐겨찾는 프로젝트는 "프로젝트" 바로 아래 */}
                 {n.href === '/projects' && !collapsed && favorites.length > 0 && (
                   <div className="mb-1 ml-4 mt-0.5 space-y-0.5 border-l border-line pl-2">
@@ -486,17 +509,41 @@ export function AppShell({ session, children }: { session: Sess; children: React
                 )}
               </div>
             ))}
-            {v3 && (<div className="pt-2" data-testid="nav-common-v3">
-              <div className="my-1.5 border-t border-line" />
-              <div className={cx('px-2.5 pb-1 text-[11px] font-semibold text-slate-400', collapsed && 'sr-only')} data-testid="nav-common">공통</div>
-              {commonV3.map((n) => <div key={n.href}>{n.href === '/notifications' ? navLink(n, unread) : n.href === '/messages' ? navLink(n, chatUnread) : navLink(n, menuBadge(n.href), true)}</div>)}
+            {/* #185(대표 12/04 메뉴 대/소분류): 업무 공간은 소분류 네 묶음이 곧 메뉴, 영업·마케팅은 그 공간 메뉴 아래에 같은 머리·순서로 */}
+            {v3 && (<div className={cx(space !== 'work' && 'pt-2')} data-testid="nav-common-v3">
+              {space !== 'work' && <div className="my-1.5 border-t border-line" />}
+              {menuGroups.map((g) => (
+                <div key={g.key} data-testid="nav-cgroup-box" data-group={g.key}>
+                  <div className={cx(GROUP_HEAD, collapsed && 'sr-only')} data-testid="nav-cgroup">{g.label}</div>
+                  {g.items.map((n) => (
+                    <div key={n.href}>
+                      {navRow(n)}
+                      {n.href === '/projects' && !collapsed && favorites.length > 0 && (
+                        <div className="mb-1 ml-4 mt-0.5 space-y-0.5 border-l border-line pl-2">
+                          {favorites.map((p) => (
+                            <Link prefetch={false} key={p.id} href={`/projects/${p.id}`} className={cx('flex h-7 items-center gap-2 rounded-input px-2 text-[13px]', path === `/projects/${p.id}` ? 'bg-brand-50 font-semibold text-brand-700' : 'text-slate-600 hover:bg-slate-100 hover:text-ink')}>
+                              <span className="size-2 shrink-0 rounded-[3px]" style={{ background: p.color }} /><span className="truncate">{p.name}</span>
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ))}
             </div>)}
             {(adminMenu.length > 0 || session.user.platformAdmin) && (
               <div className="pt-3" data-testid="nav-admin">
                 <div className="my-2 border-t border-line" />
                 {!collapsed && <button onClick={() => setAdminOpen((v) => { writePref('wos_nav_admin', v ? '0' : '1'); return !v; })} aria-expanded={adminOpen}
                   className="flex w-full items-center gap-1 px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:text-slate-700">관리<ChevronDown className={cx('size-3 transition-transform', !adminOpen && '-rotate-90')} /></button>}
-                {(adminOpen || collapsed) && [...adminMenu, ...(session.user.platformAdmin ? [{ href: '/platform', label: '플랫폼 운영', icon: Building2 }] : [])].map((n) => navLink(n))}
+                {/* #185: 관리 소분류(사람·조직 / 계약·매출 / 회사 설정) */}
+                {(adminOpen || collapsed) && adminGroups.map((g) => (
+                  <div key={g.key} data-testid="nav-admin-group" data-group={g.key}>
+                    <div className={cx('px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold text-slate-400', collapsed && 'sr-only')}>{g.label}</div>
+                    {g.items.map((n) => navLink(n))}
+                  </div>
+                ))}
               </div>
             )}
           </nav>
@@ -733,6 +780,38 @@ export function AppShell({ session, children }: { session: Sess; children: React
                   ))}
                 </div>
               )}
+              {/* #185(대표 12/04): 더보기 = PC 사이드바와 같은 소분류 머리·순서 · 관리 줄은 등급이 아니라 메뉴 권한 표 그대로(PC 와 같은 목록) */}
+              {v3 ? (<>
+                {space !== 'work' && sheetSpaceGroups.length > 0 && (
+                  <div className="border-t border-line px-1 pb-1 pt-2" data-testid="mobile-space-menu">
+                    {sheetSpaceGroups.map((g) => (<div key={g.label} className="pb-1.5">
+                      <div className="px-2 text-xs text-ink-3" data-testid="mobile-group-head">{g.label}</div>
+                      <div className="mt-1 grid grid-cols-2 gap-1.5">{g.items.map((n) => (
+                        <Link prefetch={false} key={n.href} href={n.href} onClick={() => setMore(false)} className="flex min-h-[44px] items-center gap-2 rounded-xl border border-line px-3 text-sm" style={active(n.href) ? { background: sm.soft, borderColor: sm.color } : undefined}>
+                          <n.icon className="size-4 shrink-0" style={{ color: sm.color }} aria-hidden /><span className="truncate">{n.label}</span></Link>))}</div>
+                    </div>))}
+                  </div>
+                )}
+                <div className="border-t border-line px-1 pb-1 pt-2" data-testid="profile-links">
+                  {sheetGroups.map((g) => (<div key={g.key} className="pb-1.5" data-group={g.key}>
+                    <div className="px-2 text-xs text-ink-3" data-testid="mobile-group-head">{g.label}</div>
+                    <div className="mt-1 grid grid-cols-2 gap-1.5">{g.items.map((n) => { const b = n.href === '/messages' ? chatUnread : 0; return (
+                      <Link prefetch={false} key={n.href} href={n.href} onClick={() => setMore(false)} className="flex min-h-[44px] items-center gap-2 rounded-xl border border-line px-3 text-sm" style={active(n.href) ? { background: sm.soft, borderColor: sm.color } : undefined}>
+                        <n.icon className="size-4 shrink-0 text-ink-2" aria-hidden /><span className="truncate">{n.label}</span>{!!b && <span className="ml-auto rounded-full bg-red-500 px-1.5 text-[10px] font-semibold leading-4 text-white">{b}</span>}</Link>); })}</div>
+                  </div>))}
+                </div>
+                {adminGroups.length > 0 && (
+                  <div className="border-t border-line pb-1 pt-1" data-testid="mobile-admin">
+                    {adminGroups.map((g) => (<div key={g.key} data-group={g.key}>
+                      <div className="px-3 pt-2 text-xs text-ink-3" data-testid="mobile-admin-head">관리 · {g.label}</div>
+                      {g.items.map((n) => (<Link prefetch={false} key={n.href} href={n.href} onClick={() => { if (path === n.href) setMore(false); }} className="flex items-center gap-3 rounded-input px-3 py-3 text-sm active:bg-slate-100"><n.icon className="size-5 shrink-0 text-ink-2" />{n.label}</Link>))}
+                    </div>))}
+                  </div>
+                )}
+                <div className="my-1 border-t border-line" />
+                {([['/help', '도움말·문의', HelpCircle], ...(session.features.googleSync ? [['/settings/google', 'Google Calendar 연동(선택)', CalendarDays]] : [])] as [string, string, LucideIcon][]).map(([h, l, I]) => (
+                  <Link prefetch={false} key={h} href={h} onClick={() => { if (path === h) setMore(false); }} className="flex items-center gap-3 rounded-input px-3 py-3 text-sm active:bg-slate-100"><I className="size-5 text-ink-2" />{l}</Link>))}
+              </>) : (<>
               {sheetSpaceMenu.length > 0 && (
                 <div className="border-t border-line px-1 pb-1 pt-2" data-testid="mobile-space-menu">
                   <div className="px-2 text-xs text-ink-3">{sm.short} 메뉴</div>
@@ -756,6 +835,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
                 {v3 && admin && i === 1 + (session.features.googleSync ? 1 : 0) && adminMenu.length > 0 && <div className="px-3 pt-2 text-xs text-ink-3" data-testid="mobile-admin-head">관리</div>}
                 <Link prefetch={false} href={h} onClick={() => { if (path === h) setMore(false); }} className="flex items-center gap-3 rounded-input px-3 py-3 text-sm active:bg-slate-100"><I className="size-5 text-ink-2" />{l}</Link>
               </Fragment>))}
+              </>)}
               <button onClick={() => { setMore(false); restartTours(); }} className="flex w-full items-center gap-3 rounded-input px-3 py-3 text-left text-sm active:bg-slate-100" data-testid="tour-restart-m"><Compass className="size-5 text-ink-2" />사용 안내 다시 보기</button>
               <button onClick={logout} className="flex w-full items-center gap-3 rounded-input px-3 py-3 text-left text-sm text-red-600 active:bg-red-50"><LogOut className="size-5" />로그아웃</button>
             </div>
