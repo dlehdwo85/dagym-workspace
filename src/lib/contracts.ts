@@ -522,7 +522,7 @@ export async function declineContract(token: string, code: string, reason: strin
   await sql`update contract_signers set status = 'declined', decline_reason = ${reason.trim().slice(0, 500)}, ip = ${ip}, user_agent = ${(ua ?? '').slice(0, 300) || null} where id = ${s.id}`;
   await sql`update contracts set status = 'declined', updated_at = now() where id = ${c.id}`;
   await event(sql, c.id, 'declined', { signerId: s.id, ip, ua, detail: { reason: reason.trim().slice(0, 500) } });
-  if (c.created_by) await notify(sql, { userIds: [c.created_by], type: 'mention', title: `전자계약서 서명 거절: ${c.title}`, body: `${s.name}: ${reason.trim().slice(0, 120)}`, link: `/admin/users?tab=contracts`, entityType: 'contract', entityId: c.id, dedupeKey: `contract_declined:${c.id}:${s.id}` });
+  if (c.created_by) await notify(sql, { userIds: [c.created_by], type: 'mention', title: `전자계약서 서명 거절: ${c.title}`, body: `${s.name}: ${reason.trim().slice(0, 120)}`, link: '/contracts?view=hr', entityType: 'contract', entityId: c.id, dedupeKey: `contract_declined:${c.id}:${s.id}` });
   return { ok: true };
 }
 /** 서명 뒤: 이 순서 모두 서명 → 다음 순서에 발송, 전원 서명 → 완료(PDF) */

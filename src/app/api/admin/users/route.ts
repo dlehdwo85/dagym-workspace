@@ -12,6 +12,10 @@ export const GET = handler(async ({ user }) => {
       -- #211 ② 퇴사자 탭: 인수인계 받은 사람 · 퇴사 처리한 사람
       (select x.name from users x where x.id = u.handover_to) as handover_name, (select x.name from users x where x.id = u.left_by) as left_by_name,
       u.left_teams, -- #215 퇴사 당시 소속 팀(퇴사 처리 때 적어 둠, 그 전 퇴사자는 null)
+      -- #216 쓰는 공간(팀 기본 + 개인 예외) · 개인 예외 · 메뉴 권한 개인 예외 수
+      (select e.spaces from space_members_eff e where e.user_id = u.id) as spaces,
+      (select coalesce(jsonb_object_agg(x.space, x.enabled), '{}') from space_exceptions x where x.user_id = u.id) as space_ex,
+      (select count(*)::int from menu_user_perms p where p.user_id = u.id) as menu_ex,
       -- #212 담당 현장(숨긴 현장 빼고, 현장 목록 순서)
       (select coalesce(array_agg(us.site_id order by s.sort, s.name), '{}') from user_sites us join branch_sites s on s.id = us.site_id and not s.hidden where us.user_id = u.id) as site_ids,
       coalesce(array_agg(m.org_unit_id) filter (where m.org_unit_id is not null), '{}') as org_unit_ids,
@@ -32,7 +36,9 @@ export const GET = handler(async ({ user }) => {
   // #215 퇴사자 표: 아직 넘기지 않은 자료(사람별 항목·개수)
   const leftIds = users.filter((u) => u.status === 'left').map((u) => u.id as string);
   const left = leftIds.length ? await leftItemCounts(leftIds) : {};
-  return { users: users.map((u) => (u.status === 'left' ? { ...u, left_items: left[u.id as string] ?? [] } : u)) };
+  // #216 공간을 어느 부서·팀에서 받는지(사람 설정 ④ · 목록 공간 칸)
+  const from = await (await import('@/lib/spaces')).teamSpaceSources(sql, users.map((u) => u.id as string));
+  return { users: users.map((u) => ({ ...u, space_from: from[u.id as string] ?? { sales: [], marketing: [] }, ...(u.status === 'left' ? { left_items: left[u.id as string] ?? [] } : {}) })) };
 });
 
 export const POST = handler(async ({ req, user }) => {

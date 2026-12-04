@@ -1,7 +1,7 @@
 'use client';
 // 전자계약 2차(대표 10/23 "글로싸인 레퍼런스", docs/handoff/ECONTRACT_GLOSIGN_REFERENCE_2026-10-23.md §4·§6 1~2단계):
-// 계약 관리(상태 바구니·참여자 진행) + 새 계약 4단계(문서 올리기 → 서명자 → 칸 놓기 → 검토·보내기). 직원 입사 서류(텍스트 서식)는 사용자 관리에서 그대로
-import { useRef, useState } from 'react';
+// 계약 관리(상태 바구니·참여자 진행) + 새 계약 4단계(문서 올리기 → 서명자 → 칸 놓기 → 검토·보내기). 직원 입사 서류(텍스트 서식)는 #216부터 이 화면 [직원 입사 서류]
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, Copy, FileSignature, Loader2, Plus, Trash2, Upload } from 'lucide-react';
 import { api, useApi } from '@/components/client';
@@ -9,6 +9,7 @@ import { DropZone, putFile } from '@/components/upload';
 import { useSession } from '@/components/session';
 import { Button, Empty, Field, Skeleton, cx, inputCls, toast } from '@/components/ui';
 import { SIGNER_COLORS, usePdfPages } from '@/components/pdfPages';
+import { ContractsTab } from '@/components/admin/Contracts';
 
 const BUCKETS = [['mine', '내 서명 필요'], ['others', '상대 서명 필요'], ['draft', '작성 중'], ['done', '완료'], ['closed', '취소·거절·만료'], ['all', '전체']] as const;
 const STATUS: Record<string, string> = { draft: '작성 중', sent: '서명 대기', partially_signed: '일부 서명', completed: '완료', declined: '거절', cancelled: '취소', expired: '만료' };
@@ -22,10 +23,30 @@ const dday = (d: string | null) => { if (!d) return ''; const n = Math.ceil((new
 const day = (d: string) => new Date(d).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' });
 
 export default function ContractsPage() {
+  const { user } = useSession();
   const [bucket, setBucket] = useState('all');
   const [creating, setCreating] = useState(false);
-  const list = useApi<{ contracts: Row[]; counts: Record<string, number> }>(`/api/contracts${bucket === 'all' ? '' : `?bucket=${bucket}`}`, [bucket]);
+  // #216(대표 12/05): 직원 입사 서류(근로계약서·비밀유지서약서 서식)는 사용자 관리 탭에서 여기로 — 대표·관리자만(예전과 같은 사람)
+  const hrOk = user.role === 'owner' || user.role === 'admin';
+  const [view, setViewState] = useState<'all' | 'hr'>('all');
+  useEffect(() => { if (hrOk && new URLSearchParams(window.location.search).get('view') === 'hr') setViewState('hr'); }, [hrOk]);
+  const setView = (v: 'all' | 'hr') => { setViewState(v); try { const u = new URL(window.location.href); if (v === 'hr') u.searchParams.set('view', 'hr'); else u.searchParams.delete('view'); window.history.replaceState(window.history.state, '', u.toString()); } catch {} };
+  const list = useApi<{ contracts: Row[]; counts: Record<string, number> }>(view === 'hr' ? null : `/api/contracts${bucket === 'all' ? '' : `?bucket=${bucket}`}`, [bucket, view]);
   if (creating) return <NewContract onClose={() => { setCreating(false); list.reload(); }} />;
+  const head = (
+    <div className="flex flex-wrap items-center gap-2">
+      <FileSignature className="size-5 text-teal-700" /><h1 className="text-lg font-bold">전자계약</h1>
+      <span className="text-xs text-ink-3">{view === 'hr' ? '직원에게 근로계약서·비밀유지서약서를 보냅니다' : '계약서(PDF·사진)를 올리고 서명 칸을 놓아 보냅니다'}</span>
+      <div className="ml-auto flex flex-wrap gap-2">
+        {hrOk && <div className="inline-flex rounded-full border border-line bg-white p-0.5 text-sm" role="tablist" aria-label="계약 종류" data-testid="contract-views">
+          {([['all', '계약 관리'], ['hr', '직원 입사 서류']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} data-testid={`contract-view-${k}`}
+            className={cx('whitespace-nowrap rounded-full px-3 py-1', view === k ? 'bg-teal-50 font-semibold text-teal-800' : 'text-ink-2')}>{l}</button>)}
+        </div>}
+        {view === 'all' && <Button onClick={() => setCreating(true)} data-testid="contract-new"><Plus />새 계약</Button>}
+      </div>
+    </div>
+  );
+  if (view === 'hr') return <div className="space-y-4" data-testid="contracts-page" data-view="hr">{head}<ContractsTab /></div>;
   async function cancel(r: Row) { if (!confirm(`"${r.title}" 계약을 취소할까요? 서명 링크가 더 열리지 않습니다.`)) return; try { await api(`/api/contracts/${r.id}`, { method: 'DELETE' }); list.reload(); toast.ok('취소했습니다'); } catch (e: any) { toast.error(e.message); } }
   async function resend(r: Row) {
     try { const x = await api(`/api/contracts/${r.id}/resend`, { body: {} }); const t = x.delivery?.map((d: any) => d.smsText).join('\n\n'); if (t) await navigator.clipboard?.writeText(t).catch(() => {}); toast.ok('다시 보냈습니다 — 새 링크·접속 코드 문자 문구를 복사했습니다'); list.reload(); } catch (e: any) { toast.error(e.message); }
@@ -33,14 +54,7 @@ export default function ContractsPage() {
   const total = Object.values(list.data?.counts ?? {}).reduce((a, b) => a + b, 0);
   return (
     <div className="space-y-4" data-testid="contracts-page">
-      <div className="flex flex-wrap items-center gap-2">
-        <FileSignature className="size-5 text-teal-700" /><h1 className="text-lg font-bold">전자계약</h1>
-        <span className="text-xs text-ink-3">계약서(PDF·사진)를 올리고 서명 칸을 놓아 보냅니다</span>
-        <div className="ml-auto flex gap-2">
-          <Link href="/admin/users?tab=contracts" className="inline-flex h-9 items-center rounded-input border border-line px-3 text-sm text-ink-2 hover:bg-slate-50">직원 입사 서류(서식)</Link>
-          <Button onClick={() => setCreating(true)} data-testid="contract-new"><Plus />새 계약</Button>
-        </div>
-      </div>
+      {head}
       <div className="chip-row scrollbar-thin flex gap-1.5 overflow-x-auto" role="tablist" data-testid="contract-buckets">
         {BUCKETS.map(([k, label]) => {
           const n = k === 'all' ? total : list.data?.counts?.[k] ?? 0;

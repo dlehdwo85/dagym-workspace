@@ -65,7 +65,7 @@ export async function activePeople(tenant: string, sql: Sql = db()) {
 }
 /** 영업 사용자 = 활성 대표·관리자(켠 공간 전부) + 영업 공간을 배정받은 직원 */
 export async function salesPeople(tenant: string, sql: Sql = db()) {
-  const [{ n: c }] = await sql<{ n: number }[]>`select count(*)::int n from users u left join space_members m on m.user_id = u.id and m.tenant = u.tenant
+  const [{ n: c }] = await sql<{ n: number }[]>`select count(*)::int n from users u left join space_members_eff m on m.user_id = u.id and m.tenant = u.tenant
     where u.tenant = ${tenant} and u.status = 'active' and (u.role in ('owner', 'admin') or 'sales' = any(coalesce(m.spaces, '{}'::text[])))`;
   return c;
 }

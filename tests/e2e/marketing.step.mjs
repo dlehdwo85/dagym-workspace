@@ -12,7 +12,7 @@ export async function marketing({ owner, BASE, sql, SHOTS }) {
   await owner.setViewportSize({ width: 1366, height: 900 });
   // 전체 실행에서 앞 단계가 남긴 공간 자동 이동(router.replace)과 겹치면 goto 가 ERR_ABORTED → 한 번 더
   for (let k = 0; k < 2; k++) { try { await owner.goto(`${BASE}/admin/users`); break; } catch (e) { if (k) throw e; await owner.waitForTimeout(800); } }
-  await owner.getByTestId('tab-spaces').click();
+  await owner.getByTestId('tab-teams').click(); // #216 회사 공간 켜기는 [부서·팀] 탭 맨 위
   await toggleSpace(owner, 'marketing');
   await owner.getByTestId('space-tabs').waitFor();
   await owner.goto(`${BASE}/s/marketing`);
@@ -261,7 +261,7 @@ export async function marketing({ owner, BASE, sql, SHOTS }) {
   await owner.screenshot({ path: `${SHOTS}/182-assignee-rules.png`, fullPage: true });
   await owner.getByTestId('assignee-sales_source').getByTestId('assignee-row').first().getByTestId('assignee-clear').click();
   await owner.getByTestId('assignee-sales_source').getByTestId('assignee-row').first().getByTestId('assignee-set').waitFor({ state: 'detached' });
-  await owner.getByTestId('tab-spaces').click();
+  await owner.getByTestId('tab-teams').click(); // #216 회사 공간 켜기는 [부서·팀] 탭 맨 위
   await toggleSpace(owner, 'marketing');
   await owner.getByTestId('space-tabs').waitFor({ state: 'detached' });
 }

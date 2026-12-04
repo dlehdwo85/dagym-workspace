@@ -8,20 +8,27 @@ type Rule = { id: string; kind: string; ref: string; primaryUserId: string; back
 type Data = { rules: Rule[]; options: { people: { id: string; name: string; title: string | null }[]; brands: { id: string; name: string; color: string }[]; units: { id: string; parent_id: string | null; type: string; name: string }[]; sources: { key: string; label: string }[] }; labels: Record<string, string> };
 const UNIT_TYPE: Record<string, string> = { hq: '본사', department: '부서', team: '팀' };
 
-export function AssigneeRulesTab() {
-  const { data, error, reload } = useApi<Data>('/api/admin/assignees');
-  if (error) return <ErrorBox error={error} retry={reload} />;
-  if (!data) return <Skeleton rows={6} />;
-  const find = (kind: string, ref: string) => data.rules.find((r) => r.kind === kind && r.ref === ref);
-  const sections: { kind: string; hint: string; rows: { ref: string; label: string }[] }[] = [
+export type AssigneeData = Data;
+export type AssigneeRule = Rule;
+/** 규칙 자리(종류 × 대상) — [자동 담당] 탭과 사람 설정 ⑥ 맡은 자동 업무가 같은 목록을 쓴다 */
+export function ruleSections(data: Data): { kind: string; hint: string; rows: { ref: string; label: string }[] }[] {
+  return [
     { kind: 'approver', hint: '마케팅 승인 요청 카드·알림을 받는 사람. 비우면 대표·관리자 전원이 받습니다.', rows: [{ ref: '', label: '회사 전체' }] },
     { kind: 'marketing_brand', hint: '브랜드별 자동 제작 카드 알림과 전화 문의 → 업무의 담당자. 기본 = 브랜드가 없는 건.', rows: [{ ref: '', label: '기본(브랜드 없음)' }, ...data.options.brands.map((b) => ({ ref: b.id, label: b.name }))] },
     { kind: 'sales_source', hint: '원천 상태가 진행으로 바뀌어 자동 업무가 생길 때 담당자 · [영업 진행으로 넘기기] 기본 선택 · 입찰 다이제스트 받는 사람(입찰). 기본 = 원천별 규칙이 없을 때.', rows: [{ ref: '', label: '기본(모든 원천)' }, ...data.options.sources.map((s) => ({ ref: s.key, label: s.label }))] },
     { kind: 'task_unit', hint: '현장 QR 신고처럼 그 부서·팀으로 들어오는 자동 업무의 담당자(양식 기본 담당자가 없을 때).', rows: data.options.units.map((u) => ({ ref: u.id, label: `${UNIT_TYPE[u.type] ?? u.type} · ${u.name}` })) },
   ];
+}
+
+export function AssigneeRulesTab() {
+  const { data, error, reload } = useApi<Data>('/api/admin/assignees');
+  if (error) return <ErrorBox error={error} retry={reload} />;
+  if (!data) return <Skeleton rows={6} />;
+  const find = (kind: string, ref: string) => data.rules.find((r) => r.kind === kind && r.ref === ref);
+  const sections = ruleSections(data);
   return (
     <div className="space-y-3" data-testid="assignee-rules">
-      <p className="text-xs text-ink-2">자동으로 생기는 업무·카드·알림이 여기 정한 사람에게 갑니다. 주 담당이 <b>연차·출장</b>이면 부 담당에게, 둘 다 부재면 주 담당에게(복귀 후 확인). 규칙으로 배정된 업무는 목록에 <span className="rounded-full bg-violet-50 px-1.5 text-[10px] font-medium text-violet-800">규칙 배정</span> 표시.</p>
+      <p className="text-xs text-ink-2">자동으로 생기는 업무·카드·알림이 여기 정한 사람에게 갑니다. 한 사람이 맡은 것은 [사람] 탭 › [편집] › ⑥ 맡은 자동 업무에서도 보고 바꿀 수 있습니다. 주 담당이 <b>연차·출장</b>이면 부 담당에게, 둘 다 부재면 주 담당에게(복귀 후 확인). 규칙으로 배정된 업무는 목록에 <span className="rounded-full bg-violet-50 px-1.5 text-[10px] font-medium text-violet-800">규칙 배정</span> 표시.</p>
       {sections.map((sec) => (
         <section key={sec.kind} className="rounded-card border border-line bg-white p-3 shadow-card" data-testid={`assignee-${sec.kind}`}>
           <h2 className="text-sm font-semibold">{data.labels[sec.kind]}</h2>

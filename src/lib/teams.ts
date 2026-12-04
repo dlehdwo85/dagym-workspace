@@ -126,13 +126,27 @@ async function insertUnit(tx: Sql, u: SessionUser, i: { name: string; color: str
   await syncMembers(tx, u, t.id, i.members, i.kind);
   return t.id;
 }
+/** #216 팀 기본 공간은 그 팀 사람의 실제 공간이 된다 — 영업·마케팅을 기본으로 주는 것은 대표·관리자만(예전 '직원별 공간'과 같은 경계) */
+async function assertSpaceGrant(u: SessionUser, next: string[] | undefined, cur: string[]) {
+  if (!next) return;
+  const { isAdmin } = await import('./access');
+  const extra = (a: string[]) => ['sales', 'marketing'].filter((s) => a.includes(s)).join(',');
+  if (!isAdmin(u) && extra(next) !== extra(cur)) throw forbidden('팀 기본 공간(영업·마케팅)은 대표·관리자만 바꿉니다');
+}
+/** 관리자가 아니면 구성원을 바꿔도 그 사람들의 공간은 그대로(개인 예외로 고정) */
+async function spacesKept<T>(tx: Sql, u: SessionUser, userIds: string[], fn: () => Promise<T>): Promise<T> {
+  const { isAdmin } = await import('./access');
+  if (isAdmin(u) || !userIds.length) return fn();
+  return (await import('./spaces')).keepSpaces(tx, tenantOf(u), userIds, u.id, fn);
+}
 export async function createTeam(u: SessionUser, i: z.infer<typeof teamInput>, ip: string | null) {
   await requireMenu(u, 'admin_users', 'edit');
+  await assertSpaceGrant(u, i.defaultSpaces, ['work']);
   const sql = db();
   return sql.begin(async (tx) => {
     const kind = kindOf(i);
     await checkPlacement(tx as unknown as Sql, u, null, i.parentId, kind);
-    const id = await insertUnit(tx as unknown as Sql, u, { name: i.name, color: i.color, parentId: i.parentId ?? null, kind, isolated: kind === 'team' ? i.isolated ?? true : false, defaultSpaces: i.defaultSpaces ?? ['work'], members: i.members });
+    const id = await spacesKept(tx as unknown as Sql, u, i.members.map((m) => m.userId), () => insertUnit(tx as unknown as Sql, u, { name: i.name, color: i.color, parentId: i.parentId ?? null, kind, isolated: kind === 'team' ? i.isolated ?? true : false, defaultSpaces: i.defaultSpaces ?? ['work'], members: i.members }));
     const moved = kind === 'hq' && i.adoptTopLevel ? await adoptTop(tx as unknown as Sql, u, id) : [];
     await audit(tx as unknown as Sql, u.id, 'team.create', 'team', id, { name: i.name, kind, members: i.members.length, ...(moved.length ? { moved } : {}) }, ip);
     return { id, moved };
@@ -141,9 +155,11 @@ export async function createTeam(u: SessionUser, i: z.infer<typeof teamInput>, i
 export async function updateTeam(u: SessionUser, id: string, i: Partial<z.infer<typeof teamInput>> & { archived?: boolean }, ip: string | null) {
   await requireMenu(u, 'admin_users', 'edit');
   const sql = db();
-  const [t] = await sql<{ id: string; name: string; color: string; kind: OrgKind; parent_id: string | null; archived: boolean }[]>`select id, name, color, kind, parent_id, archived from teams where id = ${id} and tenant = ${tenantOf(u)}`;
+  const [t] = await sql<{ id: string; name: string; color: string; kind: OrgKind; parent_id: string | null; archived: boolean; default_spaces: string[] }[]>`select id, name, color, kind, parent_id, archived, default_spaces from teams where id = ${id} and tenant = ${tenantOf(u)}`;
   if (!t) throw notFound('팀이 없습니다');
-  return sql.begin(async (tx) => {
+  await assertSpaceGrant(u, i.defaultSpaces, t.default_spaces ?? ['work']);
+  const touched = [...(await sql<{ user_id: string }[]>`select user_id from team_members where team_id = ${id}`).map((r) => r.user_id), ...(i.members ?? []).map((m) => m.userId)];
+  return sql.begin((tx) => spacesKept(tx as unknown as Sql, u, touched, async () => {
     const kind = i.kind ?? t.kind;
     const parentId = i.parentId === undefined ? t.parent_id : i.parentId;
     // 이름·색·구성원만 고칠 때는 위치 검사를 다시 하지 않는다(예전 규칙으로 만든 조직도 그대로 고칠 수 있게) — 종류·위 단위가 실제로 바뀔 때만
@@ -169,7 +185,7 @@ export async function updateTeam(u: SessionUser, id: string, i: Partial<z.infer<
     const moved = kind === 'hq' && i.adoptTopLevel ? await adoptTop(tx as unknown as Sql, u, id) : [];
     await audit(tx as unknown as Sql, u.id, i.archived ? 'team.archive' : t.archived ? 'team.restore' : 'team.update', 'team', id, { name: i.name, kind: kind !== t.kind ? kind : undefined, parentId: parentId !== t.parent_id ? parentId : undefined, members: i.members?.length, ...(moved.length ? { moved } : {}) }, ip);
     return { ok: true, moved };
-  });
+  }));
 }
 
 /**

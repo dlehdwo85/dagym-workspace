@@ -62,7 +62,7 @@ export async function orgLevels({ owner, ctx, BASE, SHOTS }) {
   const row = owner.getByTestId('users').locator('tr').filter({ hasText: ctx.managerA.email });
   await row.getByTestId('lead-chip').filter({ hasText: '부서장' }).first().waitFor();
   await row.getByRole('button', { name: '편집' }).click();
-  const ed = owner.getByRole('dialog', { name: '사용자 편집' }); await ed.waitFor();
+  const ed = owner.getByRole('dialog', { name: '사람 설정' }); await ed.waitFor(); // #216 사람 설정 시트
   await ed.getByLabel('E2E 본사 › 영업부 소속', { exact: true }).uncheck();
   const loss = ed.getByTestId('lead-loss'); await loss.waitFor();
   await loss.locator('b', { hasText: '영업부' }).first().waitFor(); assert.match(await loss.innerText(), /영업부의 부서장이 비게 됩니다/);

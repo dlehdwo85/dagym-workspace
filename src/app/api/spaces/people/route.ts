@@ -18,7 +18,7 @@ export const GET = handler(async ({ req, user }) => {
   const people = await sql<{ id: string; name: string; title: string | null; inSpace: boolean; spaces: string[] }[]>`select u.id, u.name, u.title,
       (u.role in ('owner', 'admin') or ${space} = any(coalesce(m.spaces, '{}'))) as "inSpace",
       case when u.role in ('owner', 'admin') then ${on}::text[] else array(select x from unnest(coalesce(m.spaces, '{}')) x where x = any(${on}::text[])) end as spaces
-    from users u left join space_members m on m.user_id = u.id and m.tenant = u.tenant
+    from users u left join space_members_eff m on m.user_id = u.id and m.tenant = u.tenant
     where u.tenant = ${t} and u.status = 'active' and not u.is_demo order by (u.id = ${user.id}) desc, "inSpace" desc, u.name`;
   const kind = req.nextUrl.searchParams.get('kind');
   const rule = space === 'sales' && kind ? await (await import('@/lib/assignees')).resolveAssignee(sql, t, 'sales_source', kind).catch(() => null) : null;

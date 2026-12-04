@@ -140,7 +140,7 @@ async function seedSamples(tx: Sql, unitId: string, people: string[], reviewer: 
   }
   // 영업·마케팅 공간 켜기 + 심사 계정 배정
   await tx`update tenants set spaces = (select array_agg(distinct x) from unnest(coalesce(spaces, '{work}') || ${['work', 'sales', 'marketing']}::text[]) x) where id = ${T}`;
-  for (const u of new Set([me, lead, mgr])) await tx`insert into space_members (user_id, tenant, spaces) values (${u}, ${T}, ${['work', 'sales', 'marketing']}) on conflict (user_id, tenant) do update set spaces = excluded.spaces, updated_at = now()`;
+  for (const u of new Set([me, lead, mgr])) await (await import('./spaces')).setSpaceChoice(tx, T, u, { sales: true, marketing: true }, null); // #216 개인 예외(팀 기본이 있으면 예외 없음)
   await tx`insert into sales_cutover (tenant, ok, writes_open) values (${T}, true, true) on conflict (tenant) do update set writes_open = true`;
   // 414차 후속(로컬 11/14 — 앱 심사 중): 다른 회사의 입찰 목록은 회사 검색어 기준이라, 체험 조직은 검색어가 없으면 '입찰 모아 보기'가 빈다 →
   // 체험용 관심 검색어를 기본으로(비어 있을 때만 — 심사 계정이 바꾼 값은 그대로). 아침 메일은 끔(받는 사람이 없는 조직)

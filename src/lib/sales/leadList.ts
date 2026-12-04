@@ -140,7 +140,7 @@ export const STALE_DAYS = 14;
 /** 영업 공간을 쓰는 사람: 회사가 영업 공간을 켰고 쓰기가 열렸으며(전환 뒤) 관리자이거나 영업 공간에 배정된 사람 */
 export async function usesSales(sql: Sql, u: SalesPerson) {
   const [r] = await sql<{ ok: boolean }[]>`select ('sales' = any(t.spaces) and exists (select 1 from sales_cutover c where c.tenant = t.id and c.writes_open)
-      and (${isMgr(u)}::boolean or exists (select 1 from space_members m where m.user_id = ${u.id} and m.tenant = t.id and 'sales' = any(m.spaces)))) as ok
+      and (${isMgr(u)}::boolean or exists (select 1 from space_members_eff m where m.user_id = ${u.id} and m.tenant = t.id and 'sales' = any(m.spaces)))) as ok
     from tenants t where t.id = ${u.tenant}`;
   return !!r?.ok;
 }

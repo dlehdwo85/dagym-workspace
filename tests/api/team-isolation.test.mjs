@@ -94,10 +94,10 @@ describe('부서 › 팀 2단 + 격리', () => {
     await ctx.owner.ok('PUT', '/api/admin/spaces', { space: 'sales', on: true });
     const inv = await ctx.owner.ok('POST', '/api/admin/users', { email: 'ops2@dagym.test', name: '운영신입', role: 'staff', orgUnitIds: [ctx.hq], teamIds: [P.dept] });
     assert.ok((await sql`select 1 from team_members where team_id = ${P.dept} and user_id = ${inv.userId}`).length, '팀원으로');
-    assert.deepEqual((await sql`select spaces from space_members where user_id = ${inv.userId}`)[0].spaces, ['work', 'sales'], '부서 기본 공간');
+    assert.deepEqual((await sql`select spaces from space_members_eff where user_id = ${inv.userId}`)[0].spaces, ['work', 'sales'], '부서 기본 공간');
     assert.equal((await ctx.owner.req('POST', '/api/admin/users', { email: 'ops3@dagym.test', name: 'x', role: 'staff', orgUnitIds: [ctx.hq], teamIds: ['00000000-0000-4000-8000-000000000000'] })).status, 400);
     const inv2 = await ctx.owner.ok('POST', '/api/admin/users', { email: 'ops3@dagym.test', name: '운영신입2', role: 'staff', orgUnitIds: [ctx.hq], teamIds: [P.team], spaces: ['work'] });
-    assert.deepEqual((await sql`select spaces from space_members where user_id = ${inv2.userId}`)[0].spaces, ['work'], '직접 고른 공간이 우선');
+    assert.deepEqual((await sql`select spaces from space_members_eff where user_id = ${inv2.userId}`)[0].spaces, ['work'], '직접 고른 공간이 우선');
     // 격리 끄기 → 본사 업무 다시 보임, 회사 전체방 복귀
     await ctx.owner.ok('PATCH', `/api/teams/${P.team}`, { isolated: false });
     const [hq] = await sql`select id from tasks where title = '본사 기획안'`;

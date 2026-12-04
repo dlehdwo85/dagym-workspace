@@ -532,7 +532,7 @@ function dedupe(items: SupportItem[]) {
 const rankOf = (x: SupportItem) => (x.final.conflict ? RANK.maybe : x.final.by === 'ai' ? RANK[x.final.verdict] : x.final.verdict === 'no' ? RANK.no : x.rule.verdict === 'fit' ? 0.5 : RANK.none);
 /** 담당 고르기: 영업 공간을 쓰는 사람(관리자는 켠 공간 전부) */
 async function peopleOf(sql: Sql, t: string) {
-  return sql<{ id: string; name: string }[]>`select us.id, us.name from users us left join space_members m on m.user_id = us.id and m.tenant = us.tenant
+  return sql<{ id: string; name: string }[]>`select us.id, us.name from users us left join space_members_eff m on m.user_id = us.id and m.tenant = us.tenant
     where us.tenant = ${t} and us.status = 'active' and (us.role in ('owner', 'admin') or 'sales' = any(coalesce(m.spaces, '{}'::text[]))) order by us.name`;
 }
 /** 탭: fit(맞춤 — 기본) · closing(마감 14일 안) · mine(관심·준비) · results(신청·결과) · all(전체 공고, 새로 들어온 순)

@@ -1,5 +1,5 @@
 // #213(데스크톱 12/05 · 대표 '휴대폰에서 상단 글자 배치가 잘려 있음') 1)~3) — 화면 시험(사람 이름은 지어낸 이름)
-// 1) 관리 › 사용자 관리 탭 6개: 휴대폰(360·412)은 3×2 격자로 한눈에 · 글자 줄바꿈 없음 · PC 는 한 줄
+// 1) 관리 › 사용자 관리 탭(#216 부터 4개): 휴대폰(360·412)은 2×2 격자로 한눈에 · 글자 줄바꿈 없음 · PC 는 한 줄
 // 2) 칩·탭 줄 공통 규칙(chip-row): 칩 글자 줄바꿈 없음 · 넘칠 때만 가장자리 흐림(처음 = 오른쪽만, 끝까지 밀면 왼쪽만)
 // 3) 사용자 표: 휴대폰(390)은 카드(줄마다 이름 한 줄·권한·상태 한 줄), 단추는 ⋯ → 아래 목록 · PC 는 표 그대로
 // 작은 문제(#211): 계정 삭제 직후 삭제 확인 주소를 다시 불러 404 가 나던 것 — 다시 부르지 않음
@@ -28,11 +28,11 @@ export async function ui213({ owner, sql, BASE, SHOTS }) {
       await owner.goto(`${BASE}/admin/users`);
       await owner.getByTestId('users').waitFor();
       const t = await tabsInfo();
-      assert.equal(t.n, 6, '대표 계정 탭 6개');
+      assert.equal(t.n, 4, '대표 계정 탭 4개(#216 사람·부서·팀·메뉴 권한·자동 담당)');
       assert.equal(t.display, 'grid', `${w}: 격자`);
-      assert.equal(t.rows, 2, `${w}: 3×2 두 줄`);
+      assert.equal(t.rows, 2, `${w}: 2×2 두 줄`);
       assert.deepEqual(t.wrapped, [], `${w}: 탭 글자 줄바꿈·잘림 없음`);
-      assert.deepEqual(t.outside, [], `${w}: 탭 6개가 화면 안`);
+      assert.deepEqual(t.outside, [], `${w}: 탭이 모두 화면 안`);
     }
     await clean('사용자 관리 탭(412)');
     await owner.screenshot({ path: `${SHOTS}/213-1-tabs-412.png` });

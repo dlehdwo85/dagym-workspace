@@ -111,17 +111,15 @@ export async function inviteUser(actor: SessionUser, i: z.infer<typeof inviteInp
       returning id, expires_at`;
     await tx`delete from memberships where user_id = ${userId}`;
     for (const o of i.orgUnitIds) await tx`insert into memberships (user_id, org_unit_id) values (${userId}, ${o})`;
-    // 부서·팀 소속(팀원으로) + 팀 대화방 + 공간(초대 때 고른 것, 없으면 부서·팀 기본 공간의 합)
+    // 부서·팀 소속(팀원으로) + 팀 대화방
     const teamIds = i.teamIds ?? []; // 심사용 계정처럼 코드에서 바로 부르는 경우(zod 기본값 없음)
     if (teamIds.length) {
-      const teams = await tx<{ id: string; default_spaces: string[] }[]>`select id, default_spaces from teams where id = any(${teamIds}::uuid[]) and tenant = ${tn} and not archived`;
+      const teams = await tx<{ id: string }[]>`select id from teams where id = any(${teamIds}::uuid[]) and tenant = ${tn} and not archived`;
       if (teams.length !== new Set(teamIds).size) throw badRequest('없는 부서·팀이 포함되어 있습니다');
       await (await import('./teams')).setUserTeams(tx, tn, userId, teamIds, i.primaryTeamId ?? null); // 재정비: 주 소속 + 겸직, 팀 대화방
-      const spaces = i.spaces ?? [...new Set(teams.flatMap((t) => t.default_spaces))];
-      if (spaces.length) await tx`insert into space_members (user_id, tenant, spaces, role) values (${userId}, ${tn}, ${spaces}, ${i.role}) on conflict (user_id, tenant) do update set spaces = excluded.spaces, updated_at = now()`;
-    } else if (i.spaces?.length) {
-      await tx`insert into space_members (user_id, tenant, spaces, role) values (${userId}, ${tn}, ${i.spaces}, ${i.role}) on conflict (user_id, tenant) do update set spaces = excluded.spaces, updated_at = now()`;
     }
+    // #216: 공간은 팀 기본을 따르고, 초대 때 직접 고른 것이 팀 기본과 다르면 개인 예외로(같으면 예외 없음). 고르지 않으면(다시 보내기 등) 그대로
+    if (i.spaces) await (await import('./spaces')).setSpaceChoice(tx, tn, userId, { sales: i.spaces.includes('sales'), marketing: i.spaces.includes('marketing') }, actor.id);
     await syncDemoFlag(tx, [userId]);
     await audit(tx, actor.id, 'user.invite', 'user', userId, { email: i.email, role: i.role, orgUnitIds: i.orgUnitIds }, ip);
     return { invitationId: inv.id, userId, token, path: `/invite/${token}`, expires: inv.expires_at, resent: prior.n > 0 };
@@ -175,6 +173,8 @@ export const userPatch = z.object({
   newLeads: z.array(z.object({ teamId: zUuid, userId: zUuid })).max(10).optional(),
   /** #212 담당 현장(여러 곳) — 표시·담당 후보 정렬용, 보는 권한과는 따로 */
   siteIds: z.array(zUuid).max(30).optional(),
+  /** #216 쓰는 공간 — true/false = 이 사람만 다르게(개인 예외), null = 팀 기본 따르기. 대표·관리자만 */
+  spaces: z.object({ sales: z.boolean().nullable().optional(), marketing: z.boolean().nullable().optional() }).strict().optional(),
 });
 
 export async function updateUser(actor: SessionUser, id: string, p: z.infer<typeof userPatch>, ip: string | null) {
@@ -212,7 +212,19 @@ export async function updateUser(actor: SessionUser, id: string, p: z.infer<type
     }
     // #681(로컬 10/26 15:33 본부장 사례): 소속에서 빠지면 그곳의 장이 비는데 알 길이 없었음 → 새 장을 같이 정하거나, 빈 곳을 돌려줘 화면이 알림
     const ledBefore = p.teamIds ? (await tx<{ team_id: string }[]>`select team_id from team_members where user_id = ${id} and is_lead`).map((r) => r.team_id) : [];
-    if (p.teamIds) await (await import('./teams')).setUserTeams(tx, tenantOf(actor), id, p.teamIds, p.primaryTeamId ?? null);
+    const sp = await import('./spaces');
+    if (p.teamIds) {
+      const move = () => import('./teams').then((m) => m.setUserTeams(tx, tenantOf(actor), id, p.teamIds!, p.primaryTeamId ?? null));
+      // #216 팀 기본 공간이 살아 있으므로 — 관리자가 아니면 소속을 바꿔도 공간은 그대로(개인 예외로 고정)
+      if (isAdmin(actor)) await move(); else await sp.keepSpaces(tx, tenantOf(actor), [id], actor.id, move);
+    }
+    if (p.spaces && Object.keys(p.spaces).length) {
+      if (!isAdmin(actor)) throw forbidden('쓰는 공간은 대표·관리자만 바꿉니다');
+      const [r] = await tx<{ role: string }[]>`select role from users where id = ${id}`;
+      if (['owner', 'admin'].includes(r.role)) throw badRequest('관리자는 켠 공간을 모두 씁니다');
+      const spaces = await sp.setSpaceChoice(tx, tenantOf(actor), id, p.spaces, actor.id);
+      await audit(tx, actor.id, 'space.member', 'user', id, { spaces, choice: p.spaces }, ip);
+    }
     if (p.siteIds) {
       const [t] = await tx<{ tenant: string; is_demo: boolean }[]>`select tenant, coalesce(is_demo, false) as is_demo from users where id = ${id}`;
       if (p.siteIds.length && (t.tenant !== tenantOf(actor) || t.is_demo)) throw badRequest('심사용 계정에는 담당 현장을 정하지 않습니다');

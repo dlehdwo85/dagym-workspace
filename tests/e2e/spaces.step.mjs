@@ -84,7 +84,7 @@ export async function spaces(ctx) {
 async function spacesMain({ browser, desk, owner, staff, BASE, sql, SHOTS }) {
   await owner.setViewportSize({ width: 1366, height: 900 });
   await owner.goto(`${BASE}/admin/users`);
-  await owner.getByTestId('tab-spaces').click();
+  await owner.getByTestId('tab-teams').click(); // #216 회사 공간 켜기는 [부서·팀] 탭 맨 위
   await toggleSpace(owner, 'sales'); // 저장 → 화면 새로고침(사이드바에 공간 카드)
   await owner.getByTestId('space-tabs').waitFor();
   await owner.goto(`${BASE}/`);
@@ -243,7 +243,7 @@ async function spacesTeardown({ owner, BASE }) {
   await owner.keyboard.press('Control+1').catch(() => {});
   await owner.evaluate(() => localStorage.setItem('wos_space', 'work'));
   await owner.goto(`${BASE}/admin/users`);
-  await owner.getByTestId('tab-spaces').click();
+  await owner.getByTestId('tab-teams').click(); // #216 회사 공간 켜기는 [부서·팀] 탭 맨 위
   await toggleSpace(owner, 'sales');
   await owner.getByTestId('space-switch').waitFor({ state: 'detached' });
 }

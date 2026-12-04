@@ -37,7 +37,7 @@ const modeOf = (v: unknown): SpaceMode => (SPACE_MODES.includes(v as SpaceMode) 
 /** 그 공간을 볼 수 있는 사람(관리자 + 공간 멤버)마다 유효한 방식(본인 설정 → 회사 기본값 → '담당인 것만') */
 export async function modesOf(sql: Sql, tenant: string, space: NotifySpace): Promise<Map<string, SpaceMode>> {
   const rows = await sql<{ id: string; mode: string | null }[]>`select u.id, coalesce(s.space_notify->>${space}, t.notify_defaults->>${space}) as mode
-    from users u join tenants t on t.id = u.tenant left join user_settings s on s.user_id = u.id left join space_members sm on sm.user_id = u.id and sm.tenant = u.tenant
+    from users u join tenants t on t.id = u.tenant left join user_settings s on s.user_id = u.id left join space_members_eff sm on sm.user_id = u.id and sm.tenant = u.tenant
     where u.tenant = ${tenant} and u.status = 'active' and not u.is_demo and (u.role in ('owner', 'admin') or sm.spaces @> array[${space}]::text[])`;
   return new Map(rows.map((r) => [r.id, modeOf(r.mode)]));
 }

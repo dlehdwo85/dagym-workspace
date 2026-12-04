@@ -51,7 +51,10 @@ export async function contractsFlow({ browser, owner, ctx, BASE, SHOTS, sql }) {
   const [c] = await sql`select c.status, (select count(*)::int from contract_signers s where s.contract_id = c.id and s.status = 'signed') as signed from contracts c where c.title = '근로계약서 — 이직원' order by c.created_at desc limit 1`;
   assert.deepEqual([c.status, c.signed], ['partially_signed', 1]);
   // 전자계약서 탭·상세
+  // #216: 사용자 관리의 [전자계약서] 탭은 없앰 — 예전 주소는 계약 화면 '직원 계약서' 보기로
   await owner.goto(BASE + '/admin/users?tab=contracts');
+  await owner.waitForURL(/\/contracts\?view=hr/);
+  await owner.locator('[data-testid="contracts-page"][data-view="hr"]').waitFor();
   const crow = owner.getByTestId('contract-row').filter({ hasText: '근로계약서 — 이직원' }).first();
   await crow.waitFor();
   assert.equal(await crow.getAttribute('data-status'), 'partially_signed');

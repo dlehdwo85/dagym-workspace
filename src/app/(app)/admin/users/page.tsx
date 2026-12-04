@@ -3,6 +3,9 @@ import { dtf } from '@/lib/dtf';
 import { RoleBadge } from '@/components/RoleBadge';
 import { useEffect, useRef, useState } from 'react';
 import { SpacesTab } from '@/components/SpacesTab';
+import { AutoAssignSection, SpaceChoiceSection, choiceOf, EXTRA, type SpaceChoice } from '@/components/admin/PersonSheet';
+import { SPACE_META } from '@/components/spaceMeta';
+import { useRouter } from 'next/navigation';
 import { api, useApi } from '@/components/client';
 import { useMultiSite, useSession, useTerms } from '@/components/session';
 import { Button, ErrorBox, Field, Loading, Modal, askConfirm, cx, fmtDateTime, inputCls, refreshBadges, toast } from '@/components/ui';
@@ -18,7 +21,7 @@ import { Popover } from '@/components/TaskQuick';
 import { OffboardModal } from '@/components/admin/Offboard';
 import { DeleteUserModal } from '@/components/admin/DeleteUser';
 import { AssigneeRulesTab } from '@/components/admin/AssigneeRules';
-import { ContractsTab, SendContractModal, type ContractPreset } from '@/components/admin/Contracts'; // #116 전자계약서
+import { SendContractModal, type ContractPreset } from '@/components/admin/Contracts'; // #116 전자계약서(입사 서류 목록은 #216부터 /contracts › 직원 입사 서류)
 import { JoinLinkPanel } from '@/components/admin/JoinLinkPanel';
 import { SameNameWarn } from '@/components/admin/SameName';
 import { nameKey } from '@/lib/sameName';
@@ -63,30 +66,51 @@ function UnitChecks({ value, onChange }: { value: string[]; onChange: (v: string
   );
 }
 
+/** #216(데스크톱 12/05 추천안 · 대표 '추천대로') 탭 6 → 4: [사람] · [부서·팀](맨 위 회사 공간) · [메뉴 권한](대표) · [자동 담당](회사 단위 규칙).
+ *  [공간]은 부서·팀 탭(회사 공간 켜기)과 사람 설정 ④로, [전자계약서]는 /contracts › 직원 입사 서류로 옮김. 예전 주소(?tab=spaces·contracts)는 새 자리로 */
+type Tab = 'users' | 'teams' | 'menus' | 'assignees';
 export default function UsersPage() {
   const { user } = useSession();
-  const [tab, setTabState] = useState<'users' | 'teams' | 'menus' | 'spaces' | 'assignees' | 'contracts'>('users');
+  const router = useRouter();
+  const [tab, setTabState] = useState<Tab>('users');
   // 탭을 주소(?tab=)에도 남김 → 팀 보드 등 하위 화면에서 뒤로 오면 그 탭이 다시 열림
-  const setTab = (t: 'users' | 'teams' | 'menus' | 'spaces' | 'assignees' | 'contracts') => { setTabState(t); try { const u = new URL(window.location.href); if (t === 'users') u.searchParams.delete('tab'); else u.searchParams.set('tab', t); window.history.replaceState(window.history.state, '', u.toString()); } catch {} };
+  const setTab = (t: Tab) => { setTabState(t); try { const u = new URL(window.location.href); if (t === 'users') u.searchParams.delete('tab'); else u.searchParams.set('tab', t); window.history.replaceState(window.history.state, '', u.toString()); } catch {} };
   // 대기열 ①(10/19): 팀 보드 뒤로가기 등 ?tab=teams 로 오면 그 탭
-  useEffect(() => { const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'teams' || t === 'menus' || t === 'spaces' || t === 'assignees' || t === 'contracts') setTabState(t); }, []);
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t === 'contracts') { router.replace('/contracts?view=hr'); return; }
+    if (t === 'spaces') { setTab('teams'); return; }
+    if (t === 'teams' || t === 'menus' || t === 'assignees') setTabState(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const list = useApi<{ users: any[] }>(user.role === 'owner' ? '/api/admin/users' : null);
-  const tabs = [['users', '사용자'], ['teams', '부서·팀'], ...(user.role === 'owner' ? [['menus', '메뉴 권한']] : []), ...(['owner', 'admin'].includes(user.role) ? [['spaces', '공간'], ['assignees', '담당자 지정'], ['contracts', '전자계약서']] : [])] as ['users' | 'teams' | 'menus' | 'spaces' | 'assignees' | 'contracts', string][];
+  const isAdm = ['owner', 'admin'].includes(user.role);
+  const tabs = [['users', '사람'], ['teams', '부서·팀'], ...(user.role === 'owner' ? [['menus', '메뉴 권한']] : []), ...(isAdm ? [['assignees', '자동 담당']] : [])] as [Tab, string][];
   return (
     <div className="space-y-3">
-      {/* #213-1(대표 12/05 '상단 글자가 잘림'): 휴대폰(768 미만)은 탭을 3×2 격자로 한눈에(4개 이하면 2열, 3개 이하는 한 줄) · 글자 줄바꿈 금지 */}
-      <div className={cx('gap-1.5 md:flex', tabs.length > 3 ? cx('grid', tabs.length > 4 ? 'grid-cols-3' : 'grid-cols-2') : 'flex')} role="tablist" aria-label="사용자 관리" data-testid="users-tabs">
+      {/* #213-1(대표 12/05 '상단 글자가 잘림'): 휴대폰(768 미만)은 탭을 격자로 한눈에(4개면 2열, 3개 이하는 한 줄) · 글자 줄바꿈 금지 */}
+      <div className={cx('gap-1.5 md:flex', tabs.length > 3 ? 'grid grid-cols-2' : 'flex')} role="tablist" aria-label="사용자 관리" data-testid="users-tabs">
         {tabs.map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-testid={`tab-${k}`}
             className={cx('whitespace-nowrap rounded-full border px-2 py-1 text-sm md:px-3', tab === k ? 'border-brand-600 bg-brand-50 font-semibold text-brand-700' : 'border-line bg-white text-ink-2')}>{l}</button>
         ))}
       </div>
-      {tab === 'users' ? <Users /> : tab === 'teams' ? <><TeamsTab /><SitesSection /></> : tab === 'spaces' ? <SpacesTab /> : tab === 'assignees' ? <AssigneeRulesTab /> : tab === 'contracts' ? <ContractsTab /> : <MenuPermsTab users={list.data?.users ?? []} />}
+      {tab === 'users' ? <Users onTab={setTab} /> : tab === 'teams' ? <>{isAdm && <SpacesTab />}<TeamsTab /><SitesSection /></> : tab === 'assignees' ? <AssigneeRulesTab /> : <MenuPermsTab users={list.data?.users ?? []} />}
     </div>
   );
 }
 
-function Users() {
+/** #216 사람 설정 칸 — 위 칩을 누르면 그 칸으로 */
+const SECS = [['basic', '기본'], ['teams', '소속'], ['role', '역할'], ['spaces', '공간'], ['menus', '메뉴 권한'], ['auto', '자동 담당'], ['account', '계정']] as const;
+function Sec({ id, n, title, hint, children }: { id: string; n: string; title: string; hint?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section id={`ps-${id}`} className="scroll-mt-16 space-y-2 border-t border-line pt-3 first:border-t-0 first:pt-0" data-testid={`person-sec-${id}`}>
+      <h3 className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold"><span className="text-brand-700">{n}</span>{title}{hint && <span className="text-xs font-normal text-ink-3">{hint}</span>}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Users({ onTab }: { onTab: (t: Tab) => void }) {
   const T = useTerms(); // 범용화 2단계: 회사별 용어(다짐은 지금 표현 그대로)
   const { user, dir, menus, tenant } = useSession(); const multiSite = useMultiSite();
   const badgeKo = (tenant?.roleBadge ?? 'en') === 'ko'; // 데스크톱 12/05: 한글 배지면 배지 글자 = 권한 이름 → 권한 칸에 한 번만
@@ -148,7 +172,10 @@ function Users() {
     const lostIds = new Set(lostLeads(edit).map((t: any) => t.id));
     const newLeads = Object.entries((edit.newLeads ?? {}) as Record<string, string>).filter(([tid, uid]) => uid && lostIds.has(tid)).map(([teamId, userId]) => ({ teamId, userId }));
     try {
-      const r = await api(`/api/admin/users/${edit.id}`, { method: 'PATCH', body: { name: edit.name, title: edit.title, titleShort: edit.title_short ?? null, role: edit.role, status: edit.status === 'invited' ? undefined : edit.status, orgUnitIds: edit.org_unit_ids , ...(edit.teamIds ? { teamIds: edit.teamIds, primaryTeamId: edit.primaryTeamId ?? null } : {}), ...(newLeads.length ? { newLeads } : {}), ...(sites.length && !edit.is_demo ? { siteIds: edit.siteIds ?? edit.site_ids ?? [] } : {})} });
+      // #216 ④ 쓰는 공간: 바꾼 칸만(팀 기본 따르기 = null) · 관리자는 공간을 고르지 않음
+      const sc: SpaceChoice | undefined = edit.spaceChoice; const sc0 = choiceOf(edit.space_ex);
+      const spaces = sc && isAdminMe && !['owner', 'admin'].includes(edit.role) ? Object.fromEntries(EXTRA.filter((k) => sc[k] !== sc0[k]).map((k) => [k, sc[k]])) : {};
+      const r = await api(`/api/admin/users/${edit.id}`, { method: 'PATCH', body: { name: edit.name, title: edit.title, titleShort: edit.title_short ?? null, role: edit.role, status: edit.status === 'invited' ? undefined : edit.status, orgUnitIds: edit.org_unit_ids , ...(edit.teamIds ? { teamIds: edit.teamIds, primaryTeamId: edit.primaryTeamId ?? null } : {}), ...(newLeads.length ? { newLeads } : {}), ...(sites.length && !edit.is_demo ? { siteIds: edit.siteIds ?? edit.site_ids ?? [] } : {}), ...(Object.keys(spaces).length ? { spaces } : {})} });
       const empty: { name: string; kind: string }[] = r?.leadless ?? [];
       if (empty.length) toast.info(`저장했습니다 — ${empty.map((t) => `${t.name}의 ${leadTitle(t.kind)}`).join(', ')}${iGa(leadTitle(empty[empty.length - 1].kind))} 비었습니다. 부서·팀 탭에서 정하세요`);
       else toast.ok('저장했습니다');
@@ -177,11 +204,28 @@ function Users() {
       setMailRes(null); if (r.invitePath) setLink(location.origin + r.invitePath); else toast.ok('예시 데이터를 새로 만들었습니다');
     } catch (er: any) { toast.error(er.message); }
   }
+  // #216 목록 공간 칸: 회사가 켠 영업·마케팅 중 이 사람이 쓰는 것 + 예외 수(공간 개인 지정 + 메뉴 권한 개인 예외)
+  const onExtra = EXTRA.filter((k) => (spaceInfo.data?.spaces ?? []).includes(k));
+  const isAdminRole = (r: string) => r === 'owner' || r === 'admin';
+  const spaceEx = (u: any) => (isAdminRole(u.role) ? 0 : EXTRA.filter((k) => onExtra.includes(k) && typeof u.space_ex?.[k] === 'boolean').length);
+  const exOf = (u: any) => spaceEx(u) + (u.menu_ex ?? 0);
+  /** 사람 설정 ④: 고른 소속(편집 중이면 그 값)의 팀 기본 공간 — 팀 목록을 못 읽으면 서버가 준 '받은 곳' 이름으로 */
+  const sheetTeams = (e: any): { id: string; name: string; default_spaces?: string[] }[] => {
+    const ids: string[] = e.teamIds ?? (e.teams ?? []).map((t: any) => t.id);
+    const all = teamsList.data?.teams;
+    if (all) return ids.map((id) => all.find((t: any) => t.id === id)).filter(Boolean) as any[];
+    return EXTRA.flatMap((k) => ((e.space_from?.[k] ?? []) as string[]).map((n) => ({ id: `${k}:${n}`, name: n, default_spaces: [k] })));
+  };
   const inviteRows = data?.users.filter((u: any) => (showDemo || !u.is_demo) && u.status !== 'left' && neverJoined(u)) ?? [];
   const userRow = (u: any) => (
               <tr key={u.id} className={cx(TR, u.status !== 'active' && u.status !== 'invited' && 'text-slate-400')}>
                 <td className={cx(TD, 'basis-full pr-10 md:pr-2')}><div className="font-medium">{u.name}{u.is_demo && <span className="ml-1.5 rounded bg-amber-100 px-1.5 text-[11px] font-medium text-amber-800">심사용</span>}{!u.has_password && u.social?.length > 0 && <span className="ml-1.5 rounded bg-sky-50 px-1.5 text-[11px] font-medium text-sky-800" title="아이폰 앱은 이메일·비밀번호로만 로그인합니다 — 아이폰을 쓰면 [재설정 링크]로 비밀번호를 만들게 해 주세요" data-testid="user-social-only">{u.social.map((p: string) => ({ kakao: '카카오', naver: '네이버', google: 'Google', apple: 'Apple' } as Record<string, string>)[p] ?? p).join('·')}만 · 비밀번호 없음</span>}</div><div className="break-all text-xs text-slate-500">{u.email}{u.title ? ` · ${u.title}` : ''}{u.title_short ? ` (${u.title_short})` : ''}</div>{siteRefs(u.site_ids).length > 0 && <div className="text-xs text-brand-700" title={siteRefs(u.site_ids).map((x) => x.name).join(', ')} data-testid="user-sites">담당 현장 · {siteLabel(siteRefs(u.site_ids))}</div>}</td>
                 <td className={TD}><span className="flex items-center gap-1.5 whitespace-nowrap"><RoleBadge role={u.role} guest={u.is_demo} size="sm" />{(!badgeKo || u.is_demo) && <span className="text-xs text-ink-2" data-testid="user-role-name">{T.role[u.role as Role]}</span>}</span></td>
+                <td className={cx(TD, 'text-xs')} data-testid="user-spaces">{(onExtra.length > 0 || exOf(u) > 0) && <span className="flex flex-wrap items-center gap-1">
+                  {onExtra.length > 0 && (isAdminRole(u.role) ? <span className="text-ink-3" title="대표·관리자는 회사가 켠 공간을 모두 씁니다">공간 모두</span>
+                    : onExtra.filter((k) => (u.spaces ?? []).includes(k)).map((k) => <span key={k} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-line px-1.5" title={typeof u.space_ex?.[k] === 'boolean' ? '개인 지정' : `${(u.space_from?.[k] ?? []).join(', ')}에서 받음`} data-testid="user-space" data-space={k}><span className="size-2 rounded-full" style={{ background: SPACE_META[k].color }} aria-hidden />{SPACE_META[k].short}</span>))}
+                  {exOf(u) > 0 && <span className="whitespace-nowrap rounded bg-amber-50 px-1 text-[11px] font-medium text-amber-800" title={`공간 개인 지정 ${spaceEx(u)} · 메뉴 권한 개인 예외 ${u.menu_ex ?? 0}`} data-testid="user-exceptions" data-n={exOf(u)}>예외 {exOf(u)}</span>}
+                </span>}</td>
                 <td className={cx(TD, 'order-last basis-full text-xs md:order-none')}>{(u.teams ?? []).length ? (u.teams as any[]).map((t, i) => <span key={t.id} className="mr-1.5 inline-flex items-center gap-0.5"><TeamPath path={t.path} />{t.primary && (u.teams as any[]).length > 1 && <span className="rounded bg-brand-50 px-1 text-[10px] text-brand-700">주</span>}{t.lead && <LeadChip kind={t.kind} />}{i < (u.teams as any[]).length - 1 ? '' : ''}</span>) : <span className="text-ink-3">{u.org_unit_ids.map(unitName).join(', ') || '-'}</span>}</td>
                 <td className={TD} data-testid="user-status">{u.status === 'left' && u.left_at ? `퇴사(${u.left_at.slice(5).replace('-', '/')})` : u.status === 'disabled' && !u.has_password && !u.last_login_at ? '초대 취소됨' : STATUS[u.status]}{u.status === 'invited' && u.invite_expires_at && <div className="text-xs text-slate-400">만료 {fmtDateTime(u.invite_expires_at)}</div>}{u.status === 'invited' && u.invite_mail?.status && u.invite_mail.status !== 'off' && <div className={cx('text-xs', u.invite_mail.status === 'failed' ? 'text-red-600' : 'text-slate-400')} data-testid="user-invite-mail">{u.invite_mail.status === 'failed' ? '초대 메일 못 보냄 — 링크를 직접 전달' : u.invite_mail.status === 'sent' ? `메일 보냄${u.invite_mail.at ? ` ${fmtDateTime(u.invite_mail.at)}` : ''}` : '메일 안 보냄(시험 환경)'}</div>}{u.status === 'left' && u.rejoin_until && u.rejoin_until >= todayK && <div className="text-xs text-slate-400">복직 가능 ~{u.rejoin_until.slice(5).replace('-', '/')}</div>}</td>
                 <td className={cx(TD, 'whitespace-nowrap text-xs')}><span className="text-ink-3 md:hidden">최근 로그인 </span>{u.last_login_at ? fmtDateTime(u.last_login_at) : '-'}</td>
@@ -204,6 +248,7 @@ function Users() {
           {canEdit ? <Button onClick={() => { setInvKey((k) => k + 1); allUnits.reload(); teamsList.reload(); setInv({ email: '', name: '', role: 'staff', orgUnitIds: [], teamIds: [] }); setSameOk(false); }} data-testid="invite-open">+ 직원 초대</Button> : <span className="text-xs text-ink-3" data-testid="users-readonly">조회 권한 — 바꾸려면 {T.role.owner}에게 &ldquo;편집&rdquo;을 요청하세요</span>}
         </span>
       </div>
+      <p className="text-xs text-ink-2" data-testid="users-guide">사람마다 <b>[편집]</b>에서 기본·소속·역할·쓰는 공간·메뉴 권한·맡은 자동 업무·계정을 한 번에 정합니다. 공간·권한은 <b>부서·팀이 기본</b>이고, 사람은 다르게 할 것(예외)만 둡니다.</p>
       <div className="flex flex-wrap items-center gap-3">
       <div className="inline-flex rounded-full border border-line bg-white p-0.5 text-xs" role="tablist" aria-label="재직 중·퇴사자" data-testid="users-view">
         <button type="button" role="tab" aria-selected={!showLeft} onClick={() => setShowLeft(false)} data-testid="active-toggle"
@@ -248,11 +293,11 @@ function Users() {
       ) : (
         <div className="overflow-x-auto rounded-lg border bg-white">
           <table className={TBL} data-testid="users">
-            <thead className={THEAD}><tr><th className="p-2">이름</th><th className="p-2">권한</th><th className="p-2">소속</th><th className="p-2">상태</th><th className="p-2">최근 로그인</th><th className="p-2"></th></tr></thead>
+            <thead className={THEAD}><tr><th className="p-2">이름</th><th className="p-2">권한</th><th className="p-2" title="회사가 켠 영업·마케팅 공간 중 쓰는 것 · 부서·팀 기본과 다르게 정한 것(예외)">공간·예외</th><th className="p-2">소속</th><th className="p-2">상태</th><th className="p-2">최근 로그인</th><th className="p-2"></th></tr></thead>
             <tbody className={TBODY}>{data!.users.filter((u: any) => (showDemo || !u.is_demo) && u.status !== 'left' && !neverJoined(u)).map(userRow)}</tbody>
             {/* #215: 초대만 하고 아직 들어오지 않은 계정(초대 중·초대 취소됨)은 재직 중 숫자에서 빼고 따로 묶음 — 일한 적이 없으니 [계정 삭제]가 바로 됨 */}
             {inviteRows.length > 0 && <tbody className={TBODY} data-testid="users-invite-group">
-              <tr className="block bg-slate-50 md:table-row"><td colSpan={6} className="block px-3 py-1.5 text-xs font-medium text-ink-2 md:table-cell md:px-2" data-testid="users-invite-head">초대 중 · 초대 취소 {inviteRows.length}명 <span className="font-normal text-ink-3">— 아직 들어오지 않은 계정</span></td></tr>
+              <tr className="block bg-slate-50 md:table-row"><td colSpan={7} className="block px-3 py-1.5 text-xs font-medium text-ink-2 md:table-cell md:px-2" data-testid="users-invite-head">초대 중 · 초대 취소 {inviteRows.length}명 <span className="font-normal text-ink-3">— 아직 들어오지 않은 계정</span></td></tr>
               {inviteRows.map(userRow)}
             </tbody>}
           </table>
@@ -316,47 +361,90 @@ function Users() {
         onLeave={() => { const id = del; setDel(null); setOff({ id, mode: 'leave' }); }} onHandover={() => { const id = del; setDel(null); setOff({ id, mode: 'handover' }); }} />}
       {off && <OffboardModal userId={off.id} mode={off.mode} onClose={() => setOff(null)} onDone={() => { setOff(null); reload(); }} />}
       {contract && <SendContractModal preset={contract} onClose={() => setContract(null)} />}
-      <Modal open={!!edit} onClose={() => setEdit(null)} title="사용자 편집">
-        {edit && <form onSubmit={save} className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="이름"><input className={inputCls} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
-            <Field label="직책"><input className={inputCls} value={edit.title ?? ''} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /></Field>
-            <Field label="직책 약칭 (예: CEO·CPO, 아바타 옆에 표시 — 비우면 직책)"><input className={inputCls} maxLength={12} value={edit.title_short ?? ''} onChange={(e) => setEdit({ ...edit, title_short: e.target.value })} aria-label="직책 약칭" /></Field>
-            <Field label="권한"><select className={inputCls} value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value })}>{roles.map((r) => <option key={r} value={r}>{T.role[r]}</option>)}</select></Field>
-            <Field label="상태"><select className={inputCls} value={edit.status} onChange={(e) => setEdit({ ...edit, status: e.target.value })} disabled={edit.status === 'invited'}>
-              {edit.status === 'invited' && <option value="invited">초대됨</option>}<option value="active">사용 중</option><option value="disabled">사용 중지</option><option value="left">퇴사</option></select></Field>
+      {/* #216(데스크톱 12/05 추천안) 사람 설정 — ①기본·담당 현장 ②소속 ③역할 ④쓰는 공간 ⑤메뉴 권한 ⑥맡은 자동 업무 ⑦계정. ①~④는 [저장], ⑥⑦ 단추는 바로 */}
+      <Modal open={!!edit} onClose={() => setEdit(null)} title="사람 설정" wide>
+        {edit && <form onSubmit={save} className="space-y-3" data-testid="person-sheet">
+          <div className="flex flex-wrap items-baseline gap-x-2"><b className="text-base">{edit.name || '이름 없음'}</b><span className="break-all text-xs text-ink-3">{edit.email}</span></div>
+          <div className="chip-row scrollbar-thin flex gap-1.5 overflow-x-auto" data-testid="person-nav">
+            {SECS.filter(([k]) => (k !== 'menus' || user.role === 'owner') && (k !== 'auto' || isAdminMe)).map(([k, l]) => (
+              <button key={k} type="button" className="rounded-full border border-line px-2.5 py-0.5 text-xs text-ink-2 hover:bg-slate-50" onClick={() => document.getElementById(`ps-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{l}</button>))}
           </div>
-          <fieldset data-testid="edit-teams"><legend className="mb-1 text-xs font-medium text-slate-600">소속</legend>
-            <TeamPicker testid="edit-team" teamIds={edit.teamIds ?? (edit.teams ?? []).map((t: any) => t.id)} primaryTeamId={edit.primaryTeamId ?? (edit.teams ?? []).find((t: any) => t.primary)?.id ?? null}
-              onChange={({ teamIds, primaryTeamId }) => setEdit({ ...edit, teamIds, primaryTeamId })} /></fieldset>
-          {sites.length > 0 && !edit.is_demo && (() => { const cur: string[] = edit.siteIds ?? edit.site_ids ?? []; return (
-            <fieldset data-testid="edit-sites"><legend className="mb-1 text-xs font-medium text-slate-600">담당 현장 <span className="font-normal text-ink-3">(고르지 않아도 됩니다 · 이름 옆 표시와 담당자 고르기 순서에만 쓰고, 보는 권한은 위 소속 그대로)</span></legend>
-              <div className="flex flex-wrap gap-1.5">{sites.map((x) => { const on = cur.includes(x.id); return (
-                <label key={x.id} className={cx('inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs', on ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-line text-ink-2')} data-testid="edit-site" data-name={x.name}>
-                  <input type="checkbox" className="sr-only" checked={on} onChange={() => setEdit({ ...edit, siteIds: on ? cur.filter((y) => y !== x.id) : sites.map((y) => y.id).filter((y) => y === x.id || cur.includes(y)) })} />{x.name}</label>); })}</div>
-              {cur.length > 0 && <p className="mt-1 text-[11px] text-ink-3">이름 옆에는 &lsquo;{siteLabel(siteRefs(cur))}&rsquo;로 보입니다 — 현장 목록·줄임 이름은 [부서·팀] 탭 아래 &lsquo;현장&rsquo;에서 고칩니다</p>}
-            </fieldset>); })()}
-          {lostLeads(edit).length > 0 && (
-            <div className="space-y-1 rounded-input border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900" data-testid="lead-loss">
-              {lostLeads(edit).map((t: any) => {
-                const title = leadTitle(t.kind);
-                const cands = ((teamsList.data?.teams ?? []).find((x: any) => x.id === t.id)?.members ?? []).filter((m: any) => m.id !== edit.id);
-                return (
-                  <div key={t.id} className="flex flex-wrap items-center gap-1.5">
-                    <AlertTriangle className="size-3.5 shrink-0" /><span><b>{t.name}</b>의 {title}{iGa(title)} 비게 됩니다</span>
-                    <select className="h-7 rounded border border-amber-300 bg-white px-1 text-xs" value={edit.newLeads?.[t.id] ?? ''} onChange={(e) => setEdit({ ...edit, newLeads: { ...(edit.newLeads ?? {}), [t.id]: e.target.value } })} aria-label={`${t.name} 새 ${title}`} data-testid="lead-loss-pick">
-                      <option value="">{title} 없이 두기</option>
-                      {cands.map((m: any) => <option key={m.id} value={m.id}>새 {title}: {m.name}</option>)}
-                    </select>
-                  </div>
-                );
-              })}
+          <Sec id="basic" n="①" title="기본·담당 현장">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="이름"><input className={inputCls} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
+              <Field label="직책"><input className={inputCls} value={edit.title ?? ''} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /></Field>
+              <Field label="직책 약칭 (예: CEO·CPO, 아바타 옆에 표시 — 비우면 직책)"><input className={inputCls} maxLength={12} value={edit.title_short ?? ''} onChange={(e) => setEdit({ ...edit, title_short: e.target.value })} aria-label="직책 약칭" /></Field>
             </div>
-          )}
-          <details className="text-xs" hidden={!multiSite}><summary className="cursor-pointer text-slate-600">고급 — 접근 가능한 조직</summary><div className="mt-1"><UnitChecks value={edit.org_unit_ids} onChange={(v) => setEdit({ ...edit, org_unit_ids: v })} /></div></details>
-          <UserContracts userId={edit.id} />
-          <p className="text-xs text-slate-500">사용 중지·퇴사로 바꾸면 모든 기기에서 즉시 로그아웃되고 푸시·Google 동기화도 멈춥니다. 작성한 업무 기록은 남습니다.</p>
-          <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setEdit(null)}>취소</Button><Button type="submit">저장</Button></div>
+            {sites.length > 0 && !edit.is_demo && (() => { const cur: string[] = edit.siteIds ?? edit.site_ids ?? []; return (
+              <fieldset data-testid="edit-sites"><legend className="mb-1 text-xs font-medium text-slate-600">담당 현장 <span className="font-normal text-ink-3">(고르지 않아도 됩니다 · 이름 옆 표시와 담당자 고르기 순서에만 쓰고, 보는 권한은 소속 그대로)</span></legend>
+                <div className="flex flex-wrap gap-1.5">{sites.map((x) => { const on = cur.includes(x.id); return (
+                  <label key={x.id} className={cx('inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs', on ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-line text-ink-2')} data-testid="edit-site" data-name={x.name}>
+                    <input type="checkbox" className="sr-only" checked={on} onChange={() => setEdit({ ...edit, siteIds: on ? cur.filter((y) => y !== x.id) : sites.map((y) => y.id).filter((y) => y === x.id || cur.includes(y)) })} />{x.name}</label>); })}</div>
+                {cur.length > 0 && <p className="mt-1 text-[11px] text-ink-3">이름 옆에는 &lsquo;{siteLabel(siteRefs(cur))}&rsquo;로 보입니다 — 현장 목록·줄임 이름은 [부서·팀] 탭 아래 &lsquo;현장&rsquo;에서 고칩니다</p>}
+              </fieldset>); })()}
+          </Sec>
+          <Sec id="teams" n="②" title="소속" hint="주 소속 + 겸직 · 부서·팀의 기본 공간을 따라갑니다">
+            <fieldset data-testid="edit-teams"><legend className="sr-only">소속</legend>
+              <TeamPicker testid="edit-team" teamIds={edit.teamIds ?? (edit.teams ?? []).map((t: any) => t.id)} primaryTeamId={edit.primaryTeamId ?? (edit.teams ?? []).find((t: any) => t.primary)?.id ?? null}
+                onChange={({ teamIds, primaryTeamId }) => setEdit({ ...edit, teamIds, primaryTeamId })} /></fieldset>
+            {lostLeads(edit).length > 0 && (
+              <div className="space-y-1 rounded-input border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900" data-testid="lead-loss">
+                {lostLeads(edit).map((t: any) => {
+                  const title = leadTitle(t.kind);
+                  const cands = ((teamsList.data?.teams ?? []).find((x: any) => x.id === t.id)?.members ?? []).filter((m: any) => m.id !== edit.id);
+                  return (
+                    <div key={t.id} className="flex flex-wrap items-center gap-1.5">
+                      <AlertTriangle className="size-3.5 shrink-0" /><span><b>{t.name}</b>의 {title}{iGa(title)} 비게 됩니다</span>
+                      <select className="h-7 rounded border border-amber-300 bg-white px-1 text-xs" value={edit.newLeads?.[t.id] ?? ''} onChange={(e) => setEdit({ ...edit, newLeads: { ...(edit.newLeads ?? {}), [t.id]: e.target.value } })} aria-label={`${t.name} 새 ${title}`} data-testid="lead-loss-pick">
+                        <option value="">{title} 없이 두기</option>
+                        {cands.map((m: any) => <option key={m.id} value={m.id}>새 {title}: {m.name}</option>)}
+                      </select>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Sec>
+          <Sec id="role" n="③" title="역할">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="권한"><select className={inputCls} value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value })}>{roles.map((r) => <option key={r} value={r}>{T.role[r]}</option>)}</select></Field>
+            </div>
+            <details className="text-xs" hidden={!multiSite}><summary className="cursor-pointer text-slate-600">고급 — 접근 가능한 조직</summary><div className="mt-1"><UnitChecks value={edit.org_unit_ids} onChange={(v) => setEdit({ ...edit, org_unit_ids: v })} /></div></details>
+          </Sec>
+          <Sec id="spaces" n="④" title="쓰는 공간" hint={isAdminMe ? '부서·팀 기본 + 이 사람만 예외' : '바꾸기는 대표·관리자'}>
+            <SpaceChoiceSection enabled={isAdminMe ? onExtra : onExtra.filter((k) => (edit.spaces ?? []).includes(k))} canEdit={isAdminMe} adminTarget={isAdminRole(edit.role)}
+              teams={sheetTeams(edit)} choice={edit.spaceChoice ?? choiceOf(edit.space_ex)} onChange={(c) => setEdit({ ...edit, spaceChoice: c })} />
+          </Sec>
+          {user.role === 'owner' && <Sec id="menus" n="⑤" title="메뉴 권한">
+            <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="person-menus">
+              <span>역할({T.role[edit.role as Role]}) 기본 메뉴 권한{(edit.menu_ex ?? 0) > 0 ? <> + <b className="text-amber-800">개인 예외 {edit.menu_ex}개</b></> : ' 그대로'}</span>
+              <Button type="button" size="sm" variant="secondary" onClick={() => { setEdit(null); onTab('menus'); }} data-testid="person-menus-open">메뉴 권한에서 보기</Button>
+            </div>
+            <p className="text-[11px] text-ink-3">대표·관리자는 모든 메뉴를 씁니다. 부서·팀 권한 묶음은 다음 단계에서 이 칸에 함께 보입니다.</p>
+          </Sec>}
+          {isAdminMe && <Sec id="auto" n="⑥" title="맡은 자동 업무" hint="담당자 지정 규칙">
+            <AutoAssignSection userId={edit.id} name={edit.name} active={edit.status === 'active'} />
+          </Sec>}
+          <Sec id="account" n="⑦" title="계정">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="상태"><select className={inputCls} value={edit.status} onChange={(e) => setEdit({ ...edit, status: e.target.value })} disabled={edit.status === 'invited'}>
+                {edit.status === 'invited' && <option value="invited">초대됨</option>}<option value="active">사용 중</option><option value="disabled">사용 중지</option><option value="left">퇴사</option></select></Field>
+              <div className="text-xs" data-testid="person-login"><div className="mb-1 font-medium text-slate-600">로그인 방법</div>
+                {[edit.has_password ? '이메일·비밀번호' : null, ...((edit.social ?? []) as string[]).map((p) => ({ kakao: '카카오', naver: '네이버', google: 'Google', apple: 'Apple' } as Record<string, string>)[p] ?? p)].filter(Boolean).join(' · ') || '아직 없음(초대 수락 전)'}
+                {edit.last_login_at && <div className="text-ink-3">최근 로그인 {fmtDateTime(edit.last_login_at)}</div>}</div>
+            </div>
+            {canEdit && <div className="flex flex-wrap gap-1.5" data-testid="person-account-actions">
+              {edit.status === 'active' && <Button type="button" size="sm" variant="secondary" onClick={() => { const u = edit; setEdit(null); reset(u); }} data-testid="person-reset">비번 재설정 링크</Button>}
+              {edit.status === 'invited' && <Button type="button" size="sm" variant="secondary" onClick={() => { const u = edit; setEdit(null); reinvite(u); }} data-testid="person-reinvite">초대 메일 다시 보내기</Button>}
+              {edit.status === 'invited' && <Button type="button" size="sm" variant="secondary" onClick={() => { const u = edit; setEdit(null); cancelInv(u); }} data-testid="person-cancel-invite">초대 취소</Button>}
+              {edit.status !== 'left' && !edit.is_demo && !neverJoined(edit) && <Button type="button" size="sm" variant="secondary" onClick={() => { const u = edit; setEdit(null); setContract({ userId: u.id, name: u.name, email: u.email, phone: u.phone }); }} data-testid="person-contract">전자계약서 보내기</Button>}
+              {edit.status === 'active' && edit.id !== user.id && <Button type="button" size="sm" variant="secondary" onClick={() => { const id = edit.id; setEdit(null); setOff({ id, mode: 'leave' }); }} data-testid="person-leave">퇴사 처리</Button>}
+              {canDel(edit) && <Button type="button" size="sm" variant="secondary" className="text-red-700" onClick={() => { const id = edit.id; setEdit(null); setDel(id); }} data-testid="person-delete">계정 삭제</Button>}
+            </div>}
+            <UserContracts userId={edit.id} />
+            <p className="text-xs text-slate-500">사용 중지·퇴사로 바꾸면 모든 기기에서 즉시 로그아웃되고 푸시·Google 동기화도 멈춥니다. 작성한 업무 기록은 남습니다.</p>
+          </Sec>
+          <div className="sticky bottom-0 -mx-5 flex justify-end gap-2 border-t border-line bg-white px-5 py-3"><Button type="button" variant="secondary" onClick={() => setEdit(null)}>취소</Button><Button type="submit" data-testid="person-save">저장</Button></div>
         </form>}
       </Modal>
     </div>

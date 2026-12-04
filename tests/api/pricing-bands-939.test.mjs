@@ -87,7 +87,7 @@ describe('구간 정액 요금(#939 ①②)', () => {
     await addPeople(45, 'c'); // 6 + 45 = 51명
     assert.equal(await active(), 51);
     const two = await sql`select id from users where tenant = ${tid} and role = 'staff' order by email limit 2`;
-    for (const x of two) await sql`insert into space_members (user_id, tenant, spaces, role) values (${x.id}, ${tid}, ${['work', 'sales']}, 'staff')`;
+    for (const x of two) await sql`insert into space_exceptions (user_id, tenant, space, enabled) values (${x.id}, ${tid}, 'sales', true)`; // #216 개인 예외로 영업 공간
     const u = await usage();
     const sales = 1 + 2; // 대표 1 + 영업 공간 배정 2
     assert.deepEqual([u.subscription.band.label, u.subscription.monthlyKrw, u.limits.storageGb, u.aiBudget.limitKrw, u.aiBudget.parts.perSeatKrw, u.aiBudget.parts.seats],
