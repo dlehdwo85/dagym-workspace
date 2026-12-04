@@ -22,6 +22,7 @@ import { TourHost, restartTours } from './Tour';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent as RTouchEvent, type MouseEvent as RMouseEvent } from 'react';
 import { Activity, Images, Lock, NotebookPen, BarChart3, Bell, Briefcase, Building2, CalendarCheck, CalendarClock, CalendarDays, CalendarHeart, CalendarPlus, Camera, Check, ChevronDown, ChevronsUpDown, CircleCheck, ClipboardCheck, Compass, Contact, FileBarChart, FileSignature, FileText, FolderClock, FolderKanban, FolderPlus, Gauge, Globe, HelpCircle, History, House, Keyboard, Landmark, LayoutTemplate, Library, Link2, ListTodo, LogOut, Mail, Megaphone, MessageCircle, MessageSquareText, Network, PanelLeftClose, PanelLeftOpen, PenTool, Phone, Plus, QrCode, Rocket, ScrollText, Search, Send, Settings, SlidersHorizontal as SlidersIcon, SquarePen, Stamp, Star, Target, TrendingUp, type LucideIcon, Users, Workflow, X } from 'lucide-react';
+import { Video } from 'lucide-react'; // 12/04 화상회의 메뉴 아이콘(위 긴 줄과 따로 — 합칠 때 충돌 줄이기)
 import { SessionCtx, canManage, isAdminRole, type Sess } from './session';
 import { SPACE_META, spaceOfPath, type SpaceKey } from './spaceMeta';
 import { api, flushOutbox, useOutboxCount, broadcastRefresh, useApi } from './client';
@@ -48,6 +49,7 @@ const NAV: NavItem[] = [
   { href: '/projects', label: '프로젝트', icon: FolderKanban },
   { href: '/calendar', label: '캘린더', icon: CalendarDays },
   { href: '/messages', label: '메시지', icon: MessageCircle }, // V13 10번 사내 메신저
+  { href: '/meetings', label: '화상회의', icon: Video }, // 12/04 화상회의 메뉴 — 켠 회사만(아래 commonV3 의 features.meetings 조건 한 곳)
   { href: '/notifications', label: '알림', icon: Bell },
   { href: '/mail/outbox', label: '보낸 메일', icon: Send }, // 375차 #997 보낸 메일 모아 보기(공통 — 어느 공간에서나, 휴대폰은 프로필 시트)
   { href: '/reports/mine', label: '내 주간 보고', icon: FileText },
@@ -252,7 +254,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const homeParts = atSpaceHome ? spaceMenuV3.filter((n, i, all) => menuBadge(n.href) > 0 && all.findIndex((m) => menuArea(areaOf(m.href)) === menuArea(areaOf(n.href))) === i).map((n) => ({ href: n.href, label: n.label, n: menuBadge(n.href), why: menuWhy(n.href) })) : [];
   const homeSum = homeParts.reduce((a, b) => a + b.n, 0);
   const homeDots = atSpaceHome ? spaceMenuV3.filter((n) => menuDot(n.href)).map((n) => n.label) : [];
-  const commonV3: NavItem[] = [...(space !== 'work' ? [byHref('/tasks')] : []), byHref('/calendar'), byHref('/notifications'), byHref('/messages'), byHref('/mail/outbox'),
+  const commonV3: NavItem[] = [...(space !== 'work' ? [byHref('/tasks')] : []), byHref('/calendar'), byHref('/notifications'), byHref('/messages'), ...(session.features.meetings ? [byHref('/meetings')] : []), byHref('/mail/outbox'),
     ...(session.features.library ? [{ href: `/library${sp_}`, label: '자료실', icon: Library }] : []), byHref('/contacts'), ...((menus.memos ?? 'use') !== 'none' ? [{ href: '/memos', label: '메모', icon: NotebookPen }] : []) /* #1135 */, byHref('/notices'), ...(session.features.check !== false ? [byHref('/check')] : []) /* #1181 회사별 기능 켜기 */, ...(session.features.ai ? [{ href: `/assistant${sp_}`, label: aiName(space), icon: MessageSquareText }] : [])];
 
   // 단축키: Ctrl K, N, ?, g h / g m / g c

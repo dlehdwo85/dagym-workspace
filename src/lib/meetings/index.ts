@@ -11,6 +11,7 @@ import { appUrl } from '../mail';
 import { notify } from '../notifications';
 import { tenantOf, type SessionUser } from '../types';
 import { EngineAuthError, SCREEN_SUFFIX, meetingEngine, type EngineRole, type MeetingEngine } from './engine';
+import { addMeetingUsage, meetingUsageAlert } from './usage';
 
 /**
  * 기능 스위치: FEATURE_MEETINGS=1 일 때만. #946(대표 11/04 0단계 '우리 회사만'): MEETINGS_TENANTS(쉼표로 회사 id, 예 'default')를 적으면 그 회사만 —
@@ -225,8 +226,12 @@ async function seen(sql: Sql, m: MeetingRow, p: PartRow, leave: boolean, by: str
 }
 /** 퇴장 시각 → 머문 시간 더하기 */
 async function leftAt(sql: Sql, pid: string, at: Date) {
-  await sql`update meeting_participants set state = 'left', left_at = ${at}, seconds = seconds + greatest(0, extract(epoch from (${at}::timestamptz - coalesce(last_joined_at, ${at}::timestamptz))))::int
-    where id = ${pid} and state = 'joined'`;
+  // 12/04 사용량: 이번에 더한 초(add)를 회사·날짜별 사용량(meeting_usage_daily)에도 쌓는다 — 참가 기록에 더하는 값은 예전과 같음
+  const [r] = await sql<{ add: number; tenant: string }[]>`
+    with cur as (select p.id, m.tenant, greatest(0, extract(epoch from (${at}::timestamptz - coalesce(p.last_joined_at, ${at}::timestamptz))))::int as add
+      from meeting_participants p join meetings m on m.id = p.meeting_id where p.id = ${pid} and p.state = 'joined' for update of p)
+    update meeting_participants p set state = 'left', left_at = ${at}, seconds = p.seconds + cur.add from cur where p.id = cur.id returning cur.add, cur.tenant`;
+  if (r) await addMeetingUsage(sql, r.tenant, at, r.add);
   await sql`update meeting_participants set state = 'left', left_at = ${at} where id = ${pid} and state = 'admitted'`;
 }
 
@@ -477,5 +482,6 @@ export async function meetingsTick() {
   const logs = await sql`delete from meeting_log where at < now() - make_interval(days => ${keep}) returning id`; // 내 고정 회의실처럼 회의 줄이 남는 것의 오래된 기록
   await sql`delete from meeting_messages where created_at < now() - make_interval(days => ${keep})`; // 회의 중 채팅도 같은 기간(내 고정 회의실처럼 회의 줄이 남는 것)
   await sql`delete from meeting_participants where state in ('left', 'denied') and coalesce(left_at, created_at) < now() - make_interval(days => ${keep})`; // 내보낸 사람(removed)은 재입장 금지라 남김
-  return { left, ended, purged: purged.length, logs: logs.length };
+  const usage = await meetingUsageAlert(sql).catch(() => null); // 12/04: 이번 달 합계가 포함량 80% 를 넘으면 플랫폼 운영자에게 한 번
+  return { left, ended, purged: purged.length, logs: logs.length, usageAlert: usage?.alerted ?? false };
 }

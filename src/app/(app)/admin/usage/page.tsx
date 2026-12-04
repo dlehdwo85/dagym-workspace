@@ -9,6 +9,7 @@ import { AlimtalkCard } from '@/components/AlimtalkCard';
 import { AiPeopleBudgets } from '@/components/AiPeopleBudgets';
 import { byPurposeRows } from '@/components/aiPurpose';
 import { TaskQuota } from '@/components/TaskQuota';
+import { MeetingUsageCard } from '@/components/meet/MeetingUsage';
 import { UsageStats } from '@/components/UsageStats';
 import { AiLimitsTable, AiPlanMatrix } from '@/components/AiLimitsTable';
 import { MktPlanSection } from '@/components/marketing/MktPlanSection';
@@ -104,6 +105,8 @@ export default function UsagePage() {
         <p className="mt-3 text-[11px] text-ink-3">80%·100% 에 알림, 100% 가 되면 AI 기능만 멈추고 업무·일정은 그대로입니다. 사람별·기능별은 이번 달 전체 사용에서 차지하는 비중입니다.</p>
       </section>
       <AiPeopleBudgets />
+      {/* 12/04: 이번 달 화상회의 사용(사람·분) — 화상회의를 켠 회사만 */}
+      <MeetingUsageCard />
       {/* V12 1번: 한도에 가까우면 해당 팩 바로 안내 — 351차 #942: 앱 안에서는 팩(가격) 안내 없음 */}
       {!inApp && (() => {
         const near = (u: number, l: number | null) => l !== null && l > 0 && u / l >= 0.8;

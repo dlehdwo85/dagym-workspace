@@ -58,6 +58,7 @@ import { libFilter1201 } from './libFilter1201.step.mjs';
 import { orgTree } from './orgTree.step.mjs';
 import { teamDelete } from './teamDelete.step.mjs';
 import { reviewFlow } from './reviewFlow.step.mjs';
+import { meetMenu } from './meetMenu.step.mjs';
 import { orgLevels } from './orgLevels.step.mjs';
 import { chatKeyboard } from './chatKeyboard.step.mjs';
 import { salesTodo } from './salesTodo.step.mjs';
@@ -2755,6 +2756,7 @@ await step('대표 12/01 자료실 필터·정렬(컴퓨터처럼): 열 머리 �
 await step('대표 10/20 ① 플랫폼 운영 [고객사 추가]: 회사명·업종 여러 개·규모·체험 기간·시작 공간·대표 → 초대 링크 → 회사 관리 초대 대기·공간·메모·감사 기록', () => platformAdd({ owner, BASE, SHOTS, sql }));
 await step('대표 10/20 15:15 부서·팀 재정비: 트리(들여쓰기·경로 "영업부 › 영업1팀")·상위 부서·장 1명 → 초대 \'소속\' 하나(주 소속 + 겸직, 고급 접힘) → 목록 경로·접근 조직 자동', () => orgTree({ owner, ctx, BASE, SHOTS }));
 await step('#175 부서·팀 삭제(대표 12/04): 빈 팀 바로 삭제(확인 칸) · 걸린 팀은 건수 → 옮길 곳 골라 합치고 삭제 · 보관한 부서·팀 목록 되살리기 · 1366/390 겹침 0', () => teamDelete({ owner, ctx, sql, BASE, SHOTS }));
+await step('12/04 화상회의 메뉴(가짜 엔진): 꺼진 회사는 메뉴 없음 → 사이드바 화상회의 → 진행 중 참여 띠·[바로 회의 시작]·주소 복사·예정 회의·지난 회의(회의록) · 빈 상태 · 휴대폰 프로필 메뉴 · 대화방 머리 [회의] → 방에 회의 주소 · 사용량·요금제 이번 달 화상회의 사용 · 플랫폼 운영 포함량 대비 % · 1366/390 겹침 0', () => meetMenu({ owner, staff, ctx, sql, BASE, SHOTS, browser, startServer, server: { get: () => srv, set: (s) => { srv = s; } } }));
 await step('#180 검토 흐름(대표 12/04 확정 B)·#182 숨은 상위·선행 업무: 내가 요청한 업무 맨 위 [검토할 것]·[최근 완료] → [완료 확인]·[다시 열기](이유 필수·담당자 알림) · 상세 요청자 [다시 열기] · 볼 수 없는 상위·선행 업무 이름 숨김 · 1366/390 겹침 0', () => reviewFlow({ owner, staff, ctx, sql, BASE, SHOTS }));
 await step('영업 S2 1차(대표 14:15): 허브 일괄 [영업 진행으로] → 업무 자동 → 홈 오늘 할 일 7묶음·요약 타일·진행표 → 업무 영업 원천 배지 → 계약만료·재입찰', () => salesTodo({ owner, ctx, sql, BASE, SHOTS }));
 await step('영업 S2 2차(감사 1-13~1-16): 새 리드 13칸·비슷한 거래처 경고 → 칩·정렬·보기·CSV → 상세 업무 탭·타임라인·상담 다음 연락일 → 제안·계약·ROI → 삭제(사유)', () => salesLeads2({ owner, ctx, sql, BASE, SHOTS }));
