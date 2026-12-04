@@ -6,6 +6,7 @@ import { api, useApi } from './client';
 import { isAdminRole, useSession } from './session';
 import { ArchivedTeams, TeamDeleteModal } from './TeamRemove';
 import { Avatar, Button, Field, Modal, Skeleton, cx, inputCls, toast } from './ui';
+import { ShareModeButton } from './ShareMode';
 import { GENERIC_ORG, KIND_HINT, KIND_LABEL, LEAD_TITLE, ORG_KINDS, PARENT_KINDS, eulReul, nameKindWarn, topAllowed, type OrgKind } from '@/lib/orgKinds';
 
 export type Team = { id: string; name: string; color: string; parent_id: string | null; kind: OrgKind; isolated: boolean; default_spaces: string[]; parent_name: string | null; path: string; depth: number; parent_path: string | null; members: { id: string; name: string; title: string | null; lead: boolean; primary?: boolean }[]; mine: boolean; i_lead: boolean; room_id: string | null };
@@ -84,7 +85,10 @@ export function TeamsTab() {
     <div className="space-y-3" data-testid="teams-tab">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className="min-w-0 flex-1 text-sm text-ink-2">조직은 <b className="font-semibold text-ink">본사 › 사업부 › 부서 › 팀</b> 4단입니다. 위 단위는 아래 단위 업무를 모두 보고, 아래 단위는 위 단위 업무를 보지 못합니다(본인이 참여한 업무는 예외). 단위마다 장 1명 — 대표·사업부장·부서장·팀장. 다른 부서와 같이 하는 업무는 업무 상세에서 ‘함께하는 부서’를 붙이면 그 부서와 위 단위가 같이 봅니다. 대화방은 자동으로 생깁니다.</p>
-        {canEdit && <Button onClick={() => setEdit(fresh())} data-testid="team-new"><Plus />부서·팀 만들기</Button>}
+        <span className="flex flex-wrap items-center justify-end gap-2">
+          <ShareModeButton /> {/* #184 업무 보기 범위(자기 부서·팀만 / 부서·팀별 / 회사 전체) — 보기는 누구나, 바꾸기는 대표 */}
+          {canEdit && <Button onClick={() => setEdit(fresh())} data-testid="team-new"><Plus />부서·팀 만들기</Button>}
+        </span>
       </div>
       {noHq && <p className="rounded-input border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="org-no-hq">아직 본사가 없습니다. 맨 위 단위를 [편집]해 종류를 ‘본사’로 바꾸거나 본사를 새로 만들면, 맨 위에 있는 사업부·부서를 본사 아래로 한 번에 옮길 수 있습니다.</p>}
       <ul className="space-y-2" data-testid="team-tree">

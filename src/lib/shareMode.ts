@@ -11,7 +11,12 @@ import { loadTaskForUser } from './access';
 import { tenantOf, type SessionUser } from './types';
 
 export type ShareMode = 'team' | 'company';
-export const shareModeInput = z.object({ mode: z.enum(['team', 'company']) });
+/**
+ * #184(대표 12/04): 회사 설정은 세 가지 가운데 하나 — 'own'(직원은 자기 부서·팀만 · 새 회사 기본) · 'team'(부서·팀별 · 예전부터 쓰던 회사의 지금 동작) · 'company'(회사 전체 공유).
+ * 저장은 tenants.share_mode('team'|'company') + tenants.staff_own_only — 'own' = share_mode 'team' + staff_own_only. 자료실은 'own' 과 'team' 이 같다(업무 보기 범위만 다름).
+ */
+export type OrgShareMode = 'own' | ShareMode;
+export const shareModeInput = z.object({ mode: z.enum(['own', 'team', 'company']) });
 export const itemShareInput = z.object({ share: z.enum(['team', 'company']).nullable() });
 
 const canSet = (u: SessionUser) => u.role === 'owner' && !u.isDemo && !u.support;
@@ -31,23 +36,32 @@ async function affected(tenant: string) {
   return { tasks: r.tasks, files: r.files, pinnedTasks: r.pinned_tasks, pinnedFiles: r.pinned_files };
 }
 
+/** #184: 'own' ↔ 'team' 을 바꿀 때 보이는 범위가 달라지는 업무 수 — 본사 조직에 놓인 팀 없는 업무(항목마다 '회사 전체'로 정한 것 포함) */
+async function ownAffected(tenant: string) {
+  const [r] = await db()<{ n: number }[]>`select count(*)::int as n from tasks t join org_units ou on ou.id = t.org_unit_id
+    where t.deleted_at is null and ou.tenant = ${tenant} and not ou.is_demo and ((t.team_id is null and ou.type = 'hq') or t.share = 'company')`;
+  return r?.n ?? 0;
+}
+const modeOf = (r?: { share_mode: ShareMode; staff_own_only: boolean }): OrgShareMode => (r?.share_mode === 'company' ? 'company' : r?.staff_own_only ? 'own' : 'team');
+
 export async function getShareMode(u: SessionUser) {
   const t = tenantOf(u);
-  const [r] = await db()<{ share_mode: ShareMode }[]>`select share_mode from tenants where id = ${t}`;
-  const mode = r?.share_mode ?? 'team';
-  return { mode, canEdit: canSet(u), ...(canSet(u) ? { affected: await affected(t) } : {}) };
+  const [r] = await db()<{ share_mode: ShareMode; staff_own_only: boolean }[]>`select share_mode, staff_own_only from tenants where id = ${t}`;
+  const mode = modeOf(r);
+  return { mode, canEdit: canSet(u), ...(canSet(u) ? { affected: { ...(await affected(t)), ownTasks: await ownAffected(t) } } : {}) };
 }
 
 export async function setShareMode(u: SessionUser, i: z.infer<typeof shareModeInput>, ip: string | null) {
   if (!canSet(u)) throw forbidden('공개 방식은 대표만 바꿀 수 있습니다');
   const sql = db();
   const t = tenantOf(u);
-  const [r] = await sql<{ share_mode: ShareMode }[]>`select share_mode from tenants where id = ${t}`;
+  const [r] = await sql<{ share_mode: ShareMode; staff_own_only: boolean }[]>`select share_mode, staff_own_only from tenants where id = ${t}`;
   if (!r) throw notFound();
-  if (r.share_mode === i.mode) return { mode: i.mode, changed: false };
-  const a = await affected(t);
-  await sql`update tenants set share_mode = ${i.mode} where id = ${t}`;
-  await audit(sql, u.id, 'org.share_mode', 'tenant', t, { from: r.share_mode, to: i.mode, tasks: a.tasks, files: a.files }, ip);
+  const from = modeOf(r);
+  if (from === i.mode) return { mode: i.mode, changed: false };
+  const a = { ...(await affected(t)), ownTasks: await ownAffected(t) };
+  await sql`update tenants set share_mode = ${i.mode === 'company' ? 'company' : 'team'}, staff_own_only = ${i.mode === 'own'} where id = ${t}`;
+  await audit(sql, u.id, 'org.share_mode', 'tenant', t, { from, to: i.mode, tasks: a.tasks, files: a.files, ownTasks: a.ownTasks }, ip);
   return { mode: i.mode, changed: true, affected: a };
 }
 

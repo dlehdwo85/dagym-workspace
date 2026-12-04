@@ -23,6 +23,9 @@ export async function quickSearch(u: SessionUser, q: string) {
         order by u.name limit 5`,
     sql`select e.id, e.title, e.start_at, e.all_day from events e join calendars c on c.id = e.calendar_id
         where e.deleted_at is null and e.recurring_event_id is null and e.title ilike ${like}
+          -- #184(새는 길 4): '업무 시간' 블록 제목은 업무 이름 — 내가 만든 블록이거나 그 업무를 볼 수 있을 때만 검색에 나옴
+          and (e.kind <> 'task_block' or e.created_by = ${u.id} or exists (select 1 from tasks t
+            where t.id = coalesce(e.task_id, (select et.task_id from event_tasks et where et.event_id = e.id and et.role = 'block' limit 1)) and t.deleted_at is null and ${taskVisibleSql(sql, u, units)}))
           and ((c.type = 'company' and c.tenant = ${tenantOf(u)}) or (c.type = 'personal' and c.owner_user_id = ${u.id})
             or (c.type = 'org_unit' and ${units === null ? sql`true` : sql`c.org_unit_id = any(${units}::uuid[])`})
             or exists (select 1 from event_attendees a where a.event_id = e.id and a.user_id = ${u.id}))

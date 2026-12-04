@@ -1,6 +1,7 @@
 import { after } from 'next/server';
 import { handler, body } from '@/lib/api';
 import { db } from '@/lib/db';
+import { visibleTaskIds } from '@/lib/access';
 import { deleteEvent, eventInput, loadEvent, scopeSchema, updateEvent } from '@/lib/events';
 import { createSyncTask, syncedTaskIds } from '@/lib/eventtasks';
 import { deleteTask } from '@/lib/tasks';
@@ -20,9 +21,14 @@ export const GET = handler<{ id: string }>(async ({ user, params }) => {
     // 비공개 일정: 시간만 ("바쁨")
     return { event: { ...event, title: '바쁨', description: '', location: '', task_id: null, rrule: master.rrule, reminder_minutes: null, masked: true }, perms: { edit: false, attendee: false }, calendar: { ...perms.calendar, name: '' }, attendees: [], attachments: [], task: null };
   }
-  const task = event.task_id ? (await sql`select id, title, status from tasks where id = ${event.task_id}`)[0] : null;
+  // #184(새는 길 4): 연결 업무 이름·상태는 그 업무를 볼 수 있을 때만 — '업무 시간' 블록은 못 보면 제목도 '업무 시간'
+  const [syncRow] = await sql<{ id: string; title: string; status: string }[]>`select t.id, t.title, t.status from event_tasks et join tasks t on t.id = et.task_id where et.event_id = ${masterId} and et.sync and t.deleted_at is null`;
+  const [blockRow] = event.kind === 'task_block' ? await sql<{ task_id: string }[]>`select coalesce(${event.task_id}::uuid, (select et.task_id from event_tasks et where et.event_id = ${masterId} and et.role = 'block' limit 1)) as task_id` : [];
+  const seenTasks = await visibleTaskIds(user, [event.task_id, syncRow?.id, blockRow?.task_id], sql);
+  const task = event.task_id && seenTasks.has(event.task_id) ? (await sql`select id, title, status from tasks where id = ${event.task_id}`)[0] : null;
   // V5 "업무에도 추가"로 연결된 업무
-  const [syncTask] = await sql`select t.id, t.title, t.status from event_tasks et join tasks t on t.id = et.task_id where et.event_id = ${masterId} and et.sync and t.deleted_at is null`;
+  const syncTask = syncRow && seenTasks.has(syncRow.id) ? syncRow : null;
+  if (blockRow?.task_id && !seenTasks.has(blockRow.task_id) && event.created_by !== user.id) { event.title = '업무 시간'; event.description = ''; event.location = ''; event.task_id = null; }
   // 386차: 누구 일정(개인 캘린더 주인)·배정한 사람(만든 사람 ≠ 주인)
   const ownerId = perms.calendar.type === 'personal' ? perms.calendar.owner_user_id : null;
   const people = await sql<{ id: string; name: string }[]>`select id, name from users where id = any(${[ownerId, event.created_by].filter(Boolean) as string[]}::uuid[])`;

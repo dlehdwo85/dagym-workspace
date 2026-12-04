@@ -394,7 +394,8 @@ export async function getTaskDetail(u: SessionUser, id: string) {
       where b.batch_id = ${t.batch_id} and b.deleted_at is null order by a.name` : Promise.resolve([]),
     // P2 조직 개편: 함께하는 부서(조직이 있는 회사만 칸을 보임)
     sql`select tm.id, tm.name, tm.color, tm.kind from task_teams ct join teams tm on tm.id = ct.team_id where ct.task_id = ${id} order by tm.name`,
-    sql<{ x: boolean }[]>`select exists (select 1 from teams where tenant = ${tenantOf(u)} and not archived) as x`,
+    sql<{ x: boolean; own: boolean }[]>`select exists (select 1 from teams where tenant = ${tenantOf(u)} and not archived) as x,
+      coalesce((select staff_own_only from tenants where id = ${tenantOf(u)}), false) as own`, // #184: '직원은 자기 부서·팀만' 회사는 업무별 '공개 범위' 칸을 내지 않는다
     // #794 같이 받은 업무의 첨부(보기·내려받기)와 체크리스트(담당자별, 보기만)
     mateIds.length ? sql`select a.*, u.name as created_by_name, fa.name as from_name from attachments a join users u on u.id = a.created_by
         join tasks ft on ft.id = a.task_id left join users fa on fa.id = ft.assignee_id
@@ -429,7 +430,7 @@ export async function getTaskDetail(u: SessionUser, id: string) {
     const [rv] = await sql<{ id: string; name: string }[]>`select u2.id, u2.name from tasks r join users u2 on u2.id = r.assignee_id where r.review_of = ${id} and r.deleted_at is null and r.status <> 'done' limit 1`;
     reviewer = rv ?? (t.requested_by && t.requested_by !== t.assignee_id ? { id: t.requested_by, name: t.requested_by_name ?? '' } : null);
   }
-  return { reviewTarget: reviewTarget ?? null, reviewer, speed, task: t, perms: { ...perms, decide: canDecide, reassign: reassign || !t.assignee_id, handoff, coAssign: reassign || atLeast(u, 'admin') || !t.assignee_id }, handoff: pendingHandoff ? { ...pendingHandoff, canDecide: canDecideHandoff } : null, collaborators, collabTeams, orgHasTeams: !!hasTeams?.x, checklist, subtasks, dependencies: (deps as any[]).map(({ seen, ...d }) => (seen ? d : { id: d.id, title: null, status: d.status === 'done' ? 'done' : 'todo', due_date: null, hidden: true })), comments, attachments, history: groupFileHistory(history as unknown as { action: string; actor_id: string | null; created_at: Date; changes: any }[]).slice(0, 100), timeBlocks: blocks, approvals, fields, risk, batchMates, batchAttachments, batchChecklist };
+  return { reviewTarget: reviewTarget ?? null, reviewer, speed, task: t, perms: { ...perms, decide: canDecide, reassign: reassign || !t.assignee_id, handoff, coAssign: reassign || atLeast(u, 'admin') || !t.assignee_id }, handoff: pendingHandoff ? { ...pendingHandoff, canDecide: canDecideHandoff } : null, collaborators, collabTeams, orgHasTeams: !!hasTeams?.x, orgOwnOnly: !!hasTeams?.own, checklist, subtasks, dependencies: (deps as any[]).map(({ seen, ...d }) => (seen ? d : { id: d.id, title: null, status: d.status === 'done' ? 'done' : 'todo', due_date: null, hidden: true })), comments, attachments, history: groupFileHistory(history as unknown as { action: string; actor_id: string | null; created_at: Date; changes: any }[]).slice(0, 100), timeBlocks: blocks, approvals, fields, risk, batchMates, batchAttachments, batchChecklist };
 }
 
 async function validateRefs(sql: Sql, u: SessionUser, i: TaskInput, orgUnitId: string, keepDeps: string[] = []) {

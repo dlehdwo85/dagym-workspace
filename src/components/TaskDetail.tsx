@@ -802,14 +802,14 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
             {/* P2 조직 개편(대표 10/26): 부서 간 협업 — 붙이면 그 부서(팀)와 위 단위가 같이 봄. 바꾸기는 요청자·담당자 */}
             {(t.team_id || data.collabTeams?.length > 0 || data.orgHasTeams) && <Prop icon={Building2} label="함께하는 부서" hint="그 부서와 위 단위도 이 업무를 봅니다" asDiv>
               <CollabTeams value={data.collabTeams ?? []} ownerTeamId={t.team_id ?? null} canEdit={!!perms.edit} onChange={(ids) => patch({ collabTeamIds: ids }, '함께하는 부서를 바꿨습니다')} /></Prop>}
-            {/* #1129 공개 범위: 회사 설정(자료실 › 공개 방식) 따름 / 회사 전체 / 이 부서·팀만 — 바꾸기는 요청자·담당자·대표·관리자 */}
-            <Prop icon={Globe2} label="공개 범위" hint="이 업무를 볼 수 있는 범위" asDiv><span className="pl-1"><ItemShareSelect url={`/api/tasks/${t.id}/share`} value={t.share ?? null} disabled={!perms.edit && !['owner', 'admin'].includes(user.role)} testid="detail-share" /></span></Prop>
+            {/* #1129 공개 범위: 회사 설정(자료실 › 공개 방식) 따름 / 회사 전체 / 이 부서·팀만 — 바꾸기는 요청자·담당자·대표·관리자 · #184 회사 설정이 '직원은 자기 부서·팀만'이면 칸을 내지 않음(회사 공유 길이 닫혀 있음) */}
+            {!data.orgOwnOnly && <Prop icon={Globe2} label="공개 범위" hint="이 업무를 볼 수 있는 범위" asDiv><span className="pl-1"><ItemShareSelect url={`/api/tasks/${t.id}/share`} value={t.share ?? null} disabled={!perms.edit && !['owner', 'admin'].includes(user.role)} testid="detail-share" /></span></Prop>}
             <Prop icon={Megaphone} label="요청자">
               <span className="flex pl-2 items-center gap-1.5" data-testid="detail-requester"><Avatar id={t.requested_by} name={t.requested_by_name} size={22} /><UserSelect className={ghostCls} value={t.requested_by} onChange={(v) => patch({ requestedById: v })} /></span>
             </Prop>
             {/* 대표 12/04 결정 2): 업무별 '검토 필수' — 요청자(없으면 만든 사람)·관리자가 켜고 끔. 켜면 담당자의 [완료]가 요청자 검토 요청으로 간다. 결재선 업무는 결재로 가므로 칸 없음 */}
             {!t.approval_line_id && (canSetReview || t.review_required) && (
-              <Prop icon={ShieldCheck} label="검토 필수" hint={t.review_required ? '완료 전 요청자 확인' : '끄면 담당자가 바로 완료'} asDiv>
+              <Prop icon={ShieldCheck} label="검토 필수" hint={t.review_required ? '완료 전 요청자 확인' : '켜면 완료 전 요청자 확인'} asDiv>
                 <span className="flex items-center gap-2 pl-2" data-testid="detail-review-required">
                   {canSetReview
                     ? <button type="button" role="switch" aria-checked={!!t.review_required} aria-label={`검토 필수 ${t.review_required ? '끄기' : '켜기'}`} data-testid="review-required-toggle"

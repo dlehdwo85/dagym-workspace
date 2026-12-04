@@ -79,15 +79,30 @@ const TEAM_DEF: Record<string, [string, string]> = { owner: ['edit', 'edit'], ad
  */
 export function companyShareTaskSql(sql: Sql, u: SessionUser) {
   return sql`(coalesce(t.share, (select tn.share_mode from tenants tn where tn.id = ${tenantOf(u)})) = 'company'
-    and not ${isolatedSql(sql, u)}
+    and not ${isolatedSql(sql, u)} and not ${ownOnlySql(sql, u)}
     and ((t.team_id is null and exists (select 1 from org_units cu where cu.id = t.org_unit_id and cu.tenant = ${tenantOf(u)} and not cu.is_demo))
       or (t.team_id is not null and exists (select 1 from teams ct where ct.id = t.team_id and ct.tenant = ${tenantOf(u)} and not ct.isolated and not ct.archived))))`;
 }
+/**
+ * #184(대표 12/04) 회사 설정 '직원은 자기 부서·팀 업무만 봄(본사·상위는 아래를 봄)' — tenants.staff_own_only 가 켜져 있고 **내가 본사 사람이 아닐 때** 참.
+ * 참이면 ① 본사 조직(type='hq')에 놓인 '팀 없는 업무'의 조직 단위 길(조직이 하나뿐인 회사는 전 직원에게 보이던 길) ② 회사 전체 공유 길이 닫힌다.
+ * 그대로인 것: 자기 부서·팀(하위 포함) 업무, 자기 현장·지점 조직의 업무, 자기가 맡거나 요청·참여한 업무, 팀장 길, '모든 팀'·팀별 보기처럼 권한으로 준 보기.
+ * 본사 사람 = 본사 부서(kind='hq') 구성원, 또는 조직이 둘 이상인 회사의 본사 조직 구성원(admin.hqPeople 과 같은 기준). 대표·관리자는 이 함수를 타지 않는다(전체).
+ */
+export function ownOnlySql(sql: Sql, u: SessionUser) {
+  const tn = tenantOf(u);
+  return sql`(coalesce((select oo.staff_own_only from tenants oo where oo.id = ${tn}), false)
+    and not exists (select 1 from team_members ohm join teams oht on oht.id = ohm.team_id where ohm.user_id = ${u.id} and oht.kind = 'hq' and not oht.archived and oht.tenant = ${tn})
+    and not (exists (select 1 from memberships omh join org_units ooh on ooh.id = omh.org_unit_id where omh.user_id = ${u.id} and ooh.type = 'hq' and ooh.tenant = ${tn})
+      and (select count(*) from org_units oo2 where oo2.tenant = ${tn} and oo2.active and not oo2.is_demo) > 1))`;
+}
+/** #184: 이 업무가 놓인 조직이 본사 조직인지(별칭 t = tasks) */
+const hqUnitTaskSql = (sql: Sql) => sql`exists (select 1 from org_units hqo where hqo.id = t.org_unit_id and hqo.type = 'hq')`;
 export function taskVisibleSql(sql: Sql, u: SessionUser, units: string[] | null) {
   // 대표·본사 관리자(전체)에게도 앱 심사용 데모 조직 업무는 섞지 않는다
   if (units === null) return sql`not exists (select 1 from org_units dz where dz.id = t.org_unit_id and dz.is_demo)`;
   return sql`(
-    (t.team_id is null and t.org_unit_id = any(${units}::uuid[]))
+    (t.team_id is null and t.org_unit_id = any(${units}::uuid[]) and not (${hqUnitTaskSql(sql)} and ${ownOnlySql(sql, u)}))
     or (t.team_id is not null and ${teamSeenSql(sql, u, sql`t.team_id`)})
     -- P2 조직 개편(대표 10/26): '함께하는 부서'(task_teams)를 붙인 업무는 그 부서(팀)를 볼 수 있는 사람(구성원·위 단위·전체/지정 보기)도 본다
     or exists (select 1 from task_teams ctt where ctt.task_id = t.id and ${teamSeenSql(sql, u, sql`ctt.team_id`)})
@@ -195,7 +210,10 @@ export interface TaskPerms {
 
 export async function taskPerms(u: SessionUser, t: TaskAccessRow, sql: Sql = db()): Promise<TaskPerms> {
   const units = await accessibleUnitIds(u, sql);
-  const inUnit = units === null || units.includes(t.org_unit_id);
+  // #184: '직원은 자기 부서·팀만'이 켜진 회사의 (본사 사람이 아닌) 직원에게 본사 조직의 팀 없는 업무는 조직 단위로 열리지 않는다(목록 기준 taskVisibleSql 과 같게)
+  const ownHidden = units !== null && !t.team_id && units.includes(t.org_unit_id)
+    && (await sql`select 1 from tasks t where t.id = ${t.id} and ${hqUnitTaskSql(sql)} and ${ownOnlySql(sql, u)}`).length > 0;
+  const inUnit = units === null || (units.includes(t.org_unit_id) && !ownHidden);
   const isCollab =
     (await sql`select 1 from task_collaborators where task_id = ${t.id} and user_id = ${u.id}`).length > 0
     || (await sql`select 1 from task_checklist_items where task_id = ${t.id} and assignee_id = ${u.id} limit 1`).length > 0; // R-15 6번 항목 담당자도 참여자

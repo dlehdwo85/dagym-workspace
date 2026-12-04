@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { db, type Sql } from './db';
-import { accessibleUnitIds, calendarPerms, ensurePersonalCalendar, myTeamsSql, teamScope, type CalendarRow } from './access';
+import { accessibleUnitIds, calendarPerms, ensurePersonalCalendar, myTeamsSql, teamScope, type CalendarRow, visibleTaskIds } from './access';
 import { badRequest, conflict, forbidden, notFound } from './errors';
 import { activity } from './log';
 import { notify } from './notifications';
@@ -167,25 +167,29 @@ export async function listEvents(u: SessionUser, from: Date, to: Date, calendarI
         join tasks t on t.id = coalesce(e.task_id, (select et.task_id from event_tasks et where et.event_id = e.id and et.role = 'block' limit 1))
         where e.id = any(${blockIds}::uuid[])`
     : [];
+  // #184(새는 길 4): 남의 캘린더·조직 캘린더에 보이는 '업무 시간' 블록과 연결 업무는, 그 업무를 볼 수 있을 때만 이름·상태를 내보낸다(아니면 '업무 시간')
+  const seenTasks = await visibleTaskIds(u, [...blocks.filter((b) => !b.deleted).map((b) => b.id), ...synced.map((x) => x.id)], sql);
   const out: any[] = [];
   for (const e of rows) {
     const bt = e.kind === 'task_block' ? blocks.find((x) => x.event_id === e.id) : undefined;
     if (bt?.deleted) continue;
+    const blockHidden = !!bt && !seenTasks.has(bt.id) && e.created_by !== u.id;
     const att = attendees.filter((a) => a.event_id === e.id);
     // V14 47: 연결 업무가 여러 개면(담당자별) 보는 사람의 업무를 대표로, 나머지 id 도 함께(목록에서 중복으로 안 그리게)
-    const lts = synced.filter((x) => x.event_id === e.id);
+    const lts = synced.filter((x) => x.event_id === e.id && seenTasks.has(x.id));
     const lt = lts.find((x) => x.assignee_id === u.id) ?? lts[0];
     // 비공개 일정: 주인·만든 사람·참석자가 아니면 제목·장소·설명·참석자 없이 "바쁨"
     const masked = e.is_private && e.owner_id !== u.id && e.created_by !== u.id && !att.some((a) => a.user_id === u.id);
     if (masked) { e.title = '바쁨'; e.location = ''; e.description = ''; e.meeting_url = null; }
+    else if (blockHidden) { e.title = '업무 시간'; e.location = ''; e.description = ''; }
     const base = {
       calendarId: e.calendar_id, calendarName: masked ? '' : e.cal_name, color: e.color, eventColor: masked ? null : e.ev_color ?? null, calendarType: e.cal_type,
-      kind: e.kind, taskId: masked ? null : e.task_id, attendees: masked ? [] : att, createdBy: e.created_by,
+      kind: e.kind, taskId: masked || blockHidden ? null : e.task_id, attendees: masked ? [] : att, createdBy: e.created_by,
       ownerId: e.owner_id, ownerName: e.owner_name, isPrivate: e.is_private, masked,
       assignedBy: !masked && e.assigned_by_name ? { id: e.created_by, name: e.assigned_by_name } : null, // 386차: 남이 배정한 일정(만든 사람 ≠ 캘린더 주인)
       linkedTask: lt && !masked ? { id: lt.id, status: e.rrule ? null : lt.status } : null,
       linkedTaskIds: masked ? [] : lts.map((x) => x.id),
-      blockTask: bt && !masked ? { id: bt.id, status: bt.status } : null,
+      blockTask: bt && !masked && !blockHidden ? { id: bt.id, status: bt.status } : null,
       // #1141: 연결된 업무가 모두 완료 → 캘린더·홈에서 숨김('완료 보기'에서만 취소선)
       tasksDone: !masked && !e.rrule && ((hl) => hl.length > 0 && hl.every((x) => x.status === 'done'))(doneLinks.filter((x) => x.event_id === e.id)),
     };
