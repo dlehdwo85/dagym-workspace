@@ -70,7 +70,8 @@ export async function currentUsage(tenant: string, sql: Sql = db()) {
     sql<{ bytes: number; photo: number; doc: number }[]>`select coalesce(sum(size_bytes), 0)::float8 bytes,
         coalesce(sum(size_bytes) filter (where mime_type like 'image/%'), 0)::float8 photo,
         coalesce(sum(size_bytes) filter (where mime_type ~ '(pdf|word|sheet|excel|presentation|powerpoint|text|csv|hwp)'), 0)::float8 doc
-      from library_files where tenant = ${tenant}`,
+      from (select size_bytes, mime_type from library_files where tenant = ${tenant}
+        union all select size_bytes, mime_type from library_vault_files where tenant = ${tenant}) lf`, // #189 주요 자료 보관함 파일도 회사 저장공간에 셈(이름·내용은 읽지 않음)
     sql<{ requests: number; tokens: number; cost: number }[]>`select count(distinct coalesce(request_id::text, id::text))::int requests,
         coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens), 0)::float8 tokens, coalesce(sum(cost_usd), 0)::float8 cost
       from ai_usage where tenant = ${tenant} and created_at >= ${start} and coalesce(purpose, '') <> all(${['sales_support_auto', 'sales_eligibility_items', 'sales_eligibility_vision']}::text[])`, // 382차 #1004: 시스템 몫(영업 자동 수집 AI)은 회사 요청 수에 안 셈

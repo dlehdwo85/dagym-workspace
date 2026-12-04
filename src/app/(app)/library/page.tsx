@@ -10,6 +10,7 @@ import { DropZone, PICK_MAX, UploadProgress, fileHash, putFile } from '@/compone
 import { type Role } from '@/lib/types';
 import { Button, ErrorBox, Field, Modal, PageHeader, Skeleton, cx, fmtDateTime, inputCls, toast, AiMark } from '@/components/ui';
 import { ItemShareSelect, ShareModeButton } from '@/components/ShareMode';
+import { LockedVaultModal, NewVaultModal, VAULT_ID_RE, VaultNav, VaultView, useVaults, type LockedVault } from '@/components/LibraryVault';
 import { LibFilterBar, LibSortHeader, NO_FILTER, SORT_OPTIONS, filterOn, filterQuery, fmtModified, kindLabel, parseSort, type LibFacets, type LibFilter, type Sort } from '@/components/libraryFilters';
 
 type Sec = 'public' | 'internal' | 'confidential';
@@ -67,6 +68,14 @@ export default function LibraryPage() {
   const rootsOn = libSpace === 'work' || libSpace === 'all';
   const [root, setRoot] = useState<string | null>(() => { const r = sp.get('root') ?? ({ company: 'company', mine: 'mine' } as Record<string, string>)[sp.get('scope') ?? ''] ?? ''; return ROOT_RE.test(r) ? r : sp.get('file') ? null : 'company'; });
   const reqRoot = rootsOn ? root : 'company';
+  // #189(대표 12/04 확정) 주요 자료 보관함: 조직 폴더 아래 '보관함' 묶음 — 주소 ?vault=<id>. 초대받은 사람만 내용을 봄(대표·관리자도 초대돼야 봄).
+  // 마지막에 본 곳으로 기억하지 않는다(자료실을 열자마자 보관함 내용이 화면에 뜨지 않게)
+  const [vault, setVault] = useState<string | null>(() => { const v = sp.get('vault') ?? ''; return VAULT_ID_RE.test(v) ? v : null; });
+  const [vaultNew, setVaultNew] = useState(false);
+  const [vaultLocked, setVaultLocked] = useState<LockedVault | null>(null);
+  const vaults = useVaults(rootsOn);
+  const vaultOn = rootsOn && !!vault;
+  const vaultInfo = vaults.list.vaults.find((x) => x.id === vault);
   const [view, setView] = useState<'list' | 'grid'>('list');
   // 12/01 대표 '컴퓨터에서 정리하듯': 정렬 = 열(이름·수정한 날짜·유형·크기·올린 사람) + 방향, 필터 = 유형·수정한 날짜·올린 사람·크기·하위 폴더 포함
   const [sort, setSortState] = useState<Sort>({ key: 'name', dir: 'asc' });
@@ -76,7 +85,7 @@ export default function LibraryPage() {
   useEffect(() => {
     setView(pref('wos_lib_view', 'list') as 'list' | 'grid'); setSortState(parseSort(pref('wos_lib_sort', 'name')));
     // 대표 12/04: 자료실은 마지막에 본 조직 폴더에서 열림(주소로 폴더·자료·뿌리를 짚어 온 경우는 그 주소대로) — 없어졌거나 볼 수 없게 된 폴더면 아래 404 처리로 회사 공통
-    if (!['root', 'scope', 'file', 'folder'].some((k) => sp.get(k))) { const r = pref('wos_lib_root', ''); if (ROOT_RE.test(r) && r !== 'company') setRoot(r); }
+    if (!['root', 'scope', 'file', 'folder', 'vault'].some((k) => sp.get(k))) { const r = pref('wos_lib_root', ''); if (ROOT_RE.test(r) && r !== 'company') setRoot(r); }
     setReady(true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -107,8 +116,13 @@ export default function LibraryPage() {
   const rootName = rootInfo?.name ?? (curRoot === 'mine' ? '내 파일' : curRoot === 'company' ? '회사 공통' : '부서·팀');
   const RootIcon = rootIcon(rootInfo?.kind ?? (curRoot === 'mine' ? 'mine' : curRoot === 'company' ? 'company' : 'team'));
   const pickRoot = (k: string) => {
+    setVault(null);
     setRoot(k); setCur(''); setSel(new Set()); setReview(false); setQ(''); setQuery(''); setPref('wos_lib_root', k);
     try { history.replaceState(null, '', `/library?${new URLSearchParams({ ...(libSpace !== 'work' ? { space: libSpace } : {}), root: k })}`); } catch {}
+  };
+  const openVault = (id: string) => {
+    setVault(id); setCur(''); setSel(new Set()); setReview(false); setQ(''); setQuery('');
+    try { history.replaceState(null, '', `/library?${new URLSearchParams({ vault: id })}`); } catch {}
   };
   // 볼 수 없거나 없어진 부서·팀 뿌리(서버 404) → 회사 공통으로
   useEffect(() => { if (error?.status === 404 && rootsOn && root?.startsWith('team:')) { toast.info('볼 수 없거나 없어진 부서·팀 자료실입니다 — 회사 공통을 엽니다'); pickRoot('company'); } }, [error]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -356,9 +370,9 @@ export default function LibraryPage() {
         actions={<>
           <ShareModeButton /> {/* #1129 자료실·업무 공개 방식(보기 누구나, 바꾸기 대표) */}
           {data?.confEdit && <Button variant="ghost" onClick={() => setLogOpen(true)} data-testid="conf-log-open"><ShieldAlert />기밀 열람 기록</Button>}
-          {canUpload && admin && <Button variant="secondary" onClick={previewAll} disabled={!!allBusy} data-testid="library-organize-all">{allBusy ? <><Loader2 className="animate-spin" />{allBusy}</> : <><FolderTree />전체 정리<AiMark /></>}</Button>}
-          {canUpload && <Button variant="secondary" onClick={() => setDlg({ kind: 'doc', value: '' })} data-testid="library-new-doc"><FilePenLine />새 문서</Button>}
-          {canUpload && <Button onClick={() => fileRef.current?.click()} disabled={!!busy} data-testid="library-upload">{busy ? <Loader2 className="animate-spin" /> : <Upload />}올리기</Button>}
+          {canUpload && !vaultOn && admin && <Button variant="secondary" onClick={previewAll} disabled={!!allBusy} data-testid="library-organize-all">{allBusy ? <><Loader2 className="animate-spin" />{allBusy}</> : <><FolderTree />전체 정리<AiMark /></>}</Button>}
+          {canUpload && !vaultOn && <Button variant="secondary" onClick={() => setDlg({ kind: 'doc', value: '' })} data-testid="library-new-doc"><FilePenLine />새 문서</Button>}
+          {canUpload && !vaultOn && <Button onClick={() => fileRef.current?.click()} disabled={!!busy} data-testid="library-upload">{busy ? <Loader2 className="animate-spin" /> : <Upload />}올리기</Button>}
         </>} />
       {(data?.spaces?.length ?? 0) > 1 && (
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="공간별 자료실" data-testid="library-spaces">
@@ -372,16 +386,23 @@ export default function LibraryPage() {
       {roots.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="library-root-bar">
           {/* 휴대폰: 맨 위에서 조직 폴더 고르기(PC 는 왼쪽 나무) */}
-          {roots.length > 1 && (
-            <select className={cx(inputCls, 'h-9 !w-auto max-w-full text-sm md:hidden')} value={curRoot} onChange={(e) => pickRoot(e.target.value)} aria-label="조직 폴더" data-testid="library-root-pick">
+          {(roots.length > 1 || vaults.list.vaults.length + vaults.list.locked.length > 0) && (
+            <select className={cx(inputCls, 'h-9 !w-auto max-w-full text-sm md:hidden')} value={vaultOn ? `vault:${vault}` : curRoot} aria-label="조직 폴더" data-testid="library-root-pick"
+              onChange={(e) => { const k = e.target.value; if (k.startsWith('locked:')) { setVaultLocked(vaults.list.locked.find((x) => x.id === k.slice(7)) ?? null); return; } if (k.startsWith('vault:')) openVault(k.slice(6)); else pickRoot(k); }}>
               {roots.map((r) => <option key={r.key} value={r.key}>{'\u00A0\u00A0'.repeat(r.depth)}{r.name}{r.n ? ` ${r.n}` : ''}</option>)}
+              {/* #189 휴대폰: 보관함도 같은 고르기에서(PC 는 왼쪽 나무 아래 '보관함' 묶음) */}
+              {vaults.list.vaults.length > 0 && <optgroup label="보관함">{vaults.list.vaults.map((x) => <option key={x.id} value={`vault:${x.id}`}>{x.name}{x.files ? ` ${x.files}` : ''}</option>)}</optgroup>}
+              {vaultOn && !vaultInfo && <option value={`vault:${vault}`}>보관함</option>}
+              {vaults.list.locked.length > 0 && <optgroup label="내용을 볼 수 없는 보관함">{vaults.list.locked.map((x) => <option key={x.id} value={`locked:${x.id}`}>{x.name} · 관리자 {x.manager_name} · {x.people}명</option>)}</optgroup>}
             </select>)}
+          {rootsOn && vaults.list.canCreate && <button type="button" onClick={() => setVaultNew(true)} className="inline-flex h-9 shrink-0 items-center gap-1 rounded-input border border-line bg-white px-2.5 text-xs font-medium text-ink-2 hover:bg-slate-50 md:hidden" data-testid="vault-new-phone"><Lock className="size-3.5 shrink-0" />새 보관함</button>}
           <span className="min-w-0 text-xs text-ink-3" data-testid="library-root-note">
-            {query ? '검색은 볼 수 있는 조직 폴더 전체에서 찾습니다' : curRoot === 'mine' ? '내 파일 — 나만 봅니다(대표·관리자도 못 봄)' : curRoot === 'company' ? '회사 공통 — 회사 사람 모두가 봅니다(폴더 권한·보안 등급대로)'
+            {vaultOn ? '보관함 — 초대받은 사람만 봅니다(대표·관리자도 초대되어야 내용을 봄). 자료실 검색·AI 비서에는 나오지 않습니다' : query ? '검색은 볼 수 있는 조직 폴더 전체에서 찾습니다' : curRoot === 'mine' ? '내 파일 — 나만 봅니다(대표·관리자도 못 봄)' : curRoot === 'company' ? '회사 공통 — 회사 사람 모두가 봅니다(폴더 권한·보안 등급대로)'
               : `${rootName} 자료 — ${rootInfo?.shared ? '회사 공개 방식이 회사 전체 공유라 회사 사람 모두가 봅니다(기밀 등급 제외)' : '이 부서·팀 구성원과 위 부서·본사 구성원, 대표·관리자가 봅니다'}${rootInfo && !rootInfo.write ? ' · 올리기는 이 부서·팀 구성원만' : ''}`}
           </span>
           {/* 대표 12/04: 잘못 올리지 않게 '올라갈 곳'을 늘 보여 줌(올릴 수 있는 사람에게만) */}
-          {canUpload && !query && <span className="min-w-0 max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-xs text-ink-2" title={here} data-testid="library-dest">올라갈 곳: <b className="font-medium text-ink">{here}</b></span>}
+          {vaultOn ? (vaultInfo?.manager && <span className="min-w-0 max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-xs text-ink-2" title={`보관함 ${vaultInfo.name}`} data-testid="library-dest">올라갈 곳: <b className="font-medium text-ink">보관함 {vaultInfo.name}</b></span>)
+            : canUpload && !query && <span className="min-w-0 max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-xs text-ink-2" title={here} data-testid="library-dest">올라갈 곳: <b className="font-medium text-ink">{here}</b></span>}
         </div>
       )}
       <input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => upload(e.target.files)} data-testid="library-file" />
@@ -393,19 +414,25 @@ export default function LibraryPage() {
             <nav aria-label="조직 폴더" className="rounded-card border border-line bg-white p-1.5 shadow-card" data-testid="library-roots">
               <p className="px-2 pb-1 pt-0.5 text-[11px] font-semibold text-ink-3">조직 폴더</p>
               <ul className="max-h-72 space-y-0.5 overflow-y-auto">
-                {roots.map((r) => { const I = rootIcon(r.kind); const on = curRoot === r.key; return (
+                {roots.map((r) => { const I = rootIcon(r.kind); const on = !vaultOn && curRoot === r.key; return (
                   <li key={r.key}><button type="button" onClick={() => pickRoot(r.key)} aria-current={on ? 'true' : undefined} data-root={r.key} data-depth={r.depth} title={r.path}
                     className={cx('flex w-full items-center gap-1.5 rounded-input py-1.5 pr-2 text-left text-sm', on ? 'bg-ink font-semibold text-white' : 'text-ink-2 hover:bg-slate-100')} style={{ paddingLeft: 8 + Math.min(r.depth, 5) * 14 }}>
                     <I className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{r.name}</span><span className={cx('shrink-0 text-[11px] tabular-nums', on ? 'text-white/80' : 'text-ink-3')}>{r.n}</span></button></li>); })}
               </ul>
+              {/* #189 주요 자료 보관함 묶음 — 업무 공간 자료실에서만 */}
+              {rootsOn && <VaultNav list={vaults.list} cur={vaultOn ? vault : null} onOpen={openVault} onNew={() => setVaultNew(true)} onLocked={setVaultLocked} />}
             </nav>)}
-          <ul role="tree" className="space-y-0.5 rounded-card border border-line bg-white p-1.5 shadow-card" data-testid="library-tree">
+          {!vaultOn && <ul role="tree" className="space-y-0.5 rounded-card border border-line bg-white p-1.5 shadow-card" data-testid="library-tree">
             <li><button role="treeitem" aria-selected={cur === ''} onClick={() => setCur('')} {...dropProps('')} title={rootInfo?.path ?? rootName}
               className={cx('flex w-full items-center gap-1.5 rounded-input px-2 py-1.5 text-left text-sm data-[over]:bg-accent-100', cur === '' ? 'bg-brand-50 font-semibold text-brand-700' : 'text-ink-2 hover:bg-slate-100')}>
               <RootIcon className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{rootName}</span></button></li>
             <Tree p="" depth={0} />
-          </ul>
+          </ul>}
         </aside>
+        {vaultOn ? (
+          <VaultView id={vault!} onChanged={vaults.reload}
+            onGone={(why) => { if (why === 'missing') toast.info('볼 수 없거나 없어진 보관함입니다 — 회사 공통을 엽니다'); vaults.reload(); pickRoot('company'); }} />
+        ) : (
         <section className="min-w-0 flex-1 space-y-2">
           {/* 경로 · 검색 · 보기 */}
           <div className="flex flex-wrap items-center gap-2">
@@ -533,7 +560,10 @@ export default function LibraryPage() {
           </DropZone>
           {data && !data.aiOrganize && <p className="text-xs text-ink-3">올린 파일은 회사가 고친 정리 규칙(파일명)으로 자동 정리됩니다. 내장 AI 가 켜지면 내용까지 보고 정리합니다.</p>}
         </section>
+        )}
       </div>
+      {vaultNew && <NewVaultModal onClose={() => setVaultNew(false)} onMade={(id) => { setVaultNew(false); vaults.reload(); openVault(id); }} />}
+      {vaultLocked && <LockedVaultModal v={vaultLocked} onClose={() => setVaultLocked(null)} onTaken={(id) => { setVaultLocked(null); vaults.reload(); openVault(id); }} />}
 
       <Modal open={!!dlg} onClose={() => setDlg(null)} title={dlg?.kind === 'new' ? `새 폴더 — ${here} 안에` : dlg?.kind === 'doc' ? `새 문서 — ${here} 안에` : dlg?.kind === 'rename' ? '폴더 이름 바꾸기' : `${sel.size}개 옮기기`}>
         {dlg && (
