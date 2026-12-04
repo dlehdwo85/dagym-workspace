@@ -55,6 +55,7 @@ import { sheetBack1127 } from './sheetBack1127.step.mjs';
 import { refBoard1178 } from './refBoard1178.step.mjs';
 import { mktReq1130 } from './mktReq1130.step.mjs';
 import { libFilter1201 } from './libFilter1201.step.mjs';
+import { hqRequest } from './hqRequest.step.mjs';
 import { orgTree } from './orgTree.step.mjs';
 import { teamDelete } from './teamDelete.step.mjs';
 import { reviewFlow } from './reviewFlow.step.mjs';
@@ -2759,6 +2760,7 @@ await step('#180 검토 흐름(대표 12/04 확정 B)·#182 숨은 상위·선�
 await step('영업 S2 1차(대표 14:15): 허브 일괄 [영업 진행으로] → 업무 자동 → 홈 오늘 할 일 7묶음·요약 타일·진행표 → 업무 영업 원천 배지 → 계약만료·재입찰', () => salesTodo({ owner, ctx, sql, BASE, SHOTS }));
 await step('영업 S2 2차(감사 1-13~1-16): 새 리드 13칸·비슷한 거래처 경고 → 칩·정렬·보기·CSV → 상세 업무 탭·타임라인·상담 다음 연락일 → 제안·계약·ROI → 삭제(사유)', () => salesLeads2({ owner, ctx, sql, BASE, SHOTS }));
 await step('소개 사이트(대표 16:45): / 랜딩(H1·무료로 시작·앱·세 공간·AI·3단계·요금 14일 무료 체험·문의·계정 삭제·JSON-LD·OG·UTM·클릭 이벤트·390) → 로그인하면 홈', () => landing({ browser, owner, BASE, SHOTS }));
+await step('#183 대표 12/04: 검토 필수 켜고 끄기(요청자) · 현장 직원 → 본사 직원 업무 요청(담당자 고르기에만 본사 사람) · 업무 줄 표시(본사 요청·본사에 요청·검토 필수, 휴대폰은 아이콘만) · 1366/390 겹침 0', () => hqRequest({ owner, staff, ctx, sql, BASE, SHOTS }));
 await step('앱 받기(대표 11/20): 소개 [앱 다운로드] → /app(PC QR) · 휴대폰 브라우저 띠 → Google Play 단추 · 아이폰 홈 화면 추가 안내 · 앱 안에는 없음 · 초대 창 안내 문구 · 휴대폰 초대 수락 뒤 [앱 받기]', () => appGet({ browser, owner, BASE, SHOTS, sql }));
 await step('#949 입찰 공고 아침 메일 무료 구독 소개 페이지: 폼(이메일·지역·분야·동의) → [무료로 받기] → 신청됨 · 방문 1번 · 가격 숫자 없음', () => bidAlerts949({ browser, BASE, SHOTS, sql }));
 await step('#948 속도 정기 검침: 화면 비콘(첫 표시·목록 표시) → 플랫폼 운영 › 속도(느린 곳 상위 5 · 7곳 7일 막대 · 실제 화면 표 · 휴대폰 폭)', () => perf948({ owner, ctx, sql, BASE, SHOTS }));

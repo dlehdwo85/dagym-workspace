@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import { useSheetBack } from './backClose';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { ArrowUpDown, Bell, CalendarCheck, CalendarDays, Check, Mic, Plus, Repeat, UserRound, X } from 'lucide-react';
+import { ArrowUpDown, Bell, CalendarCheck, CalendarDays, Check, Mic, Plus, Repeat, ShieldCheck, UserRound, X } from 'lucide-react';
 import { recurPresets } from './pickers';
 import { parseTaskText } from '@/lib/nlparse';
 import { correctVoice, learnVoice, listen, voiceAvailable, voiceErrorToast } from './voice';
 import { TimePick } from './DateTimePickers';
 import { api, broadcastRefresh, useApi } from './client';
-import { useSession } from './session';
+import { useSession, useTaskPeople, type TaskPerson } from './session';
 import { Avatar, Button, DueChip, Modal, cx, inputCls, toast, todayStr } from './ui';
 import { showTask } from './TaskPanelHost';
 
@@ -141,14 +141,20 @@ export function DuePicker({ value, onChange, status, label = '마감일', compac
   );
 }
 
+const byMeThenName = (me: string) => (a: { id: string; name: string }, b: { id: string; name: string }) => (a.id === me ? -1 : b.id === me ? 1 : a.name.localeCompare(b.name, 'ko'));
+/** 대표 12/04: 내 사람 목록 밖의 본사 사람(업무 요청 전용)에 붙는 작은 표시 — 이 사람의 다른 업무·일정은 보이지 않는다 */
+export function HqTag({ p }: { p: TaskPerson }) {
+  return p.ask ? <span className="shrink-0 rounded bg-slate-100 px-1 text-[10.5px] font-medium text-ink-2" data-testid="hq-tag" title="본사 직원 — 업무를 요청할 수 있어요(이 사람의 다른 업무는 보이지 않습니다)">본사</span> : null;
+}
 /** 담당자 칩: 아바타를 누르면 사람 선택. role="요청자"면 요청자(업무를 부여한 사람) 선택 — 이름이 함께 보이는 작은 칩 */
 export function AssigneePicker({ value, name, onChange, size = 24, role = '담당자', withName }: { value: string | null | undefined; name?: string | null; onChange: (id: string | null) => void; size?: number; role?: '담당자' | '요청자'; withName?: boolean }) {
   const { dir, user } = useSession();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
-  const people = [...dir.users].sort((a, b) => (a.id === user.id ? -1 : b.id === user.id ? 1 : a.name.localeCompare(b.name, 'ko')));
+  const all = useTaskPeople(); // 대표 12/04: 담당자 고르기에는 본사 사람도(업무 요청) — 요청자 고르기는 내 사람 목록 그대로
+  const people = [...(role === '담당자' ? all : dir.users)].sort(byMeThenName(user.id));
   const shown = people.filter((u) => !q || u.name.includes(q) || (u.title ?? '').includes(q));
-  const cur = dir.users.find((u) => u.id === value);
+  const cur = all.find((u) => u.id === value);
   const ref = useRef<HTMLButtonElement>(null);
   return (
     <span className="relative inline-flex">
@@ -161,7 +167,7 @@ export function AssigneePicker({ value, name, onChange, size = 24, role = '담�
         <div className="max-h-60 overflow-y-auto">
           {shown.map((u) => (
             <button key={u.id} type="button" onClick={() => { onChange(u.id); setOpen(false); }} className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-sm hover:bg-slate-50">
-              <Avatar id={u.id} name={u.name} size={22} /><span className="flex-1">{u.name}{u.id === user.id ? ' (나)' : ''} <RoleBadge role={u.role} guest={u.is_demo} />{u.title && <span className="text-xs text-ink-3"> · {u.title}</span>}</span>{u.id === value && <Check className="size-4 text-accent-600" />}
+              <Avatar id={u.id} name={u.name} size={22} /><span className="min-w-0 flex-1">{u.name}{u.id === user.id ? ' (나)' : ''} <RoleBadge role={u.role} guest={u.is_demo} />{u.title && <span className="text-xs text-ink-3"> · {u.title}</span>}</span><HqTag p={u} />{u.id === value && <Check className="size-4 text-accent-600" />}
             </button>
           ))}
         </div>
@@ -173,19 +179,20 @@ export function AssigneePicker({ value, name, onChange, size = 24, role = '담�
 
 /** V12 5번: 담당자 여러 명(체크). 대표 10/23 #475: 2명 이상이면 기본 = 한 업무를 함께 담당(첫 사람 = 주 담당), '각자 1건씩'도 고를 수 있음. 빈 배열 = 담당자 없음 */
 export function MultiAssigneePicker({ values, onChange, mode = 'together', onMode }: { values: string[]; onChange: (ids: string[]) => void; mode?: 'together' | 'each'; onMode?: (m: 'together' | 'each') => void }) {
-  const { dir, user } = useSession();
+  const { user } = useSession();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const ref = useRef<HTMLButtonElement>(null);
-  const people = [...dir.users].sort((a, b) => (a.id === user.id ? -1 : b.id === user.id ? 1 : a.name.localeCompare(b.name, 'ko')));
+  const all = useTaskPeople();
+  const people = [...all].sort(byMeThenName(user.id));
   const shown = people.filter((u) => !q || u.name.includes(q) || (u.title ?? '').includes(q));
-  const names = values.map((id) => dir.users.find((u) => u.id === id)?.name ?? '').filter(Boolean);
+  const names = values.map((id) => all.find((u) => u.id === id)?.name ?? '').filter(Boolean);
   const label = !values.length ? '없음' : values.length === 1 ? names[0] : `${names[0]} 외 ${values.length - 1}명`;
   return (
     <span className="relative inline-flex">
       <button ref={ref} type="button" onClick={(e) => { e.stopPropagation(); setOpen(!open); setQ(''); }} onPointerDown={(e) => e.stopPropagation()} aria-label={`담당자: ${label}`} aria-haspopup="dialog" aria-expanded={open}
         className="inline-flex max-w-full items-center gap-1 rounded-full py-0.5 pl-0.5 pr-2 text-xs text-ink-2 hover:bg-slate-100" data-testid="assignee-picker">
-        <Avatar id={values[0] ?? null} name={names[0] ?? null} size={20} /><span className="truncate">{label}{values.length === 1 && dir.users.find((u) => u.id === values[0])?.title && <span className="hidden text-ink-3 sm:inline"> · {dir.users.find((u) => u.id === values[0])!.title}</span>}</span>
+        <Avatar id={values[0] ?? null} name={names[0] ?? null} size={20} /><span className="truncate">{label}{values.length === 1 && all.find((u) => u.id === values[0])?.title && <span className="hidden text-ink-3 sm:inline"> · {all.find((u) => u.id === values[0])!.title}</span>}</span>
       </button>
       <Popover open={open} onClose={() => setOpen(false)} anchor={ref} title="담당자 선택 (여러 명 가능)">
         <p className="px-2 pb-1 text-[11px] text-ink-3">여러 명 선택 — 처음 고른 사람이 주 담당{onMode ? ', 기본은 한 업무를 함께 담당' : ''}</p>
@@ -197,7 +204,7 @@ export function MultiAssigneePicker({ values, onChange, mode = 'together', onMod
           {shown.map((u) => { const on = values.includes(u.id); return (
             <button key={u.id} type="button" role="menuitemcheckbox" aria-checked={on} onClick={() => onChange(on ? values.filter((x) => x !== u.id) : [...values, u.id])} className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-sm hover:bg-slate-50">
               <span className={cx('flex size-4 items-center justify-center rounded border', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300')}>{on && <Check className="size-3" />}</span>
-              <Avatar id={u.id} name={u.name} size={22} /><span className="flex-1">{u.name}{u.id === user.id ? ' (나)' : ''} <RoleBadge role={u.role} guest={u.is_demo} />{u.title && <span className="text-xs text-ink-3"> · {u.title}</span>}</span>
+              <Avatar id={u.id} name={u.name} size={22} /><span className="min-w-0 flex-1">{u.name}{u.id === user.id ? ' (나)' : ''} <RoleBadge role={u.role} guest={u.is_demo} />{u.title && <span className="text-xs text-ink-3"> · {u.title}</span>}</span><HqTag p={u} />
             </button>); })}
         </div>
         {values.length > 0 && <button type="button" onClick={() => onChange([])} className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-sm text-ink-2 hover:bg-slate-50"><UserRound className="size-4" />담당자 없음</button>}
@@ -209,10 +216,10 @@ export function MultiAssigneePicker({ values, onChange, mode = 'together', onMod
 /** #170(대표 12/03 '공동 업무 묶음 추가 줄 — 담당자 여러 명 고르기가 열린 상태로'): 함께 맡을 사람 칩이 처음부터 펼쳐져 있음.
  *  누르면 고름·다시 누르면 뺌, 처음 고른 사람 = 주 담당. 사람이 많으면 이름 검색, 칸은 높이 제한(안에서 스크롤) */
 function CollabPeople({ values, onChange, nudge }: { values: string[]; onChange: (ids: string[]) => void; nudge: number }) {
-  const { dir, user } = useSession();
+  const { user } = useSession();
   const [q, setQ] = useState('');
   const box = useRef<HTMLDivElement>(null);
-  const people = [...dir.users].sort((a, b) => (a.id === user.id ? -1 : b.id === user.id ? 1 : a.name.localeCompare(b.name, 'ko')));
+  const people = [...useTaskPeople()].sort(byMeThenName(user.id));
   const shown = people.filter((u) => !q || u.name.includes(q) || (u.title ?? '').includes(q));
   // 한 명만 고르고 저장을 누르면: 칸을 보이게 하고 아직 안 고른 첫 사람에 초점
   useEffect(() => { if (!nudge || !box.current) return; box.current.scrollIntoView({ block: 'nearest' }); (box.current.querySelector('button[aria-pressed="false"]') as HTMLButtonElement | null)?.focus(); }, [nudge]);
@@ -228,7 +235,7 @@ function CollabPeople({ values, onChange, nudge }: { values: string[]; onChange:
           <button key={u.id} type="button" aria-pressed={on} onClick={() => onChange(on ? values.filter((x) => x !== u.id) : [...values, u.id])} data-testid="collab-person"
             title={i === 0 ? '주 담당' : undefined}
             className={cx('inline-flex h-9 min-w-0 max-w-[11rem] shrink-0 items-center gap-1.5 rounded-full border pl-1 pr-2.5 text-xs sm:h-8', on ? 'border-brand-600 bg-brand-50 font-semibold text-brand-700' : 'border-line bg-white text-ink-2 hover:bg-slate-50')}>
-            <Avatar id={u.id} name={u.name} size={22} /><span className="min-w-0 truncate">{u.name}{u.id === user.id ? ' (나)' : ''}</span>
+            <Avatar id={u.id} name={u.name} size={22} /><span className="min-w-0 truncate">{u.name}{u.id === user.id ? ' (나)' : ''}</span><HqTag p={u} />
             {on && <Check className="size-3.5 shrink-0" aria-hidden />}
           </button>); })}
         {!shown.length && <span className="text-xs text-ink-3">찾는 사람이 없습니다</span>}
@@ -342,6 +349,7 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
   const [dueTime, setDueTime] = useState<string | null>(null);
   const [remind, setRemind] = useState<number[] | null>(null);
   const [priority, setPriority] = useState<string>('normal');
+  const [reviewReq, setReviewReq] = useState(false); // 대표 12/04 결정 2): 업무별 '검토 필수' — 요청자가 만들 때 켬(기본 꺼짐)
   const [proj, setProj] = useState<{ id: string; name: string } | null>(null); // 검수 20: "#프로젝트" 인식
   const projList = useApi<{ projects: { id: string; name: string }[] }>(projectId === undefined ? '/api/projects' : null);
   const [busy, setBusy] = useState(false);
@@ -350,6 +358,7 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
   const [pickKey, setPickKey] = useState(0);
   const needMore = !!collab && assignees.length < 2;
   const { dir } = useSession();
+  const taskPeople = useTaskPeople();
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   // 한글 입력: 조합 중 Enter 는 글자만 확정되고 다시 Enter 가 오지 않는 브라우저(Chrome)가 있어, 조합이 끝나면 대신 저장
@@ -365,12 +374,12 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
     try {
       const multi = assignees.length > 1;
       const each = multi && multiMode === 'each';
-      const r = await api('/api/tasks', { body: { title: autoTitle(t), priority, assigneeId: assignee, ...(each ? { assigneeIds: assignees } : multi ? { coAssigneeIds: assignees.slice(1) } : {}), requestedById: user.id, dueDate: keepRrule && !due ? todayStr() : due, dueTime: due ? dueTime : null, recurrenceRule: keepRrule, reminderMinutes: remind, projectId: projectId ?? proj?.id ?? null, sectionId: sectionId ?? null, approvalRequired: false /* 대표 11/18: 검토는 완료의 조건이 아님 — 만들 때 '검토 필수' 칩(#410 ③)은 뺌 */ } });
-      markNew(r.id); setRemind(null); setPriority('normal'); setProj(null);
-      const who = each ? `${assignees.length}명 각각` : multi ? `${assignees.length}명 함께 담당으로` : assignee ? (assignee === user.id ? '나' : `${dir.users.find((u) => u.id === assignee)?.name ?? ''}님`) : '담당자 없이';
+      const r = await api('/api/tasks', { body: { title: autoTitle(t), priority, assigneeId: assignee, ...(each ? { assigneeIds: assignees } : multi ? { coAssigneeIds: assignees.slice(1) } : {}), requestedById: user.id, dueDate: keepRrule && !due ? todayStr() : due, dueTime: due ? dueTime : null, recurrenceRule: keepRrule, reminderMinutes: remind, projectId: projectId ?? proj?.id ?? null, sectionId: sectionId ?? null, approvalRequired: false /* 대표 11/18: 검토는 완료의 조건이 아님(옛 칸) */, reviewRequired: reviewReq && assignees.some((a) => a !== user.id) /* 대표 12/04: 요청자가 켠 업무만(내가 나에게 주는 업무는 서버가 무시) */ } });
+      markNew(r.id); setRemind(null); setPriority('normal'); setProj(null); setReviewReq(false);
+      const who = each ? `${assignees.length}명 각각` : multi ? `${assignees.length}명 함께 담당으로` : assignee ? (assignee === user.id ? '나' : `${taskPeople.find((u) => u.id === assignee)?.name ?? ''}님`) : '담당자 없이';
       toast.ok(`${who}에게 추가됨: ${t}${assignee && assignee !== user.id ? '. 담당자에게 알렸습니다' : assignee ? '. 본인 업무는 마감 때 알려 드립니다' : ''}`, { label: '보기', run: () => showTask(r.id, (h) => router.push(h)) });
       broadcastRefresh(); onCreated?.(r.id); noteAway(r);
-      if (!r.away?.length && assignee && assignee !== user.id && due) warnAway(assignee, due, dir.users.find((u) => u.id === assignee)?.name ?? '담당자');
+      if (!r.away?.length && assignee && assignee !== user.id && due) warnAway(assignee, due, taskPeople.find((u) => u.id === assignee)?.name ?? '담당자');
     } catch (e: any) {
       // 저장 실패: 입력값을 되살리고 이유를 줄 아래에 표시 (조용히 사라지지 않게)
       setTitle((cur) => cur || t); setRrule(keepRrule);
@@ -436,6 +445,7 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
           <RepeatChip value={rrule} anchorDate={due} onChange={back(setRrule)} />
           <BellChip value={remind} onChange={setRemind} />
           <PriorityPicker value={priority} onChange={back(setPriority)} />
+          {assignees.some((a) => a !== user.id) && <ReviewChip value={reviewReq} onChange={back(setReviewReq)} />}
           {proj && <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs" data-testid="inline-project">#{proj.name}<button type="button" aria-label="프로젝트 빼기" onClick={() => setProj(null)}>×</button></span>}
         </div>
       )}
@@ -446,6 +456,17 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
       )}
       {err && <p className="px-3 pb-2 pl-12 text-xs font-medium text-red-600" role="alert">{err} — 입력한 내용은 그대로 있습니다. 저장(Enter)을 다시 눌러 주세요.</p>}
     </form>
+  );
+}
+
+/** 대표 12/04 결정 2): '검토 필수' 켜기 칩 — 켜면 담당자의 [완료]가 요청자 검토 요청으로 간다(요청자가 [완료 확인]하면 끝). 남에게 주는 업무에만 보임 */
+export function ReviewChip({ value, onChange, className }: { value: boolean; onChange: (v: boolean) => void; className?: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={value} aria-label={`검토 필수 ${value ? '끄기' : '켜기'}`} data-testid="review-chip" title="켜면 담당자가 끝냈을 때 내가 확인해야 완료됩니다"
+      onClick={() => onChange(!value)}
+      className={cx('inline-flex min-h-7 items-center gap-1 rounded-full px-2 py-0.5 text-xs ring-1', value ? 'bg-brand-50 font-semibold text-brand-700 ring-brand-200' : 'bg-white text-ink-2 ring-slate-200 hover:bg-slate-50', className)}>
+      <ShieldCheck className="size-3.5 shrink-0" aria-hidden />검토 필수{value && <Check className="size-3 shrink-0" aria-hidden />}
+    </button>
   );
 }
 

@@ -12,7 +12,7 @@ import { useRouter } from 'next/navigation';
 import { useInApp } from '@/components/inApp';
 import { showTask } from '@/components/TaskPanelHost';
 import { api, broadcastRefresh, useApi } from '@/components/client';
-import { useSession } from '@/components/session';
+import { useSession, useTaskPeople } from '@/components/session';
 import { AlertTriangle, BadgeCheck, Globe2, Bell, Building2, CalendarCheck, CalendarClock, CalendarDays, CalendarPlus, CalendarRange, Camera, Check, ChevronDown, ChevronRight, CircleCheck, Clock, Copy, CornerDownRight, Flag, FolderKanban, Hash, Hourglass, LayoutTemplate, Link2, ListFilter, Lock, Lock as LockIcon, MapPin, Maximize2, Megaphone, Merge, MessageCircle, MessageSquareText, MoreHorizontal, Paperclip, Percent, Plus, Repeat, Rows3, Shapes, ShieldCheck, SmilePlus, Stamp, Tag, Timer, Trash2, Type, type LucideIcon, UserRound, Users, X } from 'lucide-react';
 import { Avatar, Button, personLabel, PriorityTag, DueChip, ErrorBox, Field, IconButton, Modal, Skeleton, STATUS_TONE, StatusBadge, cx, fmtDateTime, fmtMinutes, fmtNum, fmtTimeRange, inputCls, toast, todayStr } from '@/components/ui';
 import { BrandSelect, MultiUserSelect, RecurSelect, UnitSelect, UserSelect } from '@/components/pickers';
@@ -56,6 +56,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
   // #242(대표 10/24 '창 닫기·돌아가기를 누르면 다른 화면으로 넘어가지 않게'): 전체 화면 닫기 = 직전 화면(앱 안에서 옮겨 왔으면 뒤로가기), 새 탭·링크로 바로 연 경우만 업무 목록
   const closePage = () => { if (((window as any).__wosNav ?? 0) > 1 && window.history.length > 1) router.back(); else router.push('/tasks'); };
   const { user, dir, features, menus, spaces } = useSession();
+  const taskPeople = useTaskPeople(); // 대표 12/04: 담당자 이름 찾기에는 본사 사람(업무 요청 전용)도
   const salesOn = (spaces ?? []).includes('sales'); // #1143: 영업 출처 정보·질문은 영업 공간을 쓰는 사람에게만
   const [mailDraft, setMailDraft] = useState<AssistDraft | null>(null); // V28-1 업무 AI 비서 초안 → 시안 창
   const { data, error, loading, reload, setData } = useApi<any>(`/api/tasks/${id}`);
@@ -199,7 +200,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
   if (!data) return null;
   const t = data.task;
   const perms = data.perms;
-  const userName = (uid: string | null) => dir.users.find((u) => u.id === uid)?.name ?? '';
+  const userName = (uid: string | null) => taskPeople.find((u) => u.id === uid)?.name ?? '';
   // 대표 #794: 같이 받은 업무(각자 1건씩)의 댓글도 한 흐름 — 다른 업무에서 쓴 댓글은 '○○ 업무에서' 꼬리
   const mateName = new Map<string, string>((data.batchMates ?? []).map((b: any) => [b.id, b.assignee_name ?? '담당자 없음']));
   const comments: any[] = data.comments.map((c: any) => (c.task_id && c.task_id !== id ? { ...c, from_name: mateName.get(c.task_id) ?? '같이 받은' } : c));
@@ -330,9 +331,11 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
   const isTaskOwner = (t.assignee_id ?? t.requested_by ?? t.created_by) === user.id || (multi && !!myPart);
   const reviewerLabel = reviewer ? `${reviewer.id === t.requested_by ? '요청자' : '검토 담당'} ${reviewer.name}님` : '검토자';
   // 393차(대표 11/13) + 대표 11/18 '검토는 담당자가 필요시에 요청하는 것이지 완료의 조건으로 두지는 않는다': 검토를 기다리는 중에도 담당자가 바로 [완료](서버와 같은 기준 — 결재선 업무만 예외)
-  // 대표 12/04 확정 B: 업무별 '검토 필수'(review_required) — 켜진 업무는 담당자의 [완료]가 검토 요청으로(서버와 같은 기준). 켜는 칸은 대표 확인 뒤에 화면에 냄
+  // 대표 12/04 확정 B: 업무별 '검토 필수'(review_required) — 켜진 업무는 담당자의 [완료]가 검토 요청으로(서버와 같은 기준). 켜는 칸은 대표 12/04 결정 2)로 속성 칸에 둠
   const reviewerOf: string | null = t.requested_by ?? t.created_by ?? null;
   const mustReview = !!t.review_required && !t.approval_line_id && !!reviewerOf && reviewerOf !== t.assignee_id && reviewerOf !== user.id;
+  // 켜고 끄기 = 요청자(없으면 만든 사람)·관리자(서버 perms.approve 와 같은 기준). 끝난 업무에는 칸을 잠그지 않음(다시 열 때를 대비)
+  const canSetReview = reviewerOf === user.id || !!perms.approve;
   const finishNoReview = t.status === 'review' && isTaskOwner && !isReviewer && !t.approval_line_id && !mustReview;
   // 대표 12/04 확정 B(나): 요청자(없으면 만든 사람)는 담당자가 끝낸 업무를 [다시 열기] — 사유를 적으면 담당자에게 알림(서버 requesterReopen 과 같은 기준)
   const requesterOnly = reviewerOf === user.id && !!t.assignee_id && !isTaskOwner;
@@ -786,7 +789,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
                 담당자 본인(재배정 권한 없음)은 [다른 사람에게 넘기기](요청자 승인). 담당자가 여럿이면 각자 [내 몫 완료] → 모두 끝나면 업무 완료 */}
             <Prop icon={UserRound} label="담당자" hint={multi ? '각자 완료 · 모두 끝나면 완료' : undefined} asDiv>
               <Assignees t={t} canEdit={!!perms.coAssign} onPatch={patch}
-                onAdded={(v) => { if (v !== user.id && t.due_date) warnAway(v, t.due_date, dir.users.find((x) => x.id === v)?.name ?? '담당자'); }}
+                onAdded={(v) => { if (v !== user.id && t.due_date) warnAway(v, t.due_date, taskPeople.find((x) => x.id === v)?.name ?? '담당자'); }}
                 extra={!perms.coAssign && perms.handoff && t.assignee_id === user.id ? <UserSelect className={ghostCls} value={null} placeholder="다른 사람에게 넘기기" ariaLabel="다른 사람에게 넘기기" onChange={async (v) => {
                     if (!v || v === t.assignee_id) return;
                     const note = prompt(`${dir.users.find((x) => x.id === v)?.name ?? ''}님에게 넘기기를 요청자에게 요청할까요? (사유, 선택)`);
@@ -804,6 +807,20 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
             <Prop icon={Megaphone} label="요청자">
               <span className="flex pl-2 items-center gap-1.5" data-testid="detail-requester"><Avatar id={t.requested_by} name={t.requested_by_name} size={22} /><UserSelect className={ghostCls} value={t.requested_by} onChange={(v) => patch({ requestedById: v })} /></span>
             </Prop>
+            {/* 대표 12/04 결정 2): 업무별 '검토 필수' — 요청자(없으면 만든 사람)·관리자가 켜고 끔. 켜면 담당자의 [완료]가 요청자 검토 요청으로 간다. 결재선 업무는 결재로 가므로 칸 없음 */}
+            {!t.approval_line_id && (canSetReview || t.review_required) && (
+              <Prop icon={ShieldCheck} label="검토 필수" hint={t.review_required ? '완료 전 요청자 확인' : '끄면 담당자가 바로 완료'} asDiv>
+                <span className="flex items-center gap-2 pl-2" data-testid="detail-review-required">
+                  {canSetReview
+                    ? <button type="button" role="switch" aria-checked={!!t.review_required} aria-label={`검토 필수 ${t.review_required ? '끄기' : '켜기'}`} data-testid="review-required-toggle"
+                        className={cx('relative h-6 w-11 shrink-0 rounded-full transition-colors', t.review_required ? 'bg-brand-600' : 'bg-slate-300')}
+                        onClick={() => patch({ reviewRequired: !t.review_required }, t.review_required ? '검토 필수를 껐습니다 — 담당자가 바로 완료할 수 있어요' : '검토 필수를 켰습니다 — 담당자의 완료는 요청자 확인 뒤에 끝납니다')}>
+                        <span className={cx('absolute top-0.5 size-5 rounded-full bg-white shadow transition-all', t.review_required ? 'left-[22px]' : 'left-0.5')} /></button>
+                    : null}
+                  <span className="text-[13px] text-ink-2" data-testid="review-required-state">{t.review_required ? '켜짐' : '꺼짐'}</span>
+                </span>
+              </Prop>
+            )}
             <Prop icon={CalendarDays} label="마감일">
               {/* 값이 없으면 "마감일 없음" 칩 하나, 누르면 빠른 선택·달력. 시각은 날짜를 정한 뒤에만 */}
               <span className="flex pl-2 flex-wrap items-center gap-1.5" data-testid="detail-due" data-value={t.due_date ?? ''}>
