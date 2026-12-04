@@ -564,7 +564,8 @@ const meaningful = (t: string) => !GENERIC.test(t) && !/\d{3,}/.test(t) && !/^\d
 export const framesInput = z.array(z.string().max(400_000).regex(/^[A-Za-z0-9+/=]+$/)).max(2).optional().catch(undefined);
 /** 회사 브랜드(마케팅 브랜드 이름·다른 표기 — brandAliases, 주소 이름 빼고)가 파일 이름·제목·사진 설명에 있으면 그 브랜드. 코드에 회사 낱말을 두지 않음.
  *  영문은 앞뒤에 영문·숫자가 붙지 않을 때(abc_로고 O · abcd X), 두 글자 한글은 앞뒤에 한글이 붙지 않을 때만(일반 낱말과 구분) */
-async function brandMatcher(tenant: string): Promise<(hay: string) => string[]> {
+type BrandFn = ((hay: string) => string[]) & { exact?: (seg: string) => boolean };
+async function brandMatcher(tenant: string): Promise<BrandFn> {
   const { brandAliases } = await import('./mktQuality');
   const rows = await db()<{ name: string; facts: unknown; feed: unknown }[]>`select name, facts, feed from mkt_brands where tenant = ${tenant}`.catch(() => []);
   const re = (w: string) => {
@@ -572,8 +573,31 @@ async function brandMatcher(tenant: string): Promise<(hay: string) => string[]> 
     const g = /[A-Za-z]/.test(w) ? 'A-Za-z0-9' : [...w].length >= 3 ? '' : '가-힣';
     return new RegExp(g ? `(?<![${g}])${esc}(?![${g}])` : esc, 'i');
   };
-  const sets = rows.map((b) => brandAliases(b, { site: false })).filter((all) => all.length).map((all) => ({ name: all[0], res: all.map(re) }));
-  return (hay: string) => [...new Set(sets.filter((b) => b.res.some((r) => r.test(hay))).map((b) => b.name))];
+  const sets = rows.map((b) => brandAliases(b, { site: false })).filter((all) => all.length).map((all) => ({ name: all[0], all: all.map((a) => a.toLowerCase()), res: all.map(re) }));
+  const fn = (hay: string) => [...new Set(sets.filter((b) => b.res.some((r) => r.test(hay))).map((b) => b.name))];
+  /** 폴더 이름 한 칸이 브랜드 이름(다른 표기) 그 자체인지 — '바디랩' 은 브랜드 폴더, '바디랩 두정점 자료' 는 사람이 이름 붙인 묶음 */
+  return Object.assign(fn, { exact: (seg: string) => { const k = seg.trim().toLowerCase(); return sets.some((b) => b.all.includes(k)); } });
+}
+/**
+ * #176(데스크톱 12/04 — '두정점 아크로텔 자료' 2건이 '운영실 자료/바디랩'으로 남음): 경로에 브랜드 이름이 없는 사람이 만든 폴더인데
+ * 그 안 자료(이름·태그·사진 설명) 대부분이 한 브랜드면 그 브랜드의 자료 묶음 — 3개 이상·절반 이상
+ */
+const BUNDLE_MIN = 3;
+async function bundleOf(tenant: string, folders: string[], brandsIn: BrandFn): Promise<Map<string, string[]>> {
+  const want = [...new Set(folders)].filter((f) => f && !brandsIn(f).length);
+  const out = new Map<string, string[]>();
+  if (!want.length) return out;
+  const rows = await db()<{ folder: string; hay: string }[]>`select folder, concat_ws(' ', file_name, title, array_to_string(tags, ' '), vision->>'caption',
+      (select string_agg(x, ' ') from jsonb_array_elements_text(case when jsonb_typeof(vision->'tags') = 'array' then vision->'tags' else '[]'::jsonb end) x)) as hay
+    from library_files where tenant = ${tenant} and folder = any(${want}::text[]) and deleted_at is null limit 20000`;
+  const by = new Map<string, { n: number; b: Map<string, number> }>();
+  for (const r of rows) {
+    const g = by.get(r.folder) ?? { n: 0, b: new Map<string, number>() }; g.n++;
+    for (const b of brandsIn(r.hay ?? '')) g.b.set(b, (g.b.get(b) ?? 0) + 1);
+    by.set(r.folder, g);
+  }
+  for (const [f, g] of by) { const hit = [...g.b].filter(([, n]) => n >= BUNDLE_MIN && n * 2 >= g.n).map(([b]) => b); if (hit.length) out.set(f, hit); }
+  return out;
 }
 
 /** 12/03 데스크톱 다시 분류 검토(보류 권고 ①~⑥): AI 가 옮기자고 해도 그대로 두는 경우 — 이유 한 줄(null = 옮겨도 됨).
@@ -581,8 +605,10 @@ async function brandMatcher(tenant: string): Promise<(hay: string) => string[]> 
 const DATE_SEG = /^(\d{4}([-._/]\d{1,2}([-._/]\d{1,2})?)?|\d{6}|\d{8}|\d{4}년(\s*\d{1,2}월)?(\s*\d{1,2}일)?|\d{1,2}월(\s*\d{1,2}일)?)(\s|$|[_(\-])/;
 const BUNDLE_SEG = /(고정|묶음|모음|보관)/;
 const QUOTE_DOC = /(산출|견적|제안|내역서)/;
+/** #176 입찰 자료(현장설명회 조사·위탁운영 공고 등) — 지원사업 폴더가 아니라 입찰 쪽 */
+const BID_DOC = /(입찰|현장\s*설명|현설|위탁\s*운영|투찰|개찰|조달|나라장터)/;
 type HoldFile = { folder: string; source: string | null; file_name: string; title: string | null; tags: string[] | null; vision?: { caption?: string; tags?: string[] } | null };
-export function moveHold(f: HoldFile, to: string, confidence: number, brandsIn: (hay: string) => string[]): string | null {
+export function moveHold(f: HoldFile, to: string, confidence: number, brandsIn: BrandFn, bundle: string[] = []): string | null {
   if (!to || to === f.folder) return null;
   // ⑤ 업무에 붙은 파일(업무 첨부/…)은 업무 화면에서 찾으므로 옮기지 않는다
   if (f.source === 'task_attach') return '업무에 붙은 파일은 그대로(업무 첨부)';
@@ -596,12 +622,23 @@ export function moveHold(f: HoldFile, to: string, confidence: number, brandsIn: 
   if (lost.length) return `${lost.join('·')} 묶음은 다른 곳으로 흩지 않음`;
   const tagB = brandsIn((f.tags ?? []).join(' '));
   if (tagB.length && toB.length && !toB.some((b) => tagB.includes(b))) return `${tagB.join('·')} 자료라 다른 브랜드 폴더로 옮기지 않음`;
+  // ①-2(#176) 사람이 이름 붙인 브랜드 자료 묶음 폴더('○○ 두정점 자료' · 경로에 브랜드는 없어도 자료 대부분이 한 브랜드)는 같은 브랜드 폴더로도 흩지 않는다(그 안 하위 폴더로는 됨).
+  //   그 묶음에 다른 브랜드 자료가 잘못 들어온 것만 옮길 수 있음
+  const seg = f.folder.split('/').pop()?.trim() ?? '';
+  const named = seg && brandsIn.exact && !brandsIn.exact(seg) ? brandsIn(seg) : [];
+  const pack = named.length ? named : bundle;
+  if (pack.length && !to.startsWith(`${f.folder}/`)) {
+    const own = brandsIn(`${f.file_name} ${f.title ?? ''} ${(f.tags ?? []).join(' ')} ${f.vision?.caption ?? ''} ${(f.vision?.tags ?? []).join(' ')}`);
+    if (!own.length || own.some((b) => pack.includes(b))) return `${pack.join('·')} 자료 묶음('${seg}')은 그대로 — 같은 브랜드 폴더로도 흩지 않음`;
+  }
   // ③ 브랜드 단서(파일 이름·제목·태그·AI 사진 설명) 없이 브랜드 폴더로 옮기는 것은 확신이 높을 때만
   const evid = brandsIn(`${f.file_name} ${f.title ?? ''} ${(f.tags ?? []).join(' ')} ${f.vision?.caption ?? ''} ${(f.vision?.tags ?? []).join(' ')}`);
   const extra = toB.filter((b) => !evid.includes(b));
   if (extra.length && confidence < BRAND_MOVE_MIN) return `${extra.join('·')} 단서가 없고 확신 ${Math.round(confidence * 100)}% — 그 브랜드 폴더로 옮기지 않음`;
   // ⑥ 견적·산출내역·제안 자료는 재무 폴더가 아니라 견적·제안서 쪽
   if (QUOTE_DOC.test(`${f.file_name} ${f.title ?? ''}`) && /^(재무|회계|세무|정산|finance)/i.test(to.split('/')[0].trim())) return '견적·산출·제안 자료는 재무 폴더로 옮기지 않음(견적·제안서)';
+  // ⑦(#176) 입찰·현장설명회 자료는 지원사업 폴더가 아님
+  if (BID_DOC.test(`${f.file_name} ${f.title ?? ''}`) && to.split('/').some((x) => /지원\s*사업/.test(x))) return '입찰·현장설명 자료는 지원사업 폴더로 옮기지 않음(입찰 쪽)';
   return null;
 }
 /** ③ 브랜드 단서 없이 브랜드 폴더로 옮길 때 필요한 확신 */
@@ -621,7 +658,7 @@ const ORG_SYSTEM = `회사 자료실 정리 담당입니다. 파일 하나의 �
 - 회사가 직접 고친 예시가 있으면 그 규칙(같은 종류는 같은 폴더)을 우선 따르세요. 단, KakaoTalk_·IMG_·DSC·Screenshot·날짜·번호처럼 카메라·메신저가 붙인 이름은 단서가 아닙니다 — 이름 모양만 같은 예시를 따르지 말고 내용을 보세요.
 - 사진·영상은 찍힌 것(현장·시설·장비·청소·행사·제품·사람)으로 폴더를 정하세요. 견적·제안서·재무·인사·계약 같은 문서 폴더에는 문서를 찍은 사진(스캔)·영수증·증빙 사진만 넣습니다. 예: 러닝머신 청소 작업 사진 → 운영/시설 같은 현장 폴더(견적·제안서 아님).
 - '지금 폴더'는 올릴 때 열려 있던 폴더일 수 있어 참고만 하세요(내용과 맞지 않으면 따르지 마세요). 단, 사람이 나눈 날짜 폴더(2026-10-22 등)·'상단 고정' 같은 묶음 폴더·브랜드 이름이 든 묶음 폴더, 업무 첨부 폴더에 있으면 지금 폴더를 그대로 답하세요.
-- 영상 원본은 '영상 장면' 폴더(영상에서 뽑은 장면 사진 자리)에 넣지 마세요. 견적·산출내역서·제안 자료는 재무가 아니라 견적·제안서 쪽입니다. 브랜드 단서(이름·글자·로고)가 없으면 브랜드 폴더로 옮기지 마세요.
+- 영상 원본은 '영상 장면' 폴더(영상에서 뽑은 장면 사진 자리)에 넣지 마세요. 견적·산출내역서·제안 자료는 재무가 아니라 견적·제안서 쪽입니다. 브랜드 단서(이름·글자·로고)가 없으면 브랜드 폴더로 옮기지 마세요. 입찰·현장설명회 공고 자료는 지원사업이 아니라 입찰 쪽입니다.
 - 태그는 3~6개, # 없이 짧게. 제목은 사람이 읽기 좋게(확장자 없이). 요약은 한 문장.
 - confidence 는 0~1, 내용을 확인하지 못했거나 애매하면 0.5 이하.
 - security(보안 등급): 매출·급여·인사·계약서·주민번호·계좌·견적 단가·정산·손익 등 민감하면 "confidential", 회사 내부용이면 "internal", 누구에게 보여도 되는 홍보물·로고면 "public".`;
@@ -707,7 +744,7 @@ export async function organizeLibraryFile(u: SessionUser, id: string, opt: { kee
   const notes: string[] = [];
   if (media && !docOk && isDocFolder(aiFolder) && aiFolder !== f.folder) { notes.push('사진·영상은 문서 폴더로 옮기지 않음(문서 스캔·영수증·증빙만)'); aiFolder = f.folder; }
   if (aiFolder !== f.folder && RANK[await folderLevel(u, aiFolder)] < RANK.edit) aiFolder = f.folder; // 권한 없는 폴더로는 옮기지 않는다
-  const held = moveHold(f, aiFolder, Math.max(0, Math.min(1, out.confidence)), brandsIn); // 12/03 보류 ①~⑥
+  const held = moveHold(f, aiFolder, Math.max(0, Math.min(1, out.confidence)), brandsIn, (await bundleOf(tenantOf(u), [f.folder], brandsIn)).get(f.folder)); // 12/03 보류 ①~⑥ · #176
   if (held) { notes.push(held); aiFolder = f.folder; }
   const misplaced = media && !docOk && isDocFolder(f.folder); // 이미(또는 올릴 때 열린) 문서 폴더에 든 사진·영상
   if (misplaced) notes.push('사진·영상이 문서 폴더에 있음 — 확인 필요');
@@ -775,11 +812,12 @@ export async function applyOrganizePreviews(u: SessionUser, ids: string[], opt: 
     and organize_preview->>'folder' is not null and deleted_at is null`; // 제안을 못 만든 것(다시 분류 실패 표시)은 빼고
   const moved: { id: string; from: string; to: string }[] = [];
   const brandsIn = await brandMatcher(tenantOf(u));
+  const packs = await bundleOf(tenantOf(u), rows.map((r) => r.folder), brandsIn);
   for (const f of rows) {
     const p = f.organize_preview as OrgResult;
     let folder = p.folder;
     if (folder !== f.folder && RANK[await folderLevel(u, folder)] < RANK.edit) folder = f.folder; // 그사이 권한이 바뀌었으면 옮기지 않음
-    if (folder !== f.folder && moveHold(f, folder, p.confidence ?? 0, brandsIn)) folder = f.folder; // 12/03 보류 ①~⑥ — 규칙 전에 만든 제안도
+    if (folder !== f.folder && moveHold(f, folder, p.confidence ?? 0, brandsIn, packs.get(f.folder))) folder = f.folder; // 12/03 보류 ①~⑥ — 규칙 전에 만든 제안도
     await applyOrganize(f.id, { folder: f.folder, title: f.title, tags: f.tags, description: f.description, ...restoreOf(f) }, { ...p, folder }, null, !!opt.confirmed);
     if (folder !== f.folder) moved.push({ id: f.id, from: f.folder, to: folder });
   }
@@ -885,9 +923,10 @@ async function reclassify(u: SessionUser, mode: 'estimate' | 'run' | 'list') {
   const rows = await sql<any[]>`select id, title, folder, file_name, mime_type, ai_confidence, organized_by, organize_preview, source, tags, vision from library_files where ${base} and organize_preview is not null
     order by created_at desc limit 1000`;
   const brandsIn = await brandMatcher(t);
+  const packs = await bundleOf(t, rows.map((r) => r.folder), brandsIn);
   return { items: rows.filter((r) => r.organize_preview?.folder != null).map((r) => {
     const p = r.organize_preview;
-    const held = moveHold(r, p.folder, p.confidence ?? 0, brandsIn); // 12/03 보류 ①~⑥ — 규칙 전에 만든 제안도 AI 를 다시 돌리지 않고 '그대로'
+    const held = moveHold(r, p.folder, p.confidence ?? 0, brandsIn, packs.get(r.folder)); // 12/03 보류 ①~⑥ — 규칙 전에 만든 제안도 AI 를 다시 돌리지 않고 '그대로'
     return { id: r.id, by: p.by, folder: held ? r.folder : p.folder, title: p.title || r.title, tags: p.tags ?? [], confidence: p.confidence ?? 0,
       note: held ? [p.note, held].filter(Boolean).join(' · ') : p.note ?? null, held: held ?? null, error: p.reason ?? null, suggestedSecurity: p.suggested,
       from: { id: r.id, title: r.title, folder: r.folder, fileName: r.file_name, mime: r.mime_type, confidence: r.ai_confidence, by: r.organized_by } };

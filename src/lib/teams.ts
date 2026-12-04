@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { db, type Sql } from './db';
-import { badRequest, notFound } from './errors';
+import { badRequest, forbidden, notFound } from './errors';
 import { audit } from './log';
 import { requireMenu } from './menuPerms';
 import { todaySeoul } from './time';
@@ -155,6 +155,11 @@ export async function updateTeam(u: SessionUser, id: string, i: Partial<z.infer<
       const [kid] = await tx<{ name: string }[]>`select name from teams where parent_id = ${id} and not archived order by name limit 1`;
       if (kid) throw badRequest(`아래 단위('${kid.name}')가 있어 보관할 수 없습니다 — 먼저 옮기거나 보관하세요`);
     }
+    // #175 되살리기: 위 단위가 보관 중이면 조직도에 안 보이므로 위 단위부터
+    if (t.archived && !i.archived && parentId) {
+      const [p] = await tx<{ name: string; archived: boolean }[]>`select name, archived from teams where id = ${parentId}`;
+      if (p?.archived) throw badRequest(`위 단위('${p.name}')가 보관 중입니다 — 위 단위를 먼저 되살리거나 [편집]에서 위 단위를 바꾸세요`);
+    }
     await tx`update teams set name = ${i.name ?? t.name}, color = ${i.color ?? t.color}, archived = ${i.archived ?? false},
       isolated = case when kind = 'team' then coalesce(${i.isolated ?? null}, isolated) else false end, default_spaces = coalesce(${i.defaultSpaces ?? null}, default_spaces) where id = ${id}`
       .catch((e: any) => { throw e?.code === '23505' ? badRequest(e?.constraint_name === 'teams_one_hq_uq' ? '본사는 회사에 1곳만 둡니다' : `같은 이름의 조직이 있습니다: ${i.name ?? t.name}`) : e; });
@@ -162,8 +167,127 @@ export async function updateTeam(u: SessionUser, id: string, i: Partial<z.infer<
     if (i.members) await syncMembers(tx as unknown as Sql, u, id, i.members, kind);
     else if (i.name) await tx`update chat_rooms set name = ${i.name} where team_id = ${id}`;
     const moved = kind === 'hq' && i.adoptTopLevel ? await adoptTop(tx as unknown as Sql, u, id) : [];
-    await audit(tx as unknown as Sql, u.id, i.archived ? 'team.archive' : 'team.update', 'team', id, { name: i.name, kind: kind !== t.kind ? kind : undefined, parentId: parentId !== t.parent_id ? parentId : undefined, members: i.members?.length, ...(moved.length ? { moved } : {}) }, ip);
+    await audit(tx as unknown as Sql, u.id, i.archived ? 'team.archive' : t.archived ? 'team.restore' : 'team.update', 'team', id, { name: i.name, kind: kind !== t.kind ? kind : undefined, parentId: parentId !== t.parent_id ? parentId : undefined, members: i.members?.length, ...(moved.length ? { moved } : {}) }, ip);
     return { ok: true, moved };
+  });
+}
+
+/**
+ * #175(대표 12/04 '부서·팀을 만들어 둔 걸 없애려는데 보관밖에 없음'): 삭제·합치기.
+ *  - 걸려 있는 것(구성원·맡은 업무·함께하는 업무·자료·자료 폴더·일정·대화·보기 권한·결재선)을 먼저 보여 주고
+ *  - 하나도 없으면 바로 삭제 · 있으면 옮길 부서·팀(= 합치기)을 고른 뒤 삭제(구성원만 있으면 '구성원은 빼기'로도 됨)
+ *  - 아래 단위가 있으면 먼저 처리 · 본사는 삭제 금지 · 관리자만 · 감사 기록. 대화가 있던 대화방은 지우지 않고 일반 대화방으로 남김
+ */
+export type TeamUsage = { members: number; children: { id: string; name: string; archived: boolean }[]; tasks: number; collabTasks: number; files: number; folders: number; events: number; messages: number; grants: number; approvals: number };
+async function usageOf(sql: Sql, id: string): Promise<TeamUsage> {
+  const [r] = await sql<Omit<TeamUsage, 'children'>[]>`select
+    (select count(*)::int from team_members m join users us on us.id = m.user_id where m.team_id = ${id} and us.status in ('active', 'invited')) as members,
+    (select count(*)::int from tasks where team_id = ${id} and deleted_at is null) as tasks,
+    (select count(*)::int from task_teams tt join tasks t on t.id = tt.task_id where tt.team_id = ${id} and t.deleted_at is null) as "collabTasks",
+    (select count(*)::int from library_files where team_id = ${id} and deleted_at is null) as files,
+    (select count(*)::int from library_scope_folders where team_id = ${id}) as folders,
+    (select count(*)::int from events e join calendars c on c.id = e.calendar_id where c.team_id = ${id} and e.deleted_at is null) as events,
+    (select count(*)::int from chat_messages m join chat_rooms r on r.id = m.room_id where r.team_id = ${id} and m.deleted_at is null) as messages,
+    (select count(*)::int from team_view_grants where team_id = ${id}) as grants,
+    (select count(*)::int from approval_line_assignments where team_id = ${id}) as approvals`;
+  const children = await sql<TeamUsage['children']>`select id, name, archived from teams where parent_id = ${id} order by archived, name`;
+  return { ...r, children };
+}
+/** 옮길 곳이 있어야 하는 것(대화는 대화방째 남기므로 빼고, 구성원은 '빼기'로도 됨) */
+const needsTarget = (x: TeamUsage) => x.tasks + x.collabTasks + x.files + x.folders + x.events + x.grants + x.approvals;
+export const usageLine = (x: TeamUsage) => [
+  x.members && `구성원 ${x.members}명`, x.tasks && `맡은 업무 ${x.tasks}건`, x.collabTasks && `함께하는 업무 ${x.collabTasks}건`, x.files && `자료 ${x.files}개`,
+  x.folders && `자료 폴더 ${x.folders}개`, x.events && `일정 ${x.events}건`, x.grants && `보기 권한 ${x.grants}명`, x.approvals && `결재선 ${x.approvals}개`,
+].filter(Boolean).join(' · ');
+async function unitOf(u: SessionUser, id: string) {
+  const [t] = await db()<{ id: string; name: string; kind: OrgKind; archived: boolean; parent_id: string | null }[]>`select id, name, kind, archived, parent_id from teams where id = ${id} and tenant = ${tenantOf(u)}`;
+  if (!t) throw notFound('부서·팀이 없습니다');
+  return t;
+}
+export async function teamUsage(u: SessionUser, id: string) {
+  await requireMenu(u, 'admin_users', 'view');
+  const t = await unitOf(u, id);
+  return { team: t, usage: await usageOf(db(), id) };
+}
+/** 보관한 부서·팀 — 되살리기·삭제하는 곳(예전에는 보관하면 어디에도 안 보였음) */
+export async function listArchivedTeams(u: SessionUser) {
+  await requireMenu(u, 'admin_users', 'view');
+  const teams = await db()`select t.id, t.name, t.color, t.kind, t.parent_id, p.name as parent_name, p.archived as parent_archived,
+      (select count(*)::int from team_members m join users us on us.id = m.user_id where m.team_id = t.id and us.status in ('active', 'invited')) as members,
+      (select count(*)::int from tasks x where x.team_id = t.id and x.deleted_at is null) as tasks,
+      (select max(a.created_at) from audit_logs a where a.target_type = 'team' and a.target_id = t.id::text and a.action = 'team.archive') as archived_at
+    from teams t left join teams p on p.id = t.parent_id where t.tenant = ${tenantOf(u)} and t.archived order by t.name`;
+  return { teams };
+}
+export const teamDeleteInput = z.object({
+  /** 옮길(합칠) 부서·팀 — 구성원·업무·자료·일정·권한을 여기로 */
+  moveTo: z.string().uuid().nullable().optional(),
+  /** 구성원은 옮기지 않고 이 부서·팀에서만 뺀다(다른 소속은 그대로) */
+  dropMembers: z.boolean().optional(),
+});
+export async function deleteTeam(u: SessionUser, id: string, i: z.infer<typeof teamDeleteInput>, ip: string | null) {
+  await requireMenu(u, 'admin_users', 'edit');
+  const { isAdmin } = await import('./access');
+  if (!isAdmin(u)) throw forbidden('부서·팀 삭제는 관리자만 할 수 있습니다 — 보관은 그대로 쓸 수 있습니다');
+  const t = await unitOf(u, id);
+  if (t.kind === 'hq') throw badRequest('본사는 삭제할 수 없습니다 — 이름을 바꾸거나 다른 단위를 본사로 바꾸세요');
+  return db().begin(async (txx) => {
+    const tx = txx as unknown as Sql;
+    await tx`select id from teams where id = ${id} for update`;
+    const x = await usageOf(tx, id);
+    if (x.children.length) {
+      const c = x.children[0];
+      throw badRequest(`아래 단위('${c.name}'${c.archived ? ' · 보관 중' : ''}${x.children.length > 1 ? ` 외 ${x.children.length - 1}곳` : ''})가 있어 삭제할 수 없습니다 — 먼저 다른 곳으로 옮기거나 삭제하세요`);
+    }
+    const memberMove = x.members > 0 && !i.dropMembers;
+    if (!i.moveTo && (needsTarget(x) || memberMove)) throw badRequest(`걸려 있는 것: ${usageLine(x)} — 옮길 부서·팀을 고르거나(합치기) 보관하세요`);
+    let to: { id: string; name: string } | null = null;
+    if (i.moveTo) {
+      if (i.moveTo === id) throw badRequest('같은 부서·팀으로는 옮길 수 없습니다');
+      [to] = await tx<{ id: string; name: string }[]>`select id, name from teams where id = ${i.moveTo} and tenant = ${tenantOf(u)} and not archived`;
+      if (!to) throw badRequest('옮길 부서·팀이 없습니다(보관한 곳으로는 옮길 수 없습니다)');
+    }
+    const users = (await tx<{ user_id: string; is_primary: boolean }[]>`select user_id, is_primary from team_members where team_id = ${id}`);
+    if (to) {
+      if (memberMove) {
+        const primary = users.filter((m) => m.is_primary).map((m) => m.user_id);
+        await tx`update team_members set is_primary = false where team_id = ${id}`;
+        await tx`insert into team_members (team_id, user_id, is_lead, is_primary) select ${to.id}, m.user_id, false, false from team_members m join users us on us.id = m.user_id
+          where m.team_id = ${id} and us.status in ('active', 'invited') on conflict (team_id, user_id) do nothing`;
+        if (primary.length) await tx`update team_members m set is_primary = true where m.team_id = ${to.id} and m.user_id = any(${primary}::uuid[])
+          and not exists (select 1 from team_members y where y.user_id = m.user_id and y.is_primary)`;
+        const [room] = await tx<{ id: string }[]>`select id from chat_rooms where team_id = ${to.id}`;
+        if (room) await tx`insert into chat_members (room_id, user_id) select ${room.id}, m.user_id from team_members m where m.team_id = ${to.id} on conflict do nothing`;
+      }
+      await tx`update tasks set team_id = ${to.id} where team_id = ${id}`;
+      await tx`insert into task_teams (task_id, team_id, added_by, created_at) select tt.task_id, ${to.id}, tt.added_by, tt.created_at from task_teams tt join tasks k on k.id = tt.task_id
+        where tt.team_id = ${id} and k.team_id is distinct from ${to.id} on conflict (task_id, team_id) do nothing`;
+      await tx`update library_files set team_id = ${to.id} where team_id = ${id}`;
+      await tx`delete from library_scope_folders a where a.team_id = ${id} and exists (select 1 from library_scope_folders b where b.team_id = ${to.id} and b.tenant = a.tenant and b.scope = a.scope
+        and b.owner_id is not distinct from a.owner_id and b.path = a.path)`;
+      await tx`update library_scope_folders set team_id = ${to.id} where team_id = ${id}`;
+      let [cal] = await tx<{ id: string }[]>`select id from calendars where type = 'team' and team_id = ${to.id} order by created_at limit 1`;
+      if (!cal) [cal] = await tx<{ id: string }[]>`insert into calendars (tenant, type, team_id, name, color) select tenant, 'team', id, name || ' 일정', color from teams where id = ${to.id} returning id`;
+      await tx`update events set calendar_id = ${cal.id} where calendar_id in (select id from calendars where team_id = ${id})`;
+      await tx`insert into team_view_grants (user_id, team_id, updated_by) select user_id, ${to.id}, ${u.id} from team_view_grants where team_id = ${id} on conflict do nothing`;
+      await tx`update approval_line_assignments a set team_id = ${to.id} where a.team_id = ${id}
+        and not exists (select 1 from approval_line_assignments b where b.tenant = a.tenant and b.kind = a.kind and b.team_id = ${to.id})`;
+    }
+    // 남은 일정 연결: 지운 일정(휴지통)만 남아 있을 수 있음 — 팀 일정과 함께 정리 · 구글 일정 잇기(선택 기능)도 끊음
+    await tx`delete from events where calendar_id in (select id from calendars where team_id = ${id}) and deleted_at is not null`;
+    await tx`delete from google_calendar_links where local_calendar_id in (select id from calendars where team_id = ${id})`;
+    // 대화가 있던 팀 대화방은 지우지 않고 일반 대화방으로 남긴다(기록 보존)
+    const keptRoom = x.messages > 0
+      ? (await tx<{ id: string }[]>`update chat_rooms set kind = 'group', team_id = null, name = left(name, 60) || ' (삭제된 부서·팀)' where team_id = ${id} returning id`)[0]?.id ?? null
+      : null;
+    await tx`delete from teams where id = ${id}`;
+    // 주 소속이 없어진 사람: 남은 소속 중 하나를 주 소속으로(재정비 규칙과 같음)
+    const ids = users.map((m) => m.user_id);
+    if (ids.length) await tx`update team_members m set is_primary = true from (select distinct on (user_id) user_id, team_id from team_members where user_id = any(${ids}::uuid[]) order by user_id, added_at) f
+      where m.user_id = f.user_id and m.team_id = f.team_id and not exists (select 1 from team_members y where y.user_id = m.user_id and y.is_primary)`;
+    const { children: _c, ...counts } = x;
+    await audit(tx, u.id, 'team.delete', 'team', id, { name: t.name, kind: t.kind, archived: t.archived, moveTo: to ? { id: to.id, name: to.name } : null, dropMembers: !!i.dropMembers && x.members > 0, counts, keptRoom }, ip);
+    return { ok: true, moveTo: to?.name ?? null, usage: counts, keptRoom };
   });
 }
 

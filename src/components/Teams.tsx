@@ -3,7 +3,8 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Crown, MessageCircle, Network, Plus } from 'lucide-react';
 import { api, useApi } from './client';
-import { useSession } from './session';
+import { isAdminRole, useSession } from './session';
+import { ArchivedTeams, TeamDeleteModal } from './TeamRemove';
 import { Avatar, Button, Field, Modal, Skeleton, cx, inputCls, toast } from './ui';
 import { GENERIC_ORG, KIND_HINT, KIND_LABEL, LEAD_TITLE, ORG_KINDS, PARENT_KINDS, eulReul, nameKindWarn, topAllowed, type OrgKind } from '@/lib/orgKinds';
 
@@ -21,8 +22,11 @@ const TEMPLATE_LINE = `${GENERIC_ORG.name} › ${(GENERIC_ORG.children ?? []).ma
  * 종류마다 한 줄 설명·고른 종류에 맞는 위 단위만(#679) · 장 이름 자동·팀 아래 조직 없음·이름-종류 검사(#680) · 장 없음 표시(#681) · 조직도 틀
  */
 export function TeamsTab() {
-  const { dir, menus } = useSession();
+  const { dir, menus, user } = useSession();
   const canEdit = (menus?.admin_users ?? 'none') === 'edit';
+  const canDelete = canEdit && isAdminRole(user.role); // #175 삭제는 관리자만(서버도 검사)
+  const [del, setDel] = useState<Team | null>(null);
+  const [ver, setVer] = useState(0);
   const { data, loading, reload } = useApi<{ teams: Team[] }>('/api/teams');
   type Edit = { id?: string; name: string; color: string; parentId: string | null; kind: OrgKind; isolated: boolean; defaultSpaces: string[]; members: { userId: string; lead: boolean }[]; adoptTopLevel: boolean };
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -63,7 +67,7 @@ export function TeamsTab() {
   }
   async function archive(t: Team) {
     if (!confirm(`"${t.name}" ${KIND_LABEL[t.kind]}${eulReul(KIND_LABEL[t.kind])} 보관할까요? (업무는 그대로 남고 조직도 표시만 빠집니다)`)) return;
-    try { await api(`/api/teams/${t.id}`, { method: 'PATCH', body: { archived: true } }); reload(); } catch (e: any) { toast.error(e.message); }
+    try { await api(`/api/teams/${t.id}`, { method: 'PATCH', body: { archived: true } }); reload(); setVer((v) => v + 1); } catch (e: any) { toast.error(e.message); }
   }
   async function startTemplate() {
     if (!confirm(`일반 기업 조직도로 시작할까요?\n${TEMPLATE_LINE}\n\n만든 뒤 이름·구성은 바로 고칠 수 있습니다.`)) return;
@@ -92,13 +96,14 @@ export function TeamsTab() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="size-3 shrink-0 rounded-full" style={{ background: t.color }} />
                 <Link href={`/teams/${t.id}`} className="min-w-0 flex-1 font-semibold hover:underline" data-testid="team-title">{t.parent_path ? <span className="hidden font-normal text-ink-2 sm:inline">{t.parent_path} › </span> : null}{t.name}
-                  <span className={cx('ml-1.5 rounded px-1 text-[11px] font-normal', KIND_CHIP[t.kind] ?? KIND_CHIP.dept)} data-testid="team-kind">{KIND_LABEL[t.kind] ?? '부서'}</span>
-                  {t.isolated && <span className="ml-1 rounded bg-amber-50 px-1 text-[11px] font-normal text-amber-800" title="구성원은 자기 팀과 배정된 것만 봅니다">격리</span>}
-                  {!lead && <span className="ml-1 rounded bg-red-50 px-1 text-[11px] font-normal text-red-700" title={`${LEAD_TITLE[t.kind] ?? '장'}을 정해 주세요`} data-testid="team-no-lead">{LEAD_TITLE[t.kind] ?? '장'} 없음</span>}
-                  {warn && <span className="ml-1 rounded bg-amber-50 px-1 text-[11px] font-normal text-amber-800" title={warn} data-testid="team-name-kind">이름·종류 확인</span>}</Link>
+                  <span className={cx('ml-1.5 inline-block whitespace-nowrap rounded px-1 text-[11px] font-normal', KIND_CHIP[t.kind] ?? KIND_CHIP.dept)} data-testid="team-kind">{KIND_LABEL[t.kind] ?? '부서'}</span>
+                  {t.isolated && <span className="ml-1 inline-block whitespace-nowrap rounded bg-amber-50 px-1 text-[11px] font-normal text-amber-800" title="구성원은 자기 팀과 배정된 것만 봅니다">격리</span>}
+                  {!lead && <span className="ml-1 inline-block whitespace-nowrap rounded bg-red-50 px-1 text-[11px] font-normal text-red-700" title={`${LEAD_TITLE[t.kind] ?? '장'}을 정해 주세요`} data-testid="team-no-lead">{LEAD_TITLE[t.kind] ?? '장'} 없음</span>}
+                  {warn && <span className="ml-1 inline-block whitespace-nowrap rounded bg-amber-50 px-1 text-[11px] font-normal text-amber-800" title={warn} data-testid="team-name-kind">이름·종류 확인</span>}</Link>
                 {t.room_id && <Link href={`/messages?room=${t.room_id}`} className="text-ink-3 hover:text-ink" aria-label={`${t.name} 대화방`}><MessageCircle className="size-4" /></Link>}
                 {canEdit && <Button size="sm" variant="ghost" onClick={() => { setQ(''); setEdit({ id: t.id, name: t.name, color: t.color, parentId: t.parent_id, kind: t.kind, isolated: t.isolated, defaultSpaces: t.default_spaces ?? ['work'], members: t.members.map((m) => ({ userId: m.id, lead: m.lead })), adoptTopLevel: true }); }}>편집</Button>}
                 {canEdit && <Button size="sm" variant="ghost" onClick={() => archive(t)}>보관</Button>}
+                {canDelete && t.kind !== 'hq' && <Button size="sm" variant="ghost" className="text-red-700" onClick={() => setDel(t)} data-testid="team-delete-open">삭제</Button>}
               </div>
               <ul className="mt-2 flex flex-wrap gap-1.5 text-xs">
                 {t.members.map((m) => <li key={m.id} className={cx('inline-flex items-center gap-1 rounded-full px-2 py-0.5', m.lead ? 'bg-amber-50 text-amber-800' : 'bg-slate-100 text-ink-2')} title={m.primary ? '주 소속' : '겸직'} data-testid={m.lead ? 'team-lead-chip' : undefined}>
@@ -117,6 +122,8 @@ export function TeamsTab() {
           </li>
         )}
       </ul>
+      {canEdit && <ArchivedTeams targets={all} canDelete={canDelete} version={ver} onChanged={reload} />}
+      <TeamDeleteModal unit={del} targets={all} onClose={() => setDel(null)} onDone={() => { reload(); setVer((v) => v + 1); }} onArchive={del ? () => archive(del) : undefined} />
       <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? '부서·팀 편집' : '부서·팀 만들기'}>
         {edit && (() => {
           const hq = hqOf(edit.id);
