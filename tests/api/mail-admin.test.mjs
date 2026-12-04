@@ -29,8 +29,15 @@ describe('V32 6 회사 기본 메일 권한', () => {
     const taskId = (await ctx.owner.ok('POST', '/api/tasks', { title: '회신 주소 시험', assigneeId: ctx.staffA.id, orgUnitId: ctx.siteA, approvalRequired: false })).id;
     const send = (replyTo) => ctx.staffA.client.ok('POST', '/api/mail/send', { taskId, company: 'dagym', to: ['c@client.test'], subject: '안내', body: '본문', replyTo });
     await ctx.owner.ok('PUT', '/api/org/company-profiles', { key: 'dagym', name: '시험상호', isDefault: true });
-    const a = await send('other@company.test');
-    assert.equal((await sql`select reply_to from outbox where id = ${a.id}`)[0].reply_to, 'other@company.test');
+    // #210 대표 12/05 '타인 명의 도용 불가': 회신 주소는 내 주소(업무·로그인 이메일·내 메일 계정)나 회사 메일 계정 주소만 · 보내는 이름은 늘 본인
+    const bad = await ctx.staffA.client.req('POST', '/api/mail/send', { taskId, company: 'dagym', to: ['c@client.test'], subject: '안내', body: '본문', replyTo: 'other@company.test' });
+    assert.equal(bad.status, 400); assert.match(bad.body.error.message, /내 메일 주소만/);
+    const myLogin = (await sql`select email from users where id = ${ctx.staffA.id}`)[0].email;
+    const a = await ctx.staffA.client.ok('POST', '/api/mail/send', { taskId, company: 'dagym', to: ['c@client.test'], subject: '안내', body: '본문', replyTo: myLogin, fromName: '김민수 팀장 (시험상호)' });
+    const [oa] = await sql`select reply_to, from_name from outbox where id = ${a.id}`;
+    assert.equal(oa.reply_to, myLogin, '내 로그인 이메일은 고를 수 있음');
+    assert.equal(oa.from_name, `${(await sql`select name from users where id = ${ctx.staffA.id}`)[0].name} 주임 (시험상호)`, '보낸 값과 상관없이 본인 이름·직급');
+    assert.deepEqual((await ctx.staffA.client.ok('GET', `/api/tasks/${taskId}/mail`)).replyToChoices.slice(0, 2), ['lee@company.test', myLogin]);
     await ctx.owner.ok('PUT', '/api/org/mail-mode', { allowStaffReplyTo: false });
     assert.equal((await ctx.staffA.client.ok('GET', `/api/tasks/${taskId}/mail`)).replyToEditable, false);
     const b = await send('other@company.test');

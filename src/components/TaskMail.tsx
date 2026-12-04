@@ -20,7 +20,7 @@ import { planSmsAttach } from '@/lib/smsAttach';
 type Cand = { value: string; label: string; source: 'inquiry' | 'contact' | 'lead' | 'description' }; // 대표 05:20 ②
 type Ctx = {
   canSend: boolean; account: { fromEmail: string; fromName: string | null; mine?: boolean } | null;
-  channel: 'email:smtp' | 'email:workin' | null; workinFrom: string | null; defaults: { fromName: string; replyTo: string }; replyToEditable?: boolean;
+  channel: 'email:smtp' | 'email:workin' | null; workinFrom: string | null; defaults: { fromName: string; replyTo: string }; replyToEditable?: boolean; replyToChoices?: string[];
   kinds: { key: string; label: string; subject: string; body: string }[];
   companies: { key: string; name: string; isDefault: boolean; html: string; smsLine: string; card?: string; cardImage?: string }[]; company: string | null;
   to: string[]; phone?: string | null; candidates?: { emails: Cand[]; phones: Cand[] }; contact: { name: string | null; email: string | null; phone: string | null; organization: string | null } | null;
@@ -310,7 +310,7 @@ function Compose({ taskId, onClose, onSent, onAttach, initial }: { taskId: strin
     if (!phConfirm(f!.body, '보낼')) return;
     setBusy(true);
     try {
-      const r = await withConfidentialConfirm((ok) => api('/api/mail/send', { body: { taskId, company: f!.company, to, cc: splitAddrs(f!.cc), bcc: splitAddrs(f!.bcc), fromName: f!.fromName.trim() || undefined, replyTo: f!.replyTo.trim() || undefined, subject: f!.subject, body: f!.body, attachmentIds: f!.files, libraryFileIds: libIds(),
+      const r = await withConfidentialConfirm((ok) => api('/api/mail/send', { body: { taskId, company: f!.company, to, cc: splitAddrs(f!.cc), bcc: splitAddrs(f!.bcc), replyTo: f!.replyTo.trim() || undefined, subject: f!.subject, body: f!.body, attachmentIds: f!.files, libraryFileIds: libIds(),
         senderTitle: f!.title || undefined, senderPhone: f!.phone || undefined, senderWorkEmail: f!.workEmail.trim() || undefined, ...(sched ? { sendAt: sched } : {}), ...(ok ? { confirmConfidential: true } : {}) } }));
       if (!r) return; // 기밀 경고에서 [취소]
       toast.ok(r.scheduledAt ? `${fmtKst(r.scheduledAt)}에 보내도록 예약했습니다 — 보낸 뒤 알림을 드립니다` : r.asLink ? '보관함에 넣었습니다 — 첨부는 다운로드 링크로 보냅니다' : '보관함에 넣었습니다 — 곧 발송됩니다');
@@ -384,8 +384,10 @@ function Compose({ taskId, onClose, onSent, onAttach, initial }: { taskId: strin
           </div>
           {f.more && (
             <div className="grid gap-2 rounded-input bg-slate-50 p-2 sm:grid-cols-2" data-testid="mail-more-fields">
-              <Field label="보내는 이름"><input className={inputCls} value={f.fromName} onChange={(e) => set({ fromName: e.target.value })} maxLength={80} data-testid="mail-from-name" /></Field>
-              <Field label="회신 주소(Reply-To) — 답장이 오는 곳"><input className={inputCls} type="email" value={f.replyTo} onChange={(e) => set({ replyTo: e.target.value })} disabled={d.replyToEditable === false} title={d.replyToEditable === false ? '회사 설정으로 바꿀 수 없습니다(관리자에게 요청)' : undefined} data-testid="mail-reply-to" /></Field>
+              <Field label="보내는 이름 — 내 이름·직급으로만 보냅니다"><p className="flex h-9 min-w-0 items-center truncate rounded-input border border-line bg-white px-3 text-ink-2" title={`내 프로필(이름·직급)에서 가져옵니다 — 다른 사람 이름으로는 보낼 수 없습니다`} data-testid="mail-from-name">{f.fromName}</p></Field>
+              <Field label="회신 주소(Reply-To) — 답장이 오는 곳"><select className={inputCls} value={f.replyTo} onChange={(e) => set({ replyTo: e.target.value })} disabled={d.replyToEditable === false || (d.replyToChoices?.length ?? 0) < 2} title={d.replyToEditable === false ? '회사 설정으로 바꿀 수 없습니다(관리자에게 요청)' : '내 메일 주소 중에서만 고를 수 있습니다'} data-testid="mail-reply-to">
+                {[...new Set([f.replyTo, ...(d.replyToChoices ?? [])].filter(Boolean))].map((a) => <option key={a} value={a}>{a}</option>)}
+              </select></Field>
               <Field label="숨은 참조"><AddrChips value={f.bcc} onChange={(v) => set({ bcc: v })} testId="mail-bcc" /></Field>
             </div>
           )}

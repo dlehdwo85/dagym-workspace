@@ -288,9 +288,11 @@ describe('V29 쉬운 메일(워크인 발송) + B1 직원별 보내는 이름·�
     const m = box.mails.at(-1);
     assert.equal(m.replyTo.value[0].address, 'ceo@company.test'); assert.equal(m.from.value[0].address, 'office@mail.test');
     assert.match(m.from.value[0].name, /대표 \(HI-LINK 시험\)/);
-    const r2 = await ctx.owner.ok('POST', '/api/mail/send', { taskId, company: 'hilink', to: ['customer@client.test'], subject: '바꾼 값', body: '본문', fromName: '영업팀 김대표', replyTo: 'sales@company.test' });
+    // #210 대표 12/05: 보내는 이름은 늘 본인 "이름 직급 (회사)" · 회신 주소는 내 주소·회사 메일 계정 주소 중에서만(다른 주소는 400)
+    assert.equal((await ctx.owner.req('POST', '/api/mail/send', { taskId, company: 'hilink', to: ['customer@client.test'], subject: '바꾼 값', body: '본문', replyTo: 'sales@company.test' })).status, 400);
+    const r2 = await ctx.owner.ok('POST', '/api/mail/send', { taskId, company: 'hilink', to: ['customer@client.test'], subject: '바꾼 값', body: '본문', fromName: '영업팀 김대표', replyTo: 'office@mail.test' });
     await waitStatus(r2.id, ['sent']);
-    assert.equal(box.mails.at(-1).from.value[0].name, '영업팀 김대표'); assert.equal(box.mails.at(-1).replyTo.value[0].address, 'sales@company.test');
+    assert.match(box.mails.at(-1).from.value[0].name, /대표 \(HI-LINK 시험\)$/); assert.equal(box.mails.at(-1).replyTo.value[0].address, 'office@mail.test', '회사 메일 계정 주소는 고를 수 있음');
   });
 
   test('워크인 발송: 설정 없이 noreply@발송 도메인 · 회신 = 직원 업무 이메일 · 첨부 · 기록 · 일시 오류 재시도 · 주소 오류 즉시 실패', async () => {

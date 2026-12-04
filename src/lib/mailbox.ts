@@ -422,7 +422,7 @@ export async function mailContext(u: SessionUser, taskId: string) {
     canSend: await canSend(u, sql), account: mine ? { fromEmail: mine.from_email, fromName: mine.from_name, lastOkAt: mine.last_ok_at, mine: true } : account ? { fromEmail: account.from_email, fromName: account.from_name, lastOkAt: account.last_ok_at, mine: false } : null,
     channel: mine ? 'email:smtp' as const : await pickChannel(t, sql), workinFrom: workinMailEnabled() ? workinFrom() : null,
     defaults: { fromName: defaultFromName(me, (profiles.find((p) => p.key === guess) ?? profiles[0])?.name ?? ''), replyTo: mine ? mine.from_email : me.workEmail || account?.from_email || u.email },
-    replyToEditable: await replyToEditable(u, sql),
+    replyToEditable: await replyToEditable(u, sql), replyToChoices: replyToChoices(u, me, mine, account),
     kinds: Object.entries(mailKindsFor(t)).map(([k, v]) => ({ key: k, ...v })), companies: sigs, company: guess,
     to: candidates.emails[0] ? [candidates.emails[0].value] : [], phone: candidates.phones[0]?.value ?? null, candidates, contact, me: { name: me.name, title: me.title, phone: me.phone, email: me.email, workEmail: me.workEmail },
     // V34 C1: 기밀·자료실에서 지운 첨부는 외부 발송 불가 — 대표 05:20 ①: 목록에서 조용히 빼지 않고 '왜 못 보내는지'와 함께 보여 준다(자료실 연결 첨부는 출처 '자료실' 배지)
@@ -515,10 +515,14 @@ export async function queueMail(u: SessionUser, i: z.infer<typeof sendInput>, ip
   const text = `${i.body}${linkText}\n\n${signatureText(profile, me)}`;
   const fromEmail = account ? account.from_email : workinFrom();
   const domain = fromEmail.split('@')[1] ?? 'workin';
-  // B1 보내는 사람별: 이름 "이름 직급 (회사)", 회신 = 직원 업무 이메일(없으면 회사 계정/로그인 이메일) — 둘 다 시안에서 바꿀 수 있음
-  const fromName = (i.fromName || defaultFromName(me, profile.name)).slice(0, 80);
-  // V32 6: 회사가 막았으면 직원 회신 주소는 늘 본인 업무 이메일
-  const replyTo = ((await replyToEditable(u, sql)) && i.replyTo) || (mine ? mine.from_email : me.workEmail || account?.from_email || u.email);
+  // #210 대표 12/05 '본인 직책과 명함만 — 타인 명의 도용 불가': 보내는 이름은 늘 본인 프로필의 "이름 직급 (회사)"(시안에서 보낸 값은 쓰지 않음)
+  const fromName = defaultFromName(me, profile.name).slice(0, 80);
+  // 회신 주소는 내 주소(업무 이메일·로그인 이메일·내 메일 계정)나 회사 메일 계정 주소 중에서만 — 다른 사람 주소로 답장을 돌릴 수 없음
+  // V32 6: 회사가 막았으면 직원 회신 주소는 늘 기본값(본인 업무 이메일)
+  const ownAddrs = replyToChoices(u, me, mine, account);
+  const want = (await replyToEditable(u, sql)) && i.replyTo ? i.replyTo.trim() : '';
+  if (want && !ownAddrs.some((x) => x.toLowerCase() === want.toLowerCase())) throw badRequest(`회신 주소는 내 메일 주소만 고를 수 있습니다(${ownAddrs.join(', ')}) — 다른 사람 주소로 답장을 받을 수 없습니다`);
+  const replyTo = want || (mine ? mine.from_email : me.workEmail || account?.from_email || u.email);
   const id = randomUUID();
   const at = i.sendAt ? checkSendAt(i.sendAt) : null;
   await sql`insert into outbox (id, tenant, channel, status, task_id, company_key, created_by, from_email, from_name, reply_to, to_addrs, cc_addrs, bcc_addrs, subject, body_text, body_html, files, as_link, share_id, message_id, scheduled_at, next_attempt_at, account_user_id)
@@ -552,6 +556,12 @@ export async function queueSystemMail(tenant: string, m: { to: string[]; subject
   return { id, channel, to, skipped: null };
 }
 export const defaultFromName = (me: { name: string; title: string | null }, company: string) => `${me.name}${me.title ? ` ${me.title}` : ''} (${company})`;
+/** #210 회신 주소로 고를 수 있는 주소 — 내 메일 계정·업무 이메일·로그인 이메일 + 회사 메일 계정(사람 아닌 회사 주소). 겹치면 한 번만 */
+export function replyToChoices(u: SessionUser, me: { workEmail: string | null }, mine: { from_email: string } | null, account: { from_email: string } | null) {
+  const out: string[] = [];
+  for (const a of [mine?.from_email, me.workEmail, u.email, account?.from_email]) if (a && !out.some((x) => x.toLowerCase() === a.toLowerCase())) out.push(a);
+  return out;
+}
 
 /** 예약 바꾸기·취소(보낸 사람·대표만, 아직 보내기 전인 예약만) */
 export const scheduleInput = z.object({ sendAt: z.string().datetime({ offset: true }).optional(), cancel: z.boolean().optional() });
