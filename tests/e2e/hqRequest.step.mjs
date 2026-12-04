@@ -43,25 +43,29 @@ export async function hqRequest({ owner, staff, ctx, sql, BASE, SHOTS }) {
 
   // ③ 직원(요청자)이 상세에서 검토 필수를 끄고 켬
   await staff.goto(`${BASE}/tasks/${up}`);
+  await staff.getByTestId('details-toggle').click(); // 휴대폰은 '세부 정보' 접힘
   const tg = staff.getByTestId('review-required-toggle'); await tg.waitFor();
   assert.equal(await tg.getAttribute('aria-checked'), 'true');
   const ov3 = await findOverlaps(staff); assert.equal(ov3.issues.length, 0, overlapText(ov3));
   await staff.screenshot({ path: `${SHOTS}/183-review-toggle-390.png` });
   await tg.click();
   await staff.getByText('검토 필수를 껐습니다').waitFor();
+  await staff.locator('[data-testid="review-required-toggle"][aria-checked="false"]').waitFor(); // 알림 뒤 다시 불러와 상태 글자가 바뀜
   assert.equal((await staff.getByTestId('review-required-state').innerText()).trim(), '꺼짐');
   assert.equal((await sql`select review_required from tasks where id = ${up}`)[0].review_required, false);
   await tg.click();
   await staff.getByText('검토 필수를 켰습니다').waitFor();
+  await staff.locator('[data-testid="review-required-toggle"][aria-checked="true"]').waitFor();
   assert.equal((await sql`select review_required from tasks where id = ${up}`)[0].review_required, true);
 
   // ④ 담당자 고르기에만 본사 사람(본사 표시) — 협업자 고르기에는 없음 → 골라서 요청
   await staff.goto(`${BASE}/tasks/${self}`);
-  const add = staff.getByLabel('담당자 추가'); await add.waitFor();
+  await staff.getByTestId('details-toggle').click();
+  const add = staff.locator('select[aria-label="담당자 추가"]'); await add.waitFor(); // 요약 줄 [+] 단추도 같은 이름이라 선택 칸만
   const opt = add.locator('option', { hasText: '한본사' });
   assert.equal(await opt.count(), 1, '담당자 추가 목록에 본사 직원');
   assert.match(await opt.innerText(), /\(본사\)/);
-  assert.equal(await staff.getByLabel('사람 추가').locator('option', { hasText: '한본사' }).count(), 0, '협업자(사람 추가) 목록에는 없음');
+  assert.equal(await staff.locator('select[aria-label="사람 추가"]').locator('option', { hasText: '한본사' }).count(), 0, '협업자(사람 추가) 목록에는 없음');
   await add.selectOption(hqId);
   await staff.locator(`[data-testid="assignee-chip"][data-user="${hqId}"]`).waitFor();
   assert.equal((await sql`select count(*)::int n from task_assignees where task_id = ${self} and user_id = ${hqId}`)[0].n, 1);
