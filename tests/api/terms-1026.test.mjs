@@ -35,8 +35,8 @@ describe('범용화 2단계 용어 사전', () => {
     assert.deepEqual(v.terms.example, { quickTask: '예: 다음 주 금요일까지 홍길동 본부장한테 푸르지오 비교 파일 검수받고 보고하라고 해 줘', voiceTask: '금요일까지 홍길동 두정점 원판 수량 파악, 중요',
       assistReply: '예: 견적서 첨부해서 관리소장님께 회신 써줘', honorific: '관리소장님', contactTags: '고객, 관리소', aiChip: '3분기 매출 현장별로 엑셀 만들어줘', person: '홍길동', profileKey: 'dagym', upperLead: '본부장' });
     assert.equal(v.terms.base, true);
-    // 직원은 못 바꿈 · 대표는 바꿈 → 역할 이름만 바뀌고 본사·위탁운영 현장·연차·예시는 그대로 · 서버 안내 문구에도 새 이름
-    assert.equal((await ctx.staffA.client.req('PUT', '/api/org/terms', { role: { admin: '점장' } })).status, 403);
+    // 직원은 못 바꿈(메뉴 없음 404) · 대표는 바꿈 → 역할 이름만 바뀌고 본사·위탁운영 현장·연차·예시는 그대로 · 서버 안내 문구에도 새 이름
+    assert.equal((await ctx.staffA.client.req('PUT', '/api/org/terms', { role: { admin: '점장' } })).status, 404, '직원은 회사 정보 메뉴가 없음(있는 줄도 모르게 404)');
     const sv = await ctx.owner.ok('PUT', '/api/org/terms', { role: { site_manager: '지점장' } });
     assert.equal(sv.terms.role.site_manager, '지점장'); assert.equal(sv.terms.role.admin, '본사 관리자');
     assert.equal(sv.terms.base, true); assert.equal(sv.terms.unit.site, '위탁운영 현장'); assert.equal(sv.terms.event.vacation, '연차'); assert.equal(sv.terms.example.honorific, '관리소장님');
