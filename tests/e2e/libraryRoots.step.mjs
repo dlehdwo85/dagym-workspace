@@ -56,6 +56,18 @@ export async function libraryRoots({ owner, staff, ctx, sql, BASE, SHOTS, FAKE }
     assert.match(await owner.getByTestId('library-root-note').innerText(), /E2E자료1팀 자료 — 이 부서·팀 구성원과 위 부서·본사 구성원, 대표·관리자가 봅니다/);
     assert.match(owner.url(), new RegExp(`root=team(%3A|:)${team}`), '주소에 뿌리가 남음');
 
+    // 대표 12/04: '올라갈 곳'이 늘 보임 · 자료실을 다시 열면 마지막에 본 조직 폴더에서 열림(주소로 짚어 온 경우는 그 주소대로)
+    assert.equal((await owner.getByTestId('library-dest').innerText()).replace(/\s+/g, ' ').trim(), '올라갈 곳: E2E자료1팀');
+    await owner.goto(`${BASE}/library`);
+    await rootBtn(`team:${team}`).and(owner.locator('[aria-current="true"]')).waitFor({ timeout: 20_000 });
+    await row(owner, 'E2E뿌리 팀 안내').waitFor();
+    assert.equal(await owner.evaluate(() => localStorage.getItem('wos_lib_root')), `team:${team}`);
+    await owner.goto(`${BASE}/library?root=company`);
+    await rootBtn('company').and(owner.locator('[aria-current="true"]')).waitFor({ timeout: 20_000 });
+    assert.equal((await owner.getByTestId('library-dest').innerText()).replace(/\s+/g, ' ').trim(), '올라갈 곳: 회사 공통');
+    await rootBtn(`team:${team}`).click();
+    await row(owner, 'E2E뿌리 팀 안내').waitFor();
+
     // ③ 올리기·새 폴더 = 지금 보고 있는 뿌리
     await owner.waitForLoadState('networkidle').catch(() => {});
     const file = [{ name: 'E2E뿌리 올린 자료.txt', mimeType: 'text/plain', buffer: Buffer.from('뿌리에 올린 자료') }];
@@ -117,7 +129,8 @@ export async function libraryRoots({ owner, staff, ctx, sql, BASE, SHOTS, FAKE }
     await staff.waitForFunction(() => document.querySelector('[data-testid="library-root-pick"]')?.value === 'company');
     assert.equal(await row(staff, 'E2E뿌리 영업 단가').count(), 0);
   } finally {
-    // 뒤 단계에 남지 않게: 자료·폴더·부서·팀 정리
+    // 뒤 단계에 남지 않게: 기억한 조직 폴더·자료·폴더·부서·팀 정리
+    for (const pg of [owner, staff]) await pg.evaluate(() => { try { localStorage.removeItem('wos_lib_root'); } catch { /* */ } }).catch(() => {});
     await sql`update library_files set deleted_at = now() where tenant = 'default' and title like 'E2E뿌리%' and deleted_at is null`;
     await sql`delete from library_scope_folders where team_id = any(${[dept, team, sales]}::uuid[])`;
     for (const id of [team, dept, sales]) await ctx.owner.req('DELETE', `/api/teams/${id}`, { dropMembers: true });

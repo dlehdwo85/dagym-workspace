@@ -73,7 +73,12 @@ export default function LibraryPage() {
   const setSort = (s: Sort) => { setSortState(s); setPref('wos_lib_sort', `${s.key}:${s.dir}`); };
   const [flt, setFlt] = useState<LibFilter>(NO_FILTER);
   const [ready, setReady] = useState(false); // 저장된 정렬을 읽은 뒤에 한 번만 불러오기
-  useEffect(() => { setView(pref('wos_lib_view', 'list') as 'list' | 'grid'); setSortState(parseSort(pref('wos_lib_sort', 'name'))); setReady(true); }, []);
+  useEffect(() => {
+    setView(pref('wos_lib_view', 'list') as 'list' | 'grid'); setSortState(parseSort(pref('wos_lib_sort', 'name')));
+    // 대표 12/04: 자료실은 마지막에 본 조직 폴더에서 열림(주소로 폴더·자료·뿌리를 짚어 온 경우는 그 주소대로) — 없어졌거나 볼 수 없게 된 폴더면 아래 404 처리로 회사 공통
+    if (!['root', 'scope', 'file', 'folder'].some((k) => sp.get(k))) { const r = pref('wos_lib_root', ''); if (ROOT_RE.test(r) && r !== 'company') setRoot(r); }
+    setReady(true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [recent, setRecent] = useState<Set<string>>(new Set()); // 방금 올린 파일은 AI 가 다른 폴더로 정리해도 이 화면에 남겨 "→ ○○로 정리됨 · 바꾸기"를 보여 준다
   // 12/01 대표 '500개 넘어도 되게': 서버가 지금 폴더(하위 포함이면 그 아래까지) 자료 전체에서 거르고 정렬해 200개씩 보냄 — [더 보기]로 이어 받기
@@ -102,7 +107,7 @@ export default function LibraryPage() {
   const rootName = rootInfo?.name ?? (curRoot === 'mine' ? '내 파일' : curRoot === 'company' ? '회사 공통' : '부서·팀');
   const RootIcon = rootIcon(rootInfo?.kind ?? (curRoot === 'mine' ? 'mine' : curRoot === 'company' ? 'company' : 'team'));
   const pickRoot = (k: string) => {
-    setRoot(k); setCur(''); setSel(new Set()); setReview(false); setQ(''); setQuery('');
+    setRoot(k); setCur(''); setSel(new Set()); setReview(false); setQ(''); setQuery(''); setPref('wos_lib_root', k);
     try { history.replaceState(null, '', `/library?${new URLSearchParams({ ...(libSpace !== 'work' ? { space: libSpace } : {}), root: k })}`); } catch {}
   };
   // 볼 수 없거나 없어진 부서·팀 뿌리(서버 404) → 회사 공통으로
@@ -375,6 +380,8 @@ export default function LibraryPage() {
             {query ? '검색은 볼 수 있는 조직 폴더 전체에서 찾습니다' : curRoot === 'mine' ? '내 파일 — 나만 봅니다(대표·관리자도 못 봄)' : curRoot === 'company' ? '회사 공통 — 회사 사람 모두가 봅니다(폴더 권한·보안 등급대로)'
               : `${rootName} 자료 — ${rootInfo?.shared ? '회사 공개 방식이 회사 전체 공유라 회사 사람 모두가 봅니다(기밀 등급 제외)' : '이 부서·팀 구성원과 위 부서·본사 구성원, 대표·관리자가 봅니다'}${rootInfo && !rootInfo.write ? ' · 올리기는 이 부서·팀 구성원만' : ''}`}
           </span>
+          {/* 대표 12/04: 잘못 올리지 않게 '올라갈 곳'을 늘 보여 줌(올릴 수 있는 사람에게만) */}
+          {canUpload && !query && <span className="min-w-0 max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-xs text-ink-2" title={here} data-testid="library-dest">올라갈 곳: <b className="font-medium text-ink">{here}</b></span>}
         </div>
       )}
       <input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => upload(e.target.files)} data-testid="library-file" />
