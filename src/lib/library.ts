@@ -74,7 +74,8 @@ export const spaceForFolder = (folder: string): 'sales' | 'marketing' | null => 
 
 const COLS = `f.id, f.scope, f.share, f.team_id, f.folder, f.security, f.security_suggested, f.security_confirmed, f.title, f.file_name, f.mime_type, f.size_bytes, f.tags, f.description, f.upload_status, f.created_at, f.updated_at, f.created_by,
   (f.text_content is not null) as has_text, f.text_error, f.text_tried_at, f.organized_by, f.ai_confidence, f.needs_review, (f.ai_prev is not null) as can_undo, f.organize_status, f.organize_error, f.task_id, f.source, f.vision,
-  f.organize_preview->>'folder' as suggest_folder, (f.organize_preview->>'confidence')::float8 as suggest_confidence, f.organize_preview->>'note' as organize_note, f.ai_prev->>'folder' as prev_folder`;
+  f.organize_preview->>'folder' as suggest_folder, (f.organize_preview->>'confidence')::float8 as suggest_confidence, f.organize_preview->>'note' as organize_note, f.ai_prev->>'folder' as prev_folder,
+  (f.conf_candidate is not null) as conf_cand`;
 
 // ---------------- V14 15번 보안 등급 (일반·내부·기밀) ----------------
 export type Security = 'public' | 'internal' | 'confidential';
@@ -313,7 +314,13 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
       roots.push({ key: 'mine', kind: 'mine', name: '내 파일', parentKey: null, depth: 0, path: '내 파일', n: nOf('mine'), write: canWrite });
     }
   }
-  return { secLevels: secs, confEdit: sc.confEdit, files: rows.map((r: any) => ({ ...r, effective_security: effSec(sc, r), level: scopeLevel(r) })), ...(listInfo ?? {}),
+  // #197 '기밀 후보'(회사 공통 전체 → 본사로 옮긴 자료, 등급은 그대로) — 정할 수 있는 대표·관리자·기밀 편집 권한자에게만 표시, 부서·팀 뿌리의 폴더별 수
+  const canMark = isAdmin(u) || sc.confEdit;
+  const candOf = (r: any) => canMark && !!r.conf_cand && r.scope === 'team' && r.security !== 'confidential';
+  const cand = canMark && scope === 'team' && teamId ? await sql<{ folder: string; n: number }[]>`select f.folder, count(*)::int n from library_files f
+      where f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.scope = 'team' and f.team_id = ${teamId} and f.conf_candidate is not null and f.security <> 'confidential' group by f.folder` : [];
+  return { secLevels: secs, confEdit: sc.confEdit, files: rows.map((r: any) => ({ ...r, conf_cand: candOf(r), effective_security: effSec(sc, r), level: scopeLevel(r) })), ...(listInfo ?? {}),
+    ...(cand.length ? { cand: { total: cand.reduce((a, c) => a + c.n, 0), folders: cand } } : {}),
     ...(roots ? { roots, root: scope === 'team' ? (teamId ? `team:${teamId}` : null) : scope } : {}),
     folders: scopeFolders ?? visible, scope: scope ?? 'all', myTeams: mine, review, level: base, spaces: mySpaces, spaceCounts: Object.fromEntries((await sql<{ space: string; n: number }[]>`select space, count(*)::int n from library_files f
       where f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.upload_status = 'ready' and f.space = any(${mySpaces}::text[]) group by space`).map((r) => [r.space, r.n])), aiOrganize: (await import('./ai/provider')).aiEnabled() };
@@ -516,11 +523,12 @@ export async function updateLibraryFile(u: SessionUser, id: string, i: z.infer<t
     const { audit } = await import('./log');
     await audit(sql, u.id, 'library.security_set', 'library_file', id, { from: f.security, to: i.security }, null);
   } else if (i.security && (await secCtx(u)).confEdit) confirmed = true; // 같은 등급 저장 = 확인
+  const secTouched = !!i.security && i.security !== f.security; // #197 등급을 바꾸면 '기밀 후보' 표시는 지움(그대로 두려면 [후보 아님])
   // #191: 회사 공통 → 부서·팀·내 파일로 옮기면 회사 폴더 등급(내부·기밀)을 파일 등급에 남김 — 팀·내 파일 목록은 파일 등급으로 거르므로(내리지 않음)
   if (f.scope === 'company' && scope !== 'company') security = maxSec(security, folderSec(await secCtx(u), f.folder));
   await sql`update library_files set title = ${i.title ?? f.title}, folder = ${folder}, space = ${space}, scope = ${scope}, team_id = ${teamId}, tags = ${tags}, description = ${i.description !== undefined ? i.description : f.description},
     needs_review = false, security = ${security}, security_confirmed = ${confirmed}, updated_at = now(),
-    organize_preview = null where id = ${id}`; // #166: [정리 맞음]·직접 옮김·이름 바꿈 = 사람이 확인 → 남은 AI 제안은 지움
+    organize_preview = null${secTouched ? sql`, conf_candidate = null` : sql``} where id = ${id}`; // #166: [정리 맞음]·직접 옮김·이름 바꿈 = 사람이 확인 → 남은 AI 제안은 지움
   if (space === 'marketing' && f.space !== 'marketing') { // 마케팅 공간으로 들어온 사진은 응답 뒤에 AI 사진 설명(올릴 때와 같게) — 한도·AI 꺼짐이면 건너뜀
     const Ph = await import('./mktPhotos');
     if (Ph.isMarketingPhoto({ ...f, space })) (await import('./later')).runLater('mktVision', async () => {

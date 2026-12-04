@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { MediaFull, MediaThumb } from '@/components/MediaView';
 import { useBackClose } from '@/components/backClose';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, Building2, Check, ChevronRight, Download, ExternalLink, FilePenLine, FileSpreadsheet, FileText, Folder, FolderCheck, FolderInput, FolderPlus, FolderSymlink, FolderTree, Image as ImageIcon, LayoutGrid, Library, List, Loader2, Lock, Pencil, Search, ShieldAlert, Trash2, Undo2, Upload, User, Users, X } from 'lucide-react';
+import { ArrowLeft, Building2, Check, ChevronRight, Download, ExternalLink, FilePenLine, FileSpreadsheet, FileText, Folder, FolderCheck, FolderInput, FolderPlus, FolderSymlink, FolderTree, Image as ImageIcon, LayoutGrid, Library, List, Loader2, Lock, MoreHorizontal, Pencil, Search, ShieldAlert, Trash2, Undo2, Upload, User, Users, X } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { useSession, useTerms } from '@/components/session';
 import { DropZone, PICK_MAX, UploadProgress, fileHash, putFile } from '@/components/upload';
@@ -11,6 +11,7 @@ import { type Role } from '@/lib/types';
 import { Button, ErrorBox, Field, Modal, PageHeader, Skeleton, cx, fmtDateTime, inputCls, toast, AiMark } from '@/components/ui';
 import { ItemShareSelect, ShareModeButton } from '@/components/ShareMode';
 import { LockedVaultModal, NewVaultModal, VAULT_ID_RE, VaultNav, VaultView, useVaults, type LockedVault } from '@/components/LibraryVault';
+import { Popover } from '@/components/TaskQuick';
 import { LibFilterBar, LibSortHeader, NO_FILTER, SORT_OPTIONS, filterOn, filterQuery, fmtModified, kindLabel, parseSort, type LibFacets, type LibFilter, type Sort } from '@/components/libraryFilters';
 
 type Sec = 'public' | 'internal' | 'confidential';
@@ -20,7 +21,8 @@ type F = { id: string; folder: string; title: string; file_name: string; mime_ty
   /** #166 옮기지 않은 AI 제안 폴더·확인 필요 이유 · 정리 전 폴더 */ suggest_folder?: string | null; suggest_confidence?: number | null; organize_note?: string | null; prev_folder?: string | null;
   security: Sec; security_suggested: Sec | null; security_confirmed: boolean; effective_security: Sec;
   vision?: { caption?: string; scene?: string; kind?: string; text?: string; promo?: boolean; faces?: boolean; people?: number; error?: string } | null; // #235 ⓒ 마케팅 사진 AI 설명 · #615 ④ faces = 얼굴 나온 실사(촬영 동의 확인)
-  /** 292차 #804·#814 회사 전체 · 팀 · 내 파일 */ scope?: Scope; team_id?: string | null; team_name?: string | null; space?: string };
+  /** 292차 #804·#814 회사 전체 · 팀 · 내 파일 */ scope?: Scope; team_id?: string | null; team_name?: string | null; space?: string;
+  /** #197 회사 공통 전체 → 본사로 옮긴 자료 중 아직 기밀로 정하지 않은 것(대표·관리자·기밀 편집 권한자에게만) */ conf_cand?: boolean };
 type Scope = 'company' | 'team' | 'mine';
 type Fo = { folder: string; n: number; security: Sec; level: string };
 /** #179 조직 폴더(맨 위 뿌리): 회사 공통 · 볼 수 있는 부서·팀(depth = 들여쓰기) · 내 파일 — key = company | team:<id> | mine */
@@ -29,7 +31,8 @@ const ROOT_RE = /^(company|mine|team:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const rootIcon = (kind?: Scope) => (kind === 'mine' ? User : kind === 'team' ? Users : Building2);
 type Data = { files: F[]; folders: Fo[]; review: number; level: string; aiOrganize: boolean; confEdit: boolean; spaces?: string[]; spaceCounts?: Record<string, number>; myTeams?: { id: string; name: string }[];
   roots?: Root[]; root?: string | null;
-  /** 12/01 '500개 넘어도': 필터에 맞는 전체 수 · 필터 칸 개수 · 폴더가 너무 커서 최근 50,000개 안에서만 거름 */ total?: number; facets?: LibFacets; capped?: boolean };
+  /** 12/01 '500개 넘어도': 필터에 맞는 전체 수 · 필터 칸 개수 · 폴더가 너무 커서 최근 50,000개 안에서만 거름 */ total?: number; facets?: LibFacets; capped?: boolean;
+  /** #197 이 부서·팀 뿌리의 '기밀 후보' 수(폴더별) */ cand?: { total: number; folders: { folder: string; n: number }[] } };
 const PAGE = 200; // 한 번에 받는 자료 수 — [더 보기]로 200개씩
 const RANK: Record<string, number> = { none: 0, view: 1, edit: 2, delete: 3 };
 const SEC: Record<Sec, { label: string; cls: string }> = {
@@ -46,6 +49,10 @@ const DRAG = 'application/x-workin-files';
 const pref = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const setPref = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} };
 
+/** #197 '기밀 후보' — 회사 공통 전체를 본사로 옮기며 붙인 표시(등급은 그대로, 대표가 정함) */
+function CandBadge() {
+  return <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-red-50 px-1.5 text-[11px] font-semibold text-red-700" title="회사 공통에서 옮겨 온 자료 — 기밀로 정할지 대표가 고릅니다" data-testid="conf-cand"><Lock className="size-3" />기밀 후보</span>;
+}
 function SecBadge({ s, suggested }: { s: Sec; suggested?: boolean }) {
   return <span className={cx('inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 text-[11px] font-semibold', SEC[s].cls)} data-testid="sec-badge" data-sec={s}>
     {s === 'confidential' && <Lock className="size-3" />}{SEC[s].label}{suggested && ' 제안'}</span>;
@@ -131,9 +138,9 @@ export default function LibraryPage() {
   const [dlg, setDlg] = useState<null | { kind: 'new' | 'rename' | 'move' | 'doc'; value: string }>(null);
   const router = useRouter();
   const [permFolder, setPermFolder] = useState<string | null>(null);
-  // #191 폴더 통째로 부서·팀으로 옮기기(대표·관리자) — 창 · 방금 옮긴 기록(되돌리기 띠)
-  const [moveFolder, setMoveFolder] = useState<string | null>(null);
-  const [lastMove, setLastMove] = useState<{ id: string; folder: string; to: string; moved: number } | null>(null);
+  // #191 폴더 통째로 부서·팀으로 옮기기(대표·관리자) — 창 · 방금 옮긴 기록(되돌리기 띠) · #197 뿌리 전체(회사 공통 → 본사)·고른 자료(③)도 같은 창
+  const [moveReq, setMoveReq] = useState<MoveReq | null>(null);
+  const [lastMove, setLastMove] = useState<{ id: string; label: string; moved: number } | null>(null);
   const [preview, setPreview] = useState<any[] | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -158,6 +165,7 @@ export default function LibraryPage() {
   const folderInfo = (p: string) => folders.find((f) => f.folder === p);
   const countUnder = (p: string) => folders.filter((f) => f.folder === p || f.folder.startsWith(p + '/')).reduce((a, f) => a + f.n, 0);
   const secOf = (p: string) => folderInfo(p)?.security ?? 'public';
+  const candUnder = (p: string) => (data?.cand?.folders ?? []).filter((f) => f.folder === p || f.folder.startsWith(p + '/')).reduce((a, f) => a + f.n, 0);
   // 지금 폴더의 자료(하위 폴더 포함이면 그 아래까지) → 필터 → 정렬 = 서버가 해서 보낸 순서 그대로
   const files = staleBase ? [] : data?.files ?? [];
   const sub = query || review ? [] : children(cur);
@@ -168,6 +176,8 @@ export default function LibraryPage() {
   // #179 올릴 곳 = 지금 보고 있는 뿌리·폴더(따로 고르지 않음) — 새 폴더·이름 바꾸기·새 문서도 지금 뿌리. 검색 결과(여러 뿌리가 섞임)에서 옮기면 자료마다 제 뿌리 안에서 폴더만 바뀜
   const destOf = (v: string) => (v.startsWith('team:') ? { scope: 'team' as const, teamId: v.slice(5) } : v === 'mine' ? { scope: 'mine' as const } : {});
   const scopeBody = rootsOn ? destOf(curRoot) : {};
+  // #191·#197 다른 뿌리로 옮기기(폴더 통째로·회사 공통 전체·고른 자료) — 대표·관리자, 회사 공통·부서·팀 뿌리에서, 옮길 다른 뿌리가 있을 때
+  const canRootMove = admin && rootsOn && !vaultOn && !query && !review && (curRoot === 'company' || curRoot.startsWith('team:')) && roots.some((r) => r.kind !== 'mine' && r.key !== curRoot);
   const here = cur ? `${rootName} / ${cur}` : rootName;
   // 자료 고치기 창에서 옮길 수 있는 부서·팀 = 내가 올릴 수 있는 뿌리(구성원 · 대표·관리자는 전부) — 영업·마케팅 공간처럼 뿌리 목록이 없으면 내 팀
   const moveTeams: { id: string; path: string }[] = roots.some((r) => r.kind === 'team') ? roots.filter((r) => r.kind === 'team' && r.write).map((r) => ({ id: r.id!, path: r.path })) : (data?.myTeams ?? []).map((t) => ({ id: t.id, path: t.name }));
@@ -258,6 +268,11 @@ export default function LibraryPage() {
       toast.ok(r.skipped ? `되돌렸습니다 — ${r.restored}개(그 뒤 다른 곳으로 옮긴 ${r.skipped}개는 그대로)` : `되돌렸습니다 — ${r.restored}개`);
       setLastMove((x) => (x?.id === id ? null : x)); reload();
     } catch (e: any) { toast.error(e.message); }
+  }
+  /** #197 '기밀 후보' 표시 지우기 — 이 부서·팀 전체 또는 자료 하나 */
+  async function clearCand(team: string, ids?: string[]) {
+    if (!ids && !confirm('이 부서·팀 자료의 \'기밀 후보\' 표시를 모두 지울까요? (등급은 그대로)')) return;
+    try { const r = await api<{ cleared: number }>('/api/library/conf-candidates', { body: { team, ...(ids ? { ids } : {}) } }); toast.ok(`'기밀 후보' 표시를 지웠습니다 — ${r.cleared}개`); reload(); } catch (e: any) { toast.error(e.message); }
   }
   async function deleteFolder() {
     if (!confirm(`"${cur}" 폴더를 지울까요? (빈 폴더만 지울 수 있습니다)`)) return;
@@ -474,8 +489,11 @@ export default function LibraryPage() {
             {canEditFolder && RANK[curInfo?.level ?? 'none'] >= RANK.delete && <Button size="sm" variant="ghost" onClick={() => setDlg({ kind: 'rename', value: nameOf(cur) })} data-testid="folder-rename"><Pencil />이름 바꾸기</Button>}
             {canEditFolder && RANK[curInfo?.level ?? 'none'] >= RANK.delete && <Button size="sm" variant="ghost" onClick={deleteFolder}><Trash2 />폴더 지우기</Button>}
             {cur && user.role === 'owner' && <Button size="sm" variant="ghost" onClick={() => setPermFolder(cur)} data-testid="folder-perms-open"><Lock />폴더 권한</Button>}
-            {cur && admin && rootsOn && !query && !review && (curRoot === 'company' || curRoot.startsWith('team:')) && roots.some((r) => r.kind !== 'mine' && r.key !== curRoot) && (
-              <Button size="sm" variant="ghost" onClick={() => setMoveFolder(cur)} data-testid="folder-move-open"><FolderSymlink />부서·팀으로 옮기기</Button>
+            {cur && canRootMove && (
+              <Button size="sm" variant="ghost" onClick={() => setMoveReq({ mode: 'folder', folder: cur })} data-testid="folder-move-open"><FolderSymlink />부서·팀으로 옮기기</Button>
+            )}
+            {!cur && canRootMove && curRoot === 'company' && roots.some((r) => r.kind === 'team') && ( // #197 대표 12/04: 회사 공통 전체 → 본사(폴더 밖 낱개 자료 포함) 한 번에
+              <Button size="sm" variant="ghost" onClick={() => setMoveReq({ mode: 'whole' })} data-testid="whole-move-open"><FolderSymlink />회사 공통 전체 옮기기</Button>
             )}
             {cur && (admin || data?.confEdit) && (
               <select className={cx(inputCls, 'h-8 !w-auto text-xs')} value={folders.find((f) => f.folder === cur) ? (secOf(cur) === 'public' ? '' : secOf(cur)) : ''} onChange={(e) => setFolderSec(e.target.value)} aria-label="폴더 보안 등급">
@@ -494,9 +512,15 @@ export default function LibraryPage() {
           )}
           {lastMove && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card border border-line bg-white px-3 py-2 text-xs text-ink-2" data-testid="folder-move-done">
-              <span>{`"${lastMove.folder}" 폴더를 ${lastMove.to}(으)로 옮겼습니다 — 자료 ${lastMove.moved}개.`}</span>
+              <span>{lastMove.label}</span>
               <button className="hit ml-auto font-semibold text-ink underline" onClick={() => undoFolderMove(lastMove.id)} data-testid="folder-move-undo"><Undo2 className="mr-0.5 inline size-3.5 align-[-2px]" />되돌리기</button>
               <button className="hit" onClick={() => setLastMove(null)} aria-label="안내 닫기"><X className="size-3.5" /></button>
+            </div>
+          )}
+          {!!data?.cand?.total && curRoot.startsWith('team:') && !query && ( // #197: 회사 공통에서 옮겨 온 자료 — 등급은 그대로, 대표가 하나씩 정함
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900" data-testid="conf-cand-bar" data-n={data.cand.total}>
+              <span className="min-w-0"><Lock className="mr-0.5 inline size-3.5 align-[-2px]" />회사 공통에서 옮겨 온 자료 중 <b>기밀 후보 {data.cand.total}개</b> — 등급은 그대로입니다. 자료 줄의 [기밀로 정하기]나 등급 칸으로 정하세요.</span>
+              {admin && <button className="hit ml-auto font-semibold underline" onClick={() => clearCand(curRoot.slice(5))} data-testid="conf-cand-clear">표시 모두 지우기</button>}
             </div>
           )}
           {lastApplied && (
@@ -511,6 +535,7 @@ export default function LibraryPage() {
               <b>{sel.size}개 선택</b>
               {review && <Button size="sm" onClick={() => approve([...sel])} data-testid="library-bulk-approve"><Check />정리 맞음</Button>}
               <Button size="sm" variant="secondary" onClick={() => setDlg({ kind: 'move', value: cur })}><FolderInput />옮기기</Button>
+              {canRootMove && <Button size="sm" variant="secondary" onClick={() => setMoveReq({ mode: 'ids', ids: [...sel] })} data-testid="library-bulk-root-move"><FolderSymlink />다른 부서·팀으로</Button>}
               <Button size="sm" variant="secondary" onClick={() => remove([...sel])}><Trash2 />지우기</Button>
               <button className="ml-auto inline-flex size-8 items-center justify-center rounded-input hover:bg-white" onClick={() => setSel(new Set())} aria-label="선택 해제"><X className="size-4" /></button>
             </div>
@@ -529,13 +554,16 @@ export default function LibraryPage() {
               <div aria-busy={stale} data-testid="library-content" className={cx(stale && !staleBase && 'opacity-60 transition-opacity')}>
                 {sub.length > 0 && (
                   <ul className={cx('mb-2 grid gap-2', view === 'grid' ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2')} data-testid="library-subfolders">
-                    {sub.map((c) => (
-                      <li key={c}><button onClick={() => setCur(c)} {...dropProps(c)} data-folder={c}
-                        className="flex w-full items-center gap-2 rounded-card border border-line bg-white px-3 py-2.5 text-left text-sm shadow-card hover:border-slate-400 data-[over]:border-accent-500 data-[over]:bg-accent-50">
-                        <Folder className="size-5 text-amber-500" /><span className="min-w-0 flex-1 truncate font-medium">{nameOf(c)}</span>
-                        {secOf(c) === 'confidential' && <Lock className="size-3.5 text-red-600" />}<span className="text-xs text-ink-3">{countUnder(c)}</span>
-                      </button></li>
-                    ))}
+                    {sub.map((c) => { const cn = candUnder(c); return (
+                      <li key={c} className="relative"><button onClick={() => setCur(c)} {...dropProps(c)} data-folder={c}
+                        className={cx('flex w-full items-center gap-2 rounded-card border border-line bg-white px-3 py-2.5 text-left text-sm shadow-card hover:border-slate-400 data-[over]:border-accent-500 data-[over]:bg-accent-50', canRootMove && 'pr-10')}>
+                        <Folder className="size-5 shrink-0 text-amber-500" /><span className="min-w-0 flex-1 truncate font-medium">{nameOf(c)}</span>
+                        {secOf(c) === 'confidential' && <Lock className="size-3.5 shrink-0 text-red-600" />}
+                        {cn > 0 && <span className="shrink-0 rounded bg-red-50 px-1.5 text-[11px] font-semibold text-red-700" title="회사 공통에서 옮겨 온 기밀 후보 자료 수" data-testid="conf-cand-folder">후보 {cn}</span>}
+                        <span className="shrink-0 text-xs text-ink-3">{countUnder(c)}</span>
+                      </button>
+                      {canRootMove && <SubFolderMenu name={nameOf(c)} onMove={() => setMoveReq({ mode: 'folder', folder: c })} />}</li>
+                    ); })}
                   </ul>
                 )}
                 {staleBase ? <Skeleton rows={4} /> : !files.length && (!sub.length || filterOn(flt)) ? ( // 필터 결과가 없으면 하위 폴더가 있어도 '조건에 맞는 자료 없음 · 필터 지우기'
@@ -549,7 +577,7 @@ export default function LibraryPage() {
                     onSelAll={(on) => setSel(on ? new Set(files.map((f) => f.id)) : new Set())} />
                   <ul className="divide-y divide-line">
                     {files.map((f) => <FileRow key={f.id} f={f} hi={hi === f.id} sel={sel.has(f.id)} onSel={() => toggle(f.id)} onDrag={dragFile(f)} user={user.id} admin={admin} confEdit={!!data?.confEdit} onView={isImg(f) || isVid(f) ? () => setViewer(f) : undefined}
-                      showFolder={!!(query || review) || f.folder !== cur} showRoot={!!query} onEdit={() => setEdit({ ...f, tags: f.tags.join(', ') as never })} onRemove={() => remove([f.id])} onOrganize={(a) => organize(f, a)} onSec={(s) => patchSec(f, s)} onOpenFolder={() => { setQ(''); setCur(f.folder); }} onRetext={async () => { try { const r = await api<{ hasText: boolean; chars: number; error: string | null }>(`/api/library/${f.id}/retext`, { method: 'POST', body: {} }); toast[r.hasText ? 'ok' : 'error'](r.hasText ? `본문 ${r.chars.toLocaleString('ko-KR')}자 추출` : `추출 못 함 — ${r.error ?? '이유 모름'}`); reload(); } catch (e: any) { toast.error(e.message); } }} />)}
+                      showFolder={!!(query || review) || f.folder !== cur} showRoot={!!query} onEdit={() => setEdit({ ...f, tags: f.tags.join(', ') as never })} onRemove={() => remove([f.id])} onOrganize={(a) => organize(f, a)} onSec={(s) => patchSec(f, s)} onOpenFolder={() => { setQ(''); setCur(f.folder); }} onCandClear={admin && f.team_id ? () => clearCand(f.team_id!, [f.id]) : undefined} onRetext={async () => { try { const r = await api<{ hasText: boolean; chars: number; error: string | null }>(`/api/library/${f.id}/retext`, { method: 'POST', body: {} }); toast[r.hasText ? 'ok' : 'error'](r.hasText ? `본문 ${r.chars.toLocaleString('ko-KR')}자 추출` : `추출 못 함 — ${r.error ?? '이유 모름'}`); reload(); } catch (e: any) { toast.error(e.message); } }} />)}
                   </ul>
                   </div>
                 ) : (
@@ -560,7 +588,7 @@ export default function LibraryPage() {
                         <a href={openHref(f)} target={isDoc(f) ? undefined : '_blank'} rel="noreferrer" className="flex aspect-[4/3] items-center justify-center bg-slate-50" onClick={(e) => { if (isImg(f) || isVid(f)) { e.preventDefault(); setViewer(f); } }} data-testid="library-grid-open">
                           {isImg(f) ? <img src={`/api/library/${f.id}/download?inline=1`} alt="" className="size-full object-contain" loading="lazy" /> : isVid(f) ? <MediaThumb src={`/api/library/${f.id}/download?inline=1`} mime={f.mime_type} className="size-full" /> : <FileIcon f={f} big />}
                         </a>
-                        <div className="p-2"><div className="flex items-center gap-1 text-sm font-medium"><span className="min-w-0 flex-1 truncate">{f.title}</span>{f.effective_security !== 'internal' && <SecBadge s={f.effective_security} />}</div>
+                        <div className="p-2"><div className="flex items-center gap-1 text-sm font-medium"><span className="min-w-0 flex-1 truncate">{f.title}</span>{f.conf_cand && <CandBadge />}{f.effective_security !== 'internal' && <SecBadge s={f.effective_security} />}</div>
                           <div className="truncate text-[11px] text-ink-3">{kindLabel(f)} · {fmtSize(Number(f.size_bytes))} · {f.created_by_name}</div>
                           <div className="truncate text-[11px] tabular-nums text-ink-3" data-testid="lib-grid-date">{fmtModified(f.updated_at)}</div></div>
                       </li>
@@ -603,8 +631,8 @@ export default function LibraryPage() {
         )}
       </Modal>
       {permFolder && <FolderPerms folder={permFolder} onClose={() => setPermFolder(null)} />}
-      {moveFolder && <FolderMove folder={moveFolder} from={curRoot} roots={roots} onClose={() => setMoveFolder(null)} onUndo={undoFolderMove}
-        onDone={(r) => { setMoveFolder(null); setLastMove(r); const f = r.folder; pickRoot(r.toKey); setCur(f); }} />}
+      {moveReq && <FolderMove req={moveReq} from={curRoot} fromName={rootName} roots={roots} onClose={() => setMoveReq(null)} onUndo={undoFolderMove}
+        onDone={(r) => { setMoveReq(null); setLastMove(r); if (moveReq.mode === 'ids') { setSel(new Set()); reload(); } else { pickRoot(r.toKey); setCur(moveReq.mode === 'folder' ? moveReq.folder! : ''); } }} />}
       <Modal open={!!viewer} onClose={() => setViewer(null)} title={viewer?.title ?? '자료'} wide>
         {viewer && (
           <div className="space-y-2" data-testid="library-viewer">
@@ -691,9 +719,9 @@ function FileIcon({ f, big }: { f: F; big?: boolean }) {
   return isDoc(f) ? <FilePenLine className={cx(c, 'text-brand-600')} /> : /sheet|excel|csv/.test(f.mime_type + f.file_name) ? <FileSpreadsheet className={cx(c, 'text-green-600')} /> : /^image\//.test(f.mime_type) ? <ImageIcon className={cx(c, 'text-ink-3')} /> : <FileText className={cx(c, 'text-ink-3')} />;
 }
 
-function FileRow({ f, hi, sel, onSel, onDrag, user, admin, confEdit, showFolder, showRoot, onEdit, onRemove, onOrganize, onSec, onOpenFolder, onRetext, onView }: {
+function FileRow({ f, hi, sel, onSel, onDrag, user, admin, confEdit, showFolder, showRoot, onEdit, onRemove, onOrganize, onSec, onOpenFolder, onRetext, onView, onCandClear }: {
   f: F; hi: boolean; sel: boolean; onSel: () => void; onDrag: (e: React.DragEvent) => void; user: string; admin: boolean; confEdit: boolean; showFolder: boolean; /** #179 검색 결과(여러 조직 폴더가 섞임)에서만 어느 뿌리 자료인지 */ showRoot?: boolean;
-  onEdit: () => void; onRemove: () => void; onOrganize: (a: 'undo' | 'redo' | 'accept') => void; onSec: (s: Sec) => void; onOpenFolder: () => void; onRetext?: () => void; onView?: () => void }) {
+  onEdit: () => void; onRemove: () => void; onOrganize: (a: 'undo' | 'redo' | 'accept') => void; onSec: (s: Sec) => void; onOpenFolder: () => void; onRetext?: () => void; onView?: () => void; onCandClear?: () => void }) {
   const view = onView ? (e: React.MouseEvent) => { e.preventDefault(); onView(); } : undefined; // #615 ②: 사진·영상은 앱 안 보기창(새 탭 X)
   const mine = f.created_by === user;
   const suggestConf = f.security_suggested === 'confidential' && f.effective_security !== 'confidential' && !f.security_confirmed;
@@ -706,6 +734,7 @@ function FileRow({ f, hi, sel, onSel, onDrag, user, admin, confEdit, showFolder,
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm font-medium">{isDoc(f) ? <a href={openHref(f)} className="min-w-0 truncate hover:underline" data-testid="doc-open">{f.title}</a> : onView ? <a href={openHref(f)} onClick={view} className="min-w-0 truncate hover:underline" data-testid="media-open">{f.title}</a> : <span className="min-w-0 truncate">{f.title}</span>}
           {f.vision?.faces && <span className="inline-flex shrink-0 items-center rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800" title="얼굴이 나온 실사 — 홍보에 쓰려면 촬영·게시 동의를 받았는지 확인" data-testid="photo-faces">얼굴 · 동의 확인</span>}
+          {f.conf_cand && <CandBadge />}
           {f.effective_security !== 'internal' && <SecBadge s={f.effective_security} />}
           {showRoot && f.scope === 'team' && <span className="inline-flex shrink-0 items-center rounded bg-sky-50 px-1.5 text-[11px] font-semibold text-sky-800" data-testid="scope-team">{f.team_name ?? '팀'}</span>}
           {showRoot && f.scope === 'mine' && <span className="inline-flex shrink-0 items-center rounded bg-slate-800 px-1.5 text-[11px] font-semibold text-white" data-testid="scope-mine">내 파일</span>}
@@ -745,6 +774,13 @@ function FileRow({ f, hi, sel, onSel, onDrag, user, admin, confEdit, showFolder,
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-amber-800" data-testid="text-failed" title={f.text_error}>
             <span className="min-w-0 truncate">본문 추출 못 함 — {f.text_error}</span>
             {(mine || admin) && onRetext && <button className="shrink-0 font-semibold underline" onClick={onRetext} data-testid="text-retry">다시 추출</button>}
+          </div>
+        )}
+        {f.conf_cand && ( // #197: 회사 공통에서 옮겨 온 자료 — 대표가 하나씩 정함(등급은 옮기며 바꾸지 않음)
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-red-700" data-testid="conf-cand-row">
+            <span>회사 공통에서 옮겨 온 자료 · 지금 {SEC[f.effective_security].label}</span>
+            <button className="font-semibold underline" onClick={() => onSec('confidential')} data-testid="conf-cand-set">기밀로 정하기</button>
+            {onCandClear && <button className="text-ink-3 underline" onClick={onCandClear} data-testid="conf-cand-no">후보 아님</button>}
           </div>
         )}
         {suggestConf && (
@@ -814,68 +850,110 @@ function FolderPerms({ folder, onClose }: { folder: string; onClose: () => void 
 
 /**
  * #191 폴더 통째로 부서·팀(또는 회사 공통)으로 옮기기 — 대표·관리자. 옮길 곳을 고르면 서버가 미리보기 숫자를 계산(아무것도 바꾸지 않음):
- * 옮길 자료 · 남는 자료 · 등급을 올려 두는 자료 · 지금 보는 사람 → 옮긴 뒤 보는 사람(새로 보게 되는·못 보게 되는 사람). [옮기기] 뒤 [되돌리기]
+ * 옮길 자료 · 남는 자료 · 등급을 옮겨 적는 자료 · 지금 보는 사람 → 옮긴 뒤 보는 사람(새로 보게 되는·못 보게 되는 사람). [옮기기] 뒤 [되돌리기]
+ * #194 하위 폴더별 자료 수 · 체크를 끄면 그 하위 폴더(또는 폴더 바로 안 자료)는 남김 · 하위 폴더 '…' 메뉴에서도 열림
+ * #197 회사 공통 전체(폴더 밖 낱개 자료 포함) → 본사 한 번에 — 기본 옮길 곳 = 본사 단위 · 옮긴 뒤 '기밀 후보' 표시 · ③ 고른 자료만 다른 부서·팀으로
  */
-type MovePreview = { folder: string; from: { key: string; name: string }; to: { key: string; name: string }; files: number; subfolders: number; raised: number; keptTask: number; keptSpace: number;
-  permRules: number; mergeInto: number; sample: string[]; people: { before: number; after: number; gain: number; lose: number; gainNames: string[]; loseNames: string[] } | null };
-type MoveLog = { id: string; folder: string; from_name: string; to_name: string; moved: number; created_at: string; undone_at: string | null; created_by_name: string | null };
-function FolderMove({ folder, from, roots, onClose, onDone, onUndo }: { folder: string; from: string; roots: Root[]; onClose: () => void;
-  onDone: (r: { id: string; folder: string; to: string; toKey: string; moved: number }) => void; onUndo: (id: string) => Promise<void> }) {
+type MoveReq = { mode: 'folder' | 'whole' | 'ids'; folder?: string; ids?: string[] };
+type MovePreview = { mode: MoveReq['mode']; folder: string; from: { key: string; name: string }; to: { key: string; name: string; unit?: string | null }; files: number; subfolders: number; raised: number;
+  keptTask: number; keptSpace: number; permRules: number; mergeInto: number; sample: string[]; people: { before: number; after: number; gain: number; lose: number; gainNames: string[]; loseNames: string[] } | null;
+  parts: { path: string; name: string; files: number; out: boolean }[] | null; direct: number; excluded: number; cand: number };
+type MoveLog = { id: string; folder: string; mode: MoveReq['mode']; cand: number; from_name: string; to_name: string; moved: number; created_at: string; undone_at: string | null; created_by_name: string | null };
+function FolderMove({ req, from, fromName, roots, onClose, onDone, onUndo }: { req: MoveReq; from: string; fromName: string; roots: Root[]; onClose: () => void;
+  onDone: (r: { id: string; label: string; toKey: string; moved: number }) => void; onUndo: (id: string) => Promise<void> }) {
+  const { mode } = req;
   const targets = roots.filter((r) => r.kind !== 'mine' && r.key !== from);
-  const [to, setTo] = useState(targets.find((r) => r.kind === 'team')?.key ?? targets[0]?.key ?? '');
+  // #197 대표 12/04: 회사 공통 전체는 본사로 — 기본 옮길 곳 = 본사 단위(없으면 첫 부서·팀)
+  const [to, setTo] = useState(() => (mode === 'whole' ? targets.find((r) => r.unit === 'hq')?.key : undefined) ?? targets.find((r) => r.kind === 'team')?.key ?? targets[0]?.key ?? '');
+  const [ex, setEx] = useState<string[]>([]);
+  const [skipDirect, setSkipDirect] = useState(false);
   const [pv, setPv] = useState<MovePreview | null>(null);
+  const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const { data: logs, reload: reloadLogs } = useApi<{ moves: MoveLog[] }>('/api/library/folder-move');
+  const body = { mode, from, to, ...(mode === 'folder' ? { folder: req.folder } : {}), ...(mode === 'ids' ? { ids: req.ids } : {}), ...(ex.length ? { exclude: ex } : {}), ...(skipDirect ? { skipDirect: true } : {}) };
+  const key = JSON.stringify(body);
   useEffect(() => {
     if (!to) return;
-    let off = false; setPv(null); setErr('');
-    api<MovePreview>('/api/library/folder-move', { body: { from, to, folder, preview: true } }).then((r) => { if (!off) setPv(r); }).catch((e) => { if (!off) setErr(e.message); });
-    return () => { off = true; };
-  }, [to, from, folder]);
+    let off = false; setLoading(true); setErr('');
+    const t = setTimeout(() => api<MovePreview>('/api/library/folder-move', { body: { ...body, preview: true } })
+      .then((r) => { if (!off) setPv(r); }).catch((e) => { if (!off) { setErr(e.message); setPv(null); } }).finally(() => { if (!off) setLoading(false); }), 200);
+    return () => { off = true; clearTimeout(t); };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toName = targets.find((x) => x.key === to)?.name ?? '';
+  const what = mode === 'whole' ? `${fromName} 전체` : mode === 'ids' ? `고른 자료 ${req.ids?.length ?? 0}개` : `"${req.folder}" 폴더`;
   async function apply() {
     setBusy(true);
     try {
-      const r = await api<{ id: string; moved: number; skipped: number }>('/api/library/folder-move', { body: { from, to, folder } });
-      const name = targets.find((x) => x.key === to)?.name ?? '';
-      toast.ok(`"${folder}" 폴더를 ${name}(으)로 옮겼습니다 — ${r.moved}개`);
-      onDone({ id: r.id, folder, to: name, toKey: to, moved: r.moved });
+      const r = await api<{ id: string; moved: number; skipped: number; cand: number }>('/api/library/folder-move', { body });
+      const label = `${what}를 ${toName}(으)로 옮겼습니다 — 자료 ${r.moved}개${r.cand ? ` · 기밀 후보 표시 ${r.cand}개` : ''}.`;
+      toast.ok(label);
+      onDone({ id: r.id, label, toKey: to, moved: r.moved });
     } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
   const P = pv?.people;
+  const toggle = (path: string) => setEx((x) => (x.includes(path) ? x.filter((y) => y !== path) : [...x, path]));
+  const title = mode === 'whole' ? `${fromName} 전체 옮기기` : mode === 'ids' ? `고른 자료 ${req.ids?.length ?? 0}개 다른 부서·팀으로` : `"${req.folder}" 폴더 통째로 옮기기`;
   return (
-    <Modal open onClose={onClose} title={`"${folder}" 폴더 통째로 옮기기`}>
-      <div className="space-y-3 text-sm" data-testid="folder-move">
-        <p className="text-xs text-ink-2">하위 폴더·자료가 같은 이름 그대로 옮겨 가고, 누가 보는지만 바뀝니다. 옮기기 전에 아래 숫자를 확인하세요. 옮긴 뒤 [되돌리기]로 원래대로 돌릴 수 있습니다.</p>
+    <Modal open onClose={onClose} title={title}>
+      <div className="space-y-3 text-sm" data-testid="folder-move" data-mode={mode}>
+        <p className="text-xs text-ink-2">{mode === 'whole' ? `폴더 밖 낱개 자료까지 ${fromName}의 자료를 모두 옮깁니다. 폴더 이름·자료 등급은 그대로이고 누가 보는지만 바뀝니다. 남길 폴더가 있으면 아래에서 체크를 끄세요.`
+          : mode === 'ids' ? '고른 자료만 지금 폴더 경로 그대로 옮깁니다. 누가 보는지만 바뀝니다.'
+          : '하위 폴더·자료가 같은 이름 그대로 옮겨 가고, 누가 보는지만 바뀝니다. 남길 하위 폴더가 있으면 아래에서 체크를 끄세요.'} 옮기기 전에 아래 숫자를 확인하세요. 옮긴 뒤 [되돌리기]로 원래대로 돌릴 수 있습니다.</p>
         <Field label="옮길 곳">
           <select className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} aria-label="옮길 곳" data-testid="folder-move-to">
-            {targets.map((r) => <option key={r.key} value={r.key}>{'\u00A0\u00A0'.repeat(r.depth)}{r.name}</option>)}
+            {targets.map((r) => <option key={r.key} value={r.key}>{'  '.repeat(r.depth)}{r.name}{r.unit === 'hq' ? ' (본사)' : ''}</option>)}
           </select>
         </Field>
         {err && <ErrorBox error={{ message: err }} />}
         {!pv && !err && <div className="flex items-center gap-2 text-xs text-ink-3"><Loader2 className="size-3.5 animate-spin" />미리보기 계산 중</div>}
+        {pv && mode !== 'ids' && (!!pv.parts?.length || pv.direct > 0) && (
+          <div className="rounded-card border border-line" data-testid="folder-move-parts">
+            <div className="flex items-center gap-2 border-b border-line px-3 py-1.5 text-xs">
+              <p className="min-w-0 flex-1 font-semibold text-ink-2">옮길 것 — 체크를 끄면 그 폴더는 {fromName}에 남깁니다</p>
+              <button type="button" className="hit shrink-0 text-ink-2 underline" data-testid="folder-move-parts-all"
+                onClick={() => { const all = !ex.length && !skipDirect; setEx(all ? (pv.parts ?? []).map((x) => x.path) : []); setSkipDirect(all && pv.direct > 0); }}>{!ex.length && !skipDirect ? '모두 끄기' : '모두 켜기'}</button>
+            </div>
+            <ul className="max-h-44 divide-y divide-line overflow-y-auto">
+              {pv.direct > 0 && (
+                <li><label className="flex items-center gap-2 px-3 py-1.5 text-xs">
+                  <input type="checkbox" checked={!skipDirect} onChange={() => setSkipDirect(!skipDirect)} data-testid="folder-move-direct" />
+                  <FileText className="size-4 shrink-0 text-ink-3" /><span className="min-w-0 flex-1 truncate">{mode === 'whole' ? '폴더 밖 낱개 자료' : '이 폴더 바로 안 자료'}</span><span className="shrink-0 tabular-nums text-ink-3">{pv.direct}개</span>
+                </label></li>
+              )}
+              {pv.parts?.map((x) => (
+                <li key={x.path}><label className="flex items-center gap-2 px-3 py-1.5 text-xs">
+                  <input type="checkbox" checked={!ex.includes(x.path)} onChange={() => toggle(x.path)} data-testid="folder-move-part" data-path={x.path} />
+                  <Folder className="size-4 shrink-0 text-amber-500" /><span className="min-w-0 flex-1 truncate">{x.name}</span><span className="shrink-0 tabular-nums text-ink-3">{x.files}개</span>
+                </label></li>
+              ))}
+            </ul>
+          </div>
+        )}
         {pv && (
-          <div className="space-y-1.5 rounded-card border border-line bg-slate-50 p-3" data-testid="folder-move-preview" data-files={pv.files} data-gain={P?.gain ?? 0} data-lose={P?.lose ?? 0}>
-            <p><b>{pv.from.name}</b> → <b>{pv.to.name}</b> · 자료 <b>{pv.files}개</b>{pv.subfolders ? ` · 하위 폴더 ${pv.subfolders}개` : ''}</p>
+          <div className={cx('space-y-1.5 rounded-card border border-line bg-slate-50 p-3', loading && 'opacity-60')} data-testid="folder-move-preview" data-files={pv.files} data-gain={P?.gain ?? 0} data-lose={P?.lose ?? 0} data-cand={pv.cand} aria-busy={loading}>
+            <p><b>{pv.from.name}</b> → <b>{pv.to.name}</b> · 자료 <b>{pv.files}개</b>{pv.subfolders ? ` · 하위 폴더 ${pv.subfolders}개` : ''}{pv.excluded ? ` · 남기는 자료 ${pv.excluded}개` : ''}</p>
             {P && <p data-testid="folder-move-people">보는 사람: 지금 <b>{P.before}명</b> → 옮긴 뒤 <b>{P.after}명</b></p>}
             {P && P.gain > 0 && <p className="text-amber-800" data-testid="folder-move-gain">새로 보게 되는 사람 {P.gain}명: {P.gainNames.join(', ')}{P.gain > P.gainNames.length ? ` 외 ${P.gain - P.gainNames.length}명` : ''}</p>}
             {P && P.lose > 0 && <p data-testid="folder-move-lose">못 보게 되는 사람 {P.lose}명: {P.loseNames.join(', ')}{P.lose > P.loseNames.length ? ` 외 ${P.lose - P.loseNames.length}명` : ''}</p>}
-            {(pv.keptTask > 0 || pv.keptSpace > 0) && <p className="text-xs text-ink-2">{[pv.keptTask ? `업무 첨부 ${pv.keptTask}개` : '', pv.keptSpace ? `영업·마케팅 자료 ${pv.keptSpace}개` : ''].filter(Boolean).join(' · ')}는 회사 공통에 그대로 둡니다(그 업무·공간을 보는 사람이 봄).</p>}
-            {pv.raised > 0 && <p className="text-xs text-ink-2">회사 폴더 보안 등급(내부·기밀)이 걸린 자료 {pv.raised}개는 옮기며 자료 등급을 그만큼 올려 둡니다.</p>}
-            {pv.mergeInto > 0 && <p className="text-xs text-ink-2">옮길 곳에 같은 이름 폴더가 있어 자료 {pv.mergeInto}개와 합쳐집니다.</p>}
-            {pv.permRules > 0 && <p className="text-xs text-ink-2">{pv.to.key === 'company' ? `회사 공통의 이 폴더에 걸린 역할별 폴더 권한 ${pv.permRules}개가 적용됩니다.` : `이 폴더의 역할별 폴더 권한 ${pv.permRules}개는 부서·팀 자료에는 쓰이지 않습니다(그 부서·팀 구성원 기준).`}</p>}
-            {pv.files === 0 && <p className="text-xs text-ink-2">자료 없이 빈 폴더만 옮깁니다.</p>}
+            {(pv.keptTask > 0 || pv.keptSpace > 0) && <p className="text-xs text-ink-2" data-testid="folder-move-kept">{[pv.keptTask ? `업무 첨부 ${pv.keptTask}개` : '', pv.keptSpace ? `영업·마케팅 자료 ${pv.keptSpace}개` : ''].filter(Boolean).join(' · ')}는 회사 공통에 그대로 둡니다(그 업무·공간을 보는 사람이 봄).</p>}
+            {pv.raised > 0 && <p className="text-xs text-ink-2">회사 폴더 보안 등급(내부·기밀)이 걸린 자료 {pv.raised}개는 그 등급을 자료에 옮겨 적습니다 — 지금 보는 등급 그대로이고, 일괄로 올리는 것이 아닙니다.</p>}
+            {pv.cand > 0 && <p className="text-xs text-red-800" data-testid="folder-move-cand">옮긴 뒤 {pv.to.name} 자료 {pv.cand}개에 &lsquo;기밀 후보&rsquo; 표시가 붙습니다. 등급은 바꾸지 않으니, 대표가 자료마다 기밀로 정하거나 표시를 지우세요.</p>}
+            {pv.mergeInto > 0 && <p className="text-xs text-ink-2">{mode === 'whole' ? `${pv.to.name}에 이미 있는 자료 ${pv.mergeInto}개와 함께 놓입니다(같은 이름 폴더는 합쳐짐).` : `옮길 곳에 같은 이름 폴더가 있어 자료 ${pv.mergeInto}개와 합쳐집니다.`}</p>}
+            {pv.permRules > 0 && <p className="text-xs text-ink-2">{pv.to.key === 'company' ? `회사 공통의 이 폴더에 걸린 역할별 폴더 권한 ${pv.permRules}개가 적용됩니다.` : `역할별 폴더 권한 ${pv.permRules}개는 부서·팀 자료에는 쓰이지 않습니다(그 부서·팀 구성원 기준).`}</p>}
+            {pv.files === 0 && <p className="text-xs text-ink-2">{mode === 'whole' ? '옮길 자료가 없습니다(빈 폴더만 옮김).' : '자료 없이 빈 폴더만 옮깁니다.'}</p>}
           </div>
         )}
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>취소</Button>
-          <Button onClick={apply} disabled={!pv || busy} data-testid="folder-move-apply">{busy ? <><Loader2 className="animate-spin" />옮기는 중</> : '옮기기'}</Button></div>
+          <Button onClick={apply} disabled={!pv || busy || loading} data-testid="folder-move-apply">{busy ? <><Loader2 className="animate-spin" />옮기는 중</> : mode === 'whole' ? `${pv?.files ?? ''}개 옮기기` : '옮기기'}</Button></div>
         {!!logs?.moves.length && (
           <div className="border-t border-line pt-2" data-testid="folder-move-log">
-            <p className="mb-1 text-xs font-semibold text-ink-2">최근 폴더 옮기기</p>
+            <p className="mb-1 text-xs font-semibold text-ink-2">최근 옮기기</p>
             <ul className="space-y-1">
               {logs.moves.slice(0, 5).map((m) => (
                 <li key={m.id} className="flex items-center gap-2 text-xs text-ink-2">
-                  <span className="min-w-0 flex-1 truncate">{m.folder} · {m.from_name} → {m.to_name} · {m.moved}개 · {fmtDateTime(m.created_at)}</span>
+                  <span className="min-w-0 flex-1 truncate">{m.mode === 'whole' ? `${m.from_name} 전체` : m.mode === 'ids' ? '고른 자료' : m.folder} · {m.from_name} → {m.to_name} · {m.moved}개 · {fmtDateTime(m.created_at)}</span>
                   {m.undone_at ? <span className="shrink-0 text-ink-3">되돌림</span>
                     : <button className="hit shrink-0 font-semibold text-ink underline" onClick={async () => { await onUndo(m.id); reloadLogs(); }} data-testid="folder-move-log-undo">되돌리기</button>}
                 </li>
@@ -885,5 +963,21 @@ function FolderMove({ folder, from, roots, onClose, onDone, onUndo }: { folder: 
         )}
       </div>
     </Modal>
+  );
+}
+
+/** #194 하위 폴더 카드의 '…' 메뉴 — 부서·팀으로 옮기기(대표·관리자) */
+function SubFolderMenu({ name, onMove }: { name: string; onMove: () => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button ref={ref} type="button" onClick={(e) => { e.stopPropagation(); setOpen(!open); }} aria-label={`${name} 폴더 메뉴`} aria-haspopup="dialog" aria-expanded={open} data-testid="subfolder-menu"
+        className="absolute right-1 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-input text-ink-3 hover:bg-slate-100"><MoreHorizontal className="size-4" /></button>
+      <Popover open={open} onClose={() => setOpen(false)} anchor={ref} width={200} title={`${name} 폴더`}>
+        <button type="button" onClick={() => { setOpen(false); onMove(); }} className="flex w-full items-center gap-2 rounded-input px-3 py-2.5 text-left text-sm hover:bg-slate-50" data-testid="subfolder-move">
+          <FolderSymlink className="size-4 shrink-0" />부서·팀으로 옮기기</button>
+      </Popover>
+    </>
   );
 }

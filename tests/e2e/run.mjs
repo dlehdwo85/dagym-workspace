@@ -64,6 +64,7 @@ import { libraryFolderMove } from './libraryFolderMove.step.mjs';
 import { menuGroups } from './menuGroups.step.mjs';
 import { vault1204 } from './vault.step.mjs';
 import { testLogin1204 } from './testLogin.step.mjs';
+import { libraryHqMove1204 } from './libraryHqMove.step.mjs';
 import { meetMenu } from './meetMenu.step.mjs';
 import { orgLevels } from './orgLevels.step.mjs';
 import { chatKeyboard } from './chatKeyboard.step.mjs';
@@ -2769,6 +2770,7 @@ await step('#179 자료실 조직 폴더(대표 12/04 확정 A): 왼쪽 맨 위 
 await step('#191 자료실 폴더 통째로 부서·팀으로 옮기기(12/04 데스크톱): 올라갈 곳 = 나무 이름(뿌리마다·폴더 안) → [부서·팀으로 옮기기] → 미리보기(자료 수·보는 사람 전→후, 바꾸지 않음) → [옮기기] → 옮겨 간 뿌리·같은 폴더로 이동 → [되돌리기] · 직원 단추 없음 · 1366/390 겹침 0', () => libraryFolderMove({ owner, staff, ctx, sql, BASE, SHOTS }));
 await step('#189 주요 자료 보관함(대표 12/04 확정): 조직 폴더 아래 보관함 묶음 → [새 보관함] → 올라갈 곳: 보관함 → 올리기 → [사람 관리] 한 명 넣기·내려받기 막기 → 초대받은 직원(휴대폰) 미리보기만 → 대표는 직원 보관함 이름·관리자·사람 수·열람 기록만(파일 이름 없음)·주소로 열면 회사 공통 · 자료실 검색에 없음 · 1366/390 겹침 0', () => vault1204({ owner, staff, ctx, sql, BASE, SHOTS }));
 await step('#192 검수용 시험 회사 1회용 로그인 링크(대표 12/04 승인 ⓑ): 보통 회사 상세엔 단추 없음 → 시험 회사 직원 줄 [로그인 링크] → 주소·30분 안내 → 다른 브라우저(390)에서 열면 저절로 안 들어감·주소에서 토큰 지움 → [들어가기] → 그 직원으로 홈·초대 대기 → 활성 → 같은 주소 두 번째는 오류', () => testLogin1204({ owner, ctx, sql, BASE, SHOTS, browser }));
+await step('#197 자료실 본사 분리(대표 12/04)·#194·③: 회사 공통 맨 위 [회사 공통 전체 옮기기] → 기본 본사 → 하위 폴더별 수·[모두 끄기]·하나 켜기 → 미리보기(기밀 후보 수) → [옮기기] → 본사 뿌리 안내 띠·폴더 카드 후보 n·자료 줄 기밀 후보 → [기밀로 정하기] → [표시 모두 지우기] → [되돌리기] · 하위 폴더 … 메뉴 → 부서·팀으로(폴더별 수) · 휴대폰 여러 개 골라 [다른 부서·팀으로] → 되돌리기 · 직원 단추 없음 · 1366/390 겹침 0', () => libraryHqMove1204({ owner, staff, ctx, sql, BASE, SHOTS }));
 await step('영업 S2 1차(대표 14:15): 허브 일괄 [영업 진행으로] → 업무 자동 → 홈 오늘 할 일 7묶음·요약 타일·진행표 → 업무 영업 원천 배지 → 계약만료·재입찰', () => salesTodo({ owner, ctx, sql, BASE, SHOTS }));
 await step('영업 S2 2차(감사 1-13~1-16): 새 리드 13칸·비슷한 거래처 경고 → 칩·정렬·보기·CSV → 상세 업무 탭·타임라인·상담 다음 연락일 → 제안·계약·ROI → 삭제(사유)', () => salesLeads2({ owner, ctx, sql, BASE, SHOTS }));
 await step('소개 사이트(대표 16:45): / 랜딩(H1·무료로 시작·앱·세 공간·AI·3단계·요금 14일 무료 체험·문의·계정 삭제·JSON-LD·OG·UTM·클릭 이벤트·390) → 로그인하면 홈', () => landing({ browser, owner, BASE, SHOTS }));
