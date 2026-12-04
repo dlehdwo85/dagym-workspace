@@ -3,10 +3,10 @@ import { db, type Sql } from './db';
 import { badRequest, conflict, forbidden, HttpError, notFound } from './errors';
 import { audit } from './log';
 import { isAdmin, ensurePersonalCalendar } from './access';
-import { encrypt, decrypt, hashPassword, newToken, sha256 } from './crypto';
+import { encrypt, decrypt, hashPassword, hmac, newToken, sha256 } from './crypto';
 import { tenantOf, type SessionUser } from './types';
 import { zUuid } from './api';
-import { sameNameUsers } from './sameName';
+import { nameKey, sameNameUsers } from './sameName';
 
 /**
  * #1176(대표 11/26 "요금제를 구매한 회사가 직원을 초대할지, 직원이 가입하게 할지"): 셋을 함께 — DB 288
@@ -34,8 +34,15 @@ export async function joinAdminView(u: SessionUser) {
   const sql = db(); const t = tenantOf(u);
   const [link] = await sql<{ id: string; token_enc: string | null; expires_at: Date | null; max_uses: number | null; uses: number; created_at: Date }[]>`
     select id, token_enc, expires_at, max_uses, uses, created_at from join_links where tenant = ${t} and disabled_at is null order by created_at desc limit 1`;
-  const requests = await sql<{ id: string; email: string; name: string; via: string; verified: boolean; status: string; created_at: Date; decided_at: Date | null; by: string | null; reject_reason: string | null; same_name: number }[]>`
-    select r.id, r.email, r.name, r.via, (r.email_verified_at is not null) as verified, r.status, r.created_at, r.decided_at, d.name as by, r.reject_reason,
+  const requests = await sql<{ id: string; email: string; name: string; via: string; verified: boolean; status: string; created_at: Date; decided_at: Date | null; by: string | null; reject_reason: string | null; same_name: number; not_me: boolean; dup_suspect: boolean }[]>`
+    select r.id, r.email, r.name, r.via, (r.email_verified_at is not null) as verified, r.status, r.created_at, r.decided_at, d.name as by, r.reject_reason, r.not_me,
+      -- #214 중복 신청으로 보임: 메일 확인 전 대기 신청인데, 같은 이름의 계정이 최근(신청 14일 전부터)에 만들어졌거나 같은 이름의 다른 신청이 있음
+      --   (실제 사례: 카카오로 신청·승인된 직후 같은 사람이 이메일(오타)로 또 신청) — 신청자가 '다른 사람입니다'를 골랐으면 빼고 그 표시만
+      (r.status = 'pending' and r.email_verified_at is null and not r.not_me and (
+        exists (select 1 from users x where x.tenant = r.tenant and regexp_replace(lower(x.name), '\\s+', '', 'g') = regexp_replace(lower(r.name), '\\s+', '', 'g')
+          and not coalesce(x.is_demo, false) and x.deleted_at is null and lower(x.email) <> lower(r.email) and x.created_at > r.created_at - interval '14 days')
+        or exists (select 1 from join_requests y where y.tenant = r.tenant and y.id <> r.id and y.status in ('pending', 'approved') and lower(y.email) <> lower(r.email)
+          and regexp_replace(lower(y.name), '\\s+', '', 'g') = regexp_replace(lower(r.name), '\\s+', '', 'g') and y.created_at > r.created_at - interval '14 days'))) as dup_suspect,
       -- #211 ③-1 같은 이름 계정 수(승인 대기만) — sameName.ts 와 같은 비교
       case when r.status = 'pending' then (select count(*)::int from users x where x.tenant = r.tenant and regexp_replace(lower(x.name), '\\s+', '', 'g') = regexp_replace(lower(r.name), '\\s+', '', 'g')
         and not coalesce(x.is_demo, false) and x.deleted_at is null and lower(x.email) <> lower(r.email)) else 0 end as same_name
@@ -187,7 +194,7 @@ async function mailUser(email: string, tenant: string, ok: boolean, reason?: str
   const [t] = await db()<{ name: string }[]>`select name from tenants where id = ${tenant}`;
   const { sendFramedMail } = await import('./mail');
   const base = await appUrl();
-  if (ok) await sendFramedMail(email, `${t?.name ?? '회사'} 합류가 승인되었습니다`, ['관리자가 합류 신청을 승인했습니다.', '신청할 때 쓴 방법(이메일·비밀번호 또는 소셜 계정)으로 로그인하세요.', '휴대폰 앱을 받아 같은 방법으로 로그인하면 알림을 받습니다.'], { label: '로그인', url: `${base}/login` }, undefined,
+  if (ok) await sendFramedMail(email, `${t?.name ?? '회사'} 합류가 승인되었습니다`, ['관리자가 합류 신청을 승인했습니다.', '신청할 때 쓴 방법(이메일·비밀번호 또는 소셜 계정)으로 로그인하세요.', '카카오·네이버 같은 다른 로그인 방법은 로그인한 뒤 설정 › 로그인 연결에서 추가합니다(새로 가입하지 마세요).', '휴대폰 앱을 받아 같은 방법으로 로그인하면 알림을 받습니다.'], { label: '로그인', url: `${base}/login` }, undefined,
     [{ label: '휴대폰 앱 받기', url: (await import('./storeLinks')).APP_GET_URL }]); // 로컬 37번
   else await sendFramedMail(email, `${t?.name ?? '회사'} 합류 신청이 승인되지 않았습니다`, [reason ? `관리자 메모: ${reason}` : '관리자가 합류 신청을 승인하지 않았습니다.', '궁금한 점은 회사 관리자에게 문의하세요.']);
 }
@@ -219,10 +226,63 @@ async function linkByToken(sql: Sql, token: string) {
 const linkProblem = (l: NonNullable<Awaited<ReturnType<typeof linkByToken>>> | null) => (!l ? '초대 링크가 올바르지 않습니다' : l.disabled_at ? '관리자가 끈 초대 링크입니다 — 새 링크를 받아 주세요'
   : l.tstatus !== 'active' ? '지금은 합류할 수 없는 회사입니다' : l.expires_at && l.expires_at < new Date() ? '기간이 지난 초대 링크입니다 — 새 링크를 받아 주세요'
   : l.max_uses != null && l.uses >= l.max_uses ? '이 초대 링크로 받을 수 있는 신청 수가 다 찼습니다 — 관리자에게 새 링크를 받아 주세요' : null);
-export async function joinInfo(token: string) {
-  const l = await linkByToken(db(), token);
+/**
+ * #214 같은 기기에서 다시 신청 막기: 신청을 마치면(이메일·소셜) 브라우저에 서명한 쿠키로 신청 번호를 남기고(최근 5건, 180일),
+ * 같은 회사의 링크를 다시 열면 신청 칸 대신 '이미 신청했습니다(카카오로 · 승인 대기/승인됨) → [로그인]'. 거절된 신청이면 다시 신청할 수 있음.
+ * 쿠키에는 신청 번호만(이름·메일 없음), 서명이 맞지 않으면 무시.
+ */
+export const JOIN_COOKIE = 'wi_join';
+export function joinCookieIds(v?: string | null): string[] {
+  if (!v || v.length > 400) return [];
+  const [body, sig] = v.split('.');
+  if (!body || !sig || hmac('join:' + body) !== sig) return [];
+  return body.split('~').filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 5);
+}
+export function joinCookie(prev: string | undefined, id: string) {
+  const body = [id, ...joinCookieIds(prev).filter((x) => x !== id)].slice(0, 5).join('~');
+  return { name: JOIN_COOKIE, value: `${body}.${hmac('join:' + body)}`, httpOnly: true, sameSite: 'lax' as const, secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 60 * 60 * 24 * 180 };
+}
+const METHOD: Record<string, string> = { kakao: '카카오', naver: '네이버', google: 'Google', apple: 'Apple', link: '이메일', domain: '이메일' };
+export async function joinInfo(token: string, mineIds: string[] = []) {
+  const sql = db();
+  const l = await linkByToken(sql, token);
   const problem = linkProblem(l);
-  return { ok: !problem, company: !l || problem === '초대 링크가 올바르지 않습니다' ? null : l.name, problem };
+  let mine: { method: string; status: 'pending' | 'approved'; verified: boolean; at: Date } | null = null;
+  if (l && mineIds.length) {
+    const [r] = await sql<{ via: string; status: string; verified: boolean; created_at: Date }[]>`select via, status, (email_verified_at is not null) as verified, created_at from join_requests
+      where id = any(${mineIds}::uuid[]) and tenant = ${l.tenant} and status in ('pending', 'approved') order by created_at desc limit 1`;
+    if (r) mine = { method: METHOD[r.via] ?? '이메일', status: r.status as 'pending' | 'approved', verified: r.verified, at: r.created_at };
+  }
+  return { ok: !problem, company: !l || problem === '초대 링크가 올바르지 않습니다' ? null : l.name, problem, mine };
+}
+
+/**
+ * #214 한 사람 한 번만(대표 12/05 "계정은 sns 혹은 일반아이디 중 하나만"): 같은 회사에 같은 이름의 재직 계정·초대·대기 신청이 있으면
+ * 신청하는 사람에게 '이미 ○○로 가입·신청돼 있음 — 그 방법으로 로그인'을 먼저 보여 주고, 같은 이름의 다른 사람일 때만 '저는 다른 사람입니다'를 고른 뒤 신청.
+ * 메일 주소는 보여 주지 않음(방법·상태만). 같은 메일(=같은 사람의 같은 신청)은 여기서 보지 않음 — 그 길은 원래대로.
+ */
+async function sameNameHit(sql: Sql, tenant: string, name: string, email: string): Promise<{ method: string; state: 'joined' | 'invited' | 'pending' } | null> {
+  const key = nameKey(name); const em = email.toLowerCase();
+  if (!key) return null;
+  const [u] = await sql<{ status: string; pw: boolean; providers: string[] | null }[]>`
+    select u.status, (u.password_hash is not null) as pw, (select array_agg(distinct i.provider order by i.provider) from user_identities i where i.user_id = u.id) as providers
+    from users u where u.tenant = ${tenant} and u.status in ('active', 'invited') and not coalesce(u.is_demo, false) and u.deleted_at is null
+      and regexp_replace(lower(u.name), '\\s+', '', 'g') = ${key} and lower(u.email) <> ${em}
+    order by (u.status = 'active') desc, u.created_at limit 1`;
+  if (u) {
+    if (u.status === 'invited') return { method: '관리자 초대 메일', state: 'invited' };
+    const ms = [...(u.providers ?? []).map((p) => METHOD[p] ?? p), ...(u.pw ? ['이메일'] : [])];
+    return { method: ms.join('·') || '이메일', state: 'joined' };
+  }
+  const [r] = await sql<{ via: string }[]>`select via from join_requests where tenant = ${tenant} and status = 'pending'
+    and regexp_replace(lower(name), '\\s+', '', 'g') = ${key} and lower(email) <> ${em} order by created_at desc limit 1`;
+  return r ? { method: METHOD[r.via] ?? '이메일', state: 'pending' } : null;
+}
+function sameNameError(h: { method: string; state: 'joined' | 'invited' | 'pending' }) {
+  const head = h.state === 'joined' ? `같은 이름으로 이미 ${h.method}로 가입된 계정이 있습니다 — 본인이면 새로 신청하지 말고 그 방법으로 로그인하세요.`
+    : h.state === 'invited' ? '같은 이름으로 관리자가 보낸 초대가 있습니다 — 본인이면 새로 신청하지 말고 초대 메일의 링크로 들어오세요.'
+    : `같은 이름으로 이미 ${h.method}로 보낸 합류 신청이 승인을 기다리고 있습니다 — 본인이면 다시 신청하지 말고 승인을 기다려 주세요.`;
+  return new HttpError(409, 'same_name', `${head} 같은 이름의 다른 사람이면 '저는 다른 사람입니다'를 고른 뒤 신청하세요.`, h);
 }
 
 const agreeSchema = z.object({ terms: z.literal(true, { errorMap: () => ({ message: '이용약관에 동의해 주세요' }) }), age14: z.literal(true, { errorMap: () => ({ message: '만 14세 이상만 가입할 수 있습니다' }) }),
@@ -230,10 +290,13 @@ const agreeSchema = z.object({ terms: z.literal(true, { errorMap: () => ({ messa
 export const joinInput = z.object({
   email: z.string().trim().toLowerCase().email('이메일 형식이 아닙니다').max(200), name: z.string().trim().min(1, '이름을 입력하세요').max(50),
   password: z.string().min(8, '비밀번호는 8자 이상').max(200), agree: agreeSchema, website: z.string().max(200).optional(),
+  notMe: z.boolean().optional(), // #214 같은 이름의 계정·신청이 있어도 '저는 다른 사람입니다'
 });
 async function rateLimit(sql: Sql, ip: string | null, email: string) {
   const [{ h }] = await sql<{ h: number }[]>`select count(*)::int h from signup_attempts where ip is not distinct from ${ip} and reason = 'join' and created_at > now() - interval '1 hour'`;
-  if (h >= Number(process.env.JOIN_IP_PER_HOUR ?? 30)) // 한 사무실에서 여럿이 신청할 수 있어 새 회사 가입(시간당)보다 넉넉히 — 회사 가입 제한과 따로 셈 throw new HttpError(429, 'too_many', '신청이 너무 많습니다. 잠시 후 다시 시도해 주세요.');
+  // 한 사무실에서 여럿이 신청할 수 있어 새 회사 가입(시간당)보다 넉넉히 — 회사 가입 제한과 따로 셈
+  // #214 고침: #1176 부터 throw 가 주석 줄 끝에 붙어 있어 제한이 걸리지 않았음(30번째부터 기록만 빠짐)
+  if (h >= Number(process.env.JOIN_IP_PER_HOUR ?? 30)) throw new HttpError(429, 'too_many', '신청이 너무 많습니다. 잠시 후 다시 시도해 주세요.');
   await sql`insert into signup_attempts (ip, email, ok, reason) values (${ip}, ${email}, true, 'join')`;
 }
 /** 이메일 신청: 신청(승인 대기, 메일 확인 전) + 확인 메일. 이미 계정이 있거나 같은 회사에 대기 중이면 같은 안내(가입 여부를 드러내지 않음) */
@@ -242,6 +305,7 @@ async function createEmailRequest(sql: Sql, tenant: string, company: string, lin
   if (i.website) return msg; // 봇
   await rateLimit(sql, ip, i.email);
   if ((await sql`select 1 from users where lower(email) = ${i.email}`).length) return msg;
+  if (!i.notMe) { const h = await sameNameHit(sql, tenant, i.name, i.email); if (h) throw sameNameError(h); } // #214
   const verify = newToken();
   const pw = await hashPassword(i.password);
   const made = await db().begin(async (tx: Sql) => {
@@ -249,9 +313,9 @@ async function createEmailRequest(sql: Sql, tenant: string, company: string, lin
       const [l] = await tx<{ ok: boolean }[]>`update join_links set uses = uses + 1 where id = ${linkId} and disabled_at is null and (max_uses is null or uses < max_uses) and (expires_at is null or expires_at > now()) returning true as ok`;
       if (!l) throw badRequest('이 초대 링크로는 더 신청할 수 없습니다 — 관리자에게 새 링크를 받아 주세요');
     }
-    const r = await tx<{ id: string }[]>`insert into join_requests (tenant, link_id, via, email, name, password_hash, verify_hash, agree, ip)
-      values (${tenant}, ${linkId}, ${via}, ${i.email}, ${i.name}, ${pw}, ${sha256(verify)}, ${tx.json(i.agree as never)}, ${ip})
-      on conflict (tenant, lower(email)) where status = 'pending' do update set name = excluded.name, password_hash = excluded.password_hash, verify_hash = excluded.verify_hash, agree = excluded.agree
+    const r = await tx<{ id: string }[]>`insert into join_requests (tenant, link_id, via, email, name, password_hash, verify_hash, agree, ip, not_me)
+      values (${tenant}, ${linkId}, ${via}, ${i.email}, ${i.name}, ${pw}, ${sha256(verify)}, ${tx.json(i.agree as never)}, ${ip}, ${!!i.notMe})
+      on conflict (tenant, lower(email)) where status = 'pending' do update set name = excluded.name, password_hash = excluded.password_hash, verify_hash = excluded.verify_hash, agree = excluded.agree, not_me = excluded.not_me
       returning id`;
     return r[0];
   });
@@ -283,23 +347,25 @@ async function tellAdmins(sql: Sql, tenant: string, name: string, requestId: str
   await notify(sql, { userIds: admins, type: 'join_request', title: `합류 신청: ${name}`, body: '초대 링크·회사 메일로 들어온 신청입니다 — 승인하면 계정이 만들어집니다', link: '/admin/users#join', dedupeKey: `join:${requestId}` }).catch(() => {});
 }
 /** 소셜로 신청(제공자가 확인한 메일) — oauth 콜백에서 */
-export async function socialJoinRequest(token: string, s: { provider: string; subject: string; email: string; name: string | null; secret: string | null }, ip: string | null) {
+export async function socialJoinRequest(token: string, s: { provider: string; subject: string; email: string; name: string | null; secret: string | null; notMe?: boolean }, ip: string | null) {
   const sql = db(); const l = await linkByToken(sql, token);
   const problem = linkProblem(l);
   if (problem || !l) throw badRequest(problem ?? '초대 링크가 올바르지 않습니다');
-  if ((await sql`select 1 from users where lower(email) = ${s.email}`).length) throw badRequest(`이미 ${s.email} 로 가입된 워크인 계정이 있습니다 — 그 계정으로 로그인해 주세요`);
+  if ((await sql`select 1 from users where lower(email) = ${s.email}`).length) throw badRequest('이미 같은 메일로 가입된 워크인 계정이 있습니다 — 새로 신청하지 말고 그 계정으로 로그인해 주세요'); // #214 주소창(오류 안내)에 메일을 싣지 않음
   await rateLimit(sql, ip, s.email);
+  const nm = (s.name ?? s.email.split('@')[0]).slice(0, 50);
+  if (!s.notMe) { const h = await sameNameHit(sql, l.tenant, nm, s.email); if (h) throw sameNameError(h); } // #214
   const id = await sql.begin(async (tx) => {
     const [u0] = await tx<{ ok: boolean }[]>`update join_links set uses = uses + 1 where id = ${l.id} and disabled_at is null and (max_uses is null or uses < max_uses) and (expires_at is null or expires_at > now()) returning true as ok`;
     if (!u0) throw badRequest('이 초대 링크로는 더 신청할 수 없습니다 — 관리자에게 새 링크를 받아 주세요');
-    const [r] = await tx<{ id: string }[]>`insert into join_requests (tenant, link_id, via, email, name, provider, subject, secret, email_verified_at, agree, ip)
-      values (${l.tenant}, ${l.id}, ${s.provider}, ${s.email}, ${(s.name ?? s.email.split('@')[0]).slice(0, 50)}, ${s.provider}, ${s.subject}, ${s.secret}, now(), ${tx.json({ terms: true, age14: true, privacy: true, ai: true } as never)}, ${ip})
-      on conflict (tenant, lower(email)) where status = 'pending' do update set provider = excluded.provider, subject = excluded.subject, secret = excluded.secret, email_verified_at = now()
+    const [r] = await tx<{ id: string }[]>`insert into join_requests (tenant, link_id, via, email, name, provider, subject, secret, email_verified_at, agree, ip, not_me)
+      values (${l.tenant}, ${l.id}, ${s.provider}, ${s.email}, ${nm}, ${s.provider}, ${s.subject}, ${s.secret}, now(), ${tx.json({ terms: true, age14: true, privacy: true, ai: true } as never)}, ${ip}, ${!!s.notMe})
+      on conflict (tenant, lower(email)) where status = 'pending' do update set provider = excluded.provider, subject = excluded.subject, secret = excluded.secret, email_verified_at = now(), not_me = excluded.not_me
       returning id`;
     return r.id;
   });
   await tellAdmins(sql, l.tenant, s.name ?? s.email, id);
-  return { company: l.name };
+  return { company: l.name, requestId: id };
 }
 
 /** 가입 화면: 이 메일 도메인을 합류 도메인으로 등록한 회사(있으면 새 회사 대신 합류 신청을 권함) */

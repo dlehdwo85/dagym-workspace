@@ -50,6 +50,7 @@ import { sites212 } from './sites212.step.mjs';
 import { team218 } from './team218.step.mjs';
 import { ui213 } from './ui213.step.mjs';
 import { ui215 } from './ui215.step.mjs';
+import { ui214 } from './ui214.step.mjs';
 import { ui219 } from './ui219.step.mjs';
 import { ui220 } from './ui220.step.mjs';
 import { mktText1181 } from './mktText1181.step.mjs';
@@ -2764,6 +2765,7 @@ await step('#212 담당 현장: 사용자 관리 현장 줄임 이름(자동 제
 await step('#218 조직 정리: 업무 화면 팀 칩 → 직원별 줄 = 그 팀 사람(\'아래 팀 포함\' 켜면 하위 팀)·장 먼저 · 본사 [전체] = 본사 사람 + 팀 장 · 선택 → 부서 옮기기(남의 업무도, 알림 없음·이력) → 되돌리기 · 1366/390 겹침 0', () => team218({ owner, ctx, sql, BASE, SHOTS }));
 await step('#213 휴대폰 글자 배치: 사용자 관리 탭 3×2 격자(360·412, 줄바꿈 없음, PC 한 줄) · 사용자 표 휴대폰 카드 + ⋯ 목록(PC 표 그대로) · 계정 삭제 뒤 404 없음 · 칩 줄 줄바꿈 금지·넘칠 때만 가장자리 흐림 · 겹침 0', () => ui213({ owner, sql, BASE, SHOTS }));
 await step('#215 계정 삭제는 퇴사자만: 초대 중·초대 취소 묶음(재직 중 숫자에서 뺌, 그 줄에만 계정 삭제) · 퇴사자 표 퇴사 당시 팀·기한 지남 · [다시 들이기](같은 계정 되살림) · 1366·390 겹침 0', () => ui215({ owner, sql, BASE, SHOTS }));
+await step('#214 한 사람 한 번만 합류 신청: 한 가지 방법 안내 · 메일 오타 [고치기] · 같은 이름이면 \'이미 이메일로 가입\' 안내 → \'저는 다른 사람입니다\' 골라야 신청 · 같은 기기 다시 열면 \'이미 신청함\' · 관리자 \'중복 신청으로 보임\' [거절] · 한글 배지 권한 칸 한 번만 · 1366/390 겹침 0', () => ui214({ browser, owner, sql, BASE, SHOTS }));
 await step('#219 팀 화면: 고른 팀 구성원이 아니면 \'나\' 묶음 없음 · 팀 칩 고른 채 추가 = 그 팀(맨 위 줄·묶음 줄·휴대폰 등록 창) · 현장·담당 직원은 사용자 관리 › 부서·팀 › 현장 · 보고 지점은 작성·검토 담당만 · 고른 칩 부서 글자 흰색 · 1366/390 겹침 0', () => ui219({ owner, ctx, sql, BASE, SHOTS }));
 await step('#220 팀 칩 = 그 팀에 직접 속한 사람(겸직은 양쪽 · \'아래 팀 포함\' 스위치) · 담당자·함께 맡을 사람·휴대폰 등록 창 = 고른 팀 사람 + [다른 팀 사람 보기] · 함께 맡을 사람 칩 이름 안 잘림 · 1366/390 겹침 0', () => ui220({ owner, ctx, sql, BASE, SHOTS }));
 await step('#1181-2 승인함: 기타(광고 문구) 글 시안 바로 승인 · 사진 필요 n건 줄', () => mktText1181({ owner, ctx, sql, BASE, SHOTS }));

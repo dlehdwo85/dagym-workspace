@@ -6,6 +6,7 @@ import { STATE_COOKIE, createHandoff, isProvider, oauthCallback, stateAppChallen
 import { APP_SHEET_COOKIE } from '@/lib/hostSplit';
 import { db } from '@/lib/db';
 import { audit } from '@/lib/log';
+import { JOIN_COOKIE, joinCookie } from '@/lib/joinLinks';
 
 /** 299차 Apple: 처음 한 번 오는 이름을 GET 으로 넘길 때 잠깐 담는 쿠키(주소에 개인정보를 싣지 않음) */
 const NAME_COOKIE = 'wos_oauth_name';
@@ -48,11 +49,14 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ provider: s
     }
     if (sheet && r.kind !== 'linked') return toApp({ error: r.kind === 'error' ? r.message : '로그인을 마치지 못했습니다. 앱에서 다시 시도해 주세요.' });
     if (r.kind === 'error') console.warn('[oauth] 실패', provider, r.code ?? 'error'); // 로컬 11/21 #1094: 운영 기록에 코드만(이메일이 든 문구는 남기지 않음)
+    if (r.kind === 'error' && r.join) return go(`/join/${encodeURIComponent(r.join)}?oauth_error=${encodeURIComponent(r.message)}${r.code ? `&code=${encodeURIComponent(r.code)}` : ''}`); // #214 합류 신청 화면으로
     if (r.kind === 'error' && me && (r.code === 'taken' || r.code === 'already')) return go(`/settings?oauth_error=${encodeURIComponent(r.message)}&code=${r.code}`); // #1121: 설정에서 연결하다 막히면 설정 화면에서 안내
     if (r.kind === 'error') return go(`/login?oauth_error=${encodeURIComponent(r.message)}${r.code ? `&code=${r.code}` : ''}`);
     if (r.kind === 'linked') return go(`/settings?linked=${provider}`);
     if (r.kind === 'pending') return go(`/signup/social?t=${encodeURIComponent(r.token)}`);
-    if (r.kind === 'join') return go('/join/sent?via=social'); // #1176 합류 신청 보냄(관리자 승인 뒤 로그인)
+    if (r.kind === 'join') { // #1176 합류 신청 보냄(관리자 승인 뒤 로그인) · #214 이 기기에 신청 번호(서명)를 남겨 같은 링크를 다시 열면 '이미 신청했습니다'
+      const res = go(`/join/sent?via=${provider}`); res.cookies.set(joinCookie(req.cookies.get(JOIN_COOKIE)?.value, r.requestId)); return res;
+    }
     const { token, maxAge } = await createSession(r.userId, r.client, req.headers.get('user-agent'), { ip: clientIp(req), mfaPending: r.mfa });
     const res = go(r.mfa ? '/login?mfa=1' : '/');
     res.cookies.set(sessionCookie(token, r.mfa ? 600 : maxAge));

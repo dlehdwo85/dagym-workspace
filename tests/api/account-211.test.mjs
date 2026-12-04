@@ -27,9 +27,9 @@ test('③-1 같은 이름 계정 경고 — 목록 표시 · 승인 창 목록 �
   const pub = new Client();
   // 띄어쓰기만 다른 같은 이름 · 다른 이메일
   const spaced = `${old.name.slice(0, 1)} ${old.name.slice(1)}`;
-  const j1 = await pub.ok('POST', `/api/join/${tokenOf(mk.url)}`, { email: 'dup1@join-211.test', name: spaced, password: 'join-pass-1234', agree });
+  const j1 = await pub.ok('POST', `/api/join/${tokenOf(mk.url)}`, { email: 'dup1@join-211.test', name: spaced, password: 'join-pass-1234', agree, notMe: true }); // #214 같은 이름이면 '다른 사람·그 방법으로 못 들어감'을 골라야 신청됨
   await verify(j1.devVerify);
-  const j2 = await pub.ok('POST', `/api/join/${tokenOf(mk.url)}`, { email: 'uniq1@join-211.test', name: '겹치지않는이름211', password: 'join-pass-1234', agree });
+  const j2 = await pub.ok('POST', `/api/join/${tokenOf(mk.url)}`, { email: 'uniq1@join-211.test', name: '겹치지않는이름211', password: 'join-pass-1234', agree, notMe: true }); // #214 같은 이름이면 '다른 사람·그 방법으로 못 들어감'을 골라야 신청됨
   await verify(j2.devVerify);
 
   const v = await ctx.owner.ok('GET', '/api/admin/join');
@@ -49,7 +49,7 @@ test('③-1 같은 이름 계정 경고 — 목록 표시 · 승인 창 목록 �
   assert.ok(ok.userId, '동명이인 확인 뒤 승인');
   await ctx.owner.ok('POST', `/api/admin/join/${q2.id}`, { action: 'approve', role: 'staff' }); // 같은 이름 없으면 지금처럼
   // 승인한 뒤에는 같은 이름 계정이 2개 — 다음 신청에는 2로 보임
-  const j3 = await pub.ok('POST', `/api/join/${tokenOf(mk.url)}`, { email: 'dup2@join-211.test', name: old.name, password: 'join-pass-1234', agree });
+  const j3 = await pub.ok('POST', `/api/join/${tokenOf(mk.url)}`, { email: 'dup2@join-211.test', name: old.name, password: 'join-pass-1234', agree, notMe: true }); // #214 같은 이름이면 '다른 사람·그 방법으로 못 들어감'을 골라야 신청됨
   await verify(j3.devVerify);
   assert.equal((await ctx.owner.ok('GET', '/api/admin/join')).requests.find((x) => x.email === 'dup2@join-211.test').same_name, 2);
   // 직원은 못 봄
@@ -124,7 +124,7 @@ test('③-2 이 계정에 이메일 바꿔 넣기 — 막는 경우 · 바꾸면
   const inv = await ctx.owner.ok('POST', '/api/admin/users', { email: 'old-mail@merge-211.test', name: '바꿔넣기211', role: 'staff', orgUnitIds: [ctx.hq] });
   const mk = await ctx.owner.ok('POST', '/api/admin/join', { action: 'link', days: 30, maxUses: null });
   const pub = new Client();
-  const j = await pub.ok('POST', `/api/join/${tokenOf(mk.url)}`, { email: 'new-mail@merge-211.test', name: '바꿔 넣기211', password: 'merge-pass-1234', agree });
+  const j = await pub.ok('POST', `/api/join/${tokenOf(mk.url)}`, { email: 'new-mail@merge-211.test', name: '바꿔 넣기211', password: 'merge-pass-1234', agree, notMe: true }); // #214 같은 이름이면 '다른 사람·그 방법으로 못 들어감'을 골라야 신청됨
   const q = (await ctx.owner.ok('GET', '/api/admin/join')).requests.find((x) => x.email === 'new-mail@merge-211.test');
   const nv = await ctx.owner.req('POST', `/api/admin/join/${q.id}`, { action: 'merge', userId: inv.userId });
   assert.equal(nv.status, 400); assert.match(nv.body.error.message, /메일 확인/);
@@ -156,7 +156,7 @@ test('③-2 이 계정에 이메일 바꿔 넣기 — 막는 경우 · 바꾸면
   const inv2 = await ctx.owner.ok('POST', '/api/admin/users', { email: 'act-old@merge-211.test', name: '사용중211', role: 'staff', orgUnitIds: [ctx.hq] });
   const ca = new Client('actold'); await ca.ok('POST', `/api/invitations/${inv2.path.split('/').pop()}/accept`, { password: 'actold-pass-1234', ai: true });
   const tid = (await ctx.owner.ok('POST', '/api/tasks', { title: 'E2E 211 바꿔 넣기 업무', assigneeId: inv2.userId, orgUnitId: ctx.hq, approvalRequired: false })).id;
-  const j2 = await pub.ok('POST', `/api/join/${tokenOf(mk.url)}`, { email: 'act-new@merge-211.test', name: '사용중211', password: 'actnew-pass-1234', agree });
+  const j2 = await pub.ok('POST', `/api/join/${tokenOf(mk.url)}`, { email: 'act-new@merge-211.test', name: '사용중211', password: 'actnew-pass-1234', agree, notMe: true }); // #214 같은 이름이면 '다른 사람·그 방법으로 못 들어감'을 골라야 신청됨
   await verify(j2.devVerify);
   const q2 = (await ctx.owner.ok('GET', '/api/admin/join')).requests.find((x) => x.email === 'act-new@merge-211.test');
   await ctx.owner.ok('POST', `/api/admin/join/${q2.id}`, { action: 'merge', userId: inv2.userId });
@@ -170,7 +170,7 @@ test('③-2 이 계정에 이메일 바꿔 넣기 — 막는 경우 · 바꾸면
   const inv3 = await ctx.owner.ok('POST', '/api/admin/users', { email: 'left-old@merge-211.test', name: '퇴사211', role: 'staff', orgUnitIds: [ctx.hq] });
   const cl = new Client('leftold'); await cl.ok('POST', `/api/invitations/${inv3.path.split('/').pop()}/accept`, { password: 'leftold-pass-1234', ai: true });
   await ctx.owner.ok('POST', `/api/admin/users/${inv3.userId}/leave`, {});
-  const j3 = await pub.ok('POST', `/api/join/${tokenOf(mk.url)}`, { email: 'left-new@merge-211.test', name: '퇴사211', password: 'leftnew-pass-1234', agree });
+  const j3 = await pub.ok('POST', `/api/join/${tokenOf(mk.url)}`, { email: 'left-new@merge-211.test', name: '퇴사211', password: 'leftnew-pass-1234', agree, notMe: true }); // #214 같은 이름이면 '다른 사람·그 방법으로 못 들어감'을 골라야 신청됨
   await verify(j3.devVerify);
   const q3 = (await ctx.owner.ok('GET', '/api/admin/join')).requests.find((x) => x.email === 'left-new@merge-211.test');
   const lf = await ctx.owner.req('POST', `/api/admin/join/${q3.id}`, { action: 'merge', userId: inv3.userId });

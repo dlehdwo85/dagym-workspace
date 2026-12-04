@@ -12,6 +12,7 @@ import { SignupSteps } from '@/components/SignupSteps';
 import { useInApp } from '@/components/inApp';
 import { APP_GET_PATH } from '@/lib/storeLinks';
 import { AiConsentLine } from '@/components/AiConsent';
+import { EmailTypoHint } from '@/components/EmailTypoHint';
 
 /** V15 공개 가입 → V32 3 한 화면씩: ① 계정(소셜·이메일·약관) → ② 회사(개인/팀·이름·규모·업종) → 확인 메일. ③ 연락 채널·④ 동료 초대는 첫 로그인 안내에서 */
 export default function SignupPage() {
@@ -93,7 +94,8 @@ export default function SignupPage() {
         <SocialButtons verb="시작" onReady={setSocial} />
         {social > 0 && <OrDivider />}
         <Field label="이름"><input className={inputCls + ' h-11'} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={50} autoComplete="name" aria-label="이름" /></Field>
-        <Field label="이메일"><input className={inputCls + ' h-11'} type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required autoComplete="email" aria-label="이메일" /></Field>
+        <Field label="이메일"><input className={inputCls + ' h-11'} type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required autoComplete="email" aria-label="이메일" />
+          <EmailTypoHint value={f.email} onFix={(v) => setF({ ...f, email: v })} testid="signup-email-typo" /></Field>
         <Field label="비밀번호 (8자 이상)"><PasswordInput value={f.password} onChange={(v) => setF({ ...f, password: v })} autoComplete="new-password" minLength={8} /></Field>
         {/* 봇 방지: 사람에게는 안 보이는 칸 */}
         <div aria-hidden className="absolute -left-[9999px] h-0 overflow-hidden"><label>웹사이트<input tabIndex={-1} autoComplete="off" value={f.website} onChange={(e) => setF({ ...f, website: e.target.value })} name="website" /></label></div>

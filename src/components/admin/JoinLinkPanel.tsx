@@ -5,7 +5,7 @@ import { Button, Field, Modal, askConfirm, cx, fmtDateTime, inputCls, toast } fr
 import { useTerms } from '@/components/session';
 import { SameNameWarn, type SameNameUser } from './SameName';
 
-type Req = { id: string; email: string; name: string; via: string; verified: boolean; status: string; created_at: string; decided_at: string | null; by: string | null; reject_reason: string | null; same_name?: number };
+type Req = { id: string; email: string; name: string; via: string; verified: boolean; status: string; created_at: string; decided_at: string | null; by: string | null; reject_reason: string | null; same_name?: number; not_me?: boolean; dup_suspect?: boolean };
 type View = {
   link: { id: string; url: string | null; expiresAt: string | null; maxUses: number | null; uses: number; createdAt: string; live: boolean } | null;
   requests: Req[];
@@ -40,6 +40,10 @@ export function JoinLinkPanel({ canEdit }: { canEdit: boolean }) {
     if (!(await askConfirm('초대 링크를 끌까요? 이 링크로는 더 신청할 수 없습니다(이미 온 신청은 그대로).', { title: '초대 링크 끄기', ok: '끄기', danger: true }))) return;
     try { await api('/api/admin/join', { body: { action: 'disable' } }); toast.ok('초대 링크를 껐습니다'); reload(); } catch (e: any) { toast.error(e.message); }
   }
+  async function rejectDup(r: Req) { // #214 중복 신청으로 보이는 신청 — 한 번에 거절(메일 확인 전이라 거절 메일은 가지 않음)
+    if (!(await askConfirm(`${r.name}님(${r.email})의 신청을 중복 신청으로 거절할까요?\n같은 이름의 계정이 최근에 만들어졌거나 같은 이름의 다른 신청이 있고, 이 신청은 메일 확인 전입니다.`, { title: '중복 신청 거절', ok: '거절', danger: true }))) return;
+    try { await api(`/api/admin/join/${r.id}`, { body: { action: 'reject', reason: '중복 신청' } }); toast.ok('중복 신청을 거절했습니다'); reload(); } catch (e: any) { toast.error(e.message); }
+  }
   async function domain(v: string | null) {
     try { await api('/api/admin/join', { body: { action: 'domain', domain: v } }); toast.ok(v ? `@${v} 메일로 가입하면 합류 신청이 옵니다` : '회사 메일 도메인 합류를 껐습니다'); reload(); } catch (e: any) { toast.error(e.message); }
   }
@@ -72,8 +76,11 @@ export function JoinLinkPanel({ canEdit }: { canEdit: boolean }) {
           {pending.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-2 py-2" data-testid={`join-req-${r.email}`}>
               <span className="min-w-0 flex-1"><b>{r.name}</b> <span className="text-ink-3">{r.email}</span><span className="block text-xs text-ink-3">{VIA[r.via] ?? r.via} · {fmtDateTime(r.created_at)}{!r.verified && ' · 메일 확인 전(확인해야 승인할 수 있음 · 거절은 지금 가능)'}</span>
-                {(r.same_name ?? 0) > 0 && <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 text-[11px] font-medium text-amber-900" data-testid="join-req-same">같은 이름 계정 있음 — 승인 전에 확인</span>}</span>
-              {canEdit && <Button size="sm" variant={r.verified ? 'primary' : 'secondary'} onClick={() => setPick(r)} data-testid="join-req-open">{r.verified ? '승인·거절' : '거절'}</Button>}{/* #214 대표 12/05: 메일 확인 전(오타 주소 등) 신청도 거절은 늘 가능 — 승인만 메일 확인 뒤 */}
+                {r.dup_suspect ? <span className="mt-0.5 inline-block rounded bg-red-100 px-1.5 text-[11px] font-medium text-red-800" data-testid="join-req-dup">중복 신청으로 보임 — 같은 이름이 최근에 가입·신청했고 이 신청은 메일 확인 전</span>
+                  : (r.same_name ?? 0) > 0 && <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 text-[11px] font-medium text-amber-900" data-testid="join-req-same">같은 이름 계정 있음 — 승인 전에 확인</span>}
+                {r.not_me && <span className="mt-0.5 block text-[11px] text-ink-2" data-testid="join-req-notme">신청한 분이 “같은 이름의 다른 사람(또는 그 방법으로 못 들어감)”이라고 확인함</span>}</span>
+              {canEdit && r.dup_suspect && <Button size="sm" variant="danger" onClick={() => void rejectDup(r)} data-testid="join-req-dup-reject">거절</Button>}
+              {canEdit && <Button size="sm" variant={r.verified && !r.dup_suspect ? 'primary' : 'secondary'} onClick={() => setPick(r)} data-testid="join-req-open">{r.dup_suspect ? '자세히' : r.verified ? '승인·거절' : '거절'}</Button>}{/* #214 대표 12/05: 메일 확인 전(오타 주소 등) 신청도 거절은 늘 가능 — 승인만 메일 확인 뒤 */}
             </li>
           ))}
         </ul>

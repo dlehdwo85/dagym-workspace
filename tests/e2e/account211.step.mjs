@@ -19,7 +19,7 @@ export async function account211({ owner, sql, BASE, SHOTS }) {
   const mk = await owner.evaluate(async () => (await fetch('/api/admin/join', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'link', days: 7, maxUses: null }) })).json());
   const token = new URL(mk.url).pathname.split('/join/')[1];
   const r = await fetch(`${BASE}/api/join/${token}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE },
-    body: JSON.stringify({ email: 'dup211@join-e2e.test', name: `${old.name.slice(0, 1)} ${old.name.slice(1)}`, password: 'join-pass-1234', agree: { terms: true, age14: true, privacy: true, ai: true } }) });
+    body: JSON.stringify({ email: 'dup211@join-e2e.test', name: `${old.name.slice(0, 1)} ${old.name.slice(1)}`, password: 'join-pass-1234', agree: { terms: true, age14: true, privacy: true, ai: true }, notMe: true }) }); // #214 같은 이름이면 '저는 다른 사람입니다'를 골라야 신청됨
   assert.equal(r.status, 200, await r.text());
   await sql`update join_requests set email_verified_at = now() where email = 'dup211@join-e2e.test'`;
 
@@ -142,7 +142,7 @@ export async function account211({ owner, sql, BASE, SHOTS }) {
   // ③-2 이 계정에 이메일 바꿔 넣기 — 예전 메일로 초대해 둔 계정(들어온 적 없음)
   const oldId = await invite('old211@e2e-211.test', '정리바꿈211', false);
   const j = await fetch(`${BASE}/api/join/${token}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE },
-    body: JSON.stringify({ email: 'new211@e2e-211.test', name: '정리바꿈211', password: 'join-pass-1234', agree: { terms: true, age14: true, privacy: true, ai: true } }) });
+    body: JSON.stringify({ email: 'new211@e2e-211.test', name: '정리바꿈211', password: 'join-pass-1234', agree: { terms: true, age14: true, privacy: true, ai: true }, notMe: true }) }); // #214 초대 메일을 못 받은 본인 = '그 방법으로 들어갈 수 없습니다' 칸
   assert.equal(j.status, 200, await j.text());
   await sql`update join_requests set email_verified_at = now() where email = 'new211@e2e-211.test'`;
   await owner.reload();

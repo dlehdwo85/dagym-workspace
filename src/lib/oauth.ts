@@ -53,7 +53,7 @@ const redirectUri = (p: Provider) => `${appUrl()}/api/auth/oauth/${p}/callback`;
 
 // ---------------- 시작: 상태 쿠키(서명) + 제공자 화면으로 ----------------
 export const STATE_COOKIE = 'wos_oauth';
-type State = { n: string; p: Provider; mode: 'login' | 'link'; invite?: string; /** #1176 회사 초대 링크로 합류 신청 */ join?: string; client: string; utm?: Record<string, string>; at: number; ac?: string };
+type State = { n: string; p: Provider; mode: 'login' | 'link'; invite?: string; /** #1176 회사 초대 링크로 합류 신청 */ join?: string; /** #214 같은 이름이 있어도 '저는 다른 사람입니다' */ notMe?: boolean; client: string; utm?: Record<string, string>; at: number; ac?: string };
 const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
 export const startInput = z.object({
   mode: z.enum(['login', 'link']).default('login'), invite: z.string().max(200).optional(), join: z.string().max(100).optional(), client: z.enum(['web', 'android', 'ios']).default('web'),
@@ -62,12 +62,14 @@ export const startInput = z.object({
   ac: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   /** #1114: 워크인에서 로그아웃한 뒤 첫 소셜 로그인 — 제공자에게 다시 로그인을 요청(다른 계정으로 들어갈 수 있게) */
   fresh: z.enum(['1']).optional(),
+  /** #214 합류 신청: 같은 이름의 계정·신청이 있어도 '저는 다른 사람입니다'를 고름 */
+  notMe: z.enum(['1']).optional(),
 });
 export function startOAuth(p: Provider, i: z.infer<typeof startInput>) {
   const c = conf(p);
   if (!c) throw notFound('이 로그인 방법은 아직 준비 중입니다');
   const utm = Object.fromEntries(Object.entries({ source: i.utm_source, medium: i.utm_medium, campaign: i.utm_campaign }).filter(([, v]) => v)) as Record<string, string>;
-  const st: State = { n: newToken(16), p, mode: i.mode, invite: i.invite, join: i.join, client: i.client, utm: Object.keys(utm).length ? utm : undefined, at: Date.now(), ac: i.ac };
+  const st: State = { n: newToken(16), p, mode: i.mode, invite: i.invite, join: i.join, notMe: i.join && i.notMe === '1' ? true : undefined, client: i.client, utm: Object.keys(utm).length ? utm : undefined, at: Date.now(), ac: i.ac };
   const body = enc(st);
   const cookie = `${body}.${hmac('oauth:' + body)}`;
   const q = new URLSearchParams({ response_type: 'code', client_id: c.id, redirect_uri: redirectUri(p), state: st.n });
@@ -150,8 +152,8 @@ export type CallbackResult =
   | { kind: 'login'; userId: string; mfa: boolean; client: string }
   | { kind: 'linked' }
   | { kind: 'pending'; token: string }
-  | { kind: 'join'; company: string }
-  | { kind: 'error'; message: string; code?: string };
+  | { kind: 'join'; company: string; requestId: string }
+  | { kind: 'error'; message: string; code?: string; /** #214 합류 신청에서 막히면 그 초대 링크 화면으로 돌려보냄 */ join?: string };
 
 /** 콜백 처리 — 결과에 따라 라우트가 로그인 세션을 만들거나 화면으로 보낸다 */
 /** 애플 자가 점검(플랫폼 운영자) — 실제 로그인과 같은 redirect 주소로 */
@@ -217,10 +219,15 @@ export async function oauthCallback(p: Provider, q: { code: string | null; state
 
   // #1176 회사 초대 링크 → 소셜 계정으로 합류 신청(제공자가 확인한 메일) — 관리자가 승인하면 이 소셜 계정으로 로그인. 앱(아이폰 포함)에서도 '초대 링크로 합류'는 됨
   if (st.join) {
-    if (!email) return { kind: 'error', code: 'no_email', message: `${PROVIDER_LABEL[p]}에서 이메일 제공에 동의해야 합류 신청을 할 수 있습니다. 다시 시도할 때 이메일 항목을 체크해 주세요.` };
-    if (!prof.emailVerified) return { kind: 'error', code: 'unverified', message: `${PROVIDER_LABEL[p]} 계정의 이메일이 인증되지 않았습니다. 초대 링크 화면에서 이메일로 신청해 주세요.` };
-    const r = await (await import('./joinLinks')).socialJoinRequest(st.join, { provider: p, subject: prof.subject, email, name: prof.name?.slice(0, 50) ?? null, secret }, ip);
-    return { kind: 'join', company: r.company };
+    if (!email) return { kind: 'error', code: 'no_email', join: st.join, message: `${PROVIDER_LABEL[p]}에서 이메일 제공에 동의해야 합류 신청을 할 수 있습니다. 다시 시도할 때 이메일 항목을 체크해 주세요.` };
+    if (!prof.emailVerified) return { kind: 'error', code: 'unverified', join: st.join, message: `${PROVIDER_LABEL[p]} 계정의 이메일이 인증되지 않았습니다. 초대 링크 화면에서 이메일로 신청해 주세요.` };
+    try {
+      const r = await (await import('./joinLinks')).socialJoinRequest(st.join, { provider: p, subject: prof.subject, email, name: prof.name?.slice(0, 50) ?? null, secret, notMe: st.notMe }, ip);
+      return { kind: 'join', company: r.company, requestId: r.requestId };
+    } catch (e) { // #214 같은 이름 안내·이미 있는 계정·링크 문제 → 초대 링크 화면에서 안내(로그인 화면으로 가지 않음)
+      if (e instanceof HttpError && e.status < 500) return { kind: 'error', code: e.code, join: st.join, message: e.message };
+      throw e;
+    }
   }
   // 299차 #858·#839: 아이폰 앱은 가입이 없음(회사 관리자 초대로만) — 처음 보는 소셜 계정이면 회사 만들기 대신 안내
   if (st.client === 'ios') return { kind: 'error', code: 'no_account', message: `이 ${PROVIDER_LABEL[p]} 계정과 연결된 워크인 계정이 없습니다. 계정은 회사 관리자의 초대로 만들어집니다 — 초대 메일의 링크로 들어오거나, 이메일로 로그인한 뒤 설정 › 계정에서 ${PROVIDER_LABEL[p]}를 연결해 주세요.` };

@@ -24,6 +24,7 @@ import { SameNameWarn } from '@/components/admin/SameName';
 import { nameKey } from '@/lib/sameName';
 import { siteLabel } from '@/lib/siteLabel';
 import { SitesSection } from '@/components/admin/Sites';
+import { EmailTypoHint } from '@/components/EmailTypoHint';
 
 const STATUS: Record<string, string> = { invited: '초대됨', active: '사용 중', disabled: '사용 중지', left: '퇴사' };
 /** #213-3(대표 12/05): 사용자 표 — 768 이상은 표, 그보다 좁으면 같은 줄을 카드로(이름 한 줄 · 권한·상태·최근 로그인 한 줄 · 소속 한 줄, 단추는 오른쪽 위 ⋯) */
@@ -87,7 +88,8 @@ export default function UsersPage() {
 
 function Users() {
   const T = useTerms(); // 범용화 2단계: 회사별 용어(다짐은 지금 표현 그대로)
-  const { user, dir, menus } = useSession(); const multiSite = useMultiSite();
+  const { user, dir, menus, tenant } = useSession(); const multiSite = useMultiSite();
+  const badgeKo = (tenant?.roleBadge ?? 'en') === 'ko'; // 데스크톱 12/05: 한글 배지면 배지 글자 = 권한 이름 → 권한 칸에 한 번만
   const canEdit = (menus?.admin_users ?? 'none') === 'edit'; // V14 7번: 조회만이면 읽기 전용
   const { data, error, loading, reload } = useApi<{ users: any[] }>('/api/admin/users');
   const [inv, setInv] = useState<any>(null);
@@ -179,7 +181,7 @@ function Users() {
   const userRow = (u: any) => (
               <tr key={u.id} className={cx(TR, u.status !== 'active' && u.status !== 'invited' && 'text-slate-400')}>
                 <td className={cx(TD, 'basis-full pr-10 md:pr-2')}><div className="font-medium">{u.name}{u.is_demo && <span className="ml-1.5 rounded bg-amber-100 px-1.5 text-[11px] font-medium text-amber-800">심사용</span>}{!u.has_password && u.social?.length > 0 && <span className="ml-1.5 rounded bg-sky-50 px-1.5 text-[11px] font-medium text-sky-800" title="아이폰 앱은 이메일·비밀번호로만 로그인합니다 — 아이폰을 쓰면 [재설정 링크]로 비밀번호를 만들게 해 주세요" data-testid="user-social-only">{u.social.map((p: string) => ({ kakao: '카카오', naver: '네이버', google: 'Google', apple: 'Apple' } as Record<string, string>)[p] ?? p).join('·')}만 · 비밀번호 없음</span>}</div><div className="break-all text-xs text-slate-500">{u.email}{u.title ? ` · ${u.title}` : ''}{u.title_short ? ` (${u.title_short})` : ''}</div>{siteRefs(u.site_ids).length > 0 && <div className="text-xs text-brand-700" title={siteRefs(u.site_ids).map((x) => x.name).join(', ')} data-testid="user-sites">담당 현장 · {siteLabel(siteRefs(u.site_ids))}</div>}</td>
-                <td className={TD}><span className="flex items-center gap-1.5 whitespace-nowrap"><RoleBadge role={u.role} guest={u.is_demo} size="sm" /><span className="text-xs text-ink-2">{T.role[u.role as Role]}</span></span></td>
+                <td className={TD}><span className="flex items-center gap-1.5 whitespace-nowrap"><RoleBadge role={u.role} guest={u.is_demo} size="sm" />{(!badgeKo || u.is_demo) && <span className="text-xs text-ink-2" data-testid="user-role-name">{T.role[u.role as Role]}</span>}</span></td>
                 <td className={cx(TD, 'order-last basis-full text-xs md:order-none')}>{(u.teams ?? []).length ? (u.teams as any[]).map((t, i) => <span key={t.id} className="mr-1.5 inline-flex items-center gap-0.5"><TeamPath path={t.path} />{t.primary && (u.teams as any[]).length > 1 && <span className="rounded bg-brand-50 px-1 text-[10px] text-brand-700">주</span>}{t.lead && <LeadChip kind={t.kind} />}{i < (u.teams as any[]).length - 1 ? '' : ''}</span>) : <span className="text-ink-3">{u.org_unit_ids.map(unitName).join(', ') || '-'}</span>}</td>
                 <td className={TD} data-testid="user-status">{u.status === 'left' && u.left_at ? `퇴사(${u.left_at.slice(5).replace('-', '/')})` : u.status === 'disabled' && !u.has_password && !u.last_login_at ? '초대 취소됨' : STATUS[u.status]}{u.status === 'invited' && u.invite_expires_at && <div className="text-xs text-slate-400">만료 {fmtDateTime(u.invite_expires_at)}</div>}{u.status === 'invited' && u.invite_mail?.status && u.invite_mail.status !== 'off' && <div className={cx('text-xs', u.invite_mail.status === 'failed' ? 'text-red-600' : 'text-slate-400')} data-testid="user-invite-mail">{u.invite_mail.status === 'failed' ? '초대 메일 못 보냄 — 링크를 직접 전달' : u.invite_mail.status === 'sent' ? `메일 보냄${u.invite_mail.at ? ` ${fmtDateTime(u.invite_mail.at)}` : ''}` : '메일 안 보냄(시험 환경)'}</div>}{u.status === 'left' && u.rejoin_until && u.rejoin_until >= todayK && <div className="text-xs text-slate-400">복직 가능 ~{u.rejoin_until.slice(5).replace('-', '/')}</div>}</td>
                 <td className={cx(TD, 'whitespace-nowrap text-xs')}><span className="text-ink-3 md:hidden">최근 로그인 </span>{u.last_login_at ? fmtDateTime(u.last_login_at) : '-'}</td>
@@ -260,7 +262,8 @@ function Users() {
         {inv && <form onSubmit={invite} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label="이름"><input className={inputCls} required value={inv.name} onChange={(e) => setInv({ ...inv, name: e.target.value })} /></Field>
-            <Field label="회사 이메일"><input type="email" className={inputCls} required value={inv.email} onChange={(e) => setInv({ ...inv, email: e.target.value })} /></Field>
+            <Field label="회사 이메일"><input type="email" className={inputCls} required value={inv.email} onChange={(e) => setInv({ ...inv, email: e.target.value })} />
+              <EmailTypoHint value={inv.email} onFix={(v) => setInv({ ...inv, email: v })} testid="invite-email-typo" /></Field>
             <Field label="권한"><select className={inputCls} value={inv.role} onChange={(e) => setInv({ ...inv, role: e.target.value })}>{roles.map((r) => <option key={r} value={r}>{T.role[r]}</option>)}</select></Field>
             <Field label="직책 (선택)"><input className={inputCls} value={inv.title ?? ''} onChange={(e) => setInv({ ...inv, title: e.target.value })} /></Field>
           </div>
