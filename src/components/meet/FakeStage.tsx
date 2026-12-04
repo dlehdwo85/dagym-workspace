@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call } from './api';
 import { StageView, type StageProps } from './StageView';
 import type { Signal, StageConn, Tile, VideoSrc } from './stage';
+import { micMeter, type MicMeter } from './MicLevel';
 
 type Person = { id: string; name: string; guest: boolean; role: string; state: string };
 type Props = Omit<StageProps, 'conn' | 'engineNote'> & {
@@ -35,12 +36,22 @@ export function FakeStage({ stream, mic, cam, toggleMic, toggleCam, meetingId, s
   const shareCanvas = useCallback(async (canvas: HTMLCanvasElement) => { await stop(); setScreen({ kind: 'doc', stream: canvas.captureStream(8) }); }, [stop]);
   const onSignal = useCallback((fn: (from: string, sig: Signal) => void) => { listeners.current.add(fn); return () => { listeners.current.delete(fn); }; }, []);
   const noop = useCallback(() => {}, []);
+  // #195 시험 연결에도 내 마이크 막대(미리보기 소리로 잼) — 다른 사람 칸은 실제 소리가 없어 0
+  const meter = useRef<MicMeter | null>(null);
+  useEffect(() => () => meter.current?.stop(), []);
+  const level = useCallback((identity: string) => {
+    if (identity !== (selfId ?? 'me') || !mic) return 0;
+    const tr = stream?.getAudioTracks()[0]; if (!tr) return 0;
+    if (meter.current?.track !== tr) { meter.current?.stop(); meter.current = micMeter(tr); }
+    return meter.current?.level() ?? 0;
+  }, [selfId, mic, stream]);
+  const reconnectMic = useCallback(async () => {}, []);
   const conn: StageConn = useMemo(() => ({
-    engine: 'fake', state: 'live', err: '', tiles, mic, cam, sharing: screen?.kind ?? null, audioBlocked: false,
+    engine: 'fake', state: 'live', err: '', tiles, mic, cam, sharing: screen?.kind ?? null, audioBlocked: false, micSilent: false,
     canScreen: typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia,
     canFlip: typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches,
-    toggleMic, toggleCam, flipCam: noop, unblockAudio: noop, startScreen, shareCanvas, stopShare: stop, send: noop, onSignal, leave: view.onLeave, retry: noop,
-  }), [tiles, mic, cam, screen, toggleMic, toggleCam, noop, startScreen, shareCanvas, stop, onSignal, view.onLeave]);
+    toggleMic, toggleCam, flipCam: noop, unblockAudio: noop, startScreen, shareCanvas, stopShare: stop, send: noop, onSignal, leave: view.onLeave, retry: noop, level, reconnectMic,
+  }), [tiles, mic, cam, screen, toggleMic, toggleCam, noop, startScreen, shareCanvas, stop, onSignal, view.onLeave, level, reconnectMic]);
   return <StageView {...view} conn={conn}
     engineNote={<span className="ml-auto shrink-0 whitespace-nowrap rounded-full bg-slate-700 px-2 py-0.5 text-[11px] text-slate-200" data-testid="meet-engine" title={fake ? '실제 영상은 오가지 않습니다' : '지금은 내 화면만 보입니다'}>
       {fake ? <>시험 연결<span className="hidden sm:inline"> — 실제 영상은 오가지 않습니다</span></> : <>연결 준비 중<span className="hidden sm:inline"> — 지금은 내 화면만</span></>}</span>} />;

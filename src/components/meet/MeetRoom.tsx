@@ -4,11 +4,13 @@
 // 줌·구글·마이크로소프트의 로고·색·아이콘·문구는 쓰지 않는다 — 워크인 디자인 문서(docs/DESIGN_SYSTEM.md) 기준.
 // 대표 11/19 보강: 회의 중 화면은 StageView(도구줄·참가자·채팅·대기실 띠·공유 창) 한 가지 — LiveStage(라이브킷)·FakeStage(시험 연결)는 영상 연결만 맡는다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Mic, MicOff, ShieldCheck, UserRound, Video, VideoOff } from 'lucide-react';
-import { Button, Field, Toaster, cx, inputCls, toast } from '@/components/ui';
+import Link from 'next/link';
+import { Home, Loader2, Mic, MicOff, ShieldCheck, UserRound, Video, VideoOff } from 'lucide-react';
+import { Button, Field, Toaster, btnCls, cx, inputCls, toast } from '@/components/ui';
 import { call } from './api';
 import { FakeStage } from './FakeStage';
 import { LiveStage } from './LiveStage';
+import { LevelBar, micMeter, type MicMeter } from './MicLevel';
 import type { ChatApi } from './StageView';
 
 type Pub = { title: string; company: string; status: 'open' | 'live' | 'ended'; locked: boolean; staffFirst: boolean; started: boolean; staff: boolean; meetingId: string | null; engine: string | null };
@@ -51,6 +53,14 @@ export function MeetRoom({ code }: { code: string }) {
   useEffect(() => () => stream?.getTracks().forEach((t) => t.stop()), [stream]);
   // #946 라이브킷이면 미리보기 카메라·마이크를 놓아 준다(같은 장치를 회의 칸이 다시 엶 — 휴대폰은 둘을 동시에 못 쓰는 일이 있음)
   useEffect(() => { if (phase === 'in' && grant?.engine === 'livekit' && stream) { stream.getTracks().forEach((t) => t.stop()); setStream(null); } }, [phase, grant, stream]);
+  // #195 참가 전 마이크 시험 막대(이 브라우저 안에서만 잼)
+  const preMeter = useRef<MicMeter | null>(null);
+  const preLevel = useCallback(() => {
+    const tr = stream?.getAudioTracks()[0]; if (!tr || !mic) return 0;
+    if (preMeter.current?.track !== tr) { preMeter.current?.stop(); preMeter.current = micMeter(tr); }
+    return preMeter.current?.level() ?? 0;
+  }, [stream, mic]);
+  useEffect(() => () => { preMeter.current?.stop(); preMeter.current = null; }, []);
   const toggleMic = () => { const v = !mic; setMic(v); stream?.getAudioTracks().forEach((t) => (t.enabled = v)); };
   const toggleCam = () => { const v = !cam; setCam(v); stream?.getVideoTracks().forEach((t) => (t.enabled = v)); };
 
@@ -117,10 +127,12 @@ export function MeetRoom({ code }: { code: string }) {
   if (phase === 'loading') return <Shell><p className="mt-6 flex items-center gap-2 text-sm text-ink-2"><Loader2 className="size-4 animate-spin" />회의를 확인하는 중…</p></Shell>;
   if (phase === 'error' || !pub) return <Shell><p className="mt-6 rounded-input bg-red-50 p-3 text-sm text-red-700" role="alert" data-testid="meet-error">{err || '회의를 열 수 없습니다'}</p></Shell>;
   const head = <><p className="text-xs font-semibold tracking-wide text-brand-700">{pub.company} · 화상회의</p><h1 className="mt-1 text-xl font-bold" data-testid="meet-title">{pub.title}</h1></>;
-  if (phase === 'ended') return <Shell>{head}<Note tone="slate" testid="meet-ended">회의가 끝났습니다.</Note></Shell>;
-  if (phase === 'removed') return <Shell>{head}<Note tone="red" testid="meet-removed">주최자가 이 회의에서 내보냈습니다.</Note></Shell>;
-  if (phase === 'denied') return <Shell>{head}<Note tone="red" testid="meet-denied">주최자가 참가 요청을 받지 않았습니다.</Note></Shell>;
-  if (phase === 'left') return <Shell>{head}<Note tone="slate" testid="meet-left">회의에서 나왔습니다.</Note><Button className="mt-3" onClick={join} disabled={busy} data-testid="meet-rejoin">다시 들어가기</Button></Shell>;
+  // #195(대표 12/04 "회의가 끝났습니다에서 밖으로 나가는 버튼이 없네요"): 끝·나옴 화면에 나가는 길 — 직원은 화상회의·홈, 손님은 창 닫기
+  const exits = <Exits staff={pub.staff} />;
+  if (phase === 'ended') return <Shell>{head}<Note tone="slate" testid="meet-ended">회의가 끝났습니다.</Note>{exits}</Shell>;
+  if (phase === 'removed') return <Shell>{head}<Note tone="red" testid="meet-removed">주최자가 이 회의에서 내보냈습니다.</Note>{exits}</Shell>;
+  if (phase === 'denied') return <Shell>{head}<Note tone="red" testid="meet-denied">주최자가 참가 요청을 받지 않았습니다.</Note>{exits}</Shell>;
+  if (phase === 'left') return <Shell>{head}<Note tone="slate" testid="meet-left">회의에서 나왔습니다.</Note><Button className="mt-3" onClick={join} disabled={busy} data-testid="meet-rejoin">다시 들어가기</Button>{exits}</Shell>;
   if (phase === 'waiting' || phase === 'waitingStaff') return (
     <Shell>{head}
       <div className="mt-5 flex items-center gap-3 rounded-card border border-line bg-white p-4" data-testid="meet-waiting" data-phase={phase}>
@@ -144,6 +156,7 @@ export function MeetRoom({ code }: { code: string }) {
               <select className={cx(inputCls, 'h-9 w-auto max-w-[45%] py-0 text-xs')} value={micId} onChange={(e) => { setMicId(e.target.value); void openMedia(camId, e.target.value); }} aria-label="마이크">
                 <option value="">기본 마이크</option>{devices.filter((d) => d.kind === 'audioinput').map((d, k) => <option key={d.deviceId || k} value={d.deviceId}>{d.label || `마이크 ${k + 1}`}</option>)}</select></>}
           </div>
+          {mic && !!stream?.getAudioTracks().length && <p className="mt-2 flex items-center gap-2 text-xs text-ink-2" data-testid="meet-pre-mic-test"><LevelBar light get={preLevel} testid="meet-pre-level" />말해 보세요 — 막대가 움직이면 마이크가 잘 됩니다. 이어폰을 쓰면 상대에게 더 또렷하게 들립니다.</p>}
           {mediaErr && <p className="mt-2 text-xs text-amber-700" data-testid="meet-media-error">{mediaErr}</p>}
         </div>
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void join(); }}>
@@ -178,6 +191,21 @@ export function MeetRoom({ code }: { code: string }) {
   );
 }
 
+function Exits({ staff }: { staff: boolean }) {
+  if (!staff) return (
+    <div className="mt-3 space-y-2" data-testid="meet-exit-guest">
+      <p className="text-xs text-ink-2">이 창(탭)을 닫아도 됩니다. 다시 들어가려면 받은 회의 주소를 다시 여세요.</p>
+      <Button variant="secondary" onClick={() => { window.close(); setTimeout(() => { if (!window.closed) toast.info('브라우저가 창 닫기를 막았습니다 — 탭의 X 를 눌러 닫아 주세요'); }, 300); }} data-testid="meet-close">창 닫기</Button>
+    </div>
+  );
+  return (
+    <div className="mt-3 flex flex-wrap gap-2" data-testid="meet-exit">
+      <Link href="/meetings" className={btnCls('primary', 'md')} data-testid="meet-exit-meetings"><Video />화상회의로 돌아가기</Link>
+      <Link href="/" className={btnCls('secondary', 'md')} data-testid="meet-exit-home"><Home />홈으로</Link>
+      <p className="w-full text-xs text-ink-3">회의록이 만들어지면 화상회의 화면의 &lsquo;지난 회의&rsquo;에서 볼 수 있습니다.</p>
+    </div>
+  );
+}
 function Shell({ children }: { children: React.ReactNode }) {
   return <main className="mx-auto min-h-dvh max-w-3xl bg-canvas px-4 py-8 text-ink" data-testid="meet-page"><Toaster />{children}</main>;
 }

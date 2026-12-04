@@ -11,6 +11,7 @@ import { DropZone } from '@/components/upload';
 import { nativeScreenShareAvailable, nativeScreenShareStart, nativeScreenShareStop, onNativeScreenShareStopped, shareLink } from '@/components/native';
 import { call } from './api';
 import { openDoc, type DocHandle } from './docShare';
+import { LevelBar } from './MicLevel';
 import { REACTIONS, SCREEN_SUFFIX, isUuid, type StageConn, type Tile, type VideoSrc } from './stage';
 
 export type ChatMsg = { id: string; mine: boolean; name: string; guest: boolean; text: string; at: string };
@@ -161,7 +162,7 @@ export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeeti
   const waitN = host?.wait.length ?? 0; const first = host?.wait[0];
   const live = conn.state === 'live';
   const handsUp = people.filter((t) => hands[t.identity]);
-  const tile = (t: Tile, small?: boolean) => <PersonTile key={t.key} t={t} small={small} selfLabel={selfLabel} hand={!!hands[t.identity]} react={reacts[t.identity]?.e} pinned={pin === t.key}
+  const tile = (t: Tile, small?: boolean) => <PersonTile key={t.key} t={t} small={small} level={conn.level} selfLabel={selfLabel} hand={!!hands[t.identity]} react={reacts[t.identity]?.e} pinned={pin === t.key}
     onPin={n > 1 ? () => setPin((x) => (x === t.key ? null : t.key)) : undefined} onFlip={t.local && conn.canFlip && conn.cam ? conn.flipCam : undefined} />;
 
   return (
@@ -177,6 +178,13 @@ export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeeti
       </header>
       {conn.state === 'reconnecting' && <p className="mx-3 rounded-input bg-amber-500/20 px-3 py-1.5 text-xs text-amber-100" role="status">네트워크가 불안정해 다시 연결하고 있습니다 — 잠시만 기다려 주세요</p>}
       {conn.audioBlocked && live && <button type="button" className="mx-3 mt-1 inline-flex items-center gap-1.5 self-start rounded-input bg-brand-600 px-3 py-1.5 text-xs font-medium hover:bg-brand-700" onClick={conn.unblockAudio} data-testid="meet-audio-unblock"><Volume2 className="size-4" />소리 켜기(브라우저가 자동 재생을 막았습니다)</button>}
+      {conn.micSilent && live && conn.mic && (
+        <div className="mx-3 mt-1 flex flex-wrap items-center gap-2 rounded-input bg-amber-500/20 px-3 py-2 text-xs text-amber-50" role="alert" data-testid="meet-mic-silent">
+          <MicOff className="size-4 shrink-0 text-amber-300" />
+          <span className="min-w-0 flex-1">마이크 소리가 들어오지 않습니다 — 다른 사람에게 내 목소리가 안 들립니다. 다른 앱이 마이크를 쓰고 있지 않은지 확인하고 다시 연결해 보세요.</span>
+          <button type="button" className="rounded bg-white px-2.5 py-1 font-semibold text-slate-900 hover:bg-amber-50" onClick={() => void conn.reconnectMic()} data-testid="meet-mic-reconnect-banner">마이크 다시 연결</button>
+        </div>
+      )}
       {/* 대기실 띠: 기다리는 사람이 있을 때만(주최자) — 사람이 오면 여기서 바로 들여보낸다 */}
       {host && first && (
         <div className="mx-3 mt-1 flex flex-wrap items-center gap-2 rounded-input bg-brand-700/90 px-3 py-2 text-sm" role="status" data-testid="meet-wait-banner">
@@ -224,7 +232,7 @@ export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeeti
               </li>))}</ul>
             {!waitN && <p className="mt-1 text-xs text-slate-400">지금은 없습니다. 손님이 회의 주소로 들어오면 여기에 뜨고, [들여보내기]를 누르면 회의에 들어옵니다.</p>}
           </div>}
-          <ul className="space-y-1" data-testid="meet-people-list">{people.map((t) => <PersonRow key={t.key} t={t} selfLabel={selfLabel} hand={!!hands[t.identity]} host={host} role={host?.people.find((x) => x.id === t.identity)?.role ?? t.role} />)}</ul>
+          <ul className="space-y-1" data-testid="meet-people-list">{people.map((t) => <PersonRow key={t.key} t={t} level={conn.level} selfLabel={selfLabel} hand={!!hands[t.identity]} host={host} role={host?.people.find((x) => x.id === t.identity)?.role ?? t.role} />)}</ul>
           <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-700 pt-3">
             <button type="button" className={ghost} onClick={copyInvite} data-testid="meet-invite-copy"><Copy className="size-4" />초대 주소 복사</button>
             <button type="button" className={ghost} onClick={shareInvite} data-testid="meet-invite-share"><Share2 className="size-4" />공유</button>
@@ -248,6 +256,11 @@ export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeeti
             <div><p className={cap}>반응</p>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">{REACTIONS.map((e) => <button key={e} type="button" className="flex size-10 items-center justify-center rounded-full bg-slate-700 text-xl hover:bg-slate-600" onClick={() => react(e)} aria-label={`반응 ${e}`} data-testid="meet-react">{e}</button>)}
                 <button type="button" className={cx('ml-1 inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium', myHand ? 'bg-amber-400 text-slate-900' : 'bg-slate-700 hover:bg-slate-600')} onClick={() => { toggleHand(); setPanel(null); }} data-testid="meet-hand"><Hand className="size-4" />{myHand ? '손 내리기' : '손들기'}</button></div></div>
+            <div data-testid="meet-sound"><p className={cap}>소리</p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded bg-slate-700/60 px-2.5 py-2 text-xs">{conn.mic ? <Mic className="size-4" /> : <MicOff className="size-4 text-red-300" />}내 마이크<LevelBar get={() => conn.level(selfId)} testid="meet-level-self" /></span>
+                <button type="button" className={ghost} disabled={!live} onClick={() => { void conn.reconnectMic(); setPanel(null); }} data-testid="meet-mic-reconnect"><RefreshCw className="size-4" />마이크 다시 연결</button></div>
+              <p className="mt-1 text-xs leading-relaxed text-slate-400">말할 때 막대가 움직이면 내 소리가 나가고 있습니다. 상대가 잘 못 들으면 이어폰을 쓰고, 같은 방에서 두 기기를 함께 켜지 마세요(서로 소리를 지워 작게 들립니다).</p></div>
             <div><p className={cap}>보기</p>
               <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                 <button type="button" className={cx(seg, view === 'gallery' && !pin && segOn)} onClick={() => { setView('gallery'); setPin(null); }} data-testid="meet-view-gallery"><LayoutGrid className="size-4" />나란히 보기</button>
@@ -347,7 +360,7 @@ function ChatSheet({ chat, onClose, onSent }: { chat: ReturnType<typeof useChat>
   );
 }
 
-function PersonRow({ t, selfLabel, hand, host, role }: { t: Tile; selfLabel: string; hand: boolean; host: ReturnType<typeof useHost>; role: string }) {
+function PersonRow({ t, level, selfLabel, hand, host, role }: { t: Tile; level: (id: string) => number; selfLabel: string; hand: boolean; host: ReturnType<typeof useHost>; role: string }) {
   const [open, setOpen] = useState(false);
   const canManage = !!host && !t.local && role !== 'host' && isUuid(t.identity);
   const guest = role === 'guest' || /\(손님\)$/.test(t.name);
@@ -357,6 +370,7 @@ function PersonRow({ t, selfLabel, hand, host, role }: { t: Tile; selfLabel: str
         <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-slate-600 text-xs font-semibold">{(t.local ? selfLabel : t.name).slice(0, 1)}</span>
         <span className="min-w-0 flex-1 truncate">{t.local ? `${selfLabel}${selfLabel === '나' ? '' : '(나)'}` : t.name}<span className="text-xs text-slate-400">{role === 'host' ? ' · 주최자' : role === 'cohost' ? ' · 공동 주최자' : ''}</span></span>
         {hand && <span aria-label="손 듦" title="손 듦">✋</span>}
+        {t.micOn && <LevelBar get={() => level(t.identity)} testid="meet-person-level" />}
         {t.micOn ? <Mic className="size-4 text-slate-300" aria-label="마이크 켜짐" /> : <MicOff className="size-4 text-red-300" aria-label="마이크 꺼짐" />}
         {t.camOn ? <Video className="size-4 text-slate-300" aria-label="카메라 켜짐" /> : <VideoOff className="size-4 text-red-300" aria-label="카메라 꺼짐" />}
         {canManage && <button type="button" className="rounded p-1 hover:bg-slate-600" onClick={() => setOpen((x) => !x)} aria-label={`${t.name} 관리`} aria-expanded={open} data-testid="meet-person-more"><MoreHorizontal className="size-4" /></button>}
@@ -373,13 +387,13 @@ function PersonRow({ t, selfLabel, hand, host, role }: { t: Tile; selfLabel: str
 }
 const mini = 'inline-flex items-center gap-1 rounded bg-slate-600 px-2 py-1 text-xs hover:bg-slate-500 disabled:opacity-50';
 
-function PersonTile({ t, small, selfLabel, hand, react, pinned, onPin, onFlip }: { t: Tile; small?: boolean; selfLabel: string; hand: boolean; react?: string; pinned: boolean; onPin?: () => void; onFlip?: () => void }) {
+function PersonTile({ t, small, level, selfLabel, hand, react, pinned, onPin, onFlip }: { t: Tile; small?: boolean; level: (id: string) => number; selfLabel: string; hand: boolean; react?: string; pinned: boolean; onPin?: () => void; onFlip?: () => void }) {
   return (
     <div className={cx('relative size-full overflow-hidden rounded-card bg-slate-800 ring-2 transition-shadow', t.speaking ? 'ring-emerald-400' : pinned ? 'ring-brand-500' : 'ring-transparent', onPin && 'cursor-pointer')}
       onClick={onPin} data-testid={t.local ? 'meet-self' : 'meet-tile'} data-local={t.local ? '1' : '0'} data-speaking={t.speaking ? '1' : '0'} data-video={t.cam ? '1' : '0'}>
       {t.cam ? <SrcVideo src={t.cam} mirror={t.mirror} /> : <div className="absolute inset-0 flex items-center justify-center"><span className={cx('flex items-center justify-center rounded-full bg-slate-700 font-semibold', small ? 'size-9 text-sm' : 'size-16 text-xl')}>{t.local ? <UserRound className={small ? 'size-5' : 'size-8'} /> : t.name.slice(0, 1)}</span></div>}
       <span className={cx('absolute bottom-1.5 left-1.5 flex max-w-[88%] items-center gap-1 truncate rounded bg-black/55 px-1.5 py-0.5', small ? 'text-[10px]' : 'text-xs')}>
-        {!t.micOn && <MicOff className="size-3 shrink-0 text-red-300" aria-label="마이크 꺼짐" />}{t.local ? selfLabel : t.name}{t.role === 'host' ? ' · 주최자' : t.role === 'cohost' ? ' · 공동 주최자' : ''}</span>
+        {t.micOn ? <LevelBar get={() => level(t.identity)} className={small ? 'h-2.5' : undefined} testid="meet-tile-level" /> : <MicOff className="size-3 shrink-0 text-red-300" aria-label="마이크 꺼짐" />}<span className="truncate">{t.local ? selfLabel : t.name}</span>{t.role === 'host' ? ' · 주최자' : t.role === 'cohost' ? ' · 공동 주최자' : ''}</span>
       {t.poor && <span className="absolute right-1.5 top-1.5 rounded bg-black/60 p-0.5" title="연결 약함"><SignalLow className="size-4 text-amber-300" /></span>}
       {pinned && <span className="absolute left-1.5 top-1.5 rounded bg-black/60 p-0.5" title="크게 고정됨"><Pin className="size-3.5" /></span>}
       {hand && <span className={cx('absolute right-1.5 rounded-full bg-amber-400 px-1.5 py-0.5 text-slate-900', small ? 'bottom-1 text-xs' : 'bottom-1.5 text-base')} data-testid="meet-tile-hand" aria-label="손 듦">✋</span>}

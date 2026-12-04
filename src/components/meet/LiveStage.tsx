@@ -6,7 +6,8 @@
 // 라이브킷 라이브러리는 이 칸이 처음 열릴 때만 받는다(회의 화면 밖에서는 안 받음).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '@/components/ui';
-import type { Room, RemoteTrack, Track as LkTrack } from 'livekit-client';
+import type { LocalAudioTrack, Room, RemoteTrack, Track as LkTrack } from 'livekit-client';
+import { micMeter, type MicMeter } from './MicLevel';
 import { StageView, type StageProps } from './StageView';
 import { SCREEN_SUFFIX, parseSignal, type Signal, type StageConn, type Tile, type VideoSrc } from './stage';
 
@@ -26,6 +27,8 @@ export function LiveStage({ url, token, start, onGone, onRetry, onLeave, ...view
   const [tiles, setTiles] = useState<Tile[]>([]);
   const [mic, setMic] = useState(start.mic); const [cam, setCam] = useState(start.cam); const [sharing, setSharing] = useState<StageConn['sharing']>(null);
   const [audioBlocked, setAudioBlocked] = useState(false);
+  const [micSilent, setMicSilent] = useState(false);
+  const meter = useRef<MicMeter | null>(null);
   const roomRef = useRef<Room | null>(null); const lkRef = useRef<LK | null>(null); const audioBox = useRef<HTMLDivElement | null>(null);
   const goneRef = useRef(onGone); goneRef.current = onGone;
   const leftByMe = useRef(false);
@@ -106,6 +109,52 @@ export function LiveStage({ url, token, start, onGone, onRetry, onLeave, ...view
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, token]);
 
+  // #195 내 마이크 소리 크기 · 다른 사람은 영상 서버가 받은 크기(손님 → 주최자 소리가 서버까지 오는지 칸에서 보임)
+  const localMicTrack = useCallback((): MediaStreamTrack | null => {
+    const r = roomRef.current, lk = lkRef.current; if (!r || !lk) return null;
+    return r.localParticipant.getTrackPublication(lk.Track.Source.Microphone)?.track?.mediaStreamTrack ?? null;
+  }, []);
+  const level = useCallback((identity: string) => {
+    const r = roomRef.current; if (!r) return 0;
+    if (identity === r.localParticipant.identity) {
+      if (!r.localParticipant.isMicrophoneEnabled) return 0;
+      const tr = localMicTrack(); if (!tr) return 0;
+      if (meter.current?.track !== tr) { meter.current?.stop(); meter.current = micMeter(tr); }
+      return meter.current?.level() ?? 0;
+    }
+    return Math.min(1, (r.remoteParticipants.get(identity)?.audioLevel ?? 0) * 1.6);
+  }, [localMicTrack]);
+  // 마이크를 켰는데 신호가 전혀 없으면(장치가 끊김·다른 앱이 마이크를 잡음·운영체제가 막음) 8초 뒤 안내 — 말을 안 하는 것과는 구분(조용해도 신호는 0 이 아님)
+  useEffect(() => {
+    if (state !== 'live') return;
+    let quiet = 0;
+    const h = setInterval(() => {
+      const r = roomRef.current; if (!r) return;
+      if (!r.localParticipant.isMicrophoneEnabled) { quiet = 0; setMicSilent(false); return; }
+      const tr = localMicTrack();
+      if (tr && meter.current?.track !== tr) { meter.current?.stop(); meter.current = micMeter(tr); }
+      const dead = !tr || tr.readyState === 'ended' || tr.muted || (meter.current?.running() ? meter.current.rms() < 1e-6 : false);
+      quiet = dead ? quiet + 1 : 0;
+      setMicSilent(quiet >= 8);
+    }, 1000);
+    return () => clearInterval(h);
+  }, [state, localMicTrack]);
+  useEffect(() => () => { meter.current?.stop(); meter.current = null; }, []);
+  const reconnectMic = useCallback(async () => {
+    const r = roomRef.current, lk = lkRef.current; if (!r || !lk) return;
+    const tr = r.localParticipant.getTrackPublication(lk.Track.Source.Microphone)?.track as LocalAudioTrack | undefined;
+    try {
+      if (tr) {
+        try { await tr.restartTrack(); }
+        catch { await tr.restartTrack({ echoCancellation: true, noiseSuppression: true, autoGainControl: true }); } // 고른 마이크가 빠졌으면 기본 마이크로
+      }
+      if (!r.localParticipant.isMicrophoneEnabled) await r.localParticipant.setMicrophoneEnabled(true);
+      meter.current?.stop(); meter.current = null; setMicSilent(false);
+      toast.ok('마이크를 다시 연결했습니다 — 말해 보고 내 칸의 소리 막대가 움직이는지 보세요');
+    } catch { toast.error('마이크를 다시 연결하지 못했습니다 — 브라우저 주소창 옆에서 마이크를 허용했는지, 다른 앱이 마이크를 쓰고 있지 않은지 확인해 주세요'); }
+    setMic(r.localParticipant.isMicrophoneEnabled);
+  }, []);
+
   const sync = useCallback(() => {
     const r = roomRef.current; if (!r) return;
     setMic(r.localParticipant.isMicrophoneEnabled); setCam(r.localParticipant.isCameraEnabled);
@@ -163,11 +212,11 @@ export function LiveStage({ url, token, start, onGone, onRetry, onLeave, ...view
   const leave = useCallback(() => { leftByMe.current = true; void (roomRef.current?.disconnect() ?? Promise.resolve()).catch(() => {}).finally(onLeave); }, [onLeave]);
 
   const conn: StageConn = useMemo(() => ({
-    engine: 'livekit', state, err, tiles, mic, cam, sharing, audioBlocked,
+    engine: 'livekit', state, err, tiles, mic, cam, sharing, audioBlocked, micSilent, level, reconnectMic,
     canScreen: typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia,
     canFlip: typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches,
     toggleMic, toggleCam, flipCam, unblockAudio, startScreen, shareCanvas, stopShare, send, onSignal, leave, retry: onRetry,
-  }), [state, err, tiles, mic, cam, sharing, audioBlocked, toggleMic, toggleCam, flipCam, unblockAudio, startScreen, shareCanvas, stopShare, send, onSignal, leave, onRetry]);
+  }), [state, err, tiles, mic, cam, sharing, audioBlocked, micSilent, level, reconnectMic, toggleMic, toggleCam, flipCam, unblockAudio, startScreen, shareCanvas, stopShare, send, onSignal, leave, onRetry]);
 
   return (<>
     <StageView {...view} conn={conn} onLeave={leave} />
