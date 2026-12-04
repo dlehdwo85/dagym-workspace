@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CalendarClock, Copy, FileText, History, Loader2, Radio, Share2, Users, Video } from 'lucide-react';
 import { api, useApi } from '@/components/client';
+import { call } from './api';
 import { shareLink } from '@/components/native';
 import { Button, Empty, ErrorBox, Modal, PageHeader, Skeleton, btnCls, cx, fmtDateTime, fmtMinutes, fmtTimeRange, toast } from '@/components/ui';
 import { MinutesCard } from './MinutesCard';
@@ -16,8 +17,9 @@ type Made = { id: string; code: string; url: string; title: string };
 type Live = { id: string; path: string; title: string; kindLabel: string; inside: number; startedAt: string | null };
 type Upcoming = { id: string; path: string; title: string; start: string; end: string; allDay: boolean; recurring: boolean; eventId: string; calendarName: string; people: number; mine: boolean; live: boolean };
 type Past = { id: string; title: string; kindLabel: string; hidden: boolean; at: string; startedAt: string | null; endedAt: string | null; people: number; joined: boolean; myMinutes: number | null;
-  open: boolean; path: string | null; eventId: string | null; roomId: string | null; minutes: boolean; meetingMinutes: boolean; summary: string | null };
-type Overview = { live: Live[]; upcoming: Upcoming[]; past: Past[]; upcomingDays: number; minutesQuota: { capMin: number; usedMin: number } | null };
+  open: boolean; path: string | null; eventId: string | null; roomId: string | null; minutes: boolean; meetingMinutes: boolean; summary: string | null;
+  /** #217 기기 받아쓰기 글이 남았는데 회의록을 아직 안 만듦 */ minutesPending?: boolean };
+type Overview = { live: Live[]; upcoming: Upcoming[]; past: Past[]; upcomingDays: number; minutesOn?: boolean; minutesQuota: { capMin: number; usedMin: number } | null };
 
 const card = 'rounded-card border border-line bg-white shadow-card';
 const chipBase = 'inline-flex max-w-full shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium';
@@ -127,7 +129,7 @@ export function MeetingsHome() {
           <section className={cx(card, 'p-4')} data-testid="meetings-past">
             <h2 className="flex items-center gap-1.5 text-sm font-semibold"><History className="size-4 shrink-0 text-ink-2" aria-hidden />지난 회의 <span className="font-normal tabular-nums text-ink-3">{data.past.length}</span></h2>
             <p className="mt-0.5 text-xs text-ink-2">내가 들어갔거나 내가 만든 회의입니다. 회의 기록은 끝난 뒤 90일 동안 남습니다.
-              {data.minutesQuota && <> 회의 중 [회의록]으로 AI 회의록을 켜면 여기에 요약이 남습니다 <span className="tabular-nums" data-testid="meetings-minutes-quota">(이번 달 녹음 {Math.ceil(data.minutesQuota.usedMin)}/{data.minutesQuota.capMin}분)</span>.</>}</p>
+              {(data.minutesOn || data.minutesQuota) && <> 회의 중 [회의록]으로 AI 회의록을 켜면 여기에 요약이 남습니다{data.minutesQuota && <> <span className="tabular-nums" data-testid="meetings-minutes-quota">(이번 달 녹음 {Math.ceil(data.minutesQuota.usedMin)}/{data.minutesQuota.capMin}분)</span></>}.</>}</p>
             {data.past.length ? (
               <ul className="mt-2 divide-y divide-line">
                 {data.past.map((m) => (
@@ -139,6 +141,7 @@ export function MeetingsHome() {
                     </div>
                     <div className={rowActs}>
                       <span className={chip}><Users className="size-3 shrink-0" aria-hidden /><span className="min-w-0 truncate">{m.kindLabel}</span></span>
+                      {m.minutesPending && <button type="button" className={cx(chipBase, 'bg-amber-100 text-amber-900 hover:bg-amber-200')} onClick={() => setMinutesOf(m)} data-testid="meetings-past-pending">회의록 만들기 대기</button>}
                       {m.meetingMinutes ? <button type="button" className={rowLink} onClick={() => setMinutesOf(m)} data-testid="meetings-past-minutes">회의록</button>
                         : m.minutes && m.eventId && <Link href={`/calendar?event=${m.eventId}`} className={rowLink} data-testid="meetings-past-minutes">회의록</Link>}
                       {(m.meetingMinutes || !m.minutes) && m.eventId && <Link href={`/calendar?event=${m.eventId}`} className={rowLink}>일정 보기</Link>}
@@ -154,21 +157,39 @@ export function MeetingsHome() {
           </section>
         </>
       )}
-      {minutesOf && <PastMinutes m={minutesOf} onClose={() => setMinutesOf(null)} />}
+      {minutesOf && <PastMinutes m={minutesOf} onClose={() => setMinutesOf(null)} onChanged={reload} />}
     </div>
   );
 }
 
-/** #208 지난 회의 [회의록] — 이 회의에서 만든 AI 회의록(최근 것부터) */
-function PastMinutes({ m, onClose }: { m: Past; onClose: () => void }) {
-  const { data, error, loading } = useApi<MinutesInfo>(`/api/meetings/${m.id}/minutes`);
+/** #208 지난 회의 [회의록] — 이 회의에서 만든 AI 회의록(최근 것부터) · #217 회의록을 아직 안 만든 받아쓰기 글: [회의록 만들기]·[버리기] */
+function PastMinutes({ m, onClose, onChanged }: { m: Past; onClose: () => void; onChanged: () => void }) {
+  const { data, error, loading, reload } = useApi<MinutesInfo>(`/api/meetings/${m.id}/minutes`);
+  const [busy, setBusy] = useState<'' | 'make' | 'drop'>('');
+  const pend = data?.pending ?? null;
+  async function act(kind: 'make' | 'drop') {
+    if (kind === 'drop' && !confirm('받아 적은 글을 지울까요? 회의록을 만들지 않습니다.')) return;
+    setBusy(kind);
+    try {
+      if (kind === 'make') await call(`/api/meetings/${m.id}/minutes/device`, { body: {} }); else await call(`/api/meetings/${m.id}/minutes/rec`, { method: 'DELETE' });
+      toast.ok(kind === 'make' ? '회의록을 만들었습니다' : '받아 적은 글을 지웠습니다'); reload(); onChanged();
+    } catch (e: any) { toast.error(e?.message || '하지 못했습니다'); } finally { setBusy(''); }
+  }
   return (
     <Modal open onClose={onClose} title={`회의록 — ${m.title}`}>
       <div className="space-y-3" data-testid="meetings-minutes-modal">
-        <p className="text-xs text-ink-2">{fmtDateTime(m.at)}{m.people ? ` · 참가 ${m.people}명` : ''} · 녹음 원본은 받아쓴 뒤 지웠습니다. 이 회의에 들어온 직원만 볼 수 있습니다.</p>
+        <p className="text-xs text-ink-2">{fmtDateTime(m.at)}{m.people ? ` · 참가 ${m.people}명` : ''} · 녹음 파일은 남기지 않습니다. 이 회의에 들어온 직원만 볼 수 있습니다.</p>
         {loading && <Skeleton className="h-24" />}
         {error && <ErrorBox error={error} />}
-        {data && !data.items.length && <p className="text-sm text-ink-2">아직 회의록이 없습니다.</p>}
+        {pend && <div className="space-y-2 rounded-input border border-amber-200 bg-amber-50 p-3 text-sm" data-testid="meetings-minutes-pending" data-lines={pend.lines}>
+          <p className="text-ink">회의 중 받아 적은 글 <b className="tabular-nums">{pend.lines}줄</b>이 아직 회의록으로 만들어지지 않았습니다.</p>
+          <p className="text-xs text-ink-2">회의가 끝날 때 켠 사람이 회의록을 만들지 못했습니다. 만들지 않으면 7일 뒤 지웁니다.</p>
+          <div className="flex flex-wrap gap-2">
+            {pend.canMake && <Button size="sm" disabled={!!busy} onClick={() => void act('make')} data-testid="meetings-minutes-pending-make">{busy === 'make' ? <Loader2 className="animate-spin" /> : <FileText />}회의록 만들기</Button>}
+            {pend.canDrop && <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => void act('drop')} data-testid="meetings-minutes-pending-drop">버리기</Button>}
+          </div>
+        </div>}
+        {data && !data.items.length && !pend && <p className="text-sm text-ink-2">아직 회의록이 없습니다.</p>}
         {data?.items.map((x, i) => <div key={x.id}>{i === 1 && <p className="mb-1.5 text-xs font-semibold text-ink-2">이전 회의록</p>}<MinutesCard meetingId={m.id} m={x} /></div>)}
       </div>
     </Modal>

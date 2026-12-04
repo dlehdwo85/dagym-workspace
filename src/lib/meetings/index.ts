@@ -34,9 +34,13 @@ export type MeetingRow = { id: string; tenant: string; code: string; kind: 'even
   status: 'open' | 'live' | 'ended'; lobby: 'guests' | 'everyone' | 'invited' | 'none'; staff_first: boolean; locked: boolean; share: 'all' | 'host'; engine: string | null;
   started_at: Date | null; ended_at: Date | null; expires_at: Date; created_by: string | null; created_at: Date; updated_at: Date;
   /** #208 AI 회의록 녹음을 켠 사람·시각(참가자 모두에게 '녹음 중') */
-  minutes_by?: string | null; minutes_at?: Date | null };
+  minutes_by?: string | null; minutes_at?: Date | null;
+  /** #217 회의록 방식(device = 각자 기기 받아쓰기, audio = 녹음 받아쓰기) · 이번 받아쓰기 묶음(meeting_lines.run_id) */
+  minutes_mode?: 'device' | 'audio' | null; minutes_run?: string | null };
 export type PartRow = { id: string; meeting_id: string; user_id: string | null; guest_name: string | null; guest_secret_hash: string | null; role: EngineRole; state: 'waiting' | 'admitted' | 'joined' | 'left' | 'denied' | 'removed';
-  first_joined_at: Date | null; last_joined_at: Date | null; left_at: Date | null; seconds: number; last_seen_at: Date | null; created_at: Date };
+  first_joined_at: Date | null; last_joined_at: Date | null; left_at: Date | null; seconds: number; last_seen_at: Date | null; created_at: Date;
+  /** #217 기기 받아쓰기 동의(손님: true 일 때만 포함 · 직원: false = 뺌) */
+  minutes_ok?: boolean | null };
 
 const newCode = () => randomBytes(16).toString('base64url'); // 22자
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -273,7 +277,7 @@ export async function guestRequest(code: string, i: z.infer<typeof guestInput>) 
   if (state === 'waiting') await lobbyNotify(sql, m, p.id, `${i.name}(손님)`, null);
   return { participantId: p.id, secret, state };
 }
-async function guestOf(sql: Sql, code: string, pid: string, secret: string | null) {
+export async function guestOf(sql: Sql, code: string, pid: string, secret: string | null) {
   const m = await byCode(sql, code);
   if (!zUuid.safeParse(pid).success || !secret) throw notFound(NF);
   const [p] = await sql<PartRow[]>`select * from meeting_participants where id = ${pid} and meeting_id = ${m.id} and user_id is null`;
@@ -370,7 +374,8 @@ export async function patchMeeting(u: SessionUser, id: string, i: z.infer<typeof
   return getMeeting(u, id);
 }
 async function endNow(sql: Sql, m: MeetingRow, by: string | null, at = new Date()) {
-  await sql`update meetings set status = 'ended', ended_at = ${at}, updated_at = now() where id = ${m.id} and status <> 'ended'`;
+  // #217 회의가 끝나면 '켜짐'을 내린다(받아 적은 글은 minutes_run 으로 남아 '회의록 만들기 대기' — 다시 여는 내 회의실에 예전 켜짐이 남지 않게)
+  await sql`update meetings set status = 'ended', ended_at = ${at}, updated_at = now(), minutes_by = null, minutes_at = null, minutes_mode = null where id = ${m.id} and status <> 'ended'`;
   for (const p of await sql<{ id: string }[]>`select id from meeting_participants where meeting_id = ${m.id} and state in ('joined', 'admitted')`) await leftAt(sql, p.id, at);
   await sql`update meeting_participants set state = 'denied' where meeting_id = ${m.id} and state = 'waiting'`;
   await log(sql, m.id, 'end', { by, at });
@@ -420,14 +425,16 @@ async function chatList(sql: Sql, m: MeetingRow, p: PartRow, after: string | nul
   const rows = await sql<ChatRow[]>`select id::text, participant_id as pid, name, guest, body, created_at as at from meeting_messages
     where meeting_id = ${m.id} and id > ${a}::bigint and created_at > now() - interval '12 hours' ${p.user_id ? sql`` : sql`and created_at >= ${p.created_at}`}
     order by id desc limit ${CHAT_PAGE}`;
-  return { messages: rows.reverse().map((r) => ({ id: r.id, mine: r.pid === p.id, name: r.name, guest: r.guest, text: r.body, at: r.at })), rec: await recState(sql, m, p.user_id) };
+  return { messages: rows.reverse().map((r) => ({ id: r.id, mine: r.pid === p.id, name: r.name, guest: r.guest, text: r.body, at: r.at })), rec: await recState(sql, m, p.user_id),
+    minutesOk: p.minutes_ok ?? null /* #217 기기 받아쓰기 내 동의(손님 true 만 포함 · 직원 false = 뺌) */ };
 }
-/** #208 AI 회의록 녹음 중인지(켠 사람 이름) — 채팅을 받아 올 때 함께 알려 참가자 모두(손님 포함) 화면에 '녹음 중' */
-export const REC_STALE_MIN = 65;
+/** #208 AI 회의록 켜져 있는지(켠 사람 이름·방식) — 채팅을 받아 올 때 함께 알려 참가자 모두(손님 포함) 화면에 '녹음 중'·'받아쓰는 중' */
+export const REC_STALE_MIN = 65, DEVICE_STALE_MIN = 185; // #217 기기 받아쓰기는 3시간까지
 export async function recState(sql: Sql, m: MeetingRow, me: string | null) {
-  const [r] = await sql<{ by: string; name: string; since: Date }[]>`select m.minutes_by as by, u.name, m.minutes_at as since from meetings m join users u on u.id = m.minutes_by
-    where m.id = ${m.id} and m.status <> 'ended' and m.minutes_at > now() - make_interval(mins => ${REC_STALE_MIN})`;
-  return r ? { name: r.name, since: r.since, mine: !!me && r.by === me } : null;
+  const [r] = await sql<{ by: string; name: string; since: Date; mode: 'device' | 'audio' }[]>`select m.minutes_by as by, u.name, m.minutes_at as since, coalesce(m.minutes_mode, 'audio') as mode
+    from meetings m join users u on u.id = m.minutes_by
+    where m.id = ${m.id} and m.status <> 'ended' and m.minutes_at > now() - make_interval(mins => case when m.minutes_mode = 'device' then ${DEVICE_STALE_MIN}::int else ${REC_STALE_MIN}::int end)`;
+  return r ? { name: r.name, since: r.since, mine: !!me && r.by === me, mode: r.mode } : null;
 }
 /** #208 회의 채팅에 남기는 안내 한 줄(누구의 글도 아님) */
 export async function systemChat(sql: Sql, meetingId: string, text: string) {
@@ -501,6 +508,9 @@ export async function meetingsTick() {
   const logs = await sql`delete from meeting_log where at < now() - make_interval(days => ${keep}) returning id`; // 내 고정 회의실처럼 회의 줄이 남는 것의 오래된 기록
   await sql`delete from meeting_messages where created_at < now() - make_interval(days => ${keep})`; // 회의 중 채팅도 같은 기간(내 고정 회의실처럼 회의 줄이 남는 것)
   await sql`delete from meeting_participants where state in ('left', 'denied') and coalesce(left_at, created_at) < now() - make_interval(days => ${keep})`; // 내보낸 사람(removed)은 재입장 금지라 남김
+  // #217 기기 받아쓰기 줄: 회의록을 만들지 않은 줄은 7일 · 지금 묶음이 아닌 줄(버리기·만들기 직전에 들어온 줄)은 10분 뒤 지움
+  await sql`delete from meeting_lines l where l.created_at < now() - interval '7 days'
+    or (l.created_at < now() - interval '10 minutes' and not exists (select 1 from meetings m where m.id = l.meeting_id and m.minutes_run = l.run_id))`;
   const usage = await meetingUsageAlert(sql).catch(() => null); // 12/04: 이번 달 합계가 포함량 80% 를 넘으면 플랫폼 운영자에게 한 번
   return { left, ended, purged: purged.length, logs: logs.length, usageAlert: usage?.alerted ?? false };
 }

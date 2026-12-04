@@ -23,8 +23,8 @@ export function MinutesCard({ meetingId, m, canTask = true }: { meetingId: strin
   }
   return (
     <div className="space-y-2 rounded-input border border-line bg-white p-3 text-sm text-ink" data-testid="meet-minutes-card">
-      <p className="text-xs text-ink-3">{new Date(m.createdAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · 녹음 {mmss(m.durationSec)}{m.createdByName ? ` · ${m.createdByName}` : ''}
-        {m.transcript && <> · <button type="button" className="underline" onClick={() => setText((x) => !x)} data-testid="meet-minutes-text-toggle">{text ? '녹취 닫기' : '녹취 보기'}</button></>}</p>
+      <p className="text-xs text-ink-3">{new Date(m.createdAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {m.source === 'device' ? '기기 받아쓰기' : '녹음'} {mmss(m.durationSec)}{m.createdByName ? ` · ${m.createdByName}` : ''}
+        {m.transcript && <> · <button type="button" className="underline" onClick={() => setText((x) => !x)} data-testid="meet-minutes-text-toggle">{m.source === 'device' ? (text ? '받아 적은 글 닫기' : '받아 적은 글 보기') : text ? '녹취 닫기' : '녹취 보기'}</button></>}</p>
       <p className="whitespace-pre-wrap" data-testid="meet-minutes-summary">{m.summary}</p>
       {m.decisions.length > 0 && <div><p className="text-xs font-semibold text-ink-2">결정 사항</p>
         <ul className="mt-0.5 list-disc space-y-0.5 pl-5" data-testid="meet-minutes-decisions">{m.decisions.map((d, i) => <li key={i}>{d}</li>)}</ul></div>}

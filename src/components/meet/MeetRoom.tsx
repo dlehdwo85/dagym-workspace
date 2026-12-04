@@ -123,7 +123,11 @@ export function MeetRoom({ code }: { code: string }) {
   const chatApi: ChatApi = useMemo(() => {
     const base = staffId ? `/api/meetings/${staffId}/chat` : `/api/meet/${code}/guest/${gPid}/chat`;
     const headers = staffId || !gSecret ? undefined : { 'x-guest-secret': gSecret };
-    return { list: (after) => (staffId || gPid ? call(`${base}${after ? `?after=${after}` : ''}`, { headers }) : Promise.resolve({ messages: [] })), send: (text) => call(base, { body: { text }, headers }) };
+    // #217 기기 받아쓰기: 내 말 보내기 · 내 말 넣기/빼기(손님은 동의)
+    const mins = staffId ? `/api/meetings/${staffId}/minutes` : `/api/meet/${code}/guest/${gPid}/minutes`;
+    return { list: (after) => (staffId || gPid ? call(`${base}${after ? `?after=${after}` : ''}`, { headers }) : Promise.resolve({ messages: [] })), send: (text) => call(base, { body: { text }, headers }),
+      lines: staffId || gPid ? (lines) => call(`${mins}/lines`, { body: { lines }, headers }) : undefined,
+      consent: staffId || gPid ? (ok) => call(staffId ? `${mins}/me` : mins, { body: { consent: ok }, headers }) : undefined, guest: !staffId };
   }, [staffId, gPid, gSecret, code]);
   const screenTicket = useCallback(() => call<{ url: string; token: string }>(staffId ? `/api/meetings/${staffId}/screen-ticket` : `/api/meet/${code}/guest/${gPid}/screen-ticket`,
     { body: {}, headers: staffId || !gSecret ? undefined : { 'x-guest-secret': gSecret } }), [staffId, gPid, gSecret, code]);
@@ -205,10 +209,18 @@ export function MeetRoom({ code }: { code: string }) {
 /** #208 끝·나옴 화면: 녹음을 올리는 중이면 진행 상황, 다 되면 회의록 카드(요약·결정·할 일 [업무로]) */
 function MinutesAfter({ m, meetingId }: { m: MinutesRec; meetingId: string }) {
   const last = m.result ?? m.info?.items[0] ?? null;
-  if (!m.busy && !m.err && !m.status && !last) return null;
+  const pend = !m.busy ? m.info?.pending ?? null : null; // #217 회의록을 아직 안 만든 받아쓰기 글
+  if (!m.busy && !m.err && !m.status && !last && !pend) return null;
   return (
     <section className="mt-4 space-y-2" data-testid="meet-minutes-after">
-      <h2 className="flex items-center gap-1.5 text-sm font-semibold">AI 회의록{m.info && <span className="text-xs font-normal text-ink-3" data-testid="meet-minutes-after-quota">· 이번 달 녹음 {Math.ceil(m.info.quota.usedMin)}/{m.info.quota.capMin}분</span>}</h2>
+      <h2 className="flex items-center gap-1.5 text-sm font-semibold">AI 회의록{m.info?.audioReady && <span className="text-xs font-normal text-ink-3" data-testid="meet-minutes-after-quota">· 이번 달 녹음 {Math.ceil(m.info.quota.usedMin)}/{m.info.quota.capMin}분</span>}</h2>
+      {pend && <div className="space-y-2 rounded-input border border-amber-200 bg-amber-50 p-3 text-sm" data-testid="meet-minutes-after-pending" data-lines={pend.lines}>
+        <p>회의 중 받아 적은 말 <b className="tabular-nums">{pend.lines}줄</b>이 아직 회의록으로 만들어지지 않았습니다.</p>
+        <div className="flex flex-wrap gap-2">
+          {pend.canMake && <Button size="sm" onClick={() => void m.makePending()} data-testid="meet-minutes-after-make">회의록 만들기</Button>}
+          {pend.canDrop && <Button size="sm" variant="secondary" onClick={() => { if (confirm('받아 적은 글을 지울까요?')) void m.dropPending(); }} data-testid="meet-minutes-after-drop">버리기</Button>}
+        </div>
+      </div>}
       {m.busy && <p className="flex items-center gap-2 rounded-input bg-white p-3 text-sm text-ink-2 shadow-card" aria-live="polite" data-testid="meet-minutes-after-busy"><Loader2 className="size-4 shrink-0 animate-spin text-brand-600" /><span>{m.status} — 이 창을 닫지 말고 기다려 주세요</span></p>}
       {m.err && <p className="rounded-input bg-red-50 p-3 text-sm text-red-700" role="alert" data-testid="meet-minutes-after-err">{m.err}</p>}
       {m.status && !m.busy && <p className="text-xs text-ink-2">{m.status}</p>}
