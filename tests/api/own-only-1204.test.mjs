@@ -136,7 +136,7 @@ describe('#184 새로 가입한 회사(조직 하나): 기본 켬 — 직원은 
     assert.equal(await st(L.client, N.byY), 404, '팀장도 다른 팀 사람 업무는 못 봄');
     // 본사 팀(경영지원 같은 본사 조직) 구성원 = 본사 사람 → 팀 없는 회사 업무를 그대로 봄
     assert.equal(await st(Z.client, N.toX), 404, '본사 팀에 넣기 전');
-    T.hq = (await C.ok('POST', '/api/teams', { name: '경영지원', kind: 'hq', members: [{ userId: Z.id, lead: false }] })).id;
+    T.hq = (await C.ok('POST', '/api/teams', { name: '경영지원', kind: 'hq', members: [{ userId: cid, lead: true }, { userId: Z.id, lead: false }] })).id; // 구성원이 있으면 대표 1명 필수
     for (const id of [N.toX, N.ceo, N.byY]) assert.equal(await st(Z.client, id), 200, '본사 팀 구성원');
     assert.ok((await listed(Z.client, '?view=all')).includes(N.ceo));
   });
