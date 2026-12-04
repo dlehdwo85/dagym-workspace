@@ -3,8 +3,9 @@ import { useEffect, useState } from 'react';
 import { api, useApi } from '@/components/client';
 import { Button, Field, Modal, askConfirm, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
 import { useTerms } from '@/components/session';
+import { SameNameWarn, type SameNameUser } from './SameName';
 
-type Req = { id: string; email: string; name: string; via: string; verified: boolean; status: string; created_at: string; decided_at: string | null; by: string | null; reject_reason: string | null };
+type Req = { id: string; email: string; name: string; via: string; verified: boolean; status: string; created_at: string; decided_at: string | null; by: string | null; reject_reason: string | null; same_name?: number };
 type View = {
   link: { id: string; url: string | null; expiresAt: string | null; maxUses: number | null; uses: number; createdAt: string; live: boolean } | null;
   requests: Req[];
@@ -70,7 +71,8 @@ export function JoinLinkPanel({ canEdit }: { canEdit: boolean }) {
         <ul className="mt-1 divide-y divide-line">
           {pending.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-2 py-2" data-testid={`join-req-${r.email}`}>
-              <span className="min-w-0 flex-1"><b>{r.name}</b> <span className="text-ink-3">{r.email}</span><span className="block text-xs text-ink-3">{VIA[r.via] ?? r.via} · {fmtDateTime(r.created_at)}{!r.verified && ' · 메일 확인 전(확인해야 승인할 수 있음)'}</span></span>
+              <span className="min-w-0 flex-1"><b>{r.name}</b> <span className="text-ink-3">{r.email}</span><span className="block text-xs text-ink-3">{VIA[r.via] ?? r.via} · {fmtDateTime(r.created_at)}{!r.verified && ' · 메일 확인 전(확인해야 승인할 수 있음)'}</span>
+                {(r.same_name ?? 0) > 0 && <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 text-[11px] font-medium text-amber-900" data-testid="join-req-same">같은 이름 계정 있음 — 승인 전에 확인</span>}</span>
               {canEdit && <Button size="sm" disabled={!r.verified} onClick={() => setPick(r)} data-testid="join-req-open">승인·거절</Button>}
             </li>
           ))}
@@ -94,13 +96,14 @@ export function JoinLinkPanel({ canEdit }: { canEdit: boolean }) {
 
 function ApproveModal({ r, teams, onClose, onDone }: { r: Req; teams: { id: string; name: string }[]; onClose: () => void; onDone: () => void }) {
   const T = useTerms();
-  const { data: pv } = useApi<{ people: number; now: Band; after: Band; bandChanges: boolean; seatFull: boolean; seatLimit: number | null }>(`/api/admin/join/${r.id}`);
+  const { data: pv } = useApi<{ people: number; now: Band; after: Band; bandChanges: boolean; seatFull: boolean; seatLimit: number | null; sameName?: SameNameUser[] }>(`/api/admin/join/${r.id}`);
+  const [sameOk, setSameOk] = useState(false); // #211 ③-1
   const [role, setRole] = useState('staff'); const [team, setTeam] = useState(''); const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState(''); const [titleShort, setTitleShort] = useState(''); // 대표 11/29: 직책은 승인할 때 대표가 정함
   async function go(action: 'approve' | 'reject') {
     setBusy(true);
     try {
-      await api(`/api/admin/join/${r.id}`, { body: action === 'approve' ? { action, role, teamIds: team ? [team] : [], primaryTeamId: team || null, title: title.trim() || undefined, titleShort: titleShort.trim() || undefined } : { action, reason: reason.trim() || undefined } });
+      await api(`/api/admin/join/${r.id}`, { body: action === 'approve' ? { action, role, teamIds: team ? [team] : [], primaryTeamId: team || null, title: title.trim() || undefined, titleShort: titleShort.trim() || undefined, sameNameOk: sameOk || undefined } : { action, reason: reason.trim() || undefined } });
       toast.ok(action === 'approve' ? `${r.name}님을 승인했습니다 — 이제 로그인할 수 있습니다` : '신청을 거절했습니다'); onDone();
     } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
@@ -108,6 +111,7 @@ function ApproveModal({ r, teams, onClose, onDone }: { r: Req; teams: { id: stri
     <Modal open onClose={onClose} title={`합류 신청 — ${r.name}`}>
       <div className="space-y-3 text-sm" data-testid="join-approve">
         <p className="text-ink-2">{r.email} · {VIA[r.via] ?? r.via}</p>
+        <SameNameWarn list={pv?.sameName ?? []} ok={sameOk} onOk={setSameOk} kind="join" testid="join-same" />
         <Field label="역할"><select className={inputCls} value={role} onChange={(e) => setRole(e.target.value)} data-testid="join-role">
           {(['staff', 'site_manager', 'dept_lead', 'admin'] as const).map((x) => <option key={x} value={x}>{T.role[x]}</option>)}</select></Field>
         <Field label="부서·팀(선택)"><select className={inputCls} value={team} onChange={(e) => setTeam(e.target.value)} data-testid="join-team"><option value="">고르지 않음(본사 소속)</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
@@ -118,7 +122,7 @@ function ApproveModal({ r, teams, onClose, onDone }: { r: Req; teams: { id: stri
         {pv && (pv.seatFull ? <p className="rounded-input bg-red-50 p-2 text-xs text-red-800" data-testid="join-seat">요금제 사용자 수({pv.seatLimit}명)가 다 찼습니다 — 요금제를 바꾸거나 쓰지 않는 계정을 정리한 뒤 승인하세요.</p>
           : pv.bandChanges && pv.now && pv.after ? <p className="rounded-input bg-amber-50 p-2 text-xs text-amber-900" data-testid="join-band">승인하면 인원이 {pv.people}명 → {pv.people + 1}명이 되어 요금 구간이 바뀝니다: {pv.now.label} 월 {won(pv.now.krw)} → <b>{pv.after.label} 월 {won(pv.after.krw)}</b>(부가세 포함 · 다음 결제부터)</p>
             : <p className="text-xs text-ink-3" data-testid="join-band">승인해도 요금 구간은 그대로입니다{pv.now ? `(${pv.now.label})` : ''}.</p>)}
-        <div className="flex flex-wrap gap-2"><Button disabled={busy || !!pv?.seatFull} onClick={() => go('approve')} data-testid="join-approve-go">승인</Button></div>
+        <div className="flex flex-wrap gap-2"><Button disabled={busy || !pv || !!pv.seatFull || (!!pv.sameName?.length && !sameOk)} onClick={() => go('approve')} data-testid="join-approve-go">승인</Button></div>
         <div className="border-t border-line pt-3">
           <Field label="거절 사유(선택 — 신청한 분에게 메일로 감)"><input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} data-testid="join-reject-reason" /></Field>
           <Button variant="secondary" className="mt-2" disabled={busy} onClick={() => go('reject')} data-testid="join-reject-go">거절</Button>

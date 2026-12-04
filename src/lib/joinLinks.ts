@@ -6,6 +6,7 @@ import { isAdmin, ensurePersonalCalendar } from './access';
 import { encrypt, decrypt, hashPassword, newToken, sha256 } from './crypto';
 import { tenantOf, type SessionUser } from './types';
 import { zUuid } from './api';
+import { sameNameUsers } from './sameName';
 
 /**
  * #1176(대표 11/26 "요금제를 구매한 회사가 직원을 초대할지, 직원이 가입하게 할지"): 셋을 함께 — DB 288
@@ -33,8 +34,11 @@ export async function joinAdminView(u: SessionUser) {
   const sql = db(); const t = tenantOf(u);
   const [link] = await sql<{ id: string; token_enc: string | null; expires_at: Date | null; max_uses: number | null; uses: number; created_at: Date }[]>`
     select id, token_enc, expires_at, max_uses, uses, created_at from join_links where tenant = ${t} and disabled_at is null order by created_at desc limit 1`;
-  const requests = await sql<{ id: string; email: string; name: string; via: string; verified: boolean; status: string; created_at: Date; decided_at: Date | null; by: string | null; reject_reason: string | null }[]>`
-    select r.id, r.email, r.name, r.via, (r.email_verified_at is not null) as verified, r.status, r.created_at, r.decided_at, d.name as by, r.reject_reason
+  const requests = await sql<{ id: string; email: string; name: string; via: string; verified: boolean; status: string; created_at: Date; decided_at: Date | null; by: string | null; reject_reason: string | null; same_name: number }[]>`
+    select r.id, r.email, r.name, r.via, (r.email_verified_at is not null) as verified, r.status, r.created_at, r.decided_at, d.name as by, r.reject_reason,
+      -- #211 ③-1 같은 이름 계정 수(승인 대기만) — sameName.ts 와 같은 비교
+      case when r.status = 'pending' then (select count(*)::int from users x where x.tenant = r.tenant and regexp_replace(lower(x.name), '\\s+', '', 'g') = regexp_replace(lower(r.name), '\\s+', '', 'g')
+        and not coalesce(x.is_demo, false) and lower(x.email) <> lower(r.email)) else 0 end as same_name
     from join_requests r left join users d on d.id = r.decided_by
     where r.tenant = ${t} and (r.status = 'pending' or r.decided_at > now() - interval '30 days') order by (r.status = 'pending') desc, r.created_at desc limit 50`;
   const [tn] = await sql<{ join_domain: string | null }[]>`select join_domain from tenants where id = ${t}`;
@@ -91,7 +95,8 @@ export async function approvePreview(u: SessionUser, id: string) {
   const now = await tenantBand(r.tenant, limits, sql, people);
   const after = await tenantBand(r.tenant, limits, sql, people + 1);
   const seatLimit = limits.users ?? null;
-  return { people, now, after, bandChanges: !!now && !!after && (now.label !== after.label || now.krw !== after.krw), seatFull: seatLimit != null && people >= seatLimit, seatLimit, verified: !!r.email_verified_at };
+  const sameName = await sameNameUsers(sql, r.tenant, r.name, r.email); // #211 ③-1
+  return { people, now, after, bandChanges: !!now && !!after && (now.label !== after.label || now.krw !== after.krw), seatFull: seatLimit != null && people >= seatLimit, seatLimit, verified: !!r.email_verified_at, sameName };
 }
 
 export const approveInput = z.object({
@@ -99,6 +104,7 @@ export const approveInput = z.object({
   orgUnitIds: z.array(zUuid).max(20).default([]), teamIds: z.array(zUuid).max(10).default([]), primaryTeamId: zUuid.nullable().optional(),
   // 대표 11/29: 직책은 승인할 때 대표가 정함(관리 › 사용자 수정의 직책·직책 약칭과 같은 값) — 비우면 지금처럼 없음
   title: z.string().trim().max(50).optional(), titleShort: z.string().trim().max(12).optional(),
+  sameNameOk: z.boolean().optional(), // #211 ③-1 같은 이름 계정이 있어도 '다른 사람'이라고 확인하고 승인
 });
 /** 승인 = 이메일 초대와 같은 길(inviteUser: 요금제 인원·부서·팀·공간 확인)로 계정을 만들고 바로 사용 중으로 — 이메일 신청은 그 비밀번호, 소셜 신청은 그 소셜 계정 연결 */
 export async function approveJoin(u: SessionUser, id: string, i: z.infer<typeof approveInput>, ip: string | null) {
@@ -106,6 +112,10 @@ export async function approveJoin(u: SessionUser, id: string, i: z.infer<typeof 
   const sql = db(); const r = await openRequest(sql, u, id);
   if (!r.email_verified_at) throw badRequest('신청한 분이 아직 메일 확인을 하지 않았습니다 — 메일의 확인 링크를 누른 뒤 승인할 수 있습니다');
   if ((await sql`select 1 from users where lower(email) = ${r.email.toLowerCase()} and status in ('active', 'disabled', 'left')`).length) throw conflict('이미 워크인 계정이 있는 이메일입니다 — 신청을 거절하고 그 계정으로 로그인하게 안내해 주세요');
+  if (!i.sameNameOk) {
+    const same = await sameNameUsers(sql, r.tenant, r.name, r.email);
+    if (same.length) throw conflict(`같은 이름의 계정이 이미 있습니다(${same.map((x) => x.email).join(', ')}) — 같은 사람이면 승인하지 말고 그 계정을 쓰게 하고, 다른 사람이면 '다른 사람입니다'를 확인한 뒤 승인하세요`);
+  }
   const { inviteUser } = await import('./admin');
   const inv = await inviteUser(u, { email: r.email, name: r.name, role: i.role, orgUnitIds: i.orgUnitIds, teamIds: i.teamIds, primaryTeamId: i.primaryTeamId ?? null, title: i.title || undefined }, ip, { mail: false });
   await sql.begin(async (tx) => {

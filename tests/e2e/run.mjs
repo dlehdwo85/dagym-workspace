@@ -45,6 +45,7 @@ import { platformAdd } from './platformAdd.step.mjs';
 import { ops1163 } from './ops1163.step.mjs';
 import { companyExport } from './companyExport.step.mjs';
 import { join1176 } from './join1176.step.mjs';
+import { account211 } from './account211.step.mjs';
 import { mktText1181 } from './mktText1181.step.mjs';
 import { features1181 } from './features1181.step.mjs';
 import { watch1181 } from './watch1181.step.mjs';
@@ -2752,6 +2753,7 @@ await step('메신저 1차(대표 10/20): 새 대화 다중 선택·그룹 자�
 await step('#1163·#1164·#1165 고객사 관리 고도화(목록 매출·다음 결제·미납·정렬·해지 위험·메일·공지 미리 보기·타임라인·환불 사유 통계) · 영업 업무 일정 없음 띠·배지·거르기 → 일정 잡기 · 업무 주소 = 목록 + 오른쪽 패널', () => ops1163({ owner, ctx, sql, BASE, SHOTS }));
 await step('상용화 B4 회사 전체 내보내기(설정 › 요청 → 준비됨 → 압축 파일 내려받기)', () => companyExport({ owner, sql, BASE, SHOTS }));
 await step('#1176 회사 초대 링크(만들기 → 링크로 합류 신청 → 메일 확인 → 관리자 승인 → 계정)', () => join1176({ browser, owner, sql, BASE, SHOTS }));
+await step('#211 계정 정리: 같은 이름 두 계정 경고(합류 승인 창·직원 초대 창, 확인 전 승인·초대 꺼짐)', () => account211({ owner, sql, BASE, SHOTS }));
 await step('#1181-2 승인함: 기타(광고 문구) 글 시안 바로 승인 · 사진 필요 n건 줄', () => mktText1181({ owner, ctx, sql, BASE, SHOTS }));
 await step('#1181 회사별 기능 켜기: 설정 › 쓰는 기능에서 점검 끄기 → 메뉴·화면 없음 → 운영자 [기본값으로] → 돌아옴', () => features1181({ owner, ctx, sql, BASE, SHOTS }));
 await step('#1181 내 수집 원천: 데이터 설정 원천 줄·최근 글·[업무로]', () => watch1181({ owner, ctx, sql, BASE, SHOTS }));

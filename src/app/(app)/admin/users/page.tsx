@@ -18,6 +18,8 @@ import { OffboardModal } from '@/components/admin/Offboard';
 import { AssigneeRulesTab } from '@/components/admin/AssigneeRules';
 import { ContractsTab, SendContractModal, type ContractPreset } from '@/components/admin/Contracts'; // #116 전자계약서
 import { JoinLinkPanel } from '@/components/admin/JoinLinkPanel';
+import { SameNameWarn } from '@/components/admin/SameName';
+import { nameKey } from '@/lib/sameName';
 
 const STATUS: Record<string, string> = { invited: '초대됨', active: '사용 중', disabled: '사용 중지', left: '퇴사' };
 
@@ -72,6 +74,7 @@ function Users() {
   const [edit, setEdit] = useState<any>(null);
   const [contract, setContract] = useState<ContractPreset | null>(null); // #116 전자계약서 보내기(초대 직후·줄 버튼)
   const [withContract, setWithContract] = useState(false);
+  const [sameOk, setSameOk] = useState(false); // #211 ③-1 같은 이름 계정 확인
   const [review, setReview] = useState<{ email: string; name: string } | null>(null);
   const [reviewMsg, setReviewMsg] = useState('');
   // 로컬 검수 10/17: 심사용 체험 계정은 직원 목록에 섞지 않고 접어 둠
@@ -85,9 +88,12 @@ function Users() {
   const demoN = data?.users.filter((u: any) => u.is_demo).length ?? 0;
   const allUnits = useApi<{ units: any[] }>('/api/admin/org-units');
   const roles = ROLES.filter((r) => r !== 'owner' || user.role === 'owner');
+  // #211 ③-1: 초대 창에 넣는 이름과 같은 이름의 계정(같은 이메일 = 다시 초대는 뺌, 심사용 체험 계정도 뺌)
+  const sameInv: any[] = inv?.name?.trim() ? (data?.users ?? []).filter((u: any) => !u.is_demo && nameKey(u.name) === nameKey(inv.name) && u.email.toLowerCase() !== String(inv.email ?? '').trim().toLowerCase()) : [];
 
   async function invite(e: React.FormEvent) {
     e.preventDefault();
+    if (sameInv.length && !sameOk) { toast.error('같은 이름의 계정이 있습니다 — 다른 사람이면 \'다른 사람입니다\'를 확인하세요'); return; }
     try { const r = await api('/api/admin/users', { body: inv }); setMailRes({ mail: r.mail, to: inv.email }); setLink(location.origin + r.path); const wc = withContract ? { userId: r.userId as string, name: inv.name as string, email: inv.email as string } : null; setInv(null); reload(); if (wc) setContract(wc); } catch (er: any) { toast.error(er.message); }
   }
   async function save(e: React.FormEvent) {
@@ -131,7 +137,7 @@ function Users() {
         <h1 className="text-lg font-bold">사용자·권한</h1>
         <span className="flex flex-wrap gap-2">
           {user.role === 'owner' && <Button variant="secondary" onClick={() => setReview({ email: '', name: '앱 심사 담당자' })} data-testid="review-account">심사용 체험 계정</Button>}
-          {canEdit ? <Button onClick={() => { setInvKey((k) => k + 1); allUnits.reload(); teamsList.reload(); setInv({ email: '', name: '', role: 'staff', orgUnitIds: [], teamIds: [] }); }} data-testid="invite-open">+ 직원 초대</Button> : <span className="text-xs text-ink-3" data-testid="users-readonly">조회 권한 — 바꾸려면 {T.role.owner}에게 &ldquo;편집&rdquo;을 요청하세요</span>}
+          {canEdit ? <Button onClick={() => { setInvKey((k) => k + 1); allUnits.reload(); teamsList.reload(); setInv({ email: '', name: '', role: 'staff', orgUnitIds: [], teamIds: [] }); setSameOk(false); }} data-testid="invite-open">+ 직원 초대</Button> : <span className="text-xs text-ink-3" data-testid="users-readonly">조회 권한 — 바꾸려면 {T.role.owner}에게 &ldquo;편집&rdquo;을 요청하세요</span>}
         </span>
       </div>
       {demoN > 0 && <button type="button" className="text-xs text-ink-2 underline" onClick={() => setShowDemo((x) => !x)} data-testid="demo-toggle">{showDemo ? '심사용 체험 계정 숨기기' : `심사용 체험 계정 ${demoN}개 보기`}</button>}
@@ -171,6 +177,7 @@ function Users() {
             <Field label="권한"><select className={inputCls} value={inv.role} onChange={(e) => setInv({ ...inv, role: e.target.value })}>{roles.map((r) => <option key={r} value={r}>{T.role[r]}</option>)}</select></Field>
             <Field label="직책 (선택)"><input className={inputCls} value={inv.title ?? ''} onChange={(e) => setInv({ ...inv, title: e.target.value })} /></Field>
           </div>
+          <SameNameWarn list={sameInv} ok={sameOk} onOk={setSameOk} kind="invite" testid="invite-same" />
           {/* 대표 10/20 15:15 재정비: '소속' 하나(부서 › 팀 트리, 주 소속 + 겸직) — 접근 범위는 자동, 예전 '접근 가능한 조직' 체크는 고급 */}
           <fieldset data-testid="invite-teams"><legend className="mb-1 text-xs font-medium text-slate-600">소속</legend>
             <TeamPicker key={invKey} teamIds={inv.teamIds ?? []} primaryTeamId={inv.primaryTeamId ?? null}
@@ -183,7 +190,7 @@ function Users() {
             <div className="flex gap-3 text-sm">{([['work', '업무'], ['sales', '영업'], ['marketing', '마케팅']] as const).filter(([k]) => k === 'work' || (spaceInfo.data?.spaces ?? []).includes(k)).map(([k, l]) => (
               <label key={k} className="flex items-center gap-1.5"><input type="checkbox" checked={(inv.spaces ?? ['work']).includes(k)} onChange={(e) => { const cur = inv.spaces ?? ['work']; setInv({ ...inv, spaces: e.target.checked ? [...cur, k] : cur.filter((x: string) => x !== k) }); }} data-testid={`invite-space-${k}`} />{l}</label>))}</div></fieldset>
           <label className="flex items-center gap-2 text-sm" data-testid="invite-with-contract"><input type="checkbox" checked={withContract} onChange={(e) => setWithContract(e.target.checked)} />초대와 함께 전자계약서(근로계약서·비밀유지서약서) 보내기 — 링크를 만든 뒤 바로 보내기 창이 열립니다</label>
-          <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setInv(null)}>취소</Button><Button type="submit">초대 링크 만들기</Button></div>
+          <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setInv(null)}>취소</Button><Button type="submit" disabled={sameInv.length > 0 && !sameOk} data-testid="invite-submit">초대 링크 만들기</Button></div>
         </form>}
       </Modal>
       <Modal open={!!review} onClose={() => setReview(null)} title="심사용 체험 계정">
