@@ -16,6 +16,7 @@ const say = (text) => ({ content: [{ type: 'text', text }], stop_reason: 'end_tu
 const AUDIO = Buffer.alloc(12000, 1);
 const iso = (min) => new Date(Date.now() + min * 60000).toISOString();
 const guest = () => new Client('guest');
+const AUDIO_MODE = { mode: 'audio' }; // #217 기본은 기기 받아쓰기 — 이 시험은 녹음 받아쓰기(고급, 운영사가 켠 회사)
 async function upLib(c, name, data = AUDIO, mime = 'audio/webm') {
   const init = await c.ok('POST', '/api/library', { fileName: name, mimeType: mime, size: data.length, folder: '회의 녹음', tags: ['회의 녹음'], purpose: 'ai_attach' });
   await fetch(BASE + init.upload.url, { method: 'PUT', headers: init.upload.headers, body: data });
@@ -42,6 +43,7 @@ before(async () => {
   await resetDb(); await ensureTls();
   fake = await startFakeGoogle(); srv = await startServer({ FEATURE_MEETINGS: '1', MEETING_ENGINE: 'fake' }); sql = testDb(); ctx = await bootstrap();
   other = await person('t_min2', '남의회사', 'boss@min2.test', '남대표');
+  await sql`insert into tenant_features (tenant, key, enabled) values ('default', 'minutes_audio', true) on conflict (tenant, key) do update set enabled = true`; // #217 녹음 받아쓰기 켠 회사
   // 일정 회의(반복 아님): 대표가 주최, 이직원 참석 · 손님 한 명
   const cal = (await ctx.owner.ok('GET', '/api/calendars')).calendars.find((c) => c.type === 'company') ?? (await ctx.owner.ok('GET', '/api/calendars')).calendars[0];
   P.ev = (await ctx.owner.ok('POST', '/api/events', { calendarId: cal.id, title: '주간 운영 회의 1205', start: iso(10), end: iso(70), attendeeIds: [ctx.staffA.id] })).id;
@@ -61,14 +63,14 @@ test('① 보기 권한: 들어온 직원·주최자만 · 안 들어온 직원 
   assert.equal((await ctx.staffB.client.req('GET', `/api/meetings/${P.id}/minutes`)).status, 403, '안 들어온 직원은 못 봄');
   assert.equal((await other.req('GET', `/api/meetings/${P.id}/minutes`)).status, 404, '다른 회사는 있는 줄도 모름');
   assert.equal((await guest().req('GET', `/api/meetings/${P.id}/minutes`)).status, 401, '손님은 회의록 길 없음');
-  assert.equal((await other.req('POST', `/api/meetings/${P.id}/minutes/rec`, {})).status, 404);
+  assert.equal((await other.req('POST', `/api/meetings/${P.id}/minutes/rec`, AUDIO_MODE)).status, 404);
 });
 
 test('② 녹음 켜기: 한 회의에 한 사람(409) · 모두(손님 포함) 채팅 목록에 rec · 알림 줄 · 끄기', async () => {
-  assert.equal((await ctx.staffB.client.req('POST', `/api/meetings/${P.id}/minutes/rec`, {})).status, 403, '회의 밖 직원은 못 켬');
-  const s = await ctx.staffA.client.ok('POST', `/api/meetings/${P.id}/minutes/rec`, {});
+  assert.equal((await ctx.staffB.client.req('POST', `/api/meetings/${P.id}/minutes/rec`, AUDIO_MODE)).status, 403, '회의 밖 직원은 못 켬');
+  const s = await ctx.staffA.client.ok('POST', `/api/meetings/${P.id}/minutes/rec`, AUDIO_MODE);
   assert.deepEqual([s.rec.name, s.rec.mine, s.maxSec], ['이직원', true, 3600]); assert.ok(s.leftSec > 0 && s.leftSec <= 3600);
-  const busy = await ctx.owner.req('POST', `/api/meetings/${P.id}/minutes/rec`, {});
+  const busy = await ctx.owner.req('POST', `/api/meetings/${P.id}/minutes/rec`, AUDIO_MODE);
   assert.equal(busy.status, 409); assert.equal(busy.body.error.code, 'rec_busy'); assert.match(busy.body.error.message, /이직원님이 이미/);
   const oc = await chat(ctx.owner, P.id);
   assert.deepEqual([oc.rec.name, oc.rec.mine], ['이직원', false]);
@@ -76,20 +78,20 @@ test('② 녹음 켜기: 한 회의에 한 사람(409) · 모두(손님 포함) 
   const gc = (await guest().req('GET', `/api/meet/${P.code}/guest/${P.g.participantId}/chat`, undefined, { 'x-guest-secret': P.g.secret })).body;
   assert.deepEqual([gc.rec?.name, gc.rec?.mine], ['이직원', false], '손님에게도 녹음 중이 보임');
   // 다시 눌러도 알림 줄은 한 번
-  await ctx.staffA.client.ok('POST', `/api/meetings/${P.id}/minutes/rec`, {});
+  await ctx.staffA.client.ok('POST', `/api/meetings/${P.id}/minutes/rec`, AUDIO_MODE);
   assert.equal((await chat(ctx.owner, P.id)).messages.filter((m) => /녹음을 시작했습니다/.test(m.text)).length, 1);
   // 끄기 → 모두에게서 사라짐 → 다시 켬
   assert.equal((await ctx.staffA.client.ok('DELETE', `/api/meetings/${P.id}/minutes/rec`)).stopped, true);
   const after = await chat(ctx.owner, P.id);
   assert.equal(after.rec, null); assert.ok(after.messages.some((m) => /녹음을 멈췄습니다/.test(m.text)));
-  await ctx.staffA.client.ok('POST', `/api/meetings/${P.id}/minutes/rec`, {});
+  await ctx.staffA.client.ok('POST', `/api/meetings/${P.id}/minutes/rec`, AUDIO_MODE);
   assert.equal((await sql`select count(*)::int n from meeting_log where meeting_id = ${P.id} and kind = 'minutes_start'`)[0].n, 2);
 });
 
 test('③ 주최자가 회의를 끝낸 뒤 녹음한 직원이 올림 → 회의록(회의 + 그 일정) · 파일 지움 · 사용량 · 참석자 이름', async () => {
   await ctx.owner.ok('POST', `/api/meetings/${P.id}/end`, {});
   assert.equal((await ctx.staffA.client.ok('GET', `/api/meetings/${P.id}/minutes`)).rec, null, '끝난 회의는 녹음 중 표시 없음');
-  assert.equal((await ctx.staffA.client.req('POST', `/api/meetings/${P.id}/minutes/rec`, {})).status, 410, '끝난 회의는 새로 못 켬');
+  assert.equal((await ctx.staffA.client.req('POST', `/api/meetings/${P.id}/minutes/rec`, AUDIO_MODE)).status, 410, '끝난 회의는 새로 못 켬');
   const audio = await upLib(ctx.staffA.client, '화상회의 녹음.webm');
   await queue([say(JSON.stringify({ summary: '강남점 새 운동기구 들이는 일정을 정했습니다.\n둘째 줄', decisions: ['다음 주 화요일 설치'],
     todos: [{ title: '운동기구 설치 업체 연락', assignee: '이직원', due: addDays(seoulToday(), 5), detail: '업체 2곳' }, { title: '회원 안내문 작성', assignee: '김손님', due: null, detail: '' }] }))]);
@@ -143,17 +145,17 @@ test('⑤ 화상회의 › 지난 회의: 회의록 표시·한 줄 요약 · �
 test('⑥ 65분 지난 녹음은 다른 사람이 이어 받음 · 월 한도를 다 쓰면 429', async () => {
   const m = await ctx.owner.ok('POST', '/api/meetings', { kind: 'instant', title: '급한 회의 1205' });
   await enter(ctx.owner, m.id); await enter(ctx.staffA.client, m.id);
-  await ctx.staffA.client.ok('POST', `/api/meetings/${m.id}/minutes/rec`, {});
-  assert.equal((await ctx.owner.req('POST', `/api/meetings/${m.id}/minutes/rec`, {})).status, 409);
+  await ctx.staffA.client.ok('POST', `/api/meetings/${m.id}/minutes/rec`, AUDIO_MODE);
+  assert.equal((await ctx.owner.req('POST', `/api/meetings/${m.id}/minutes/rec`, AUDIO_MODE)).status, 409);
   await sql`update meetings set minutes_at = now() - interval '70 minutes' where id = ${m.id}`;
   assert.equal((await chat(ctx.owner, m.id)).rec, null, '오래된 녹음 표시는 사라짐');
-  const s = await ctx.owner.ok('POST', `/api/meetings/${m.id}/minutes/rec`, {});
+  const s = await ctx.owner.ok('POST', `/api/meetings/${m.id}/minutes/rec`, AUDIO_MODE);
   assert.equal(s.rec.name, '김대표');
   // 회사 월 한도를 다 쓰면 켜지 않음
   const q = (await ctx.owner.ok('GET', `/api/meetings/${m.id}/minutes`)).quota;
   await sql`insert into event_minutes (tenant, meeting_id, occ, created_by, duration_sec, summary, decisions, todos) values ('default', ${m.id}, '', ${ctx.ownerId}, ${Math.ceil(q.capMin * 60)}, '한도 채움', '[]', '[]')`;
   await ctx.owner.ok('DELETE', `/api/meetings/${m.id}/minutes/rec`);
-  const full = await ctx.staffA.client.req('POST', `/api/meetings/${m.id}/minutes/rec`, {});
+  const full = await ctx.staffA.client.req('POST', `/api/meetings/${m.id}/minutes/rec`, AUDIO_MODE);
   assert.equal(full.status, 429); assert.equal(full.body.error.code, 'minutes_quota');
   assert.equal((await ctx.staffA.client.ok('GET', `/api/meetings/${m.id}/minutes`)).canRecord, true, '녹음 권한은 있음(한도는 화면이 남은 분으로 안내)');
 });

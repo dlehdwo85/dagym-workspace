@@ -13,11 +13,14 @@ import { call } from './api';
 import { openDoc, type DocHandle } from './docShare';
 import { LevelBar } from './MicLevel';
 import { REACTIONS, SCREEN_SUFFIX, isUuid, type StageConn, type Tile, type VideoSrc } from './stage';
-import type { MinutesRec, RecState } from './minutesRec';
+import type { MinutesMode, MinutesRec, RecState } from './minutesRec';
+import { speechSupport, speechSupportText, useDeviceTranscriber, type SpeechLine, type Transcribe } from './deviceTranscribe';
 import { MinutesCard } from './MinutesCard';
 
 export type ChatMsg = { id: string; mine: boolean; name: string; guest: boolean; text: string; at: string };
-export type ChatApi = { list(after: string | null): Promise<{ messages: ChatMsg[]; rec?: RecState }>; send(text: string): Promise<unknown> };
+export type ChatApi = { list(after: string | null): Promise<{ messages: ChatMsg[]; rec?: RecState; minutesOk?: boolean | null }>; send(text: string): Promise<unknown>;
+  /** #217 기기 받아쓰기: 내 기기가 받아 적은 내 말 보내기 · 내 말 넣기/빼기(손님은 동의) */
+  lines?(lines: SpeechLine[]): Promise<unknown>; consent?(ok: boolean): Promise<unknown>; guest?: boolean };
 type Wait = { id: string; name: string; guest: boolean };
 type Person = { id: string; name: string; guest: boolean; role: string; state: string };
 type Settings = { locked: boolean; lobby: string; share: string };
@@ -68,6 +71,7 @@ function useHost(meetingId: string | null, onEnded: () => void) {
 function useChat(api: ChatApi, open: boolean, every: number) {
   const [msgs, setMsgs] = useState<ChatMsg[]>([]); const [unread, setUnread] = useState(0); const [peek, setPeek] = useState<ChatMsg | null>(null);
   const [rec, setRec] = useState<RecState>(null); // #208 누가 AI 회의록을 녹음 중인지(손님 포함 모두에게)
+  const [minutesOk, setMinutesOk] = useState<boolean | null>(null); // #217 내 말 넣기(손님 true 만 · 직원 false = 뺌)
   const last = useRef<string | null>(null); const openRef = useRef(open); openRef.current = open; const first = useRef(true); const busy = useRef(false); const again = useRef(false);
   const refresh = useCallback(async () => {
     if (busy.current) { again.current = true; return; }
@@ -75,6 +79,7 @@ function useChat(api: ChatApi, open: boolean, every: number) {
     try {
       const r = await api.list(last.current);
       if ('rec' in r) setRec(r.rec ?? null);
+      if ('minutesOk' in r) setMinutesOk(r.minutesOk ?? null);
       if (r.messages.length) {
         last.current = r.messages[r.messages.length - 1].id;
         setMsgs((m) => [...m, ...r.messages.filter((x) => !m.some((y) => y.id === x.id))].slice(-500));
@@ -88,7 +93,7 @@ function useChat(api: ChatApi, open: boolean, every: number) {
   useEffect(() => { if (open) { setUnread(0); setPeek(null); } }, [open, msgs.length]);
   useEffect(() => { if (!peek) return; const h = setTimeout(() => setPeek(null), 5000); return () => clearTimeout(h); }, [peek]);
   const send = useCallback(async (text: string) => { await api.send(text); await refresh(); }, [api, refresh]);
-  return { msgs, unread, peek, send, refresh, rec };
+  return { msgs, unread, peek, send, refresh, rec, minutesOk, setMinutesOk };
 }
 
 export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeetingId, onEnded, chat: chatApi, inviteUrl, onLeave, busy, engineNote, screenTicket, minutes }: StageProps) {
@@ -105,6 +110,19 @@ export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeeti
   const fileRef = useRef<HTMLInputElement | null>(null);
   const chat = useChat(chatApi, panel === 'chat', conn.engine === 'fake' ? 3000 : 12000);
   const recOn = !!minutes?.recording;
+  // #217 기기 받아쓰기: 회의록이 기기 방식으로 켜져 있으면 내 기기가 내 말만 받아 적어 보낸다(마이크를 끄면 멈춤)
+  const devOn = chat.rec?.mode === 'device' || (recOn && minutes?.mode === 'device');
+  const guest = !!chatApi.guest;
+  const included = guest ? chat.minutesOk === true : chat.minutesOk !== false;
+  const postLines = chatApi.lines;
+  const tr = useDeviceTranscriber({ active: devOn && included && !!postLines, mic: conn.mic && conn.state === 'live', post: (l) => postLines!(l) });
+  const [consentBusy, setConsentBusy] = useState(false);
+  const setMine = async (ok: boolean) => {
+    if (!chatApi.consent) return;
+    if (!ok && !guest && !confirm('내 말을 AI 회의록에서 뺄까요? 이미 받아 적은 내 말도 지웁니다.')) return;
+    setConsentBusy(true);
+    try { await chatApi.consent(ok); chat.setMinutesOk(ok); } catch (e: any) { toast.error(e?.message || '바꾸지 못했습니다'); } finally { setConsentBusy(false); }
+  };
 
   const people = useMemo(() => conn.tiles.filter((t) => !t.screenOnly), [conn.tiles]);
   const self = people.find((t) => t.local) ?? null; const selfId = self?.identity ?? 'me';
@@ -188,9 +206,12 @@ export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeeti
       {minutes?.busy ? <p className="mx-3 mt-1 flex items-center gap-2 rounded-input bg-slate-700/70 px-3 py-1.5 text-xs text-slate-100" role="status" data-testid="meet-rec-making">
         <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden /><span className="min-w-0 flex-1 truncate"><b className="font-semibold">AI 회의록 만드는 중</b> · {minutes.status}</span>
         <button type="button" className="shrink-0 rounded bg-white/15 px-2 py-0.5 font-medium hover:bg-white/25" onClick={() => setPanel('minutes')}>보기</button></p>
+      : devOn ? <DeviceBanner who={recOn ? '내가 켬' : `${chat.rec?.name ?? ''}님이 켬`} secs={recOn ? minutes!.secs : null} tr={tr.state} support={tr.support} guest={guest} ok={chat.minutesOk}
+          busy={consentBusy} onMine={chatApi.consent ? (v) => void setMine(v) : null} onOpen={minutes ? () => setPanel('minutes') : null} mine={recOn} />
       : (recOn || (chat.rec && !chat.rec.mine)) && <p className="mx-3 mt-1 flex items-center gap-2 rounded-input bg-red-600/25 px-3 py-1.5 text-xs text-red-50" role="status" data-testid="meet-rec-banner" data-mine={recOn ? '1' : '0'}>
         <span className="size-2 shrink-0 rounded-full bg-red-500" aria-hidden /><span className="min-w-0 flex-1 truncate"><b className="font-semibold">AI 회의록 녹음 중</b> · {recOn ? `내가 녹음 · ${mmss(minutes!.secs)}` : `${chat.rec!.name}님`}<span className="hidden sm:inline"> · 회의가 끝나면 요약이 남고 녹음 원본은 지웁니다</span></span>
         {minutes && <button type="button" className="shrink-0 rounded bg-white/15 px-2 py-0.5 font-medium hover:bg-white/25" onClick={() => setPanel('minutes')} data-testid="meet-rec-open">{recOn ? '끝내기' : '자세히'}</button>}</p>}
+      {devOn && guest && chat.minutesOk == null && tr.support === 'ok' && chatApi.consent && <GuestConsent busy={consentBusy} onDone={(v) => void setMine(v)} />}
       {conn.audioBlocked && live && <button type="button" className="mx-3 mt-1 inline-flex items-center gap-1.5 self-start rounded-input bg-brand-600 px-3 py-1.5 text-xs font-medium hover:bg-brand-700" onClick={conn.unblockAudio} data-testid="meet-audio-unblock"><Volume2 className="size-4" />소리 켜기(브라우저가 자동 재생을 막았습니다)</button>}
       {conn.micSilent && live && conn.mic && (
         <div className="mx-3 mt-1 flex flex-wrap items-center gap-2 rounded-input bg-amber-500/20 px-3 py-2 text-xs text-amber-50" role="alert" data-testid="meet-mic-silent">
@@ -265,8 +286,8 @@ export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeeti
             {!conn.canScreen && !native.can && <p className="rounded-input bg-slate-700/50 p-2.5 text-xs leading-relaxed text-slate-300" data-testid="meet-share-unsupported">이 기기의 브라우저는 <b className="text-white">화면 전체 공유</b>를 지원하지 않습니다(휴대폰 브라우저 공통). 사진·PDF 는 위 단추로 바로 보여 줄 수 있고, 실물은 {conn.canFlip ? <>더보기의 <b className="text-white">카메라 전환</b>으로 뒷카메라에 비춰 </> : '카메라에 비춰 '}보여 줄 수 있습니다. 화면 전체 공유는 컴퓨터 브라우저에서 됩니다.</p>}
           </div>
         </Sheet>}
-        {panel === 'minutes' && minutes && <MinutesSheet minutes={minutes} rec={chat.rec} live={live} onClose={() => setPanel(null)}
-          onStart={async () => { await minutes.start(conn.audioTracks); conn.send({ t: 'chat' }); void chat.refresh(); }}
+        {panel === 'minutes' && minutes && <MinutesSheet minutes={minutes} rec={chat.rec} live={live} onClose={() => setPanel(null)} tr={tr.state} included={included}
+          onStart={async (m) => { await minutes.start(conn.audioTracks, m); conn.send({ t: 'chat' }); void chat.refresh(); }}
           onStop={async (submit) => { await minutes.stop(submit); conn.send({ t: 'chat' }); void chat.refresh(); }} />}
         {panel === 'more' && <Sheet title="더보기" onClose={() => setPanel(null)} testid="meet-more-panel">
           <div className="space-y-4">
@@ -310,7 +331,7 @@ export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeeti
         <Tool on active={!!conn.sharing || native.on || panel === 'share'} disabled={!live} onClick={share} label={conn.sharing || native.on ? '공유 중' : '공유'} aria="공유" testid="meet-share"><MonitorUp /></Tool>
         <Tool on active={panel === 'people'} onClick={() => toggle('people')} label="참가자" aria="참가자" badge={waitN ? String(waitN) : undefined} count={n} testid="meet-people"><Users /></Tool>
         <Tool on active={panel === 'chat'} onClick={() => toggle('chat')} label="채팅" aria="채팅" badge={chat.unread ? String(Math.min(99, chat.unread)) : undefined} testid="meet-chat"><MessageSquare /></Tool>
-        {minutes && <Tool on active={panel === 'minutes' || recOn} onClick={() => toggle('minutes')} label={recOn ? '녹음 중' : '회의록'} aria="AI 회의록" testid="meet-minutes">{recOn ? <span className="size-3 rounded-full bg-red-500" aria-hidden /> : <FileText />}</Tool>}
+        {minutes && <Tool on active={panel === 'minutes' || recOn} onClick={() => toggle('minutes')} label={recOn ? (minutes.mode === 'device' ? '회의록 켜짐' : '녹음 중') : '회의록'} aria="AI 회의록" testid="meet-minutes">{recOn ? <span className="size-3 rounded-full bg-red-500" aria-hidden /> : <FileText />}</Tool>}
         <Tool on active={panel === 'more' || myHand} onClick={() => toggle('more')} label="더보기" aria="더보기" testid="meet-more"><MoreHorizontal /></Tool>
         <Tool on danger onClick={leave} disabled={busy} label="나가기" aria="나가기" testid="meet-leave"><LogOut /></Tool>
       </footer>
@@ -335,40 +356,114 @@ const cap = 'text-xs font-semibold text-slate-300';
 const seg = 'inline-flex items-center justify-center gap-1.5 rounded-input bg-slate-700 px-2 py-2 text-sm hover:bg-slate-600';
 const segOn = 'bg-brand-600 hover:bg-brand-600';
 
+const trText = (tr: Transcribe, support: ReturnType<typeof speechSupport>, guest: boolean, ok: boolean | null) =>
+  (guest ? ok !== true : ok === false) ? '내 말은 빠짐'
+  : support !== 'ok' ? '이 기기는 받아쓰기 안 됨'
+  : tr === 'denied' ? '마이크 권한이 없어 받아쓰기 안 됨' : tr === 'paused' ? '마이크 꺼짐 — 내 말은 안 들어감' : tr === 'on' ? '내 말 받아 적는 중' : '받아쓰기 준비 중';
+
+/** #217 기기 받아쓰기 띠(참가자 모두 · 손님 포함): 켜짐 · 누가 켰는지 · 내 상태 · 직원 [빼기]/[넣기] · 손님은 동의를 바꿀 수 있음 */
+function DeviceBanner({ who, secs, tr, support, guest, ok, busy, onMine, onOpen, mine }: { who: string; secs: number | null; tr: Transcribe; support: ReturnType<typeof speechSupport>; guest: boolean; ok: boolean | null;
+  busy: boolean; onMine: ((v: boolean) => void) | null; onOpen: (() => void) | null; mine: boolean }) {
+  const inMine = guest ? ok === true : ok !== false;
+  const btn = 'shrink-0 rounded bg-white/15 px-2 py-0.5 font-medium hover:bg-white/25 disabled:opacity-50';
+  return (
+    <div className="mx-3 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-input bg-red-600/25 px-3 py-1.5 text-xs text-red-50" role="status" data-testid="meet-rec-banner" data-mode="device" data-mine={mine ? '1' : '0'} data-tr={inMine ? tr : 'out'}>
+      <span className="size-2 shrink-0 rounded-full bg-red-500" aria-hidden />
+      <span className="min-w-0 flex-1 basis-48"><b className="font-semibold">AI 회의록 켜짐</b> · {who}{secs !== null ? ` · ${mmss(secs)}` : ''}<span className="hidden sm:inline"> · 각자 기기가 자기 말을 받아 적습니다 · 이어폰 권장</span></span>
+      <span className="shrink-0 rounded bg-black/25 px-1.5 py-0.5" data-testid="meet-rec-my">{trText(tr, support, guest, ok)}</span>
+      {onMine && (guest ? ok != null : true) && support === 'ok' && <button type="button" className={btn} disabled={busy} onClick={() => onMine(!inMine)} data-testid="meet-rec-mine">{inMine ? '빼기' : '넣기'}</button>}
+      {onOpen && <button type="button" className={btn} onClick={onOpen} data-testid="meet-rec-open">{mine ? '끝내기' : '자세히'}</button>}
+    </div>
+  );
+}
+
+/** #217 손님 동의 카드: 체크하고 [확인] = 내 말도 들어감 · 체크 없이 [확인] = 빠짐(기본) */
+function GuestConsent({ busy, onDone }: { busy: boolean; onDone: (ok: boolean) => void }) {
+  const [agree, setAgree] = useState(false);
+  return (
+    <div className="mx-3 mt-1 space-y-2 rounded-input bg-slate-800 p-3 text-xs leading-relaxed text-slate-100 shadow-pop" role="dialog" aria-label="AI 회의록 동의" data-testid="meet-minutes-guest-consent">
+      <p><b className="font-semibold text-white">AI 회의록이 켜졌습니다.</b> 참가자마다 자기 기기가 자기 말을 받아 적어, 회의가 끝나면 요약·결정 사항·할 일을 만듭니다. 녹음 파일은 만들지 않고, 회의록은 회사 직원만 봅니다.</p>
+      <p className="text-slate-300">동의하면 내 말도 이 기기에서 받아 적어 보냅니다(브라우저 음성 인식 — 크롬은 구글, 엣지는 마이크로소프트로 소리가 보내짐). 동의하지 않으면 내 말은 들어가지 않습니다. 언제든 바꿀 수 있습니다.</p>
+      <label className="flex items-start gap-2 text-sm text-white"><input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={agree} onChange={(e) => setAgree(e.target.checked)} data-testid="meet-minutes-guest-agree" />내 말도 회의록에 넣는 데 동의합니다</label>
+      <Button size="sm" disabled={busy} onClick={() => onDone(agree)} data-testid="meet-minutes-guest-ok">{busy ? <Loader2 className="animate-spin" /> : <Check />}확인</Button>
+    </div>
+  );
+}
+
 /** #208 AI 회의록 창: 동의 → 녹음 시작 · 녹음 중(끝내기·버리기) · 다른 사람이 녹음 중 · 만든 회의록 */
-function MinutesSheet({ minutes, rec, live, onClose, onStart, onStop }: { minutes: MinutesRec & { meetingId: string }; rec: RecState; live: boolean; onClose: () => void; onStart: () => Promise<void>; onStop: (submit: boolean) => Promise<void> }) {
-  const [agree, setAgree] = useState(false); const [busy, setBusy] = useState(false);
+function MinutesSheet({ minutes, rec, live, onClose, onStart, onStop, tr, included }: { minutes: MinutesRec & { meetingId: string }; rec: RecState; live: boolean; onClose: () => void;
+  onStart: (m: MinutesMode) => Promise<void>; onStop: (submit: boolean) => Promise<void>; tr: Transcribe; included: boolean }) {
+  const [agree, setAgree] = useState(false); const [busy, setBusy] = useState(false); const [mode, setMode] = useState<MinutesMode>('device');
   const load = minutes.load;
-  useEffect(() => { void load(); }, [load]); // 열 때마다 남은 분·권한을 새로
+  useEffect(() => { void load(); const h = setInterval(() => void load(), 15_000); return () => clearInterval(h); }, [load]); // 열 때마다·15초마다 남은 분·권한·받아 적은 줄 수를 새로
   const i = minutes.info;
   const capMin = i?.quota.capMin ?? 0, used = Math.ceil(i?.quota.usedMin ?? 0), left = Math.max(0, Math.floor(capMin - used)), maxMin = Math.round((i?.maxSec ?? 3600) / 60);
   const other = !!rec && !rec.mine && !minutes.recording;
   const last = minutes.result ?? i?.items[0] ?? null;
+  const support = speechSupport();
+  const my = trText(tr, support, false, included ? null : false);
+  const pick = i?.audioReady ? mode : 'device';
   const say = (t: React.ReactNode, testid: string) => <p className="rounded-input bg-slate-700/50 p-2.5 text-xs leading-relaxed text-slate-200" data-testid={testid}>{t}</p>;
+  const act = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); } finally { setBusy(false); } };
   return (
     <Sheet title="AI 회의록" onClose={onClose} testid="meet-minutes-panel">
       <div className="space-y-3">
-        {minutes.recording ? <div className="space-y-2" data-testid="meet-minutes-recording">
+        {minutes.recording && minutes.mode === 'device' ? <div className="space-y-2" data-testid="meet-minutes-recording" data-mode="device">
+          <p className="flex items-center gap-2 font-semibold"><span className="size-2.5 rounded-full bg-red-500" aria-hidden />AI 회의록 켜짐 <span className="tabular-nums">{mmss(minutes.secs)}</span></p>
+          <p className="text-xs text-slate-200" data-testid="meet-minutes-lines">받아 적은 말 <b className="tabular-nums text-white">{i?.lines ?? 0}줄</b> · 내 기기: {my}</p>
+          <p className="text-xs leading-relaxed text-slate-300">회의가 끝나거나 내가 나가면 자동으로 회의록을 만듭니다. 1회 최대 {Math.round((i?.deviceMaxMin ?? 180) / 60)}시간입니다.</p>
+          <Button className="w-full" onClick={() => void onStop(true)} data-testid="meet-minutes-finish">지금 끝내고 회의록 만들기</Button>
+          <button type="button" className={cx(ghost, 'w-full justify-center')} onClick={() => { if (confirm('받아 적은 글을 지우고 끌까요? 회의록을 만들지 않습니다.')) void onStop(false); }} data-testid="meet-minutes-cancel">끄기(회의록 안 만듦)</button>
+        </div>
+        : minutes.recording ? <div className="space-y-2" data-testid="meet-minutes-recording" data-mode="audio">
           <p className="flex items-center gap-2 font-semibold"><span className="size-2.5 rounded-full bg-red-500" aria-hidden />녹음 중 <span className="tabular-nums">{mmss(minutes.secs)}</span></p>
           <p className="text-xs leading-relaxed text-slate-300">회의가 끝나거나 내가 나가면 자동으로 회의록을 만듭니다. 1회 최대 {maxMin}분이고, 넘으면 그때까지로 만듭니다.</p>
           <Button className="w-full" onClick={() => void onStop(true)} data-testid="meet-minutes-finish">지금 끝내고 회의록 만들기</Button>
           <button type="button" className={cx(ghost, 'w-full justify-center')} onClick={() => { if (confirm('녹음을 버릴까요? 회의록을 만들지 않습니다.')) void onStop(false); }} data-testid="meet-minutes-cancel">녹음 버리기</button>
         </div>
         : minutes.busy ? <p className="flex items-center gap-2 text-sm" aria-live="polite" data-testid="meet-minutes-busy"><Loader2 className="size-4 animate-spin" />{minutes.status}</p>
+        : other && rec!.mode === 'device' ? <div className="space-y-2" data-testid="meet-minutes-other" data-mode="device">
+          {say(<><b className="text-white">{rec!.name}</b>님이 AI 회의록을 켰습니다. 각자 기기가 자기 말을 받아 적고, 회의가 끝나면 회의록이 만들어집니다(화상회의 › 지난 회의).</>, 'meet-minutes-other-text')}
+          <p className="text-xs text-slate-200" data-testid="meet-minutes-lines">받아 적은 말 <b className="tabular-nums text-white">{i?.lines ?? 0}줄</b> · 내 기기: {my}</p>
+          {i?.canFinish && <Button className="w-full" variant="secondary" disabled={busy} onClick={() => void act(minutes.makePending)} data-testid="meet-minutes-finish-other">주최자로 지금 끝내고 회의록 만들기</Button>}
+        </div>
         : other ? say(<><b className="text-white">{rec!.name}</b>님이 녹음하고 있습니다. 회의가 끝나면 회의록이 만들어지고, 화상회의 › 지난 회의에서 볼 수 있습니다.</>, 'meet-minutes-other')
         : !i ? <p className="flex items-center gap-2 text-xs text-slate-300"><Loader2 className="size-4 animate-spin" />확인하는 중…</p>
-        : !i.sttReady ? say('AI 회의록을 쓰려면 받아쓰기 설정이 필요합니다 — 플랫폼 운영자에게 요청해 주세요.', 'meet-minutes-unready')
+        : i.pending ? <div className="space-y-2 rounded-input bg-amber-500/15 p-2.5 text-xs leading-relaxed text-amber-50" data-testid="meet-minutes-pending" data-lines={i.pending.lines}>
+          <p>지난번 받아 적은 말 <b className="tabular-nums">{i.pending.lines}줄</b>이 아직 회의록으로 만들어지지 않았습니다. 먼저 회의록을 만들거나 버려 주세요.</p>
+          <div className="flex flex-wrap gap-2">
+            {i.pending.canMake && <Button size="sm" disabled={busy} onClick={() => void act(minutes.makePending)} data-testid="meet-minutes-pending-make">회의록 만들기</Button>}
+            {i.pending.canDrop && <Button size="sm" variant="secondary" disabled={busy} onClick={() => { if (confirm('받아 적은 글을 지울까요?')) void act(minutes.dropPending); }} data-testid="meet-minutes-pending-drop">버리기</Button>}
+          </div>
+        </div>
+        : !i.deviceReady ? say('AI 회의록을 쓸 수 없습니다 — 플랫폼 운영자에게 요청해 주세요.', 'meet-minutes-unready')
         : !i.canRecord ? say('AI 회의록은 AI 비서를 쓸 수 있는 직원만 켤 수 있습니다 — 관리자에게 권한을 요청해 주세요.', 'meet-minutes-noperm')
-        : left <= 0 ? say(`이번 달 회사 녹음 한도(${capMin}분)를 다 썼습니다 — 다음 달 1일에 다시 쓸 수 있습니다.`, 'meet-minutes-quota-out')
-        : <div className="space-y-2.5" data-testid="meet-minutes-consent">
-          <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-slate-200">
+        : <div className="space-y-2.5" data-testid="meet-minutes-consent" data-mode={pick}>
+          {i.audioReady && <fieldset className="grid grid-cols-2 gap-1.5" data-testid="meet-minutes-modes"><legend className="sr-only">회의록 방식</legend>
+            {(['device', 'audio'] as const).map((k) => <button key={k} type="button" aria-pressed={pick === k} onClick={() => { setMode(k); setAgree(false); }} data-testid={`meet-minutes-mode-${k}`}
+              className={cx('rounded-input px-2 py-1.5 text-left text-xs', pick === k ? 'bg-brand-600 text-white' : 'bg-slate-700 text-slate-200 hover:bg-slate-600')}>
+              <b className="block font-semibold">{k === 'device' ? '기기 받아쓰기' : '녹음 받아쓰기'}</b>{k === 'device' ? '기본 · 받아쓰기 비용 없음' : `고급 · 1분에 약 ${i.perMinKrw}원`}</button>)}
+          </fieldset>}
+          {pick === 'device' ? <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-slate-200" data-testid="meet-minutes-device-info">
+            <li>참가자마다 자기 기기가 자기 마이크 말만 받아 적습니다. 녹음 파일은 만들지 않습니다.</li>
+            <li>받아 적기는 브라우저 음성 인식이 합니다 — 크롬은 구글, 엣지는 마이크로소프트로 소리가 보내집니다.</li>
+            <li>컴퓨터의 크롬·엣지에서만 됩니다. 휴대폰·앱으로 들어온 사람의 말은 들어가지 않습니다.</li>
+            <li>손님은 동의를 고른 경우에만 들어갑니다. 직원은 [빼기]를 누르면 빠집니다.</li>
+            <li>이어폰을 쓰면 정확합니다 — 스피커 소리가 다른 사람 기기에 함께 받아 적힐 수 있습니다.</li>
+            <li data-testid="meet-minutes-quota">회의록은 이 회의에 들어온 직원만 봅니다 · 1회 최대 {Math.round(i.deviceMaxMin / 60)}시간 · 요약 1시간에 약 {i.deviceHourKrw}원(녹음 한도에 들어가지 않음)</li>
+          </ul>
+          : <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-slate-200">
             <li>이 회의 소리(내 마이크와 다른 참가자 소리)를 녹음해, 회의가 끝나면 요약·결정 사항·할 일 후보를 만듭니다.</li>
             <li>참가자 모두에게 &lsquo;AI 회의록 녹음 중&rsquo;이 보이고 채팅에도 알림이 남습니다. 손님에게도 말로 알려 주세요.</li>
             <li>녹음 원본은 받아쓴 뒤 바로 지웁니다. 회의록은 이 회의에 들어온 직원만 봅니다(손님은 못 봄).</li>
             <li data-testid="meet-minutes-quota">1회 최대 {maxMin}분 · 이번 달 회사 남은 녹음 {left}분(쓴 {used}/{capMin}분) · 1분에 약 {i.perMinKrw}원</li>
-          </ul>
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={agree} onChange={(e) => setAgree(e.target.checked)} data-testid="meet-minutes-agree" />참가자에게 녹음 사실을 알렸고, 녹음해도 됩니다</label>
-          <Button className="w-full" disabled={!agree || !live || busy} onClick={async () => { setBusy(true); try { await onStart(); setAgree(false); } finally { setBusy(false); } }} data-testid="meet-minutes-start">{busy ? <Loader2 className="animate-spin" /> : <Mic />}녹음 시작</Button>
+          </ul>}
+          {pick === 'device' && support !== 'ok' && say(`${speechSupportText(support)}. 회의록은 켤 수 있고, 다른 참가자의 말은 들어갑니다.`, 'meet-minutes-my-device')}
+          {pick === 'audio' && left <= 0 ? say(`이번 달 회사 녹음 한도(${capMin}분)를 다 썼습니다 — 다음 달 1일에 다시 쓸 수 있습니다. 기기 받아쓰기는 한도 없이 쓸 수 있습니다.`, 'meet-minutes-quota-out')
+          : <>
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={agree} onChange={(e) => setAgree(e.target.checked)} data-testid="meet-minutes-agree" />{pick === 'device' ? '참가자에게 AI 회의록을 켠다고 알렸습니다' : '참가자에게 녹음 사실을 알렸고, 녹음해도 됩니다'}</label>
+            <Button className="w-full" disabled={!agree || !live || busy} onClick={() => void act(async () => { await onStart(pick); setAgree(false); })} data-testid="meet-minutes-start">{busy ? <Loader2 className="animate-spin" /> : pick === 'device' ? <FileText /> : <Mic />}{pick === 'device' ? '회의록 켜기' : '녹음 시작'}</Button>
+          </>}
         </div>}
         {minutes.err && <p className="rounded-input bg-red-900/50 p-2.5 text-xs" role="alert" data-testid="meet-minutes-err">{minutes.err}</p>}
         {minutes.status && !minutes.busy && <p className="text-xs text-slate-300" data-testid="meet-minutes-status">{minutes.status}</p>}

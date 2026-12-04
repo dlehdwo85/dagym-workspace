@@ -3,6 +3,7 @@
 // ② [지금 끝내고 회의록 만들기] → 회의록 카드(요약·결정·할 일) → 할 일 [업무로] → '업무 열기' · 녹음 파일 지움 · 띠 사라짐
 // ③ 다시 녹음 중에 [회의 끝내기] → 끝 화면에서 녹음을 마저 올려 회의록 카드 · ④ 화상회의 › 지난 회의 한 줄 요약 · 이번 달 녹음 · [회의록] 창
 // 화면 1366/390 겹침 0
+// #217 기본은 기기 받아쓰기 — 이 단계는 녹음 받아쓰기(고급, 운영사가 켠 회사)를 켜고 [녹음 받아쓰기]를 골라 시험하고 끝나면 되돌림(기기 받아쓰기는 minutes217.step)
 import assert from 'node:assert/strict';
 import { findOverlaps, overlapText } from './overlap.mjs';
 
@@ -14,6 +15,7 @@ export async function minutes208({ owner, ctx, sql, BASE, FAKE, SHOTS }) {
   const t0 = new Date();
   const logs = []; const onLog = (x) => { if (x.type() === 'error') logs.push(x.text()); }; const onErr = (e) => logs.push(String(e));
   owner.on('console', onLog); owner.on('pageerror', onErr); // 실패할 때만 찍는 화면 오류(디버그용)
+  await sql`insert into tenant_features (tenant, key, enabled) values ('default', 'minutes_audio', true) on conflict (tenant, key) do update set enabled = true`;
   try {
     const m = await ctx.owner.ok('POST', '/api/meetings', { kind: 'instant', title: 'E2E 208 회의록 시험' });
     const [{ code }] = await sql`select code from meetings where id = ${m.id}`;
@@ -27,6 +29,9 @@ export async function minutes208({ owner, ctx, sql, BASE, FAKE, SHOTS }) {
     await owner.getByTestId('meet-minutes').click();
     const panel = owner.getByTestId('meet-minutes-panel'); await panel.waitFor();
     await panel.getByTestId('meet-minutes-consent').waitFor();
+    assert.equal(await panel.getByTestId('meet-minutes-consent').getAttribute('data-mode'), 'device', '#217 기본 = 기기 받아쓰기');
+    await panel.getByTestId('meet-minutes-mode-audio').click();
+    await panel.locator('[data-testid="meet-minutes-consent"][data-mode="audio"]').waitFor();
     assert.match(await panel.getByTestId('meet-minutes-quota').innerText(), /1회 최대 60분 · 이번 달 회사 남은 녹음 \d+분/);
     assert.equal(await panel.getByTestId('meet-minutes-start').isDisabled(), true, '참가자에게 알렸다는 확인 전에는 못 켬');
     await clean('회의록 동의 1366');
@@ -63,6 +68,7 @@ export async function minutes208({ owner, ctx, sql, BASE, FAKE, SHOTS }) {
     await owner.screenshot({ path: `${SHOTS}/208-minutes-card.png` });
 
     // ③ 녹음 중에 회의 끝내기 → 끝 화면에서 마저 올려 회의록
+    await panel.getByTestId('meet-minutes-mode-audio').click();
     await panel.getByTestId('meet-minutes-agree').check();
     await panel.getByTestId('meet-minutes-start').click();
     await panel.getByTestId('meet-minutes-recording').waitFor({ timeout: 10_000 });
@@ -96,5 +102,8 @@ export async function minutes208({ owner, ctx, sql, BASE, FAKE, SHOTS }) {
     await owner.screenshot({ path: `${SHOTS}/208-meetings-minutes-390.png` });
     await owner.keyboard.press('Escape');
     await owner.setViewportSize({ width: 1366, height: 900 });
-  } finally { owner.off('console', onLog); owner.off('pageerror', onErr); }
+  } finally {
+    owner.off('console', onLog); owner.off('pageerror', onErr);
+    await sql`delete from tenant_features where tenant = 'default' and key = 'minutes_audio'`; // 기본(꺼짐)으로 되돌림
+  }
 }
