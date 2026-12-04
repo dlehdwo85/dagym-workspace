@@ -23,6 +23,7 @@ import { JoinLinkPanel } from '@/components/admin/JoinLinkPanel';
 import { SameNameWarn } from '@/components/admin/SameName';
 import { nameKey } from '@/lib/sameName';
 import { siteLabel } from '@/lib/siteLabel';
+import { SitesSection } from '@/components/admin/Sites';
 
 const STATUS: Record<string, string> = { invited: '초대됨', active: '사용 중', disabled: '사용 중지', left: '퇴사' };
 /** #213-3(대표 12/05): 사용자 표 — 768 이상은 표, 그보다 좁으면 같은 줄을 카드로(이름 한 줄 · 권한·상태·최근 로그인 한 줄 · 소속 한 줄, 단추는 오른쪽 위 ⋯) */
@@ -79,7 +80,7 @@ export default function UsersPage() {
             className={cx('whitespace-nowrap rounded-full border px-2 py-1 text-sm md:px-3', tab === k ? 'border-brand-600 bg-brand-50 font-semibold text-brand-700' : 'border-line bg-white text-ink-2')}>{l}</button>
         ))}
       </div>
-      {tab === 'users' ? <Users /> : tab === 'teams' ? <TeamsTab /> : tab === 'spaces' ? <SpacesTab /> : tab === 'assignees' ? <AssigneeRulesTab /> : tab === 'contracts' ? <ContractsTab /> : <MenuPermsTab users={list.data?.users ?? []} />}
+      {tab === 'users' ? <Users /> : tab === 'teams' ? <><TeamsTab /><SitesSection /></> : tab === 'spaces' ? <SpacesTab /> : tab === 'assignees' ? <AssigneeRulesTab /> : tab === 'contracts' ? <ContractsTab /> : <MenuPermsTab users={list.data?.users ?? []} />}
     </div>
   );
 }
@@ -307,7 +308,7 @@ function Users() {
               <div className="flex flex-wrap gap-1.5">{sites.map((x) => { const on = cur.includes(x.id); return (
                 <label key={x.id} className={cx('inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs', on ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-line text-ink-2')} data-testid="edit-site" data-name={x.name}>
                   <input type="checkbox" className="sr-only" checked={on} onChange={() => setEdit({ ...edit, siteIds: on ? cur.filter((y) => y !== x.id) : sites.map((y) => y.id).filter((y) => y === x.id || cur.includes(y)) })} />{x.name}</label>); })}</div>
-              {cur.length > 1 && <p className="mt-1 text-[11px] text-ink-3">이름 옆에는 &lsquo;{siteLabel(siteRefs(cur))}&rsquo;로 보입니다 — 줄임 이름은 [보고 → 고객사 보고(지점) → 보고 지점]에서 고칩니다</p>}
+              {cur.length > 0 && <p className="mt-1 text-[11px] text-ink-3">이름 옆에는 &lsquo;{siteLabel(siteRefs(cur))}&rsquo;로 보입니다 — 현장 목록·줄임 이름은 [부서·팀] 탭 아래 &lsquo;현장&rsquo;에서 고칩니다</p>}
             </fieldset>); })()}
           {lostLeads(edit).length > 0 && (
             <div className="space-y-1 rounded-input border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900" data-testid="lead-loss">

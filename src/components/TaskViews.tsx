@@ -27,7 +27,7 @@ import { UnitSelect } from './pickers';
 import { TaskDetail } from './TaskDetail';
 import { PANEL_SWAP_EVENT } from './TaskPanelHost';
 import { keepScroll, useSheetBack } from './backClose';
-import { AssigneePicker, DuePicker, ExtendDialog, extendRole, InlineAddTask, OrderMenu, Popover, PriorityPicker, isFresh, quickDues } from './TaskQuick';
+import { AddTeamCtx, AssigneePicker, DuePicker, ExtendDialog, extendRole, InlineAddTask, OrderMenu, Popover, PriorityPicker, isFresh, quickDues } from './TaskQuick';
 import { coOf, confirmFinishAll, multiOf, myPartDone, partMsg, partsOf, type Co } from './CoAssignees';
 import { CollabFaces, collabSort, isCollab } from './CollabTasks';
 import { QuickAddTask } from './QuickAddTask';
@@ -410,7 +410,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
           <span className="contents sm:block" data-testid="done-chip"><ViewChip on={filters.view === 'done' && !filters.assigneeId} onClick={() => setView("done")} label="완료" grid><CircleCheck className="size-3.5 shrink-0" />완료</ViewChip></span>
           {!views.some(([v]) => v === (filters.view ?? '')) && <ViewChip on onClick={() => setView('')} grid>{({ today: '오늘의 일정', risk: '마감 위험' } as Record<string, string>)[filters.view ?? ''] ?? filters.view}</ViewChip>}
         </div>
-        {/* 대표 10/20 4): 팀별 보기 — 전체 · 부서 › 팀 칩(볼 수 있는 팀만), 누르면 그 팀 업무만(목록·보드 같은 필터). 권한은 사용자 관리 › 메뉴 권한 '팀 업무 보기' */}
+        {/* 대표 10/20 4): 팀별 보기 — 전체 · 부서 › 팀 칩(볼 수 있는 팀만), 누르면 그 팀 업무만(목록·보드 같은 필터). 권한은 사용자 관리 › 메뉴 권한 '팀 업무 보기'. #219 ④: 고른 칩(진한 바탕)의 '부서 ›' 글자는 흰색 계열 — 회색이면 안 보임 */}
         {!fixed?.teamId && teamChips.length > 0 && (
           <div className="flex items-center gap-2 border-t border-line pt-2" data-testid="team-chips">
             <span className="shrink-0 text-xs font-medium text-ink-3">팀별</span>
@@ -418,7 +418,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
               <ViewChip on={!filters.teamId} onClick={() => setFilters((f) => ({ ...f, teamId: '' }))} label="모든 팀">전체</ViewChip>
               {teamChips.map((t) => (
                 <ViewChip key={t.id} on={filters.teamId === t.id} onClick={() => setFilters((f) => ({ ...f, teamId: f.teamId === t.id ? '' : t.id }))} label={`팀 ${t.name}`}>
-                  <span className="size-2 shrink-0 rounded-full" style={{ background: t.color ?? '#0F766E' }} aria-hidden />{t.parent_path ? <span className="hidden text-ink-3 sm:inline">{t.parent_path} ›&nbsp;</span> : null}{t.name}
+                  <span className="size-2 shrink-0 rounded-full" style={{ background: t.color ?? '#0F766E' }} aria-hidden />{t.parent_path ? <span className={cx('hidden sm:inline', filters.teamId === t.id ? 'text-white/85' : 'text-ink-3')} data-testid="team-chip-parent">{t.parent_path} ›&nbsp;</span> : null}{t.name}
                 </ViewChip>))}
             </div>
           </div>
@@ -548,13 +548,14 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
             if (action === 'delete' && panelId && done.includes(panelId)) closePanel();
             reload(); broadcastRefresh();
           }} />}
-          <SearchCtx.Provider value={sq}><SelectCtx.Provider value={mode === 'list' || mode === 'board' ? selCtx : null}>
+          {/* #219: 팀 칩을 고른 화면의 '업무 추가' 줄 = 그 팀 업무 */}
+          <AddTeamCtx.Provider value={filters.teamId || null}><SearchCtx.Provider value={sq}><SelectCtx.Provider value={mode === 'list' || mode === 'board' ? selCtx : null}>
           {/* 대표 12/04 확정 B: '내가 요청한 업무' 맨 위 — 검토할 것 · 최근 완료(바로 끝낸 것) */}
           {mode === 'list' && !projectId && curView === 'requested' && <ReviewBox onOpen={openTask} />}
           {mode === 'list' && (projectId ? <SectionedList projectId={projectId} sections={sections} tasks={tasks} onPatch={onPatch} reloadSections={sectionsApi.reload} reloadTasks={reload} />
             : curView === 'done' ? <DoneArchive thisMonth={tasks} filterQs={new URLSearchParams(Object.entries({ assigneeId: filters.assigneeId, teamId: filters.teamId, projectId: fixed?.projectId }).filter(([, v]) => v) as [string, string][]).toString()} onPatch={onPatch} />
             : <GroupedTasks tasks={tasks} group={group} view={curView} assigneeFilter={filters.assigneeId || null} onPatch={onPatch} onAcked={reload}
-                people={groupPeople} sortBy={sortBy} onSort={pickSort} onReorder={reorder}
+                people={groupPeople} teamPicked={!!filters.teamId} sortBy={sortBy} onSort={pickSort} onReorder={reorder}
                 top={adding ? <InlineAddTask key={addKey} autoFocus defaultAssignee={filters.assigneeId || undefined} onEscape={() => setAdding(false)} placeholder="업무 이름 입력 후 Enter — 저장하고 다음 줄, Esc 로 끝내기" /> : null} />)}
           {mode === 'board' && projectId && (
             <div className="flex items-center gap-2 text-sm text-ink-2">열 기준
@@ -564,7 +565,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
             </div>
           )}
           {mode === 'board' && (boardBy === 'section' && projectId ? <SectionBoard sections={sections} tasks={tasks} onPatch={onPatch} /> : <BoardView tasks={tasks} onPatch={onPatch} />)}
-          </SelectCtx.Provider></SearchCtx.Provider>
+          </SelectCtx.Provider></SearchCtx.Provider></AddTeamCtx.Provider>
           {/* V14 20번: 처음 쓰는 사람에게 "선택" 안내 (목록 아래 — 늦게 떠도 행이 밀리지 않게) */}
           {!selOn && selTip && (mode === 'list' || mode === 'board') && (
             <p className="mt-2 flex items-center gap-2 rounded-input border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-800" data-testid="select-tip">
@@ -579,7 +580,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
       )}
     </div>
     {exportOpen && <ExportTasks qs={qs} onClose={() => setExportOpen(false)} />}
-    <QuickAddTask open={quickOpen} onClose={() => setQuickOpen(false)} defaults={{ projectId, assigneeId: filters.assigneeId || undefined }} onCreated={() => { setQuickOpen(false); reload(); }} />
+    <QuickAddTask open={quickOpen} onClose={() => setQuickOpen(false)} defaults={{ projectId, assigneeId: filters.assigneeId || undefined, teamId: filters.teamId || undefined }} onCreated={() => { setQuickOpen(false); reload(); }} />
     {fu.node}{rs.node}
     {panelId && (
       <aside className="fixed inset-0 z-40 animate-slide-in overflow-y-auto bg-white shadow-pop sm:inset-y-0 sm:left-auto sm:right-0 sm:w-[min(560px,100vw-240px)] sm:border-l sm:border-line" data-testid="task-panel" aria-label="업무 상세 패널">
@@ -967,9 +968,9 @@ function ViewChip({ on, onClick, children, label, grid }: { on: boolean; onClick
  * 담당자별은 본사 사람 전원을 업무 0건이어도 묶음으로 보여 준다(바로 그 사람에게 배정).
  * 직접 순서일 때는 손잡이로 끌어 순서를 바꾸고, 다른 묶음으로 끌면 그 묶음 값(담당자·요청자·마감·프로젝트)으로 바뀐다.
  */
-function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAcked, top, people, sortBy, onSort, onReorder }: {
+function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAcked, top, people, teamPicked, sortBy, onSort, onReorder }: {
   tasks: Task[]; group: GroupBy | 'month'; view: string; assigneeFilter: string | null; onPatch: (t: Task, b: any) => any; onAcked: () => void; top: React.ReactNode;
-  people: { id: string; name: string }[]; sortBy: SortKey; onSort: (k: SortKey) => void; onReorder: (ids: string[]) => void;
+  people: { id: string; name: string }[]; teamPicked?: boolean; sortBy: SortKey; onSort: (k: SortKey) => void; onReorder: (ids: string[]) => void;
 }) {
   const { user, dir } = useSession();
   const [folded, setFolded] = useState<Record<string, boolean>>({});
@@ -1007,8 +1008,9 @@ function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAc
       return m.get(k)!;
     };
     // 본사 사람 전원(업무 0건이어도) → 나 먼저. 사람 필터가 있으면 그 사람만
+    // #219(대표 12/05 '운영팀 화면에 내 이름 묶음'): 팀 칩을 골랐고 내가 그 팀(하위 팀 포함) 사람이 아니면 '나' 묶음을 앞에 만들지 않음 — 그 팀에 내 업무가 있을 때만 아래에서 생김
     if (!isReq && assigneeFilter) ensure(assigneeFilter, null);
-    else { ensure(user.id, user.name); for (const p of people) ensure(p.id, p.name); }
+    else { if (!teamPicked || people.some((p) => p.id === user.id)) ensure(user.id, user.name); for (const p of people) ensure(p.id, p.name); }
     for (const t of tasks) {
       if (isReq) ensure(t.requested_by ?? null, t.requested_by_name ?? null).items.push(t);
       else if (assigneeFilter) ensure(assigneeFilter, null).items.push(t); // 사람 필터: 그 사람이 주·공동 담당인 업무를 그 사람 묶음에

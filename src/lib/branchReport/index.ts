@@ -80,10 +80,11 @@ export async function branchSetup(u: SessionUser) {
   return { sites, users };
 }
 export const setupInput = z.object({ sites: z.array(z.object({ id: z.string().uuid().optional(), name: z.string().trim().min(1).max(60), hidden: z.boolean().default(false),
-  /** #212 줄임 이름(담당 현장이 2곳 이상일 때 'A·B') — 비우면 자동 제안. 보내지 않으면 지금 값 그대로 */
+  /** #212 줄임 이름(이름 옆 표시 — #219 부터 1곳도 줄임 이름, 2곳 'A·B') — 비우면 자동 제안. 보내지 않으면 지금 값 그대로 */
   shortName: z.string().trim().max(12).nullable().optional(),
   writerUserId: z.string().uuid().nullable().optional(), reviewerUserId: z.string().uuid().nullable().optional() })).max(100) });
-export async function saveBranchSetup(u: SessionUser, i: z.infer<typeof setupInput>, ip: string | null) {
+/** opts.keepPeople(#219 사용자 관리 › 현장): 작성·검토 담당은 건드리지 않음 — 현장 목록(이름·줄임 이름·숨김·순서·추가·지우기)만 바꿈 */
+export async function saveBranchSetup(u: SessionUser, i: z.infer<typeof setupInput>, ip: string | null, opts: { keepPeople?: boolean } = {}) {
   requireOn(u); if (!isAdmin(u)) throw forbidden('관리자만 정할 수 있습니다');
   const sql = db(); const tn = tenantOf(u);
   const names = i.sites.map((x) => x.name.replace(/\s+/g, ' '));
@@ -100,7 +101,7 @@ export async function saveBranchSetup(u: SessionUser, i: z.infer<typeof setupInp
     await tx`update branch_sites set name = '~' || id::text where tenant = ${tn}`; // 이름 바꾸기·맞바꾸기에서 이름 겹침(unique) 피하기
     let n = 0;
     for (const [k, x] of i.sites.entries()) {
-      const v = { name: names[k], hidden: x.hidden, sort: n++, writer_user_id: x.writerUserId ?? null, reviewer_user_id: x.reviewerUserId ?? null,
+      const v = { name: names[k], hidden: x.hidden, sort: n++, ...(opts.keepPeople ? {} : { writer_user_id: x.writerUserId ?? null, reviewer_user_id: x.reviewerUserId ?? null }),
         ...(x.shortName !== undefined ? { short_name: x.shortName || null } : {}) };
       if (x.id) await tx`update branch_sites set ${tx(v)} where id = ${x.id}`;
       else await tx`insert into branch_sites ${tx({ ...v, tenant: tn })}`;

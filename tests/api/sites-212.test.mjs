@@ -1,5 +1,5 @@
 // #212 담당 현장(데스크톱 12/05 · 대표 확정) — 현장 목록 = 지점 보고의 현장 목록(줄임 이름) · 사람마다 담당 현장 여러 곳 ·
-// 표시 규칙(1곳 전체 이름 · 2곳 'A·B' · 3곳 이상 'A·B 외 n', 줄임 이름 비우면 자동 제안) · 보는 권한과는 상관없음(표시·담당 후보 정렬용)
+// 표시 규칙(1곳 줄임 이름(#219 대표 12/05 '좁은 곳은 줄임 이름') · 2곳 'A·B' · 3곳 이상 'A·B 외 n', 줄임 이름 비우면 자동 제안) · 보는 권한과는 상관없음(표시·담당 후보 정렬용)
 // 막힘: 직원은 못 바꿈 · 다른 회사 계정 404 · 다른 회사 현장 400 · 숨긴 현장은 표시·목록에서 빠지고 배정은 남음 · 현장 지우면 배정도 · 계정 삭제하면 배정도
 // 현장 이름은 모두 지어낸 이름
 import { test, before, after } from 'node:test';
@@ -23,7 +23,7 @@ const badges = async (c = ctx.owner) => c.ok('GET', '/api/people/badges');
 const patch = (c, id, body) => c.req('PATCH', `/api/admin/users/${id}`, body);
 let A, B, C, D;
 
-test('현장 목록 줄임 이름 저장 · 담당 현장 1곳 = 전체 이름 · 2곳 = 줄임 이름 A·B · 3곳 = A·B 외 1 · 직책과 함께', async () => {
+test('현장 목록 줄임 이름 저장 · 담당 현장 1곳 = 줄임 이름 · 2곳 = 줄임 이름 A·B · 3곳 = A·B 외 1 · 직책과 함께', async () => {
   const s = await ctx.owner.ok('PUT', '/api/branch-reports/setup', { sites: [
     { name: '가나포레 다라 1단지' }, { name: '마바스테이트 사아', shortName: '마바' }, { name: '자차카타센트럴아파트' }, { name: '파하지점' },
   ] });
@@ -35,7 +35,8 @@ test('현장 목록 줄임 이름 저장 · 담당 현장 1곳 = 전체 이름 �
   await ctx.owner.ok('PATCH', `/api/admin/users/${ctx.managerA.id}`, { siteIds: [B, A] });
   await ctx.owner.ok('PATCH', `/api/admin/users/${ctx.staffB.id}`, { siteIds: [D, C, B] });
   const b = await badges();
-  assert.equal(b.sites[ctx.staffA.id], '가나포레 다라 1단지', '1곳 = 전체 이름');
+  assert.equal(b.sites[ctx.staffA.id], '다라1', '1곳 = 줄임 이름(#219 — 좁은 곳)');
+  assert.equal(b.siteNames[ctx.staffA.id], '가나포레 다라 1단지', '누르면 전체 이름');
   assert.equal(b.sites[ctx.managerA.id], '다라1·마바', '2곳 = 현장 목록 순서 · 줄임 이름(비우면 자동 제안)');
   assert.equal(b.sites[ctx.staffB.id], '마바·자차카타 외 1', '3곳 = A·B 외 1');
   assert.equal(b.siteNames[ctx.staffB.id], '마바스테이트 사아, 자차카타센트럴아파트, 파하지점', '누르면 전체 이름');
@@ -102,7 +103,7 @@ test('숨긴 현장: 표시·목록에서 빠지고 배정은 남음(다시 보�
   // 보고서 없는 현장 지우기 → 배정도 지워짐
   await ctx.owner.ok('PUT', '/api/branch-reports/setup', { sites: [{ id: A, name: '가나포레 다라 1단지', shortName: '다라' }, { id: B, name: '마바스테이트 사아', shortName: '마바' }, { id: D, name: '파하지점' }] });
   assert.equal((await sql`select count(*)::int as n from user_sites where site_id = ${C}`)[0].n, 0);
-  assert.equal((await badges()).sites[ctx.staffB.id], '파하지점', '1곳 = 전체 이름');
+  assert.equal((await badges()).sites[ctx.staffB.id], '파하', '1곳 = 줄임 이름');
 });
 
 test('계정 삭제하면 담당 현장 배정도 지워짐 · 퇴사자는 표시 안 됨', async () => {

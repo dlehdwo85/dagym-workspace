@@ -61,6 +61,9 @@ export const taskInput = z.object({
   /** V14 8번: 팀에 배정 — each = 팀원 모두에게 각각, lead = 팀장이 담당자 지정 */
   teamId: zUuid.nullable().optional(),
   teamMode: z.enum(['each', 'lead', 'tag']).optional(), // tag(R-16): 소속 팀만 붙이고 담당자는 그대로
+  /** #219(대표 12/05 '운영팀 화면에서 만든 업무가 본사로 감'): 지금 보고 있는 팀(업무 화면 팀 칩) — teamId 를 안 골랐을 때 이 팀에 넣을 수 있으면 이 팀,
+   *  못 넣는 팀이면 조용히 기본 규칙으로(오류 없음). 만들 때만 씀 */
+  teamHint: zUuid.optional(),
   /** P2 조직 개편(대표 10/26): 함께하는 부서 — 붙이면 그 부서(팀)와 위 단위가 같이 본다(주관 부서 teamId 는 그대로). 고칠 때는 전체 교체 */
   collabTeamIds: z.array(zUuid).max(10).optional(),
   version: z.number().int().optional(),
@@ -496,6 +499,17 @@ export async function createTask(u: SessionUser, i: TaskInput, opts: { quiet?: b
   // 부서(팀) 업무 환경(대표 10/16): 부서를 고르지 않으면 하위 업무는 상위 업무의 부서, 아니면 담당자와 같은 내 부서 → 내 첫 부서.
   // #218(대표 12/05 '본부장 업무가 운영부로 들어감'): 같은 조건이면 묶음 단계(부서·본부)는 뒤로, 그다음 주 소속 → 장인 곳 → 이름
   // 부서 업무는 그 부서원·상위 부서·부서장·대표/본사 관리자만 보고, 담당·요청·협업자는 늘 본다(다른 부서원에게는 안 보임). teamId: null = 부서 없이
+  // #219(대표 12/05): ① 화면에서 고른 팀(teamHint)에 넣을 수 있으면 그 팀 ② 남에게 주는 업무는 담당자의 주 소속(넣을 수 있는 곳) 먼저 — 대표(본사) → 운영팀 직원 = 운영팀
+  //   ③ 그 밖(내 업무·넣을 곳 없음)은 예전 규칙(만드는 사람 소속)
+  if (i.teamId === undefined && !i.parentId) {
+    if (i.teamHint && await canAssignTeam(u, i.teamHint, sql)) i.teamId = i.teamHint;
+    else if (i.assigneeId && i.assigneeId !== u.id) {
+      const theirs = await sql<{ team_id: string }[]>`select m.team_id from team_members m join teams tm on tm.id = m.team_id
+        where m.user_id = ${i.assigneeId} and not tm.archived and tm.tenant = ${tenantOf(u)}
+        order by m.is_primary desc, (tm.kind in ('dept', 'division')) asc, m.is_lead desc, tm.name limit 5`;
+      for (const t of theirs) if (await canAssignTeam(u, t.team_id, sql)) { i.teamId = t.team_id; break; }
+    }
+  }
   if (i.teamId === undefined) {
     if (i.parentId) i.teamId = (await sql<{ team_id: string | null }[]>`select team_id from tasks where id = ${i.parentId}`)[0]?.team_id ?? undefined;
     else {
@@ -1509,9 +1523,14 @@ export async function decideHandoff(u: SessionUser, taskId: string, handoffId: s
 async function assertTeamAssign(u: SessionUser, teamId: string, sql: Sql = db()) {
   const [t] = await sql<{ id: string }[]>`select id from teams where id = ${teamId} and tenant = ${tenantOf(u)} and not archived`;
   if (!t) throw badRequest('팀이 없습니다');
+  if (!(await canAssignTeam(u, teamId, sql))) throw forbidden('이 팀에 업무를 배정할 권한이 없습니다');
+}
+/** 이 팀에 업무를 넣을 수 있는지(팀 업무 편집 권한, 또는 팀원이면서 조회 이상) — 다른 회사·보관한 팀은 false */
+async function canAssignTeam(u: SessionUser, teamId: string, sql: Sql = db()) {
+  if (!(await sql`select 1 from teams where id = ${teamId} and tenant = ${tenantOf(u)} and not archived`).length) return false;
   const lv = await teamTaskLevel(u, teamId, sql);
   const member = (await sql`select 1 from team_members where team_id = ${teamId} and user_id = ${u.id}`).length > 0;
-  if (!(lv === 'edit' || (member && lv !== 'none'))) throw forbidden('이 팀에 업무를 배정할 권한이 없습니다');
+  return lv === 'edit' || (member && lv !== 'none');
 }
 
 

@@ -231,7 +231,7 @@ export function initials(name: string) {
   return (parts[0][0] + (parts[1]?.[0] ?? '')).toUpperCase();
 }
 /** V14 24번: 직책 약칭(없으면 직책) — 한 번 받아 두고 모든 아바타가 같이 쓴다.
- *  #212 담당 현장: sites = 표시 글(1곳 전체 이름 · 2곳 'A·B' · 3곳 이상 'A·B 외 n'), siteNames = 전체 이름 */
+ *  #212 담당 현장: sites = 표시 글(1곳 줄임 이름(#219) · 2곳 'A·B' · 3곳 이상 'A·B 외 n'), siteNames = 전체 이름 */
 type Badges = { people: Record<string, string>; sites: Record<string, string>; siteNames: Record<string, string> };
 let badgeCache: Badges | null = null;
 let badgeLoading = false;

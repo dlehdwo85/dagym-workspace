@@ -1,5 +1,5 @@
 // #212 담당 현장(데스크톱 12/05 · 대표 확정) — 화면 시험(현장 이름은 지어낸 이름)
-// 고객사 보고 › [보고 지점]: 현장마다 '줄임 이름' 칸(비우면 회색 자동 제안) → 저장
+// 사용자 관리 › 부서·팀 › 현장(#219 — 예전 보고 › [보고 지점]): 현장마다 '줄임 이름' 칸(비우면 회색 자동 제안) → 저장
 // 사람 관리 › 편집: '담당 현장' 칩(여러 곳) → 저장 → 사람 줄에 '담당 현장 · A·B'
 // 업무 목록: 담당자 옆 '직책 · 현장' 표시 · 담당자 고르기: [현장 고르기] → 그 현장 담당이 맨 위('현장 담당' 표시)
 // 화면 1366/390 겹침 0
@@ -15,18 +15,19 @@ export async function sites212({ owner, ctx, sql, BASE, SHOTS }) {
   await sql`insert into user_sites (user_id, site_id, tenant) values (${ctx.staffA.id}, ${ids[2]}, 'default')`;
   try {
     await owner.setViewportSize({ width: 1366, height: 900 });
-    // ① 줄임 이름
-    await owner.goto(`${BASE}/branch-reports`);
-    await owner.getByTestId('branch-setup-open').click();
-    const row = owner.getByTestId('branch-setup').locator(`[data-name="${N[1]}"]`);
+    // ① 줄임 이름 — #219(대표 12/05): 현장 목록은 [사용자 관리 › 부서·팀 › 현장]에서(보고 화면은 작성·검토 담당만)
+    await owner.goto(`${BASE}/admin/users?tab=teams#sites`);
+    const sa = owner.getByTestId('sites-admin'); await sa.waitFor();
+    const row = sa.locator(`[data-testid="site-row"][data-name="${N[1]}"]`);
     await row.waitFor();
-    assert.equal(await row.getByTestId('branch-setup-short').getAttribute('placeholder'), '마바', '비우면 자동 제안(끝의 지점을 뗌)');
-    assert.equal(await owner.getByTestId('branch-setup').locator(`[data-name="${N[0]}"]`).getByTestId('branch-setup-short').getAttribute('placeholder'), '가나1', 'n단지는 숫자만');
-    await row.getByTestId('branch-setup-short').fill('마바점');
-    await clean('보고 지점 창(1366)');
+    assert.equal(await row.getByTestId('site-short').getAttribute('placeholder'), '마바', '비우면 자동 제안(끝의 지점을 뗌)');
+    assert.equal(await sa.locator(`[data-testid="site-row"][data-name="${N[0]}"]`).getByTestId('site-short').getAttribute('placeholder'), '가나1', 'n단지는 숫자만');
+    await row.getByTestId('site-short').fill('마바점');
+    await row.scrollIntoViewIfNeeded();
+    await clean('사용자 관리 현장(1366)');
     await owner.screenshot({ path: `${SHOTS}/212-1-short.png` });
-    await owner.getByTestId('branch-setup-save').click();
-    await owner.getByTestId('branch-setup').waitFor({ state: 'detached' });
+    await sa.getByTestId('sites-save').click();
+    for (let k = 0; k < 40 && (await sql`select short_name from branch_sites where id = ${ids[1]}`)[0].short_name !== '마바점'; k++) await owner.waitForTimeout(150);
     assert.equal((await sql`select short_name from branch_sites where id = ${ids[1]}`)[0].short_name, '마바점');
 
     // ② 사람 관리 편집 → 담당 현장 칩

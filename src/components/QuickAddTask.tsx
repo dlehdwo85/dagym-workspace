@@ -18,7 +18,24 @@ import { TimePick } from './DateTimePickers';
 import { useSession, useTaskPeople, useTerms } from './session';
 import { MEETING_WORDS } from './MeetingDialog';
 
-export interface QuickDefaults { dueTime?: string; projectId?: string; orgUnitId?: string; dueDate?: string; parentId?: string; assigneeId?: string; sectionId?: string; title?: string; description?: string }
+export interface QuickDefaults { dueTime?: string; projectId?: string; orgUnitId?: string; dueDate?: string; parentId?: string; assigneeId?: string; sectionId?: string; title?: string; description?: string;
+  /** #219: 업무 화면에서 고른 팀 — 만들기 창 팀 칸에 미리 채움 */
+  teamId?: string }
+
+type TeamRow = { id: string; name: string; mine: boolean; kind?: string; members: { id: string; primary?: boolean; lead?: boolean }[] };
+/** #219(대표 12/05): 만들기 창 팀 자동값 — 화면에서 고른 팀 → 남에게 주면 그 사람의 주 소속 → 내 팀(#218: 묶음 단계 뒤·주 소속·장 먼저).
+ *  사람이 직접 고르지 않은 값이라 서버에 '권하는 팀'(teamHint)으로 보내고, 서버가 넣을 수 있는지 다시 본다(못 넣으면 조용히 기본 규칙) */
+export function autoTeam(teams: TeamRow[], me: string, hint?: string | null, assignee?: string | null): string | null {
+  if (hint && teams.some((t) => t.id === hint)) return hint;
+  const group = (t: TeamRow) => (t.kind === 'dept' || t.kind === 'division' ? 1 : 0);
+  const of = (who: string) => teams.filter((t) => t.members.some((m) => m.id === who)).map((t) => ({ t, m: t.members.find((x) => x.id === who)! }));
+  if (assignee && assignee !== me) {
+    const theirs = of(assignee).sort((a, b) => Number(!!b.m.primary) - Number(!!a.m.primary) || group(a.t) - group(b.t) || Number(!!b.m.lead) - Number(!!a.m.lead) || a.t.name.localeCompare(b.t.name));
+    if (theirs[0]) return theirs[0].t.id;
+  }
+  const mine = of(me).sort((a, b) => group(a.t) - group(b.t) || Number(!!b.m.primary) - Number(!!a.m.primary) || Number(!!b.m.lead) - Number(!!a.m.lead) || a.t.name.localeCompare(b.t.name));
+  return mine[0]?.t.id ?? teams.find((t) => t.mine)?.id ?? null;
+}
 
 /**
  * 업무 만들기 (HQ_SIMPLIFY): 제목 · 담당자 · 마감일 · 프로젝트 4칸.
@@ -29,7 +46,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
   const T = useTerms(); // 409차: 입력칸 예시는 회사별(다짐은 지금 예시 그대로)
   const router = useRouter();
   const projects = useApi<{ projects: any[] }>(open ? '/api/projects' : null);
-  const teams = useApi<{ teams: { id: string; name: string; mine: boolean; members: { id: string }[] }[] }>(open ? '/api/teams' : null); // V14 8번
+  const teams = useApi<{ teams: TeamRow[] }>(open ? '/api/teams' : null); // V14 8번
   const lastSrv = useApi<{ last: any }>(open ? '/api/me/quick-last' : null); // 검수 20: 사용자 단위 기억
   const templates = useApi<{ templates: any[] }>(open && !defaults?.parentId ? '/api/templates' : null);
   // V8 3번: 위쪽 "템플릿에서 만들기" — 고르면 제목·마감(오프셋)·기본 담당·요청가 채워지고 체크리스트·하위 업무까지 만들어진다
@@ -45,11 +62,13 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
   // 모바일 바텀시트에서 연달아 등록: "계속 추가"면 저장 후 창을 닫지 않고 제목만 비운다
   const [keep, setKeep] = useState(false);
   useEffect(() => { try { setKeep(localStorage.getItem('wos_quick_keep') === '1'); } catch {} }, []);
-  // R-16: 소속 팀 기본값 = 작성자의 팀(담당자는 그대로 — "소속 팀만"). 한 번도 고르지 않았을 때만
+  // R-16: 소속 팀 기본값 = 작성자의 팀(담당자는 그대로 — "소속 팀만"). 사람이 팀 칸·팀 방식을 건드리기 전까지만
+  // #219: 업무 화면에서 고른 팀 먼저, 남에게 주면 그 사람의 주 소속 — 담당자를 바꾸면 따라 바뀜
   useEffect(() => {
-    const mine = teams.data?.teams.find((t) => t.mine);
-    if (open && mine && f.teamId === undefined && !defaults?.parentId) setF((x: any) => (x.teamId === undefined ? { ...x, teamId: mine.id, teamMode: 'tag' } : x));
-  }, [open, teams.data, f.teamId, defaults?.parentId]);
+    if (!open || !teams.data || f.teamTouched || defaults?.parentId) return;
+    const auto = autoTeam(teams.data.teams, user.id, defaults?.teamId, f.assigneeId);
+    if (auto && (f.teamId !== auto || f.teamMode !== 'tag')) setF((x: any) => (x.teamTouched ? x : { ...x, teamId: auto, teamMode: 'tag' }));
+  }, [open, teams.data, f.teamTouched, f.teamId, f.teamMode, f.assigneeId, defaults?.parentId, defaults?.teamId, user.id]);
   const titleRef = useRef<HTMLInputElement>(null);
   // V37 3: 시트를 닫으면(바깥·✕·뒤로) 제목이 있을 때 자동 저장 — [취소]만 버린다. 자동 저장은 상세로 이동하지 않는다
   const formRef = useRef<HTMLFormElement>(null);
@@ -164,7 +183,9 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
             // R-15 6번: "한 업무로 함께" — 첫 사람이 주 담당, 나머지는 협업자
             ...(together ? { coAssigneeIds: (f.more ?? []).filter((x: string) => x !== f.assigneeId) } : {}),
             // #475: '함께 담당'도 고른 사람이 담당 — 팀은 태그로만
-            ...(f.teamId ? { teamId: f.teamId, teamMode: multiEach || together ? 'tag' : f.teamMode ?? 'lead', ...(multiEach || together || f.teamMode === 'each' || f.teamMode === 'tag' ? {} : { assigneeId: null }) } : {}),
+            // #219: 자동으로 채운 팀(사람이 안 건드림)은 '권하는 팀' — 서버가 넣을 수 있으면 그 팀, 아니면 기본 규칙(403 없음)
+            ...(f.teamId && !f.teamTouched && (f.teamMode ?? 'tag') === 'tag' ? { teamHint: f.teamId }
+              : f.teamId ? { teamId: f.teamId, teamMode: multiEach || together ? 'tag' : f.teamMode ?? 'lead', ...(multiEach || together || f.teamMode === 'each' || f.teamMode === 'tag' ? {} : { assigneeId: null }) } : {}),
             parentId: defaults?.parentId, orgUnitId: defaults?.orgUnitId,
             sectionId: f.projectId && f.projectId === defaults?.projectId ? defaults?.sectionId ?? null : null,
             approvalRequired: false,
@@ -350,13 +371,13 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
         {/* V14 8번: 팀에 배정 — 팀원 모두에게 각각 / 팀장이 담당자 지정 */}
         {!tpl && (teams.data?.teams.length ?? 0) > 0 && (
           <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="team-assign">
-            <select className="h-8 rounded-input border border-line bg-white px-2 text-xs" value={f.teamId ?? ''} onChange={(e) => set('teamId')(e.target.value || null)} aria-label="팀">
+            <select className="h-8 rounded-input border border-line bg-white px-2 text-xs" value={f.teamId ?? ''} onChange={(e) => setF((x: any) => ({ ...x, teamId: e.target.value || null, teamTouched: true }))} aria-label="팀">
               <option value="">팀 없음</option>{teams.data!.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
             {f.teamId && <>
-              <label className="flex items-center gap-1"><input type="radio" name="teamMode" checked={f.teamMode === 'tag'} onChange={() => set('teamMode')('tag')} />소속 팀만(담당 그대로)</label>
-              <label className="flex items-center gap-1"><input type="radio" name="teamMode" checked={(f.teamMode ?? 'lead') === 'lead'} onChange={() => set('teamMode')('lead')} />팀에 배정(팀장이 담당 지정)</label>
-              <label className="flex items-center gap-1"><input type="radio" name="teamMode" checked={f.teamMode === 'each'} onChange={() => set('teamMode')('each')} />팀원 모두에게 각각</label>
+              <label className="flex items-center gap-1"><input type="radio" name="teamMode" checked={f.teamMode === 'tag'} onChange={() => setF((x: any) => ({ ...x, teamMode: 'tag', teamTouched: true }))} />소속 팀만(담당 그대로)</label>
+              <label className="flex items-center gap-1"><input type="radio" name="teamMode" checked={(f.teamMode ?? 'lead') === 'lead'} onChange={() => setF((x: any) => ({ ...x, teamMode: 'lead', teamTouched: true }))} />팀에 배정(팀장이 담당 지정)</label>
+              <label className="flex items-center gap-1"><input type="radio" name="teamMode" checked={f.teamMode === 'each'} onChange={() => setF((x: any) => ({ ...x, teamMode: 'each', teamTouched: true }))} />팀원 모두에게 각각</label>
             </>}
           </div>
         )}

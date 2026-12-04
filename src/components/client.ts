@@ -175,7 +175,7 @@ export function useApi<T = any>(url: string | null, deps: unknown[] = []) {
 }
 
 /** #205(대표 12/05 '사용자를 추가했는데 업무 직원별에 안 보임'): 사람·조직·부서·팀·합류 승인을 바꾸는 요청 — 성공하면 열려 있는 화면의 사람 목록을 다시 불러온다 */
-const DIR_WRITES = /^\/api\/(admin\/(users|join|invitations|org-units|assignees)|teams|branch-reports\/setup)(\/|\?|$)/; // #212 현장 목록(줄임 이름)도 사람 목록과 함께 다시 불러옴
+const DIR_WRITES = /^\/api\/(admin\/(users|join|invitations|org-units|assignees|sites)|teams|branch-reports\/setup)(\/|\?|$)/; // #212 현장 목록(줄임 이름)도 사람 목록과 함께 다시 불러옴
 /** 사람 목록(dir) 다시 불러오기 — 이 탭은 바로, 다른 탭은 BroadcastChannel 로(가려진 탭은 다음 포커스 때) */
 export function dirChanged() {
   if (typeof window === 'undefined') return;

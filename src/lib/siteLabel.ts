@@ -1,6 +1,6 @@
 /**
  * #212 담당 현장(데스크톱 12/05 · 대표 확정) — 표시 규칙. 서버·화면이 같이 쓴다(서버 전용 import 없음).
- *  - 1곳이면 전체 이름, 2곳이면 줄임 이름 'A·B', 3곳 이상이면 'A·B 외 n'
+ *  - 1곳 = 줄임 이름(#219 대표 12/05: 이름 옆·묶음 줄은 좁아 전체 이름이 잘림 — 전체 이름은 눌러서·마우스 올려), 2곳 = 'A·B', 3곳 이상 = 'A·B 외 n'
  *  - 줄임 이름은 현장 목록에서 정한 값, 비우면 이름에서 자동 제안(끝의 '아파트·지점·센트럴' 등을 떼고, 'n단지'는 숫자만 붙임, 여러 낱말이면 마지막 낱말)
  */
 export type SiteRef = { id: string; name: string; short: string };
@@ -29,7 +29,7 @@ export const shortOf = (s: { name: string; short?: string | null }) => (s.short 
 
 export function siteLabel(list: { name: string; short?: string | null }[]): string | null {
   if (!list.length) return null;
-  if (list.length === 1) return list[0].name;
+  if (list.length === 1) return shortOf(list[0]);
   const a = list.slice(0, 2).map(shortOf).join('·');
   return list.length > 2 ? `${a} 외 ${list.length - 2}` : a;
 }

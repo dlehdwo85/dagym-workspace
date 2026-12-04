@@ -25,7 +25,8 @@ describe('V30 ⑤ 이용 현황', () => {
     const o = s.users.find((x) => x.id === ctx.ownerId);
     assert.ok(o.tasks_created >= 2, '대표가 만든 업무');
     const tm = s.teams.find((x) => x.id === teamId);
-    assert.deepEqual([tm.members, tm.tasks_created, tm.tasks_done], [2, 1, 1]); assert.ok(tm.active_users >= 1);
+    // #219(대표 12/05): 팀을 안 고르고 남에게 준 업무(업무 2)도 담당자 주 소속 팀으로 → 만든 업무 2건
+    assert.deepEqual([tm.members, tm.tasks_created, tm.tasks_done], [2, 2, 1]); assert.ok(tm.active_users >= 1);
     assert.equal(s.daily[6].active, s.summary.dau);
     assert.equal((await ctx.owner.ok('GET', '/api/usage/stats?days=999')).days, 30, '모르는 기간은 30일');
   });

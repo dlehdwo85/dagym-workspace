@@ -5,7 +5,7 @@ import { siteLabel } from '@/lib/siteLabel';
 import { tenantSites, userSiteIds } from '@/lib/sites';
 
 /** V14 24번: 아바타 옆 직책 표시용 — 같은 회사 사람의 이름·직책 약칭(없으면 직책)만.
- *  #212 담당 현장: sites = 표시 글(1곳 전체 이름 · 2곳 'A·B' · 3곳 이상 'A·B 외 n'), siteNames = 전체 이름(눌러서·마우스 올려 전체) */
+ *  #212 담당 현장: sites = 표시 글(1곳 줄임 이름(#219) · 2곳 'A·B' · 3곳 이상 'A·B 외 n'), siteNames = 전체 이름(눌러서·마우스 올려 전체) */
 export const GET = handler(async ({ user }) => {
   const sql = db(); const t = tenantOf(user);
   const rows = await sql<{ id: string; name: string; label: string | null }[]>`select id, name, coalesce(nullif(title_short, ''), nullif(title, '')) as label

@@ -1,6 +1,6 @@
 'use client';
 import { RoleBadge } from '@/components/RoleBadge';
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useSheetBack } from './backClose';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
@@ -352,6 +352,10 @@ export function RepeatChip({ value, anchorDate, onChange }: { value: string | nu
   );
 }
 
+/** #219(대표 12/05 '운영팀 화면에서 만든 업무가 본사로 감'): 업무 화면에서 고른 팀 — 그 화면의 '업무 추가' 줄로 만든 업무를 이 팀에.
+ *  서버가 넣을 수 있는 팀인지 다시 보고, 못 넣는 팀이면 조용히 기본 규칙(오류 없음) */
+export const AddTeamCtx = createContext<string | null>(null);
+
 /**
  * Asana 형 한 줄 업무 추가: 제목 입력 → Enter 로 즉시 생성(담당 = 나), 연속 입력.
  * 같은 줄의 담당자·마감일 칩으로 바로 지정. 관리자 최종 확인은 기본 꺼짐, 소속은 프로젝트/내 소속(본사)으로 자동.
@@ -363,6 +367,7 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
   collab?: boolean;
 }) {
   const { user } = useSession();
+  const teamHint = useContext(AddTeamCtx);
   const [title, setTitle] = useState('');
   // 묶음 끝 줄은 그 묶음 값(담당자·마감·프로젝트)이 자동으로 들어간다. 지정이 없으면 담당 = 나
   const initAssignee = defaultAssignee === undefined ? user.id : defaultAssignee;
@@ -400,7 +405,7 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
     try {
       const multi = assignees.length > 1;
       const each = multi && multiMode === 'each';
-      const r = await api('/api/tasks', { body: { title: autoTitle(t), priority, assigneeId: assignee, ...(each ? { assigneeIds: assignees } : multi ? { coAssigneeIds: assignees.slice(1) } : {}), requestedById: user.id, dueDate: keepRrule && !due ? todayStr() : due, dueTime: due ? dueTime : null, recurrenceRule: keepRrule, reminderMinutes: remind, projectId: projectId ?? proj?.id ?? null, sectionId: sectionId ?? null, approvalRequired: false /* 대표 11/18: 검토는 완료의 조건이 아님(옛 칸) */, reviewRequired: reviewReq && assignees.some((a) => a !== user.id) /* 대표 12/04: 요청자가 켠 업무만(내가 나에게 주는 업무는 서버가 무시) */ } });
+      const r = await api('/api/tasks', { body: { title: autoTitle(t), priority, assigneeId: assignee, ...(each ? { assigneeIds: assignees } : multi ? { coAssigneeIds: assignees.slice(1) } : {}), requestedById: user.id, ...(teamHint ? { teamHint } : {}), dueDate: keepRrule && !due ? todayStr() : due, dueTime: due ? dueTime : null, recurrenceRule: keepRrule, reminderMinutes: remind, projectId: projectId ?? proj?.id ?? null, sectionId: sectionId ?? null, approvalRequired: false /* 대표 11/18: 검토는 완료의 조건이 아님(옛 칸) */, reviewRequired: reviewReq && assignees.some((a) => a !== user.id) /* 대표 12/04: 요청자가 켠 업무만(내가 나에게 주는 업무는 서버가 무시) */ } });
       markNew(r.id); setRemind(null); setPriority('normal'); setProj(null); setReviewReq(false);
       const who = each ? `${assignees.length}명 각각` : multi ? `${assignees.length}명 함께 담당으로` : assignee ? (assignee === user.id ? '나' : `${taskPeople.find((u) => u.id === assignee)?.name ?? ''}님`) : '담당자 없이';
       toast.ok(`${who}에게 추가됨: ${t}${assignee && assignee !== user.id ? '. 담당자에게 알렸습니다' : assignee ? '. 본인 업무는 마감 때 알려 드립니다' : ''}`, { label: '보기', run: () => showTask(r.id, (h) => router.push(h)) });

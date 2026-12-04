@@ -457,24 +457,19 @@ function MonthlySubmitted({ r, rv, canReopen, onChange, onEvidence }: { r: any; 
   );
 }
 
-/** 보고 지점 목록(관리자): 이름 한 번에 붙여 넣기 · 이름·숨김·작성 담당(자기 지점만)·검토 담당(전체) — 다짐 조직 단위는 건드리지 않음 */
-type SiteRow = { key: string; id?: string; name: string; /** #212 줄임 이름(비우면 자동 제안) */ short: string; hidden: boolean; writer: string; reviewer: string; reports: number };
+/** 보고 지점(관리자): 지점마다 작성 담당(자기 지점만)·검토 담당(전체)만 고름.
+ *  #219(대표 12/05 '담당자별 운영 현장은 보고가 아니라 사용자 관리에서'): 현장 추가·이름·줄임 이름·숨김·순서·지우기·담당 직원은 [사용자 관리 › 부서·팀 › 현장] — 여기서는 목록을 읽기만 */
+type SiteRow = { id: string; name: string; hidden: boolean; writer: string; reviewer: string };
 function Setup({ onClose }: { onClose: () => void }) {
   const s = useApi<{ sites: any[]; users: { id: string; name: string; title: string | null }[] }>('/api/branch-reports/setup');
   const [rows, setRows] = useState<SiteRow[] | null>(null);
-  const [names, setNames] = useState(''); const [busy, setBusy] = useState(false);
-  useEffect(() => { if (s.data && !rows) setRows(s.data.sites.map((x) => ({ key: x.id, id: x.id, name: x.name, short: x.short_name ?? '', hidden: x.hidden, writer: x.writer_user_id ?? '', reviewer: x.reviewer_user_id ?? '', reports: x.reports }))); }, [s.data, rows]);
-  const addNames = () => {
-    const have = new Set((rows ?? []).map((r) => r.name.replace(/\s+/g, '')));
-    const fresh = Array.from(new Set(names.split(/\n|·|,/).map((x) => x.trim().replace(/\s+/g, ' ')).filter(Boolean))).filter((n) => !have.has(n.replace(/\s+/g, '')));
-    setRows([...(rows ?? []), ...fresh.map((name, k) => ({ key: `n${Date.now()}${k}`, name, short: '', hidden: false, writer: '', reviewer: '', reports: 0 }))]); setNames('');
-    toast.ok(fresh.length ? `${fresh.length}곳을 넣었습니다 — [저장]을 눌러야 반영됩니다` : '새로 넣을 이름이 없습니다(이미 있음)');
-  };
-  const set = (key: string, p: Partial<SiteRow>) => setRows((rows ?? []).map((r) => (r.key === key ? { ...r, ...p } : r)));
-  const move = (k: number, d: number) => { if (!rows) return; const n = [...rows]; const j = k + d; if (j < 0 || j >= n.length) return; [n[k], n[j]] = [n[j], n[k]]; setRows(n); };
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (s.data && !rows) setRows(s.data.sites.map((x) => ({ id: x.id, name: x.name, hidden: x.hidden, writer: x.writer_user_id ?? '', reviewer: x.reviewer_user_id ?? '' }))); }, [s.data, rows]);
+  const set = (id: string, p: Partial<SiteRow>) => setRows((rows ?? []).map((r) => (r.id === id ? { ...r, ...p } : r)));
   const save = async () => {
     if (!rows) return; setBusy(true);
-    try { await api('/api/branch-reports/setup', { method: 'PUT', body: { sites: rows.map((r) => ({ id: r.id, name: r.name, shortName: r.short.trim() || null, hidden: r.hidden, writerUserId: r.writer || null, reviewerUserId: r.reviewer || null })) } }); refreshBadges(); toast.ok('저장했습니다'); onClose(); }
+    // 이름·숨김은 받은 그대로 다시 보냄(줄임 이름은 안 보내면 그대로) — 바꾸는 것은 작성·검토 담당뿐
+    try { await api('/api/branch-reports/setup', { method: 'PUT', body: { sites: rows.map((r) => ({ id: r.id, name: r.name, hidden: r.hidden, writerUserId: r.writer || null, reviewerUserId: r.reviewer || null })) } }); toast.ok('저장했습니다'); onClose(); }
     catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   };
   const person = (v: string, on: (v: string) => void, label: string) => <select className={cx(inputCls, 'h-8 w-36 py-1 text-[13px]')} value={v} onChange={(e) => on(e.target.value)} aria-label={label}>
@@ -482,21 +477,16 @@ function Setup({ onClose }: { onClose: () => void }) {
   return (
     <Modal open onClose={onClose} title="보고 지점" wide>
       {!s.data || !rows ? <Loading /> : <div className="space-y-3 text-sm" data-testid="branch-setup">
-        <p className="text-xs text-ink-3">조직 단위와 따로인 목록입니다. 작성 담당(지점 관리자)은 자기 지점만, 검토 담당은 모든 지점을 봅니다. 지점 관리자는 [사람 관리]에서 &lsquo;직원&rsquo;으로 초대한 뒤 여기서 작성 담당으로 고르세요. 이 목록은 [사람 관리]의 &lsquo;담당 현장&rsquo;에도 쓰입니다 — 두 곳 이상 맡은 사람은 줄임 이름으로 &lsquo;A·B&rsquo;처럼 보입니다(비우면 회색 글자로 자동 제안).</p>
-        <Field label="지점 이름 한 번에 넣기(한 줄에 하나)"><textarea className={cx(inputCls, 'min-h-[72px]')} value={names} onChange={(e) => setNames(e.target.value)} data-testid="branch-setup-names" /></Field>
-        <div><Button size="sm" variant="secondary" onClick={addNames} disabled={!names.trim()} data-testid="branch-setup-add"><Plus />목록에 넣기</Button></div>
-        {!rows.length ? <p className="text-xs text-ink-3">아직 지점이 없습니다.</p> : <ul className="max-h-[50vh] divide-y divide-line overflow-auto rounded-input border border-line">{rows.map((r, k) => (
-          <li key={r.key} className="flex flex-wrap items-center gap-2 px-2 py-1.5" data-testid="branch-setup-site" data-name={r.name}>
-            <span className="flex flex-col gap-0.5 text-[10px] text-ink-3"><button type="button" className="block h-3.5 leading-[14px]" onClick={() => move(k, -1)} aria-label="위로">▲</button><button type="button" className="block h-3.5 leading-[14px]" onClick={() => move(k, 1)} aria-label="아래로">▼</button></span>
-            <input className={cx(inputCls, 'h-8 min-w-[160px] flex-1 py-1 text-[13px]', r.hidden && 'text-ink-3')} value={r.name} maxLength={60} onChange={(e) => set(r.key, { name: e.target.value })} aria-label="지점 이름" />
-            <input className={cx(inputCls, 'h-8 w-24 py-1 text-[13px]')} value={r.short} maxLength={12} placeholder={suggestShort(r.name) || '줄임 이름'} onChange={(e) => set(r.key, { short: e.target.value })} aria-label="줄임 이름" title="두 곳 이상 맡은 사람 이름 옆에 'A·B'로 보이는 짧은 이름 — 비우면 회색 글자(자동 제안)를 씁니다" data-testid="branch-setup-short" />
-            {person(r.writer, (v) => set(r.key, { writer: v }), '작성 담당')}
-            {person(r.reviewer, (v) => set(r.key, { reviewer: v }), '검토 담당')}
-            <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={r.hidden} onChange={(e) => set(r.key, { hidden: e.target.checked })} />숨김</label>
-            {r.reports ? <span className="text-[11px] text-ink-3" title="보고서가 있는 지점은 지울 수 없습니다 — 숨김으로 두세요">보고서 {r.reports}</span>
-              : <button type="button" onClick={() => setRows(rows.filter((x) => x.key !== r.key))} aria-label="지점 빼기" className="text-ink-3"><Trash2 className="size-4" /></button>}
+        <p className="rounded-input border border-line bg-slate-50 px-3 py-2 text-xs text-ink-2" data-testid="branch-setup-moved">
+          현장 추가·이름·줄임 이름·숨김·순서와 현장별 담당 직원은 <a href="/admin/users?tab=teams#sites" className="font-medium text-brand-700 underline" data-testid="branch-setup-link">사용자 관리 › 부서·팀 › 현장</a>에서 바꿉니다. 여기서는 지점 보고 작성 담당(자기 지점만)과 검토 담당(모든 지점)만 고릅니다.
+        </p>
+        {!rows.length ? <p className="text-xs text-ink-3">아직 지점이 없습니다 — 사용자 관리 › 부서·팀 › 현장에서 추가하세요.</p> : <ul className="max-h-[50vh] divide-y divide-line overflow-auto rounded-input border border-line">{rows.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-center gap-2 px-2 py-1.5" data-testid="branch-setup-site" data-name={r.name}>
+            <span className={cx('min-w-[140px] flex-1 truncate text-[13px]', r.hidden && 'text-ink-3')}>{r.name}{r.hidden ? ' (숨김)' : ''}</span>
+            {person(r.writer, (v) => set(r.id, { writer: v }), '작성 담당')}
+            {person(r.reviewer, (v) => set(r.id, { reviewer: v }), '검토 담당')}
           </li>))}</ul>}
-        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>닫기</Button><Button onClick={save} disabled={busy || rows.some((r) => !r.name.trim())} data-testid="branch-setup-save">저장</Button></div>
+        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>닫기</Button><Button onClick={save} disabled={busy} data-testid="branch-setup-save">저장</Button></div>
       </div>}
     </Modal>
   );
