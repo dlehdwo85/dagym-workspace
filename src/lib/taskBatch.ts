@@ -5,7 +5,8 @@ import type { SessionUser } from './types';
 
 /**
  * 대표 #794: '각자 1건씩'(같은 batch_id) 묶음 업무끼리 댓글·첨부·체크리스트를 서로 본다.
- * 묶음의 다른 업무를 볼 수 있는 사람은 이 업무의 댓글·반응·첨부 보기·내려받기까지 — 고치기·지우기 권한은 넓히지 않는다.
+ * 묶음을 같이 받은 사람(담당·공동 담당)·요청자·만든 사람은 짝 업무의 댓글·반응·첨부 보기·내려받기까지 — 고치기·지우기 권한은 넓히지 않는다.
+ * 그 밖의 사람(예: 12/04 '자기 직원의 본사 업무를 보는 현장 관리자')은 짝 업무 중 직접 볼 수 있는 것만 — 다른 지점 직원의 첨부·체크리스트가 새지 않게.
  */
 export async function batchMateIds(sql: Sql, taskId: string): Promise<string[]> {
   if (!isUuid(taskId)) return [];
@@ -14,18 +15,32 @@ export async function batchMateIds(sql: Sql, taskId: string): Promise<string[]> 
   return rows.map((r) => r.id);
 }
 
-/** 이 업무를 볼 수 있으면 그대로, 못 보면 같은 묶음의 다른 업무를 볼 수 있을 때만 '보기 전용'(mate) — 둘 다 아니면 404 그대로 */
+/** 이 사람이 묶음(ids 중 하나)을 같이 받은 사람인지 — 담당·공동 담당·요청자·만든 사람 */
+async function inBatch(sql: Sql, u: SessionUser, ids: string[]): Promise<boolean> {
+  if (!ids.length) return false;
+  const [r] = await sql`select 1 from tasks t where t.id = any(${ids}::uuid[]) and t.deleted_at is null
+    and (t.assignee_id = ${u.id} or t.requested_by = ${u.id} or t.created_by = ${u.id} or exists (select 1 from task_assignees x where x.task_id = t.id and x.user_id = ${u.id})) limit 1`;
+  return !!r;
+}
+
+/** 이 사람에게 함께 보여 줄 짝 업무 id — 묶음을 같이 받은 사람은 전부, 그 밖의 사람은 직접 볼 수 있는 짝 업무만 */
+export async function visibleMateIds(sql: Sql, u: SessionUser, taskId: string): Promise<string[]> {
+  const ids = await batchMateIds(sql, taskId);
+  if (!ids.length || (await inBatch(sql, u, [taskId, ...ids]))) return ids;
+  const out: string[] = [];
+  for (const m of ids) if (await loadTaskForUser(u, m, sql).then(() => true, () => false)) out.push(m);
+  return out;
+}
+
+/** 이 업무를 볼 수 있으면 그대로, 못 보면 묶음을 같이 받은 사람일 때만 '보기 전용'(mate) — 둘 다 아니면 404 그대로 */
 export async function loadTaskOrBatchMate(u: SessionUser, taskId: string, sql: Sql = db()) {
   try {
     return { ...(await loadTaskForUser(u, taskId, sql)), mate: false };
   } catch (e) {
     if ((e as { status?: number }).status !== 404) throw e;
-    for (const m of await batchMateIds(sql, taskId)) {
-      if (!(await loadTaskForUser(u, m, sql).catch(() => null))) continue;
-      const [t] = await sql<TaskAccessRow[]>`select id, org_unit_id, assignee_id, created_by, project_id, requested_by, team_id from tasks where id = ${taskId}`;
-      return { task: t, perms: { view: true, edit: false, approve: false, delete: false }, mate: true };
-    }
-    throw e;
+    if (!(await inBatch(sql, u, await batchMateIds(sql, taskId)))) throw e;
+    const [t] = await sql<TaskAccessRow[]>`select id, org_unit_id, assignee_id, created_by, project_id, requested_by, team_id from tasks where id = ${taskId}`;
+    return { task: t, perms: { view: true, edit: false, approve: false, delete: false }, mate: true };
   }
 }
 

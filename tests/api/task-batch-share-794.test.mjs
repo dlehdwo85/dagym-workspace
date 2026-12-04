@@ -83,7 +83,10 @@ describe('각자 1건씩 묶음 공유', () => {
     assert.equal((await ctx.staffA.client.req('DELETE', `/api/attachments/${f1}`)).status, 403);
     assert.equal((await ctx.staffA.client.req('POST', '/api/attachments', { taskId: B, kind: 'link', url: 'https://example.com/x' })).status, 404);
     assert.equal((await ctx.staffA.client.req('PATCH', `/api/checklist/${it.id}`, { done: false })).status, 404, '남의 체크는 못 바꿈');
-    // 묶음 밖 사람(최매니저 — 본사 업무를 못 봄)은 B 첨부·댓글 반응 모두 404
+    // 묶음 밖 사람(최매니저)은 B 첨부·댓글 반응 모두 404 — 12/04 부터 현장 관리자는 자기 직원(이직원)의 본사 업무 A 는 보지만,
+    // 묶음을 같이 받은 사람이 아니므로 다른 지점 직원(박직원) 업무 B 의 첨부·체크리스트·댓글은 A 상세에도 안 나옴
+    { const dm = await ctx.managerA.client.ok('GET', `/api/tasks/${A}`);
+      assert.deepEqual([dm.batchAttachments.length, dm.batchChecklist.length, dm.comments.filter((c) => c.task_id === B).length], [0, 0, 0], '현장 관리자에게 다른 지점 직원 묶음 자료가 새지 않음'); }
     assert.equal((await ctx.managerA.client.req('GET', `/api/attachments/${f1}/download`)).status, 404);
     const cB = (await sql`select id from comments where task_id = ${B} limit 1`)[0].id;
     assert.equal((await ctx.managerA.client.req('POST', `/api/comments/${cB}/reactions`, { emoji: '👍' })).status, 404);

@@ -11,6 +11,13 @@ export type DigestFrames = { duration: number; frames: { t: number; data: string
 const SIG_W = 32, SIG_H = 18, MAX_FRAMES = 20, MAX_SAMPLES = 120, OUT_W = 640, AUDIO_MAX_SEC = 600;
 
 const until = <T,>(run: (ok: (v: T) => void, no: (e: unknown) => void) => void, ms = 15000) => new Promise<T>((ok, no) => { const t = setTimeout(() => no(new Error('영상을 읽는 데 시간이 너무 걸립니다')), ms); run((v) => { clearTimeout(t); ok(v); }, (e) => { clearTimeout(t); no(e); }); });
+/** t 초로 옮기고 그 장면이 그려질 때까지 기다림 — seeked 만 기다리면 새 장면이 아직 안 그려져 앞 장면을 다시 찍을 때가 있음(그림 알림은 옮기기 전에 걸어야 옴, 최대 0.3초) */
+const seekTo = async (v: HTMLVideoElement, t: number, ms: number) => {
+  const rv = (v as any).requestVideoFrameCallback;
+  const drawn = new Promise<void>((ok) => { const w = setTimeout(ok, 300); if (typeof rv === 'function') rv.call(v, () => { clearTimeout(w); ok(); }); else { clearTimeout(w); ok(); } });
+  await until<void>((ok, no) => { v.onseeked = () => ok(); v.onerror = () => no(new Error('영상을 읽지 못했습니다')); v.currentTime = t; }, ms);
+  await drawn;
+};
 
 /** 장면 프레임 뽑기 */
 export async function extractFrames(file: Blob, onProgress?: (pct: number) => void): Promise<DigestFrames> {
@@ -28,7 +35,7 @@ export async function extractFrames(file: Blob, onProgress?: (pct: number) => vo
     const scored: { t: number; diff: number; data: string }[] = [];
     let prev: Uint8ClampedArray | null = null;
     for (const [k, t] of times.entries()) {
-      await until<void>((ok, no) => { v.onseeked = () => ok(); v.onerror = () => no(new Error('영상을 읽지 못했습니다')); v.currentTime = t; }, 8000);
+      await seekTo(v, t, 8000);
       sc.drawImage(v, 0, 0, SIG_W, SIG_H);
       const px = sc.getImageData(0, 0, SIG_W, SIG_H).data;
       const gray = new Uint8ClampedArray(SIG_W * SIG_H);
@@ -50,7 +57,7 @@ export async function extractFrames(file: Blob, onProgress?: (pct: number) => vo
       for (let i = 1; i < want && pick.length < want; i++) {
         const t = times[Math.floor((i / want) * times.length)];
         if (pick.some((p) => Math.abs(p.t - t) < step / 2)) continue;
-        await until<void>((ok, no) => { v.onseeked = () => ok(); v.onerror = () => no(new Error('영상을 읽지 못했습니다')); v.currentTime = t; }, 8000);
+        await seekTo(v, t, 8000);
         const scale = Math.min(1, OUT_W / Math.max(1, v.videoWidth)); out.width = Math.max(1, Math.round(v.videoWidth * scale)); out.height = Math.max(1, Math.round(v.videoHeight * scale));
         oc.drawImage(v, 0, 0, out.width, out.height);
         pick.push({ t, diff: 0, data: out.toDataURL('image/jpeg', 0.7).split(',')[1] });
@@ -75,7 +82,7 @@ export async function twoFrames(src: Blob | string): Promise<string[]> {
     const out = document.createElement('canvas'); const oc = out.getContext('2d')!;
     const shots: string[] = [];
     for (const t of new Set([Math.min(2, d * 0.2), d / 2].map((x) => Math.max(0, Math.min(x, d - 0.05))))) {
-      await until<void>((ok, no) => { v.onseeked = () => ok(); v.onerror = () => no(new Error('영상을 읽지 못했습니다')); v.currentTime = t; }, 5000);
+      await seekTo(v, t, 5000);
       if (!v.videoWidth) break; // 소리만 있는 파일
       const scale = Math.min(1, OUT_W / v.videoWidth); out.width = Math.max(1, Math.round(v.videoWidth * scale)); out.height = Math.max(1, Math.round(v.videoHeight * scale));
       oc.drawImage(v, 0, 0, out.width, out.height);

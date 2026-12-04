@@ -366,7 +366,7 @@ export async function getTaskDetail(u: SessionUser, id: string) {
   const { openRound, stepApprovers } = await import('./approvals');
   const { deadlineRisk } = await import('./availability');
   // 대표 #794: '각자 1건씩' 묶음이면 같이 받은 업무의 댓글(한 흐름)·첨부·체크리스트도 함께 보인다
-  const mateIds = t.batch_id ? await (await import('./taskBatch')).batchMateIds(sql, id) : [];
+  const mateIds = t.batch_id ? await (await import('./taskBatch')).visibleMateIds(sql, u, id) : []; // 같이 받은 사람이 아니면 직접 볼 수 있는 짝 업무만
   const thread = [id, ...mateIds];
   const [collaborators, checklist, subtasks, deps, comments, attachments, history, blocks, approvals, fields, risk, batchMates, collabTeams, [hasTeams], batchAttachments, batchChecklist] = await Promise.all([
     sql`select u.id, u.name from task_collaborators c join users u on u.id = c.user_id where c.task_id = ${id} order by u.name`,

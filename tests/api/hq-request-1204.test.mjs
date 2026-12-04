@@ -28,7 +28,7 @@ describe('#183 현장 → 본사 업무 요청', () => {
     assert.equal(d.users.some((x) => x.id === HQ.id), false, '메시지·일정 고르기에 쓰는 목록에는 그대로 없음');
     const row = d.askUsers.find((x) => x.id === HQ.id);
     assert.ok(row, '담당자 고르기 전용 목록에 본사 직원');
-    assert.deepEqual(Object.keys(row).sort(), ['id', 'name', 'role', 'title'], '메일·소속은 내려가지 않음');
+    assert.deepEqual(Object.keys(row).sort(), ['id', 'name', 'role', 'site_ids', 'title'], '메일·소속은 내려가지 않음(#212 담당 현장 id 는 담당자 고르기 정렬용)');
     assert.equal(d.askUsers.some((x) => x.id === ctx.staffB.id || x.id === MB.id), false, '다른 현장 사람은 여전히 안 보임');
     assert.ok(d.hqIds.includes(HQ.id) && d.hqIds.includes(ctx.ownerId), '본사 사람 표시');
     assert.equal(d.hqIds.includes(ctx.staffA.id), false);

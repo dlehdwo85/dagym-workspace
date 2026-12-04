@@ -46,7 +46,7 @@ before(async () => {
   await ctx.owner.ok('PUT', '/api/admin/spaces', { space: 'sales', on: true });
   const put = (r) => sql`insert into sales_src_rows (scope, tbl, src_id, row, origin) values ('global', 'procurement_notices', ${r.id}, ${sql.json(r)}, 'workin')`;
   await put(row('C')); await put(row('L', { detail_seen_at: new Date(Date.now() - 3 * 864e5).toISOString(), notice_state: '정정공고', notice_kind: 'amend' }));
-  await put(row('D', { current_status: '낙찰', notice_state: '낙찰' })); await put(row('U', { related: false, fit_business: null, classification: null }));
+  await put(row('D', { current_status: '낙찰', notice_state: '낙찰' })); await put(row('U', { related: false, fit_business: null, classification: null, category_probed_at: new Date().toISOString() })); // 11/26 '분류 빈 운영 공고 상세 읽기'는 이미 한 줄로(이 시험은 목록 밖 다시 확인만 봄)
   await put(row('P', { deadline_at: `${plus(-1)}T17:00:00+09:00` }));
 });
 after(async () => { srv?.proc.kill(); fake?.close(); await sql?.end(); });
