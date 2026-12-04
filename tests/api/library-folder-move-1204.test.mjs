@@ -30,6 +30,8 @@ before(async () => {
   await ctx.owner.ok('POST', '/api/library/folders', { path: '인사/빈칸' });
   await ctx.owner.ok('PUT', '/api/library/folder-security', { folder: '인사', security: 'internal' });
   F.other = await up(ctx.owner, '회사 소개서.txt', { folder: '브랜드' }); // 다른 폴더 — 그대로 있어야
+  // 올릴 때 기본 등급은 내부 — 폴더 등급이 파일 등급으로 올라가는 것을 보려고 파일 등급을 공개로 둔다
+  await sql`update library_files set security = 'public' where id = any(${[F.a, F.b, F.other]}::uuid[])`;
   // 다른 회사(가입) + 그 회사 부서
   const c = new Client('ceo@move-1204.test');
   const r = await c.ok('POST', '/api/auth/signup', { email: 'ceo@move-1204.test', password: 'signup-pass-1234', name: '새대표', mode: 'team', company: '다른회사', industry: '기타', agree: { terms: true, age14: true, privacy: true, ai: true } });
@@ -61,10 +63,11 @@ describe('#191 폴더 통째로 부서·팀으로 옮기기', () => {
     assert.deepEqual([pv.keptTask, pv.keptSpace, pv.mergeInto], [0, 0, 0]);
     assert.deepEqual([pv.from.name, pv.to.name], ['회사 공통', '운영1팀']);
     // 지금: 회사 공통 '인사'(내부) = 내부 등급을 보는 사람 · 옮긴 뒤: 운영1팀 구성원 + 위 부서(운영부) + 대표·관리자
+    // 운영1팀은 '팀' 종류라 기본이 '자기 팀만'(격리) — 이직원은 지금 회사 공통 자료(남이 올린 것)를 못 보고, 옮기면 자기 팀 자료로 봄
     const P = pv.people;
-    assert.equal(P.before - P.after, 1, '지금 4명(대표·이직원·박직원·최매니저) → 3명');
-    assert.deepEqual(P.loseNames, ['박직원'], '다른 부서 직원만 못 보게 됨(공개 방식 = 부서·팀별)');
-    assert.equal(P.gain, 0);
+    assert.deepEqual([P.before, P.after], [3, 3], '지금 대표·박직원·최매니저 → 옮긴 뒤 대표·이직원·최매니저');
+    assert.deepEqual(P.loseNames, ['박직원'], '다른 부서 직원은 못 보게 됨(공개 방식 = 부서·팀별)');
+    assert.deepEqual(P.gainNames, ['이직원'], '격리 팀 직원은 자기 팀 자료가 되어 새로 봄');
     const t1 = await sql`select id, scope, team_id, folder, security, updated_at from library_files order by id`;
     assert.deepEqual(t1, t0, '미리보기는 자료를 바꾸지 않음');
     assert.equal((await sql`select count(*)::int n from library_folder_moves`)[0].n, 0);
@@ -79,7 +82,8 @@ describe('#191 폴더 통째로 부서·팀으로 옮기기', () => {
     assert.deepEqual(await row(F.other), { scope: 'company', team_id: null, folder: '브랜드', security: 'public' }, '다른 폴더는 그대로');
     // 빈 폴더: 회사 공통에서 빠지고 운영1팀에 생김
     assert.equal((await sql`select count(*)::int n from library_folders where path like '인사%'`)[0].n, 0);
-    assert.deepEqual((await sql`select path from library_scope_folders where team_id = ${T.ops1} order by path`).map((x) => x.path), ['인사', '인사/빈칸', '인사/평가']);
+    // '인사/평가'는 파일이 있어 생기는 폴더(빈 폴더 행 없음) — 옮긴 폴더 자체와 빈 폴더만 행으로 만듦
+    assert.deepEqual((await sql`select path from library_scope_folders where team_id = ${T.ops1} order by path`).map((x) => x.path), ['인사', '인사/빈칸']);
     // 대표: 회사 공통에는 없고 운영1팀에 있음
     assert.deepEqual(names(await lib(ctx.owner, '&scope=company')), ['회사 소개서.txt']);
     const o = await lib(ctx.owner, at(T.ops1));
@@ -121,7 +125,7 @@ describe('#191 폴더 통째로 부서·팀으로 옮기기', () => {
     assert.deepEqual([u.restored, u.skipped], [1, 1]);
     assert.deepEqual(await row(F.a), { scope: 'company', team_id: null, folder: '인사', security: 'public' }, '원래 뿌리·원래 등급(폴더 등급은 폴더에 그대로)');
     assert.equal((await row(F.b)).team_id, T.sales, '그 뒤 옮긴 자료는 그대로');
-    assert.deepEqual((await sql`select path from library_folders where path like '인사%' order by path`).map((x) => x.path), ['인사', '인사/빈칸', '인사/평가']);
+    assert.deepEqual((await sql`select path from library_folders where path like '인사%' order by path`).map((x) => x.path), ['인사/빈칸'], '원래 있던 빈 폴더 행만 되살림');
     assert.equal((await sql`select count(*)::int n from library_scope_folders where team_id = ${T.ops1} and path = '인사/빈칸'`)[0].n, 0, '옮기며 만든 빈 폴더는 지움');
     assert.equal((await sql`select count(*)::int n from audit_logs where action = 'library.folder_move_undo'`)[0].n, 2);
     // 회사 공통으로 돌아온 자료는 회사 폴더 등급(내부)대로 — 직원은 내부 등급을 볼 수 있을 때만(목록 규칙 그대로)
@@ -159,7 +163,7 @@ describe('#191 폴더 통째로 부서·팀으로 옮기기', () => {
 describe('#191 한 건 옮기기(자료 고치기 창)도 폴더 등급을 파일 등급으로', () => {
   test('회사 공통 내부 폴더의 자료를 팀으로 옮기면 파일 등급 = 내부(팀 자료 목록이 폴더 등급을 읽지 않아도 같은 사람만 봄)', async () => {
     const id = await up(ctx.owner, '급여 기준.txt', { folder: '인사' });
-    assert.equal((await row(id)).security, 'public');
+    await sql`update library_files set security = 'public' where id = ${id}`;
     await ctx.owner.ok('PATCH', `/api/library/${id}`, { scope: 'team', teamId: T.ops1 });
     assert.deepEqual(await row(id), { scope: 'team', team_id: T.ops1, folder: '인사', security: 'internal' });
   });
