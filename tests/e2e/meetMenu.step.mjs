@@ -5,9 +5,10 @@
 // 모든 화면 1366/390 에서 글자·칸 겹침 0
 import assert from 'node:assert/strict';
 import { findOverlaps, overlapText } from './overlap.mjs';
+import { minutes208 } from './minutes208.step.mjs';
 
 /** 시험 서버를 화상회의 스위치(가짜 엔진)를 켠 채 다시 띄워 확인하고, 끝나면 기본 설정으로 되돌린다(219차 단계와 같은 방식). server = run.mjs 의 srv 를 읽고 바꾸는 손잡이 */
-export async function meetMenu({ owner, staff, ctx, sql, BASE, SHOTS, browser, startServer, server }) {
+export async function meetMenu({ owner, staff, ctx, sql, BASE, SHOTS, FAKE, browser, startServer, server }) {
   // 옛 서버가 완전히 내려간 뒤 새로 띄움(10초 넘으면 강제 종료)
   const stop = async () => { const p = server.get().proc; if (p.exitCode !== null || p.signalCode !== null) return; const gone = new Promise((r) => p.once('exit', r)); p.kill('SIGTERM');
     if (!(await Promise.race([gone.then(() => true), new Promise((r) => setTimeout(() => r(false), 10_000))]))) { p.kill('SIGKILL'); await gone; } };
@@ -24,6 +25,7 @@ export async function meetMenu({ owner, staff, ctx, sql, BASE, SHOTS, browser, s
   try {
     assert.ok((await (await fetch(`${BASE}/calendar`, { headers: { cookie: ctx.owner.cookie } })).text()).includes('\\"meetings\\":true'), '화상회의 스위치 켠 서버');
     await screens({ owner, staff, ctx, sql, BASE, SHOTS, browser });
+    await minutes208({ owner, ctx, sql, BASE, FAKE, SHOTS }); // #208 AI 회의록(같은 화상회의 서버에서)
   } finally { await stop(); server.set(await startServer()); }
 }
 

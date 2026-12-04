@@ -32,8 +32,10 @@ const ttlOf = () => TOKEN_TTL;
 
 export type MeetingRow = { id: string; tenant: string; code: string; kind: 'event' | 'room' | 'instant' | 'personal'; event_id: string | null; room_id: string | null; title: string; host_id: string | null;
   status: 'open' | 'live' | 'ended'; lobby: 'guests' | 'everyone' | 'invited' | 'none'; staff_first: boolean; locked: boolean; share: 'all' | 'host'; engine: string | null;
-  started_at: Date | null; ended_at: Date | null; expires_at: Date; created_by: string | null; created_at: Date; updated_at: Date };
-type PartRow = { id: string; meeting_id: string; user_id: string | null; guest_name: string | null; guest_secret_hash: string | null; role: EngineRole; state: 'waiting' | 'admitted' | 'joined' | 'left' | 'denied' | 'removed';
+  started_at: Date | null; ended_at: Date | null; expires_at: Date; created_by: string | null; created_at: Date; updated_at: Date;
+  /** #208 AI 회의록 녹음을 켠 사람·시각(참가자 모두에게 '녹음 중') */
+  minutes_by?: string | null; minutes_at?: Date | null };
+export type PartRow = { id: string; meeting_id: string; user_id: string | null; guest_name: string | null; guest_secret_hash: string | null; role: EngineRole; state: 'waiting' | 'admitted' | 'joined' | 'left' | 'denied' | 'removed';
   first_joined_at: Date | null; last_joined_at: Date | null; left_at: Date | null; seconds: number; last_seen_at: Date | null; created_at: Date };
 
 const newCode = () => randomBytes(16).toString('base64url'); // 22자
@@ -64,6 +66,12 @@ async function access(u: SessionUser, id: string, sql: Sql = db()) {
   const [p] = await sql<{ role: string }[]>`select role from meeting_participants where meeting_id = ${m.id} and user_id = ${u.id}`;
   const role: EngineRole = m.host_id === u.id ? 'host' : p?.role === 'cohost' ? 'cohost' : 'member';
   return { m, role, invited };
+}
+/** #208 회의록 등 다른 모듈에서: 회의 접근(같은 회사·종류별) + 내 참가 기록 */
+export async function meetingWithMe(u: SessionUser, id: string, sql: Sql = db()) {
+  const a = await access(u, id, sql);
+  const [p] = await sql<PartRow[]>`select * from meeting_participants where meeting_id = ${a.m.id} and user_id = ${u.id}`;
+  return { ...a, p: p ?? null, isHost: isHost(a.role) };
 }
 async function hostAccess(u: SessionUser, id: string, sql: Sql = db()) {
   const a = await access(u, id, sql);
@@ -412,7 +420,18 @@ async function chatList(sql: Sql, m: MeetingRow, p: PartRow, after: string | nul
   const rows = await sql<ChatRow[]>`select id::text, participant_id as pid, name, guest, body, created_at as at from meeting_messages
     where meeting_id = ${m.id} and id > ${a}::bigint and created_at > now() - interval '12 hours' ${p.user_id ? sql`` : sql`and created_at >= ${p.created_at}`}
     order by id desc limit ${CHAT_PAGE}`;
-  return { messages: rows.reverse().map((r) => ({ id: r.id, mine: r.pid === p.id, name: r.name, guest: r.guest, text: r.body, at: r.at })) };
+  return { messages: rows.reverse().map((r) => ({ id: r.id, mine: r.pid === p.id, name: r.name, guest: r.guest, text: r.body, at: r.at })), rec: await recState(sql, m, p.user_id) };
+}
+/** #208 AI 회의록 녹음 중인지(켠 사람 이름) — 채팅을 받아 올 때 함께 알려 참가자 모두(손님 포함) 화면에 '녹음 중' */
+export const REC_STALE_MIN = 65;
+export async function recState(sql: Sql, m: MeetingRow, me: string | null) {
+  const [r] = await sql<{ by: string; name: string; since: Date }[]>`select m.minutes_by as by, u.name, m.minutes_at as since from meetings m join users u on u.id = m.minutes_by
+    where m.id = ${m.id} and m.status <> 'ended' and m.minutes_at > now() - make_interval(mins => ${REC_STALE_MIN})`;
+  return r ? { name: r.name, since: r.since, mine: !!me && r.by === me } : null;
+}
+/** #208 회의 채팅에 남기는 안내 한 줄(누구의 글도 아님) */
+export async function systemChat(sql: Sql, meetingId: string, text: string) {
+  await sql`insert into meeting_messages (meeting_id, participant_id, name, guest, body) values (${meetingId}, null, '알림', false, ${text.slice(0, CHAT_MAX)})`;
 }
 async function chatSend(sql: Sql, m: MeetingRow, p: PartRow, name: string, text: string) {
   if (m.status === 'ended') throw new HttpError(410, 'ended', '회의가 끝났습니다');

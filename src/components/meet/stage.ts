@@ -32,6 +32,8 @@ export type StageConn = {
   level(identity: string): number;
   /** #195 [마이크 다시 연결] — 마이크만 새로 잡는다(회의는 그대로) */
   reconnectMic(): Promise<void>;
+  /** #208 AI 회의록 녹음용 — 지금 들리는 소리 줄(내 마이크 + 다른 사람 소리). 영상 서버로 새로 보내지 않고 이 브라우저에서만 섞는다 */
+  audioTracks(): MediaStreamTrack[];
   startScreen(): Promise<void>; shareCanvas(canvas: HTMLCanvasElement): Promise<void>; stopShare(): Promise<void>;
   send(sig: Signal): void; onSignal(fn: (from: string, sig: Signal) => void): () => void;
   leave(): void; retry(): void;

@@ -46,12 +46,13 @@ export function FakeStage({ stream, mic, cam, toggleMic, toggleCam, meetingId, s
     return meter.current?.level() ?? 0;
   }, [selfId, mic, stream]);
   const reconnectMic = useCallback(async () => {}, []);
+  const audioTracks = useCallback(() => (mic ? (stream?.getAudioTracks() ?? []).filter((t) => t.readyState === 'live') : []), [mic, stream]);
   const conn: StageConn = useMemo(() => ({
     engine: 'fake', state: 'live', err: '', tiles, mic, cam, sharing: screen?.kind ?? null, audioBlocked: false, micSilent: false,
     canScreen: typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia,
     canFlip: typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches,
-    toggleMic, toggleCam, flipCam: noop, unblockAudio: noop, startScreen, shareCanvas, stopShare: stop, send: noop, onSignal, leave: view.onLeave, retry: noop, level, reconnectMic,
-  }), [tiles, mic, cam, screen, toggleMic, toggleCam, noop, startScreen, shareCanvas, stop, onSignal, view.onLeave, level, reconnectMic]);
+    toggleMic, toggleCam, flipCam: noop, unblockAudio: noop, startScreen, shareCanvas, stopShare: stop, send: noop, onSignal, leave: view.onLeave, retry: noop, level, reconnectMic, audioTracks,
+  }), [tiles, mic, cam, screen, toggleMic, toggleCam, noop, startScreen, shareCanvas, stop, onSignal, view.onLeave, level, reconnectMic, audioTracks]);
   return <StageView {...view} conn={conn}
     engineNote={<span className="ml-auto shrink-0 whitespace-nowrap rounded-full bg-slate-700 px-2 py-0.5 text-[11px] text-slate-200" data-testid="meet-engine" title={fake ? '실제 영상은 오가지 않습니다' : '지금은 내 화면만 보입니다'}>
       {fake ? <>시험 연결<span className="hidden sm:inline"> — 실제 영상은 오가지 않습니다</span></> : <>연결 준비 중<span className="hidden sm:inline"> — 지금은 내 화면만</span></>}</span>} />;

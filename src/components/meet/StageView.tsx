@@ -4,7 +4,7 @@
 // 줌의 로고·색·아이콘·문구는 쓰지 않는다(워크인 디자인 문서 기준). 영상 연결은 StageConn(라이브킷·가짜)이 맡고 이 화면은 엔진을 모른다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSheetBack } from '../backClose';
-import { Camera, Check, ChevronLeft, ChevronRight, Copy, FileImage, Hand, LayoutGrid, Loader2, Lock, LogOut, MessageSquare, Mic, MicOff, Minus, MonitorUp, MoreHorizontal, Pin, Plus, RefreshCw, Send, Share2,
+import { Camera, Check, ChevronLeft, ChevronRight, Copy, FileImage, FileText, Hand, LayoutGrid, Loader2, Lock, LogOut, MessageSquare, Mic, MicOff, Minus, MonitorUp, MoreHorizontal, Pin, Plus, RefreshCw, Send, Share2,
   SignalLow, Smartphone, Unlock, UserRound, Users, Video, VideoOff, Volume2, X } from 'lucide-react';
 import { Button, cx, toast } from '@/components/ui';
 import { DropZone } from '@/components/upload';
@@ -13,13 +13,15 @@ import { call } from './api';
 import { openDoc, type DocHandle } from './docShare';
 import { LevelBar } from './MicLevel';
 import { REACTIONS, SCREEN_SUFFIX, isUuid, type StageConn, type Tile, type VideoSrc } from './stage';
+import type { MinutesRec, RecState } from './minutesRec';
+import { MinutesCard } from './MinutesCard';
 
 export type ChatMsg = { id: string; mine: boolean; name: string; guest: boolean; text: string; at: string };
-export type ChatApi = { list(after: string | null): Promise<{ messages: ChatMsg[] }>; send(text: string): Promise<unknown> };
+export type ChatApi = { list(after: string | null): Promise<{ messages: ChatMsg[]; rec?: RecState }>; send(text: string): Promise<unknown> };
 type Wait = { id: string; name: string; guest: boolean };
 type Person = { id: string; name: string; guest: boolean; role: string; state: string };
 type Settings = { locked: boolean; lobby: string; share: string };
-type Panel = null | 'people' | 'chat' | 'more' | 'share' | 'leave';
+type Panel = null | 'people' | 'chat' | 'more' | 'share' | 'leave' | 'minutes';
 export type StageProps = {
   conn: StageConn; title: string; elapsed: string; selfLabel: string;
   /** 이 회의에서 내가 화면을 공유해도 되는지(회의 규칙) */
@@ -31,11 +33,14 @@ export type StageProps = {
   engineNote?: React.ReactNode;
   /** 휴대폰 앱 화면 공유용 입장권 */
   screenTicket?: () => Promise<{ url: string; token: string }>;
+  /** #208 AI 회의록(직원만 — 손님은 null): 녹음은 회의 화면(MeetRoom)이 들고 있어 나가도 마저 올림 */
+  minutes?: (MinutesRec & { meetingId: string }) | null;
 };
 
 // 대기실 — 쉬운 말로(대표 11/19 "대기실이 뭔지 모르겠다")
 const LOBBY: [string, string][] = [['guests', '회사 밖 손님만 기다림(직원은 바로 들어옴)'], ['everyone', '모두 기다림(주최자가 들여보냄)'], ['invited', '초대받지 않은 사람만 기다림'], ['none', '대기실 끔(누구나 바로 들어옴)']];
 const LOBBY_HELP = '대기실은 회의에 들어오기 전에 잠깐 기다리는 곳입니다. 켜 두면 주소를 아는 사람도 바로 들어오지 못하고, 주최자가 [들여보내기]를 눌러야 들어옵니다.';
+const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 const hhmm = (iso: string) => { try { return new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)); } catch { return ''; } };
 
 /** 주최자 도구: 대기실 목록·회의 설정·참가자 관리(3초마다 새로) */
@@ -62,12 +67,14 @@ function useHost(meetingId: string | null, onEnded: () => void) {
 /** 회의 중 채팅 — 서버에 남는 글을 받아 온다(새 글 신호가 오면 바로, 그 밖에는 every 마다) */
 function useChat(api: ChatApi, open: boolean, every: number) {
   const [msgs, setMsgs] = useState<ChatMsg[]>([]); const [unread, setUnread] = useState(0); const [peek, setPeek] = useState<ChatMsg | null>(null);
+  const [rec, setRec] = useState<RecState>(null); // #208 누가 AI 회의록을 녹음 중인지(손님 포함 모두에게)
   const last = useRef<string | null>(null); const openRef = useRef(open); openRef.current = open; const first = useRef(true); const busy = useRef(false); const again = useRef(false);
   const refresh = useCallback(async () => {
     if (busy.current) { again.current = true; return; }
     busy.current = true;
     try {
       const r = await api.list(last.current);
+      if ('rec' in r) setRec(r.rec ?? null);
       if (r.messages.length) {
         last.current = r.messages[r.messages.length - 1].id;
         setMsgs((m) => [...m, ...r.messages.filter((x) => !m.some((y) => y.id === x.id))].slice(-500));
@@ -81,10 +88,10 @@ function useChat(api: ChatApi, open: boolean, every: number) {
   useEffect(() => { if (open) { setUnread(0); setPeek(null); } }, [open, msgs.length]);
   useEffect(() => { if (!peek) return; const h = setTimeout(() => setPeek(null), 5000); return () => clearTimeout(h); }, [peek]);
   const send = useCallback(async (text: string) => { await api.send(text); await refresh(); }, [api, refresh]);
-  return { msgs, unread, peek, send, refresh };
+  return { msgs, unread, peek, send, refresh, rec };
 }
 
-export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeetingId, onEnded, chat: chatApi, inviteUrl, onLeave, busy, engineNote, screenTicket }: StageProps) {
+export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeetingId, onEnded, chat: chatApi, inviteUrl, onLeave, busy, engineNote, screenTicket, minutes }: StageProps) {
   const host = useHost(hostMeetingId, onEnded);
   const [panel, setPanel] = useState<Panel>(null);
   useSheetBack(!!panel, () => setPanel(null)); // 로컬 11/27 33번(대표 "뒤로가기를 누르면 홈으로"): 앱 뒤로 버튼 = 이 창만 닫기(참가자·채팅·나가기 확인 창 — 회의는 그대로)
@@ -97,6 +104,7 @@ export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeeti
   const [native, setNative] = useState<{ can: boolean; on: boolean }>({ can: false, on: false });
   const fileRef = useRef<HTMLInputElement | null>(null);
   const chat = useChat(chatApi, panel === 'chat', conn.engine === 'fake' ? 3000 : 12000);
+  const recOn = !!minutes?.recording;
 
   const people = useMemo(() => conn.tiles.filter((t) => !t.screenOnly), [conn.tiles]);
   const self = people.find((t) => t.local) ?? null; const selfId = self?.identity ?? 'me';
@@ -177,6 +185,12 @@ export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeeti
           {live ? `연결됨 · ${n}명` : conn.state === 'reconnecting' ? '다시 연결 중…' : conn.state === 'error' ? '연결 안 됨' : '연결 중…'}</span>
       </header>
       {conn.state === 'reconnecting' && <p className="mx-3 rounded-input bg-amber-500/20 px-3 py-1.5 text-xs text-amber-100" role="status">네트워크가 불안정해 다시 연결하고 있습니다 — 잠시만 기다려 주세요</p>}
+      {minutes?.busy ? <p className="mx-3 mt-1 flex items-center gap-2 rounded-input bg-slate-700/70 px-3 py-1.5 text-xs text-slate-100" role="status" data-testid="meet-rec-making">
+        <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden /><span className="min-w-0 flex-1 truncate"><b className="font-semibold">AI 회의록 만드는 중</b> · {minutes.status}</span>
+        <button type="button" className="shrink-0 rounded bg-white/15 px-2 py-0.5 font-medium hover:bg-white/25" onClick={() => setPanel('minutes')}>보기</button></p>
+      : (recOn || (chat.rec && !chat.rec.mine)) && <p className="mx-3 mt-1 flex items-center gap-2 rounded-input bg-red-600/25 px-3 py-1.5 text-xs text-red-50" role="status" data-testid="meet-rec-banner" data-mine={recOn ? '1' : '0'}>
+        <span className="size-2 shrink-0 rounded-full bg-red-500" aria-hidden /><span className="min-w-0 flex-1 truncate"><b className="font-semibold">AI 회의록 녹음 중</b> · {recOn ? `내가 녹음 · ${mmss(minutes!.secs)}` : `${chat.rec!.name}님`}<span className="hidden sm:inline"> · 회의가 끝나면 요약이 남고 녹음 원본은 지웁니다</span></span>
+        {minutes && <button type="button" className="shrink-0 rounded bg-white/15 px-2 py-0.5 font-medium hover:bg-white/25" onClick={() => setPanel('minutes')} data-testid="meet-rec-open">{recOn ? '끝내기' : '자세히'}</button>}</p>}
       {conn.audioBlocked && live && <button type="button" className="mx-3 mt-1 inline-flex items-center gap-1.5 self-start rounded-input bg-brand-600 px-3 py-1.5 text-xs font-medium hover:bg-brand-700" onClick={conn.unblockAudio} data-testid="meet-audio-unblock"><Volume2 className="size-4" />소리 켜기(브라우저가 자동 재생을 막았습니다)</button>}
       {conn.micSilent && live && conn.mic && (
         <div className="mx-3 mt-1 flex flex-wrap items-center gap-2 rounded-input bg-amber-500/20 px-3 py-2 text-xs text-amber-50" role="alert" data-testid="meet-mic-silent">
@@ -251,6 +265,9 @@ export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeeti
             {!conn.canScreen && !native.can && <p className="rounded-input bg-slate-700/50 p-2.5 text-xs leading-relaxed text-slate-300" data-testid="meet-share-unsupported">이 기기의 브라우저는 <b className="text-white">화면 전체 공유</b>를 지원하지 않습니다(휴대폰 브라우저 공통). 사진·PDF 는 위 단추로 바로 보여 줄 수 있고, 실물은 {conn.canFlip ? <>더보기의 <b className="text-white">카메라 전환</b>으로 뒷카메라에 비춰 </> : '카메라에 비춰 '}보여 줄 수 있습니다. 화면 전체 공유는 컴퓨터 브라우저에서 됩니다.</p>}
           </div>
         </Sheet>}
+        {panel === 'minutes' && minutes && <MinutesSheet minutes={minutes} rec={chat.rec} live={live} onClose={() => setPanel(null)}
+          onStart={async () => { await minutes.start(conn.audioTracks); conn.send({ t: 'chat' }); void chat.refresh(); }}
+          onStop={async (submit) => { await minutes.stop(submit); conn.send({ t: 'chat' }); void chat.refresh(); }} />}
         {panel === 'more' && <Sheet title="더보기" onClose={() => setPanel(null)} testid="meet-more-panel">
           <div className="space-y-4">
             <div><p className={cap}>반응</p>
@@ -293,6 +310,7 @@ export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeeti
         <Tool on active={!!conn.sharing || native.on || panel === 'share'} disabled={!live} onClick={share} label={conn.sharing || native.on ? '공유 중' : '공유'} aria="공유" testid="meet-share"><MonitorUp /></Tool>
         <Tool on active={panel === 'people'} onClick={() => toggle('people')} label="참가자" aria="참가자" badge={waitN ? String(waitN) : undefined} count={n} testid="meet-people"><Users /></Tool>
         <Tool on active={panel === 'chat'} onClick={() => toggle('chat')} label="채팅" aria="채팅" badge={chat.unread ? String(Math.min(99, chat.unread)) : undefined} testid="meet-chat"><MessageSquare /></Tool>
+        {minutes && <Tool on active={panel === 'minutes' || recOn} onClick={() => toggle('minutes')} label={recOn ? '녹음 중' : '회의록'} aria="AI 회의록" testid="meet-minutes">{recOn ? <span className="size-3 rounded-full bg-red-500" aria-hidden /> : <FileText />}</Tool>}
         <Tool on active={panel === 'more' || myHand} onClick={() => toggle('more')} label="더보기" aria="더보기" testid="meet-more"><MoreHorizontal /></Tool>
         <Tool on danger onClick={leave} disabled={busy} label="나가기" aria="나가기" testid="meet-leave"><LogOut /></Tool>
       </footer>
@@ -316,6 +334,49 @@ const row = 'flex w-full items-start gap-3 rounded-input bg-slate-700 p-3 text-l
 const cap = 'text-xs font-semibold text-slate-300';
 const seg = 'inline-flex items-center justify-center gap-1.5 rounded-input bg-slate-700 px-2 py-2 text-sm hover:bg-slate-600';
 const segOn = 'bg-brand-600 hover:bg-brand-600';
+
+/** #208 AI 회의록 창: 동의 → 녹음 시작 · 녹음 중(끝내기·버리기) · 다른 사람이 녹음 중 · 만든 회의록 */
+function MinutesSheet({ minutes, rec, live, onClose, onStart, onStop }: { minutes: MinutesRec & { meetingId: string }; rec: RecState; live: boolean; onClose: () => void; onStart: () => Promise<void>; onStop: (submit: boolean) => Promise<void> }) {
+  const [agree, setAgree] = useState(false); const [busy, setBusy] = useState(false);
+  const load = minutes.load;
+  useEffect(() => { void load(); }, [load]); // 열 때마다 남은 분·권한을 새로
+  const i = minutes.info;
+  const capMin = i?.quota.capMin ?? 0, used = Math.ceil(i?.quota.usedMin ?? 0), left = Math.max(0, Math.floor(capMin - used)), maxMin = Math.round((i?.maxSec ?? 3600) / 60);
+  const other = !!rec && !rec.mine && !minutes.recording;
+  const last = minutes.result ?? i?.items[0] ?? null;
+  const say = (t: React.ReactNode, testid: string) => <p className="rounded-input bg-slate-700/50 p-2.5 text-xs leading-relaxed text-slate-200" data-testid={testid}>{t}</p>;
+  return (
+    <Sheet title="AI 회의록" onClose={onClose} testid="meet-minutes-panel">
+      <div className="space-y-3">
+        {minutes.recording ? <div className="space-y-2" data-testid="meet-minutes-recording">
+          <p className="flex items-center gap-2 font-semibold"><span className="size-2.5 rounded-full bg-red-500" aria-hidden />녹음 중 <span className="tabular-nums">{mmss(minutes.secs)}</span></p>
+          <p className="text-xs leading-relaxed text-slate-300">회의가 끝나거나 내가 나가면 자동으로 회의록을 만듭니다. 1회 최대 {maxMin}분이고, 넘으면 그때까지로 만듭니다.</p>
+          <Button className="w-full" onClick={() => void onStop(true)} data-testid="meet-minutes-finish">지금 끝내고 회의록 만들기</Button>
+          <button type="button" className={cx(ghost, 'w-full justify-center')} onClick={() => { if (confirm('녹음을 버릴까요? 회의록을 만들지 않습니다.')) void onStop(false); }} data-testid="meet-minutes-cancel">녹음 버리기</button>
+        </div>
+        : minutes.busy ? <p className="flex items-center gap-2 text-sm" aria-live="polite" data-testid="meet-minutes-busy"><Loader2 className="size-4 animate-spin" />{minutes.status}</p>
+        : other ? say(<><b className="text-white">{rec!.name}</b>님이 녹음하고 있습니다. 회의가 끝나면 회의록이 만들어지고, 화상회의 › 지난 회의에서 볼 수 있습니다.</>, 'meet-minutes-other')
+        : !i ? <p className="flex items-center gap-2 text-xs text-slate-300"><Loader2 className="size-4 animate-spin" />확인하는 중…</p>
+        : !i.sttReady ? say('AI 회의록을 쓰려면 받아쓰기 설정이 필요합니다 — 플랫폼 운영자에게 요청해 주세요.', 'meet-minutes-unready')
+        : !i.canRecord ? say('AI 회의록은 AI 비서를 쓸 수 있는 직원만 켤 수 있습니다 — 관리자에게 권한을 요청해 주세요.', 'meet-minutes-noperm')
+        : left <= 0 ? say(`이번 달 회사 녹음 한도(${capMin}분)를 다 썼습니다 — 다음 달 1일에 다시 쓸 수 있습니다.`, 'meet-minutes-quota-out')
+        : <div className="space-y-2.5" data-testid="meet-minutes-consent">
+          <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-slate-200">
+            <li>이 회의 소리(내 마이크와 다른 참가자 소리)를 녹음해, 회의가 끝나면 요약·결정 사항·할 일 후보를 만듭니다.</li>
+            <li>참가자 모두에게 &lsquo;AI 회의록 녹음 중&rsquo;이 보이고 채팅에도 알림이 남습니다. 손님에게도 말로 알려 주세요.</li>
+            <li>녹음 원본은 받아쓴 뒤 바로 지웁니다. 회의록은 이 회의에 들어온 직원만 봅니다(손님은 못 봄).</li>
+            <li data-testid="meet-minutes-quota">1회 최대 {maxMin}분 · 이번 달 회사 남은 녹음 {left}분(쓴 {used}/{capMin}분) · 1분에 약 {i.perMinKrw}원</li>
+          </ul>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={agree} onChange={(e) => setAgree(e.target.checked)} data-testid="meet-minutes-agree" />참가자에게 녹음 사실을 알렸고, 녹음해도 됩니다</label>
+          <Button className="w-full" disabled={!agree || !live || busy} onClick={async () => { setBusy(true); try { await onStart(); setAgree(false); } finally { setBusy(false); } }} data-testid="meet-minutes-start">{busy ? <Loader2 className="animate-spin" /> : <Mic />}녹음 시작</Button>
+        </div>}
+        {minutes.err && <p className="rounded-input bg-red-900/50 p-2.5 text-xs" role="alert" data-testid="meet-minutes-err">{minutes.err}</p>}
+        {minutes.status && !minutes.busy && <p className="text-xs text-slate-300" data-testid="meet-minutes-status">{minutes.status}</p>}
+        {last && <div className="space-y-1.5 border-t border-slate-700 pt-3"><p className={cap}>{minutes.result ? '방금 만든 회의록' : '이 회의의 회의록'}</p><MinutesCard meetingId={minutes.meetingId} m={last} /></div>}
+      </div>
+    </Sheet>
+  );
+}
 
 /** 옆 칸(컴퓨터) · 아래에서 올라오는 창(휴대폰) */
 function Sheet({ title, onClose, children, testid, flush }: { title: string; onClose: () => void; children: React.ReactNode; testid: string; flush?: boolean }) {

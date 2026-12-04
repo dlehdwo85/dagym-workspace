@@ -83,7 +83,12 @@ export async function meetingsOverview(u: SessionUser) {
       and (me.first_joined_at is not null or m.created_by = ${u.id} or m.host_id = ${u.id})
     order by coalesce(m.ended_at, a.last_at, m.started_at) desc limit ${PAST_MAX}`;
   const past: { id: string; title: string; kind: Kind; kindLabel: string; hidden: boolean; at: Date; startedAt: Date | null; endedAt: Date | null; people: number; joined: boolean; myMinutes: number | null;
-    open: boolean; path: string | null; eventId: string | null; roomId: string | null; minutes: boolean }[] = [];
+    open: boolean; path: string | null; eventId: string | null; roomId: string | null; minutes: boolean; meetingMinutes: boolean; summary: string | null }[] = [];
+  // #208 화상회의에서 만든 AI 회의록(회의에 붙음) — 한 줄 요약
+  const ids = pastRows.map((m) => m.id);
+  const mm = ids.length ? await sql<{ meeting_id: string; summary: string }[]>`select distinct on (meeting_id) meeting_id, summary from event_minutes
+    where tenant = ${t} and meeting_id = any(${ids}::uuid[]) order by meeting_id, created_at desc` : [];
+  const firstLine = (x: string) => { const l = x.split('\n').map((y) => y.replace(/^[-•*\s]+/, '').trim()).find(Boolean) ?? ''; return l.length > 120 ? `${l.slice(0, 119)}…` : l; };
   for (const m of pastRows) {
     let title = m.title, hidden = false, eventId: string | null = null, roomId: string | null = null, minutes = false;
     if (m.kind === 'event') {
@@ -95,9 +100,13 @@ export async function meetingsOverview(u: SessionUser) {
     }
     const open = m.status !== 'ended' && !hidden; // 아직 닫지 않은 회의(반복 일정·내 회의실·대화방) — 같은 주소로 다시 들어갈 수 있음
     past.push({ id: m.id, title: title || KIND_LABEL[m.kind], kind: m.kind, kindLabel: KIND_LABEL[m.kind], hidden, at: m.ended_at ?? m.last_at ?? m.started_at!, startedAt: m.started_at, endedAt: m.ended_at,
-      people: m.people, joined: m.joined, myMinutes: m.joined ? Math.round((m.my_seconds ?? 0) / 60) : null, open, path: open ? pathOf(m.code) : null, eventId, roomId, minutes });
+      people: m.people, joined: m.joined, myMinutes: m.joined ? Math.round((m.my_seconds ?? 0) / 60) : null, open, path: open ? pathOf(m.code) : null, eventId, roomId, minutes,
+      ...((x) => ({ meetingMinutes: !!x && !hidden, summary: x && !hidden ? firstLine(x.summary) : null }))(mm.find((y) => y.meeting_id === m.id)) });
   }
-  return { live, upcoming, past, upcomingDays: UPCOMING_DAYS };
+  // #208 이번 달 회사 AI 회의록 녹음 한도(AI 를 쓰는 회사만)
+  const { aiEnabled } = await import('../ai/provider');
+  const minutesQuota = aiEnabled() && !u.isDemo ? await (await import('../ai/meetingMinutes')).minutesQuota(t, sql) : null;
+  return { live, upcoming, past, upcomingDays: UPCOMING_DAYS, minutesQuota };
 }
 
 /**

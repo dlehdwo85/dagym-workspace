@@ -5,17 +5,19 @@
 // 목록은 서버가 '내가 볼 수 있는 것'만 준다(/api/meetings). 화상회의가 꺼진 회사는 이 화면·메뉴가 없다.
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CalendarClock, Copy, History, Loader2, Radio, Share2, Users, Video } from 'lucide-react';
+import { CalendarClock, Copy, FileText, History, Loader2, Radio, Share2, Users, Video } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { shareLink } from '@/components/native';
-import { Button, Empty, ErrorBox, PageHeader, Skeleton, btnCls, cx, fmtDateTime, fmtMinutes, fmtTimeRange, toast } from '@/components/ui';
+import { Button, Empty, ErrorBox, Modal, PageHeader, Skeleton, btnCls, cx, fmtDateTime, fmtMinutes, fmtTimeRange, toast } from '@/components/ui';
+import { MinutesCard } from './MinutesCard';
+import type { MinutesInfo } from './minutesRec';
 
 type Made = { id: string; code: string; url: string; title: string };
 type Live = { id: string; path: string; title: string; kindLabel: string; inside: number; startedAt: string | null };
 type Upcoming = { id: string; path: string; title: string; start: string; end: string; allDay: boolean; recurring: boolean; eventId: string; calendarName: string; people: number; mine: boolean; live: boolean };
 type Past = { id: string; title: string; kindLabel: string; hidden: boolean; at: string; startedAt: string | null; endedAt: string | null; people: number; joined: boolean; myMinutes: number | null;
-  open: boolean; path: string | null; eventId: string | null; roomId: string | null; minutes: boolean };
-type Overview = { live: Live[]; upcoming: Upcoming[]; past: Past[]; upcomingDays: number };
+  open: boolean; path: string | null; eventId: string | null; roomId: string | null; minutes: boolean; meetingMinutes: boolean; summary: string | null };
+type Overview = { live: Live[]; upcoming: Upcoming[]; past: Past[]; upcomingDays: number; minutesQuota: { capMin: number; usedMin: number } | null };
 
 const card = 'rounded-card border border-line bg-white shadow-card';
 const chipBase = 'inline-flex max-w-full shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium';
@@ -29,6 +31,7 @@ export function MeetingsHome() {
   const { data, error, loading, reload } = useApi<Overview>('/api/meetings');
   const [made, setMade] = useState<Made | null>(null);
   const [busy, setBusy] = useState(false);
+  const [minutesOf, setMinutesOf] = useState<Past | null>(null); // #208 [회의록] 창
   // 진행 중 띠는 30초마다 새로(다른 사람이 회의를 시작하면 곧 보이게)
   useEffect(() => { const t = setInterval(() => { if (document.visibilityState === 'visible') reload(); }, 30_000); return () => clearInterval(t); }, [reload]);
 
@@ -123,7 +126,8 @@ export function MeetingsHome() {
           {/* ④ 지난 회의 */}
           <section className={cx(card, 'p-4')} data-testid="meetings-past">
             <h2 className="flex items-center gap-1.5 text-sm font-semibold"><History className="size-4 shrink-0 text-ink-2" aria-hidden />지난 회의 <span className="font-normal tabular-nums text-ink-3">{data.past.length}</span></h2>
-            <p className="mt-0.5 text-xs text-ink-2">내가 들어갔거나 내가 만든 회의입니다. 회의 기록은 끝난 뒤 90일 동안 남습니다.</p>
+            <p className="mt-0.5 text-xs text-ink-2">내가 들어갔거나 내가 만든 회의입니다. 회의 기록은 끝난 뒤 90일 동안 남습니다.
+              {data.minutesQuota && <> 회의 중 [회의록]으로 AI 회의록을 켜면 여기에 요약이 남습니다 <span className="tabular-nums" data-testid="meetings-minutes-quota">(이번 달 녹음 {Math.ceil(data.minutesQuota.usedMin)}/{data.minutesQuota.capMin}분)</span>.</>}</p>
             {data.past.length ? (
               <ul className="mt-2 divide-y divide-line">
                 {data.past.map((m) => (
@@ -131,11 +135,13 @@ export function MeetingsHome() {
                     <div className="min-w-0 flex-1 basis-56">
                       <p className="truncate font-medium text-ink" title={m.title}>{m.title}</p>
                       <p className="mt-0.5 text-xs text-ink-2">{fmtDateTime(m.at)}{m.people ? ` · 참가 ${m.people}명` : ''}{m.myMinutes !== null ? ` · 내 참여 ${fmtMinutes(m.myMinutes)}` : ' · 참가하지 않음'}</p>
+                      {m.summary && <p className="mt-0.5 truncate text-xs text-ink" title={m.summary} data-testid="meetings-past-summary"><FileText className="mr-1 inline size-3 align-[-1px] text-ink-3" aria-hidden />{m.summary}</p>}
                     </div>
                     <div className={rowActs}>
                       <span className={chip}><Users className="size-3 shrink-0" aria-hidden /><span className="min-w-0 truncate">{m.kindLabel}</span></span>
-                      {m.minutes && m.eventId && <Link href={`/calendar?event=${m.eventId}`} className={rowLink} data-testid="meetings-past-minutes">회의록</Link>}
-                      {!m.minutes && m.eventId && <Link href={`/calendar?event=${m.eventId}`} className={rowLink}>일정 보기</Link>}
+                      {m.meetingMinutes ? <button type="button" className={rowLink} onClick={() => setMinutesOf(m)} data-testid="meetings-past-minutes">회의록</button>
+                        : m.minutes && m.eventId && <Link href={`/calendar?event=${m.eventId}`} className={rowLink} data-testid="meetings-past-minutes">회의록</Link>}
+                      {(m.meetingMinutes || !m.minutes) && m.eventId && <Link href={`/calendar?event=${m.eventId}`} className={rowLink}>일정 보기</Link>}
                       {m.roomId && <Link href={`/messages?room=${m.roomId}`} className={rowLink}>대화방</Link>}
                       {m.open && m.path && <a href={m.path} className={btnCls('secondary', 'sm', 'shrink-0')}><Video />다시 들어가기</a>}
                     </div>
@@ -148,6 +154,23 @@ export function MeetingsHome() {
           </section>
         </>
       )}
+      {minutesOf && <PastMinutes m={minutesOf} onClose={() => setMinutesOf(null)} />}
     </div>
+  );
+}
+
+/** #208 지난 회의 [회의록] — 이 회의에서 만든 AI 회의록(최근 것부터) */
+function PastMinutes({ m, onClose }: { m: Past; onClose: () => void }) {
+  const { data, error, loading } = useApi<MinutesInfo>(`/api/meetings/${m.id}/minutes`);
+  return (
+    <Modal open onClose={onClose} title={`회의록 — ${m.title}`}>
+      <div className="space-y-3" data-testid="meetings-minutes-modal">
+        <p className="text-xs text-ink-2">{fmtDateTime(m.at)}{m.people ? ` · 참가 ${m.people}명` : ''} · 녹음 원본은 받아쓴 뒤 지웠습니다. 이 회의에 들어온 직원만 볼 수 있습니다.</p>
+        {loading && <Skeleton className="h-24" />}
+        {error && <ErrorBox error={error} />}
+        {data && !data.items.length && <p className="text-sm text-ink-2">아직 회의록이 없습니다.</p>}
+        {data?.items.map((x, i) => <div key={x.id}>{i === 1 && <p className="mb-1.5 text-xs font-semibold text-ink-2">이전 회의록</p>}<MinutesCard meetingId={m.id} m={x} /></div>)}
+      </div>
+    </Modal>
   );
 }

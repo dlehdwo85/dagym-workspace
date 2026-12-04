@@ -208,15 +208,24 @@ export function LiveStage({ url, token, start, onGone, onRetry, onLeave, ...view
     void r.localParticipant.publishData(Uint8Array.from(new TextEncoder().encode(JSON.stringify(sig))), { reliable: true, topic: TOPIC }).catch(() => {});
   }, []);
   const onSignal = useCallback((fn: (from: string, sig: Signal) => void) => { listeners.current.add(fn); return () => { listeners.current.delete(fn); }; }, []);
+  const audioTracks = useCallback((): MediaStreamTrack[] => {
+    const r = roomRef.current, lk = lkRef.current; if (!r || !lk) return [];
+    const out: MediaStreamTrack[] = [];
+    const mine = r.localParticipant.isMicrophoneEnabled ? localMicTrack() : null; if (mine) out.push(mine);
+    for (const p of r.remoteParticipants.values()) for (const pub of p.audioTrackPublications.values()) {
+      const t = pub.track?.mediaStreamTrack; if (t && pub.isSubscribed && t.readyState === 'live') out.push(t);
+    }
+    return out;
+  }, [localMicTrack]);
   const unblockAudio = useCallback(() => { void roomRef.current?.startAudio().then(() => setAudioBlocked(false)); }, []);
   const leave = useCallback(() => { leftByMe.current = true; void (roomRef.current?.disconnect() ?? Promise.resolve()).catch(() => {}).finally(onLeave); }, [onLeave]);
 
   const conn: StageConn = useMemo(() => ({
-    engine: 'livekit', state, err, tiles, mic, cam, sharing, audioBlocked, micSilent, level, reconnectMic,
+    engine: 'livekit', state, err, tiles, mic, cam, sharing, audioBlocked, micSilent, level, reconnectMic, audioTracks,
     canScreen: typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia,
     canFlip: typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches,
     toggleMic, toggleCam, flipCam, unblockAudio, startScreen, shareCanvas, stopShare, send, onSignal, leave, retry: onRetry,
-  }), [state, err, tiles, mic, cam, sharing, audioBlocked, micSilent, level, reconnectMic, toggleMic, toggleCam, flipCam, unblockAudio, startScreen, shareCanvas, stopShare, send, onSignal, leave, onRetry]);
+  }), [state, err, tiles, mic, cam, sharing, audioBlocked, micSilent, level, reconnectMic, audioTracks, toggleMic, toggleCam, flipCam, unblockAudio, startScreen, shareCanvas, stopShare, send, onSignal, leave, onRetry]);
 
   return (<>
     <StageView {...view} conn={conn} onLeave={leave} />

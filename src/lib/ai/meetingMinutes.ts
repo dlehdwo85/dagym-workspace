@@ -29,6 +29,8 @@ export type MinutesTodo = { title: string; assignee: string | null; due: string 
 export type Minutes = {
   id: string; summary: string; decisions: string[]; todos: MinutesTodo[]; transcript: string | null;
   durationSec: number; costKrw: number; createdByName: string | null; createdAt: string;
+  /** #208 할 일 후보 번호 → 만든 업무 id(화상회의 회의록) */
+  todoTasks: Record<string, string>;
 };
 const SCHEMA = {
   type: 'object', additionalProperties: false,
@@ -53,9 +55,10 @@ export async function minutesQuota(tenant: string, sql: Sql = db()) {
   return { capMin, usedMin: Math.round((used / 60) * 10) / 10 };
 }
 
-const row = (r: any): Minutes => ({
+export const minutesRow = (r: any): Minutes => ({
   id: r.id, summary: r.summary, decisions: r.decisions ?? [], todos: r.todos ?? [], transcript: r.transcript ?? null,
   durationSec: r.duration_sec, costKrw: Math.round(Number(r.cost_usd) * usdKrw()), createdByName: r.created_by_name ?? null, createdAt: new Date(r.created_at).toISOString(),
+  todoTasks: r.todo_tasks ?? {},
 });
 
 /** 일정(회차)의 회의록 목록(최근 5건) + 한도·단가 */
@@ -65,7 +68,7 @@ export async function listMinutes(u: SessionUser, eventId: string, occurrenceSta
   const occ = c.event.rrule && occurrenceStart ? new Date(occurrenceStart).toISOString() : '';
   const rows = await sql<any[]>`select m.*, x.name as created_by_name from event_minutes m left join users x on x.id = m.created_by
     where m.event_id = ${c.masterId} and m.occ = ${occ} order by m.created_at desc limit 5`;
-  return { items: rows.map(row), quota: await minutesQuota(tenantOf(u), sql), perMinKrw: perMinKrw(), maxSec: MAX_SEC, sttReady: sttConfigured() && aiEnabled(), canWork: c.canWork };
+  return { items: rows.map(minutesRow), quota: await minutesQuota(tenantOf(u), sql), perMinKrw: perMinKrw(), maxSec: MAX_SEC, sttReady: sttConfigured() && aiEnabled(), canWork: c.canWork };
 }
 
 export async function makeMinutes(u: SessionUser, eventId: string, i: z.infer<typeof minutesInput>, provider: AiProvider = anthropicProvider({ tier: 'fast' })) {
@@ -76,6 +79,23 @@ export async function makeMinutes(u: SessionUser, eventId: string, i: z.infer<ty
   const c = await eventCtx(u, eventId, sql);
   if (!c.canWork) throw forbidden('일정 작성자·편집 권한자·참석자만 회의록을 만들 수 있습니다');
   const occ = c.event.rrule && i.occurrenceStart ? new Date(i.occurrenceStart).toISOString() : '';
+  const attendees = await sql<{ name: string }[]>`select x.name from event_attendees a join users x on x.id = a.user_id where a.event_id = ${c.masterId}`;
+  const r = await summarizeRecording(u, sql, { audioFileId: i.audioFileId, duration: i.duration, hint: i.hint, title: c.event.title,
+    when: new Date(i.occurrenceStart ?? c.event.start_at).toISOString().slice(0, 10), names: attendees.map((x) => x.name) }, provider);
+  const [m] = await sql<any[]>`insert into event_minutes (tenant, event_id, occ, created_by, duration_sec, stt_model, transcript, summary, decisions, todos, cost_usd)
+    values (${tenant}, ${c.masterId}, ${occ}, ${u.id}, ${r.secs}, ${r.sttModel}, ${r.transcript.slice(0, 200000)}, ${r.summary}, ${sql.json(r.decisions)}, ${sql.json(r.todos as never)}, ${r.costUsd})
+    returning *`;
+  await (await import('./guard')).userBudgetAlerts(u, sql).catch(() => {});
+  return { ok: true, minutes: minutesRow({ ...m, created_by_name: u.name }), quota: await minutesQuota(tenant, sql) };
+}
+
+/**
+ * #208 녹음 파일 → 받아쓰기 → 요약·결정 사항·할 일(일정 회의록·화상회의 회의록 공통). 한도·권한 검사 뒤 부르고, 결과 저장은 부른 쪽이 한다.
+ * 녹음 파일은 본인이 올린 것만 · 받아쓴 뒤 바로 지움 · 회사 월 녹음 한도·회사/사람 AI 한도를 지킨다.
+ */
+export async function summarizeRecording(u: SessionUser, sql: Sql, i: { audioFileId: string; duration?: number; hint?: string; title: string; when: string; names: string[] },
+  provider: AiProvider = anthropicProvider({ tier: 'fast' })) {
+  const tenant = tenantOf(u);
   await (await import('../plans')).assertAiRequest(u, { legacy: true }); // 회사 월 AI 예산(원)·예전 달러 한도·요청 수
   await (await import('./guard')).assertUserBudget(u, sql); // 사람별 AI 한도
   // 녹음 파일(본인이 올린 것만)
@@ -104,12 +124,10 @@ export async function makeMinutes(u: SessionUser, eventId: string, i: z.infer<ty
   if (!transcript.trim()) throw badRequest('녹음에서 말을 찾지 못했습니다. 더 가까이서 다시 녹음해 주세요');
 
   // 2) 요약·결정·할 일 (빠른 모델)
-  const attendees = await sql<{ name: string }[]>`select x.name from event_attendees a join users x on x.id = a.user_id where a.event_id = ${c.masterId}`;
-  const names = [...new Set(attendees.map((x) => x.name))];
-  const when = new Date(i.occurrenceStart ?? c.event.start_at).toISOString().slice(0, 10);
+  const names = [...new Set(i.names.filter(Boolean))];
   const system = `워크인 AI 비서의 회의록 도우미입니다. 회의 녹음을 받아쓴 글만 받습니다. 한국어로, 들은 내용만 근거로 답하고 없는 내용은 지어내지 마세요. 사람에 대한 평가는 하지 마세요.
 JSON 으로만 답하세요: summary(3~6문장 회의 요약), decisions(결정된 사항 한 줄씩, 최대 10개), todos(할 일·후속 조치 최대 10개: title 짧게, assignee 는 참석자 이름 중 맡기로 한 사람(없으면 null), due 는 말한 기한이 있으면 YYYY-MM-DD 아니면 null, detail 한두 문장).
-오늘: ${todaySeoul()} (Asia/Seoul). 회의: "${c.event.title}" (${when}).${names.length ? ` 참석자: ${names.join(', ')}.` : ''}`;
+오늘: ${todaySeoul()} (Asia/Seoul). 회의: "${i.title}" (${i.when}).${names.length ? ` 참석자: ${names.join(', ')}.` : ''}`;
   const ask = `${i.hint ? `요청: ${i.hint}\n\n` : ''}[회의 녹취]\n${transcript.slice(0, 60000)}`;
   const r = await provider.chat({ system, tools: [], format: SCHEMA, messages: [{ role: 'user', content: [{ type: 'text', text: ask }] }] });
   const aiUsd = costUsd(r.model ?? provider.model, r.usage);
@@ -119,13 +137,9 @@ JSON 으로만 답하세요: summary(3~6문장 회의 요약), decisions(결정�
   if (r.stop_reason === 'refusal') throw badRequest('이 녹음은 요약할 수 없습니다');
   const text = r.content.filter((b): b is Extract<typeof b, { type: 'text' }> => b.type === 'text').map((b) => b.text).join('');
   let j: any; try { j = JSON.parse(text); } catch { throw new HttpError(502, 'ai_bad_output', 'AI 응답을 해석하지 못했습니다. 다시 시도해 주세요.'); }
-  const decisions = (Array.isArray(j.decisions) ? j.decisions : []).slice(0, 10).map((x: unknown) => String(x).slice(0, 500)).filter(Boolean);
+  const decisions: string[] = (Array.isArray(j.decisions) ? j.decisions : []).slice(0, 10).map((x: unknown) => String(x).slice(0, 500)).filter(Boolean);
   const todos: MinutesTodo[] = (Array.isArray(j.todos) ? j.todos : []).slice(0, 10)
     .map((t: any) => ({ title: String(t?.title ?? '').trim().slice(0, 200), assignee: t?.assignee ? String(t.assignee).slice(0, 60) : null, due: /^\d{4}-\d{2}-\d{2}$/.test(t?.due ?? '') ? t.due : null, detail: String(t?.detail ?? '').slice(0, 1000) }))
     .filter((t: MinutesTodo) => t.title);
-  const [m] = await sql<any[]>`insert into event_minutes (tenant, event_id, occ, created_by, duration_sec, stt_model, transcript, summary, decisions, todos, cost_usd)
-    values (${tenant}, ${c.masterId}, ${occ}, ${u.id}, ${secs}, ${sttModel}, ${transcript.slice(0, 200000)}, ${String(j.summary ?? '').slice(0, 4000)}, ${sql.json(decisions)}, ${sql.json(todos as never)}, ${sttUsd + aiUsd})
-    returning *`;
-  await (await import('./guard')).userBudgetAlerts(u, sql).catch(() => {});
-  return { ok: true, minutes: row({ ...m, created_by_name: u.name }), quota: await minutesQuota(tenant, sql) };
+  return { secs, sttModel, transcript, summary: String(j.summary ?? '').slice(0, 4000), decisions, todos, costUsd: sttUsd + aiUsd };
 }

@@ -12,6 +12,8 @@ import { FakeStage } from './FakeStage';
 import { LiveStage } from './LiveStage';
 import { LevelBar, micMeter, type MicMeter } from './MicLevel';
 import type { ChatApi } from './StageView';
+import { MinutesCard } from './MinutesCard';
+import { useMinutesRec, type MinutesRec } from './minutesRec';
 
 type Pub = { title: string; company: string; status: 'open' | 'live' | 'ended'; locked: boolean; staffFirst: boolean; started: boolean; staff: boolean; meetingId: string | null; engine: string | null };
 type Grant = { token: string; url: string; engine: string; expiresIn: number; canShare?: boolean };
@@ -97,7 +99,7 @@ export function MeetRoom({ code }: { code: string }) {
   const seen = useCallback(async (leave = false) => {
     const r = pub?.staff ? await call<any>(`/api/meetings/${pub.meetingId}/seen`, { body: { leave }, keepalive: leave })
       : guest ? await call<any>(`/api/meet/${code}/guest/${guest.pid}`, { body: { leave }, headers: { 'x-guest-secret': guest.secret }, keepalive: leave }) : null;
-    if (r?.state === 'ended' || r?.state === 'removed') { setPhase(r.state); setGrant(null); }
+    if (r?.state === 'ended' || r?.state === 'removed') { finishRec(r.state === 'ended'); setPhase(r.state); setGrant(null); }
   }, [pub, guest, code]);
   useEffect(() => {
     if (phase !== 'in') return;
@@ -107,7 +109,14 @@ export function MeetRoom({ code }: { code: string }) {
     window.addEventListener('pagehide', bye);
     return () => { clearInterval(h); window.removeEventListener('pagehide', bye); };
   }, [phase, seen]);
-  async function leave() { setBusy(true); try { await seen(true); } catch { /* 나가기는 화면에서 먼저 */ } setGrant(null); setPhase('left'); setBusy(false); }
+  async function leave() { finishRec(true); setBusy(true); try { await seen(true); } catch { /* 나가기는 화면에서 먼저 */ } setGrant(null); setPhase('left'); setBusy(false); }
+
+  // #208 AI 회의록 — 녹음은 여기서 들고 있어 회의 칸이 닫혀도(나가기·회의 끝) 마저 올려 회의록을 만든다. 내보내진 경우는 회의록을 만들 수 없어 버림
+  const minutes = useMinutesRec(pub?.staff ? pub.meetingId : null);
+  const minutesRef = useRef(minutes); minutesRef.current = minutes;
+  function finishRec(submit: boolean) { if (minutesRef.current.recording) void minutesRef.current.stop(submit); }
+  const loadMinutes = minutes.load;
+  useEffect(() => { if ((phase === 'ended' || phase === 'left') && pub?.staff) void loadMinutes(); }, [phase, pub, loadMinutes]);
 
   // 회의 중 채팅(서버 보관) · 휴대폰 앱 화면 공유용 입장권 — 직원은 로그인으로, 손님은 브라우저에 둔 비밀값으로
   const staffId = pub?.staff ? pub.meetingId : null; const gPid = guest?.pid ?? null, gSecret = guest?.secret ?? null;
@@ -129,10 +138,11 @@ export function MeetRoom({ code }: { code: string }) {
   const head = <><p className="text-xs font-semibold tracking-wide text-brand-700">{pub.company} · 화상회의</p><h1 className="mt-1 text-xl font-bold" data-testid="meet-title">{pub.title}</h1></>;
   // #195(대표 12/04 "회의가 끝났습니다에서 밖으로 나가는 버튼이 없네요"): 끝·나옴 화면에 나가는 길 — 직원은 화상회의·홈, 손님은 창 닫기
   const exits = <Exits staff={pub.staff} />;
-  if (phase === 'ended') return <Shell>{head}<Note tone="slate" testid="meet-ended">회의가 끝났습니다.</Note>{exits}</Shell>;
-  if (phase === 'removed') return <Shell>{head}<Note tone="red" testid="meet-removed">주최자가 이 회의에서 내보냈습니다.</Note>{exits}</Shell>;
+  const after = pub.staff && pub.meetingId ? <MinutesAfter m={minutes} meetingId={pub.meetingId} /> : null;
+  if (phase === 'ended') return <Shell>{head}<Note tone="slate" testid="meet-ended">회의가 끝났습니다.</Note>{after}{exits}</Shell>;
+  if (phase === 'removed') return <Shell>{head}<Note tone="red" testid="meet-removed">주최자가 이 회의에서 내보냈습니다.</Note>{after}{exits}</Shell>;
   if (phase === 'denied') return <Shell>{head}<Note tone="red" testid="meet-denied">주최자가 참가 요청을 받지 않았습니다.</Note>{exits}</Shell>;
-  if (phase === 'left') return <Shell>{head}<Note tone="slate" testid="meet-left">회의에서 나왔습니다.</Note><Button className="mt-3" onClick={join} disabled={busy} data-testid="meet-rejoin">다시 들어가기</Button>{exits}</Shell>;
+  if (phase === 'left') return <Shell>{head}<Note tone="slate" testid="meet-left">회의에서 나왔습니다.</Note><Button className="mt-3" onClick={join} disabled={busy} data-testid="meet-rejoin">다시 들어가기</Button>{after}{exits}</Shell>;
   if (phase === 'waiting' || phase === 'waitingStaff') return (
     <Shell>{head}
       <div className="mt-5 flex items-center gap-3 rounded-card border border-line bg-white p-4" data-testid="meet-waiting" data-phase={phase}>
@@ -173,14 +183,15 @@ export function MeetRoom({ code }: { code: string }) {
   const host = role === 'host' || role === 'cohost';
   const common = {
     title: pub.title, elapsed: mmss(elapsed), selfLabel: guest ? `${guest.name}(손님)` : '나', canShare: grant?.canShare !== false,
-    hostMeetingId: host && pub.meetingId ? pub.meetingId : null, onEnded: () => { setPhase('ended'); setGrant(null); },
+    hostMeetingId: host && pub.meetingId ? pub.meetingId : null, onEnded: () => { finishRec(true); setPhase('ended'); setGrant(null); },
+    minutes: pub.staff && pub.meetingId ? { ...minutes, meetingId: pub.meetingId } : null,
     chat: chatApi, inviteUrl: typeof location !== 'undefined' ? `${location.origin}/meet/${code}` : `/meet/${code}`, busy, screenTicket,
   };
   if (grant?.engine === 'livekit') return (
     <><Toaster />
       <LiveStage key={attempt} {...common} url={grant.url} token={grant.token} start={{ mic, cam, camId: camId || undefined, micId: micId || undefined }}
         onLeave={() => void leave()} onRetry={() => { setAttempt((x) => x + 1); void join(); }}
-        onGone={(why) => { setGrant(null); setPhase(why); if (why === 'removed' && guest) store.set(code, null); }} />
+        onGone={(why) => { finishRec(why === 'ended'); setGrant(null); setPhase(why); if (why === 'removed' && guest) store.set(code, null); }} />
     </>
   );
   return (
@@ -188,6 +199,21 @@ export function MeetRoom({ code }: { code: string }) {
       <FakeStage {...common} stream={stream} mic={mic} cam={cam} toggleMic={toggleMic} toggleCam={toggleCam} meetingId={pub.staff ? pub.meetingId : null} selfId={guest ? guest.pid : selfId} role={guest ? 'guest' : role}
         fake={grant?.engine === 'fake'} onLeave={() => void leave()} />
     </>
+  );
+}
+
+/** #208 끝·나옴 화면: 녹음을 올리는 중이면 진행 상황, 다 되면 회의록 카드(요약·결정·할 일 [업무로]) */
+function MinutesAfter({ m, meetingId }: { m: MinutesRec; meetingId: string }) {
+  const last = m.result ?? m.info?.items[0] ?? null;
+  if (!m.busy && !m.err && !m.status && !last) return null;
+  return (
+    <section className="mt-4 space-y-2" data-testid="meet-minutes-after">
+      <h2 className="flex items-center gap-1.5 text-sm font-semibold">AI 회의록{m.info && <span className="text-xs font-normal text-ink-3" data-testid="meet-minutes-after-quota">· 이번 달 녹음 {Math.ceil(m.info.quota.usedMin)}/{m.info.quota.capMin}분</span>}</h2>
+      {m.busy && <p className="flex items-center gap-2 rounded-input bg-white p-3 text-sm text-ink-2 shadow-card" aria-live="polite" data-testid="meet-minutes-after-busy"><Loader2 className="size-4 shrink-0 animate-spin text-brand-600" /><span>{m.status} — 이 창을 닫지 말고 기다려 주세요</span></p>}
+      {m.err && <p className="rounded-input bg-red-50 p-3 text-sm text-red-700" role="alert" data-testid="meet-minutes-after-err">{m.err}</p>}
+      {m.status && !m.busy && <p className="text-xs text-ink-2">{m.status}</p>}
+      {last && !m.busy && <MinutesCard meetingId={meetingId} m={last} />}
+    </section>
   );
 }
 
