@@ -48,7 +48,7 @@ export function SendContractModal({ preset, onClose, onSent }: { preset?: Contra
           <p className="text-ink-2">{result.title}. 서명 링크는 메일로 보냈고{codeBy === 'mail' ? ' 접속 코드도 메일로 보냈습니다.' : ' 접속 코드는 아래 문구를 문자로 넘겨 주세요(링크와 코드를 따로 보내야 안전합니다).'}</p>
           {result.delivery.map((d) => (
             <div key={d.signerId} className="rounded-input border border-line p-2.5" data-testid="contract-delivery" data-role={d.role}>
-              <div className="flex flex-wrap items-center gap-2"><b>{ROLE[d.role]} {d.name}</b><span className="text-xs text-ink-3">{d.email ?? '이메일 없음'} · 메일 {d.mail === 'sent' ? '보냄' : d.mail === 'dev' ? '개발 모드(안 보냄)' : d.mail === 'none' ? '없음' : '실패'}</span></div>
+              <div className="flex flex-wrap items-center gap-2"><b>{ROLE[d.role]} {d.name}</b><span className="text-xs text-ink-3">{d.email ?? '이메일 없음'} · 메일 {d.mail === 'sent' ? '보냄' : d.mail === 'dev' ? '개발 모드(안 보냄)' : d.mail === 'none' ? '없음' : d.mail === 'skipped' ? '시험용 주소라 안 보냄' : '실패'}</span></div>
               <div className="mt-1 grid gap-1 text-xs sm:grid-cols-[auto_1fr_auto] sm:items-center">
                 <span className="text-ink-3">링크</span><input readOnly className={cx(inputCls, 'py-1 font-mono text-[11px]')} value={d.link} onFocus={(e) => e.target.select()} data-testid="contract-link" /><button type="button" onClick={() => copy(d.link)} className="inline-flex items-center gap-1 text-ink-2"><Copy className="size-3.5" />복사</button>
                 <span className="text-ink-3">접속 코드</span><b className="font-mono text-base tracking-[0.3em]" data-testid="contract-code">{d.code}</b><button type="button" onClick={() => copy(d.code)} className="inline-flex items-center gap-1 text-ink-2"><Copy className="size-3.5" />복사</button>

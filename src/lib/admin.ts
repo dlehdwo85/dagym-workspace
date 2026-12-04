@@ -28,7 +28,7 @@ function assertCanGrant(actor: SessionUser, role: Role) {
   if (ROLE_RANK[role] > ROLE_RANK[actor.role]) throw forbidden('본인보다 높은 권한은 부여할 수 없습니다');
 }
 
-export type InviteMail = 'sent' | 'dev' | 'failed' | 'off';
+export type InviteMail = 'sent' | 'dev' | 'failed' | 'off' | 'skipped'; // skipped = 시험용 주소(.test 등)라 보내지 않음(#192)
 /** 초대 메일 한 통(대표 11/20 #1083): 회사 이름 · 초대한 사람(직책) · [초대 수락] 단추 + 주소 글자 · 앱 받기 주소 · 만료일. 받는 사람에게 실제로 보이는 글은 여기 한곳 */
 /** resent = 같은 사람에게 다시 보낸 초대(예전 링크는 취소됨) — 로컬 11/21: 지메일이 같은 제목을 한 대화로 묶어 위의 예전 메일 단추를 누르면 '취소된 초대'가 뜸 → 제목·첫 줄로 구분 */
 export function inviteMailParts(i: { company: string; name: string; by: string; link: string; expires: Date; resent?: boolean }) {

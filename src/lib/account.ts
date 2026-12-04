@@ -4,6 +4,7 @@ import { badRequest, forbidden } from './errors';
 import { verifyPassword } from './crypto';
 import { audit } from './log';
 import { tenantOf, type SessionUser } from './types';
+import { denyTestLink } from './access';
 
 /**
  * V15 계정 관리(개인정보 보호법): 내 데이터 내려받기 · 회원 탈퇴 · 공간(회사) 삭제.
@@ -55,6 +56,7 @@ export async function anonymize(tx: any, userId: string) {
 }
 
 export async function deleteAccount(u: SessionUser, i: z.infer<typeof deleteInput>, ip: string | null) {
+  denyTestLink(u); // #192 비밀번호 없는 계정은 '방금 로그인' 으로 본인 확인 → 시험 로그인 링크 세션은 탈퇴·삭제 막음
   if (INTERNAL.includes(tenantOf(u))) throw forbidden('회사 계정은 회사 관리자가 정리합니다. 관리자에게 요청하세요.');
   await checkPassword(u, i.password);
   const sql = db();
@@ -70,6 +72,7 @@ export async function deleteAccount(u: SessionUser, i: z.infer<typeof deleteInpu
 }
 
 export async function deleteSpace(u: SessionUser, i: z.infer<typeof deleteSpaceInput>, ip: string | null) {
+  denyTestLink(u);
   if (INTERNAL.includes(tenantOf(u)) || u.role !== 'owner') throw forbidden('공간 대표만 삭제할 수 있습니다');
   await checkPassword(u, i.password);
   const sql = db();

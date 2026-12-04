@@ -188,10 +188,10 @@ type ContractRow = { id: string; tenant: string; kind: string; title: string; do
 async function sendOrd(sql: Sql, c: ContractRow, ord: number, resend = false) {
   const signers = await sql<SignerRow[]>`select * from contract_signers where contract_id = ${c.id} and ord = ${ord} and status = 'pending'`;
   const company = await companyOf(sql, c.tenant);
-  const out: { signerId: string; name: string; role: string; email: string | null; phone: string | null; link: string; code: string; mail: 'sent' | 'dev' | 'none' | 'failed'; smsText: string }[] = [];
+  const out: { signerId: string; name: string; role: string; email: string | null; phone: string | null; link: string; code: string; mail: 'sent' | 'dev' | 'none' | 'failed' | 'skipped'; smsText: string }[] = [];
   for (const s of signers) {
     const { token, code, link } = await issue(sql, s.id);
-    let mail: 'sent' | 'dev' | 'none' | 'failed' = 'none';
+    let mail: 'sent' | 'dev' | 'none' | 'failed' | 'skipped' = 'none';
     if (s.email && !(await (await import('./sendQuota')).takeSendQuota(c.tenant, 'mail', 1, sql))) mail = 'failed'; // 상용화 B5: 하루 상한 — 화면의 링크·문자 문구로 직접 전달
     else if (s.email) {
       try {

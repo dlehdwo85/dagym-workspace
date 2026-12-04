@@ -1,7 +1,7 @@
 import { db, type Sql } from './db';
 import { badRequest, forbidden, notFound } from './errors';
 import { audit, logError } from './log';
-import { requireAdmin } from './access';
+import { denyTestLink, requireAdmin } from './access';
 import { ROLE_LABEL, STATUS_LABEL, PRIORITY_LABEL, UNIT_TYPE_LABEL, tenantOf, type SessionUser } from './types';
 import { READ_GUARD_MAX } from './storage';
 
@@ -33,6 +33,7 @@ function guard(u: SessionUser) {
   requireAdmin(u);
   if (u.isDemo) throw forbidden('둘러보기 계정은 내보낼 수 없습니다');
   if (u.support) throw forbidden('지원(대신 보기) 중에는 회사 자료를 내보낼 수 없습니다');
+  denyTestLink(u); // #192 시험 회사 1회용 로그인 링크 세션
 }
 
 // ---------------- 영역별 CSV ----------------
