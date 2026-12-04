@@ -66,13 +66,15 @@ export const ROLE_NAME_MAX = 12;
 export const roleNameOk = (s: unknown): s is string => typeof s === 'string' && s.trim().length >= 1 && s.trim().length <= ROLE_NAME_MAX && /^[가-힣A-Za-z0-9 ·\-]+$/.test(s.trim());
 
 export const isBaseTenant = (tenant: string | null | undefined) => !tenant || tenant === 'default';
-/** 그 회사의 용어 — 기본 회사는 늘 TERMS_BASE(회사 설정을 읽지 않는다) */
+/** 그 회사의 용어 — 기본 회사는 TERMS_BASE, 다른 회사는 TERMS_COMMON 위에 회사가 정한 역할 이름.
+ *  #206(대표 12/05 '다짐도 이름을 바꿀 수 있게 잠금을 풀어 주세요'): 기본 회사도 역할 이름만 회사 설정을 따른다(정하지 않으면 지금 이름 그대로, 다른 낱말은 그대로) */
 export function termsFor(tenant: string | null | undefined, custom?: TermsCustom | null): Terms {
-  if (isBaseTenant(tenant)) return TERMS_BASE;
-  const role = { ...TERMS_COMMON.role };
-  for (const r of ROLES) { const v = custom?.role?.[r]; if (roleNameOk(v)) role[r] = v.trim(); }
+  const B = isBaseTenant(tenant) ? TERMS_BASE : TERMS_COMMON;
+  if (!custom?.role) return B;
+  const role = { ...B.role };
+  for (const r of ROLES) { const v = custom.role[r]; if (roleNameOk(v)) role[r] = v.trim(); }
   // 자격 표시의 '대표'는 그 회사의 대표 이름을 따른다(다른 자격 이름은 조직 모델이 정해진 뒤)
-  return { ...TERMS_COMMON, role, capacity: { ...TERMS_COMMON.capacity, 대표: role.owner } };
+  return { ...B, role, capacity: { ...B.capacity, 대표: role.owner } };
 }
 /** 조사 '이/가' — 회사가 정한 이름이 받침으로 끝나는지에 따라(한글이 아니면 '가') */
 export const josaIGa = (w: string) => { const c = w.charCodeAt(w.length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 !== 0 ? '이' : '가'; };

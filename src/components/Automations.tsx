@@ -71,7 +71,7 @@ export function AutomationRules({ projectId, orgUnitId, canEdit }: { projectId?:
 }
 
 function RuleModal({ open, onClose, projectId, orgUnitId, onSaved }: { open: boolean; onClose: () => void; projectId?: string; orgUnitId?: string; onSaved: () => void }) {
-  const { dir } = useSession();
+  const { dir } = useSession(); const T = useTerms(); // #206 받는 사람 '현장 관리자'도 회사별 역할 이름
   const [f, setF] = useState<any>({ name: '', trigger: 'status_changed', toStatus: 'review', hoursBefore: 24, action: 'notify', to: 'unit_managers', message: '', userId: '', priority: 'high', title: '', dueInDays: 3 });
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
   async function save(e: React.FormEvent) {
@@ -105,7 +105,7 @@ function RuleModal({ open, onClose, projectId, orgUnitId, onSaved }: { open: boo
           </select>
           <div className="mt-2 grid grid-cols-2 gap-2">
             {f.action === 'notify' && <>
-              <select className={inputCls} value={f.to} onChange={set('to')} aria-label="받는 사람">{Object.entries(NOTIFY_TO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+              <select className={inputCls} value={f.to} onChange={set('to')} aria-label="받는 사람">{Object.entries(NOTIFY_TO).map(([k, v]) => <option key={k} value={k}>{k === 'unit_managers' ? T.role.site_manager : v}</option>)}</select>
               {f.to === 'user' && <select className={inputCls} value={f.userId} onChange={set('userId')} aria-label="지정한 사람" required><option value="">선택</option>{dir.users.map((u) => <option key={u.id} value={u.id}>{u.name}{u.title ? ` · ${u.title}` : ''}</option>)}</select>}
               <input className={cx(inputCls, 'col-span-2')} value={f.message} onChange={set('message')} placeholder="알림 문구 (선택)" aria-label="알림 문구" />
             </>}

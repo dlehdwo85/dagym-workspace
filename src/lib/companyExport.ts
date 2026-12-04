@@ -2,8 +2,10 @@ import { db, type Sql } from './db';
 import { badRequest, forbidden, notFound } from './errors';
 import { audit, logError } from './log';
 import { denyTestLink, requireAdmin } from './access';
-import { ROLE_LABEL, STATUS_LABEL, PRIORITY_LABEL, UNIT_TYPE_LABEL, tenantOf, type SessionUser } from './types';
+import { STATUS_LABEL, PRIORITY_LABEL, UNIT_TYPE_LABEL, tenantOf, type SessionUser } from './types';
 import { READ_GUARD_MAX } from './storage';
+import { termsOf } from './termsServer';
+import { termsFor } from './terms';
 
 /**
  * 상용화 B4 회사 전체 내보내기(docs/research/TENANT_DELETE_EXPORT_2026-11-24.md 4절, DB 287).
@@ -18,7 +20,9 @@ import { READ_GUARD_MAX } from './storage';
  */
 const TZ = `'Asia/Seoul'`;
 const T = (col: string) => `to_char(${col} at time zone ${TZ}, 'YYYY-MM-DD HH24:MI')`;
-const caseOf = (col: string, map: Record<string, string>) => `case ${col}::text ${Object.entries(map).map(([k, v]) => `when '${k}' then '${v}'`).join(' ')} else ${col}::text end`;
+const caseOf = (col: string, map: Record<string, string>) => `case ${col}::text ${Object.entries(map).map(([k, v]) => `when '${k}' then '${v.replace(/'/g, "''")}'`).join(' ')} else ${col}::text end`;
+/** #206 역할 칸은 그 회사의 역할 이름(내보낼 때 채움) */
+const ROLE_CASE = '{{ROLE_CASE}}';
 const MB = 1024 * 1024;
 const partMax = () => Math.max(1, Number(process.env.COMPANY_EXPORT_PART_MB) || 1024) * MB;
 const budgetMs = () => Math.max(10, Number(process.env.COMPANY_EXPORT_BUDGET_S) || 120) * 1000;
@@ -38,7 +42,7 @@ function guard(u: SessionUser) {
 
 // ---------------- 영역별 CSV ----------------
 const AREAS: { file: string; label: string; sql: string }[] = [
-  { file: '사람.csv', label: '사람', sql: `select u.name as "이름", u.email as "이메일", u.title as "직함", u.phone as "전화", ${caseOf('u.role', ROLE_LABEL)} as "역할",
+  { file: '사람.csv', label: '사람', sql: `select u.name as "이름", u.email as "이메일", u.title as "직함", u.phone as "전화", ${ROLE_CASE} as "역할",
       ${caseOf('u.status', { active: '사용 중', invited: '초대함', left: '퇴사', disabled: '정지' })} as "상태", ${T('u.created_at')} as "가입", ${T('u.last_login_at')} as "마지막 로그인"
     from users u where u.tenant = $1 and u.deleted_at is null and not u.is_demo order by u.created_at` },
   { file: '조직.csv', label: '조직', sql: `select o.name as "이름", ${caseOf('o.type', UNIT_TYPE_LABEL)} as "종류", p.name as "상위 조직", case when o.active then '사용' else '사용 안 함' end as "상태"
@@ -246,7 +250,9 @@ async function buildPart(sql: Sql, row: Row) {
       const listed = await listFiles(sql, row.tenant, row.opts);
       const areas: { file: string; label: string; rows: number }[] = [];
       const csvs: { file: string; data: Buffer }[] = [];
-      for (const a of AREAS) {
+      const roleCase = caseOf('u.role', (await termsOf(row.tenant, sql).catch(() => termsFor(row.tenant))).role);
+      for (const a0 of AREAS) {
+        const a = { ...a0, sql: a0.sql.replace(ROLE_CASE, roleCase) };
         const r = await areaCsv(sql, row.tenant, a).catch(async (e) => { await logError(`companyExport:${a.file}`, e, { tenant: row.tenant }); return null; });
         if (!r) continue; // 표가 없는 오래된 DB 등 — 빼고 계속(목록에 없음)
         areas.push({ file: a.file, label: a.label, rows: r.rows }); csvs.push({ file: a.file, data: r.data });

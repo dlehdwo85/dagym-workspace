@@ -24,9 +24,10 @@ before(async () => {
 after(async () => { srv?.proc.kill(); await sql?.end(); });
 
 describe('범용화 2단계 용어 사전', () => {
-  test('다짐(기본 회사): 지금 표현 그대로 · 역할 이름 바꾸기 400 · 저장한 것이 있어도 읽지 않음', async () => {
+  test('다짐(기본 회사): 지금 표현 그대로 · #206(대표 12/05) 역할 이름만 바꿀 수 있음(다른 낱말·권한은 그대로) · 비우면 지금 이름', async () => {
     const v = await ctx.owner.ok('GET', '/api/org/terms');
-    assert.equal(v.fixed, true);
+    assert.equal(v.fixed, false);
+    assert.equal(v.defaults.admin, '본사 관리자', '기본 회사의 기본 이름 = 지금 이름');
     assert.deepEqual(v.terms.role, { owner: '대표', admin: '본사 관리자', dept_lead: '부서 책임자', site_manager: '현장 관리자', staff: '직원' });
     assert.deepEqual(v.terms.unit, { hq: '본사', department: '부서', branch: '지점', site: '위탁운영 현장' });
     assert.deepEqual([v.terms.event.vacation, v.terms.event.half_day, v.terms.event.outside, v.terms.event.business_trip, v.terms.contactOrg], ['연차', '반차', '외근', '출장', '회사·단지']);
@@ -34,10 +35,17 @@ describe('범용화 2단계 용어 사전', () => {
     assert.deepEqual(v.terms.example, { quickTask: '예: 다음 주 금요일까지 홍길동 본부장한테 푸르지오 비교 파일 검수받고 보고하라고 해 줘', voiceTask: '금요일까지 홍길동 두정점 원판 수량 파악, 중요',
       assistReply: '예: 견적서 첨부해서 관리소장님께 회신 써줘', honorific: '관리소장님', contactTags: '고객, 관리소', aiChip: '3분기 매출 현장별로 엑셀 만들어줘', person: '홍길동', profileKey: 'dagym', upperLead: '본부장' });
     assert.equal(v.terms.base, true);
-    const r = await ctx.owner.req('PUT', '/api/org/terms', { role: { admin: '점장' } });
-    assert.equal(r.status, 400); assert.match(msg(r), /역할 이름은 바꾸지 않습니다/);
-    await sql`insert into app_settings (key, value) values ('terms:default', ${sql.json({ role: { admin: '끼어든 이름' } })}) on conflict (key) do update set value = excluded.value`;
-    assert.equal((await ctx.owner.ok('GET', '/api/org/terms')).terms.role.admin, '본사 관리자', '기본 회사는 보관 값을 읽지 않음');
+    // 직원은 못 바꿈 · 대표는 바꿈 → 역할 이름만 바뀌고 본사·위탁운영 현장·연차·예시는 그대로 · 서버 안내 문구에도 새 이름
+    assert.equal((await ctx.staffA.client.req('PUT', '/api/org/terms', { role: { admin: '점장' } })).status, 403);
+    const sv = await ctx.owner.ok('PUT', '/api/org/terms', { role: { site_manager: '지점장' } });
+    assert.equal(sv.terms.role.site_manager, '지점장'); assert.equal(sv.terms.role.admin, '본사 관리자');
+    assert.equal(sv.terms.base, true); assert.equal(sv.terms.unit.site, '위탁운영 현장'); assert.equal(sv.terms.event.vacation, '연차'); assert.equal(sv.terms.example.honorific, '관리소장님');
+    const p0 = await ctx.staffA.client.req('POST', '/api/projects', { name: '직원이 만드는 프로젝트', orgUnitId: ctx.siteA });
+    assert.equal(p0.status, 403); assert.equal(msg(p0), '프로젝트는 지점장 이상이 만들 수 있습니다');
+    // 겹치는 이름 400 · 비우면 지금 이름으로
+    assert.equal((await ctx.owner.req('PUT', '/api/org/terms', { role: { admin: '지점장' } })).status, 400);
+    const back = await ctx.owner.ok('PUT', '/api/org/terms', { role: { site_manager: null } });
+    assert.equal(back.terms.role.site_manager, '현장 관리자');
     await sql`delete from app_settings where key = 'terms:default'`;
     // 서버 안내 문구·권한 배지 설명·초대 화면도 예전 글자 그대로
     const p = await ctx.staffA.client.req('POST', '/api/projects', { name: '직원이 만드는 프로젝트', orgUnitId: ctx.siteA });
