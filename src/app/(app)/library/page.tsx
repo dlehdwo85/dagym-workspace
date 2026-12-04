@@ -467,7 +467,7 @@ export default function LibraryPage() {
           )}
           {lastMove && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card border border-line bg-white px-3 py-2 text-xs text-ink-2" data-testid="folder-move-done">
-              <span>"{lastMove.folder}" 폴더를 {lastMove.to}(으)로 옮겼습니다 — 자료 {lastMove.moved}개.</span>
+              <span>{`"${lastMove.folder}" 폴더를 ${lastMove.to}(으)로 옮겼습니다 — 자료 ${lastMove.moved}개.`}</span>
               <button className="hit ml-auto font-semibold text-ink underline" onClick={() => undoFolderMove(lastMove.id)} data-testid="folder-move-undo"><Undo2 className="mr-0.5 inline size-3.5 align-[-2px]" />되돌리기</button>
               <button className="hit" onClick={() => setLastMove(null)} aria-label="안내 닫기"><X className="size-3.5" /></button>
             </div>
