@@ -35,8 +35,9 @@ export async function leaveUser(actor: SessionUser, id: string, i: z.infer<typeo
   let handover: Awaited<ReturnType<typeof doHandover>> | null = null;
   const memoMod = await import('./memos');
   const seenSecrets = await memoMod.secretMemosSeenBy(tenantOf(actor), id); // #1135 2단계: 인수인계로 만든 사람이 바뀌기 전에
+  const leftTeams = await teamSnapshot(sql, id); // #215 퇴사 당시 소속 팀(팀 소속은 아래에서 지워짐)
   await sql.begin(async (tx) => {
-    await tx`update users set status = 'left', left_at = ${date}, left_by = ${actor.id}, rejoin_until = ${plusDays(date, 30)}, updated_at = now() where id = ${id}`;
+    await tx`update users set status = 'left', left_at = ${date}, left_by = ${actor.id}, rejoin_until = ${plusDays(date, 30)}, left_teams = ${tx.json(leftTeams as never)}, updated_at = now() where id = ${id}`;
     await tx`update sessions set revoked_at = now() where user_id = ${id} and revoked_at is null`;
     await tx`update push_subscriptions set disabled_at = now() where user_id = ${id} and disabled_at is null`;
     await tx`update invitations set revoked_at = now() where user_id = ${id} and accepted_at is null and revoked_at is null`;
@@ -49,12 +50,21 @@ export async function leaveUser(actor: SessionUser, id: string, i: z.infer<typeo
     await tx`delete from chat_members where user_id = ${id}`;
     await tx`delete from team_members where user_id = ${id}`;
     await tx`delete from team_view_grants where user_id = ${id}`;
-    await audit(tx, actor.id, 'user.leave', 'user', id, { date, name: cur.name }, ip);
+    await audit(tx, actor.id, 'user.leave', 'user', id, { date, name: cur.name, teams: leftTeams.map((t) => t.path) }, ip);
   });
   if (i.toUserId && i.items?.length) handover = await doHandover(actor, id, { toUserId: i.toUserId, items: i.items }, ip);
   // #1135 2단계: 그 사람이 볼 수 있던 주요 메모 → 맡을 사람별 '비밀번호 바꾸기' 업무(값은 넣지 않음). 실패해도 퇴사 처리는 끝난 것으로
   const passwordTasks = await memoMod.passwordChangeTasks(actor, { id, name: cur.name }, seenSecrets, i.toUserId ?? null, ip).catch(() => ({ tasks: 0, memos: seenSecrets.length, failed: true }));
   return { ok: true, leftAt: date, rejoinUntil: plusDays(date, 30), handover, passwordTasks };
+}
+
+/** #215 퇴사 당시 소속 팀 — 주 소속 먼저, '부서 › 팀' 경로까지(보관한 팀 빼고) */
+type TeamSnap = { id: string; name: string; path: string; primary: boolean };
+async function teamSnapshot(sql: ReturnType<typeof db>, id: string): Promise<TeamSnap[]> {
+  return sql<TeamSnap[]>`select t.id, t.name, tp.path, tm.is_primary as primary from team_members tm join teams t on t.id = tm.team_id and not t.archived
+    join lateral (with recursive up as (select t.id, t.parent_id, t.name::text as path union all select p.id, p.parent_id, p.name || ' › ' || up.path from teams p join up on p.id = up.parent_id)
+      select path from up where parent_id is null limit 1) tp on true
+    where tm.user_id = ${id} order by tm.is_primary desc, tp.path`;
 }
 
 /** 인수인계 항목: key → 라벨·개수 SQL·이전 SQL */
@@ -95,6 +105,13 @@ const ITEMS: Record<string, { label: string; count: (sql: ReturnType<typeof db>,
 };
 const n = (r: { n: number }[]) => Number(r[0]?.n ?? 0);
 
+/** #215 퇴사자 표 '아직 넘기지 않은 자료' — 사람별 남은 항목(짧은 이름·개수). 목록 화면용(권한 검사는 부르는 쪽) */
+const SHORT: Record<string, string> = { tasks: '업무', requested: '요청한 업무', collab: '참여 업무', recurring: '반복 업무', approvals: '결재', leads: '영업', events: '일정', contacts: '연락처', memos: '메모', projects: '프로젝트' };
+export async function leftItemCounts(ids: string[]): Promise<Record<string, { key: string; label: string; count: number }[]>> {
+  const sql = db();
+  return Object.fromEntries(await Promise.all(ids.map(async (id) => [id, (await Promise.all(Object.entries(ITEMS).map(async ([key, it]) => ({ key, label: SHORT[key] ?? it.label, count: await it.count(sql, id) })))).filter((x) => x.count > 0)] as const)));
+}
+
 export async function handoverSummary(actor: SessionUser, id: string) {
   await (await import('./menuPerms')).requireMenu(actor, 'admin_users', 'view');
   const sql = db(); await assertHomeUser(actor, id, sql);
@@ -127,17 +144,20 @@ export async function doHandover(actor: SessionUser, id: string, i: z.infer<type
 export async function rejoinUser(actor: SessionUser, id: string, ip: string | null) {
   await requireEdit(actor);
   const sql = db(); await assertHomeUser(actor, id, sql);
-  const [u] = await sql<{ status: string; rejoin_until: string | null; name: string }[]>`select status, rejoin_until::text, name from users where id = ${id}`;
+  // #215: 지운 계정(deleted_at)은 어떤 길로도 되살리지 않는다
+  const [u] = await sql<{ status: string; rejoin_until: string | null; name: string }[]>`select status, rejoin_until::text, name from users where id = ${id} and deleted_at is null`;
   if (!u) throw notFound('사용자가 없습니다');
   if (u.status !== 'left') throw badRequest('퇴사 처리된 계정만 복직할 수 있습니다');
-  if (!u.rejoin_until || u.rejoin_until < ymd(new Date())) throw badRequest('복직 기한(퇴사일부터 30일)이 지났습니다 — 새로 초대해 주세요');
+  // #215(대표 12/05): 복직 기한(30일)이 지나도 대표·관리자는 [다시 들이기] — 같은 계정을 되살려 기록을 잇는다(그 이메일은 퇴사자 계정이 쥐고 있어 새 초대가 안 되므로)
+  const late = !u.rejoin_until || u.rejoin_until < ymd(new Date());
+  if (late && !isAdmin(actor)) throw badRequest('복직 기한(퇴사일부터 30일)이 지났습니다 — 대표·관리자가 [다시 들이기]로 같은 계정을 되살릴 수 있습니다');
   await (await import('./plans')).assertSeat(tenantOf(actor)); // 요금제 인원 안에서만 복직
   await sql.begin(async (tx) => {
-    await tx`update users set status = 'active', left_at = null, left_by = null, rejoin_until = null, updated_at = now() where id = ${id}`;
+    await tx`update users set status = 'active', left_at = null, left_by = null, rejoin_until = null, left_teams = null, updated_at = now() where id = ${id}`;
     await tx`update google_calendar_links set status = 'active' where user_id = ${id} and status = 'paused'`;
-    await audit(tx, actor.id, 'user.rejoin', 'user', id, { name: u.name }, ip);
+    await audit(tx, actor.id, 'user.rejoin', 'user', id, { name: u.name, ...(late ? { late: true } : {}) }, ip);
   });
-  return { ok: true };
+  return { ok: true, late };
 }
 
 /**
@@ -145,11 +165,14 @@ export async function rejoinUser(actor: SessionUser, id: string, ip: string | nu
  * 지우면: 로그인 막힘 · 이메일 비움(같은 이메일로 다시 초대·가입 가능) · 이름 '삭제된 계정' · 소속·팀·대화방·소셜 연결·세션 정리 · 사용자 목록에서 사라짐.
  * 지난 업무·댓글 기록은 '삭제된 계정'으로 남는다. 되돌릴 수 없음 — 감사 기록에 원래 이름·이메일·상태를 남긴다.
  * 남긴 자료가 있으면 지우지 않고 '퇴사로 처리하세요'(이미 퇴사면 '[인수인계]로 넘긴 뒤').
+ * #215(대표 12/05): 퇴사 처리한 계정만 지운다(재직 중·사용 중지는 '먼저 퇴사 처리'). 예외: 한 번도 들어오지 않은 초대 계정(초대 중·초대 취소됨).
  */
-type DelUser = { id: string; name: string; email: string; status: string; role: string; is_demo: boolean };
+type DelUser = { id: string; name: string; email: string; status: string; role: string; is_demo: boolean; never_joined: boolean };
 async function deleteTarget(actor: SessionUser, id: string, sql: ReturnType<typeof db>) {
   await assertHomeUser(actor, id, sql);
-  const [u] = await sql<DelUser[]>`select id, name, email, status, role, coalesce(is_demo, false) as is_demo from users where id = ${id} and deleted_at is null`;
+  // #215 한 번도 들어오지 않은 초대 계정 = 초대 중이거나 '초대 취소됨'(비밀번호·로그인 기록 없음) — 일한 적이 없으니 퇴사 없이 바로 삭제 가능
+  const [u] = await sql<DelUser[]>`select id, name, email, status, role, coalesce(is_demo, false) as is_demo,
+    (status = 'invited' or (status = 'disabled' and password_hash is null and last_login_at is null)) as never_joined from users where id = ${id} and deleted_at is null`;
   if (!u) throw notFound('사용자가 없습니다');
   const items: { key: string; label: string; count: number }[] = [];
   for (const [key, it] of Object.entries(ITEMS)) { const c = await it.count(sql, id); if (c > 0) items.push({ key, label: it.label, count: c }); }
@@ -159,6 +182,8 @@ async function deleteTarget(actor: SessionUser, id: string, sql: ReturnType<type
   if (u.id === actor.id) blockers.push('본인 계정은 지울 수 없습니다');
   if (u.role === 'owner') blockers.push('대표 계정은 지울 수 없습니다 — 먼저 다른 권한으로 바꾸세요');
   if (u.is_demo) blockers.push('심사용 체험 계정은 여기서 지우지 않습니다');
+  // #215(대표 12/05): 계정 삭제는 퇴사자만 — 재직 중(사용 중지 포함)이면 먼저 퇴사 처리. 퇴사자 정보는 지우지 않고 남겨 둘 수도 있다
+  if (u.status !== 'left' && !u.never_joined) blockers.push('먼저 퇴사 처리하세요 — 계정 삭제는 퇴사자만 할 수 있습니다');
   const hint = items.length ? (u.status === 'left' ? '남긴 자료를 [인수인계]로 넘긴 뒤 삭제할 수 있습니다' : '남긴 자료가 있어 삭제할 수 없습니다 — 퇴사로 처리하세요') : null;
   return { u, items, blockers, hint, canDelete: !blockers.length && !items.length };
 }

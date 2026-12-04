@@ -70,7 +70,7 @@ test('① 계정 삭제 — 남긴 자료 0만 · 대표·관리자만 · 다른
   assert.deepEqual(ck.items.map((x) => [x.key, x.count]), [['tasks', 1]]);
   assert.match(ck.hint, /퇴사로 처리하세요/);
   const no = await ctx.owner.req('POST', `/api/admin/users/${id}/delete`, {});
-  assert.equal(no.status, 400); assert.match(no.body.error.message, /퇴사로 처리하세요/);
+  assert.equal(no.status, 400); assert.match(no.body.error.message, /먼저 퇴사 처리하세요/); // #215 재직 중이면 퇴사 먼저
   // 직원·현장 관리자는 못 봄·못 지움(사용자 관리 메뉴가 없으면 404, 조회만이면 403) · 다른 회사 대표는 404
   const denied = (st) => assert.ok([403, 404].includes(st), `막혀야 함: ${st}`);
   denied((await ctx.staffA.client.req('GET', `/api/admin/users/${id}/delete`)).status);

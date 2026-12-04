@@ -49,15 +49,14 @@ describe('퇴사 처리·인수인계·복직', () => {
     assert.equal((await ctx.owner.req('POST', `/api/admin/users/${P.gone.id}/leave`, {})).status, 400, '이미 퇴사');
   });
 
-  test('남은 항목 인수인계(퇴사 뒤): 받을 사람 검증·항목 없음 400 — 복직은 30일 안에만, 복직하면 다시 사용 중', async () => {
+  test('남은 항목 인수인계(퇴사 뒤): 받을 사람 검증·항목 없음 400 — 복직은 30일 안(지나면 대표·관리자 다시 들이기), 복직하면 다시 사용 중', async () => {
     assert.equal((await ctx.owner.req('POST', `/api/admin/users/${P.gone.id}/handover`, { toUserId: P.gone.id, items: ['tasks'] })).status, 400);
     assert.equal((await ctx.owner.req('POST', `/api/admin/users/${P.gone.id}/handover`, { toUserId: ctx.staffA.id, items: ['nope'] })).status, 400);
     const r = await ctx.owner.ok('POST', `/api/admin/users/${P.gone.id}/handover`, { toUserId: ctx.staffB.id, items: ['events', 'projects'] });
     assert.deepEqual(r.counts, { events: 0, projects: 0 });
     await sql`update users set rejoin_until = '2000-01-01' where id = ${P.gone.id}`;
-    assert.equal((await ctx.owner.req('POST', `/api/admin/users/${P.gone.id}/rejoin`, {})).status, 400, '기한 지남');
-    await sql`update users set rejoin_until = (now() at time zone 'Asia/Seoul')::date + 5 where id = ${P.gone.id}`;
-    await ctx.owner.ok('POST', `/api/admin/users/${P.gone.id}/rejoin`, {});
+    // #215: 기한이 지나도 대표·관리자는 [다시 들이기](같은 계정 되살림) — 관리자가 아닌 경우는 leave-215 시험
+    assert.equal((await ctx.owner.ok('POST', `/api/admin/users/${P.gone.id}/rejoin`, {})).late, true, '기한 지남 = 다시 들이기');
     const u = (await ctx.owner.ok('GET', '/api/admin/users')).users.find((x) => x.id === P.gone.id);
     assert.deepEqual([u.status, u.left_at], ['active', null]);
     const c = new Client('gone2'); await c.ok('POST', '/api/auth/login', { email: 'gone@dagym.test', password: 'gone-pass-1234' });

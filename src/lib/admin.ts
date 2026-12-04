@@ -80,6 +80,8 @@ export async function inviteUser(actor: SessionUser, i: z.infer<typeof inviteInp
   if (existing[0] && existing[0].status === 'active') throw conflict('이미 활성 사용자입니다');
   const tn = tenantOf(actor);
   if (existing[0]) { const [et] = await sql<{ tenant: string }[]>`select tenant from users where id = ${existing[0].id}`; if (!homeTenants(actor).includes(et.tenant)) throw conflict('이미 다른 곳에서 쓰는 이메일입니다'); }
+  // #215: 퇴사자 계정이 쥔 이메일은 새로 초대하지 않고 같은 계정을 되살린다 — 다른 회사 계정이면 바로 위에서 막힘(초대하면 수락 때 '비활성화된 계정'으로 막힘)
+  if (existing[0]?.status === 'left') throw conflict('퇴사 처리된 계정의 이메일입니다 — 사용자·권한 › 퇴사자에서 [복직]·[다시 들이기]로 같은 계정을 되살려 주세요');
   const units = i.orgUnitIds.length ? await sql`select id from org_units where id = any(${i.orgUnitIds}::uuid[]) and tenant = any(${homeTenants(actor)})` : [];
   if (units.length !== i.orgUnitIds.length) throw badRequest('없는 조직이 포함되어 있습니다');
   // V10 요금제 사용자 수 (이미 초대 중인 사람을 다시 초대하는 건 셈하지 않음)

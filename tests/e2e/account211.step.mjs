@@ -78,7 +78,8 @@ export async function account211({ owner, sql, BASE, SHOTS }) {
   const lrow = lt.locator('tr').filter({ hasText: '정리퇴사211' }); await lrow.waitFor();
   assert.equal((await lrow.getByTestId('user-status').innerText()).trim(), `퇴사(${today.slice(5).replace('-', '/')})`);
   assert.match(await lrow.getByTestId('user-rejoin-until').innerText(), /30일 남음/);
-  assert.equal((await lrow.getByTestId('user-handover-to').innerText()).trim(), '아직 안 함');
+  assert.equal((await lrow.getByTestId('user-handover-to').innerText()).trim(), '넘길 자료 없음'); // #215 남긴 자료 0 · 아직 넘기지 않음
+  assert.equal((await lrow.getByTestId('user-left-teams').innerText()).trim(), '소속 팀 없음', '#215 퇴사 당시 팀(소속 없이 초대한 사람)');
   await lrow.getByTestId('user-handover').waitFor(); await lrow.getByTestId('user-rejoin').waitFor();
   assert.match(await owner.getByTestId('left-toggle').innerText(), /퇴사자 \d+명/);
   await clean('퇴사자 탭 1366');
@@ -104,24 +105,38 @@ export async function account211({ owner, sql, BASE, SHOTS }) {
   const [gone] = await sql`select name, deleted_at from users where id = ${leaverId}`;
   assert.ok(gone.deleted_at); assert.equal(gone.name, '삭제된 계정');
 
-  // ① 남긴 자료가 있으면 못 지움 → 항목·개수 + [퇴사 처리]
+  // #215(대표 12/05) 재직 중인 사람 줄에는 [계정 삭제]가 없음 — [퇴사 처리]만(먼저 퇴사)
   const busyId = await invite('busy211@e2e-211.test', '정리막힘211', true);
   const [hq] = await sql`select id from org_units where tenant = 'default' and type = 'hq' and not is_demo order by sort limit 1`;
   assert.equal((await api('/api/tasks', { title: 'E2E 211 남긴 업무', assigneeId: busyId, orgUnitId: hq.id, approvalRequired: false })).status, 200);
   await owner.reload(); // API 로 초대·합류한 사람은 다시 불러와야 목록에 보임
   await owner.getByTestId('active-toggle').click();
   const brow = owner.locator('[data-testid="users"]:not([data-view="left"])').locator('tr').filter({ hasText: '정리막힘211' }); await brow.waitFor();
-  await brow.getByTestId('user-delete-open').click();
+  await brow.getByTestId('user-leave').waitFor();
+  assert.equal(await brow.getByTestId('user-delete-open').count(), 0, '#215 재직 중 줄에는 계정 삭제 없음');
+  const viaApi = await api(`/api/admin/users/${busyId}/delete`, {});
+  assert.equal(viaApi.status, 400); assert.match(JSON.stringify(viaApi.body), /먼저 퇴사 처리하세요/, 'API 도 막힘');
+  await brow.getByTestId('user-leave').click();
+  await owner.getByTestId('offboard').waitFor(); // [퇴사 처리] 창
+  await owner.keyboard.press('Escape');
+  await owner.getByTestId('offboard').waitFor({ state: 'detached' });
+  // ① 퇴사했어도 남긴 자료가 있으면 못 지움 → 퇴사자 줄 '아직 안 함 · 업무 1' · 삭제 창 항목·개수 + [인수인계]
+  assert.equal((await api(`/api/admin/users/${busyId}/leave`, {})).status, 200);
+  await owner.reload();
+  await owner.getByTestId('left-toggle').click();
+  const brow2 = owner.locator('[data-testid="users"][data-view="left"]').locator('tr').filter({ hasText: '정리막힘211' }); await brow2.waitFor();
+  assert.match((await brow2.getByTestId('user-handover-to').innerText()).trim(), /^아직 안 함 · 업무 1$/);
+  assert.equal(await brow2.getByTestId('user-left-items').getAttribute('data-n'), '1');
+  await brow2.getByTestId('user-delete-open').click();
   const bm = owner.locator('[data-testid="user-delete"][data-can="0"]'); await bm.waitFor();
-  assert.match(await bm.getByTestId('user-delete-items').innerText(), /퇴사로 처리하세요[\s\S]*담당 업무\(진행 중\)\s*1/);
+  assert.match(await bm.getByTestId('user-delete-items').innerText(), /인수인계\]로 넘긴 뒤[\s\S]*담당 업무\(진행 중\)\s*1[\s\S]*남겨 둘 수도/);
   assert.equal(await bm.getByTestId('user-delete-go').count(), 0, '지우기 단추 없음');
+  await bm.getByTestId('user-delete-handover').waitFor();
   await owner.waitForTimeout(300);
   await clean('계정 삭제 막힘 1366');
   await owner.screenshot({ path: `${SHOTS}/211-delete-blocked.png` });
-  await bm.getByTestId('user-delete-leave').click();
-  await owner.getByTestId('offboard').waitFor(); // [퇴사 처리] 창으로 이어짐
   await owner.keyboard.press('Escape');
-  await owner.getByTestId('offboard').waitFor({ state: 'detached' });
+  await bm.waitFor({ state: 'detached' });
   assert.equal((await sql`select deleted_at from users where id = ${busyId}`)[0].deleted_at, null);
 
   // ③-2 이 계정에 이메일 바꿔 넣기 — 예전 메일로 초대해 둔 계정(들어온 적 없음)
