@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { MediaFull, MediaThumb } from '@/components/MediaView';
 import { useBackClose } from '@/components/backClose';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, Building2, Check, ChevronRight, Download, ExternalLink, FilePenLine, FileSpreadsheet, FileText, Folder, FolderCheck, FolderInput, FolderPlus, FolderTree, Image as ImageIcon, LayoutGrid, Library, List, Loader2, Lock, Pencil, Search, ShieldAlert, Trash2, Undo2, Upload, User, Users, X } from 'lucide-react';
+import { ArrowLeft, Building2, Check, ChevronRight, Download, ExternalLink, FilePenLine, FileSpreadsheet, FileText, Folder, FolderCheck, FolderInput, FolderPlus, FolderSymlink, FolderTree, Image as ImageIcon, LayoutGrid, Library, List, Loader2, Lock, Pencil, Search, ShieldAlert, Trash2, Undo2, Upload, User, Users, X } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { useSession, useTerms } from '@/components/session';
 import { DropZone, PICK_MAX, UploadProgress, fileHash, putFile } from '@/components/upload';
@@ -131,6 +131,9 @@ export default function LibraryPage() {
   const [dlg, setDlg] = useState<null | { kind: 'new' | 'rename' | 'move' | 'doc'; value: string }>(null);
   const router = useRouter();
   const [permFolder, setPermFolder] = useState<string | null>(null);
+  // #191 폴더 통째로 부서·팀으로 옮기기(대표·관리자) — 창 · 방금 옮긴 기록(되돌리기 띠)
+  const [moveFolder, setMoveFolder] = useState<string | null>(null);
+  const [lastMove, setLastMove] = useState<{ id: string; folder: string; to: string; moved: number } | null>(null);
   const [preview, setPreview] = useState<any[] | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -248,6 +251,13 @@ export default function LibraryPage() {
       if (dlg.kind === 'doc') { const r = await api('/api/library/docs', { body: { title: dlg.value.trim(), folder: cur, space: libSpace === 'all' ? 'work' : libSpace, ...scopeBody } }); setDlg(null); router.push(r.link); return; }
       setDlg(null); reload();
     } catch (er: any) { toast.error(er.message); }
+  }
+  async function undoFolderMove(id: string) {
+    try {
+      const r = await api<{ restored: number; skipped: number }>(`/api/library/folder-move/${id}/undo`, { body: {} });
+      toast.ok(r.skipped ? `되돌렸습니다 — ${r.restored}개(그 뒤 다른 곳으로 옮긴 ${r.skipped}개는 그대로)` : `되돌렸습니다 — ${r.restored}개`);
+      setLastMove((x) => (x?.id === id ? null : x)); reload();
+    } catch (e: any) { toast.error(e.message); }
   }
   async function deleteFolder() {
     if (!confirm(`"${cur}" 폴더를 지울까요? (빈 폴더만 지울 수 있습니다)`)) return;
@@ -464,6 +474,9 @@ export default function LibraryPage() {
             {canEditFolder && RANK[curInfo?.level ?? 'none'] >= RANK.delete && <Button size="sm" variant="ghost" onClick={() => setDlg({ kind: 'rename', value: nameOf(cur) })} data-testid="folder-rename"><Pencil />이름 바꾸기</Button>}
             {canEditFolder && RANK[curInfo?.level ?? 'none'] >= RANK.delete && <Button size="sm" variant="ghost" onClick={deleteFolder}><Trash2 />폴더 지우기</Button>}
             {cur && user.role === 'owner' && <Button size="sm" variant="ghost" onClick={() => setPermFolder(cur)} data-testid="folder-perms-open"><Lock />폴더 권한</Button>}
+            {cur && admin && rootsOn && !query && !review && (curRoot === 'company' || curRoot.startsWith('team:')) && roots.some((r) => r.kind !== 'mine' && r.key !== curRoot) && (
+              <Button size="sm" variant="ghost" onClick={() => setMoveFolder(cur)} data-testid="folder-move-open"><FolderSymlink />부서·팀으로 옮기기</Button>
+            )}
             {cur && (admin || data?.confEdit) && (
               <select className={cx(inputCls, 'h-8 !w-auto text-xs')} value={folders.find((f) => f.folder === cur) ? (secOf(cur) === 'public' ? '' : secOf(cur)) : ''} onChange={(e) => setFolderSec(e.target.value)} aria-label="폴더 보안 등급">
                 <option value="">등급: 상속·일반</option><option value="internal">등급: 내부</option><option value="confidential">등급: 기밀</option>
@@ -477,6 +490,13 @@ export default function LibraryPage() {
               <span>AI 확신이 70% 아래이거나 사진·영상이 문서 폴더에 있는 등 사람 확인이 필요한 자료입니다(60% 아래는 옮기지 않고 제안만). 폴더가 맞으면 <b>[정리 맞음]</b>, 아니면 <b>[제안대로 옮기기]</b>·<b>[옮기기]</b> — 옮긴 것은 다음 정리에 배웁니다.</span>
               <button className="hit ml-auto font-semibold underline" onClick={() => setSel(new Set(files.map((f) => f.id)))} data-testid="library-review-all">보이는 {files.length}개 모두 선택</button>
               {admin && <Button size="sm" variant="secondary" onClick={reclassEstimate} disabled={!!reBusy} data-testid="library-reclass">{reBusy ? <><Loader2 className="animate-spin" />{reBusy}</> : <><FolderTree />AI 로 다시 분류(미리보기)<AiMark /></>}</Button>}
+            </div>
+          )}
+          {lastMove && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card border border-line bg-white px-3 py-2 text-xs text-ink-2" data-testid="folder-move-done">
+              <span>{`"${lastMove.folder}" 폴더를 ${lastMove.to}(으)로 옮겼습니다 — 자료 ${lastMove.moved}개.`}</span>
+              <button className="hit ml-auto font-semibold text-ink underline" onClick={() => undoFolderMove(lastMove.id)} data-testid="folder-move-undo"><Undo2 className="mr-0.5 inline size-3.5 align-[-2px]" />되돌리기</button>
+              <button className="hit" onClick={() => setLastMove(null)} aria-label="안내 닫기"><X className="size-3.5" /></button>
             </div>
           )}
           {lastApplied && (
@@ -583,6 +603,8 @@ export default function LibraryPage() {
         )}
       </Modal>
       {permFolder && <FolderPerms folder={permFolder} onClose={() => setPermFolder(null)} />}
+      {moveFolder && <FolderMove folder={moveFolder} from={curRoot} roots={roots} onClose={() => setMoveFolder(null)} onUndo={undoFolderMove}
+        onDone={(r) => { setMoveFolder(null); setLastMove(r); const f = r.folder; pickRoot(r.toKey); setCur(f); }} />}
       <Modal open={!!viewer} onClose={() => setViewer(null)} title={viewer?.title ?? '자료'} wide>
         {viewer && (
           <div className="space-y-2" data-testid="library-viewer">
@@ -785,6 +807,82 @@ function FolderPerms({ folder, onClose }: { folder: string; onClose: () => void 
           </label>
         ))}
         <div className="flex justify-end"><Button variant="secondary" onClick={onClose}>닫기</Button></div>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * #191 폴더 통째로 부서·팀(또는 회사 공통)으로 옮기기 — 대표·관리자. 옮길 곳을 고르면 서버가 미리보기 숫자를 계산(아무것도 바꾸지 않음):
+ * 옮길 자료 · 남는 자료 · 등급을 올려 두는 자료 · 지금 보는 사람 → 옮긴 뒤 보는 사람(새로 보게 되는·못 보게 되는 사람). [옮기기] 뒤 [되돌리기]
+ */
+type MovePreview = { folder: string; from: { key: string; name: string }; to: { key: string; name: string }; files: number; subfolders: number; raised: number; keptTask: number; keptSpace: number;
+  permRules: number; mergeInto: number; sample: string[]; people: { before: number; after: number; gain: number; lose: number; gainNames: string[]; loseNames: string[] } | null };
+type MoveLog = { id: string; folder: string; from_name: string; to_name: string; moved: number; created_at: string; undone_at: string | null; created_by_name: string | null };
+function FolderMove({ folder, from, roots, onClose, onDone, onUndo }: { folder: string; from: string; roots: Root[]; onClose: () => void;
+  onDone: (r: { id: string; folder: string; to: string; toKey: string; moved: number }) => void; onUndo: (id: string) => Promise<void> }) {
+  const targets = roots.filter((r) => r.kind !== 'mine' && r.key !== from);
+  const [to, setTo] = useState(targets.find((r) => r.kind === 'team')?.key ?? targets[0]?.key ?? '');
+  const [pv, setPv] = useState<MovePreview | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { data: logs, reload: reloadLogs } = useApi<{ moves: MoveLog[] }>('/api/library/folder-move');
+  useEffect(() => {
+    if (!to) return;
+    let off = false; setPv(null); setErr('');
+    api<MovePreview>('/api/library/folder-move', { body: { from, to, folder, preview: true } }).then((r) => { if (!off) setPv(r); }).catch((e) => { if (!off) setErr(e.message); });
+    return () => { off = true; };
+  }, [to, from, folder]);
+  async function apply() {
+    setBusy(true);
+    try {
+      const r = await api<{ id: string; moved: number; skipped: number }>('/api/library/folder-move', { body: { from, to, folder } });
+      const name = targets.find((x) => x.key === to)?.name ?? '';
+      toast.ok(`"${folder}" 폴더를 ${name}(으)로 옮겼습니다 — ${r.moved}개`);
+      onDone({ id: r.id, folder, to: name, toKey: to, moved: r.moved });
+    } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+  }
+  const P = pv?.people;
+  return (
+    <Modal open onClose={onClose} title={`"${folder}" 폴더 통째로 옮기기`}>
+      <div className="space-y-3 text-sm" data-testid="folder-move">
+        <p className="text-xs text-ink-2">하위 폴더·자료가 같은 이름 그대로 옮겨 가고, 누가 보는지만 바뀝니다. 옮기기 전에 아래 숫자를 확인하세요. 옮긴 뒤 [되돌리기]로 원래대로 돌릴 수 있습니다.</p>
+        <Field label="옮길 곳">
+          <select className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} aria-label="옮길 곳" data-testid="folder-move-to">
+            {targets.map((r) => <option key={r.key} value={r.key}>{'\u00A0\u00A0'.repeat(r.depth)}{r.name}</option>)}
+          </select>
+        </Field>
+        {err && <ErrorBox error={{ message: err }} />}
+        {!pv && !err && <div className="flex items-center gap-2 text-xs text-ink-3"><Loader2 className="size-3.5 animate-spin" />미리보기 계산 중</div>}
+        {pv && (
+          <div className="space-y-1.5 rounded-card border border-line bg-slate-50 p-3" data-testid="folder-move-preview" data-files={pv.files} data-gain={P?.gain ?? 0} data-lose={P?.lose ?? 0}>
+            <p><b>{pv.from.name}</b> → <b>{pv.to.name}</b> · 자료 <b>{pv.files}개</b>{pv.subfolders ? ` · 하위 폴더 ${pv.subfolders}개` : ''}</p>
+            {P && <p data-testid="folder-move-people">보는 사람: 지금 <b>{P.before}명</b> → 옮긴 뒤 <b>{P.after}명</b></p>}
+            {P && P.gain > 0 && <p className="text-amber-800" data-testid="folder-move-gain">새로 보게 되는 사람 {P.gain}명: {P.gainNames.join(', ')}{P.gain > P.gainNames.length ? ` 외 ${P.gain - P.gainNames.length}명` : ''}</p>}
+            {P && P.lose > 0 && <p data-testid="folder-move-lose">못 보게 되는 사람 {P.lose}명: {P.loseNames.join(', ')}{P.lose > P.loseNames.length ? ` 외 ${P.lose - P.loseNames.length}명` : ''}</p>}
+            {(pv.keptTask > 0 || pv.keptSpace > 0) && <p className="text-xs text-ink-2">{[pv.keptTask ? `업무 첨부 ${pv.keptTask}개` : '', pv.keptSpace ? `영업·마케팅 자료 ${pv.keptSpace}개` : ''].filter(Boolean).join(' · ')}는 회사 공통에 그대로 둡니다(그 업무·공간을 보는 사람이 봄).</p>}
+            {pv.raised > 0 && <p className="text-xs text-ink-2">회사 폴더 보안 등급(내부·기밀)이 걸린 자료 {pv.raised}개는 옮기며 자료 등급을 그만큼 올려 둡니다.</p>}
+            {pv.mergeInto > 0 && <p className="text-xs text-ink-2">옮길 곳에 같은 이름 폴더가 있어 자료 {pv.mergeInto}개와 합쳐집니다.</p>}
+            {pv.permRules > 0 && <p className="text-xs text-ink-2">{pv.to.key === 'company' ? `회사 공통의 이 폴더에 걸린 역할별 폴더 권한 ${pv.permRules}개가 적용됩니다.` : `이 폴더의 역할별 폴더 권한 ${pv.permRules}개는 부서·팀 자료에는 쓰이지 않습니다(그 부서·팀 구성원 기준).`}</p>}
+            {pv.files === 0 && <p className="text-xs text-ink-2">자료 없이 빈 폴더만 옮깁니다.</p>}
+          </div>
+        )}
+        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>취소</Button>
+          <Button onClick={apply} disabled={!pv || busy} data-testid="folder-move-apply">{busy ? <><Loader2 className="animate-spin" />옮기는 중</> : '옮기기'}</Button></div>
+        {!!logs?.moves.length && (
+          <div className="border-t border-line pt-2" data-testid="folder-move-log">
+            <p className="mb-1 text-xs font-semibold text-ink-2">최근 폴더 옮기기</p>
+            <ul className="space-y-1">
+              {logs.moves.slice(0, 5).map((m) => (
+                <li key={m.id} className="flex items-center gap-2 text-xs text-ink-2">
+                  <span className="min-w-0 flex-1 truncate">{m.folder} · {m.from_name} → {m.to_name} · {m.moved}개 · {fmtDateTime(m.created_at)}</span>
+                  {m.undone_at ? <span className="shrink-0 text-ink-3">되돌림</span>
+                    : <button className="hit shrink-0 font-semibold text-ink underline" onClick={async () => { await onUndo(m.id); reloadLogs(); }} data-testid="folder-move-log-undo">되돌리기</button>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </Modal>
   );

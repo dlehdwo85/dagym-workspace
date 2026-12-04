@@ -35,3 +35,19 @@ export function adminPageFor(path: string): AdminPage | null {
   return best;
 }
 export const ADMIN_MENU_KEYS = [...new Set(ADMIN_PAGES.map((p) => p.menu))];
+/**
+ * #185(대표 12/04 메뉴 대/소분류): 관리 메뉴 소분류 — 사이드바 '관리'와 휴대폰 더보기가 같은 이름·순서를 쓴다.
+ * 사이드바에 나오는 관리 화면(sidebar: true)은 모두 여기 한 묶음에 들어 있어야 한다(시험이 확인). 빠진 화면은 화면에서 맨 끝 묶음으로 보낸다.
+ */
+export const ADMIN_GROUPS: { key: string; label: string; hrefs: string[] }[] = [
+  { key: 'people', label: '사람·조직', hrefs: ['/admin/users', '/admin/attendance', '/admin/approval-settings'] },
+  { key: 'money', label: '계약·매출', hrefs: ['/contracts', '/agreements', '/revenue', '/reports'] },
+  { key: 'company', label: '회사 설정', hrefs: ['/admin/company', '/admin/mail', '/admin/usage', '/admin/ai-logs', '/admin/ops', '/admin/audit'] },
+];
+/** 관리 메뉴 줄을 소분류로 나눈다(줄이 없는 묶음은 빼고, 어느 묶음에도 없는 줄은 맨 끝 묶음에) */
+export function groupAdmin<T extends { href: string }>(items: T[]): { key: string; label: string; items: T[] }[] {
+  const out = ADMIN_GROUPS.map((g) => ({ key: g.key, label: g.label, items: g.hrefs.map((h) => items.find((n) => n.href === h)).filter((n): n is T => !!n) }));
+  const used = new Set(out.flatMap((g) => g.items.map((n) => n.href)));
+  out[out.length - 1].items.push(...items.filter((n) => !used.has(n.href)));
+  return out.filter((g) => g.items.length > 0);
+}

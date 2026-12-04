@@ -80,8 +80,8 @@ const COLS = `f.id, f.scope, f.share, f.team_id, f.folder, f.security, f.securit
 export type Security = 'public' | 'internal' | 'confidential';
 export const SEC_RANK: Record<Security, number> = { public: 0, internal: 1, confidential: 2 };
 export const SEC_LABEL: Record<Security, string> = { public: '일반', internal: '내부', confidential: '기밀' };
-const maxSec = (a: Security, b: Security): Security => (SEC_RANK[a] >= SEC_RANK[b] ? a : b);
-type SecCtx = { folders: { folder: string; security: Security }[]; internal: boolean; confidential: boolean; confEdit: boolean };
+export const maxSec = (a: Security, b: Security): Security => (SEC_RANK[a] >= SEC_RANK[b] ? a : b);
+export type SecCtx = { folders: { folder: string; security: Security }[]; internal: boolean; confidential: boolean; confEdit: boolean };
 /** 사람의 등급 열람 권한 + 회사의 폴더 등급 (서버 강제 — AI 도구도 이 검사를 거친다) */
 export async function secCtx(u: SessionUser): Promise<SecCtx> {
   const [folders, internal, conf] = await Promise.all([
@@ -90,7 +90,7 @@ export async function secCtx(u: SessionUser): Promise<SecCtx> {
   return { folders, internal: RANK[internal] >= RANK.view, confidential: RANK[conf] >= RANK.view, confEdit: RANK[conf] >= RANK.edit };
 }
 /** 폴더 등급: 자기와 모든 상위 폴더 설정 중 가장 높은 것 */
-function folderSec(c: SecCtx, folder: string): Security {
+export function folderSec(c: SecCtx, folder: string): Security {
   const parts = folder.split('/').filter(Boolean);
   let s: Security = 'public';
   for (let n = 1; n <= parts.length; n++) { const p = c.folders.find((x) => x.folder === parts.slice(0, n).join('/')); if (p) s = maxSec(s, p.security); }
@@ -146,10 +146,10 @@ async function secAudit(u: SessionUser, f: any, purpose: string) {
 }
 
 // ---------------- V13 4번 폴더 권한 ----------------
-type FolderPerm = { folder: string; role: string; level: string };
-const folderPerms = (u: SessionUser) => db()<FolderPerm[]>`select folder, role, level from library_folder_perms where tenant = ${tenantOf(u)}`;
+export type FolderPerm = { folder: string; role: string; level: string };
+export const folderPerms = (u: SessionUser) => db()<FolderPerm[]>`select folder, role, level from library_folder_perms where tenant = ${tenantOf(u)}`;
 /** 폴더에 대한 실제 단계: 대표는 전부, 나머지는 min(메뉴 단계, 가장 가까운 상위 폴더 설정) */
-function folderLevelOf(role: Role, base: string, perms: FolderPerm[], folder: string) {
+export function folderLevelOf(role: Role, base: string, perms: FolderPerm[], folder: string) {
   if (role === 'owner') return base;
   const parts = folder.split('/').filter(Boolean);
   for (let n = parts.length; n >= 1; n--) {
@@ -516,6 +516,8 @@ export async function updateLibraryFile(u: SessionUser, id: string, i: z.infer<t
     const { audit } = await import('./log');
     await audit(sql, u.id, 'library.security_set', 'library_file', id, { from: f.security, to: i.security }, null);
   } else if (i.security && (await secCtx(u)).confEdit) confirmed = true; // 같은 등급 저장 = 확인
+  // #191: 회사 공통 → 부서·팀·내 파일로 옮기면 회사 폴더 등급(내부·기밀)을 파일 등급에 남김 — 팀·내 파일 목록은 파일 등급으로 거르므로(내리지 않음)
+  if (f.scope === 'company' && scope !== 'company') security = maxSec(security, folderSec(await secCtx(u), f.folder));
   await sql`update library_files set title = ${i.title ?? f.title}, folder = ${folder}, space = ${space}, scope = ${scope}, team_id = ${teamId}, tags = ${tags}, description = ${i.description !== undefined ? i.description : f.description},
     needs_review = false, security = ${security}, security_confirmed = ${confirmed}, updated_at = now(),
     organize_preview = null where id = ${id}`; // #166: [정리 맞음]·직접 옮김·이름 바꿈 = 사람이 확인 → 남은 AI 제안은 지움
