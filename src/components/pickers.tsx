@@ -2,7 +2,7 @@
 import { dtf } from '@/lib/dtf';
 import { RoleBadge } from '@/components/RoleBadge';
 import { useMemo, useState } from 'react';
-import { useMultiSite, useSession, useTerms } from './session';
+import { useMultiSite, useSession, useTaskPeople, useTerms, type TaskPerson } from './session';
 import { Modal, cx, inputCls } from './ui';
 import { HIDDEN_BRANDS } from '@/lib/types';
 import type { UnitType } from '@/lib/terms';
@@ -40,12 +40,14 @@ export function UnitSelect({ value, onChange, allowEmpty, id, className }: { val
 }
 
 /** exclude: 목록에서 뺄 사람(#475 공동 담당 추가 — 주 담당·이미 붙은 사람은 골라도 아무 일이 없으니 안 보임) */
-export function UserSelect({ value, onChange, placeholder = '담당자 없음', id, className, ariaLabel, exclude }: { value: string | null | undefined; onChange: (v: string | null) => void; placeholder?: string; id?: string; className?: string; ariaLabel?: string; exclude?: (string | null | undefined)[] }) {
+export function UserSelect({ value, onChange, placeholder = '담당자 없음', id, className, ariaLabel, exclude, ask }: { value: string | null | undefined; onChange: (v: string | null) => void; placeholder?: string; id?: string; className?: string; ariaLabel?: string; exclude?: (string | null | undefined)[]; /** 대표 12/04: 업무 담당자 고르기 — 본사 사람(업무 요청 전용)도 목록에 */ ask?: boolean }) {
   const { dir } = useSession();
+  const taskPeople = useTaskPeople();
+  const list: TaskPerson[] = ask ? taskPeople : dir.users;
   return (
     <select id={id} className={className ?? inputCls} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} aria-label={ariaLabel}>
       <option value="">{placeholder}</option>
-      {dir.users.filter((u) => u.id === value || !exclude?.includes(u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}{u.title ? ` · ${u.title}` : ''}</option>)}
+      {list.filter((u) => u.id === value || !exclude?.includes(u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}{u.title ? ` · ${u.title}` : ''}{u.ask ? ' (본사)' : ''}</option>)}
     </select>
   );
 }

@@ -99,7 +99,25 @@ export function taskVisibleSql(sql: Sql, u: SessionUser, units: string[] | null)
     or exists (select 1 from task_collaborators tc where tc.task_id = t.id and tc.user_id = ${u.id})
     or exists (select 1 from task_checklist_items ci where ci.task_id = t.id and ci.assignee_id = ${u.id})
     or ${companyShareTaskSql(sql, u)}
+    or ${siteLeadSeesHqTaskSql(sql, u, units)}
   )`;
+}
+/**
+ * 대표 12/04 '본사가 현장 직원에게 준 업무를 팀장이 볼 수 있게': 내가 관리자(현장 관리자 이상)로 있는 **본사 아닌 조직**의 구성원이 담당(공동 담당 포함)이고,
+ * 요청자(없으면 만든 사람)가 본사 사람인 업무 — 업무가 본사 조직·본사 부서에 놓여 있어도 그 현장 관리자에게 보인다(보기·댓글만, 수정 권한은 그대로).
+ * 본사 사람 = 본사 조직(type='hq')·본사 부서(kind='hq') 구성원 또는 대표·관리자. 조직이 하나뿐인 회사는 '본사 아닌 조직'이 없어 해당 없음. 격리 팀원에게는 넓어지지 않음.
+ * (부서·팀 구조의 팀장은 leadOfInvolvedSql 로 이미 봄)
+ */
+export function siteLeadSeesHqTaskSql(sql: Sql, u: SessionUser, units: string[]) {
+  if (!atLeast(u, 'site_manager') || !units.length) return sql`false`;
+  const tn = tenantOf(u);
+  return sql`(not ${isolatedSql(sql, u)}
+    and exists (select 1 from memberships sm join org_units su on su.id = sm.org_unit_id
+      where sm.org_unit_id = any(${units}::uuid[]) and su.type <> 'hq' and su.tenant = ${tn} and sm.user_id <> ${u.id}
+        and (sm.user_id = t.assignee_id or exists (select 1 from task_assignees sx where sx.task_id = t.id and sx.user_id = sm.user_id)))
+    and exists (select 1 from users ru where ru.id = coalesce(t.requested_by, t.created_by) and ru.tenant = ${tn} and (ru.role in ('owner', 'admin')
+      or exists (select 1 from memberships rm join org_units ro on ro.id = rm.org_unit_id where rm.user_id = ru.id and ro.type = 'hq' and ro.tenant = ${tn})
+      or exists (select 1 from team_members rt join teams rk on rk.id = rt.team_id where rt.user_id = ru.id and rk.kind = 'hq' and not rk.archived and rk.tenant = ${tn}))))`;
 }
 
 /**
@@ -203,7 +221,8 @@ export async function taskPerms(u: SessionUser, t: TaskAccessRow, sql: Sql = db(
     if ((await teamTaskLevel(u, r.team_id, sql)) !== 'none') { collabSeen = true; break; }
   }
   // #1129 회사 전체 공유(회사 설정 또는 이 업무만) — 보기·댓글만 넓어짐(수정은 위 규칙 그대로)
-  const companyShared = async () => (await sql`select 1 from tasks t where t.id = ${t.id} and ${companyShareTaskSql(sql, u)}`).length > 0;
+  // 대표 12/04: 본사가 내 현장 직원에게 준 업무는 현장 관리자도 봄(보기만)
+  const companyShared = async () => (await sql`select 1 from tasks t where t.id = ${t.id} and (${companyShareTaskSql(sql, u)} or ${units === null ? sql`false` : siteLeadSeesHqTaskSql(sql, u, units)})`).length > 0;
   if (t.team_id) { // V14 8번 팀 업무: 보기는 팀 권한, 수정은 위 규칙
     const lv = await teamTaskLevel(u, t.team_id, sql);
     const [lead] = await sql`select 1 from team_members where team_id = ${t.team_id} and user_id = ${u.id} and is_lead`;

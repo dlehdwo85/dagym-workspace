@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, broadcastRefresh, useApi } from './client';
 import { Button, Field, Modal, cx, fmtMinutes, inputCls, toast, todayStr } from './ui';
 import { UserSelect } from './pickers';
-import { BellChip, RepeatChip, noteAway, quickDueChoices, voiceInput } from './TaskQuick';
+import { BellChip, RepeatChip, ReviewChip, noteAway, quickDueChoices, voiceInput } from './TaskQuick';
 import { LibraryPickModal } from './Attachments';
 import { VoiceButton } from './voice';
 import { parseTaskText } from '@/lib/nlparse';
@@ -15,7 +15,7 @@ import { AiMark } from '@/components/ui';
 import { AI_ACCEPT, uploadToLibrary } from './libraryUpload';
 import { DropZone } from './upload';
 import { TimePick } from './DateTimePickers';
-import { useSession, useTerms } from './session';
+import { useSession, useTaskPeople, useTerms } from './session';
 import { MEETING_WORDS } from './MeetingDialog';
 
 export interface QuickDefaults { dueTime?: string; projectId?: string; orgUnitId?: string; dueDate?: string; parentId?: string; assigneeId?: string; sectionId?: string; title?: string; description?: string }
@@ -98,7 +98,8 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
   // 배정 경고: 담당자의 마감일 회의·남은 가용 시간
   const avail = useApi<{ days: any[] }>(open && f.assigneeId && f.dueDate ? `/api/availability?userId=${f.assigneeId}&date=${f.dueDate}` : null, [f.assigneeId, f.dueDate]);
   const day = avail.data?.days?.[0];
-  const who = dir.users.find((x) => x.id === f.assigneeId)?.name;
+  const taskPeople = useTaskPeople(); // 대표 12/04: 담당자 고르기에는 본사 사람도(업무 요청)
+  const who = taskPeople.find((x) => x.id === f.assigneeId)?.name;
   const parsed = (f.title ?? '').trim().length > 3 ? parseTaskText(f.title, dir.users, todayStr(), projects.data?.projects ?? []) : null;
   // 검수 20: 인식 결과는 "적용" 없이 바로 칩에 반영, 저장할 때 제목에서 그 말을 뺀다 (✕ 로 끌 수 있음)
   const [noAuto, setNoAuto] = useState(false);
@@ -167,6 +168,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
             parentId: defaults?.parentId, orgUnitId: defaults?.orgUnitId,
             sectionId: f.projectId && f.projectId === defaults?.projectId ? defaults?.sectionId ?? null : null,
             approvalRequired: false,
+            reviewRequired: !!f.reviewRequired && [f.assigneeId, ...(f.more ?? [])].some((x: string) => !!x && x !== user.id), // 대표 12/04 결정 2): 요청자가 켠 업무만
           },
         });
       }
@@ -289,10 +291,11 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
           {/* 검수 20: 마감·담당·요청도 같은 칩 줄에 */}
           <label className="inline-flex items-center gap-1 text-[11px] text-ink-3">마감<input type="date" className="min-h-8 rounded-md border border-line bg-white px-1.5 text-xs text-ink" value={f.dueDate ?? ''} onChange={(e) => set('dueDate')(e.target.value)} aria-label="마감일" /></label>
           {f.dueDate && <TimePick className="min-h-8 rounded-md border border-line bg-white px-1.5 text-xs" value={f.dueTime} onChange={(v) => set('dueTime')(v ?? '')} ariaLabel="마감 시각" />}
-          <label className="inline-flex items-center gap-1 text-[11px] text-ink-3">담당<UserSelect className="min-h-8 max-w-[8.5rem] rounded-md border border-line bg-white px-1.5 text-xs text-ink" ariaLabel="담당자" value={f.assigneeId} onChange={set('assigneeId')} /></label>
+          <label className="inline-flex items-center gap-1 text-[11px] text-ink-3">담당<UserSelect className="min-h-8 max-w-[8.5rem] rounded-md border border-line bg-white px-1.5 text-xs text-ink" ariaLabel="담당자" value={f.assigneeId} onChange={set('assigneeId')} ask /></label>
           {/* 대표(10/16): 요청자 = 로그인한 사람 고정(고르는 칸 없음) */}
           <RepeatChip value={f.rrule ?? null} anchorDate={f.dueDate || null} onChange={set('rrule')} />
           <BellChip value={f.remind ?? null} onChange={set('remind')} />
+          {((f.assigneeId && f.assigneeId !== user.id) || (f.more ?? []).some((x: string) => x !== user.id)) && <ReviewChip value={!!f.reviewRequired} onChange={set('reviewRequired')} />}
         </div>
         {/* V6 13번: 다른 사람도 같은 업무를 각자 1건씩 (담당자별 묶음) → #475 여러 명 = 기본 함께 담당(공동 업무)
             327차(로컬 11/02 7 — 대표 '공동 업무를 만드는 길이 안 보인다'): 작은 글자 링크 대신 담당 칸 바로 아래 눈에 띄는 단추 + 2명 이상 고르면 '공동 업무 · n명이 함께 담당' 표시 */}
@@ -313,11 +316,11 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
                   <label className="flex items-center gap-1"><input type="radio" name="multiMode" checked={f.multiMode !== 'each'} onChange={() => set('multiMode')('together')} data-testid="multi-together" />함께 담당(업무 1개 · 각자 완료, 모두 끝나면 완료)</label>
                   <label className="flex items-center gap-1"><input type="radio" name="multiMode" checked={f.multiMode === 'each'} onChange={() => set('multiMode')('each')} data-testid="multi-each" />각자 1건씩(사람마다 따로)</label>
                 </div>
-                {dir.users.map((x) => {
+                {taskPeople.map((x) => {
                   const on = (f.more ?? []).includes(x.id) || x.id === f.assigneeId;
                   return <button key={x.id} type="button" aria-pressed={on} disabled={x.id === f.assigneeId}
                     onClick={() => set('more')(on ? (f.more ?? []).filter((y: string) => y !== x.id) : [...(f.more ?? []), x.id])}
-                    className={cx('rounded-full border px-2.5 py-1 text-xs font-medium', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-line bg-white text-ink-2')}>{x.name}</button>;
+                    className={cx('rounded-full border px-2.5 py-1 text-xs font-medium', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-line bg-white text-ink-2')}>{x.name}{x.ask ? ' (본사)' : ''}</button>;
                 })}
                 <button type="button" className="rounded-full px-2 py-1 text-xs text-ink-2 underline" onClick={() => set('more')(dir.users.filter((x) => x.id !== f.assigneeId).map((x) => x.id))}>전체 선택</button>
               </div>

@@ -13,8 +13,8 @@ import { DndContext, MouseSensor, PointerSensor, TouchSensor, rectIntersection, 
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import dynamic from 'next/dynamic';
 import { api, broadcastRefresh, useApi } from './client';
-import { useSalesTerms, useSession } from './session';
-import { CalendarDays as CalIcon, CalendarPlus, Camera, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, ClipboardCheck, Diamond, FileSpreadsheet, Flag, GanttChart, GripVertical, KanbanSquare, LayoutList, ListChecks, Lock, MapPin, MessageSquare, MoreHorizontal, Paperclip, Plus, Repeat, Search, SlidersHorizontal, Stamp, Trash2, Users, X } from 'lucide-react';
+import { useHqSet, useSalesTerms, useSession } from './session';
+import { Building2, CalendarDays as CalIcon, CalendarPlus, Camera, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, ClipboardCheck, CornerUpRight, Diamond, FileSpreadsheet, Flag, GanttChart, GripVertical, KanbanSquare, LayoutList, ListChecks, Lock, MapPin, MessageSquare, MoreHorizontal, Paperclip, Plus, Repeat, Search, ShieldCheck, SlidersHorizontal, Stamp, Trash2, Users, X } from 'lucide-react';
 import { FOLLOWUP_TAG } from '@/lib/check/tags';
 import { Avatar, BrandDot, Button, DueChip, Empty, ErrorBox, Modal, PriorityTag, STATUS_TONE, Skeleton, StatusBadge, cx, fmtDate, inputCls, toast, todayStr } from './ui';
 import { ReviewBox } from './ReviewBox';
@@ -730,6 +730,32 @@ function nextStatusOnCheck(t: Task, _role: string): TaskStatus {
   if (t.approval_line_id) return 'review';
   return 'done';
 }
+/**
+ * 대표 12/04 '업무에서 표기를 다르게' — 업무 줄 작은 표시(글자 칩은 줄당 최대 2개, 휴대폰은 아이콘만, 겹침 금지):
+ *  ① 검토 필수(끝나기 전까지) ② 요청 방향: 본사 → 현장 '본사 요청'(본사 사람에게는 흔한 일이라 숨김) · 현장 → 본사 '본사에 요청' ③ 부서·팀만 보는 업무 = 자물쇠(아이콘만).
+ * tight: 입찰 칩 등으로 이미 칩이 많은 줄은 아이콘만.
+ */
+function RowMarks({ t, tight }: { t: any; tight?: boolean }) {
+  const { user } = useSession();
+  const hq = useHqSet();
+  const from = t.requested_by ?? t.created_by;
+  const dir = !hq.size || !from || !t.assignee_id || from === t.assignee_id ? null
+    : hq.has(from) && !hq.has(t.assignee_id) ? (hq.has(user.id) ? null : 'down')
+    : !hq.has(from) && hq.has(t.assignee_id) ? 'up' : null;
+  const review = !!t.review_required && !t.approval_line_id && t.status !== 'done';
+  const lock = t.share === 'team';
+  if (!dir && !review && !lock) return null;
+  const chip = 'inline-flex h-[18px] shrink-0 items-center gap-0.5 rounded-full px-1.5 text-[10px] font-medium';
+  const txt = tight ? 'sr-only' : 'max-sm:sr-only';
+  return (
+    <>
+      {review && <span className={cx(chip, 'bg-amber-50 text-amber-800')} data-testid="row-mark-review" title="검토 필수 — 담당자가 끝내면 요청자가 확인해야 완료됩니다"><ShieldCheck className="size-3 shrink-0" aria-hidden /><span className={txt}>검토 필수</span></span>}
+      {dir === 'down' && <span className={cx(chip, 'bg-slate-100 text-ink-2')} data-testid="row-mark-dir" data-dir="down" title="본사에서 요청한 업무"><Building2 className="size-3 shrink-0" aria-hidden /><span className={txt}>본사 요청</span></span>}
+      {dir === 'up' && <span className={cx(chip, 'bg-sky-50 text-sky-800')} data-testid="row-mark-dir" data-dir="up" title="현장에서 본사에 요청한 업무"><CornerUpRight className="size-3 shrink-0" aria-hidden /><span className={txt}>본사에 요청</span></span>}
+      {lock && <span className="inline-flex shrink-0 text-ink-3" data-testid="row-mark-lock" title="부서·팀만 보는 업무"><Lock className="size-3" aria-hidden /><span className="sr-only">부서·팀만 보는 업무</span></span>}
+    </>
+  );
+}
 function TypeIcon({ t }: { t: Task }) {
   if (t.task_type === 'milestone') return <span title="마일스톤"><Diamond className="size-3.5 shrink-0 fill-violet-500 text-violet-500" /></span>;
   if (t.task_type === 'approval') return <span title="결재 업무"><Stamp className="size-3.5 shrink-0 text-amber-600" /></span>;
@@ -1417,6 +1443,7 @@ const ListRow = memo(function ListRow({ t, onPatch, onAck, handle, onMove, dragH
             {/* 대표(10/16): 제목은 한 줄 전체 폭·길면 … (두 줄은 목록이 길어져 눈이 피로) — 전체 제목은 줄을 눌러 상세에서 */}
             <TaskLink id={t.id} className={cx('min-w-0 text-sm font-medium text-ink hover:text-accent-600 hover:underline lg:min-w-[8rem]', sq ? 'line-clamp-2 whitespace-normal break-words' : 'truncate', t.status === 'done' && 'text-ink-3 line-through', myPartDone(t, user.id) && 'text-ink-3')}>{sq ? <Hi text={t.title} q={sq} /> : t.title}</TaskLink>
             <CarriedBadge t={t} />
+            <RowMarks t={t} tight={!!(t.sales_ref?.bidInfo || t.sales_ref?.kind === 'bid')} />
             {/* 380차 #1017(대표 11/07 '입찰과 본사 그리고 요청, 웹사이트, 문의, 다짐 표기를 없애고 현설과 입찰 마감'): 출처 칩(입찰·리드) 뺌 — 상세에 있음 */}
             {/* 344차(대표 11/02 #925): 발주처가 취소한 공고의 열린 업무 — '공고 취소' 빨간 칩(상세에서 [공고 취소로 완료]) */}
             {/* 380차 #1017: 입찰 업무 줄 = '현설 11/9 11시'(필수면 '필수', 3일 안 빨강, 지나면 회색) · '입찰 마감 11/16 17시' — 정시는 'n시', 분이 있으면 '11:30'(폭이 좁아서) */}
@@ -1473,6 +1500,8 @@ function BoardCard({ t }: { t: Task }) {
         <TypeIcon t={t} />
         <TaskLink id={t.id} className={cx('line-clamp-2 text-sm font-medium leading-snug text-ink hover:text-accent-600 hover:underline', t.status === 'done' && 'text-ink-3 line-through')}>{t.title}</TaskLink>
         <CarriedBadge t={t} />
+        <RowMarks t={t} tight />
+        <RowMarks t={t} tight />
       </div>
       <div className="mt-1.5"><Meta t={t} compact /></div>
       <div className="mt-2.5 flex items-center justify-between gap-2">

@@ -367,7 +367,32 @@ export async function directory(u: SessionUser, sql: Sql = db()) {
     group by u.id order by u.name`;
   // 브랜드(다짐·하이링크·바디랩)는 기존 회사 전용 — 다른 회사에는 보이지 않게(AI·음성 단어에도 섞이지 않음)
   const brands = tenantOf(u) === 'default' ? await sql`select id, name, color from brands order by sort` : [];
-  return { brands, orgUnits, users, accessibleUnitIds: units, isAdmin: isAdmin(u) };
+  return { brands, orgUnits, users, ...(await hqPeople(u, users.map((x) => x.id as string), sql)), accessibleUnitIds: units, isAdmin: isAdmin(u) };
+}
+
+/**
+ * 대표 12/04 '현장 직원이 본사 직원에게 업무를 요청할 수 있게 — 단, 본사 직원의 업무는 볼 수 없음':
+ *  - askUsers: 내 사람 목록(users)에 없는 본사 사람을 **업무 담당자 고르기 전용**으로 따로 내려 준다(이름·직책·역할만 — 메일·소속 없음).
+ *    users 는 그대로라 메시지·일정·자료의 사람 고르기에는 섞이지 않고, 그 사람의 업무·업무량도 그대로 안 보인다(업무 보기 조건·/api/availability 는 건드리지 않음).
+ *  - hqIds: 본사 사람 id(업무 줄의 '본사 요청'·'본사에 요청' 표시용) — 이름이 이미 보이는 사람들뿐이라 새로 드러나는 것은 없다.
+ * 본사 사람 = ① 본사(kind='hq') 부서 구성원 ② 조직(지점)을 여러 곳 쓰는 회사의 본사 조직(type='hq') 구성원 ③ ①②가 있는 회사의 대표·관리자.
+ * 조직이 하나뿐인 회사는 모두가 그 본사 조직 소속이라 ②를 쓰면 격리 팀에게 회사 전원이 보이므로 ①만 쓴다. 본사·현장 구분이 없는 회사는 둘 다 빈 목록.
+ */
+async function hqPeople(u: SessionUser, shown: string[], sql: Sql) {
+  if (u.isDemo) return { hqIds: [] as string[], askUsers: [] as { id: string; name: string; title: string | null; role: string }[] };
+  const t = tenantOf(u);
+  const rows = await sql<{ id: string; name: string; title: string | null; role: string; member: boolean }[]>`
+    with hq_team as (select hm.user_id from team_members hm join teams ht on ht.id = hm.team_id where ht.kind = 'hq' and not ht.archived and ht.tenant = ${t}),
+      hq_unit as (select mh.user_id from memberships mh join org_units oh on oh.id = mh.org_unit_id
+        where oh.type = 'hq' and oh.tenant = ${t} and oh.active and not oh.is_demo
+          and (select count(*) from org_units o2 where o2.tenant = ${t} and o2.active and not o2.is_demo) > 1)
+    select u.id, u.name, u.title, u.role, (u.id in (select user_id from hq_team) or u.id in (select user_id from hq_unit)) as member
+    from users u where u.status = 'active' and u.tenant = ${t} and not u.is_demo
+      and (u.id in (select user_id from hq_team) or u.id in (select user_id from hq_unit)
+        or (u.role in ('owner', 'admin') and (exists (select 1 from hq_team) or exists (select 1 from hq_unit))))
+    order by u.name`;
+  const seen = new Set(shown);
+  return { hqIds: rows.map((r) => r.id), askUsers: isAdmin(u) ? [] : rows.filter((r) => !seen.has(r.id)).map(({ id, name, title, role }) => ({ id, name, title, role })) };
 }
 
 /** 체험(격리) 계정 표시: 대표·본사 관리자가 아니고, 소속이 모두 격리 조직이면 is_demo — 화면·API 에서 그 조직 밖이 전혀 안 보인다 */
