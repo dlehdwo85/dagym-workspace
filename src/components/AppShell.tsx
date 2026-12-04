@@ -20,7 +20,7 @@ import { CaptureGuard } from './CaptureGuard';
 import { Onboarding } from './Onboarding';
 import { TourHost, restartTours } from './Tour';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useRef, useState, type ReactNode, type TouchEvent as RTouchEvent, type MouseEvent as RMouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent as RTouchEvent, type MouseEvent as RMouseEvent } from 'react';
 import { Activity, Images, Lock, NotebookPen, BarChart3, Bell, Briefcase, Building2, CalendarCheck, CalendarClock, CalendarDays, CalendarHeart, CalendarPlus, Camera, Check, ChevronDown, ChevronsUpDown, CircleCheck, ClipboardCheck, Compass, Contact, FileBarChart, FileSignature, FileText, FolderClock, FolderKanban, FolderPlus, Gauge, Globe, HelpCircle, History, House, Keyboard, Landmark, LayoutTemplate, Library, Link2, ListTodo, LogOut, Mail, Megaphone, MessageCircle, MessageSquareText, Network, PanelLeftClose, PanelLeftOpen, PenTool, Phone, Plus, QrCode, Rocket, ScrollText, Search, Send, Settings, SlidersHorizontal as SlidersIcon, SquarePen, Stamp, Star, Target, TrendingUp, type LucideIcon, Users, Workflow, X } from 'lucide-react';
 import { Video } from 'lucide-react'; // 12/04 화상회의 메뉴 아이콘(위 긴 줄과 따로 — 합칠 때 충돌 줄이기)
 import { SessionCtx, canManage, isAdminRole, type Sess } from './session';
@@ -81,6 +81,22 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const router = useRouter();
   // 302차 #862: 관리자가 휴대폰 브라우저·PC 에서 결제한 뒤 앱으로 돌아오면 다시 열지 않아도 읽기 전용 띠·체험 상태가 풀리게 — 앱이 앞으로 올 때 화면 정보 새로 읽기(20초에 한 번까지)
   useEffect(() => { let last = Date.now(); onAppActive(() => { if (Date.now() - last < 20_000) return; last = Date.now(); router.refresh(); }); }, [router]);
+  // #205(대표 12/05 '사용자를 추가했는데 업무 직원별에 안 보임'): 사람 목록(dir)은 처음 열 때 한 번만 받아 와서 새로 고침 전까지 옛 목록이었다 →
+  //   사람·부서·팀을 바꾸는 요청이 성공하면(client.ts dirChanged) 이 탭은 바로, 다른 탭은 BroadcastChannel 로 다시 불러오고(가려진 탭은 다음 포커스 때),
+  //   다른 사람이 바꾼 것은 포커스 때(5분에 한 번까지) 다시 불러온다
+  const [dir, setDir] = useState(session.dir);
+  useEffect(() => { setDir(session.dir); }, [session.dir]);
+  useEffect(() => {
+    let alive = true; let last = Date.now(); let stale = false;
+    const load = async () => { last = Date.now(); stale = false; try { const d = await api('/api/org'); if (alive && Array.isArray(d?.users)) setDir((cur) => ({ ...cur, ...d })); } catch { /* 다음 기회에 */ } };
+    const onDir = () => { if (document.visibilityState === 'hidden') { stale = true; return; } load(); };
+    const onFocus = () => { if (document.visibilityState !== 'hidden' && (stale || Date.now() - last > 300_000)) load(); };
+    let bc: BroadcastChannel | null = null;
+    try { bc = new BroadcastChannel('wos'); bc.onmessage = (e) => { if (e.data === 'dir') onDir(); }; } catch { /* 옛 브라우저 */ }
+    window.addEventListener('wos-dir', onDir); window.addEventListener('focus', onFocus); document.addEventListener('visibilitychange', onFocus);
+    return () => { alive = false; bc?.close(); window.removeEventListener('wos-dir', onDir); window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); };
+  }, []);
+  const sessionLive = useMemo<Sess>(() => (dir === session.dir ? session : { ...session, dir }), [session, dir]);
   const [unread, setUnread] = useState(0);
   // 394차(대표 11/13 '각 페이지별 알람이 보일 수 있도록'): 화면별 안 읽은 알림 수 — 메뉴·하단 탭 숫자, 화면 위 '이 화면 새 알림' 줄
   const [areas, setAreas] = useState<Record<string, number>>({});
@@ -429,7 +445,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const navRow = (n: NavItem) => (n.href === '/notifications' ? navLink(n, unread) : n.href === '/messages' ? navLink(n, chatUnread) : navLink(n, menuBadge(n.href), true, menuDot(n.href)));
 
   return (
-    <SessionCtx.Provider value={session}>
+    <SessionCtx.Provider value={sessionLive}>
       <div className="app-shell min-h-screen bg-canvas text-ink sm:flex" data-space={space} style={sm.bg ? { background: sm.bg } : undefined}>
         {/* 사이드바 (데스크톱) */}
         <aside className={cx('hidden shrink-0 flex-col border-r border-line bg-white text-slate-700 transition-[width] duration-150 sm:sticky sm:top-0 sm:flex sm:h-screen', collapsed ? 'w-[60px]' : 'w-60')} aria-label="사이드바">

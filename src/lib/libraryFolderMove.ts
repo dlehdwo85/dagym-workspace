@@ -146,7 +146,7 @@ async function plan(u: SessionUser, i: MoveIn, withPeople: boolean) {
     const childOf = (p: string) => { const rest = folder ? p.slice(folder.length + 1) : p; const seg = rest.split('/')[0]; return folder ? `${folder}/${seg}` : seg; };
     const m = new Map<string, number>();
     for (const f of movable) { if (f.folder === folder) direct++; else { const c = childOf(f.folder); m.set(c, (m.get(c) ?? 0) + 1); } }
-    for (const p of folderRows) if (p !== folder) { const c = childOf(p); if (!m.has(c)) m.set(c, 0); }
+    for (const p of folderRows) if (p !== folder && !(mode === 'whole' && onlyKept(p))) { const c = childOf(p); if (!m.has(c)) m.set(c, 0); } // 업무 첨부만 든 폴더는 남으므로 빼기 칸에 없음
     parts = [...m].map(([path, n]) => ({ path, name: path.split('/').pop()!, files: n, out: exclude.some((x) => under(path, x)) }))
       .sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true })).slice(0, 300);
   }

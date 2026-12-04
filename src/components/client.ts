@@ -89,7 +89,9 @@ export async function api<T = any>(url: string, opts: { method?: string; body?: 
   let lastErr: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      return await raw(url, method, opts.body, key, opts.signal);
+      const r = await raw(url, method, opts.body, key, opts.signal) as T;
+      if (method !== 'GET' && DIR_WRITES.test(url)) dirChanged();
+      return r;
     } catch (e) {
       lastErr = e;
       if (opts.signal?.aborted) throw e; // 부록 A2: 사용자가 멈춘 요청은 다시 보내지 않는다
@@ -170,6 +172,15 @@ export function useApi<T = any>(url: string | null, deps: unknown[] = []) {
     return () => window.removeEventListener('wos-refresh', h);
   }, [load]);
   return { data, error, loading, reload: load, setData };
+}
+
+/** #205(대표 12/05 '사용자를 추가했는데 업무 직원별에 안 보임'): 사람·조직·부서·팀·합류 승인을 바꾸는 요청 — 성공하면 열려 있는 화면의 사람 목록을 다시 불러온다 */
+const DIR_WRITES = /^\/api\/(admin\/(users|join|invitations|org-units|assignees)|teams)(\/|\?|$)/;
+/** 사람 목록(dir) 다시 불러오기 — 이 탭은 바로, 다른 탭은 BroadcastChannel 로(가려진 탭은 다음 포커스 때) */
+export function dirChanged() {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new Event('wos-dir'));
+  try { new BroadcastChannel('wos').postMessage('dir'); } catch {}
 }
 
 /** 다른 화면(목록·보드·캘린더)에도 변경을 즉시 반영 */

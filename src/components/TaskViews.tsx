@@ -316,12 +316,16 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
   // V14 34-보정: 기본 묶기는 PC·휴대폰 모두 담당자별(각 묶음 안은 마감 일시 오름차순 — 기본 정렬 'due'), 마감별은 묶기 메뉴에서 선택
   const group: GroupBy = groupPick || (curView === 'my' ? 'due' : 'assignee');
   const pickGroup = (g: GroupBy) => { setGroupPick(g); try { localStorage.setItem('wos_task_group', g); } catch {} };
-  // 상단 칩: 전체 · 내 업무 · 사람별 · 내가 요청한 업무 · 지연 · 이번 주 · 검토 대기. 사람 칩은 본사 사람(없으면 앞쪽 5명)
-  const hqIds = new Set(dir.orgUnits.filter((o) => o.type === 'hq').map((o) => o.id));
-  const people = (() => {
-    const hq = dir.users.filter((u) => u.org_unit_ids?.some((id) => hqIds.has(id)));
-    return (hq.length ? hq : dir.users).slice(0, 5);
-  })();
+  // 상단 칩: 전체 · 내 업무 · 사람별 · 내가 요청한 업무 · 지연 · 이번 주 · 검토 대기. 사람 칩은 본사 사람(없으면 회사 사람)
+  // #205(대표 12/05 '본사에 추가한 팀장이 직원별에 안 보임'): 본사 판정을 서버 한 곳(dir.hqIds = 본사 부서 구성원 + 지점을 여러 곳 쓰는 회사의 본사 조직 + 대표·관리자)으로 맞추고,
+  //   묶음은 본사 사람 전원(업무 0건이어도 — 예전 앞 5명 제한 없앰), 칩은 앞 5명 + [+n명] 펼치기
+  const hqSet = useHqSet();
+  const [peopleOpen, setPeopleOpen] = useState(false);
+  const hqPeople = hqSet.has(sess.user.id) ? dir.users.filter((u) => hqSet.has(u.id)) : []; // 현장 직원 화면은 예전처럼 내 사람 목록 기준
+  const peopleAll = hqPeople.length ? hqPeople : dir.users;
+  const groupPeople = hqPeople.length ? hqPeople : dir.users.slice(0, 5); // 본사·현장 구분 없는 회사는 예전처럼 앞 5명만 빈 묶음
+  const people = peopleOpen ? peopleAll : peopleAll.filter((u, i) => i < 5 || u.id === filters.assigneeId);
+  const peopleMore = peopleAll.length - people.length;
   const views: [string, string][] = [['', '전체'], ['my', '내 업무'], ['requested', '내가 요청한 업무'], ['overdue', '지연'], ['week', '이번 주'], ['review', '검토 대기'], ['extend', '연장 요청'], ['done', '완료']];
   const teamList = useApi<{ teams: { id: string; name: string; color?: string; kind?: string; parent_path?: string | null; parent_name?: string | null; visible?: boolean }[] }>('/api/teams'); // V14 8번 팀 필터
   const teamChips = (teamList.data?.teams ?? []).filter((t) => t.visible !== false); // 대표 10/20 4): 팀별 보기 칩 — 볼 수 있는 팀만
@@ -431,6 +435,10 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
                   </button>
                 );
               })}
+              {(peopleMore > 0 || peopleOpen) && peopleAll.length > 5 && (
+                <button type="button" data-testid="people-more" aria-expanded={peopleOpen} onClick={() => setPeopleOpen(!peopleOpen)}
+                  className="inline-flex h-8 shrink-0 items-center rounded-full bg-slate-100 px-3 text-[13px] text-ink-2 transition hover:bg-slate-200">{peopleOpen ? '접기' : `+${peopleMore}명`}</button>
+              )}
             </div>
           </div>
         )}
@@ -544,7 +552,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
           {mode === 'list' && (projectId ? <SectionedList projectId={projectId} sections={sections} tasks={tasks} onPatch={onPatch} reloadSections={sectionsApi.reload} reloadTasks={reload} />
             : curView === 'done' ? <DoneArchive thisMonth={tasks} filterQs={new URLSearchParams(Object.entries({ assigneeId: filters.assigneeId, teamId: filters.teamId, projectId: fixed?.projectId }).filter(([, v]) => v) as [string, string][]).toString()} onPatch={onPatch} />
             : <GroupedTasks tasks={tasks} group={group} view={curView} assigneeFilter={filters.assigneeId || null} onPatch={onPatch} onAcked={reload}
-                people={people} sortBy={sortBy} onSort={pickSort} onReorder={reorder}
+                people={groupPeople} sortBy={sortBy} onSort={pickSort} onReorder={reorder}
                 top={adding ? <InlineAddTask key={addKey} autoFocus defaultAssignee={filters.assigneeId || undefined} onEscape={() => setAdding(false)} placeholder="업무 이름 입력 후 Enter — 저장하고 다음 줄, Esc 로 끝내기" /> : null} />)}
           {mode === 'board' && projectId && (
             <div className="flex items-center gap-2 text-sm text-ink-2">열 기준
