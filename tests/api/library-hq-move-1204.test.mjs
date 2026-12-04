@@ -85,6 +85,12 @@ describe('#197 회사 공통 전체 → 본사', () => {
     const pv2 = await ctx.owner.ok('POST', '/api/library/folder-move', { mode: 'whole', from: 'company', to: `team:${T.hq}`, exclude: ['브랜드'], skipDirect: true, preview: true });
     assert.equal(pv2.files, 3); assert.equal(pv2.excluded, 2);
     assert.deepEqual(pv2.parts.filter((p) => p.out).map((p) => p.name), ['브랜드']);
+    // [모두 끄기]: 미리보기는 0개로(오류 아님 — 다시 켤 수 있게) · 그대로 [옮기기]는 막음
+    const off = { mode: 'whole', from: 'company', to: `team:${T.hq}`, exclude: pv.parts.map((p) => p.path), skipDirect: true };
+    const pv3 = await ctx.owner.ok('POST', '/api/library/folder-move', { ...off, preview: true });
+    assert.deepEqual([pv3.files, pv3.subfolders, pv3.excluded], [0, 0, 5]);
+    const no = await ctx.owner.req('POST', '/api/library/folder-move', off);
+    assert.equal(no.status, 400); assert.match(no.body.error.message, /옮길 것이 없습니다/);
     assert.deepEqual(await sql`select id, scope, team_id, folder, security, conf_candidate from library_files order by id`, t0, '미리보기는 바꾸지 않음');
     assert.equal((await sql`select count(*)::int n from library_folder_moves`)[0].n, 0);
   });

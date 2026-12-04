@@ -118,7 +118,7 @@ async function plan(u: SessionUser, i: MoveIn, withPeople: boolean) {
   // 전체 옮기기: 영업·마케팅 공간 폴더(맨 위 '영업'·'마케팅')의 빈 폴더 행은 그 공간 것이라 그대로 둠
   const folderRows = allRows.map((r) => r.path).filter((p) => p && !(mode === 'whole' && spaceForFolder(p)));
   if (mode === 'folder' && !files.length && !folderRows.length) throw notFound('폴더가 없습니다');
-  if (mode === 'whole' && !moving.length && !folderRows.length && !keepTask.length && !keepSpace.length) throw notFound('옮길 자료가 없습니다');
+  if (mode === 'whole' && !movable.length && !folderRows.length && !keepTask.length && !keepSpace.length) throw notFound('옮길 자료가 없습니다'); // 체크를 모두 끈 미리보기는 0개로 보여 줌(다시 켤 수 있게)
   // 옮길 빈 폴더 행 — 뺀 폴더와 그 위 폴더(뺀 것이 남아 있으니)는 원래 곳에 둠
   const partial = exclude.length > 0 || skipDirect;
   // 업무 첨부·영업/마케팅 자료만 남는 폴더(옮길 자료 없음)도 원래 곳에 둠 — 옮겨 간 곳에 빈 폴더로 생기지 않게
@@ -190,6 +190,7 @@ export async function previewFolderMove(u: SessionUser, i: MoveIn) {
 export async function applyFolderMove(u: SessionUser, i: MoveIn, ip: string | null = null) {
   const p = await plan(u, i, true);
   const { sql, t, mode, folder, from, to, items } = p;
+  if (!items.length && !p.removed.length && (mode !== 'folder' || p.summary.exclude.length > 0 || p.summary.skipDirect)) throw badRequest('옮길 것이 없습니다 — 체크를 하나 이상 켜세요'); // 모두 끈 채 [옮기기]
   const like = likeUnder(folder);
   const res = await sql.begin(async (tx) => {
     const moved: { id: string; security: Security; raised: Security | null }[] = [];
