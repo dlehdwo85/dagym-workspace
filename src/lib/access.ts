@@ -64,9 +64,19 @@ export async function accessibleUnitIds(u: SessionUser, sql: Sql = db()): Promis
   return rows.map((r) => r.id);
 }
 
-/** 메뉴 권한 단계를 SQL 안에서 (사람별 예외 → 등급 설정 → 기본값). 동기 함수(taskVisibleSql)에서 쓰려고 */
+/**
+ * 메뉴 권한 단계를 SQL 안에서 (사람별 예외 → 속한 부서·팀 권한 묶음 중 높은 쪽 → 등급 설정 → 기본값). 동기 함수(taskVisibleSql)에서 쓰려고.
+ * #216 2단계: menuPerms.resolveLevel 과 같은 규칙 — 묶음 없는 팀·묶음에 없는 메뉴 = 역할 기본, 대표·관리자는 묶음을 타지 않는다
+ */
 function menuLevelSql(sql: Sql, u: SessionUser, menu: string, def: string) {
-  return sql`coalesce((select level from menu_user_perms where menu = ${menu} and user_id = ${u.id}), (select level from menu_role_perms_t where tenant = ${tenantOf(u)} and menu = ${menu} and role = ${u.role}), ${def})`;
+  const role = () => sql`coalesce((select level from menu_role_perms_t where tenant = ${tenantOf(u)} and menu = ${menu} and role = ${u.role}), ${def})`;
+  if (u.role === 'owner' || u.role === 'admin') return sql`coalesce((select level from menu_user_perms where menu = ${menu} and user_id = ${u.id}), ${role()})`;
+  return sql`coalesce((select level from menu_user_perms where menu = ${menu} and user_id = ${u.id}),
+    (select mlx.lv from (select coalesce(mlb.levels->>${menu}, ${role()}) as lv from team_members mlm
+        join teams mlt on mlt.id = mlm.team_id and not mlt.archived and mlt.tenant = ${tenantOf(u)}
+        left join perm_bundles mlb on mlb.id = mlt.bundle_id and not mlb.archived where mlm.user_id = ${u.id}) mlx
+      order by case mlx.lv when 'delete' then 3 when 'edit' then 2 when 'view' then 1 when 'use' then 1 else 0 end desc limit 1),
+    ${role()})`;
 }
 const TEAM_DEF: Record<string, [string, string]> = { owner: ['edit', 'edit'], admin: ['edit', 'edit'], dept_lead: ['view', 'none'], site_manager: ['view', 'none'], staff: ['view', 'none'] };
 

@@ -28,7 +28,7 @@ export async function ui213({ owner, sql, BASE, SHOTS }) {
       await owner.goto(`${BASE}/admin/users`);
       await owner.getByTestId('users').waitFor();
       const t = await tabsInfo();
-      assert.equal(t.n, 4, '대표 계정 탭 4개(#216 사람·부서·팀·메뉴 권한·자동 담당)');
+      assert.equal(t.n, 4, '대표 계정 탭 4개(#216 사람·부서·팀·권한 묶음·자동 담당)');
       assert.equal(t.display, 'grid', `${w}: 격자`);
       assert.equal(t.rows, 2, `${w}: 2×2 두 줄`);
       assert.deepEqual(t.wrapped, [], `${w}: 탭 글자 줄바꿈·잘림 없음`);

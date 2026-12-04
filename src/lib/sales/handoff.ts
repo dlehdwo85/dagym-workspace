@@ -35,7 +35,8 @@ export async function handoffPeople(u: SessionUser, kind?: string | null) {
   return { people, me: u.id, suggested: rule && people.some((p) => p.id === rule.userId) ? rule.userId : null, suggestedByRule: rule?.ruleId ?? null };
 }
 export async function handoff(u: SessionUser, i: z.infer<typeof handoffInput>, via?: import('./bidTasks').HandoffVia) {
-  // 결정 15-35(대표 10/26 17:00): 입찰 공고는 리드를 만들지 않고 입찰 업무로(bidTasks.handoffBid) — 아래는 현장 영업(신규단지·시설·협력사) → 리드
+  // #216 2단계 세부 줄 '영업: 입찰·영업 넘기기' — 영업 공간이 없으면 지금처럼 404, 있으면 이 줄이 '안 보임'일 때 403
+  await assertSpace(u, 'sales'); await (await import('../menuPerms')).requireUse(u, 'sales_handoff');
   if (i.kind === 'bid') return (await import('./bidTasks')).handoffBid(u, { id: i.id, assigneeIds: i.assigneeIds, note: i.note }, via);
   await assertSpace(u, 'sales'); const t = tenantOf(u); const sql = db();
   if (BASE_ONLY_TBLS.has(ITEM_TBL[i.kind]) && !ownsMoved(t)) throw notFound('대상을 찾을 수 없습니다'); // 413차: 옮겨 온 신규 현장·협력사 등록은 기본 회사만

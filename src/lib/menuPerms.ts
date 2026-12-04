@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { db, type Sql } from './db';
-import { forbidden, notFound } from './errors';
+import { badRequest, forbidden, notFound } from './errors';
 import { audit } from './log';
 import { tenantOf, type Role, type SessionUser } from './types';
 
@@ -47,17 +47,37 @@ export const MENUS = {
   agreements: { label: '계약 관리(계약서 보관·만료 알림)', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
   // #1135(대표 11/23): 메모·주요 메모 — 메뉴는 기본 모두 사용, 무엇을 보는지는 메모마다 정한 사람만(대표·관리자도 자동 열람 없음)
   memos: { label: '메모(주요 메모 포함)', levels: ['none', 'use'], defaults: { owner: 'use', admin: 'use', dept_lead: 'use', site_manager: 'use', staff: 'use' } },
+  // #216 2단계(데스크톱 12/05 질문 3 · 대표 '추천대로') 영업·마케팅 세부 줄 — 공간(영업·마케팅)을 쓰는 사람 중 누가 이 일을 하는지. 기본값 = 지금 동작(바뀐 사람 0)
+  mkt_approve: { label: '마케팅: 게시물 승인·수정 요청', levels: ['none', 'use'], defaults: { owner: 'use', admin: 'use', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
+  mkt_ads: { label: '마케팅: 광고 집행(세팅안 승인·켜기·끄기·예산)', levels: ['none', 'use'], defaults: { owner: 'use', admin: 'use', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
+  sales_handoff: { label: '영업: 입찰·영업 넘기기', levels: ['none', 'use'], defaults: { owner: 'use', admin: 'use', dept_lead: 'use', site_manager: 'use', staff: 'use' } },
 } as const;
 export type MenuKey = keyof typeof MENUS;
-export const LEVEL_LABEL: Record<string, string> = { none: '끔', view: '조회', edit: '조회·편집', use: '사용', delete: '삭제까지' };
-/** 메뉴별 단계 이름 (자료실은 "올리기·수정") */
-export const levelLabel = (menu: string, lv: string) => (menu === 'library' && lv === 'edit' ? '올리기·수정' : menu.startsWith('reassign') || menu === 'send_external' ? (lv === 'use' ? '켬' : '끔') : menu === 'assistant' ? (lv === 'use' ? '사용' : '끔') : LEVEL_LABEL[lv] ?? lv);
+/** #216 2단계(데스크톱 12/05): 단계 이름 = 안 보임 / 보기 / 쓰기 / 관리 (켜고 끄는 메뉴는 켬·끔) */
+export const LEVEL_LABEL: Record<string, string> = { none: '안 보임', view: '보기', edit: '쓰기', use: '켬', delete: '관리' };
+/** 메뉴별 단계 이름 (자료실 쓰기는 "올리기·수정", 켜고 끄는 메뉴는 켬/끔) */
+export const levelLabel = (menu: string, lv: string) => {
+  const lvls = (MENUS as Record<string, { levels: readonly string[] }>)[menu]?.levels;
+  if (lvls && !lvls.includes('view')) return lv === 'none' ? '끔' : '켬'; // 켜고 끄는 메뉴(재배정·외부 발송·AI 비서·세부 줄 등)
+  if (menu === 'library' && lv === 'edit') return '올리기·수정';
+  return LEVEL_LABEL[lv] ?? lv;
+};
+/** 권한 묶음 화면의 메뉴 묶음(관리 · 업무 · 영업·마케팅 세부) — 표 순서 */
+export const MENU_GROUPS: { key: string; label: string; menus: MenuKey[] }[] = [
+  { key: 'admin', label: '관리', menus: ['admin_users', 'company', 'usage', 'ops', 'team_reports', 'revenue', 'ai_logs', 'agreements', 'mail_settings', 'attendance_admin', 'check_report'] },
+  { key: 'work', label: '업무', menus: ['team_tasks', 'team_tasks_all', 'reassign', 'reassign_requester', 'reassign_handoff', 'library', 'library_internal', 'confidential', 'notices', 'send_external', 'check_guide', 'check_run', 'assistant', 'memos'] },
+  { key: 'salesmkt', label: '영업·마케팅 세부', menus: ['sales_handoff', 'mkt_approve', 'mkt_ads'] },
+];
 export const RANK: Record<string, number> = { none: 0, view: 1, use: 1, edit: 2, delete: 3 };
 const topLevel = (menu: MenuKey) => MENUS[menu].levels[MENUS[menu].levels.length - 1] as string;
  /** 개인 공간(1인)에서는 관리·회사 메뉴를 숨긴다 */
 const PERSONAL_OFF = new Set<string>(['team_reports', 'revenue', 'admin_users', 'ops', 'ai_logs', 'team_tasks', 'team_tasks_all', 'reassign_requester', 'reassign_handoff']);
 const ROLES: Role[] = ['owner', 'admin', 'dept_lead', 'site_manager', 'staff'];
 
+/** 회사 기능·체험·개인 공간 때문에 꺼진 메뉴인지(권한 표와 상관없이) — menuLevels 가 묶음 계산을 건너뛸 때 */
+function gatedOff(u: SessionUser, menu: MenuKey) {
+  return menu === 'revenue' || menu.startsWith('check_') || (!!u.personal && PERSONAL_OFF.has(menu));
+}
 export async function menuLevel(u: SessionUser, menu: MenuKey, sql: Sql = db()): Promise<string> {
   if (u.isDemo && menu === 'revenue') return 'none';
   // 범용화 S-02(대표 11/13 승인): 예전엔 'ops' 도 여기서 막아 다른 회사는 대표조차 조직 구성·공휴일·결재선·결재 양식·결재 설정을 열 수 없었다(대표 예외보다 먼저 막힘).
@@ -66,14 +86,44 @@ export async function menuLevel(u: SessionUser, menu: MenuKey, sql: Sql = db()):
   if (menu.startsWith('check_') && !(await (await import('./features')).featureOn(tenantOf(u), 'check', sql))) return 'none'; // #1181 회사별 기능 켜기: 점검을 끈 회사는 대표도 메뉴·API 모두 없음
   if (u.personal && PERSONAL_OFF.has(menu)) return 'none'; // 개인 공간: 관리 메뉴 숨김
   if (u.role === 'owner' && !u.isDemo) return topLevel(menu); // 대표 본인 권한은 끌 수 없다(잠김 방지)
-  const [o] = await sql<{ level: string }[]>`select level from menu_user_perms where menu = ${menu} and user_id = ${u.id}`;
-  if (o) return o.level;
-  const [r] = await sql<{ level: string }[]>`select level from menu_role_perms_t where tenant = ${tenantOf(u)} and menu = ${menu} and role = ${u.role}`;
-  return r?.level ?? MENUS[menu].defaults[u.role];
+  return resolveLevel(menu, await permCtx(u, sql)).level;
+}
+
+/**
+ * #216 2단계 권한 계산 재료(한 번에 읽음): 개인 지정 · 역할 기본(회사 설정) · 속한 부서·팀(보관 안 한 것)의 권한 묶음.
+ * 묶음 없는 팀 = 역할 기본. 대표·관리자는 묶음을 타지 않는다(teams 를 비움).
+ */
+export type PermCtx = { role: Role; lock: boolean; personal: Record<string, string>; roleSet: Record<string, string>; teams: { teamId: string; team: string; bundleId: string | null; bundle: string | null; levels: Record<string, string> | null }[] };
+export async function permCtx(u: { id: string; role: Role; tenant?: string | null; isDemo?: boolean | null }, sql: Sql = db()): Promise<PermCtx> {
+  const t = tenantOf(u);
+  const [r] = await sql<{ personal: Record<string, string>; role_set: Record<string, string>; teams: PermCtx['teams'] }[]>`select
+    (select coalesce(jsonb_object_agg(p.menu, p.level), '{}') from menu_user_perms p where p.user_id = ${u.id}) as personal,
+    (select coalesce(jsonb_object_agg(rp.menu, rp.level), '{}') from menu_role_perms_t rp where rp.tenant = ${t} and rp.role = ${u.role}) as role_set,
+    (select coalesce(jsonb_agg(jsonb_build_object('teamId', tb.id, 'team', tb.name, 'bundleId', b.id, 'bundle', b.name, 'levels', b.levels) order by tb.name), '[]')
+       from team_members tm join teams tb on tb.id = tm.team_id and not tb.archived and tb.tenant = ${t}
+       left join perm_bundles b on b.id = tb.bundle_id and not b.archived where tm.user_id = ${u.id}) as teams`;
+  return { role: u.role, lock: u.role === 'owner' && !u.isDemo, personal: r?.personal ?? {}, roleSet: r?.role_set ?? {}, teams: u.role === 'owner' || u.role === 'admin' ? [] : (r?.teams ?? []) };
+}
+export type LevelSource = 'owner' | 'personal' | 'bundle' | 'role';
+/** 메뉴 하나의 단계와 출처: 개인 지정 > 속한 팀 묶음 중 높은 쪽(묶음 없는 팀은 역할 기본) > 역할 기본 */
+export function resolveLevel(menu: MenuKey, c: PermCtx): { level: string; source: LevelSource; via: { team: string; bundle: string }[]; roleLevel: string } {
+  const lvls = MENUS[menu].levels as readonly string[];
+  const roleLevel = (lvls.includes(c.roleSet[menu]) ? c.roleSet[menu] : null) ?? (MENUS[menu].defaults as Record<string, string>)[c.role] ?? 'none';
+  if (c.lock) return { level: topLevel(menu), source: 'owner', via: [], roleLevel: topLevel(menu) }; // 대표 본인은 끌 수 없다(잠김 방지)
+  const p = c.personal[menu];
+  if (p && lvls.includes(p)) return { level: p, source: 'personal', via: [], roleLevel };
+  if (!c.teams.length || !c.teams.some((x) => x.levels)) return { level: roleLevel, source: 'role', via: [], roleLevel };
+  const cand = c.teams.map((x) => { const v = x.levels?.[menu]; return v && lvls.includes(v) ? { level: v, team: x.team, bundle: x.bundle! } : { level: roleLevel, team: x.team, bundle: null as string | null }; });
+  const best = Math.max(...cand.map((x) => RANK[x.level] ?? 0));
+  const top = cand.filter((x) => (RANK[x.level] ?? 0) === best);
+  const level = top[0].level;
+  // 같은 높이에 역할 기본(묶음 없는 팀·묶음에 없는 메뉴)이 있으면 '역할 기본', 아니면 그 묶음들
+  return top.some((x) => !x.bundle) ? { level, source: 'role', via: [], roleLevel } : { level, source: 'bundle', via: top.map((x) => ({ team: x.team, bundle: x.bundle! })), roleLevel };
 }
 export async function menuLevels(u: SessionUser) {
   const out: Record<string, string> = {};
-  for (const m of Object.keys(MENUS) as MenuKey[]) out[m] = await menuLevel(u, m);
+  const ctx = u.role === 'owner' && !u.isDemo ? null : await permCtx(u);
+  for (const m of Object.keys(MENUS) as MenuKey[]) out[m] = ctx && !gatedOff(u, m) ? resolveLevel(m, ctx).level : await menuLevel(u, m);
   out[PLATFORM_OPS] = tenantOf(u) === 'default' ? out.ops : 'none'; // 화면 입구·사이드바용 계산값(메뉴 권한 표에는 없음)
   out[AUDIT_COMPANY] = auditHidden(u) ? 'none' : out.ops; // 407차: 감사 기록 화면 입구 — 자기 회사 기록만 보는 화면
   out[AUDIT_SIDEBAR] = auditHidden(u) || tenantOf(u) === 'default' ? 'none' : out.ops; // 사이드바 줄: 기본 회사는 예전처럼 [운영 상태] 안에서 들어감(사이드바 그대로)
@@ -105,6 +155,13 @@ export async function requireAnyMenu(u: SessionUser, menus: MenuKey[], need: 'vi
   for (const m of menus) if (RANK[await menuLevel(u, m, sql)] >= RANK[need]) return;
   return requireMenu(u, menus[0], need, sql);
 }
+/** #216 2단계 세부 줄(켜고 끄는 메뉴)이 켜져 있는지 — 마케팅 승인·광고 집행·입찰 넘기기 */
+export async function canUse(u: SessionUser, menu: MenuKey, sql: Sql = db()) { return (RANK[await menuLevel(u, menu, sql)] ?? 0) >= 1; }
+/** 세부 줄이 꺼진 사람: 화면(공간)은 그대로 쓰되 그 일만 403 */
+export async function requireUse(u: SessionUser, menu: MenuKey, sql: Sql = db()) {
+  if (await canUse(u, menu, sql)) return;
+  throw forbidden(`'${MENUS[menu].label}' 권한이 없습니다. ${await (await import('./termsServer')).ownerWord(u)}에게 요청하세요`);
+}
 /** need 보다 낮으면: 메뉴 자체가 안 보이는 사람은 404(있는 줄도 모르게), 보기만 되는 사람의 쓰기는 403 */
 export async function requireMenu(u: SessionUser, menu: MenuKey, need: 'view' | 'edit' | 'use' | 'delete' = 'view', sql: Sql = db()) {
   const lv = await menuLevel(u, menu, sql);
@@ -130,8 +187,19 @@ export async function menuMatrix(u: SessionUser) {
   // 대표 10/20 4): 사람별 '지정 팀'(team_view_grants) — 다른 팀 전체가 꺼진 사람에게 특정 팀만 조회
   const grants = await sql<{ user_id: string; name: string; team_id: string; team_name: string }[]>`select g.user_id, u.name, g.team_id, t.name as team_name from team_view_grants g
     join users u on u.id = g.user_id join teams t on t.id = g.team_id where u.tenant = ${tenantOf(u)} and not t.archived order by u.name, t.name`;
+  // #216 2단계: 권한 묶음 · 추천 틀 · 메뉴 묶음 · 부서·팀(묶음·사람 수)
+  const [bundles, teams] = await Promise.all([
+    sql<{ id: string; name: string; levels: Record<string, string>; template: string | null; updated_at: string }[]>`select id, name, levels, template, updated_at from perm_bundles where tenant = ${tenantOf(u)} and not archived order by created_at`,
+    sql<{ id: string; name: string; path: string; bundle_id: string | null; members: number }[]>`with recursive tr as (
+        select t.id, t.name::text as path from teams t where t.tenant = ${tenantOf(u)} and not t.archived and t.parent_id is null
+        union all select c.id, tr.path || ' › ' || c.name from teams c join tr on c.parent_id = tr.id where not c.archived)
+      select t.id, t.name, tr.path, t.bundle_id, (select count(*)::int from team_members m join users x on x.id = m.user_id and x.status = 'active' where m.team_id = t.id) as members
+      from teams t join tr on tr.id = t.id order by tr.path`,
+  ]);
+  const roleSet = Object.fromEntries(ROLES.map((r) => [r, Object.fromEntries(Object.keys(MENUS).map((m) => [m, matrix[m][r]]))]));
   return { menus: Object.entries(MENUS).map(([k, v]) => ({ key: k, label: v.label, levels: v.levels.map((l) => ({ value: l, label: levelLabel(k, l) })) })),
-    roles: ROLES, matrix, overrides: users, teamGrants: grants };
+    roles: ROLES, matrix, overrides: users, teamGrants: grants,
+    groups: MENU_GROUPS, bundles, teams, templates: BUNDLE_TEMPLATES.map((x) => ({ key: x.key, name: x.name, role: x.role, hint: x.hint, levels: templateLevels(x, roleSet[x.role]) })) };
 }
 export const teamGrantInput = z.object({ userId: z.string().uuid(), teamIds: z.array(z.string().uuid()).max(100) });
 /** 대표 10/20 4): 사람별 지정 팀 저장(목록 통째로 바꿈 — 빈 목록 = 지우기). 격리 팀원에게 줘도 자기 팀만 보임(access.ts) */
@@ -174,4 +242,144 @@ export async function setMenuPerm(u: SessionUser, i: z.infer<typeof menuPermInpu
   }
   await audit(sql, u.id, 'menu_perm.set', i.userId ? 'user' : null, i.userId ?? null, { menu: i.menu, role: i.role ?? null, level: i.level }, ip);
   return { ok: true };
+}
+
+// ---------------- #216 2단계 권한 묶음 (대표만) ----------------
+/** 추천 틀 5개 — 지금 회사의 역할 기본(권한 표의 그 역할 칸)에서 시작해 조금만 바꾼다. 만든 뒤 칸마다 고칠 수 있다 */
+export const BUNDLE_TEMPLATES = [
+  { key: 'staff', name: '일반 직원', role: 'staff', hint: '역할 기본과 같게 시작' },
+  { key: 'lead', name: '팀장', role: 'dept_lead', hint: '역할 기본 + 자기 팀 업무 쓰기', extra: { team_tasks: 'edit' } },
+  { key: 'site', name: '현장 관리', role: 'site_manager', hint: '역할 기본(근태 보기·점검하기 등)' },
+  { key: 'salesmkt', name: '영업·마케팅 담당', role: 'staff', hint: '역할 기본 + 외부 메일·문자 보내기', extra: { send_external: 'use' } },
+  { key: 'viewer', name: '보기만', role: 'staff', hint: '보이는 메뉴는 보기만 — 쓰기·보내기·넘기기 없음', viewOnly: true },
+] as const satisfies readonly { key: string; name: string; role: Role; hint: string; extra?: Record<string, string>; viewOnly?: boolean }[];
+type Template = (typeof BUNDLE_TEMPLATES)[number];
+const KEEP_USE = new Set(['assistant', 'memos']); // '보기만'에서도 켜 두는 것(AI 비서·내 메모)
+function templateLevels(t: Template, base: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(MENUS)) {
+    const lv = v.levels as readonly string[]; const b = base[k] ?? (v.defaults as Record<string, string>)[t.role];
+    out[k] = 'viewOnly' in t && t.viewOnly ? (b === 'none' ? 'none' : lv.includes('view') ? 'view' : KEEP_USE.has(k) ? b : 'none') : b;
+  }
+  if ('extra' in t && t.extra) for (const [k, v] of Object.entries(t.extra)) out[k] = v;
+  return out;
+}
+async function roleSetOf(sql: Sql, tenant: string, role: Role) {
+  const rows = await sql<{ menu: string; level: string }[]>`select menu, level from menu_role_perms_t where tenant = ${tenant} and role = ${role}`;
+  return Object.fromEntries(rows.map((r) => [r.menu, r.level]));
+}
+function cleanLevels(x: Record<string, string>) {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(x)) {
+    const m = (MENUS as Record<string, { levels: readonly string[]; label: string }>)[k];
+    if (!m) throw badRequest('없는 메뉴가 있습니다');
+    if (!m.levels.includes(v)) throw badRequest(`${m.label}: 없는 단계입니다`);
+    out[k] = v;
+  }
+  return out;
+}
+
+/** 바뀌는 사람(전 → 후) — 대상 사람들의 계산 재료를 한 번에 읽고, 바꾼 뒤 재료로 다시 계산해 다른 메뉴만 */
+type Diff = { userId: string; name: string; diffs: { menu: string; label: string; from: string; to: string; fromLabel: string; toLabel: string }[] };
+async function peopleCtx(sql: Sql, tenant: string, userIds: string[]) {
+  if (!userIds.length) return [];
+  const users = await sql<{ id: string; name: string; role: Role }[]>`select id, name, role from users where id = any(${userIds}::uuid[]) and tenant = ${tenant} and status <> 'left' and deleted_at is null order by name`;
+  return Promise.all(users.map(async (x) => ({ id: x.id, name: x.name, ctx: await permCtx({ id: x.id, role: x.role, tenant }, sql) })));
+}
+function diffPeople(people: { id: string; name: string; ctx: PermCtx }[], change: (c: PermCtx) => PermCtx): Diff[] {
+  const out: Diff[] = [];
+  for (const p of people) {
+    const after = change(p.ctx);
+    const diffs = (Object.keys(MENUS) as MenuKey[]).map((m) => ({ menu: m, label: MENUS[m].label, from: resolveLevel(m, p.ctx).level, to: resolveLevel(m, after).level })).filter((d) => d.from !== d.to);
+    if (diffs.length) out.push({ userId: p.id, name: p.name, diffs: diffs.map((d) => ({ ...d, fromLabel: levelLabel(d.menu, d.from), toLabel: levelLabel(d.menu, d.to) })) });
+  }
+  return out;
+}
+const withTeams = (c: PermCtx, f: (t: PermCtx['teams'][number]) => PermCtx['teams'][number]): PermCtx => ({ ...c, teams: c.teams.map(f) });
+async function membersOf(sql: Sql, teamIds: string[]) {
+  if (!teamIds.length) return [];
+  return (await sql<{ user_id: string }[]>`select distinct m.user_id from team_members m join users x on x.id = m.user_id and x.status = 'active' where m.team_id = any(${teamIds}::uuid[])`).map((r) => r.user_id);
+}
+
+export const bundleInput = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('create'), name: z.string().trim().min(1).max(40).optional(), template: z.enum(BUNDLE_TEMPLATES.map((t) => t.key) as [Template['key'], ...Template['key'][]]).optional(), copyOf: z.string().uuid().optional() }),
+  z.object({ action: z.literal('save'), id: z.string().uuid(), name: z.string().trim().min(1).max(40).optional(), levels: z.record(z.string(), z.string()).optional(), dryRun: z.boolean().optional() }),
+  z.object({ action: z.literal('archive'), id: z.string().uuid(), dryRun: z.boolean().optional() }),
+  z.object({ action: z.literal('attach'), teamId: z.string().uuid(), bundleId: z.string().uuid().nullable(), dryRun: z.boolean().optional() }),
+]);
+/** 권한 묶음 만들기·고치기·보관·부서·팀에 붙이기 — dryRun 이면 바꾸지 않고 '바뀌는 사람(전 → 후)'만 */
+export async function bundleAction(u: SessionUser, i: z.infer<typeof bundleInput>, ip: string | null) {
+  requireOwner(u);
+  const sql = db(); const t = tenantOf(u);
+  const bundleOf = async (id: string) => {
+    const [b] = await sql<{ id: string; name: string; levels: Record<string, string> }[]>`select id, name, levels from perm_bundles where id = ${id} and tenant = ${t} and not archived`;
+    if (!b) throw notFound('권한 묶음을 찾을 수 없습니다');
+    return b;
+  };
+  const freeName = async (want: string) => {
+    const taken = new Set((await sql<{ name: string }[]>`select name from perm_bundles where tenant = ${t} and not archived`).map((r) => r.name));
+    if (!taken.has(want)) return want;
+    for (let n = 2; n < 100; n++) if (!taken.has(`${want} ${n}`)) return `${want} ${n}`;
+    throw badRequest('같은 이름의 묶음이 너무 많습니다');
+  };
+  const dupName = (e: any) => { if (e?.code === '23505') throw badRequest('같은 이름의 권한 묶음이 있습니다 — 다른 이름을 적어 주세요'); throw e; };
+
+  if (i.action === 'create') {
+    let levels: Record<string, string>; let name: string; let template: string | null = null;
+    if (i.copyOf) { const b = await bundleOf(i.copyOf); levels = b.levels; name = i.name ?? `${b.name} 사본`; }
+    else if (i.template) { const tp = BUNDLE_TEMPLATES.find((x) => x.key === i.template)!; levels = templateLevels(tp, await roleSetOf(sql, t, tp.role)); name = i.name ?? tp.name; template = tp.key; }
+    else { levels = templateLevels(BUNDLE_TEMPLATES[0], await roleSetOf(sql, t, 'staff')); name = i.name ?? '새 권한 묶음'; }
+    const [b] = await sql<{ id: string; name: string }[]>`insert into perm_bundles (tenant, name, levels, template, created_by, updated_by)
+      values (${t}, ${await freeName(name)}, ${sql.json(levels as never)}, ${template}, ${u.id}, ${u.id}) returning id, name`.catch(dupName);
+    await audit(sql, u.id, 'perm_bundle.create', 'perm_bundle', b.id, { name: b.name, template }, ip);
+    return { ok: true, id: b.id, name: b.name };
+  }
+  if (i.action === 'save') {
+    const b = await bundleOf(i.id);
+    const levels = i.levels ? cleanLevels(i.levels) : b.levels;
+    const teamIds = (await sql<{ id: string }[]>`select id from teams where bundle_id = ${b.id} and tenant = ${t} and not archived`).map((r) => r.id);
+    const changed = i.levels ? diffPeople(await peopleCtx(sql, t, await membersOf(sql, teamIds)), (c) => withTeams(c, (x) => (x.bundleId === b.id ? { ...x, levels } : x))) : [];
+    if (i.dryRun) return { ok: true, dryRun: true, changed, teams: teamIds.length };
+    await sql`update perm_bundles set name = ${i.name ?? b.name}, levels = ${sql.json(levels as never)}, updated_by = ${u.id}, updated_at = now() where id = ${b.id}`.catch(dupName);
+    await audit(sql, u.id, 'perm_bundle.save', 'perm_bundle', b.id, { name: i.name ?? b.name, levels: i.levels ? levels : undefined, changed: changed.length }, ip);
+    return { ok: true, changed };
+  }
+  if (i.action === 'archive') {
+    const b = await bundleOf(i.id);
+    const teamIds = (await sql<{ id: string }[]>`select id from teams where bundle_id = ${b.id} and tenant = ${t}`).map((r) => r.id);
+    const changed = diffPeople(await peopleCtx(sql, t, await membersOf(sql, teamIds)), (c) => withTeams(c, (x) => (x.bundleId === b.id ? { ...x, bundleId: null, bundle: null, levels: null } : x)));
+    if (i.dryRun) return { ok: true, dryRun: true, changed, teams: teamIds.length };
+    await sql.begin(async (tx) => {
+      await tx`update teams set bundle_id = null where bundle_id = ${b.id}`;
+      await tx`update perm_bundles set archived = true, updated_by = ${u.id}, updated_at = now() where id = ${b.id}`;
+    });
+    await audit(sql, u.id, 'perm_bundle.archive', 'perm_bundle', b.id, { name: b.name, teams: teamIds.length, changed: changed.length }, ip);
+    return { ok: true, changed };
+  }
+  // attach: 부서·팀에 묶음 붙이기(null = 떼기 → 역할 기본)
+  const [team] = await sql<{ id: string; name: string; bundle_id: string | null }[]>`select id, name, bundle_id from teams where id = ${i.teamId} and tenant = ${t} and not archived`;
+  if (!team) throw notFound('부서·팀을 찾을 수 없습니다');
+  const nb = i.bundleId ? await bundleOf(i.bundleId) : null;
+  const changed = diffPeople(await peopleCtx(sql, t, await membersOf(sql, [team.id])),
+    (c) => withTeams(c, (x) => (x.teamId === team.id ? { ...x, bundleId: nb?.id ?? null, bundle: nb?.name ?? null, levels: nb?.levels ?? null } : x)));
+  if (i.dryRun) return { ok: true, dryRun: true, changed, team: team.name, bundle: nb?.name ?? null };
+  await sql`update teams set bundle_id = ${nb?.id ?? null} where id = ${team.id}`;
+  await audit(sql, u.id, 'perm_bundle.attach', 'team', team.id, { team: team.name, from: team.bundle_id, to: nb?.id ?? null, bundle: nb?.name ?? null, changed: changed.length }, ip);
+  return { ok: true, changed, team: team.name, bundle: nb?.name ?? null };
+}
+
+/** 사람 설정 ⑤: 메뉴마다 지금 단계 · 어디서 받았는지(역할 기본 / ○○팀 묶음 / 개인 지정) · 개인 지정 값 */
+export async function personMenus(u: SessionUser, userId: string) {
+  requireOwner(u);
+  const sql = db(); const t = tenantOf(u);
+  const [x] = await sql<{ id: string; name: string; role: Role }[]>`select id, name, role from users where id = ${userId} and tenant = ${t} and deleted_at is null`;
+  if (!x) throw notFound();
+  const c = await permCtx({ id: x.id, role: x.role, tenant: t }, sql);
+  const rows = (Object.keys(MENUS) as MenuKey[]).map((m) => {
+    const r = resolveLevel(m, c); const r0 = c.personal[m] ? resolveLevel(m, { ...c, personal: {} }) : r; // 개인 지정을 지우면 받을 단계
+    return { key: m, label: MENUS[m].label, level: r.level, source: r.source, via: r.via, roleLevel: r.roleLevel, personal: c.personal[m] ?? null, inherited: r0.level, inheritedVia: r0.via,
+      levels: (MENUS[m].levels as readonly string[]).map((l) => ({ value: l, label: levelLabel(m, l) })) };
+  });
+  return { role: x.role, admin: x.role === 'owner' || x.role === 'admin', groups: MENU_GROUPS, menus: rows,
+    teams: c.teams.map((y) => ({ id: y.teamId, name: y.team, bundle: y.bundle })), personal: Object.keys(c.personal).length };
 }

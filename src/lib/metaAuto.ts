@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { db } from './db';
 import { isAdmin } from './access';
 import { assertSpace } from './spaces';
-import { HttpError, badRequest, forbidden, notFound } from './errors';
+import { HttpError, badRequest, notFound } from './errors';
 import { decrypt } from './crypto';
 import { audit, logError } from './log';
 import { tenantOf, type SessionUser } from './types';
@@ -29,7 +29,8 @@ const won = (n: number) => `${Math.round(n).toLocaleString('ko-KR')}원`;
 const ymd = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(d);
 const abs = (u: string) => (u.startsWith('http') ? u : `${appUrl()}${u}`);
 const msgOf = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 1500);
-function adminOnly(u: SessionUser) { if (!isAdmin(u)) throw forbidden('광고 운영은 관리자가 합니다'); }
+/** #216 2단계 세부 줄 '마케팅: 광고 집행'(기본 대표·관리자) — 세팅안·켜기·끄기·예산·가져오기. 월 상한·수수료율은 그대로 관리자만 */
+const adsOnly = async (u: SessionUser) => (await import('./menuPerms')).requireUse(u, 'mkt_ads');
 
 /** 리드 광고 버튼(Meta 문서: 이 6가지만) · 방문 광고는 예약·문의도 */
 const LEAD_CTA = ['SIGN_UP', 'APPLY_NOW', 'LEARN_MORE', 'GET_QUOTE', 'SUBSCRIBE', 'DOWNLOAD'] as const;
@@ -178,13 +179,13 @@ export async function metaAutoOverview(u: SessionUser) {
   const changes = ids.length ? await sql`select c.id, c.plan_id, c.kind, c.before, c.after, c.money_up, c.status, c.error, c.revert_of, c.created_at, u.name as actor_name
     from mkt_ad_changes c left join users u on u.id = c.actor_id where c.tenant = ${t} and c.plan_id = any(${ids}::uuid[]) order by c.created_at desc limit 100` : [];
   const checkOf = (p: any) => { const c = metaPrecheck(p.plan, rules); return { issues: c.issues, warnings: [...c.warnings, ...capWarnings(p.plan, cap, spend)], later: draftTimeChecks(p.plan, p.creative_mime) }; };
-  return { canEdit: isAdmin(u), cap, monthSpend: spend, today: ymd(), minTotalCap: MIN_TOTAL_CAP, cta: META_CTA, leadCta: LEAD_CTA, accounts, pages, brands, changes,
+  return { canEdit: await (await import('./menuPerms')).canUse(u, 'mkt_ads'), canCap: isAdmin(u), cap, monthSpend: spend, today: ymd(), minTotalCap: MIN_TOTAL_CAP, cta: META_CTA, leadCta: LEAD_CTA, accounts, pages, brands, changes,
     plans: plans.map((p) => ({ ...p, check: p.status === 'draft' || p.status === 'failed' ? checkOf(p) : { issues: [], warnings: (p.external?.checks?.warnings ?? []) as string[] } })) };
 }
 
 /** 리드 양식 목록(페이지 토큰) — 고르기용 */
 export async function metaLeadForms(u: SessionUser, pageAccountId: string) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const { leadForms } = await import('./metaLeads');
   return leadForms(u, (await pageAccount(tenantOf(u), pageAccountId)).id);
 }
@@ -197,14 +198,14 @@ async function validateRefs(u: SessionUser, i: Input) {
   if (i.creative.thumbFileId) { const th = await creativeFile(u, i.creative.thumbFileId); if (!th.mime_type.startsWith('image/')) throw badRequest('영상 표지는 이미지여야 합니다'); }
 }
 export async function createMetaPlan(u: SessionUser, i: Input) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   await validateRefs(u, i);
   const { accountId, name, brandId, ...plan } = i;
   const [p] = await db()`insert into mkt_ad_plans (tenant, account_id, provider, kind, name, plan, created_by, brand_id) values (${tenantOf(u)}, ${accountId}, 'meta', 'meta_auto', ${name}, ${db().json(plan as never)}, ${u.id}, ${brandId ?? null}) returning id`;
   return { id: p.id, ...(await savedCheck(tenantOf(u), plan)) };
 }
 export async function updateMetaPlan(u: SessionUser, id: string, i: Input) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const p = await planOf(tenantOf(u), id);
   if (p.status !== 'draft' && p.status !== 'failed') throw new HttpError(409, 'plan_locked', 'Meta 에 초안을 만든 뒤에는 고칠 수 없습니다 — 끄기·하루 예산만 바꿀 수 있습니다(반려하고 새로 만들기)');
   await validateRefs(u, i);
@@ -274,7 +275,7 @@ async function uploadImage(actId: string, token: string, buf: Buffer) {
 }
 
 export async function buildMetaDraft(u: SessionUser, id: string) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const sql = db();
   const p = await planOf(t, id);
   if (p.status !== 'draft' && p.status !== 'failed') throw new HttpError(409, 'plan_not_draft', '이미 Meta 에 만든 초안입니다');
@@ -414,7 +415,7 @@ async function activate(u: SessionUser, p: any, how: 'approve' | 'enable', rever
 }
 /** 승인함 [승인하고 집행] — 관리자(돈이 나가는 변경) */
 export async function approveMetaDraft(u: SessionUser, id: string) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const p = await planOf(tenantOf(u), id);
   if (p.status !== 'created') throw new HttpError(409, 'not_draft', '승인할 광고 초안이 아닙니다');
   return activate(u, p, 'approve');
@@ -422,7 +423,7 @@ export async function approveMetaDraft(u: SessionUser, id: string) {
 export const rejectInput = z.object({ reason: z.string().trim().min(1, '반려 사유를 적어 주세요').max(500) });
 /** 반려: 세팅안은 보관(반려 사유), Meta 에는 꺼진 채로 남음(돈 안 나감) */
 export async function rejectMetaDraft(u: SessionUser, id: string, i: z.infer<typeof rejectInput>) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const sql = db();
   const p = await planOf(t, id);
   if (!['created', 'draft', 'failed'].includes(p.status)) throw new HttpError(409, 'not_draft', '켜졌거나 이미 정리된 세팅안은 반려할 수 없습니다 — 끄기를 써 주세요');
@@ -436,7 +437,7 @@ export async function rejectMetaDraft(u: SessionUser, id: string, i: z.infer<typ
 
 /** 광고 운영 [끄기]·[다시 켜기]·[하루 예산] — 끄기·내리기는 바로, 켜기·올리기는 관리자 + 상한 검사(adOps.actPlan 이 메타 세팅안이면 여기로) */
 export async function actMetaPlan(u: SessionUser, id: string, i: { action: string; dailyBudget?: number }, revertOf: string | null = null): Promise<Record<string, unknown>> {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const sql = db();
   const p = await planOf(t, id); const ext = p.external ?? {}; const pl = p.plan as MetaPlan;
   if (i.action === 'enable') {

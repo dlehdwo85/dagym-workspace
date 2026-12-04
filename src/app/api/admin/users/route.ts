@@ -25,7 +25,7 @@ export const GET = handler(async ({ user }) => {
       (select jsonb_build_object('status', to_jsonb(i)->>'mail_status', 'at', to_jsonb(i)->>'mail_at') from invitations i where i.user_id = u.id and i.accepted_at is null and i.revoked_at is null order by i.created_at desc limit 1) as invite_mail,
       -- 295차 #839: 아이폰 앱은 이메일·비밀번호 로그인만 — 카카오·네이버로만 가입해 비밀번호가 없는 사람은 관리자가 재설정 링크를 보내야 함(값은 안 보냄, 있다/없다만)
       (select coalesce(array_agg(distinct ui.provider order by ui.provider), '{}') from user_identities ui where ui.user_id = u.id) as social, u.password_hash is not null as has_password,
-      (select coalesce(json_agg(json_build_object('id', t.id, 'name', t.name, 'kind', t.kind, 'path', tp.path, 'primary', tm.is_primary, 'lead', tm.is_lead) order by tm.is_primary desc, tp.path), '[]')
+      (select coalesce(json_agg(json_build_object('id', t.id, 'name', t.name, 'kind', t.kind, 'path', tp.path, 'primary', tm.is_primary, 'lead', tm.is_lead, 'bundle', (select b.name from perm_bundles b where b.id = t.bundle_id and not b.archived)) order by tm.is_primary desc, tp.path), '[]')
         from team_members tm join teams t on t.id = tm.team_id and not t.archived
         join lateral (with recursive up as (select t.id, t.parent_id, t.name::text as path union all select p.id, p.parent_id, p.name || ' › ' || up.path from teams p join up on p.id = up.parent_id)
           select path from up where parent_id is null limit 1) tp on true

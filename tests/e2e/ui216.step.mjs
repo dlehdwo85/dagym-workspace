@@ -1,5 +1,5 @@
 // #216(데스크톱 12/05 추천안 · 대표 '추천대로') 사용자 관리 한 곳에서 — 화면 시험(사람 이름은 시험 자료의 지어낸 이름)
-// 1) 탭 4개(사람·부서·팀·메뉴 권한·자동 담당) — [공간]·[전자계약서] 탭 없음, 예전 주소(?tab=spaces → 부서·팀, ?tab=contracts → 계약 › 직원 계약서)
+// 1) 탭 4개(사람·부서·팀·권한 묶음·자동 담당) — [공간]·[전자계약서] 탭 없음, 예전 주소(?tab=spaces → 부서·팀, ?tab=contracts → 계약 › 직원 계약서)
 // 2) 목록 안내 한 줄 · '공간·예외' 칸
 // 3) [편집] = 사람 설정 시트 ①~⑦ · ④ 쓰는 공간: 켜기/끄기 → '개인 지정' → [저장] → 목록 '예외 n' · [팀 기본으로] → 예외 없음
 // 4) ⑥ 맡은 자동 업무: 빈 자리 하나에 주 담당으로 맡기기 → 줄 생김 → [빼기](규칙 지우기 확인) → 없어짐
@@ -23,7 +23,7 @@ export async function ui216({ owner, sql, BASE, SHOTS }) {
     await owner.getByTestId('spaces-guide').waitFor(); // 예전 [공간] 탭 주소 → [부서·팀] 탭 맨 위 '회사 공간'
     assert.equal(await owner.getByTestId('tab-teams').getAttribute('aria-selected'), 'true');
     const tabs = await owner.getByTestId('users-tabs').getByRole('tab').allInnerTexts();
-    assert.deepEqual(tabs.map((t) => t.trim()), ['사람', '부서·팀', '메뉴 권한', '자동 담당'], `탭 ${tabs}`);
+    assert.deepEqual(tabs.map((t) => t.trim()), ['사람', '부서·팀', '권한 묶음', '자동 담당'], `탭 ${tabs}`);
     assert.equal(await owner.getByTestId('tab-spaces').count() + await owner.getByTestId('tab-contracts').count(), 0, '[공간]·[전자계약서] 탭 없음');
     await owner.goto(`${BASE}/admin/users?tab=contracts`);
     await owner.waitForURL(/\/contracts\?view=hr/);

@@ -122,6 +122,7 @@ function HandoffButton({ kind, id, name, onDone, compact }: { kind: 'bid' | 'bui
   const [open, setOpen] = useState(false); const [sel, setSel] = useState<string[]>([]); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
   const people = useApi<{ people: { id: string; name: string; role: string; title: string | null }[]; me: string; suggested?: string | null; schedule?: { key: string; label: string; when: string }[] }>(open ? `/api/sales/work/handoff?kind=${kind}${bid ? `&id=${encodeURIComponent(id)}` : ''}` : (null as unknown as string), [open, kind, id]);
   useEffect(() => { if (people.data && !sel.length) setSel([people.data.suggested ?? people.data.me]); }, [people.data, sel.length]); // #100 원천별 담당 규칙이 있으면 그 사람이 기본
+  const canHand = (useSession().menus?.sales_handoff ?? 'use') !== 'none'; // #216 세부 줄 '입찰·영업 넘기기'
   async function go() {
     setBusy(true);
     try { const r = await api<{ leadId: string | null; taskIds: string[]; eventIds: string[]; eventErrors: string[]; due: string; dueText?: string }>('/api/sales/work/handoff', { body: { kind, id, assigneeIds: sel, note: note || undefined } });
@@ -130,6 +131,7 @@ function HandoffButton({ kind, id, name, onDone, compact }: { kind: 'bid' | 'bui
       setOpen(false); onDone?.(); }
     catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
+  if (!canHand) return null;
   return (<>
     <button type="button" onClick={() => setOpen(true)} className={cx(linkCls, 'border-brand-600 text-brand-700')} data-testid="sales-handoff"><ArrowRight className="size-3.5" aria-hidden />{compact ? '넘기기' : bid ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'}</button>
     {open && <Modal open onClose={() => setOpen(false)} title={bid ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'}>
@@ -420,6 +422,7 @@ export function Contracts() {
 /** 대표 10/20 14:15 ④ 일괄: 체크한 건을 한 번에 '영업 진행(연락중)' 등으로 → 업무 n건 */
 function BulkBar({ kind, ids, onDone, onClear }: { kind: 'bid' | 'building' | 'facility' | 'vendor'; ids: string[]; onDone: () => void; onClear: () => void }) {
   const [busy, setBusy] = useState(false); const [next, setNext] = useState(''); const [assign, setAssign] = useState(false);
+  const canHand = (useSession().menus?.sales_handoff ?? 'use') !== 'none'; // #216 세부 줄
   const progress = kind === 'facility' ? '연락중' : kind === 'vendor' ? '신청 준비' : '연락중';
   async function go(status: string, assigneeIds?: string[], note?: string) {
     setBusy(true);
@@ -438,7 +441,7 @@ function BulkBar({ kind, ids, onDone, onClear }: { kind: 'bid' | 'building' | 'f
       <b>{ids.length}건 선택</b>
       <input type="date" className={cx(inputCls, 'h-8 !w-auto')} value={next} onChange={(e) => setNext(e.target.value)} aria-label="다음 연락일" />
       {/* #1124(대표 11/22): 담당 고르기 — 입찰 [넘기기]처럼 여러 명, 처음 고른 사람이 주 담당(기본 = 원천 담당 규칙 또는 나) */}
-      <Button size="sm" disabled={busy} onClick={() => setAssign(true)} data-testid="sales-bulk-go">{kind === 'bid' ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'} · 담당 고르기</Button>
+      {canHand && <Button size="sm" disabled={busy} onClick={() => setAssign(true)} data-testid="sales-bulk-go">{kind === 'bid' ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'} · 담당 고르기</Button>}
       <AssignDialog open={assign} onClose={() => setAssign(false)} title={`${ids.length}건 ${kind === 'bid' ? '입찰 업무로' : '영업 진행으로'} 넘기기`} space="sales" kind={kind} busy={busy} okLabel="넘기기" withMemo
         note={kind === 'bid' ? '고른 공고마다 입찰 업무를 만들고 일정(마감)을 넣습니다.' : '고른 건마다 리드를 만들고 \'검토·첫 연락\' 업무를 담당에게 줍니다(마감 3일 뒤).'}
         onOk={(sel, memo) => go(progress, sel, memo)} />

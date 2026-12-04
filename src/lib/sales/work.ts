@@ -160,6 +160,7 @@ export async function convertToLead(u: SessionUser, i: z.infer<typeof convertInp
 export async function bulkWork(u: SessionUser, i: { kind: WorkKind; ids: string[]; status: string; nextDate?: string | null; reason?: string | null; assigneeIds?: string[]; note?: string }, via?: { ua?: string | null; ip?: string | null }) {
   const out: { id: string; ok: boolean; taskId?: string | null; error?: string }[] = [];
   if (i.assigneeIds?.length) { // #1124: 담당 고르기 — 한 건씩 넘기기(입찰처럼)
+    await (await import('../menuPerms')).requireUse(u, 'sales_handoff'); // #216 세부 줄 — 건마다 같은 오류 대신 한 번에
     const { handoff } = await import('./handoff');
     let tasks = 0;
     for (const id of [...new Set(i.ids)].slice(0, 100)) {

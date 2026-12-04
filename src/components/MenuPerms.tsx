@@ -5,9 +5,12 @@ import { api, useApi } from '@/components/client';
 import { Button, ErrorBox, Skeleton, cx, inputCls, toast } from '@/components/ui';
 import { type Role } from '@/lib/types';
 import { useTerms } from '@/components/session';
+import { BundlesSection, type Bundle, type Group, type TeamRow, type Template } from '@/components/admin/PermBundles';
+import { RoleNamesSetting } from '@/components/admin/RoleNames';
 
 type Level = { value: string; label: string };
-type M = { teamGrants: { user_id: string; name: string; team_id: string; team_name: string }[]; menus: { key: string; label: string; levels: Level[] }[]; roles: Role[]; matrix: Record<string, Record<string, string>>; overrides: { menu: string; user_id: string; level: string; name: string }[] };
+type M = { teamGrants: { user_id: string; name: string; team_id: string; team_name: string }[]; menus: { key: string; label: string; levels: Level[] }[]; roles: Role[]; matrix: Record<string, Record<string, string>>; overrides: { menu: string; user_id: string; level: string; name: string }[];
+  groups: Group[]; bundles: Bundle[]; teams: TeamRow[]; templates: Template[] };
 
 /** V13 2·4번 메뉴 권한 (대표만): 행 = 메뉴, 열 = 등급, 칸 = 단계. 아래에 사람별 예외 */
 export function MenuPermsTab({ users }: { users: { id: string; name: string; role: Role; status: string }[] }) {
@@ -27,13 +30,17 @@ export function MenuPermsTab({ users }: { users: { id: string; name: string; rol
   const addLevels = d.menus.find((m) => m.key === add.menu)?.levels ?? [];
   return (
     <div className="space-y-4" data-testid="menu-perms">
-      <p className="flex items-start gap-1.5 text-sm text-ink-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-brand-600" />
-        등급마다 메뉴를 켜고 끕니다. 꺼진 메뉴는 화면에서 사라지고 서버도 막습니다. 대표 본인 권한은 끌 수 없습니다. 바꾼 내용은 감사 기록에 남습니다.</p>
+      <p className="flex items-start gap-1.5 text-sm text-ink-2" data-testid="bundles-guide"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-brand-600" />
+        <span>메뉴 권한은 <b>부서·팀에 권한 묶음</b>을 붙여 정하고, 사람마다 다른 것은 [사람] › 편집 › ⑤ 메뉴 권한에서 <b>예외</b>로 정합니다. 계산 순서: 개인 지정 → 속한 부서·팀 묶음(두 팀이면 높은 쪽) → 역할 기본. {T.role.owner}·{T.role.admin}는 묶음을 타지 않습니다. 꺼진 메뉴는 화면에서 사라지고 서버도 막습니다. 바꾼 내용은 감사 기록에 남습니다.</span></p>
+      <BundlesSection menus={d.menus} groups={d.groups} bundles={d.bundles} teams={d.teams} templates={d.templates} reload={reload} />
+      <h2 className="text-sm font-semibold" data-testid="role-defaults-title">역할 기본 <span className="font-normal text-ink-3">— 묶음이 없는 부서·팀, 소속이 없는 사람, {T.role.owner}·{T.role.admin}가 씁니다</span></h2>
       <div className="overflow-x-auto rounded-card border border-line bg-white">
         <table className="w-full min-w-[760px] text-sm">
           <thead><tr className="border-b border-line bg-slate-50 text-left text-xs text-ink-2"><th className="p-2">메뉴</th>{d.roles.map((r) => <th key={r} className="p-2">{T.role[r]}</th>)}</tr></thead>
           <tbody className="divide-y divide-line">
-            {d.menus.filter((m) => !NESTED.includes(m.key)).map((m) => (
+            {d.groups.flatMap((g) => [{ g }, ...g.menus.filter((k) => !NESTED.includes(k)).map((k) => d.menus.find((m) => m.key === k)!).filter(Boolean)]).map((x) => 'g' in x ? (
+              <tr key={`g-${x.g.key}`} data-testid="perm-group" data-group={x.g.key}><td colSpan={d.roles.length + 1} className="bg-slate-50 px-2 py-1 text-xs font-semibold text-ink-2">{x.g.label}</td></tr>
+            ) : ((m) => (
               <Fragment key={m.key}>
                 <Row m={m} d={d} busy={busy} put={put} open={m.key === 'library' ? libOpen : undefined} onToggle={m.key === 'library' ? () => setLibOpen(!libOpen) : undefined} />
                 {m.key === 'library' && libOpen && <>
@@ -41,10 +48,11 @@ export function MenuPermsTab({ users }: { users: { id: string; name: string; rol
                   <tr><td colSpan={d.roles.length + 1} className="bg-slate-50/60 p-2"><LibraryFolders roles={d.roles} /></td></tr>
                 </>}
               </Fragment>
-            ))}
+            ))(x))}
           </tbody>
         </table>
       </div>
+      <RoleNamesSetting />
       <section className="rounded-card border border-line bg-white p-3">
         <h2 className="text-sm font-semibold">사람별 예외 <span className="font-normal text-ink-3">— 등급 설정보다 먼저 적용</span></h2>
         <ul className="mt-2 divide-y divide-line text-sm" data-testid="menu-overrides">
@@ -143,7 +151,7 @@ function Switches({ levels, value, onSet, label, disabled }: { levels: Level[]; 
     </div>
   );
 }
-const SHORT: Record<string, string> = { view: '조회', edit: '편집', delete: '삭제', use: '켬' };
+const SHORT: Record<string, string> = { view: '보기', edit: '쓰기', delete: '관리', use: '켬' }; // #216 2단계: 안 보임/보기/쓰기/관리
 function Row({ m, d, busy, put, nested, open, onToggle }: { m: M['menus'][number]; d: M; busy: string; put: (b: Record<string, unknown>, key: string) => void; nested?: boolean; open?: boolean; onToggle?: () => void }) {
   const T = useTerms(); // 범용화 2단계: 회사별 용어(다짐은 지금 표현 그대로)
   const levels = m.key === 'library' ? m.levels.map((l) => (l.value === 'edit' ? { ...l, label: '올리기·수정' } : l)) : m.levels;

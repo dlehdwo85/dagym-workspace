@@ -23,6 +23,8 @@ const T = () => process.env.ADS_TEST_BASE?.replace(/\/$/, '');
 const NAVER = () => (T() ? `${T()}/naver` : 'https://api.searchad.naver.com');
 const ymKst = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' }).format(d); // YYYY-MM
 function adminOnly(u: SessionUser) { if (!isAdmin(u)) throw forbidden('광고 운영은 관리자가 합니다'); }
+/** #216 2단계 세부 줄 '마케팅: 광고 집행'(기본 대표·관리자) — 세팅안·켜기·끄기·예산·가져오기. 월 상한·수수료율은 그대로 관리자만 */
+const adsOnly = async (u: SessionUser) => (await import('./menuPerms')).requireUse(u, 'mkt_ads');
 const won = (n: number) => `${Math.round(n).toLocaleString('ko-KR')}원`;
 
 type NaverAcc = { id: string; tenant: string; external_id: string; secret_enc: string | null };
@@ -164,7 +166,7 @@ export async function adOpsOverview(u: SessionUser) {
     from mkt_ad_changes c left join users u on u.id = c.actor_id left join mkt_ad_plans pp on pp.id = c.plan_id where c.tenant = ${t} and (pp.provider is null or pp.provider = 'naver') order by c.created_at desc limit 100`;
   const ab = await abFor(plans);
   const [bud] = await sql<any[]>`select plan, brand_plan, total from mkt_ad_budgets where tenant = ${t} and month = ${ymKst()} and status = 'approved'`;
-  return { canEdit: isAdmin(u), cap, monthSpend: spend, month: ymKst(), accounts, brands, plans: plans.map((p) => ({ ...p, issues: isImported(p) ? [] : precheck(p.plan, rules), advice: isImported(p) ? [] : advice({ ...p.plan, name: p.name }, rules), ab: ab.get(p.id) ?? null })), changes,
+  return { canEdit: await (await import('./menuPerms')).canUse(u, 'mkt_ads'), canCap: isAdmin(u), cap, monthSpend: spend, month: ymKst(), accounts, brands, plans: plans.map((p) => ({ ...p, issues: isImported(p) ? [] : precheck(p.plan, rules), advice: isImported(p) ? [] : advice({ ...p.plan, name: p.name }, rules), ab: ab.get(p.id) ?? null })), changes,
     savings: await agencySavings(t, spend), budgetHint: bud ? naverBudgetHint(bud) : null };
 }
 /** #499-2 하루 예산 권장(월 ÷ 30 × 1.5)의 '월': 이번 달 승인된 광고 예산의 네이버 몫 — 브랜드별은 예산 승인 집행과 같은 비율(브랜드 월 예산 × 네이버 비중) */
@@ -177,7 +179,7 @@ function naverBudgetHint(b: { plan: any[]; brand_plan: any[] | null; total: stri
 
 /** 비즈채널(웹사이트) 목록 — 세팅안에서 고르기 */
 export async function naverChannels(u: SessionUser, accountId: string) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const a = await naverAcc(tenantOf(u), accountId);
   const rows: any[] = (await naverReq(a, 'GET', '/ncc/channels')) ?? [];
   // 운영 10/19: 실제 계정에서 빈 목록 — 웹사이트 비즈채널 종류 값은 'SITE'(문서·계정마다 'WEB_SITE' 표기도 있음). 웹사이트를 먼저, 없으면 모든 채널(종류 표시)
@@ -205,7 +207,7 @@ function fixAds(i: z.infer<typeof planInput>) {
   return { i: { ...i, ads }, fixed: ads.filter((a, k) => a.headline !== i.ads[k].headline || a.description !== i.ads[k].description).length };
 }
 export async function createPlan(u: SessionUser, input: z.infer<typeof planInput>) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   await naverAcc(tenantOf(u), input.accountId);
   const { i, fixed } = fixAds(input);
   const { accountId, name, brandId, ...plan } = i;
@@ -216,7 +218,7 @@ export async function createPlan(u: SessionUser, input: z.infer<typeof planInput
 
 /** 세팅안 고치기(만들기 전·실패 뒤) — 이미 네이버에 만든 부분(캠페인·그룹)은 그대로, 남은 단계에 새 값 사용 */
 export async function updatePlan(u: SessionUser, id: string, input: z.infer<typeof planInput>) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const p = await planOf(tenantOf(u), id);
   const { i, fixed } = fixAds(input);
   if (p.status !== 'draft' && p.status !== 'failed') throw new HttpError(409, 'plan_locked', '네이버에 만든 뒤에는 세팅안을 고칠 수 없습니다 — 끄기·하루 예산만 바꿀 수 있습니다');
@@ -274,7 +276,7 @@ async function ensureAds(a: NaverAcc, adgroupId: string, ads: { headline: string
 
 /** [승인하고 시작]: 상한 필수 → 검사 통과 → 네이버에 캠페인·그룹·키워드·소재를 모두 꺼진 상태로 생성 */
 export async function approvePlan(u: SessionUser, id: string) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const sql = db();
   const p = await planOf(t, id);
   if (p.status !== 'draft' && p.status !== 'failed' && !staleCreating(p)) throw new HttpError(409, 'plan_not_draft', p.status === 'creating' ? '이미 만드는 중입니다 — 잠시 뒤 새로 고쳐 확인해 주세요' : '이미 만든 세팅안입니다');
@@ -408,7 +410,7 @@ export async function keywordVolumes(a: NaverAcc, keywords: string[], o: { toler
 }
 /** [키워드 다시 읽기]: 만든 뒤 키워드 id 가 비었으면 네이버에서 다시 읽어 저장(없으면 만듦) — 켜기·예산은 바꾸지 않음 */
 export async function syncPlanKeywords(u: SessionUser, id: string) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const sql = db();
   const p = await planOf(t, id);
   if (!['created', 'active', 'paused'].includes(p.status) || !p.external?.adgroupId) throw new HttpError(409, 'plan_not_created', '네이버에 만든 뒤에 다시 읽을 수 있습니다');
@@ -445,7 +447,7 @@ const sameSet = (x: unknown, y: string[]) => Array.isArray(x) && new Set(x.map(S
  * 네이버가 돌려주지 않는 칸은 '읽지 못함'(다름으로 세지 않음). 응답 칸 이름은 공식 문서 기준 — 실계정 응답으로 확인 전
  */
 export async function readBackPlan(u: SessionUser, id: string) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const sql = db();
   const p = await planOf(t, id);
   const ext = p.external ?? {};
@@ -601,7 +603,7 @@ export async function actPlan(u: SessionUser, id: string, i: z.infer<typeof plan
   if (i.action === 'ad_pause' || i.action === 'ad_resume' || i.action === 'ab_apply') return actAds(u, id, i, revertOf);
   if (i.action === 'region' || i.action === 'keywords_add') return actLocal(u, id, i, revertOf);
   if (i.action === 'kw_pause' || i.action === 'kw_resume') return actKeywords(u, id, i, revertOf);
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const sql = db();
   const p = await planOf(t, id);
   if (!['created', 'active', 'paused'].includes(p.status) || !p.external?.campaignId) throw new HttpError(409, 'plan_not_created', '네이버에 만든 뒤에 바꿀 수 있습니다');
@@ -629,7 +631,7 @@ export async function actPlan(u: SessionUser, id: string, i: z.infer<typeof plan
 }
 /** 되돌리기: 기록의 전 값으로 다시 바꿈(돈이 늘면 같은 상한 검사) */
 export async function revertChange(u: SessionUser, changeId: string) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   if (!/^[0-9a-f-]{36}$/i.test(changeId)) throw notFound();
   const [c] = await db()<any[]>`select id, plan_id, kind, before, after, status from mkt_ad_changes where id = ${changeId} and tenant = ${tenantOf(u)}`;
   if (!c || !c.plan_id) throw notFound('변경 기록을 찾을 수 없습니다');
@@ -667,7 +669,7 @@ const campBudget = (c: any) => (c?.useDailyBudget === false ? 0 : Number(c?.dail
 
 /** 이 네이버 계정의 캠페인(가져올 후보) — 이미 워크인 세팅안에 연결된 것은 linked */
 export async function importCandidates(u: SessionUser, accountId: string) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const a = await naverAcc(t, accountId);
   const [list, linked] = await Promise.all([naverReq(a, 'GET', '/ncc/campaigns').then(listOf), linkedCampaigns(t)]);
   return { campaigns: list.filter((c) => c?.nccCampaignId).map((c) => ({ id: String(c.nccCampaignId), name: String(c.name ?? ''), type: String(c.campaignTp ?? ''),
@@ -675,7 +677,7 @@ export async function importCandidates(u: SessionUser, accountId: string) {
 }
 export const importInput = z.object({ accountId: z.string().uuid(), campaignId: z.string().trim().regex(/^cmp-[A-Za-z0-9-]{1,80}$/, '캠페인 id 꼴이 아닙니다(cmp-…)'), brandId: z.string().uuid().nullable().optional() });
 export async function importCampaign(u: SessionUser, i: z.infer<typeof importInput>) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const sql = db(); const a = await naverAcc(t, i.accountId);
   if (i.brandId) { const [b] = await sql`select id from mkt_brands where id = ${i.brandId} and tenant = ${t}`; if (!b) throw notFound('브랜드를 찾을 수 없습니다'); }
   if ((await linkedCampaigns(t)).has(i.campaignId)) throw new HttpError(409, 'already_linked', '이미 워크인에 연결된 캠페인입니다');
@@ -696,7 +698,7 @@ export async function importCampaign(u: SessionUser, i: z.infer<typeof importInp
 }
 /** 가져온 캠페인을 네이버에서 다시 읽기(네이버 화면에서 바꾼 하루 예산·켜짐·그룹 입찰가·그룹 추가) — 읽기만 */
 async function refreshImported(u: SessionUser, id: string) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const sql = db(); const p = await planOf(t, id);
   if (!isImported(p)) throw new HttpError(409, 'not_imported', '가져온 캠페인만 다시 읽습니다');
   const a = await naverAcc(t, p.account_id); const cid = String(p.external.campaignId);
@@ -709,7 +711,7 @@ async function refreshImported(u: SessionUser, id: string) {
 }
 /** 가져온 캠페인의 광고 그룹 입찰가·끄기·켜기. bids = 되돌리기(그룹마다 전 값). 일부만 바뀌면 바뀐 것은 기록(되돌리기 가능) + 나머지는 실패 기록 */
 async function actGroups(u: SessionUser, id: string, i: z.infer<typeof planAction>, revertOf: string | null, bids?: Record<string, number>): Promise<Record<string, unknown>> {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const sql = db(); const p = await planOf(t, id);
   if (!isImported(p) || !['active', 'paused'].includes(p.status) || !p.external?.campaignId) throw new HttpError(409, 'not_imported', '가져온 캠페인의 광고 그룹만 여기서 바꿉니다');
   const kind = i.action as 'group_bid' | 'group_pause' | 'group_resume';
@@ -843,7 +845,7 @@ async function abFor(plans: any[]) {
 
 /** 소재 하나씩 켜기·끄기(네이버 소재 userLock). 진 안 끄기는 돈이 줄어드는 변경 — 관리자 누름 = 승인. 소재를 모두 끌 수는 없음(광고 전체는 [끄기]) */
 async function actAds(u: SessionUser, id: string, i: z.infer<typeof planAction>, revertOf: string | null): Promise<Record<string, unknown>> {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const sql = db();
   const p = await planOf(t, id);
   if (!['created', 'active', 'paused'].includes(p.status) || !validIds(p.external?.adIds)) throw new HttpError(409, 'plan_not_created', '네이버에 만든 뒤에 바꿀 수 있습니다');
@@ -935,7 +937,7 @@ async function setRegion(a: NaverAcc, adgroupId: string, region: string[], abroa
 }
 /** 만든 세팅안의 광고 지역 바꾸기 · 동네 키워드 추가(그룹 입찰가 그대로). 하루 예산은 그대로라 상한 검사 없음, 두 번 눌림은 409 */
 async function actLocal(u: SessionUser, id: string, i: z.infer<typeof planAction>, revertOf: string | null): Promise<Record<string, unknown>> {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const sql = db();
   const p = await planOf(t, id);
   if (!['created', 'active', 'paused'].includes(p.status) || !p.external?.adgroupId) throw new HttpError(409, 'plan_not_created', '네이버에 만든 뒤에 바꿀 수 있습니다');
@@ -981,7 +983,7 @@ async function actLocal(u: SessionUser, id: string, i: z.infer<typeof planAction
 }
 /** [되돌리기] 키워드 추가 → 그때 새로 만든 키워드만 네이버에서 지움(원래 있던 것은 그대로) + 세팅안에서 뺌. 중간 실패는 지운 것까지 반영 + 실패 기록 */
 async function removeKeywords(u: SessionUser, planId: string, c: any): Promise<Record<string, unknown>> {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const sql = db();
   const p = await planOf(t, planId);
   const a = await naverAcc(t, p.account_id);
@@ -1008,7 +1010,7 @@ export const areasInput = z.object({ center: z.string().trim().min(2).max(80), r
 const AREA_RE = /^[가-힣A-Za-z0-9]{2,15}$/;
 /** 기준 위치 반경 안 동네 이름(동·역·생활권) — AI 추정. 진짜인지는 [검색량 확인]의 실제 검색량으로 거름 */
 export async function localAreas(u: SessionUser, i: z.infer<typeof areasInput>) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const { aiJson } = await import('./mktOps');
   let o: any = null;
   try {
@@ -1029,7 +1031,7 @@ export async function localAreas(u: SessionUser, i: z.infer<typeof areasInput>) 
 export const localKwInput = z.object({ accountId: z.string().uuid(), areas: z.array(z.string().trim().min(1).max(20)).min(1).max(20), services: z.array(z.string().trim().min(1).max(20)).min(1).max(5) });
 /** 동네 × 서비스 조합(최대 50개)의 네이버 월 검색량(PC·모바일, 키워드 도구) + 검색량 있는 연관 동네 키워드. 고르는 것은 사람 */
 export async function localKeywords(u: SessionUser, i: z.infer<typeof localKwInput>) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const a = await naverAcc(tenantOf(u), i.accountId);
   const areas = [...new Set(i.areas.map((x) => x.replace(/\s+/g, '')))].filter((x) => x.length >= 2);
   const services = [...new Set(i.services.map((x) => x.trim()))];
@@ -1051,7 +1053,7 @@ export const combineInput = z.object({ accountId: z.string().uuid(),
  * 영상은 검색량 0인 조합도 등록하지만 기본은 검색량 있는 것만 고르고, 화면 '검색량 낮음도 함께 넣기'로 모두 고를 수 있음.
  */
 export async function combineVolumes(u: SessionUser, i: z.infer<typeof combineInput>) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const a = await naverAcc(tenantOf(u), i.accountId);
   const { keywords, truncated } = combineKeywords(i.groups);
   if (!keywords.length) throw badRequest('만들 조합이 없습니다 — 그룹마다 단어를 넣어 주세요(조합은 25자 이내)');
@@ -1065,7 +1067,7 @@ export async function combineVolumes(u: SessionUser, i: z.infer<typeof combineIn
 // ---------------- 광고 최적화 1차 ③ 통화 기반 최적화: 키워드 끄기·켜기 ----------------
 /** 워크인이 만든 세팅안의 키워드만 네이버 userLock(PUT /ncc/keywords/{id}?fields=userLock). 끄기는 돈이 줄어드는 변경 — 관리자 누름 = 승인. 중간 실패는 된 것까지 저장 + 실패 기록 */
 async function actKeywords(u: SessionUser, id: string, i: z.infer<typeof planAction>, revertOf: string | null): Promise<Record<string, unknown>> {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const sql = db();
   const p = await planOf(t, id);
   if (!['created', 'active', 'paused'].includes(p.status) || !validIds(p.external?.keywordIds)) throw new HttpError(409, 'plan_not_created', '네이버에 만든 뒤에 바꿀 수 있습니다');
@@ -1107,7 +1109,7 @@ export const trackingAllInput = z.object({ accountId: z.string().uuid(), dryRun:
   /** 360차 후속(노트북): 켤 캠페인만 고르기 — 없으면 계정의 모든 캠페인 */
   campaignIds: z.array(z.string().regex(/^cmp-[\w-]{1,60}$/)).min(1).max(200).optional() });
 export async function naverTrackingAll(u: SessionUser, i: z.infer<typeof trackingAllInput>) {
-  await assertSpace(u, 'marketing'); adminOnly(u);
+  await assertSpace(u, 'marketing'); await adsOnly(u);
   const t = tenantOf(u); const sql = db();
   const a = await naverAcc(t, i.accountId);
   const camps = listOf(await naverReq(a, 'GET', '/ncc/campaigns'));

@@ -41,7 +41,7 @@ type ReadBack = { at: string; items: { key: string; label: string; plan: string;
 type Plan = { id: string; account_id: string; brand_id?: string | null; brand?: string | null; kind: string; name: string; customer_id?: string; updated_at?: string; plan: { dailyBudget: number; bidAmt: number; channelId: string; keywords: string[]; ads: { headline: string; description: string; url: string }[]; test?: Test; local?: Local; setup?: Setup };
   status: string; external: Record<string, unknown>; error: string | null; created_at: string; approved_at: string | null; account_label: string; approved_by_name: string | null; issues: string[]; advice?: string[]; ab?: Ab | null };
 type Change = { id: string; plan_id: string | null; kind: string; before: any; after: any; money_up: boolean; status: string; error: string | null; revert_of: string | null; created_at: string; actor_name: string | null };
-type Data = { canEdit: boolean; cap: { monthlyCap: number; stoppedMonth: string | null } | null; monthSpend: number; month: string; accounts: { id: string; label: string; external_id: string }[]; brands: { id: string; name: string }[]; plans: Plan[]; changes: Change[];
+type Data = { canEdit: boolean; canCap?: boolean; cap: { monthlyCap: number; stoppedMonth: string | null } | null; monthSpend: number; month: string; accounts: { id: string; label: string; external_id: string }[]; brands: { id: string; name: string }[]; plans: Plan[]; changes: Change[];
   savings?: { pct: number; spend: number; amount: number; custom: boolean }; budgetHint?: { naver: number; brands: Record<string, number> } | null };
 const STATUS: Record<string, [string, string]> = { draft: ['세팅안', 'bg-slate-100 text-ink-2'], creating: ['만드는 중', 'bg-sky-50 text-sky-800'], created: ['만듦 · 꺼짐', 'bg-sky-50 text-sky-800'], active: ['켜짐', 'bg-emerald-50 text-emerald-800'],
   paused: ['꺼짐', 'bg-amber-50 text-amber-800'], failed: ['만들기 실패', 'bg-red-50 text-red-800'] };
@@ -157,12 +157,12 @@ export function AdOps() {
           {data.cap?.stoppedMonth === data.month && <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-800">상한 도달 — 자동 중지됨</span>}</div>
         {data.cap && <div className="mt-2 h-2 rounded-full bg-slate-100"><div className={cx('h-2 rounded-full', pct >= 100 ? 'bg-red-500' : pct >= 80 ? 'bg-amber-500' : 'bg-emerald-500')} style={{ width: `${pct}%` }} /></div>}
         {!data.cap && <p className="mt-1 text-xs text-red-700" data-testid="ad-cap-required">광고를 만들거나 켜려면 먼저 월 광고비 상한을 정해 주세요. 이번 달 광고비(모든 매체 합계)가 상한에 닿으면 워크인이 켠 광고를 자동으로 끕니다.</p>}
-        {data.canEdit && (
+        {(data.canCap ?? data.canEdit) && (
           <div className="mt-2 flex flex-wrap items-center gap-2"><input className={cx(inputCls, 'w-40')} inputMode="numeric" value={capIn} onChange={(e) => setCapIn(e.target.value)} placeholder={data.cap ? String(data.cap.monthlyCap) : '예: 500000'} aria-label="월 광고비 상한(원)" data-testid="ad-cap-input" />
             <Button size="sm" onClick={saveCap} disabled={!capIn || busy === 'cap'} data-testid="ad-cap-save">상한 저장</Button>
             <span className="text-[11px] text-ink-3">광고비는 하루 한 번 읽어 오므로 실제보다 하루 늦게 반영됩니다.</span></div>)}
         {data.savings && <p className="mt-2 text-xs text-ink-2" data-testid="ad-savings">이번 달 대행사 대비 절감액(추정) <b className="text-emerald-800">{won(data.savings.amount)}</b> — 광고비 {won(data.savings.spend)} × 대행 수수료율 {data.savings.pct}%{data.savings.custom ? '(회사 설정)' : '(기본값 — 통상 15~20%)'}
-          {data.canEdit && <> · <button type="button" className="underline" data-testid="ad-fee-edit" onClick={() => { const v = prompt('대행 수수료율(%) — 비우면 기본 15%', String(data.savings!.pct)); if (v === null) return; const t = v.trim();
+          {(data.canCap ?? data.canEdit) && <> · <button type="button" className="underline" data-testid="ad-fee-edit" onClick={() => { const v = prompt('대행 수수료율(%) — 비우면 기본 15%', String(data.savings!.pct)); if (v === null) return; const t = v.trim();
             if (t !== '' && !(Number(t) >= 0 && Number(t) <= 50)) return toast.error('0~50 사이 숫자로 적어 주세요'); run('fee', () => api('/api/marketing/ad-ops/fee', { method: 'PUT', body: { pct: t === '' ? null : Number(t) } }), '대행 수수료율을 저장했습니다'); }}>수수료율 바꾸기</button></>}</p>}
       </section>}
 

@@ -5,11 +5,12 @@ import { AlertTriangle, Crown, MessageCircle, Network, Plus } from 'lucide-react
 import { api, useApi } from './client';
 import { isAdminRole, useSession } from './session';
 import { ArchivedTeams, TeamDeleteModal } from './TeamRemove';
+import { TeamBundlePick } from './admin/PermBundles';
 import { Avatar, Button, Field, Modal, Skeleton, cx, inputCls, toast } from './ui';
 import { ShareModeButton } from './ShareMode';
 import { GENERIC_ORG, KIND_HINT, KIND_LABEL, LEAD_TITLE, ORG_KINDS, PARENT_KINDS, eulReul, nameKindWarn, topAllowed, type OrgKind } from '@/lib/orgKinds';
 
-export type Team = { id: string; name: string; color: string; parent_id: string | null; kind: OrgKind; isolated: boolean; default_spaces: string[]; parent_name: string | null; path: string; depth: number; parent_path: string | null; members: { id: string; name: string; title: string | null; lead: boolean; primary?: boolean }[]; mine: boolean; i_lead: boolean; room_id: string | null };
+export type Team = { id: string; name: string; color: string; parent_id: string | null; kind: OrgKind; isolated: boolean; default_spaces: string[]; bundle_id?: string | null; bundle_name?: string | null; parent_name: string | null; path: string; depth: number; parent_path: string | null; members: { id: string; name: string; title: string | null; lead: boolean; primary?: boolean }[]; mine: boolean; i_lead: boolean; room_id: string | null };
 const COLORS = ['#0F766E', '#2563EB', '#EA580C', '#7C3AED', '#DB2777', '#16a34a', '#475569'];
 const NAME_EX: Record<OrgKind, string> = { hq: '예: 본사', division: '예: 플랫폼사업부', dept: '예: 영업부', team: '예: 영업1팀' };
 const KIND_CHIP: Record<OrgKind, string> = { hq: 'bg-slate-800 text-white', division: 'bg-violet-50 text-violet-700', dept: 'bg-slate-100 text-ink-2', team: 'bg-brand-50 text-brand-700' };
@@ -174,6 +175,11 @@ export function TeamsTab() {
               <fieldset data-testid="team-spaces"><legend className="mb-1 text-xs font-medium text-ink-2">기본 공간 <span className="font-normal text-ink-3">— 이 {KIND_LABEL[edit.kind]} 사람은 이 공간을 씁니다(한 사람만 다르게: 사람 설정 ④)</span></legend>
                 <div className="flex gap-3 text-sm">{([['work', '업무'], ['sales', '영업'], ['marketing', '마케팅']] as const).map(([k, l]) => <label key={k} className={cx('flex items-center gap-1.5', k !== 'work' && !isAdminRole(user.role) && 'opacity-60')}><input type="checkbox" checked={k === 'work' || edit.defaultSpaces.includes(k)} disabled={k === 'work' || !isAdminRole(user.role)} onChange={(e) => setEdit({ ...edit, defaultSpaces: e.target.checked ? [...edit.defaultSpaces, k] : edit.defaultSpaces.filter((x) => x !== k) })} data-testid={`team-space-${k}`} />{l}</label>)}</div>
                 {!isAdminRole(user.role) && <p className="mt-1 text-[11px] text-ink-3">영업·마케팅 공간은 대표·관리자만 바꿉니다.</p>}</fieldset>
+              {/* #216 2단계: 이 팀 사람의 메뉴 권한 = 권한 묶음(대표만 바꿈, 바꾸기 전 '바뀌는 사람 n명' 미리 보기). 새 단위는 저장한 뒤 붙입니다 */}
+              {edit.id && <fieldset data-testid="team-perm"><legend className="mb-1 text-xs font-medium text-ink-2">권한 묶음 <span className="font-normal text-ink-3">— 이 {KIND_LABEL[edit.kind]} 사람의 메뉴 권한(한 사람만 다르게: 사람 설정 ⑤)</span></legend>
+                {user.role === 'owner' ? <TeamBundlePick teamId={edit.id} owner />
+                  : <p className="text-sm" data-testid="team-perm-ro">{all.find((t) => t.id === edit.id)?.bundle_name ?? '역할 기본(묶음 없음)'} <span className="text-[11px] text-ink-3">· 권한 묶음은 대표가 정합니다</span></p>}
+              </fieldset>}
               <div className="flex gap-1.5">{COLORS.map((c) => <button key={c} type="button" onClick={() => setEdit({ ...edit, color: c })} aria-label={`색 ${c}`} className={cx('size-7 rounded-full ring-offset-2', edit.color === c && 'ring-2 ring-ink')} style={{ background: c }} />)}</div>
               <input className={cx(inputCls, 'h-9')} placeholder="이름·직책으로 찾기" value={q} onChange={(e) => setQ(e.target.value)} aria-label="팀원 찾기" />
               <ul className="max-h-64 divide-y divide-line overflow-y-auto rounded-input border border-line">

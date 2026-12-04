@@ -25,7 +25,7 @@ const wd = (d: string) => '일월화수목금토'[new Date(`${d}T00:00:00+09:00`
 const hm = (at: string) => dtf('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(at));
 
 type Home = {
-  canEdit: boolean; cards: { cards: string[]; mine: boolean; company: string[] | null }; cardLabels: Record<string, string>;
+  canEdit: boolean; canApprove?: boolean; cards: { cards: string[]; mine: boolean; company: string[] | null }; cardLabels: Record<string, string>;
   kpi: { approvals: number; approvalsDetail: { contents: number; adPlans: number }; today: { id: string; channel: string; kind: string | null; at: string; status: string }[]; week: { done: number; planned: number }; ads: { cost7: number; clicks7: number; today: number } | null; calls7: number };
   approve: (CardContent & { media: string | null })[]; approvalHour: number;
   production?: { leftCredits: number | null; monthlyCredits: number | null; images: number | null; videos: number | null; over: boolean; overMessage: string | null; planLabel: string | null } | null;
@@ -165,7 +165,7 @@ export function MarketingHome() {
       {data.approve.length ? <ul className="divide-y divide-line">{data.approve.map((c) => (
         <li key={c.id} className="flex gap-3 py-2" data-testid="mkt-home-approve">
           <Thumb media={c.media} mime={(c as any).mediaMime} channel={c.channel} />
-          <div className="min-w-0 flex-1"><ApproveRow c={c} canDecide={data.canEdit} onDone={reload} />
+          <div className="min-w-0 flex-1"><ApproveRow c={c} canDecide={data.canApprove ?? data.canEdit} onDone={reload} />
             <Link href={`/s/marketing/approvals?c=${c.id}`} className="text-xs underline" data-testid="mkt-home-preview">미리보기</Link></div>
         </li>))}</ul>
         : <p className="mt-1 text-xs text-ink-3">새 시안이 올라오면 마감 임박 순으로 여기에 보입니다.</p>}

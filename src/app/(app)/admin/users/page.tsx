@@ -13,6 +13,7 @@ import { TeamPath, TeamPicker } from '@/components/TeamPicker';
 import { type Role } from '@/lib/types';
 import { ROLES } from '@/lib/terms';
 import { MenuPermsTab } from '@/components/MenuPerms';
+import { PersonMenusSection } from '@/components/admin/PermBundles';
 import { APP_GET_URL, inviteGuideText } from '@/lib/storeLinks';
 import { LeadChip, TeamsTab } from '@/components/Teams';
 import { iGa, leadTitle } from '@/lib/orgKinds';
@@ -66,7 +67,7 @@ function UnitChecks({ value, onChange }: { value: string[]; onChange: (v: string
   );
 }
 
-/** #216(데스크톱 12/05 추천안 · 대표 '추천대로') 탭 6 → 4: [사람] · [부서·팀](맨 위 회사 공간) · [메뉴 권한](대표) · [자동 담당](회사 단위 규칙).
+/** #216(데스크톱 12/05 추천안 · 대표 '추천대로') 탭 6 → 4: [사람] · [부서·팀](맨 위 회사 공간) · [권한 묶음](대표, 2단계) · [자동 담당](회사 단위 규칙).
  *  [공간]은 부서·팀 탭(회사 공간 켜기)과 사람 설정 ④로, [전자계약서]는 /contracts › 직원 입사 서류로 옮김. 예전 주소(?tab=spaces·contracts)는 새 자리로 */
 type Tab = 'users' | 'teams' | 'menus' | 'assignees';
 export default function UsersPage() {
@@ -84,7 +85,7 @@ export default function UsersPage() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const list = useApi<{ users: any[] }>(user.role === 'owner' ? '/api/admin/users' : null);
   const isAdm = ['owner', 'admin'].includes(user.role);
-  const tabs = [['users', '사람'], ['teams', '부서·팀'], ...(user.role === 'owner' ? [['menus', '메뉴 권한']] : []), ...(isAdm ? [['assignees', '자동 담당']] : [])] as [Tab, string][];
+  const tabs = [['users', '사람'], ['teams', '부서·팀'], ...(user.role === 'owner' ? [['menus', '권한 묶음']] : []), ...(isAdm ? [['assignees', '자동 담당']] : [])] as [Tab, string][];
   return (
     <div className="space-y-3">
       {/* #213-1(대표 12/05 '상단 글자가 잘림'): 휴대폰(768 미만)은 탭을 격자로 한눈에(4개면 2열, 3개 이하는 한 줄) · 글자 줄바꿈 금지 */}
@@ -225,6 +226,7 @@ function Users({ onTab }: { onTab: (t: Tab) => void }) {
                   {onExtra.length > 0 && isAdminRole(u.role) ? <span className="text-ink-3" title="대표·관리자는 회사가 켠 공간을 모두 씁니다">공간 모두</span>
                     : !onExtra.some((k) => (u.spaces ?? []).includes(k)) ? <span className="whitespace-nowrap text-ink-3" title={onExtra.length ? '영업·마케팅 공간은 쓰지 않습니다' : '회사가 켠 공간이 업무뿐입니다'} data-testid="user-space-work">업무만</span> /* 데스크톱 12/05: 빈칸이면 빠진 것처럼 보임 */
                     : onExtra.filter((k) => (u.spaces ?? []).includes(k)).map((k) => <span key={k} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-line px-1.5" title={typeof u.space_ex?.[k] === 'boolean' ? '개인 지정' : `${(u.space_from?.[k] ?? []).join(', ')}에서 받음`} data-testid="user-space" data-space={k}><span className="size-2 rounded-full" style={{ background: SPACE_META[k].color }} aria-hidden />{SPACE_META[k].short}</span>)}
+                  {!isAdminRole(u.role) && [...new Set(((u.teams ?? []) as any[]).map((t) => t.bundle).filter(Boolean))].map((b) => <span key={b} className="whitespace-nowrap rounded bg-brand-50 px-1 text-[11px] font-medium text-brand-700" title="부서·팀 권한 묶음" data-testid="user-bundle">묶음 {b}</span>)}
                   {exOf(u) > 0 && <span className="whitespace-nowrap rounded bg-amber-50 px-1 text-[11px] font-medium text-amber-800" title={`공간 개인 지정 ${spaceEx(u)} · 메뉴 권한 개인 예외 ${u.menu_ex ?? 0}`} data-testid="user-exceptions" data-n={exOf(u)}>예외 {exOf(u)}</span>}
                 </span></td>
                 <td className={cx(TD, 'order-last basis-full text-xs md:order-none')}>{(u.teams ?? []).length ? (u.teams as any[]).map((t, i) => <span key={t.id} className="mr-1.5 inline-flex items-center gap-0.5"><TeamPath path={t.path} />{t.primary && (u.teams as any[]).length > 1 && <span className="rounded bg-brand-50 px-1 text-[10px] text-brand-700">주</span>}{t.lead && <LeadChip kind={t.kind} />}{i < (u.teams as any[]).length - 1 ? '' : ''}</span>) : <span className="text-ink-3">{u.org_unit_ids.map(unitName).join(', ') || '-'}</span>}</td>
@@ -416,12 +418,10 @@ function Users({ onTab }: { onTab: (t: Tab) => void }) {
             <SpaceChoiceSection enabled={isAdminMe ? onExtra : onExtra.filter((k) => (edit.spaces ?? []).includes(k))} canEdit={isAdminMe} adminTarget={isAdminRole(edit.role)}
               teams={sheetTeams(edit)} choice={edit.spaceChoice ?? choiceOf(edit.space_ex)} onChange={(c) => setEdit({ ...edit, spaceChoice: c })} />
           </Sec>
-          {user.role === 'owner' && <Sec id="menus" n="⑤" title="메뉴 권한">
-            <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="person-menus">
-              <span>역할({T.role[edit.role as Role]}) 기본 메뉴 권한{(edit.menu_ex ?? 0) > 0 ? <> + <b className="text-amber-800">개인 예외 {edit.menu_ex}개</b></> : ' 그대로'}</span>
-              <Button type="button" size="sm" variant="secondary" onClick={() => { setEdit(null); onTab('menus'); }} data-testid="person-menus-open">메뉴 권한에서 보기</Button>
-            </div>
-            <p className="text-[11px] text-ink-3">대표·관리자는 모든 메뉴를 씁니다. 부서·팀 권한 묶음은 다음 단계에서 이 칸에 함께 보입니다.</p>
+          {user.role === 'owner' && <Sec id="menus" n="⑤" title="메뉴 권한" hint="부서·팀 묶음 + 이 사람만 예외">
+            {/* #216 2단계: 메뉴마다 지금 단계 · 받은 곳(역할 기본 / ○○팀 묶음 / 개인 지정) · 바로 예외 지정(바로 저장) */}
+            <PersonMenusSection userId={edit.id} name={edit.name} canEdit={edit.role !== 'owner'} onChange={reload} />
+            <button type="button" className="mt-1 text-xs text-ink-2 underline" onClick={() => { setEdit(null); onTab('menus'); }} data-testid="person-menus-open">권한 묶음 탭에서 보기</button>
           </Sec>}
           {isAdminMe && <Sec id="auto" n="⑥" title="맡은 자동 업무" hint="담당자 지정 규칙">
             <AutoAssignSection userId={edit.id} name={edit.name} active={edit.status === 'active'} />

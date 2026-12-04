@@ -21,6 +21,7 @@ export async function listTeams(u: SessionUser) {
       select t.id, t.name::text as path, 0 as depth, t.name::text as sort_key from teams t where t.tenant = ${tenantOf(u)} and not t.archived and t.parent_id is null
       union all select c.id, tr.path || ' › ' || c.name, tr.depth + 1, tr.sort_key || '/' || c.name from teams c join tr on c.parent_id = tr.id where not c.archived)
     select t.id, t.name, t.color, t.parent_id, t.kind, t.isolated, t.default_spaces, (select p.name from teams p where p.id = t.parent_id) as parent_name, tr.path, tr.depth,
+      t.bundle_id, (select b.name from perm_bundles b where b.id = t.bundle_id and not b.archived) as bundle_name, -- #216 2단계 권한 묶음
       nullif(left(tr.path, greatest(length(tr.path) - length(t.name) - 3, 0)), '') as parent_path,
       coalesce(json_agg(json_build_object('id', us.id, 'name', us.name, 'title', us.title, 'lead', m.is_lead, 'primary', m.is_primary) order by m.is_lead desc, us.name) filter (where us.id is not null), '[]') as members,
       bool_or(m.user_id = ${u.id}) as mine, bool_or(m.user_id = ${u.id} and m.is_lead) as i_lead,

@@ -8,6 +8,7 @@ import { uploadToLibrary } from '@/components/libraryUpload';
 import { DropZone } from '@/components/upload';
 import { CompanyAiProfile } from '@/components/CompanyAiProfile';
 import { AiAutoSetting } from '@/components/AiConsent';
+import { RoleNamesSetting } from '@/components/admin/RoleNames';
 
 type P = { id?: string; key: string; name: string; ceo: string | null; biz_no: string | null; address: string | null; phone: string | null; fax: string | null; email: string | null;
   website: string | null; bank: string | null; logo_file_id: string | null; brand_color: string | null; font: string | null; note: string | null; is_default: boolean };
@@ -139,30 +140,6 @@ function FileMaxSetting() {
  * 범용화 2단계(대표 11/13 "역할 이름은 사용자가 정할 수 있도록"): 역할 5개의 표시 이름 — 권한(역할 키)은 그대로, 화면·안내 문구에 나오는 이름만 바꾼다.
  * 비우면 기본값(다른 회사: 대표·관리자·팀 책임자·지점 관리자·직원 / 기본 회사: 지금 이름). #206(대표 12/05) 기본 회사도 바꿀 수 있다.
  */
-const ROLE_KEYS = ['owner', 'admin', 'dept_lead', 'site_manager', 'staff'] as const;
-function RoleNamesSetting() {
-  const st = useApi<{ terms: { role: Record<string, string> }; custom: { role?: Record<string, string> }; defaults: Record<string, string>; fixed: boolean; max: number }>('/api/org/terms');
-  const [f, setF] = useState<Record<string, string> | null>(null); const [busy, setBusy] = useState(false);
-  if (!st.data || st.data.fixed) return null;
-  const d = st.data; const cur = f ?? Object.fromEntries(ROLE_KEYS.map((r) => [r, d.custom.role?.[r] ?? '']));
-  const save = async () => {
-    setBusy(true);
-    try { await api('/api/org/terms', { method: 'PUT', body: { role: Object.fromEntries(ROLE_KEYS.map((r) => [r, cur[r].trim() || null])) } }); setF(null); st.reload(); toast.ok('역할 이름을 저장했습니다 — 화면을 새로 고치면 적용됩니다'); }
-    catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
-  };
-  return (
-    <section className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="role-names-setting">
-      <h2 className="text-sm font-semibold">역할 이름</h2>
-      <p className="mb-2 text-xs text-ink-3">우리 회사에서 부르는 이름으로 바꿉니다. 권한은 그대로이고 화면·안내 문구의 이름만 바뀝니다. 비우면 기본 이름을 씁니다.</p>
-      <div className="grid gap-2 sm:grid-cols-5">
-        {ROLE_KEYS.map((r) => <label key={r} className="text-xs text-ink-2">기본 이름 · {d.defaults[r]}
-          <input className={cx(inputCls, 'mt-0.5')} value={cur[r]} maxLength={d.max} placeholder={d.defaults[r]} onChange={(e) => setF({ ...cur, [r]: e.target.value })} aria-label={`${d.defaults[r]} 역할 이름`} data-testid={`role-name-${r}`} /></label>)}
-      </div>
-      <div className="mt-2 flex justify-end"><Button size="sm" onClick={save} disabled={busy || !f} data-testid="role-names-save">저장</Button></div>
-    </section>
-  );
-}
-
 /**
  * 405차 범용화 조직 모델(대표 11/13 밤 확정): 다른 회사는 '부서·팀'만 쓰고, 지점이 여러 곳인 회사만 이 스위치를 켜 조직 구성·조직 고르기를 쓴다.
  * 기본 회사는 지금처럼 본사·지점·현장을 그대로 쓰므로 이 칸이 나오지 않는다.

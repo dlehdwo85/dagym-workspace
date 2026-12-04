@@ -155,7 +155,7 @@ export async function listContents(u: SessionUser, q: { view?: string; from?: st
   const trash = q.view === 'approvals' && isAdmin(u) ? (await sql<{ n: number }[]>`select count(*)::int n from mkt_contents where tenant = ${t} and deleted_at is not null`)[0].n : 0; // 183차 #177 휴지통 건수(관리자 칸)
   // 요청 C §3-5: 대표(회사 소유자) 화면은 [승인]·[수정 요청] 두 단추만 — 보류·다시 그리기·버전 비교는 운영실(관리자) 화면
   const A = await import('./mktAuto'); const nb = A.nextBatch(st);
-  return { approvalHour: st.approval_hour, deadlineRule: A.deadlineRule(st), batch: st.approval_mode === 'weekly' ? { dow: A.DOW[st.batch_dow], hour: st.batch_hour, next: nb ? { at: nb.at.toISOString(), label: nb.label } : null } : null /* 267차 #795 */, canDecide: isAdmin(u), isOwner: u.role === 'owner', paused: !!st.auto_pause /* 대표 10/25 22:20: 자동 생성 일시정지 띠 */, trash, contents: rows.map((r) => { const deadline = r.scheduled_at ? approvalDeadline(r.scheduled_at, st) : null;
+  return { approvalHour: st.approval_hour, deadlineRule: A.deadlineRule(st), batch: st.approval_mode === 'weekly' ? { dow: A.DOW[st.batch_dow], hour: st.batch_hour, next: nb ? { at: nb.at.toISOString(), label: nb.label } : null } : null /* 267차 #795 */, canDecide: await (await import('./menuPerms')).canUse(u, 'mkt_approve'), isOwner: u.role === 'owner', paused: !!st.auto_pause /* 대표 10/25 22:20: 자동 생성 일시정지 띠 */, trash, contents: rows.map((r) => { const deadline = r.scheduled_at ? approvalDeadline(r.scheduled_at, st) : null;
     return { ...r, handle: handleOf(r.channel, r.brand_id), deadline, late: !!deadline && deadline.getTime() < now && ['pending', 'changes'].includes(r.status) }; }) };
 }
 
@@ -214,7 +214,7 @@ export async function getContent(u: SessionUser, id: string) {
   const photoRecord = await (await import('./mktAutoVisual')).photoRecord(tenantOf(u), c.quality, c.id).catch(() => null); // 188차 #621 사진 기록(어떤 사진·왜·보정) · 314차 영상 장면 사진
   const fill = await (await import('./mktPhotoGen')).fillView(u, c).catch(() => null); // 189차 빈 칸 생성 상태(고객사엔 상태·까닭·장 수만)
   if (c.quality?.fill) { const { fill: _f, ...rest } = c.quality; c.quality = rest; }
-  return { content: { ...c, handle, deadline: approvalDeadline(c.scheduled_at, st), purgeAt: c.deleted_at ? purgeAt(c.deleted_at) : null /* 183차 #177 휴지통 띠 */ }, versions, media, decisions, publishJobs, canDecide: isAdmin(u), qualityReport, photoRecord, fill, publish: { targets, autoPublish: !!st.auto_publish, canServer: isAdmin(u) && !c.is_test && targets.some((t) => t.accounts.length > 0) } };
+  return { content: { ...c, handle, deadline: approvalDeadline(c.scheduled_at, st), purgeAt: c.deleted_at ? purgeAt(c.deleted_at) : null /* 183차 #177 휴지통 띠 */ }, versions, media, decisions, publishJobs, canDecide: await (await import('./menuPerms')).canUse(u, 'mkt_approve'), qualityReport, photoRecord, fill, publish: { targets, autoPublish: !!st.auto_publish, canServer: isAdmin(u) && !c.is_test && targets.some((t) => t.accounts.length > 0) } };
 }
 
 const versionFields = { body: z.string().max(20000).default(''), mediaIds: z.array(zUuid).max(20).default([]), note: z.string().max(500).optional() };
@@ -298,7 +298,7 @@ export const decideInput = z.object({ version: z.number().int().min(1), decision
 export async function decide(u: SessionUser, id: string, i: z.infer<typeof decideInput>, ip: string | null) {
   await assertSpace(u, 'marketing');
   uuidOr404(id);
-  if (!isAdmin(u)) throw forbidden('승인은 관리자가 합니다');
+  await (await import('./menuPerms')).requireUse(u, 'mkt_approve'); // #216 2단계 세부 줄 '마케팅: 게시물 승인'(기본 대표·관리자)
   if (i.decision !== 'approve' && (i.comment?.trim().length ?? 0) < 2) throw badRequest(i.decision === 'changes' ? '무엇을 고칠지 두 글자 이상 적어 주세요' : '보류 이유를 두 글자 이상 적어 주세요');
   const sql = db();
   const res = await sql.begin(async (tx) => {

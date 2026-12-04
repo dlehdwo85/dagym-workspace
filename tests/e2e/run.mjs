@@ -52,6 +52,7 @@ import { ui213 } from './ui213.step.mjs';
 import { ui215 } from './ui215.step.mjs';
 import { ui214 } from './ui214.step.mjs';
 import { ui216 } from './ui216.step.mjs';
+import { ui216b } from './ui216b.step.mjs';
 import { ui219 } from './ui219.step.mjs';
 import { ui220 } from './ui220.step.mjs';
 import { mktText1181 } from './mktText1181.step.mjs';
@@ -1308,7 +1309,7 @@ await step('V13 메뉴 권한: 대표만 "메뉴 권한" 탭 → 현장 관리�
   await owner.getByTestId('tab-menus').click();
   const mp = owner.getByTestId('menu-perms');
   // V14 17번: 단계마다 독립 스위치
-  await mp.getByRole('switch', { name: '매출 현장 관리자 조회' }).click();
+  await mp.getByRole('switch', { name: '매출 현장 관리자 보기' }).click();
   await owner.getByText('바꿨습니다').first().waitFor();
   await owner.screenshot({ path: `${SHOTS}/62-menu-perms.png`, fullPage: true });
   const c = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
@@ -1318,12 +1319,12 @@ await step('V13 메뉴 권한: 대표만 "메뉴 권한" 탭 → 현장 관리�
   assert.equal(await m.getByTestId('revenue-input').count(), 0, '보기 권한은 입력 칸 없음');
   await m.goto(BASE + '/admin/users');
   assert.equal(await m.getByTestId('tab-menus').count(), 0, '대표 외에는 권한 탭 없음');
-  await mp.getByRole('switch', { name: '매출 현장 관리자 조회' }).click();
+  await mp.getByRole('switch', { name: '매출 현장 관리자 보기' }).click();
   await owner.getByText('바꿨습니다').first().waitFor();
   // 자료실 행 펼침 → 내부·기밀 열람 행 + 폴더별 권한·등급
   await mp.getByTestId('perm-library-toggle').click();
   await mp.locator('[data-menu="confidential"]').waitFor();
-  assert.equal(await mp.getByRole('switch', { name: '기밀 자료 열람 현장 관리자 조회' }).getAttribute('aria-checked'), 'false', '기밀 기본은 대표만');
+  assert.equal(await mp.getByRole('switch', { name: '기밀 자료 열람 현장 관리자 보기' }).getAttribute('aria-checked'), 'false', '기밀 기본은 대표만');
   await owner.waitForTimeout(500);
   assert.equal((await ctx.managerA.client.get('/api/revenue')).status, 404);
   await c.close();
@@ -2767,7 +2768,8 @@ await step('#218 조직 정리: 업무 화면 팀 칩 → 직원별 줄 = 그 �
 await step('#213 휴대폰 글자 배치: 사용자 관리 탭 2×2 격자(#216 4개, 360·412, 줄바꿈 없음, PC 한 줄) · 사용자 표 휴대폰 카드 + ⋯ 목록(PC 표 그대로) · 계정 삭제 뒤 404 없음 · 칩 줄 줄바꿈 금지·넘칠 때만 가장자리 흐림 · 겹침 0', () => ui213({ owner, sql, BASE, SHOTS }));
 await step('#215 계정 삭제는 퇴사자만: 초대 중·초대 취소 묶음(재직 중 숫자에서 뺌, 그 줄에만 계정 삭제) · 퇴사자 표 퇴사 당시 팀·기한 지남 · [다시 들이기](같은 계정 되살림) · 1366·390 겹침 0', () => ui215({ owner, sql, BASE, SHOTS }));
 await step('#214 한 사람 한 번만 합류 신청: 한 가지 방법 안내 · 메일 오타 [고치기] · 같은 이름이면 \'이미 이메일로 가입\' 안내 → \'저는 다른 사람입니다\' 골라야 신청 · 같은 기기 다시 열면 \'이미 신청함\' · 관리자 \'중복 신청으로 보임\' [거절] · 한글 배지 권한 칸 한 번만 · 1366/390 겹침 0', () => ui214({ browser, owner, sql, BASE, SHOTS }));
-await step('#216 사용자 관리 한 곳에서: 탭 4개(사람·부서·팀·메뉴 권한·자동 담당, 예전 공간·전자계약서 주소 이어짐) · 사람 설정 시트 ①~⑦ · ④ 공간 개인 지정 → 목록 \'예외 1\' → [팀 기본으로] · ⑥ 맡은 자동 업무 맡기기·빼기 · 1366/390 겹침 0', () => ui216({ owner, sql, BASE, SHOTS }));
+await step('#216 사용자 관리 한 곳에서: 탭 4개(사람·부서·팀·권한 묶음·자동 담당, 예전 공간·전자계약서 주소 이어짐) · 사람 설정 시트 ①~⑦ · ④ 공간 개인 지정 → 목록 \'예외 1\' → [팀 기본으로] · ⑥ 맡은 자동 업무 맡기기·빼기 · 1366/390 겹침 0', () => ui216({ owner, sql, BASE, SHOTS }));
+await step('#216 2단계 권한 묶음: [권한 묶음] 탭 추천 틀로 새 묶음 → 고치기 미리 보기 0명 → 부서·팀에 붙이기 미리 보기 \'바뀌는 사람 1명(전 → 후)\' → 적용 · 사람 목록 묶음 칩 · 사람 설정 ⑤ 출처·개인 지정·예외 지우기 · 부서·팀 편집 창 묶음 떼기 · 보관 · 1366/390 겹침 0', () => ui216b({ owner, ctx, sql, BASE, SHOTS }));
 await step('#219 팀 화면: 고른 팀 구성원이 아니면 \'나\' 묶음 없음 · 팀 칩 고른 채 추가 = 그 팀(맨 위 줄·묶음 줄·휴대폰 등록 창) · 현장·담당 직원은 사용자 관리 › 부서·팀 › 현장 · 보고 지점은 작성·검토 담당만 · 고른 칩 부서 글자 흰색 · 1366/390 겹침 0', () => ui219({ owner, ctx, sql, BASE, SHOTS }));
 await step('#220 팀 칩 = 그 팀에 직접 속한 사람(겸직은 양쪽 · \'아래 팀 포함\' 스위치) · 담당자·함께 맡을 사람·휴대폰 등록 창 = 고른 팀 사람 + [다른 팀 사람 보기] · 함께 맡을 사람 칩 이름 안 잘림 · 1366/390 겹침 0', () => ui220({ owner, ctx, sql, BASE, SHOTS }));
 await step('#1181-2 승인함: 기타(광고 문구) 글 시안 바로 승인 · 사진 필요 n건 줄', () => mktText1181({ owner, ctx, sql, BASE, SHOTS }));
