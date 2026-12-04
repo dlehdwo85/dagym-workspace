@@ -25,7 +25,7 @@ describe('#1110 홈 요약', () => {
     await ctx.staffA.client.ok('PATCH', `/api/tasks/${id}`, { status: 'review' });
     const m = await ctx.managerA.client.ok('GET', '/api/home');
     assert.ok(m.review.count >= 1); assert.equal(m.review.items[0].title, '홈 검토 대기 업무'); assert.equal(m.review.items[0].requested_by, m.me, '내가 요청자인 것 먼저');
-    assert.equal((await ctx.staffA.client.ok('GET', '/api/home')).review, null, '직원은 검토 칸 없음');
+    assert.equal((await ctx.staffA.client.ok('GET', '/api/home')).review.count, 0, '직원은 내가 확인할 검토만(#180 12/04) — 이 업무는 담당자일 뿐이라 0건');
     assert.ok(!(await other.ok('GET', '/api/home')).review?.items?.some((x) => x.title === '홈 검토 대기 업무'), '다른 회사에는 안 보임');
   });
 

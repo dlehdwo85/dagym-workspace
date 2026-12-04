@@ -1,4 +1,4 @@
-import { isAdmin } from '../access';
+import { accessibleUnitIds, isAdmin, taskSeenSql, visibleTaskIds } from '../access';
 import { db } from '../db';
 import { assertSpace } from '../spaces';
 import { badRequest, notFound } from '../errors';
@@ -329,7 +329,8 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     const vendors = VP.map((p) => ({ id: String(p.id ?? p.__id), kind: 'vendor', name: venNames.get(String(p.id ?? p.__id)) ?? '(이름 없음)', status: pick(p, 'status'), next: day(pick(p, 'next_date')), memo: pick(p, 'memo'), href: '/s/sales/hub?tab=vendors' })).sort((a, b) => String(a.next).localeCompare(String(b.next)));
     // ④ 지난 영업 업무(space=sales, 자동 업무 포함) — 업무 공간과 같은 표(한쪽에서 완료하면 양쪽 반영)
     const pastTasks = await sql<{ id: string; title: string; due_date: string | null; status: string; assignee: string | null; sales_ref: any }[]>`select t.id, t.title, t.due_date::text, t.status, au.name as assignee, t.sales_ref from tasks t join users cu on cu.id = t.created_by left join users au on au.id = t.assignee_id
-      where cu.tenant = ${t} and t.deleted_at is null and t.space = 'sales' and t.status <> 'done' and t.due_date is not null and t.due_date < ${td}::date order by t.due_date limit 30`;
+      where cu.tenant = ${t} and t.deleted_at is null and t.space = 'sales' and t.status <> 'done' and t.due_date is not null and t.due_date < ${td}::date
+        and ${taskSeenSql(sql, u, await accessibleUnitIds(u, sql))} order by t.due_date limit 30`; // #182(12/04 보안): 내가 볼 수 있는 업무만
     const nameOfNotice = (n: ReturnType<typeof notice>) => `${n.complex ? n.complex + ' ' : ''}${n.title}`;
     const nowSales = NR.filter((r) => { const w = workOf.get(String(r.id ?? r.__id)); return w && /검토중|연락중|즉시/.test(String(w)) && isOpenBid(notice(r), w, td); }).map((r) => notice(r, cats))
       .sort((a, b) => String(a.deadline ?? a.close ?? '9999').localeCompare(String(b.deadline ?? b.close ?? '9999'))).slice(0, 5)
@@ -426,7 +427,9 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
       const people = await sql`select id, name from users where tenant = ${t} and status = 'active' and not is_demo order by name`;
       const { src: _s, ...raw } = r;
       // S2 2차: 업무 탭 = 워크인 업무(lead_id) + 옮겨 온 원본 업무, 타임라인 = 상담·상태 변경·업무·제안·계약 통합(최신순)
-      const wTasks = await sql<any[]>`select t.id, t.title, t.status, t.due_date::text as due_date, t.created_at, t.completed_at, au.name as assignee, t.sales_ref from tasks t left join users au on au.id = t.assignee_id where t.lead_id = ${lid} and t.deleted_at is null order by (t.status = 'done'), t.due_date nulls last limit 100`;
+      // #182(12/04 보안): 리드에 걸린 업무(와 그 댓글·첨부 이름)는 내가 볼 수 있는 업무만 — 업무 목록과 같은 기준
+      const wTasks = await sql<any[]>`select t.id, t.title, t.status, t.due_date::text as due_date, t.created_at, t.completed_at, au.name as assignee, t.sales_ref from tasks t left join users au on au.id = t.assignee_id
+        where t.lead_id = ${lid} and t.deleted_at is null and ${taskSeenSql(sql, u, await accessibleUnitIds(u, sql))} order by (t.status = 'done'), t.due_date nulls last limit 100`;
       const acts = await recs('sales_activities'), props = await recs('proposals'), cons = await recs('contracts');
       // 197차(#460): 리드 업무의 댓글·첨부도 거래처 타임라인에(업무에서 진행한 기록을 따로 옮겨 적지 않게)
       const tids = wTasks.map((x: any) => x.id);
@@ -552,7 +555,8 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
       for (const n of all) if (/취소/.test(String(n.status ?? '')) || !!(n.history as { cancelDay?: string | null } | null)?.cancelDay) { const tid = [String(n.id), ...rl.peers(n.raw ?? n)].map(tidOf).find(Boolean); if (tid) canceledTask.set(String(n.id), tid); }
       const want = [...new Set([...pairs.map((x) => x.tid), ...canceledTask.values()])];
       if (want.length) {
-        const st = new Map((await sql<{ id: string; status: string; title: string }[]>`select id, status, title from tasks where id = any(${want}::uuid[]) and deleted_at is null`).map((x) => [x.id, x]));
+        const seenT = await visibleTaskIds(u, want, sql); // #182(12/04 보안): 내가 볼 수 없는 업무는 이름·링크를 붙이지 않음
+        const st = new Map((await sql<{ id: string; status: string; title: string }[]>`select id, status, title from tasks where id = any(${want}::uuid[]) and deleted_at is null`).filter((x) => seenT.has(x.id)).map((x) => [x.id, x]));
         for (const n of all) {
           const pc = n.prevCancel; const tid = pc?.id ? pairs.find((x) => x.pid === pc.id)?.tid : undefined; const tk = tid ? st.get(tid) : undefined; if (pc && tk) pc.task = { id: tk.id, done: tk.status === 'done', title: tk.title };
           const ct = canceledTask.get(String(n.id)); const ck = ct ? st.get(ct) : undefined; if (ck) (n as { cancelTask?: { id: string; done: boolean; title: string } }).cancelTask = { id: ck.id, done: ck.status === 'done', title: ck.title };

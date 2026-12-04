@@ -50,7 +50,7 @@ type Summary = {
     ads: { spend: number; cap: number | null } | null;
   };
   notices: { id: string; title: string; important: boolean; read: boolean; at: string }[];
-  review: null | { count: number; items: { id: string; title: string; requested_by: string | null; requested_by_name: string | null }[] }; me: string;
+  review: null | { count: number; items: { id: string; title: string; requested_by: string | null; requested_by_name: string | null; mine?: boolean }[] }; me: string;
 };
 
 type WeekItem = { key: string; time: string; title: string; personal: boolean; tag: string; href: string; task: any | null; kind?: 'event' | 'task' | 'space' | 'overdue'; space?: 'sales' | 'marketing' };
@@ -228,7 +228,7 @@ export default function Dashboard() {
         {!!data?.review?.items.length && <ul className="mt-2 divide-y divide-line rounded-input border border-line bg-white" data-testid="home-review">
           {data.review.items.map((t) => <li key={t.id} className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2 text-sm">
             <Link prefetch={false} href={`/tasks/${t.id}`} className="min-w-0 flex-1 truncate font-medium hover:underline">{t.title}</Link>
-            {t.requested_by === data.me ? <span className="flex gap-1"><Button size="sm" onClick={() => void decide(t.id, true)}>완료 확인</Button><Button size="sm" variant="secondary" onClick={() => void decide(t.id, false)}>보완 요청</Button></span>
+            {(t.mine ?? t.requested_by === data.me) ? <span className="flex gap-1"><Button size="sm" onClick={() => void decide(t.id, true)}>완료 확인</Button><Button size="sm" variant="secondary" onClick={() => void decide(t.id, false)}>보완 요청</Button></span>
               : <span className="text-xs text-ink-3">요청자 확인 대기{t.requested_by_name ? ` · ${t.requested_by_name}` : ''}</span>}
           </li>)}
         </ul>}

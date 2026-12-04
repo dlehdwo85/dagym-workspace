@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { db } from './db';
-import { atLeast, isUuid, loadTaskForUser } from './access';
+import { accessibleUnitIds, atLeast, isUuid, loadTaskForUser, taskVisibleSql } from './access';
 import { badRequest, forbidden, notFound } from './errors';
 import { activity } from './log';
 import { getProjectOrThrow } from './tasks';
@@ -99,7 +99,8 @@ export async function fieldSummary(u: SessionUser, projectId: string) {
   const rows = await sql<{ field_id: string; section_id: string | null; v: number }[]>`
     select fv.field_id, t.section_id, (fv.value #>> '{}')::numeric::float8 as v
     from task_field_values fv join tasks t on t.id = fv.task_id join project_fields f on f.id = fv.field_id
-    where f.project_id = ${projectId} and f.type in ('number','percent') and t.deleted_at is null and t.parent_id is null`;
+    where f.project_id = ${projectId} and f.type in ('number','percent') and t.deleted_at is null and t.parent_id is null
+      and ${taskVisibleSql(sql, u, await accessibleUnitIds(u, sql))}`; // #182(12/04 보안): 합계도 내가 볼 수 있는 업무만
   const agg = (vals: number[], how: string) => {
     if (!vals.length || how === 'none') return null;
     if (how === 'sum') return vals.reduce((a, b) => a + b, 0);

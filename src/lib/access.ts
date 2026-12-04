@@ -213,9 +213,29 @@ export async function taskPerms(u: SessionUser, t: TaskAccessRow, sql: Sql = db(
   const manager = inUnit && atLeast(u, 'site_manager');
   return { view: inUnit || involved || deptLead || collabSeen || (await companyShared()), edit, approve: manager, delete: del, co: isCo, finish, dueNow };
 }
+/**
+ * #182(12/04 보안): 업무 상세를 열 수 있는 기준(taskPerms.view)을 SQL 로 — 목록 기준(taskVisibleSql) + 결재선 결재자·대결 대리인(상세만 열리는 길). 별칭 t = tasks.
+ * 업무 목록이 아닌 화면(연락처·견적·영업·대화방 목록·업무 상세의 상위·선행 업무)이 남의 업무 이름을 내보내기 전에 이 기준으로 거른다
+ */
+export function taskSeenSql(sql: Sql, u: SessionUser, units: string[] | null) {
+  // 결재자 = 지정된 사람·결재한 사람·오늘 부재인 결재자의 대결 대리인(taskPerms 의 isApprover 와 같은 조건)
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+  return sql`(${taskVisibleSql(sql, u, units)} or exists (select 1 from task_approvals tap where tap.task_id = t.id and (tap.approver_user_id = ${u.id} or tap.decided_by = ${u.id}
+    or exists (select 1 from user_settings tas2 where tas2.user_id = tap.approver_user_id and tas2.away_deputy_id = ${u.id} and tas2.away_from <= ${today} and tas2.away_to >= ${today}))))`;
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (s: string) => UUID_RE.test(s);
+
+/** #182: 여러 업무 id 가운데 이 사용자가 볼 수 있는 것만(같은 회사 · 지운 것 빼고) */
+export async function visibleTaskIds(u: SessionUser, ids: (string | null | undefined)[], sql: Sql = db()): Promise<Set<string>> {
+  const list = [...new Set(ids.filter((x): x is string => !!x && isUuid(x)))];
+  if (!list.length) return new Set();
+  const units = await accessibleUnitIds(u, sql);
+  const rows = await sql<{ id: string }[]>`select t.id from tasks t join org_units vo on vo.id = t.org_unit_id
+    where t.id = any(${list}::uuid[]) and t.deleted_at is null and vo.tenant = ${tenantOf(u)} and ${taskSeenSql(sql, u, units)}`;
+  return new Set(rows.map((r) => r.id));
+}
 
 export async function loadTaskForUser(u: SessionUser, taskId: string, sql: Sql = db()) {
   if (!isUuid(taskId)) throw notFound('업무를 찾을 수 없습니다');

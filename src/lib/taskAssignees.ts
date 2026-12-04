@@ -4,6 +4,12 @@ import { activity } from './log';
 import { notify } from './notifications';
 import { tenantOf, type SessionUser } from './types';
 
+/** 대표 12/04 확정 B(가): 내가 확인(승인·보완 요청)할 검토 — 서버가 승인·반려를 받아 주는 사람과 같은 기준(별칭 t = tasks):
+ *  열린 [검토] 업무가 나에게 와 있음, 또는 [검토] 업무가 없는데 내가 요청자(없으면 만든 사람)이고 담당자가 아님. [검토] 업무가 다른 사람에게 넘어갔으면 내 것이 아님 */
+export const reviewMineSql = (sql: Sql, uid: string) => sql`(exists (select 1 from tasks rq where rq.review_of = t.id and rq.assignee_id = ${uid} and rq.deleted_at is null and rq.status <> 'done')
+  or (coalesce(t.requested_by, t.created_by) = ${uid} and t.assignee_id is distinct from ${uid}
+    and not exists (select 1 from tasks rq where rq.review_of = t.id and rq.deleted_at is null and rq.status <> 'done')))`;
+
 /**
  * 대표 10/23 11:30 #475 업무 공동 배정 — 첫 담당자 = tasks.assignee_id(알림·통계 호환), 다른 담당자 = task_assignees(첫 담당자는 넣지 않음).
  * 대표 10/24 후속(다시 설계): 담당자가 여럿이면 모두 같은 무게 — 누구나 [완료] = '내 몫 완료'(첫 담당자 tasks.assignee_done_at, 다른 담당자 done_at),

@@ -165,7 +165,9 @@ export async function listThreads(u: SessionUser, q: { q?: string; taskId?: stri
       ${q.taskId ? sql`and t.task_id = ${q.taskId}` : sql``}
       ${like ? sql`and (t.title ilike ${like} or exists (select 1 from ai_messages m where m.thread_id = t.id and m.text ilike ${like}))` : sql``}
     order by t.pinned desc, t.updated_at desc limit 100`;
-  return { threads };
+  // #182(12/04 보안): 업무에서 연 대화의 업무 이름은 그 업무를 지금도 볼 수 있을 때만(권한이 없어진 뒤에도 이름이 남던 길)
+  const seen = await (await import('../access')).visibleTaskIds(u, threads.map((x) => x.task_id as string | null), sql);
+  return { threads: threads.map((x) => (x.task_id && !seen.has(x.task_id) ? { ...x, task_title: null } : x)) };
 }
 export async function threadMessages(threadId: string, sql: Sql = db()) {
   const msgs = await sql`select m.id::text, m.role, m.text, m.file_names, m.status, m.block_reason, m.cost_usd::float8 cost_usd, m.created_at,

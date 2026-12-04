@@ -330,7 +330,20 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
   const isTaskOwner = (t.assignee_id ?? t.requested_by ?? t.created_by) === user.id || (multi && !!myPart);
   const reviewerLabel = reviewer ? `${reviewer.id === t.requested_by ? '요청자' : '검토 담당'} ${reviewer.name}님` : '검토자';
   // 393차(대표 11/13) + 대표 11/18 '검토는 담당자가 필요시에 요청하는 것이지 완료의 조건으로 두지는 않는다': 검토를 기다리는 중에도 담당자가 바로 [완료](서버와 같은 기준 — 결재선 업무만 예외)
-  const finishNoReview = t.status === 'review' && isTaskOwner && !isReviewer && !t.approval_line_id;
+  // 대표 12/04 확정 B: 업무별 '검토 필수'(review_required) — 켜진 업무는 담당자의 [완료]가 검토 요청으로(서버와 같은 기준). 켜는 칸은 대표 확인 뒤에 화면에 냄
+  const reviewerOf: string | null = t.requested_by ?? t.created_by ?? null;
+  const mustReview = !!t.review_required && !t.approval_line_id && !!reviewerOf && reviewerOf !== t.assignee_id && reviewerOf !== user.id;
+  const finishNoReview = t.status === 'review' && isTaskOwner && !isReviewer && !t.approval_line_id && !mustReview;
+  // 대표 12/04 확정 B(나): 요청자(없으면 만든 사람)는 담당자가 끝낸 업무를 [다시 열기] — 사유를 적으면 담당자에게 알림(서버 requesterReopen 과 같은 기준)
+  const requesterOnly = reviewerOf === user.id && !!t.assignee_id && !isTaskOwner;
+  const canReopen = statusOwner || isRequester || requesterOnly;
+  async function reopenAsRequester() {
+    const note = (prompt('다시 열 이유(보완할 내용)를 적어 주세요 — 담당자에게 알림이 갑니다') ?? '').trim();
+    if (!note) return;
+    await patch({ status: 'in_progress', reviewNote: note }, '다시 열었습니다 — 담당자에게 알렸습니다');
+    await api(`/api/tasks/${id}/comments`, { body: { body: `[보완 요청] ${note}` } }).catch(() => {});
+    reload();
+  }
   const ownerLabel = t.assignee_id ? `담당자 ${t.assignee_name}님` : t.requested_by ? `요청자 ${t.requested_by_name}님` : `만든 사람 ${t.created_by_name}님`;
   const lockMsg = statusOwner ? null : t.status === 'review'
     ? (isReviewer ? '검토 중인 업무는 아래 [승인]·[반려]로 처리하세요' : finishNoReview ? `검토 요청 중 — ${reviewerLabel}의 승인을 기다리지 않고 아래 [완료]로 바로 끝낼 수 있어요` : isTaskOwner ? `검토 중에는 ${reviewerLabel}의 승인·반려를 기다립니다 — 고칠 게 있으면 [검토 요청 취소]` : `검토 중 — ${reviewerLabel}이 승인·반려합니다`)
@@ -351,6 +364,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
     : t.status === 'review' ? (data.approvals?.length && t.approval_line_id ? null : isReviewer ? { label: '승인(최종 완료)', run: () => patch({ status: 'done' }, '승인했습니다 — 최종 완료') } : null)
     : multi ? (myPart && !myPart.done ? { label: '완료', run: () => patch({ myPart: 'done' }, (r) => (r.status === 'review' ? '모두 마쳐 검토를 요청했습니다' : '모두 마쳐 업무를 완료했습니다')) } : null) // #989 글자는 [완료] 하나
     : t.approval_line_id ? { label: '결재 올리기', run: () => patch({ status: 'review' }, '결재를 요청했습니다') }
+    : mustReview && isTaskOwner ? { label: '검토 요청', run: () => patch({ status: 'review' }, '검토를 요청했습니다') }
     : { label: '완료', run: () => patch({ status: 'done' }, '완료 처리했습니다') };
   // 334차(대표 11/02 16:4x·17:0x): 요청자(지시자)·관리자급(관리자·부서장·팀장)은 담당자 전원이 [내 몫 완료]를 누르기 전에도 [완료 처리] — 남은 몫은 기록(closed_by)·알림. 서버 perms.finish 와 같은 기준
   const finishAs: string | null = t.status !== 'done' && t.status !== 'review' ? (perms.finish ?? null) : null;
@@ -442,7 +456,9 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
           <div className="mb-1.5 flex flex-wrap items-center gap-1 text-xs text-ink-2">
             <Link href="/tasks" className="hover:underline">업무</Link>
             {t.project_name && <><ChevronRight className="size-3" /><Link href={`/projects/${t.project_id}`} className="inline-flex items-center gap-1 hover:underline"><span className="size-2 rounded-[3px]" style={{ background: t.project_color ?? '#999' }} />{t.project_name}</Link></>}
-            {t.parent_id && <><ChevronRight className="size-3" /><Link replace href={`/tasks/${t.parent_id}`} className="hover:underline">상위: {t.parent_title}</Link></>}
+            {t.parent_id && <><ChevronRight className="size-3" />{t.parent_hidden
+              ? <span data-testid="parent-hidden" title="볼 권한이 없는 업무입니다">상위 업무 있음</span>
+              : <Link replace href={`/tasks/${t.parent_id}`} className="hover:underline">상위: {t.parent_title}</Link>}</>}
             <span className="ml-1"><CarriedBadge t={t} /></span>
           </div>
           {title === null ? (
@@ -467,12 +483,13 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
           <div className="mt-3 space-y-2" data-testid="task-actions">
             {/* #410 ④: '검토' 칸은 항상 — 검토 없이 완료했으면 회색(생략) */}
             <StatusSteps status={t.status} reviewStep reviewSkipped={t.status === 'done' && !t.approved_at && !t.review_requested_at}
-              canChange={statusOwner} canReopen={statusOwner || isRequester}
+              canChange={statusOwner} canReopen={canReopen}
               locked={lockMsg}
               finish={primary && t.status !== 'review' ? primary : null} finishBlocked={photoShort ? `증빙 사진 ${photoNeed}장이 필요합니다 (현재 ${photoHave}장)` : null}
               onReview={reviewAsk ? () => { if (photoShort) return toast.error(`증빙 사진 ${photoNeed}장이 필요합니다 (현재 ${photoHave}장)`); reviewAsk.run(); } : undefined}
               onFinishInReview={finishNoReview ? () => { if (photoShort) return toast.error(`증빙 사진 ${photoNeed}장이 필요합니다 (현재 ${photoHave}장)`); patch({ status: 'done' }, '완료 처리했습니다 — 검토 담당자에게 알렸습니다'); } : undefined}
-              onSet={(v, msg) => patch({ status: v }, msg)} />
+              onSet={(v, msg) => (t.status === 'done' && requesterOnly ? void reopenAsRequester() : void patch({ status: v }, msg))} />
+            {mustReview && isTaskOwner && (t.status === 'todo' || t.status === 'in_progress') && <p className="text-xs text-ink-2" data-testid="review-required-note">검토 필수 업무입니다 — [검토 요청]을 누르면 {t.requested_by_name ?? t.created_by_name ?? '요청자'}님이 확인한 뒤 완료됩니다.</p>}
             {reviewAsk && <p className="flex flex-wrap items-center gap-2 text-xs text-ink-2"><span>바로 완료하지 않고 {t.requested_by_name ?? t.created_by_name ?? '요청자'}님에게 확인을 받으려면</span><Button size="sm" variant="secondary" onClick={() => { if (photoShort) return toast.error(`증빙 사진 ${photoNeed}장이 필요합니다 (현재 ${photoHave}장)`); reviewAsk.run(); }} data-testid="review-ask">검토 요청</Button></p>}
             {t.status === 'review' && isTaskOwner && !isReviewer && (
               <div className="flex flex-wrap items-center gap-2 rounded-input bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="review-wait">
@@ -542,7 +559,13 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
           {t.status !== 'done' && t.status !== 'review' && !primary && !myPart && (
             <p className="mt-3 rounded-input bg-slate-50 px-3 py-2 text-sm text-ink-2" data-testid="status-owner-note">{t.assignee_name ? `담당자 ${t.assignee_name}님이 진행합니다` : `만든 사람 ${t.created_by_name}님이 진행합니다`}</p>
           )}
-          {t.status === 'done' && !(statusOwner || isRequester) && <p className="mt-3 rounded-input bg-slate-50 px-3 py-2 text-sm text-ink-2" data-testid="status-owner-note">완료됨 — 다시 진행은 담당자·요청자만 할 수 있습니다</p>}
+          {t.status === 'done' && !canReopen && <p className="mt-3 rounded-input bg-slate-50 px-3 py-2 text-sm text-ink-2" data-testid="status-owner-note">완료됨 — 다시 진행은 담당자·요청자만 할 수 있습니다</p>}
+          {t.status === 'done' && requesterOnly && !t.approved_at && (
+            <p className="mt-3 flex flex-wrap items-center gap-2 rounded-input bg-slate-50 px-3 py-2 text-sm text-ink-2" data-testid="requester-reopen">
+              <span className="min-w-0 flex-1 basis-48">{t.assignee_name ?? '담당자'}님이 완료했습니다. 고칠 게 있으면 다시 열어 주세요.</span>
+              <Button size="sm" variant="secondary" onClick={() => void reopenAsRequester()} data-testid="requester-reopen-run">다시 열기(보완 요청)</Button>
+            </p>
+          )}
           {/* V14 19번 ②: 상태별 다음 행동 — 큰 버튼 하나 */}
           {/* 검토 요청을 받은 요청자: 최종 완료 확인 */}
           {/* 검토 담당자(요청자 또는 [검토] 업무 담당): 승인·반려를 바로 */}
@@ -722,7 +745,9 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
           <div className="mt-4 mb-1.5 flex items-center justify-between"><h2 className="text-sm font-semibold">선행 업무</h2><Button size="sm" variant="ghost" onClick={() => setDepOpen(true)}>편집</Button></div>
           <ul className="space-y-1 text-sm">
             {data.dependencies.map((d: any) => (
-              <li key={d.id} className="flex items-center gap-2"><StatusBadge status={d.status} /><Link replace className="hover:underline" href={`/tasks/${d.id}`}>{d.title}</Link></li>
+              <li key={d.id} className="flex items-center gap-2"><StatusBadge status={d.status} />{d.hidden
+                ? <span className="text-ink-3" data-testid="dep-hidden">볼 권한이 없는 업무</span>
+                : <Link replace className="hover:underline" href={`/tasks/${d.id}`}>{d.title}</Link>}</li>
             ))}
             {!data.dependencies.length && <li className="text-xs text-ink-3">없음 — 선행 업무가 끝나야 완료할 수 있게 하려면 추가하세요</li>}
           </ul>

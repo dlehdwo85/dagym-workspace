@@ -253,7 +253,9 @@ export async function listQuotes(u: SessionUser, f: { company?: string; taskId?:
     from quotes q left join users us on us.id = q.created_by left join tasks tk on tk.id = q.task_id
     where q.tenant = ${t} ${f.company ? sql`and q.company_key = ${f.company}` : sql``} ${f.taskId ? sql`and q.task_id = ${f.taskId}` : sql``} order by q.created_at desc limit ${f.limit ?? 100}`;
   const profiles = await companyProfiles(t);
-  return { quotes: rows.map((r) => ({ ...r, company_name: profiles.find((p) => p.key === r.company_key)?.name ?? r.company_key })), canSend: await (await import('./mailbox')).canSend(u) };
+  // #182(12/04 보안): 업무에 붙은 견적은 그 업무를 볼 수 있는 사람에게만 — 상세(getQuote → access)는 이미 404 인데 목록에는 업무 이름까지 나오던 것을 같은 기준으로
+  const seen = await (await import('./access')).visibleTaskIds(u, rows.map((r) => r.task_id), sql);
+  return { quotes: rows.filter((r) => !r.task_id || seen.has(r.task_id)).map((r) => ({ ...r, company_name: profiles.find((p) => p.key === r.company_key)?.name ?? r.company_key })), canSend: await (await import('./mailbox')).canSend(u) };
 }
 export async function getQuote(u: SessionUser, id: string) {
   const sql = db();

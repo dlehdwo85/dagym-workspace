@@ -17,6 +17,7 @@ import { useSalesTerms, useSession } from './session';
 import { CalendarDays as CalIcon, CalendarPlus, Camera, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, ClipboardCheck, Diamond, FileSpreadsheet, Flag, GanttChart, GripVertical, KanbanSquare, LayoutList, ListChecks, Lock, MapPin, MessageSquare, MoreHorizontal, Paperclip, Plus, Repeat, Search, SlidersHorizontal, Stamp, Trash2, Users, X } from 'lucide-react';
 import { FOLLOWUP_TAG } from '@/lib/check/tags';
 import { Avatar, BrandDot, Button, DueChip, Empty, ErrorBox, Modal, PriorityTag, STATUS_TONE, Skeleton, StatusBadge, cx, fmtDate, inputCls, toast, todayStr } from './ui';
+import { ReviewBox } from './ReviewBox';
 import { HIDDEN_BRANDS, ROLE_RANK, STATUSES, STATUS_LABEL, type Role, type TaskStatus } from '@/lib/types';
 import { hourLabel } from '@/components/ui';
 /** 380차 #1017: '11/9 11시' · '11/9 11:30' · 시각 없으면 '11/9' */
@@ -45,7 +46,7 @@ export type Task = {
   org_unit_id: string; org_unit_name: string; brand_id: string | null; assignee_id: string | null; assignee_name: string | null;
   start_date: string | null; due_date: string | null; due_time: string | null; version: number; subtask_count: number; subtask_done: number;
   checklist_total: number; checklist_done: number; comment_count: number; attachment_count: number; attachment_kinds?: { kind: string; ext: string | null; mime: string | null; n: number }[]; share_state?: 'sent' | 'opened' | null; blocked_by_count: number;
-  recurrence_rule: string | null; approval_required: boolean; tags: string[];
+  recurrence_rule: string | null; approval_required: boolean; review_required?: boolean; tags: string[];
   section_id?: string | null; assignee_ack_at?: string | null; created_by?: string; sort_order?: number;
   task_type?: 'normal' | 'milestone' | 'approval' | 'inspection'; approval_line_id?: string | null; photo_required?: number; photo_count?: number;
   fields?: Record<string, unknown>;
@@ -538,6 +539,8 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
             reload(); broadcastRefresh();
           }} />}
           <SearchCtx.Provider value={sq}><SelectCtx.Provider value={mode === 'list' || mode === 'board' ? selCtx : null}>
+          {/* 대표 12/04 확정 B: '내가 요청한 업무' 맨 위 — 검토할 것 · 최근 완료(바로 끝낸 것) */}
+          {mode === 'list' && !projectId && curView === 'requested' && <ReviewBox onOpen={openTask} />}
           {mode === 'list' && (projectId ? <SectionedList projectId={projectId} sections={sections} tasks={tasks} onPatch={onPatch} reloadSections={sectionsApi.reload} reloadTasks={reload} />
             : curView === 'done' ? <DoneArchive thisMonth={tasks} filterQs={new URLSearchParams(Object.entries({ assigneeId: filters.assigneeId, teamId: filters.teamId, projectId: fixed?.projectId }).filter(([, v]) => v) as [string, string][]).toString()} onPatch={onPatch} />
             : <GroupedTasks tasks={tasks} group={group} view={curView} assigneeFilter={filters.assigneeId || null} onPatch={onPatch} onAcked={reload}

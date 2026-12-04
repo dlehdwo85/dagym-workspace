@@ -70,7 +70,10 @@ async function load(u: SessionUser, id: string, sql: Sql = db(), withDeleted = f
 export async function getContact(u: SessionUser, id: string) {
   const sql = db();
   const c = await load(u, id, sql, true);
-  const tasks = await sql<{ id: string; title: string; status: string; linked_at: Date }[]>`select t.id, t.title, t.status, ct.linked_at from contact_tasks ct join tasks t on t.id = ct.task_id where ct.contact_id = ${id} and t.deleted_at is null order by ct.linked_at desc limit 20`;
+  // #182(12/04 보안): 연결된 업무는 내가 볼 수 있는 것만(연락처는 회사 공용이라 남의 업무 이름이 새던 길)
+  const { accessibleUnitIds, taskSeenSql } = await import('./access');
+  const tasks = await sql<{ id: string; title: string; status: string; linked_at: Date }[]>`select t.id, t.title, t.status, ct.linked_at from contact_tasks ct join tasks t on t.id = ct.task_id
+    where ct.contact_id = ${id} and t.deleted_at is null and ${taskSeenSql(sql, u, await accessibleUnitIds(u, sql))} order by ct.linked_at desc limit 20`;
   const sent = await sql<{ id: string; channel: string; subject: string | null; sent_at: Date | null; created_at: Date; sender: string }[]>`select o.id, o.channel, o.subject, o.sent_at, o.created_at, us.name as sender from outbox o join users us on us.id = o.created_by
     where o.tenant = ${tenantOf(u)} and o.status = 'sent' and (${c.email ? sql`${c.email} = any(o.to_addrs)` : sql`false`} or ${c.phone_norm ? sql`exists (select 1 from unnest(o.to_addrs) a where regexp_replace(a, '\\D', '', 'g') = ${c.phone_norm})` : sql`false`}) order by o.created_at desc limit 20`;
   const history = await sql<{ action: string; changes: any; created_at: Date; actor: string | null }[]>`select a.action, a.changes, a.created_at, us.name as actor from activities a left join users us on us.id = a.actor_id where a.entity_type = 'contact' and a.entity_id = ${id} order by a.created_at desc limit 30`;

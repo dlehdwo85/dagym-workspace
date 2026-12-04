@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { db, type Sql } from './db';
 import { badRequest, forbidden, notFound } from './errors';
-import { loadTaskForUser, teamScope } from './access';
+import { accessibleUnitIds, loadTaskForUser, taskSeenSql, teamScope } from './access';
 import { notify } from './notifications';
 import { audit } from './log';
 import { assertFileSize, completeMultipart, downloadUrl, getObject, objectSize, putObject, uploadTargetFor } from './storage';
@@ -74,6 +74,7 @@ export async function loadRoom(u: SessionUser, roomId: string, sql: Sql = db()):
 export async function listRooms(u: SessionUser) {
   const sql = db();
   await companyRoom(u, sql);
+  const units = await accessibleUnitIds(u, sql);
   const rooms = await sql`
     select r.id, r.kind, r.task_id, r.last_message_at, m.muted, m.notify, m.last_read_id, m.pinned_at is not null as pinned,
       case when r.photo_key is not null then substr(md5(r.photo_key), 1, 8) end as photo_v,
@@ -90,7 +91,9 @@ export async function listRooms(u: SessionUser) {
       left join tasks t on t.id = r.task_id
       left join lateral (select * from chat_messages x where x.room_id = r.id order by x.id desc limit 1) lm on true
       left join users lu on lu.id = lm.author_id
-    where m.user_id = ${u.id} and r.tenant = ${tenantOf(u)} and (r.kind <> 'task' or t.deleted_at is null)
+    where m.user_id = ${u.id} and r.tenant = ${tenantOf(u)}
+      -- #182(12/04 보안): 업무 대화방은 그 업무를 지금도 볼 수 있을 때만(방 열기 loadRoom 과 같은 기준 — 권한이 없어진 뒤에도 목록에 업무 이름·마지막 메시지가 남던 길)
+      and (r.kind <> 'task' or (t.deleted_at is null and ${taskSeenSql(sql, u, units)}))
     order by (m.pinned_at is not null) desc, (r.kind = 'company') desc, coalesce(r.last_message_at, r.created_at) desc`;
   // C12 안 읽은 수 합계(앱 배지와 같은 기준): 전체 = 안 읽은 것 모두 · 멘션만 = 나를 부른 것만 · 끄기 = 빼기
   return { rooms, unread: rooms.reduce((a: number, r: any) => a + (r.notify === 'all' ? r.unread : r.notify === 'mention' ? r.mention_unread : 0), 0) };
