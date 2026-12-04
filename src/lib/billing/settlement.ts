@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { DateTime } from 'luxon';
 import { db, type Sql } from '../db';
 import { badRequest, notFound } from '../errors';
-import { isAdmin } from '../access';
+import { denyTestLink, isAdmin } from '../access';
 import { audit } from '../log';
 import { tenantOf, type SessionUser } from '../types';
 
@@ -202,6 +202,7 @@ export async function markSettlement(u: SessionUser, paymentId: string, i: z.inf
 export const taxRequestInput = z.object({ paymentId: z.string().uuid(), companyName: z.string().trim().min(1).max(120), bizNo: z.string().trim().regex(/^\d{3}-?\d{2}-?\d{5}$/, '사업자등록번호는 000-00-00000 형식'), ceo: z.string().trim().max(60).optional(), address: z.string().trim().max(200).optional(), email: z.string().trim().email('이메일 형식이 아닙니다').max(120) });
 /** 고객 회사(사용량·요금제 편집 권한): 결제 건에 세금계산서 요청. 사업자 정보 기본값은 회사 정보(company_profiles 기본) */
 export async function requestTaxInvoice(u: SessionUser, i: z.infer<typeof taxRequestInput>, ip: string | null) {
+  denyTestLink(u); // #192 시험 로그인 링크 세션은 결제 서류 요청도 막음
   const { requireTenantAdmin } = await import('../plans');
   await requireTenantAdmin(u, 'edit');
   const sql = db(); const t = tenantOf(u);

@@ -42,19 +42,21 @@ export async function userFromToken(token: string | undefined | null): Promise<S
   const sql = db();
   const id = sha256(token);
   const rows = await sql<
-    { id: string; email: string; name: string; role: Role; status: string; timezone: string; last_seen_at: Date; is_demo: boolean; platform_admin: boolean; tenant: string; kind: string; tstatus: string; persistent: boolean }[]
+    { id: string; email: string; name: string; role: Role; status: string; timezone: string; last_seen_at: Date; is_demo: boolean; platform_admin: boolean; tenant: string; kind: string; tstatus: string; persistent: boolean; test_link: boolean | null; is_test: boolean | null }[]
   >`
-    select u.id, u.email, u.name, u.role, u.status, u.timezone, s.last_seen_at, u.is_demo, u.platform_admin, u.tenant, t.kind, t.status as tstatus, s.persistent
+    select u.id, u.email, u.name, u.role, u.status, u.timezone, s.last_seen_at, u.is_demo, u.platform_admin, u.tenant, t.kind, t.status as tstatus, s.persistent,
+      (to_jsonb(s) ->> 'test_link')::boolean as test_link, t.is_test -- #192: 308 마이그레이션 전에 배포돼도 로그인이 깨지지 않게 칸 이름으로 읽음(없으면 null)
     from sessions s join users u on u.id = s.user_id join tenants t on t.id = u.tenant
     where s.id = ${id} and s.revoked_at is null and s.expires_at > now() and u.status = 'active' and not s.mfa_pending and t.status = 'active'`;
   const r = rows[0];
   if (!r) return null;
+  if (r.test_link && !r.is_test) return null; // #192 시험 회사 표시를 풀면 그 회사의 1회용 링크 세션은 바로 끝
   // 슬라이딩 만료: 하루 한 번만 갱신 — '로그인 유지'를 끈 세션은 갱신하지 않음
   if (r.persistent && Date.now() - new Date(r.last_seen_at).getTime() > 86400_000) {
     await sql`update sessions set last_seen_at = now(), expires_at = now() + ${SESSION_DAYS + ' days'}::interval where id = ${id}`;
   }
   markActiveDay(sql, r.id, r.tenant);
-  return { id: r.id, email: r.email, name: r.name, role: r.role, status: r.status, timezone: r.timezone, sessionId: id, isDemo: r.is_demo, platformAdmin: superAdmin(r.email, r.platform_admin), tenant: r.tenant, personal: r.kind === 'personal' };
+  return { id: r.id, email: r.email, name: r.name, role: r.role, status: r.status, timezone: r.timezone, sessionId: id, isDemo: r.is_demo, platformAdmin: superAdmin(r.email, r.platform_admin), tenant: r.tenant, personal: r.kind === 'personal', ...(r.test_link ? { testLink: true } : {}) };
 }
 
 /** #565 슈퍼관리자 판정은 superAdmin.ts(알림 받는 사람도 같은 기준) */

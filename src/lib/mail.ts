@@ -6,11 +6,21 @@
 export const mailConfigured = () => !!process.env.RESEND_API_KEY && !!process.env.MAIL_FROM;
 export const mailDevMode = () => !mailConfigured() && (process.env.NODE_ENV !== 'production' || process.env.MAIL_DEV === '1');
 
-export async function sendMail(to: string, subject: string, text: string, html?: string): Promise<'sent' | 'dev'> {
+/**
+ * #192 예약된 시험용 주소(RFC 2606·6761: .test·.invalid·.example·.localhost, example.com/net/org)는 실제로 보내지 않는다 — 검수용 시험 회사 직원(qa@…test)에게
+ * 초대·알림 메일이 나가 반송되며 보내는 주소 평판을 깎지 않게. 'skipped' 는 'dev' 와 달리 화면에 확인 링크(devLink)를 돌려주지 않는다(운영에서 메일 확인을 건너뛰지 못하게).
+ * 시험 서버(tests/helpers.mjs)는 가짜 Resend 로 받기 위해 MAIL_RESERVED_SEND=1 로 이 거름을 끈다.
+ */
+export function reservedMailDomain(to: string) {
+  const d = to.trim().toLowerCase().split('@').pop() ?? '';
+  return /(^|\.)(test|invalid|example|localhost)$/.test(d) || /^example\.(com|net|org)$/.test(d);
+}
+export async function sendMail(to: string, subject: string, text: string, html?: string): Promise<'sent' | 'dev' | 'skipped'> {
   if (!mailConfigured()) {
     if (mailDevMode()) return 'dev';
     throw new Error('메일 발송이 설정되지 않았습니다(RESEND_API_KEY·MAIL_FROM)');
   }
+  if (reservedMailDomain(to) && process.env.MAIL_RESERVED_SEND !== '1') return 'skipped';
   const r = await fetch(`${process.env.RESEND_API_BASE ?? 'https://api.resend.com'}/emails`, {
     method: 'POST',
     headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'content-type': 'application/json' },

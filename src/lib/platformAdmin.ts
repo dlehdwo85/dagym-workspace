@@ -289,7 +289,7 @@ const inviteMail = (company: string, ownerName: string, link: string) => ({
   button: { label: '초대 수락', url: link }, links: [{ label: '휴대폰 앱 받기', url: APP_GET_URL }],
 });
 /** 메일이 안 가도(미설정·발송 실패) 회사 만들기는 성공 — 운영자가 링크를 직접 전달한다 */
-async function tryMail(to: string, m: ReturnType<typeof inviteMail>): Promise<'sent' | 'dev' | 'failed'> { try { return await sendFramedMail(to, m.title, m.lines, m.button, undefined, m.links); } catch { return 'failed'; } }
+async function tryMail(to: string, m: ReturnType<typeof inviteMail>): Promise<'sent' | 'dev' | 'failed' | 'skipped'> { try { return await sendFramedMail(to, m.title, m.lines, m.button, undefined, m.links); } catch { return 'failed'; } }
 /** [고객사 추가]: 회사(+대표 계정·본사 조직·달력·업종 템플릿) 만들고 대표에게 초대 메일 — 비밀번호는 대표가 직접 정한다 */
 export async function createTenantByPlatform(u: SessionUser, i: z.infer<typeof newTenantInput>, ip: string | null) {
   requirePlatform(u);
@@ -362,6 +362,9 @@ export async function setTenantTestMark(u: SessionUser, tenant: string, i: z.inf
     if (i.on) await applyTestMark(tx as never, tenant);
     else await tx`update tenants set is_test = false, capture_block = case when capture_note = ${TEST_NOTE} then null else capture_block end,
       capture_note = case when capture_note = ${TEST_NOTE} then null else capture_note end where id = ${tenant}`; // 이 표시로 끈 차단만 기본값으로
+    // #192 시험 표시를 풀면 이 회사의 1회용 로그인 링크 세션을 끝냄(다시 켜도 되살아나지 않게 — 안 쓴 링크는 쓸 때 시험 표시를 다시 봄). 칸 이름으로 읽어 308 전에도 깨지지 않음
+    if (!i.on) await tx`update sessions s set revoked_at = now() where s.revoked_at is null and s.user_id in (select id from users where tenant = ${tenant})
+      and coalesce((to_jsonb(s) ->> 'test_link')::boolean, false)`;
     await audit(tx as never, u.id, 'platform.tenant_test_mark', 'tenant', tenant, { on: i.on, was: t.is_test }, ip);
   });
   return { ok: true, isTest: i.on };

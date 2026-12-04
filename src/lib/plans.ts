@@ -7,6 +7,7 @@ import { notify } from './notifications';
 import { PARTNER } from './partner';
 import { BAND_KEYS, bandRows, isBanded, tenantBand, type BandPick } from './bands';
 import type { SessionUser } from './types';
+import { denyTestLink } from './access';
 
 /**
  * V10 회사(테넌트)별 사용량 계량 · 요금제. 결제 연동 없이 "운영자가 요금제 지정".
@@ -234,6 +235,7 @@ export async function aiBreakdown(tenant: string, sql: Sql = db()) {
 
 export const planRequestInput = z.object({ planCode: z.string().max(40).optional(), addons: z.record(z.string(), z.number().int().min(0).max(100)).optional(), note: z.string().max(1000).optional() });
 export async function requestPlanChange(u: SessionUser, i: z.infer<typeof planRequestInput>) {
+  denyTestLink(u); // #192 시험 로그인 링크 세션은 요금제 변경 요청 막음
   await requireTenantAdmin(u, 'edit');
   if (!i.planCode && !i.addons && !i.note) throw badRequest('바꿀 요금제나 옵션을 고르세요');
   const sql = db();

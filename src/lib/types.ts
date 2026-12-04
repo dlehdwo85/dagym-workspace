@@ -36,6 +36,8 @@ export interface SessionUser {
   support?: { adminId: string; adminName: string; until: string; tenantName: string };
   /** V15 개인 공간(1인 회사)이면 관리 메뉴를 숨긴다 */
   personal?: boolean;
+  /** #192 검수용 시험 회사 1회용 로그인 링크로 들어온 세션 — 내보내기·결제·삭제·로그인 수단 바꾸기는 막힘(access.denyTestLink) */
+  testLink?: boolean;
 }
 /** V15: 이 사용자의 회사. 예전 코드(isDemo)와 호환 */
 export const tenantOf = (u: { tenant?: string | null; isDemo?: boolean | null }) => u.tenant ?? (u.isDemo ? 'demo' : 'default');

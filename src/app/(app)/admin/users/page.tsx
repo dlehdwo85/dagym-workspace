@@ -201,7 +201,9 @@ function Users() {
           ? <p className="mb-2 rounded-input bg-brand-50 p-2 text-sm text-brand-800" data-testid="invite-mail-result" data-mail="sent"><b>{mailRes.to}</b> 로 초대 메일을 보냈습니다. 메일이 안 보인다고 하면 스팸함·지메일 &lsquo;업데이트&rsquo; 탭을 확인하게 하거나, 아래 링크를 카카오톡·문자로 보내 주세요.</p>
           : mailRes.mail === 'failed'
             ? <p className="mb-2 rounded-input bg-red-50 p-2 text-sm text-red-800" role="alert" data-testid="invite-mail-result" data-mail="failed">초대 메일을 보내지 못했습니다. 아래 링크를 카카오톡·문자로 직접 전달하세요.</p>
-            : <p className="mb-2 rounded-input bg-slate-50 p-2 text-sm text-ink-2" data-testid="invite-mail-result" data-mail="dev">메일 발송이 설정되지 않은 환경이라 메일은 보내지 않았습니다. 아래 링크를 전달하세요.</p>)}
+            : mailRes.mail === 'skipped'
+              ? <p className="mb-2 rounded-input bg-slate-50 p-2 text-sm text-ink-2" data-testid="invite-mail-result" data-mail="skipped">시험용 주소(.test 등)라 메일은 보내지 않았습니다. 아래 링크를 전달하세요.</p>
+              : <p className="mb-2 rounded-input bg-slate-50 p-2 text-sm text-ink-2" data-testid="invite-mail-result" data-mail="dev">메일 발송이 설정되지 않은 환경이라 메일은 보내지 않았습니다. 아래 링크를 전달하세요.</p>)}
         <p className="text-sm text-slate-600">{mailRes?.mail === 'sent' ? '같은 링크를 카카오톡·문자로 보내도 됩니다(본인에게만).' : '아래 링크를 카카오톡·문자·메일로 본인에게만 전달하세요.'} 링크는 1회용이며 초대 7일·재설정 24시간 후 만료됩니다.</p>
         <input readOnly className={cx(inputCls, 'mt-2 font-mono text-xs')} value={link} onFocus={(e) => e.target.select()} data-testid="invite-link" />
         <div className="mt-3 flex justify-end"><Button onClick={() => { navigator.clipboard?.writeText(link); toast.ok('복사했습니다'); }}>복사</Button></div>

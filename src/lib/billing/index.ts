@@ -6,6 +6,7 @@ import { HttpError, badRequest, notFound } from '../errors';
 import { audit, logError } from '../log';
 import { notify } from '../notifications';
 import { tenantOf, type SessionUser } from '../types';
+import { denyTestLink } from '../access';
 import { TERMS_VERSION } from '../signup';
 import { EASY_PAYS, approveAuth, approveBilling, cancelPayment, easyPaysOn, npConf, npLiveConf, npTestConf, parseNiceForm, registerBillKey, removeBillKey, windowParams, type NpConf } from './nicepay';
 
@@ -35,6 +36,8 @@ async function requireBillingAdmin(u: SessionUser) {
   if (!['owner', 'admin'].includes(u.role)) throw new HttpError(403, 'forbidden', '결제는 공간 대표·관리자만 할 수 있습니다');
   return t;
 }
+/** #192 결제를 바꾸는 일(카드 등록·삭제·구독·결제창·자동 결제 해지)은 시험 로그인 링크 세션에서 막음 — 보기(billingOverview)는 그대로 */
+async function requireBillingWriter(u: SessionUser) { denyTestLink(u); return requireBillingAdmin(u); }
 
 /** 요금 견적: 1인 요금 × max(최소 인원, 활성 인원) — 월 또는 연간(12개월), VAT 포함
  *  355차 #939 ①②: 구간 정액 요금제(limits.bands)는 활성 인원의 구간 금액(구간 안에서는 인원이 늘어도 같은 금액, 연간 = 12개월 × (1 − 연간 할인 %)).
@@ -94,7 +97,7 @@ export const cardInput = z.object({
 });
 /** 카드 등록 → 빌키. 카드번호·비밀번호는 저장하지 않고 끝 4자리만 */
 export async function registerCard(u: SessionUser, i: z.infer<typeof cardInput>, ip: string | null) {
-  const t = await requireBillingAdmin(u);
+  const t = await requireBillingWriter(u);
   const c = conf(); const sql = db();
   const r = await registerBillKey(c, { moid: moid('card'), cardNo: i.cardNo, expYear: i.expYear, expMonth: i.expMonth, idNo: i.idNo, cardPw: i.cardPw, buyerEmail: u.email });
   if (!r.ok || !r.bid) { await audit(sql, u.id, 'billing.card_failed', 'tenant', null, { tenant: t, code: r.code }, ip); throw badRequest(`카드를 등록하지 못했습니다: ${r.msg ?? r.code}`); }
@@ -111,7 +114,7 @@ export async function registerCard(u: SessionUser, i: z.infer<typeof cardInput>,
  * #1158 등록 카드 삭제(관리자) — 자동 결제가 살아 있으면(해지 예약 전) 막고 해지 예약을 먼저 안내. 나이스페이 빌키도 지움. 감사 기록
  */
 export async function removeCard(u: SessionUser, ip: string | null) {
-  const t = await requireBillingAdmin(u); const sql = db();
+  const t = await requireBillingWriter(u); const sql = db();
   const [card] = await sql<{ bid_enc: string; card_last4: string | null }[]>`select bid_enc, card_last4 from billing_cards where tenant = ${t} and removed_at is null`;
   if (!card) throw badRequest('등록된 카드가 없습니다');
   const [s] = await sql<{ billing_cycle: string | null; cancel_at_period_end: boolean; status: string }[]>`select billing_cycle, cancel_at_period_end, status from tenant_subscriptions where tenant = ${t}`;
@@ -173,7 +176,7 @@ export function autoRenewConsentText(planName: string, amount: number, cycle: 'm
 export const subscribeInput = z.object({ planCode: z.string().max(40), consent: z.literal(true, { errorMap: () => ({ message: '자동 결제 조건에 동의해 주세요' }) }) });
 /** 월 구독 시작(또는 요금제 변경): 등록한 카드로 바로 첫 달 결제 */
 export async function subscribeMonthly(u: SessionUser, i: z.infer<typeof subscribeInput>, ip: string | null) {
-  const t = await requireBillingAdmin(u);
+  const t = await requireBillingWriter(u);
   const c = conf(); const sql = db();
   const q = await quote(t, i.planCode, 'monthly', sql);
   // #1160(로컬 11/24 D-16 reverted:false): 카드 정기결제 첫 결제도 결제 전 구독 상태를 남겨 환불 때 '요금제 되돌리기'가 되게 · #1159 첫 결제 표시
@@ -199,7 +202,7 @@ export const windowInput = z.discriminatedUnion('kind', [
 export const EASY_PAY_TERMS = '나이스페이(나이스정보통신) 전자금융거래 기본약관·개인정보처리방침에 동의하고 간편결제 창을 바로 엽니다';
 /** 연간·팩: 결제창 파라미터(서명 포함) — 결제 기록은 대기(pending)로 먼저 남긴다 */
 export async function startWindow(u: SessionUser, i: z.infer<typeof windowInput>, origin: string) {
-  const t = await requireBillingAdmin(u);
+  const t = await requireBillingWriter(u);
   return openWindow(t, u, i, origin, conf(), false);
 }
 /** 결제창 열기(회사 관리자 · V32 1 플랫폼 시험). 취소 때 되돌릴 수 있게 결제 전 구독 상태를 함께 남긴다 */
@@ -340,7 +343,7 @@ export async function handleNotification(raw: string, ip: string | null) {
 
 /** 해지(다음 결제일에 종료) / 해지 취소 */
 export async function setAutoRenew(u: SessionUser, renew: boolean, ip: string | null) {
-  const t = await requireBillingAdmin(u);
+  const t = await requireBillingWriter(u);
   const sql = db();
   await sql`update tenant_subscriptions set cancel_at_period_end = ${!renew}, updated_at = now() where tenant = ${t}`;
   await audit(sql, u.id, renew ? 'billing.resumed' : 'billing.canceled', 'tenant', null, { tenant: t }, ip);

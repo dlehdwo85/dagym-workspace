@@ -2,7 +2,7 @@
 import { dtf } from '@/lib/dtf';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Download, Eye, KeyRound, Lock, LockOpen, Plus, Search, ShieldOff, Trash2 } from 'lucide-react';
+import { Copy, Download, Eye, KeyRound, Lock, LockOpen, LogIn, Plus, Search, ShieldOff, Trash2 } from 'lucide-react';
 import { INDUSTRIES } from '@/lib/industries';
 import { PARTNER } from '@/lib/partner';
 import { api, useApi } from './client';
@@ -341,6 +341,7 @@ function TenantDetail({ id, onClose }: { id: string; onClose: () => void }) {
                   : <Button size="sm" variant="ghost" onClick={() => run(() => api(`/api/platform/users/${u.id}`, { body: { action: 'unlock' } }), '잠금을 풀었습니다')}><LockOpen />해제</Button>}
                 <Button size="sm" variant="ghost" onClick={() => run(() => api(`/api/platform/users/${u.id}`, { body: { action: 'reset_password' } }), `${u.email} 로 재설정 메일을 보냈습니다`)}><KeyRound />재설정 메일</Button>
                 {u.totp && <Button size="sm" variant="ghost" onClick={() => confirm('2단계 인증을 초기화할까요?') && run(() => api(`/api/platform/users/${u.id}`, { body: { action: 'reset_2fa' } }), '2단계 인증을 초기화했습니다')}><ShieldOff />2단계 초기화</Button>}
+                {d.data.tenant?.is_test && !u.platform_admin && (u.status === 'active' || u.status === 'invited') && <TestLoginLink tenant={id} userId={u.id} />}{/* #192 검수용 시험 회사만 */}
               </li>
             ))}
           </ul>
@@ -483,7 +484,7 @@ function NewTenant({ onClose, onDone }: { onClose: () => void; onDone: (id: stri
   const [f, setF] = useState({ company: '', industries: [] as string[], size: '2-10', ownerName: '', ownerEmail: '', planCode: 'trial', trialDays: '14', spaces: [] as string[], memo: '',
     contactName: '', contactPhone: '', contactTitle: '', segment: 'customer', source: '', isTest: true }); // #656 담당자·소개 경로 · #1139 2부(대표 11/24): 여기서는 검수용 시험 회사만 — 실제 고객사는 공개 가입, 설계 파트너는 회사 상세에서 지정
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ tenant: string; inviteLink: string; mail: 'sent' | 'dev' | 'failed' } | null>(null);
+  const [result, setResult] = useState<{ tenant: string; inviteLink: string; mail: 'sent' | 'dev' | 'failed' | 'skipped' } | null>(null);
   const toggle = (k: 'industries' | 'spaces', v: string) => setF({ ...f, [k]: f[k].includes(v) ? f[k].filter((x) => x !== v) : [...f[k], v] });
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setBusy(true);
@@ -498,7 +499,7 @@ function NewTenant({ onClose, onDone }: { onClose: () => void; onDone: (id: stri
       {result ? (
         <div className="space-y-2 text-sm" data-testid="new-company-done">
           <p><b>{f.company}</b> 회사가 만들어졌습니다 (id {result.tenant}). 대표 {f.ownerName}({f.ownerEmail})이 초대 링크에서 비밀번호를 정하면 바로 시작합니다 — 운영자가 대신 로그인하는 기능은 없습니다.</p>
-          <p className="text-xs">{result.mail === 'sent' ? '초대 메일을 보냈습니다. 같은 링크를 직접 전달해도 됩니다: ' : result.mail === 'failed' ? '초대 메일 발송에 실패했습니다(메일 설정 확인) — 아래 링크를 직접 전달하세요: ' : '메일이 설정되지 않아 링크를 직접 전달해야 합니다: '}<a className="underline" href={result.inviteLink} data-testid="new-company-link">{result.inviteLink}</a></p>
+          <p className="text-xs">{result.mail === 'sent' ? '초대 메일을 보냈습니다. 같은 링크를 직접 전달해도 됩니다: ' : result.mail === 'failed' ? '초대 메일 발송에 실패했습니다(메일 설정 확인) — 아래 링크를 직접 전달하세요: ' : result.mail === 'skipped' ? '시험용 주소(.test 등)라 메일은 보내지 않았습니다 — 아래 링크를 직접 전달하세요: ' : '메일이 설정되지 않아 링크를 직접 전달해야 합니다: '}<a className="underline" href={result.inviteLink} data-testid="new-company-link">{result.inviteLink}</a></p>
           {f.isTest
             ? <p className="rounded-input bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="new-company-test-done">검수용 시험 회사로 만들었습니다 — 고객 목록에는 보이지 않습니다(회사 관리는 아래 단추로).</p>
             : <p className="text-xs text-ink-3" data-testid="new-company-test-hint">배포 확인용 시험 회사라면 회사 관리에서 [검수용 시험 회사로 표시]를 누르세요.</p>}
@@ -550,6 +551,34 @@ function MktWriteBox({ id, w, pick, setPick, run }: { id: string; w: { company: 
 }
 
 /** D-08(로컬 11/24): 이미 만든 회사를 검수용 시험 회사로 — 만들 때 체크한 것과 같은 효과(고객 목록·통계 제외·자동화 차단 끔·체험 10년) */
+/** #192 검수용 시험 회사 직원 줄 [로그인 링크] — 30분·1회용 주소를 만들어 보여 줌(비밀번호 없이 그 직원으로 들어감). 주소는 다시 볼 수 없어 새로 만들면 예전 것은 끝 */
+function TestLoginLink({ tenant, userId }: { tenant: string; userId: string }) {
+  const [link, setLink] = useState<{ url: string; expiresAt: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const make = async () => {
+    setBusy(true);
+    try { setLink(await api(`/api/platform/tenants/${tenant}/users/${userId}/test-login`, { body: {} })); } catch (e: any) { toast.error(e.message); }
+    setBusy(false);
+  };
+  const copy = () => {
+    const p = link ? navigator.clipboard?.writeText(link.url) : undefined;
+    if (!p) { toast.error('복사하지 못했습니다 — 주소 칸을 눌러 직접 복사하세요'); return; }
+    p.then(() => toast.ok('주소를 복사했습니다'), () => toast.error('복사하지 못했습니다 — 주소 칸을 눌러 직접 복사하세요'));
+  };
+  return <>
+    <Button size="sm" variant="ghost" onClick={make} disabled={busy} data-testid="test-login-make"><LogIn />로그인 링크</Button>
+    {link && (
+      <div className="basis-full space-y-1.5 rounded-input border border-amber-300 bg-amber-50 p-2 text-xs" data-testid="test-login-box">
+        <div className="flex items-center gap-1.5">
+          <input readOnly value={link.url} onFocus={(e) => e.currentTarget.select()} className={cx(inputCls, 'h-8 min-w-0 flex-1 py-1 text-xs')} aria-label="1회용 로그인 주소" data-testid="test-login-url" />
+          <Button size="sm" variant="secondary" className="shrink-0" onClick={copy} data-testid="test-login-copy"><Copy />복사</Button>
+        </div>
+        <p className="text-ink-2">30분 안에 한 번만 · 시크릿 창에서 여세요 · {fmtDateTime(link.expiresAt)}까지</p>
+      </div>
+    )}
+  </>;
+}
+
 function TestMarkBox({ id, on, run }: { id: string; on: boolean; run: (fn: () => Promise<any>, ok: string) => Promise<any> }) {
   const mark = async (v: boolean) => {
     const msg = v ? '이 회사를 검수용 시험 회사로 표시할까요? 고객 목록·가입 통계에서 빠지고, 자동화 차단이 꺼지고, 체험 기간이 10년으로 늘어납니다. 실제 고객사에는 쓰지 마세요.'

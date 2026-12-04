@@ -175,6 +175,7 @@ export async function oauthCallback(p: Provider, q: { code: string | null; state
   // 설정 > 계정에서 연결
   if (st.mode === 'link') {
     if (!me || me.support) throw forbidden('로그인한 뒤 연결해 주세요');
+    if (me.testLink) throw forbidden('시험 로그인 중에는 할 수 없습니다'); // #192 시험 로그인 링크로 들어온 계정에 소셜 계정을 붙여 계속 들어오는 길을 막음
     if (idn && idn.user_id !== me.id) return { kind: 'error', code: 'taken', message: `이 ${PROVIDER_LABEL[p]} 계정은 이미 다른 워크인 계정에 연결되어 있습니다` };
     // #1121(대표 11/22): 직원 계정 하나에 같은 SNS 는 한 계정만(카카오 계정 2개 연결 막기) — 바꾸려면 연결 해제 뒤 다시
     const [mine] = await sql<{ subject: string }[]>`select subject from user_identities where user_id = ${me.id} and provider = ${p} limit 1`;

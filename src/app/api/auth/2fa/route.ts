@@ -5,7 +5,7 @@ import { decrypt, encrypt } from '@/lib/crypto';
 import { badRequest } from '@/lib/errors';
 import { audit } from '@/lib/log';
 import { newSecret, otpauthUrl, verifyTotp } from '@/lib/totp';
-import { denyDemo } from '@/lib/access';
+import { denyDemo, denyTestLink } from '@/lib/access';
 
 /** V12 3번 2단계 인증(OTP 앱) 켜기·끄기 */
 export const GET = handler(async ({ user }) => {
@@ -14,7 +14,7 @@ export const GET = handler(async ({ user }) => {
 });
 /** 1단계: 비밀값 만들기(아직 꺼짐) → OTP 앱에 등록 */
 export const POST = handler(async ({ user }) => {
-  denyDemo(user);
+  denyDemo(user); denyTestLink(user); // #192 시험 로그인 링크 세션은 로그인 수단을 바꾸지 않음
   const secret = newSecret();
   await db()`update users set totp_secret = ${encrypt(secret)} where id = ${user.id} and totp_enabled_at is null`;
   return { secret, otpauthUrl: otpauthUrl(secret, user.email) };
@@ -22,6 +22,7 @@ export const POST = handler(async ({ user }) => {
 const code = z.object({ code: z.string().trim().min(6).max(8) });
 /** 2단계: 앱에 보이는 6자리로 켜기 */
 export const PUT = handler(async ({ req, user }) => {
+  denyTestLink(user);
   const { code: c } = await body(req, code);
   const sql = db();
   const [r] = await sql<{ totp_secret: string | null; totp_enabled_at: Date | null }[]>`select totp_secret, totp_enabled_at from users where id = ${user.id}`;
@@ -33,6 +34,7 @@ export const PUT = handler(async ({ req, user }) => {
 });
 /** 끄기: 지금 코드로 확인 */
 export const DELETE = handler(async ({ req, user }) => {
+  denyTestLink(user);
   const { code: c } = await body(req, code);
   const sql = db();
   const [r] = await sql<{ totp_secret: string | null }[]>`select totp_secret from users where id = ${user.id}`;

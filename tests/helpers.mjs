@@ -39,6 +39,7 @@ export function serverEnv() {
     SPACES_SELF_SERVE: '1', // #1139 시험 서버만: 예전 시험이 만든 고객 회사도 관리자가 영업·마케팅을 직접 켬(운영은 상담 후 운영자가 엶 — 잠금 시험 space-consult-1139 는 '0')
     REVENUE_AUTO: '0', // #161 자료실 매출 자료 자동 감지·읽기는 tests/api/revenue-auto.test.mjs 에서만 켬(다른 시험의 가짜 AI 응답 순서를 흔들지 않게)
     TOURS_AUTO: '0', // #77 처음 사용 안내는 시험 서버에서 자동으로 안 띄움(다른 화면 시험을 가리지 않게) — 투어 시험은 localStorage wos_tour_auto=1
+    MAIL_RESERVED_SEND: '1', // #192 시험 서버만: 예약 주소(.test 등)도 가짜 Resend 로 보냄(시험 주소가 모두 .test) — 운영은 이 값 없이 보내지 않음. 거름 시험(test-login-1204)만 '0'
     SETUP_SECRET: 'setup-test',
     CRON_SECRET: 'cron-test-secret',
     GOOGLE_CLIENT_ID: 'fake-client',

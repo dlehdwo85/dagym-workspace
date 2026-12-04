@@ -337,3 +337,7 @@ export async function ensurePersonalCalendar(userId: string, name: string, sql: 
 export function denyDemo(u: SessionUser) {
   if (u.isDemo) throw forbidden('체험 계정에서는 사용할 수 없는 기능입니다');
 }
+/** #192 시험 회사 1회용 로그인 링크로 들어온 세션이면 막는다 — 회사 내보내기·결제·회사/계정 삭제·로그인 수단(소셜 연결·2단계) 바꾸기 */
+export function denyTestLink(u: SessionUser) {
+  if (u.testLink) throw forbidden('시험 로그인 중에는 할 수 없습니다');
+}

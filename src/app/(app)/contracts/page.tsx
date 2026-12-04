@@ -265,7 +265,7 @@ function NewContract({ onClose }: { onClose: () => void }) {
           <p className="font-semibold text-emerald-800">{result.docNo} 을(를) 보냈습니다. 첫 순서 서명자에게 서명 요청이 갔습니다.</p>
           {(result.delivery ?? []).map((d: any) => (
             <div key={d.signerId} className="space-y-1 rounded-input bg-white p-2">
-              <div><b>{d.name}</b> · 메일 {d.mail === 'sent' ? '보냄' : d.mail === 'none' ? '없음' : d.mail === 'dev' ? '(시험 환경)' : '실패'}</div>
+              <div><b>{d.name}</b> · 메일 {d.mail === 'sent' ? '보냄' : d.mail === 'none' ? '없음' : d.mail === 'dev' ? '(시험 환경)' : d.mail === 'skipped' ? '시험용 주소라 안 보냄' : '실패'}</div>
               <div className="flex flex-wrap gap-2 text-xs"><code className="break-all">{d.link}</code><span>접속 코드 <b data-testid="sent-code">{d.code}</b></span></div>
               <Button size="sm" variant="secondary" onClick={() => copy(d.smsText)}><Copy />문자 문구 복사</Button>
             </div>
