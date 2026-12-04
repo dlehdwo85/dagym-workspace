@@ -69,9 +69,12 @@ export function placePhotos(body: string, cand: { id: string; caption: string }[
   const old = new Map<number, string>();
   for (const raw of prev.split('\n')) { const l = raw.trim(); const m = l.match(PHOTO_LINE); if (m && !m[1] && !old.has(Number(m[2]))) old.set(Number(m[2]), l); }
   const ids: string[] = []; const kept = new Set<number>(); const out: string[] = [];
+  // #223 B(데스크톱 12/04: 사진만 잔뜩): 단락마다 사진 1장 — 바로 앞(빈 줄 건너)에 사진 줄이 있으면 이 사진 줄은 지움
+  const afterPhoto = () => { for (let j = out.length - 1; j >= 0; j--) { const t = out[j].trim(); if (t) return PHOTO_LINE.test(t); } return false; };
   for (const raw of body.split('\n')) {
     const m = raw.trim().match(PHOTO_LINE);
     if (!m) { out.push(raw); continue; }
+    if (afterPhoto()) continue;
     const k = Number(m[2]);
     if (cand.length) {
       const p = cand[k - 1];
@@ -97,3 +100,16 @@ export function blogStats(body: string) {
 }
 /** 복사할 제목: 시험 표시([시험])는 뗀다 */
 export const publishTitle = (title: string) => title.replace(/^\s*\[시험\]\s*/, '').trim();
+const wordsOf = (s: string) => new Set(s.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, '')).filter((w) => [...w].length >= 2));
+/** #223 E(데스크톱 12/04: 하이링크 피드 표지 작은 글이 큰 제목을 되풀이 — '재발급 대장에 또 한 줄'): 같은 말 되풀이 — samey(낱말 60%)보다 넓게,
+ *  띄어쓰기·문장부호를 뺀 글에서 6글자 넘게 그대로 겹치거나(한쪽이 짧으면 그 전부) 2글자 넘는 낱말 절반 이상이 겹침 */
+const squash = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+export function repeats(a: string, b: string) {
+  const x = [...squash(a)], y = squash(b);
+  if (x.length < 2 || y.length < 2) return false;
+  const run = Math.min(6, x.length, [...y].length);
+  for (let i = 0; i + run <= x.length; i++) if (y.includes(x.slice(i, i + run).join(''))) return true;
+  const A = wordsOf(a), B = wordsOf(b); if (!A.size || !B.size) return false;
+  const [small, big] = A.size <= B.size ? [A, B] : [B, A]; let n = 0; for (const w of small) if ([...big].some((z) => z.includes(w) || w.includes(z))) n++;
+  return n / small.size >= 0.5;
+}

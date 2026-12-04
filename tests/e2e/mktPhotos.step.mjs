@@ -56,6 +56,16 @@ export async function mktPhotos({ owner, ctx, BASE, FAKE, SHOTS, sql }) {
   await item(ids.face).getByTestId('photo-mark').selectOption('auto');
   await owner.getByText('AI 판정대로 씁니다').first().waitFor();
   await item(ids.face).locator('[data-testid="photo-cover"]').waitFor({ state: 'detached' });
+  // #223 C: [광고에 씀] = 태그 '광고사용'(시안·블로그 본문은 기본으로 이 사진들만) · 고른 사진 칩 · [광고에서 뺌]으로 되돌림
+  await item(ids.clean).getByTestId('photo-ad').click();
+  await owner.getByText('광고에 쓸 사진으로 골랐습니다').first().waitFor();
+  await item(ids.clean).getByTestId('photo-ad-on').waitFor();
+  assert.ok((await sql`select tags from library_files where id = ${ids.clean}`)[0].tags.includes('광고사용'));
+  assert.match(await box.getByTestId('photos-summary').innerText(), /광고에 쓸 사진\(사람이 고름\) 1장/);
+  await item(ids.clean).getByTestId('photo-ad').click();
+  await owner.getByText('광고 사진에서 뺐습니다').first().waitFor();
+  await item(ids.clean).locator('[data-testid="photo-ad-on"]').waitFor({ state: 'detached' });
+  assert.ok(!(await sql`select tags from library_files where id = ${ids.clean}`)[0].tags.includes('광고사용'));
   // 자료실 목록에도 'AI 사진 설명' 줄
   await owner.goto(`${BASE}/library?space=marketing&folder=${encodeURIComponent('마케팅/사진')}`);
   await owner.getByTestId('photo-vision').filter({ hasText: '러닝머신이 줄지어 선 매장 안' }).first().waitFor();

@@ -208,10 +208,12 @@ async function applyFill(c: Row, f: Fill, actor: SessionUser): Promise<Fill> {
     visual = { ...visual, fileId: d.fileId, photoId: coverJob.fileId, gen: true, ref: coverJob.ref, ...(d.photoFix?.length ? { fix: d.photoFix } : {}), tried: [...new Set([...((visual.tried ?? []) as string[]), coverJob.fileId!])].slice(-20) };
     if (d.template) visual.template = d.template;
     if (d.plain) visual.plain = true; else delete visual.plain;
+    if (d.coverText?.head) visual.coverText = d.coverText; else delete visual.coverText;
   }
-  // 295차 #835: 단색 표지 때문에만 수정 요청에 있던 글은 표지 사진이 붙으면 승인 대기로
-  const ps = V.plainStatus(c, q, !!visual.plain, cur.status);
   if (media.length > 1) visual.bodyIds = media.slice(1);
+  // 295차 #835: 단색 표지 때문에만 수정 요청에 있던 글은 표지 사진이 붙으면 승인 대기로 · #223 F: 사진 검사도 다시(빈 칸이 채워지면 풀림, 다른 문제가 남으면 수정 요청)
+  const p0 = V.plainStatus(c, q, !!visual.plain, cur.status);
+  const ps = V.withGate(p0, await V.photoGate(c, media, visual, pages.length ? pages : null).catch(() => null), p0.status);
   const done: Fill = { ...f, status: 'done', credits: Math.round(got.length * (f.per ?? 0) * 10) / 10 };
   const v = f.v + 1;
   const ok = await sql.begin(async (tx) => {

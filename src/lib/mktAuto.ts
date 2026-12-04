@@ -783,6 +783,11 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
   if (!mediaIds.length && !textOnly && kind !== 'blog') { q.passed = false; q.issues = [...q.issues, visualIssue]; }
   // 295차 #835(대표 '배경 단색에 글자 하나 툭'): 피드·스토리 표지가 단색 바탕 + 글자뿐이면 승인함 대신 수정 요청 — 정기 실행이 같은 브랜드 실사 참고로 표지 사진을 만들면 승인 대기로
   if (cover.plain && V.plainCoverOf({ channel: c.channel, kind })) { q.passed = false; q.issues = [...q.issues, V.PLAIN_ISSUE]; }
+  // #223 F(데스크톱 12/04 대표 '검수를 안 한 것 같다'): 승인 대기 전 사진 검사 — 작업 기록·테이프·다른 회사 화면·고르지 않은 사진·사람 원본·같은 장면 반복·글자만 카드·빈 사진 칸·표지 글 되풀이면 수정 요청
+  if (mediaIds.length && !share && V.serverVisual({ channel: c.channel, kind })) {
+    const gate = await V.photoGate({ tenant: c.tenant, brand_id: c.brand_id, channel: c.channel, kind }, mediaIds, { by: 'server', photoId, ...(photoIds.length > 1 ? { photoIds } : {}), ...(template ? { template } : {}), ...V.coverMark(cover) }, pages).catch(() => null);
+    if (gate) { q.passed = false; q.issues = [...q.issues, gate]; }
+  }
   const visualOnly = !q.passed && q.issues.length === 1 && q.issues[0] === visualIssue;
   const held = how === 'auto' && !!s.auto_hold && !V.templateReady(brand); // #544 브랜드 템플릿 전(회사 설정 켬): 승인함 대신 초안 보관(알림 없음)
   const deadline = deadlineOf(c.scheduled_at, s);
@@ -1178,6 +1183,10 @@ export const PHOTO_ASKS = {
 } as const;
 export type PhotoAsk = keyof typeof PHOTO_ASKS;
 export const photoAsks = (comment: string) => (Object.keys(PHOTO_ASKS) as PhotoAsk[]).filter((k) => PHOTO_ASKS[k].test(comment));
+/** #223 A: 블로그 본문 사진을 단락마다 다시 고르는 요청 — '사진 바꿔·다른 사진·빼'·'사진 2'처럼 번호·글과 사진이 안 맞음.
+ *  얼굴 가림·단색 표지·다른 브랜드·흔들림·겹침만 말한 요청은 예전처럼 그 사진만 고침(가림 사본·브랜드 밖·흔들린·겹친 사진만 바꿈) · [AI 이미지로 다시]는 표지만 */
+export const repickAsk = (comment: string) => !/AI\s*이미지/i.test(comment)
+  && (/(사진|이미지|그림).{0,12}(다시|새로|바꿔|바꾸|교체|다른|빼)|사진\s*\d{1,2}(?!\d|\s*장)|\d{1,2}\s*번\s*(?:째\s*)?사진/.test(comment) || PHOTO_ASKS.mismatch.test(comment));
 type CheckItem = { s: 'applied' | 'partial' | 'already' | 'unmet'; d: string };
 /** 289차: 사진 요청이 수정본에서 됐는지 — 수정본에 쓴 사진을 센 값(photoAudit)으로 판정(AI 호출 없음) */
 export function photoCheckItems(asks: PhotoAsk[], a: import('./mktAutoVisual').PhotoAudit): CheckItem[] {
@@ -1326,28 +1335,31 @@ async function reviseText(c: any, comment: string, o: { text?: boolean; photo?: 
     body = qc.body; q = { passed: qc.passed, issues: qc.issues }; report = { ...f.report, v, preflight: pre }; brief = d.brief || brief; card = d.card ?? card; if (d.pages?.length) pages = d.pages;
   } else q = { passed: c.quality?.passed !== false, issues: [...(c.quality?.issues ?? [])] };
   // 시안: 서버가 그린 시안이면(없으면 새로) 새 글로 다시 그림 — 사람이 붙인 사진·영상은 그대로
-  let media = o.fresh ? [] : (prev?.media_ids ?? []).map(String); let visual = o.fresh ? null : c.quality?.visual ?? null; let drawn: Awaited<ReturnType<typeof V.drawAutoVisual>> | null = null; let tailNote = '';
+  let media = o.fresh ? [] : (prev?.media_ids ?? []).map(String); let visual = o.fresh ? null : c.quality?.visual ?? null; let drawn: Awaited<ReturnType<typeof V.drawAutoVisual>> | null = null; let tailNote = ''; let repicked: number | null = null;
   const server = V.serverVisual(c) && (o.fresh || (media.length ? visual?.by === 'server' && media[0] === visual.fileId : !!c.auto)); // 시안 없는 글은 자동 제작 글만 새로 그림(사람이 쓴 글에 그림을 붙이지 않음) · 카드뉴스로 바꿀 때는 새로
   if (server && (o.photo || body !== old || !media.length)) {
     const tried = new Set<string>([...((visual?.tried ?? []) as string[]), ...(visual?.photoId ? [visual.photoId as string] : [])]);
     // #544 피드 틀: 글만 고치면 같은 틀·같은 사진 · 사진을 바꾸라면 사진 틀은 그대로 새 사진으로, 사진 없는 틀이면 다른 틀로
     const F = await import('./mktFeedTemplates'); const t = visual?.template as string | undefined;
     const keepT = o.photo ? (t && F.usesPhoto(t) ? { template: t } : { notTemplate: t ?? null }) : { template: t ?? null };
-    const bodyKeep = media.length ? media.slice(1) : ((c.quality?.bodyPlan ?? []) as string[]); // #235 ⓑ 블로그 본문 사진은 그대로(표지 바탕으로 다시 안 씀)
+    let bodyKeep = media.length ? media.slice(1) : ((c.quality?.bodyPlan ?? []) as string[]); // #235 ⓑ 블로그 본문 사진은 그대로(표지 바탕으로 다시 안 씀)
+    // #223 A: 사진을 지적한 수정이면 블로그 본문 사진도 단락마다 다시 고름(지적한 사진·같은 영상 장면·검사에 걸리는 사진은 빼고, 설명 줄도 새 사진으로)
+    if (o.photo && isBlog(c) && bodyKeep.length && repickAsk(comment)) { const rp = await V.repickBlogBody(c, body, bodyKeep, comment, tried).catch(() => null); if (rp) { bodyKeep = rp.ids; body = rp.body; repicked = rp.changed; } }
     drawn = await V.drawAutoVisual({ ...c, title: c.title, card }, body, { ...(o.photo ? { exclude: tried, ...keepT } : visual && 'photoId' in visual ? { photoId: visual.photoId ?? null, photoIds: visual.photoIds ?? null, ...keepT } : keepT), bodyIds: bodyKeep.length ? bodyKeep : null });
-    const tail = media.length ? media.slice(1) : drawn.bodyIds;
+    const tail = media.length && repicked === null ? media.slice(1) : drawn.bodyIds;
+    if (repicked) tailNote = ` · 본문 사진 ${repicked}자리 다시 고름(한 영상·한 행동에서 1장)`;
     media = [drawn.fileId, ...tail];
     // 요청 C: 피드·스토리는 글이 바뀌었거나 장이 없으면 표지 뒤 장도 새 글로 다시(사진만 바꿀 때는 장 그대로) · 블로그는 표지+3장이 안 되면 도표형 카드로 채움
     if ((c.auto || o.fresh) && pagedKind(c) && (body !== old || tail.length === 0)) { const Q = await import('./mktQuality'); pages = V.pagesOf(c.kind, pages, body, Q.contactLine(factsOf(brand?.facts))); media = [drawn.fileId, ...(await V.drawPages(c, pages, { exclude: new Set([...(drawn.photoId ? [drawn.photoId] : []), ...drawn.photoIds]) }))]; }
     else if (c.auto && isBlog(c) && media.length < V.BLOG_AUTO_MEDIA && s.plain_fill) media = [...media, ...(await V.drawInfoCards(c, body, V.BLOG_AUTO_MEDIA - media.length).catch(() => [] as string[]))];
     visual = { by: 'server', fileId: drawn.fileId, at: new Date().toISOString(), photoId: drawn.photoId, rv: 3, tried: [...new Set([...tried, ...(drawn.photoId ? [drawn.photoId] : [])])].slice(-20), ...(media.length > 1 ? { bodyIds: media.slice(1) } : {}),
       ...(drawn.template ? { template: drawn.template } : {}), ...(drawn.photoIds.length > 1 ? { photoIds: drawn.photoIds } : {}), ...V.coverMark(drawn) };
-    const left = q.issues.filter((x) => !V.VISUAL_ISSUE.test(x) && x !== V.PLAIN_ISSUE);
+    const left = q.issues.filter((x) => !V.VISUAL_ISSUE.test(x) && x !== V.PLAIN_ISSUE && !x.startsWith(V.GATE_PREFIX)); // #223: 사진 검사는 아래에서 다시
     if (!q.passed && q.issues.length && !left.length) q.passed = true; // 시안이 없어서만(또는 단색 표지라서만) 막혀 있던 글
     if (drawn.plain && V.plainCoverOf(c)) { left.push(V.PLAIN_ISSUE); q.passed = false; } // 295차 #835: 다시 그려도 단색 표지면 수정 요청에 남김
     q.issues = left;
     // 289차 #814-2: 사진 요청이면 뒤쪽 사진(블로그 본문·카드 장)도 — 흔들림·브랜드 밖·겹침(+ '문구와 사진 불일치'면 그 자리 글과 안 맞는 사진)을 바꿈
-    if (o.photo && media.length > 1) {
+    if (o.photo && media.length > 1 && repicked === null) {
       const fx = await V.fixTail({ ...c, quality: { ...c.quality, ...(pages ? { pages } : {}) } }, { body, media_ids: media }, new Set([...(drawn.photoId ? [drawn.photoId] : []), ...drawn.photoIds]), { topic: photoAsks(comment).includes('mismatch') });
       if (fx) { media = [media[0], ...fx.ids]; if (fx.body) body = fx.body; if (fx.pages) pages = fx.pages; tailNote = ` · ${V.tailWhy(fx.why, isBlog(c) ? '본문' : c.kind === 'story' ? '프레임' : '카드')} 바꿈`; visual = { ...visual, ...(media.length > 1 ? { bodyIds: media.slice(1) } : {}) }; }
     }
@@ -1361,6 +1373,8 @@ async function reviseText(c: any, comment: string, o: { text?: boolean; photo?: 
   q.issues = q.issues.filter((x) => !M.MEDIA_RULES.includes(x) && !x.startsWith(V.PHOTO_SHORT));
   const mediaIssue = M.mediaRule(c.channel, c.kind, media.length, !!c.auto || !!o.fresh);
   if (mediaIssue) { q.passed = false; q.issues.push(mediaIssue); const sh = V.photoShortIssue(pages, c.kind === 'story', (await V.photoStock(c.tenant, c.brand_id ?? null).catch(() => null))?.unused ?? null); if (sh) q.issues.push(sh); } // 대표 11/30 B
+  // #223 F: 수정본도 승인 대기 전 사진 검사(서버가 그린 시안만) — 검사 줄만 남았다 풀리면 통과
+  if (visual?.by === 'server' && media.length && media[0] === visual.fileId) { const g = V.withGate(q, await V.photoGate(c, media, visual, pages).catch(() => null), 'x'); q.passed = g.passed; q.issues = g.issues; }
   const status = q.passed ? 'pending' : 'changes';
   // 요청 C §3-6(대표 10/25 22:20 '원래 게시일 유지'): 수정본은 원래 게시 시각 그대로 — 승인 마감이 이미 지났으면 다음 슬롯(#540 규칙)으로 옮기고 카드에 '원래 m/d → m/d'
   const movedN = Number(c.quality?.moved ?? 0);
