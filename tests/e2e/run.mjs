@@ -47,6 +47,7 @@ import { companyExport } from './companyExport.step.mjs';
 import { join1176 } from './join1176.step.mjs';
 import { account211 } from './account211.step.mjs';
 import { sites212 } from './sites212.step.mjs';
+import { team218 } from './team218.step.mjs';
 import { mktText1181 } from './mktText1181.step.mjs';
 import { features1181 } from './features1181.step.mjs';
 import { watch1181 } from './watch1181.step.mjs';
@@ -2756,6 +2757,7 @@ await step('상용화 B4 회사 전체 내보내기(설정 › 요청 → 준비
 await step('#1176 회사 초대 링크(만들기 → 링크로 합류 신청 → 메일 확인 → 관리자 승인 → 계정)', () => join1176({ browser, owner, sql, BASE, SHOTS }));
 await step('#211 계정 정리: 같은 이름 두 계정 경고(합류 승인 창·직원 초대 창, 확인 전 승인·초대 꺼짐) · 퇴사자 탭 · 계정 삭제(남긴 자료 0만) · 이메일 바꿔 넣기', () => account211({ owner, sql, BASE, SHOTS }));
 await step('#212 담당 현장: 보고 지점 줄임 이름(자동 제안) · 사람 편집 담당 현장 칩 → 사람 줄 표시 · 업무 줄 담당자 옆 현장 · 담당자 고르기 [현장 고르기] → 그 현장 담당 맨 위 · 1366/390 겹침 0', () => sites212({ owner, ctx, sql, BASE, SHOTS }));
+await step('#218 조직 정리: 업무 화면 팀 칩 → 직원별 줄 = 그 팀(하위 팀 포함) 사람·장 먼저 · 본사 [전체] = 본사 사람 + 팀 장 · 선택 → 부서 옮기기(남의 업무도, 알림 없음·이력) → 되돌리기 · 1366/390 겹침 0', () => team218({ owner, ctx, sql, BASE, SHOTS }));
 await step('#1181-2 승인함: 기타(광고 문구) 글 시안 바로 승인 · 사진 필요 n건 줄', () => mktText1181({ owner, ctx, sql, BASE, SHOTS }));
 await step('#1181 회사별 기능 켜기: 설정 › 쓰는 기능에서 점검 끄기 → 메뉴·화면 없음 → 운영자 [기본값으로] → 돌아옴', () => features1181({ owner, ctx, sql, BASE, SHOTS }));
 await step('#1181 내 수집 원천: 데이터 설정 원천 줄·최근 글·[업무로]', () => watch1181({ owner, ctx, sql, BASE, SHOTS }));

@@ -16,7 +16,9 @@ const input = z.object({
   ids: z.array(z.string().uuid()).min(1).max(200),
   action: z.enum(['delete', 'restore', 'patch', 'done', 'plan']),
   patch: z.object({ assigneeId: z.string().uuid().nullable().optional(), dueDate: zDate.nullable().optional(), projectId: z.string().uuid().nullable().optional(),
-    status: z.enum(['todo', 'in_progress', 'review', 'on_hold', 'done']).optional() }).optional(),
+    status: z.enum(['todo', 'in_progress', 'review', 'on_hold', 'done']).optional(),
+    /** #218 부서·팀 옮기기(대표·관리자는 남의 업무도 — updateTask 가 검사) */
+    teamId: z.string().uuid().nullable().optional() }).optional(),
   /** 되돌리기: 업무별 이전 값 */
   each: z.record(z.string().uuid(), z.record(z.string(), z.unknown())).optional(),
   /** 361차 #977 지울 때 연결 일정: default = 업무마다 삭제 창의 기본 체크 그대로(이 업무가 주인인 일정만), 없으면 일정은 남김 */

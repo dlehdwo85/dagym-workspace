@@ -494,13 +494,15 @@ export async function createTask(u: SessionUser, i: TaskInput, opts: { quiet?: b
   const status = i.status ?? 'todo';
   if (status === 'done') throw badRequest('새 업무를 완료 상태로 만들 수 없습니다');
   // 부서(팀) 업무 환경(대표 10/16): 부서를 고르지 않으면 하위 업무는 상위 업무의 부서, 아니면 담당자와 같은 내 부서 → 내 첫 부서.
+  // #218(대표 12/05 '본부장 업무가 운영부로 들어감'): 같은 조건이면 묶음 단계(부서·본부)는 뒤로, 그다음 주 소속 → 장인 곳 → 이름
   // 부서 업무는 그 부서원·상위 부서·부서장·대표/본사 관리자만 보고, 담당·요청·협업자는 늘 본다(다른 부서원에게는 안 보임). teamId: null = 부서 없이
   if (i.teamId === undefined) {
     if (i.parentId) i.teamId = (await sql<{ team_id: string | null }[]>`select team_id from tasks where id = ${i.parentId}`)[0]?.team_id ?? undefined;
     else {
       const mine = await sql<{ team_id: string }[]>`select m.team_id from team_members m join teams tm on tm.id = m.team_id
         where m.user_id = ${u.id} and not tm.archived and tm.tenant = ${tenantOf(u)}
-        order by (select count(*) from team_members a where a.team_id = m.team_id and a.user_id = ${i.assigneeId ?? u.id}) desc, m.is_lead desc, tm.name limit 1`;
+        order by (select count(*) from team_members a where a.team_id = m.team_id and a.user_id = ${i.assigneeId ?? u.id}) desc,
+          (tm.kind in ('dept', 'division')) asc, m.is_primary desc, m.is_lead desc, tm.name limit 1`; // #218: 묶음 단계(부서·본부)보다 팀·본사 → 주 소속 → 장
       if (mine[0]) i.teamId = mine[0].team_id;
     }
   }
@@ -699,7 +701,9 @@ export async function updateTask(u: SessionUser, id: string, i: Partial<TaskInpu
     const dueNowOnly = !!opt.dueNow && !!perms.dueNow && Object.entries(i).every(([k, v]) => v === undefined || ['dueDate', 'dueTime', 'version'].includes(k));
     // 378차: 담당자·함께 담당의 [마감 연장](requestExtension 이 담당자인지·뒤로인지·사유를 확인한 뒤에만 extend) — 마감일·시각만
     const extendOnly = !!opt.extend && Object.entries(i).every(([k, v]) => v === undefined || ['dueDate', 'dueTime', 'version'].includes(k));
-    if (!perms.edit && !leadFirstAssign && !coAdminOnly && !finishOnly && !dueNowOnly && !extendOnly) {
+    // #218(대표 12/05 조직 정리): 대표·관리자는 남의 업무도 부서·팀만은 옮길 수 있다(내용·일정은 그대로 요청자·담당자만, 알림 없음, 이력에 남김)
+    const teamMoveOnly = atLeast(u, 'admin') && i.teamId !== undefined && Object.entries(i).every(([k, v]) => v === undefined || k === 'teamId' || k === 'version');
+    if (!perms.edit && !leadFirstAssign && !coAdminOnly && !finishOnly && !dueNowOnly && !extendOnly && !teamMoveOnly) {
       const onlyStatus = Object.entries(i).every(([k, v]) => v === undefined || ['status', 'version', 'reviewNote', 'leadFollowUp'].includes(k));
       throw forbidden(onlyStatus ? '상태는 담당자만 바꿀 수 있어요' : '이 업무를 수정할 권한이 없습니다 — 업무 내용·일정은 요청자·담당자만 바꿀 수 있습니다');
     }

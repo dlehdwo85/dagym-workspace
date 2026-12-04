@@ -13,7 +13,7 @@ import { DndContext, MouseSensor, PointerSensor, TouchSensor, rectIntersection, 
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import dynamic from 'next/dynamic';
 import { api, broadcastRefresh, useApi } from './client';
-import { useHqSet, useSalesTerms, useSession } from './session';
+import { useHqSet, useSalesTerms, useSession, type Dir } from './session';
 import { Building2, CalendarDays as CalIcon, CalendarPlus, Camera, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, ClipboardCheck, CornerUpRight, Diamond, FileSpreadsheet, Flag, GanttChart, GripVertical, KanbanSquare, LayoutList, ListChecks, Lock, MapPin, MessageSquare, MoreHorizontal, Paperclip, Plus, Repeat, Search, ShieldCheck, SlidersHorizontal, Stamp, Trash2, Users, X } from 'lucide-react';
 import { FOLLOWUP_TAG } from '@/lib/check/tags';
 import { Avatar, BrandDot, Button, DueChip, Empty, ErrorBox, Modal, PriorityTag, STATUS_TONE, Skeleton, StatusBadge, cx, fmtDate, inputCls, toast, todayStr } from './ui';
@@ -321,13 +321,15 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
   //   묶음은 본사 사람 전원(업무 0건이어도 — 예전 앞 5명 제한 없앰), 칩은 앞 5명 + [+n명] 펼치기
   const hqSet = useHqSet();
   const [peopleOpen, setPeopleOpen] = useState(false);
-  const hqPeople = hqSet.has(sess.user.id) ? dir.users.filter((u) => hqSet.has(u.id)) : []; // 현장 직원 화면은 예전처럼 내 사람 목록 기준
-  const peopleAll = hqPeople.length ? hqPeople : dir.users;
-  const groupPeople = hqPeople.length ? hqPeople : dir.users.slice(0, 5); // 본사·현장 구분 없는 회사는 예전처럼 앞 5명만 빈 묶음
-  const people = peopleOpen ? peopleAll : peopleAll.filter((u, i) => i < 5 || u.id === filters.assigneeId);
-  const peopleMore = peopleAll.length - people.length;
+  const teamList = useApi<{ teams: TeamRow[] }>('/api/teams'); // V14 8번 팀 필터
+  // #218(대표 12/05 '운영팀을 눌렀는데 본사 직원만 보임'): 팀 칩을 고르면 사람 칩·빈 묶음 = 그 팀(하위 팀 포함) 사람 — 고른 팀 장 → 하위 팀 장 → 이름순
+  //   [전체]·본사 화면 = 본사 사람 + 다른 팀 장(본사 → 팀장 지시용), [+n명]을 누르면 나머지 전원
+  const roster = useMemo(() => teamRoster(teamList.data?.teams ?? [], filters.teamId ?? '', dir.users, hqSet, hqSet.has(sess.user.id)), [teamList.data, filters.teamId, dir.users, hqSet, sess.user.id]);
+  const peopleAll = peopleOpen ? roster.all : roster.base;
+  const groupPeople = roster.groups;
+  const people = peopleOpen ? peopleAll : peopleAll.filter((u, i) => i < roster.show || u.id === filters.assigneeId);
+  const peopleMore = roster.all.length - people.length;
   const views: [string, string][] = [['', '전체'], ['my', '내 업무'], ['requested', '내가 요청한 업무'], ['overdue', '지연'], ['week', '이번 주'], ['review', '검토 대기'], ['extend', '연장 요청'], ['done', '완료']];
-  const teamList = useApi<{ teams: { id: string; name: string; color?: string; kind?: string; parent_path?: string | null; parent_name?: string | null; visible?: boolean }[] }>('/api/teams'); // V14 8번 팀 필터
   const teamChips = (teamList.data?.teams ?? []).filter((t) => t.visible !== false); // 대표 10/20 4): 팀별 보기 칩 — 볼 수 있는 팀만
   // V14 12번 다중 선택
   const [selOn, setSelOn] = useState(false);
@@ -435,7 +437,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
                   </button>
                 );
               })}
-              {(peopleMore > 0 || peopleOpen) && peopleAll.length > 5 && (
+              {(peopleOpen ? roster.all.length > roster.show : peopleMore > 0) && (
                 <button type="button" data-testid="people-more" aria-expanded={peopleOpen} onClick={() => setPeopleOpen(!peopleOpen)}
                   className="inline-flex h-8 shrink-0 items-center rounded-full bg-slate-100 px-3 text-[13px] text-ink-2 transition hover:bg-slate-200">{peopleOpen ? '접기' : `+${peopleMore}명`}</button>
               )}
@@ -1891,10 +1893,39 @@ function ExportTasks({ qs, onClose }: { qs: string; onClose: () => void }) {
   );
 }
 
+type TeamRow = { id: string; name: string; color?: string; kind?: string; parent_id?: string | null; parent_path?: string | null; parent_name?: string | null; path?: string; visible?: boolean;
+  members?: { id: string; lead: boolean }[] };
+type DirUser = Dir['users'][number];
+/** #218 업무 화면 사람 명단(사람 칩·빈 담당자 묶음).
+ *  팀을 고르면 그 팀 + 하위 팀 사람(고른 팀 장 → 하위 팀 장 → 이름순) · 본사 화면 [전체] = 본사 사람 + 다른 팀 장, 펼치면 나머지 전원 · 그 밖은 예전처럼 */
+function teamRoster(teams: TeamRow[], teamId: string, users: DirUser[], hq: Set<string>, iAmHq: boolean) {
+  const byId = new Map(users.map((u) => [u.id, u]));
+  const pick = (ids: string[]) => [...new Set(ids)].map((id) => byId.get(id)).filter((u): u is DirUser => !!u);
+  const ms = (x: TeamRow) => x.members ?? [];
+  const t = teamId ? teams.find((x) => x.id === teamId) : null;
+  if (t) {
+    const ids = new Set([t.id]);
+    for (let grew = true; grew;) { grew = false; for (const x of teams) if (x.parent_id && ids.has(x.parent_id) && !ids.has(x.id)) { ids.add(x.id); grew = true; } }
+    const sub = teams.filter((x) => ids.has(x.id) && x.id !== t.id);
+    const leads = pick([t, ...sub].flatMap((x) => ms(x).filter((m) => m.lead).map((m) => m.id)));
+    const lead = new Set(leads.map((u) => u.id));
+    const list = [...leads, ...pick([t, ...sub].flatMap((x) => ms(x).map((m) => m.id))).filter((u) => !lead.has(u.id)).sort((a, b) => a.name.localeCompare(b.name, 'ko'))];
+    return { base: list, all: list, groups: list, show: 10 };
+  }
+  if (iAmHq) {
+    const base = [...users.filter((u) => hq.has(u.id)), ...pick(teams.flatMap((x) => ms(x).filter((m) => m.lead).map((m) => m.id)).filter((id) => !hq.has(id)))];
+    const seen = new Set(base.map((u) => u.id));
+    return { base, all: [...base, ...users.filter((u) => !seen.has(u.id))], groups: base, show: 10 };
+  }
+  return { base: users, all: users, groups: users.slice(0, 5), show: 5 }; // 현장 직원 화면·본사 구분 없는 회사는 예전처럼
+}
+
 /** V14 12번 선택한 업무 작업 막대: 담당자·마감·프로젝트 변경, (본인 업무만) 완료, 휴지통. 권한 없는 건 건너뛰고 안내, 되돌리기 */
 function BulkBar({ ids, tasks, onClear, onDone }: { ids: string[]; tasks: Task[]; onClear: () => void; onDone: (action: 'patch' | 'done' | 'delete' | 'undo', done: string[]) => void }) {
   const { dir } = useSession();
   const projects = useApi<{ projects: { id: string; name: string }[] }>('/api/projects');
+  const teamsApi = useApi<{ teams: { id: string; name: string; path?: string; visible?: boolean }[] }>('/api/teams'); // #218 부서 옮기기 — 볼 수 있는 부서·팀만
+  const teams = { data: teamsApi.data ? { teams: teamsApi.data.teams.filter((t) => t.visible !== false) } : undefined };
   const [busy, setBusy] = useState(false);
   const byId = new Map(tasks.map((t) => [t.id, t]));
   async function run(action: 'patch' | 'done' | 'delete', patch?: Record<string, unknown>, label?: string) {
@@ -1911,7 +1942,7 @@ function BulkBar({ ids, tasks, onClear, onDone }: { ids: string[]; tasks: Task[]
     setBusy(true);
     // 되돌리기용 이전 값
     const key = patch ? Object.keys(patch)[0] : 'status';
-    const col: Record<string, keyof Task> = { assigneeId: 'assignee_id', dueDate: 'due_date', projectId: 'project_id', status: 'status' };
+    const col: Record<string, keyof Task> = { assigneeId: 'assignee_id', dueDate: 'due_date', projectId: 'project_id', status: 'status', teamId: 'team_id' };
     const before = Object.fromEntries(ids.map((id) => [id, { [key]: (byId.get(id) as any)?.[col[key]] ?? null }]));
     try {
       const r = await api('/api/tasks/bulk', { body: { ids, action, ...(patch ? { patch } : {}), ...(withEvents ? { events: 'default' } : {}) } });
@@ -1946,6 +1977,11 @@ function BulkBar({ ids, tasks, onClear, onDone }: { ids: string[]; tasks: Task[]
       <select className="h-8 max-w-[9rem] rounded-input border border-line bg-white px-1.5 text-xs" value="" disabled={busy || !ids.length} onChange={(e) => e.target.value && run('patch', { projectId: e.target.value === '-' ? null : e.target.value }, '프로젝트 변경')} aria-label="프로젝트 바꾸기">
         <option value="">프로젝트…</option><option value="-">프로젝트 없음</option>{projects.data?.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
+      {(teams.data?.teams.length ?? 0) > 0 && (
+        <select className="h-8 max-w-[9rem] rounded-input border border-line bg-white px-1.5 text-xs" value="" disabled={busy || !ids.length} onChange={(e) => e.target.value && run('patch', { teamId: e.target.value === '-' ? null : e.target.value }, '부서 옮김')} aria-label="부서·팀 옮기기" title="고른 업무를 다른 부서·팀으로 옮깁니다(알림 없음, 업무 이력에 남음)" data-testid="bulk-team">
+          <option value="">부서 옮기기…</option><option value="-">부서 없음</option>{teams.data?.teams.map((t) => <option key={t.id} value={t.id}>{t.path ?? t.name}</option>)}
+        </select>
+      )}
       <Button size="sm" variant="secondary" disabled={busy || !ids.length} onClick={() => run('done', undefined, '완료')} data-testid="bulk-done">완료</Button>
       <Button size="sm" variant="danger" disabled={busy || !ids.length} onClick={() => run('delete', undefined, '휴지통으로')} data-testid="bulk-delete">삭제</Button>
       <Button size="sm" variant="ghost" onClick={onClear}>취소</Button>
