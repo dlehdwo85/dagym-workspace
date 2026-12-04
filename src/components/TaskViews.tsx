@@ -1369,7 +1369,8 @@ const ListRow = memo(function ListRow({ t, onPatch, onAck, handle, onMove, dragH
   // 방금 추가한 업무는 2초 강조
   const [fresh, setFresh] = useState(() => isFresh(t.id));
   useEffect(() => { if (!fresh) return; const h = setTimeout(() => setFresh(false), 2000); return () => clearTimeout(h); }, [fresh]);
-  const { user } = useSession();
+  const { user, dir } = useSession();
+  const siteCo = (dir.sites?.length ?? 0) > 0; // #212 담당 현장을 쓰는 회사 — 담당자 옆 현장 표시가 들어갈 만큼 칸을 넓힘(모든 줄 같은 폭)
   const start = useRef<{ x: number; y: number; lock: 'x' | 'y' | null; w: number } | null>(null);
   const [dx, setDx] = useState(0);
   // 밀어서 완료: 기본 꺼짐(설정에서 켬). 켜도 오른쪽으로 행 너비 45% 이상 밀고 손을 뗄 때만, 세로 스크롤 중엔 무시. 보류 밀기는 없앰(실수로 업무가 사라지던 원인)
@@ -1483,7 +1484,7 @@ const ListRow = memo(function ListRow({ t, onPatch, onAck, handle, onMove, dragH
         <DueEdit t={t} onPatch={onPatch} />
         {collab
           ? <span className="inline-flex shrink-0 items-center lg:w-[132px] lg:justify-start" data-testid="people-cell" data-batch={t.batch && t.batch.total > 1 ? `${t.batch.done}/${t.batch.total}` : undefined} title={t.batch && t.batch.total > 1 ? `담당자별로 같이 만든 업무 — 완료 ${t.batch.done}/${t.batch.total}` : undefined}><CollabFaces t={t} uid={user.id} /></span>
-          : <span className="inline-flex shrink-0 items-center lg:w-[72px] lg:justify-start" data-testid="people-cell"><AssigneePicker value={t.assignee_id} name={t.assignee_name} onChange={(v) => onPatch(t, { assigneeId: v })} /><CoBadge t={t} /></span>}
+          : <span className={cx('inline-flex shrink-0 items-center lg:justify-start', siteCo ? 'lg:w-[148px]' : 'lg:w-[72px]')} data-testid="people-cell"><AssigneePicker value={t.assignee_id} name={t.assignee_name} onChange={(v) => onPatch(t, { assigneeId: v })} /><CoBadge t={t} /></span>}
         {onMove && <OrderMenu title={t.title} onMove={(to) => onMove(t, to)} />}
       </div>
     </div>
