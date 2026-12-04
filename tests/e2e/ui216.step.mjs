@@ -37,6 +37,8 @@ export async function ui216({ owner, sql, BASE, SHOTS }) {
     const row = () => owner.locator('[data-testid="users"]:not([data-view="left"]) tr').filter({ hasText: who.name }).first();
     await row().waitFor();
     assert.equal(await row().getByTestId('user-exceptions').count(), 0, '처음엔 예외 없음');
+    // 데스크톱 12/05: 영업·마케팅을 안 쓰는 직원 칸은 빈칸 대신 '업무만'
+    if (!(await row().getByTestId('user-space').count())) assert.equal((await row().getByTestId('user-space-work').innerText()).trim(), '업무만');
 
     // ── 3) 사람 설정 시트 ①~⑦ · ④ 쓰는 공간
     const open = async () => { await row().getByRole('button', { name: '편집' }).click(); const d = owner.getByRole('dialog', { name: '사람 설정' }); await d.getByTestId('person-sheet').waitFor(); return d; };
