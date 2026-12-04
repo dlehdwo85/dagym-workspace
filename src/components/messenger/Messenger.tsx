@@ -14,6 +14,8 @@ import { IosPickHint, PHOTO_ACCEPT, usePickWait } from '@/components/pickWait';
 import { shrinkImage } from '@/components/shrink';
 import { CHAT_FILES_MAX } from '@/lib/chatShared';
 import { Avatar, Button, Field, Modal, Skeleton, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
+import { askConfirm } from '@/components/ui';
+import { Video } from 'lucide-react'; // 12/04 대화방 머리 [회의]
 import { QuickAddTask } from '@/components/QuickAddTask';
 import { VoiceButton } from '@/components/voice';
 import { hearOnce, keepScreenOn, speak, stopSpeaking, yesNo } from '@/components/speak';
@@ -317,6 +319,19 @@ const landingRoom = () => {
 export function ChatRoom({ id, live, onRead, onBack, compact, onExpand, onClose, backAlways, jump }: { id: string; live: Live; onRead: () => void; onBack: () => void; compact?: boolean; onExpand?: () => void; onClose?: () => void; backAlways?: boolean;
   /** 메신저 3차 D15: 전체 검색 결과에서 연 메시지 — 그 메시지로 이동·강조 */ jump?: string | null }) {
   const { user, dir } = useSession();
+  // 12/04 대표 승인: 대화방 머리 [회의] — 이 방에 회의 주소를 메시지로 올리고 나는 바로 들어감. 화상회의가 꺼진 회사에는 단추가 없다([바로 회의] 단추와 같은 조건)
+  const meetOn = !!useSession().features.meetings;
+  const [meetBusy, setMeetBusy] = useState(false);
+  async function startMeeting() {
+    if (meetBusy) return;
+    if (!(await askConfirm('이 대화방에 회의 주소를 올리고 바로 회의에 들어갑니다.', { title: '화상회의 시작', ok: '회의 시작' }))) return;
+    setMeetBusy(true);
+    try {
+      const m = await api<{ path: string; posted: boolean }>(`/api/chat/rooms/${id}/meeting`, { body: {} });
+      if (m.posted) broadcastRefresh();
+      location.assign(m.path);
+    } catch (e: any) { toast.error(e.message); setMeetBusy(false); }
+  }
   const { data, error, loading, reload } = useApi<RoomData>(`/api/chat/rooms/${id}`);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState('');
@@ -755,6 +770,7 @@ export function ChatRoom({ id, live, onRead, onBack, compact, onExpand, onClose,
           <div className="truncate text-[11px] text-ink-3">{room.kind === 'dm' ? dir.users.find((x) => x.id === other?.id)?.title ?? '1:1' : `${KIND_LABEL[room.kind]} · ${members.length}명`}
             {room.taskId && <> · <Link href={`/tasks/${room.taskId}`} className="text-accent-600 underline">업무 보기</Link></>}{live.mode === 'poll' && ' · 5초마다 새로 고침'}</div>
         </div>
+        {meetOn && !compact /* 작은 떠 있는 창은 머리줄이 좁아 [크게 보기]에서 */ && <button className={cx(iconBtn, 'disabled:opacity-50')} onClick={startMeeting} disabled={meetBusy} aria-label="화상회의 시작" title="화상회의 — 이 방에 회의 주소를 올리고 바로 들어갑니다" data-testid="chat-meeting"><Video className="size-4" /></button>}
         <button className={cx(iconBtn, voice && 'bg-accent-600 text-white hover:bg-accent-700')} onClick={toggleVoice} aria-pressed={voice} aria-label={voice ? '음성 모드 끄기' : '음성 모드(운전 중) 켜기'} title={voice ? '음성 모드 끄기' : '음성 모드 — 새 메시지 읽어 주기·음성으로 보내기'} data-testid="chat-voice"><Headphones className="size-4" /></button>
         <button className={cx(iconBtn, findOpen && 'bg-slate-100 text-ink')} onClick={() => (findOpen ? closeFind() : setFindOpen(true))} aria-label="이 대화방에서 찾기" aria-pressed={findOpen} title="이 대화방에서 찾기" data-testid="chat-find-open"><Search className="size-4" /></button>
         <div className="relative">

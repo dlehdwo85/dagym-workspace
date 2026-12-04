@@ -23,6 +23,7 @@ import { PlatformAudit } from '@/components/platform/PlatformAudit';
 import { PlatformLocationCheck } from '@/components/platform/PlatformLocationCheck';
 import { CustomerRequests } from '@/components/platform/CustomerRequests';
 import { PlanBands } from '@/components/platform/PlanBands';
+import { PlatformMeetingUsage } from '@/components/meet/MeetingUsage';
 import { PlatformSalesMigrate } from '@/components/sales/PlatformSalesMigrate';
 import { PlatformOpsImport } from '@/components/marketing/PlatformOpsImport';
 import { Button, ErrorBox, PageHeader, Skeleton, askConfirm, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
@@ -193,7 +194,7 @@ function PlatformInner() {
       <PageHeader title="플랫폼 운영" icon={Building2} sub="워크인을 쓰는 모든 회사를 돌보는 곳입니다. 위 숫자를 누르면 그 칸으로 갑니다. 요금제 숫자는 여기서 바꾸면 바로 적용됩니다." />
       <TodayCards go={go} />
       <PlatformTabs tab={tab} go={go} />
-      {tab === 'company' && <><PlatformTenants /><Signups />{usageEl}<PlatformFunnel /><PlatformConversionTags /><PlatformAudit /><PlatformLocationCheck /></>}
+      {tab === 'company' && <><PlatformTenants /><Signups />{usageEl}<PlatformMeetingUsage />{/* 12/04 화상회의 사용량 */}<PlatformFunnel /><PlatformConversionTags /><PlatformAudit /><PlatformLocationCheck /></>}
       {tab === 'billing' && <>{plansEl}<PlatformPayments /><PlatformSettlement /><Suspense><PayTest /></Suspense><PlatformMktPlans /></>}
       {tab === 'support' && <><CustomerRequests />{/* #1175 고객 요청함 */}{supportEl}{requestsEl}<InquiryLink /></>}
       {tab === 'ai' && <><AiForecast /><PlatformSystemAi /><PlatformHiggsfield /><PlatformTts /><PlatformQualityRules /></>}
