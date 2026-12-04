@@ -878,7 +878,7 @@ function FolderMove({ req, from, fromName, roots, onClose, onDone, onUndo }: { r
     if (!to) return;
     let off = false; setLoading(true); setErr('');
     const t = setTimeout(() => api<MovePreview>('/api/library/folder-move', { body: { ...body, preview: true } })
-      .then((r) => { if (!off) setPv(r); }).catch((e) => { if (!off) { setErr(e.message); setPv(null); } }).finally(() => { if (!off) setLoading(false); }), 200);
+      .then((r) => { if (!off) setPv(r); }).catch((e) => { if (!off) setErr(e.message); }) /* 빼기 칸은 남겨 다시 켤 수 있게 */.finally(() => { if (!off) setLoading(false); }), 200);
     return () => { off = true; clearTimeout(t); };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const toName = targets.find((x) => x.key === to)?.name ?? '';
@@ -931,7 +931,7 @@ function FolderMove({ req, from, fromName, roots, onClose, onDone, onUndo }: { r
             </ul>
           </div>
         )}
-        {pv && (
+        {pv && !err && (
           <div className={cx('space-y-1.5 rounded-card border border-line bg-slate-50 p-3', loading && 'opacity-60')} data-testid="folder-move-preview" data-files={pv.files} data-gain={P?.gain ?? 0} data-lose={P?.lose ?? 0} data-cand={pv.cand} aria-busy={loading}>
             <p><b>{pv.from.name}</b> → <b>{pv.to.name}</b> · 자료 <b>{pv.files}개</b>{pv.subfolders ? ` · 하위 폴더 ${pv.subfolders}개` : ''}{pv.excluded ? ` · 남기는 자료 ${pv.excluded}개` : ''}</p>
             {P && <p data-testid="folder-move-people">보는 사람: 지금 <b>{P.before}명</b> → 옮긴 뒤 <b>{P.after}명</b></p>}
@@ -946,7 +946,7 @@ function FolderMove({ req, from, fromName, roots, onClose, onDone, onUndo }: { r
           </div>
         )}
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>취소</Button>
-          <Button onClick={apply} disabled={!pv || busy || loading} data-testid="folder-move-apply">{busy ? <><Loader2 className="animate-spin" />옮기는 중</> : mode === 'whole' ? `${pv?.files ?? ''}개 옮기기` : '옮기기'}</Button></div>
+          <Button onClick={apply} disabled={!pv || !!err || busy || loading || (pv.files === 0 && pv.subfolders === 0)} data-testid="folder-move-apply">{busy ? <><Loader2 className="animate-spin" />옮기는 중</> : mode === 'whole' ? `${pv?.files ?? ''}개 옮기기` : '옮기기'}</Button></div>
         {!!logs?.moves.length && (
           <div className="border-t border-line pt-2" data-testid="folder-move-log">
             <p className="mb-1 text-xs font-semibold text-ink-2">최근 옮기기</p>
