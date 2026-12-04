@@ -174,7 +174,11 @@ export async function librarySpaces(u: SessionUser) { return (await (await impor
 /** 12/01 '500개 넘어도': 자료실 목록 화면이 넘기는 값 — 지금 폴더(dir, null = 폴더 거르지 않음)·필터·정렬·방금 올린 파일(extra, 폴더가 달라도 보임) */
 export type LibraryListQuery = { f: LibFilter; s: Sort; dir: string | null; extra: string[] };
 const LIST_SCAN_MAX = 50000; // 한 폴더(하위 포함)에서 거르고 정렬할 최대 자료 수 — 넘으면 최근 바뀐 것부터 이만큼
-export async function listLibrary(u: SessionUser, q: { q?: string; folder?: string; limit?: number; review?: boolean; space?: string; scope?: string; teamId?: string; list?: LibraryListQuery }) {
+/** #179(대표 12/04 확정 A '자료실은 폴더 자체로 구분 — 공통·부서·팀별로만 조회'): 자료실 맨 위 뿌리 = 회사 공통 · 볼 수 있는 부서·팀(조직도 순서) · 내 파일 */
+export type LibRoot = { key: string; kind: Scope; id?: string; name: string; unit?: string; parentKey: string | null; depth: number; path: string; n: number; write: boolean; /** 회사 공개 방식(#1129)으로 회사 전체가 보는 팀 자료인지 — 안내 문구용 */ shared?: boolean };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export async function listLibrary(u: SessionUser, q: { q?: string; folder?: string; limit?: number; review?: boolean; space?: string; scope?: string; teamId?: string; list?: LibraryListQuery;
+  /** #179 자료실 화면: 뿌리 목록을 함께 · 범위를 안 주면 회사 공통(?file= 이 있으면 그 파일이 있는 뿌리) · 검색은 볼 수 있는 뿌리 전체에서 */ roots?: boolean; hiFile?: string; searchAll?: boolean }) {
   // 스토어 심사(10/19): 체험 계정도 자료실 보기는 됨(예시 파일) — 올리기·폴더 바꾸기는 막음
   const mySpaces = await librarySpaces(u);
   if (q.space && q.space !== 'all' && !mySpaces.includes(q.space)) throw notFound();
@@ -210,9 +214,22 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
     and exists (select 1 from teams st where st.id = f.team_id and st.tenant = ${tenantOf(u)} and not st.isolated and not st.archived))`;
   const teamOk = sql`(f.scope = 'team' and f.space = any(${spaceList}::text[]) and (f.created_by = ${u.id} or (f.security = any(${secs}::text[]) and (f.team_id = any(${teams}::uuid[]) or ${shareTeam}))))`;
   const mineOk = sql`(f.scope = 'mine' and f.created_by = ${u.id})`;
-  const scope = ['company', 'team', 'mine'].includes(q.scope ?? '') ? (q.scope as Scope) : null;
-  const teamPick = scope === 'team' && q.teamId && /^[0-9a-f-]{36}$/i.test(q.teamId) ? sql`and f.team_id = ${q.teamId}` : sql``;
-  const scopeOk = scope === 'company' ? companyOk : scope === 'team' ? sql`(${teamOk} ${teamPick})` : scope === 'mine' ? mineOk : sql`(${companyOk} or ${teamOk} or ${mineOk})`;
+  const allOk = sql`(${companyOk} or ${teamOk} or ${mineOk})`;
+  const live = sql`f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.upload_status = 'ready'`;
+  let scope = ['company', 'team', 'mine'].includes(q.scope ?? '') ? (q.scope as Scope) : null;
+  let teamId = scope === 'team' && q.teamId && UUID.test(q.teamId) ? q.teamId : null;
+  // #179: 자료실 화면이 범위 없이 열면 — ?file= 로 온 자료가 있는 뿌리(볼 수 있을 때만), 아니면 회사 공통
+  const workSpace = !q.space || q.space === 'work' || q.space === 'all'; // 부서·팀·내 파일 뿌리는 업무 공간 자료에만(영업·마케팅 공간은 회사 공통 하나)
+  if (q.roots && !workSpace && scope !== 'company') { scope = 'company'; teamId = null; }
+  if (q.roots && !scope) {
+    const [hf] = q.hiFile && UUID.test(q.hiFile) && workSpace ? await sql<{ scope: Scope; team_id: string | null }[]>`select f.scope, f.team_id from library_files f where f.id = ${q.hiFile} and ${live} and ${allOk}` : [];
+    scope = hf?.scope ?? 'company'; teamId = hf?.scope === 'team' ? hf.team_id : null;
+  }
+  // #179: 볼 수 없는 부서·팀 뿌리는 주소로 직접 불러도 없는 것으로(다른 팀·격리 팀·다른 회사) — 내 팀·아래 단위이거나, 회사 공개 방식으로 보이는 자료가 한 건이라도 있어야
+  if (scope === 'team' && teamId && !teams.includes(teamId)
+    && !(await sql`select 1 from library_files f where ${live} and f.team_id = ${teamId} and ${teamOk} limit 1`).length) throw notFound('자료가 없습니다');
+  const teamPick = teamId ? sql`and f.team_id = ${teamId}` : sql``;
+  const scopeOk = scope === 'company' ? companyOk : scope === 'team' ? sql`(${teamOk} ${teamPick})` : scope === 'mine' ? mineOk : allOk;
   const terms = (q.q ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 6);
   const like = (t: string) => `%${t.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
   // 12/01 '500개 넘어도': 목록 화면은 지금 폴더(하위 포함이면 그 아래까지)만 서버에서 고름 — 검색·'정리 필요' 보기는 폴더를 거르지 않음(전과 같음)
@@ -223,7 +240,7 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
     return L.extra.length ? sql`and (${inDir} or f.id = any(${L.extra}::uuid[]))` : sql`and ${inDir}`; // 방금 올린 파일은 AI 가 다른 폴더로 정리해도 이 화면에 남김
   })() : sql``;
   const where = sql`f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.upload_status = 'ready'
-      and ${scopeOk}
+      and ${q.searchAll && terms.length ? allOk : scopeOk}
       ${q.review ? sql`and f.needs_review` : sql``}
       ${q.folder !== undefined && q.folder !== null && q.folder !== '*' ? sql`and (f.folder = ${cleanFolder(q.folder)} or f.folder like ${cleanFolder(q.folder) + '/%'})` : sql``}
       ${dirCond}
@@ -261,11 +278,44 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
   const scopeFolders = scope === 'team' || scope === 'mine' ? (await sql<{ folder: string; n: number }[]>`select folder, sum(n)::int n from (
         select f.folder, 1 as n from library_files f where f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.upload_status = 'ready' and ${scope === 'team' ? sql`(${teamOk} ${teamPick})` : mineOk}
         union all select path, 0 from library_scope_folders sf where sf.tenant = ${tenantOf(u)} and sf.scope = ${scope}
-          and ${scope === 'mine' ? sql`sf.owner_id = ${u.id}` : q.teamId && /^[0-9a-f-]{36}$/i.test(q.teamId) ? sql`sf.team_id = ${q.teamId}` : sql`sf.team_id = any(${teams}::uuid[])`}) x where folder <> '' group by folder order by folder`)
+          and ${scope === 'mine' ? sql`sf.owner_id = ${u.id}` : teamId ? sql`sf.team_id = ${teamId}` : sql`sf.team_id = any(${teams}::uuid[])`}) x where folder <> '' group by folder order by folder`)
       .map((f) => ({ folder: f.folder, n: f.n, security: folderSec(sc, f.folder), level: base })) : null;
   const scopeLevel = (r: any) => (r.scope === 'company' ? (r.created_by === u.id && folderLevelOf(u.role, base, perms, r.folder) === 'none' ? 'view' : folderLevelOf(u.role, base, perms, r.folder)) : r.created_by === u.id || isAdmin(u) ? base : 'view');
+  const mine = await myTeams(u, sql);
+  // #179 뿌리 목록: 회사 공통 → 부서·팀(조직도처럼 위 단위 아래로 들여쓰기) → 내 파일. 부서·팀 = 지금 규칙으로 볼 수 있는 것만 —
+  //   내 팀과 그 아래 단위(대표·관리자는 전부) + 회사 공개 방식(#1129)으로 보이는 자료가 있는 팀. 보관한 팀은 볼 자료가 남아 있을 때만. 숫자 = 그 뿌리에서 내가 볼 수 있는 자료 수
+  let roots: LibRoot[] | undefined;
+  if (q.roots) {
+    const canWrite = RANK[base] >= RANK.edit;
+    const cnt = await sql<{ scope: Scope; team_id: string | null; n: number }[]>`select f.scope, f.team_id, count(*)::int n from library_files f where ${live} and ${allOk} group by f.scope, f.team_id`;
+    const nOf = (sc0: Scope) => cnt.filter((c) => c.scope === sc0).reduce((a, c) => a + c.n, 0);
+    roots = [{ key: 'company', kind: 'company', name: '회사 공통', parentKey: null, depth: 0, path: '회사 공통', n: nOf('company'), write: canWrite }];
+    if (workSpace) {
+      const all = await sql<{ id: string; name: string; kind: string; parent_id: string | null; archived: boolean; isolated: boolean }[]>`select id, name, kind, parent_id, archived, isolated from teams where tenant = ${tenantOf(u)}`;
+      const [tn] = await sql<{ share_mode: string }[]>`select share_mode from tenants where id = ${tenantOf(u)}`;
+      const byId = new Map(all.map((t) => [t.id, t]));
+      const teamN = new Map(cnt.filter((c) => c.scope === 'team' && c.team_id).map((c) => [c.team_id as string, c.n]));
+      const seen = new Set([...teams, ...teamN.keys()].filter((id) => byId.has(id) && (!byId.get(id)!.archived || teamN.has(id))));
+      const upOf = (id: string) => { let p = byId.get(id)?.parent_id ?? null; for (let i = 0; p && i < 12; i++) { if (seen.has(p)) return p; p = byId.get(p)?.parent_id ?? null; } return null; };
+      const kids = new Map<string | null, string[]>();
+      for (const id of seen) { const p = upOf(id); kids.set(p, [...(kids.get(p) ?? []), id]); }
+      const mineIds = new Set(mine.map((t) => t.id));
+      const walk = (p: string | null, depth: number, path: string) => {
+        for (const id of (kids.get(p) ?? []).sort((a, b) => byId.get(a)!.name.localeCompare(byId.get(b)!.name, 'ko'))) {
+          const t = byId.get(id)!; const full = path ? `${path} › ${t.name}` : t.name;
+          roots!.push({ key: `team:${id}`, kind: 'team', id, name: t.name, unit: t.kind, parentKey: p ? `team:${p}` : null, depth, path: full, n: teamN.get(id) ?? 0,
+            write: canWrite && !t.archived && (mineIds.has(id) || isAdmin(u)), // 올리기 = 그 팀 구성원·대표·관리자(teamFor 와 같은 규칙)
+            shared: tn?.share_mode === 'company' && !t.isolated && !t.archived });
+          if (depth < 12) walk(id, depth + 1, full);
+        }
+      };
+      walk(null, 0, '');
+      roots.push({ key: 'mine', kind: 'mine', name: '내 파일', parentKey: null, depth: 0, path: '내 파일', n: nOf('mine'), write: canWrite });
+    }
+  }
   return { secLevels: secs, confEdit: sc.confEdit, files: rows.map((r: any) => ({ ...r, effective_security: effSec(sc, r), level: scopeLevel(r) })), ...(listInfo ?? {}),
-    folders: scopeFolders ?? visible, scope: scope ?? 'all', myTeams: await myTeams(u, sql), review, level: base, spaces: mySpaces, spaceCounts: Object.fromEntries((await sql<{ space: string; n: number }[]>`select space, count(*)::int n from library_files f
+    ...(roots ? { roots, root: scope === 'team' ? (teamId ? `team:${teamId}` : null) : scope } : {}),
+    folders: scopeFolders ?? visible, scope: scope ?? 'all', myTeams: mine, review, level: base, spaces: mySpaces, spaceCounts: Object.fromEntries((await sql<{ space: string; n: number }[]>`select space, count(*)::int n from library_files f
       where f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.upload_status = 'ready' and f.space = any(${mySpaces}::text[]) group by space`).map((r) => [r.space, r.n])), aiOrganize: (await import('./ai/provider')).aiEnabled() };
 }
 

@@ -1,6 +1,6 @@
 'use client';
 // #1129(대표 11/23): 자료실·업무 공개 방식 — 자료실 화면의 [공개 방식] 단추. 보기는 누구나, 바꾸기는 대표(바꾸기 전 영향 건수 · 확인)
-// 항목마다 바꾸기: 업무 상세 '공개 범위'(ItemShareSelect) · 자료실 '우리 팀' 파일 상세
+// 항목마다 바꾸기: 업무 상세 '공개 범위'(ItemShareSelect) · 자료실 부서·팀 폴더 파일 상세
 import { useState } from 'react';
 import { Globe2, Users } from 'lucide-react';
 import { ApiError, api, useApi } from './client';
@@ -29,12 +29,12 @@ function ShareModeDialog({ info, onClose, onSaved }: { info: Info; onClose: () =
   const save = async () => {
     if (pick === info.mode) return onClose();
     const msg = pick === 'company'
-      ? `회사 전체 공유로 바꾸면 업무 ${a?.tasks ?? 0}건과 '우리 팀' 자료 ${a?.files ?? 0}건을 같은 회사 사람 모두가 볼 수 있습니다(고치기 권한은 그대로). 계속할까요?`
+      ? `회사 전체 공유로 바꾸면 업무 ${a?.tasks ?? 0}건과 부서·팀 폴더 자료 ${a?.files ?? 0}건을 같은 회사 사람 모두가 볼 수 있습니다(고치기 권한은 그대로). 계속할까요?`
       : pick === 'own'
         ? `'자기 부서·팀만'으로 바꾸면 본사에 놓인 팀 없는 업무·회사 전체로 공유한 업무 ${a?.ownTasks ?? 0}건을 본사 구성원과 관련된 사람만 봅니다. 직원은 자기 부서·팀 업무와 자기가 맡거나 요청한 업무만 봅니다. 계속할까요?`
         : info.mode === 'own'
           ? `부서·팀별로 바꾸면 본사에 놓인 팀 없는 업무 ${a?.ownTasks ?? 0}건을 같은 조직 사람이 함께 봅니다(조직이 하나뿐인 회사는 전 직원). 계속할까요?`
-          : `부서·팀별로 바꾸면 업무 ${a?.tasks ?? 0}건과 '우리 팀' 자료 ${a?.files ?? 0}건이 다시 그 부서·팀 사람에게만 보입니다. 계속할까요?`;
+          : `부서·팀별로 바꾸면 업무 ${a?.tasks ?? 0}건과 부서·팀 폴더 자료 ${a?.files ?? 0}건이 다시 그 부서·팀 사람에게만 보입니다. 계속할까요?`;
     if (!(await askConfirm(msg, { title: '공개 방식 바꾸기', ok: '바꾸기' }))) return;
     setBusy(true);
     try { await api('/api/org/share-mode', { method: 'PUT', body: { mode: pick } }); toast.ok(`공개 방식: ${MODE_LABEL[pick]}`); onSaved(); }
@@ -50,11 +50,11 @@ function ShareModeDialog({ info, onClose, onSaved }: { info: Info; onClose: () =
     <Modal open onClose={onClose} title="자료실·업무 공개 방식">
       <div className="space-y-3" data-testid="share-mode-dialog">
         {opt('own', '자기 부서·팀만', '직원은 자기 부서·팀 업무와 자기가 맡거나 요청한 업무만 봅니다. 팀을 정하지 않은 본사 업무는 본사 구성원만, 본사·위 부서는 아래 부서 업무를 봅니다.')}
-        {opt('team', '부서·팀별', '부서·팀 업무는 그 부서·팀이 보고, 팀을 정하지 않은 업무는 같은 조직(본사·지점) 사람이 함께 봅니다. 자료실 \'우리 팀\' 자료는 그 팀만 봅니다.')}
-        {opt('company', '회사 전체 공유', "같은 회사 사람이 다른 부서·팀의 업무와 '우리 팀' 자료도 봅니다. 보기와 댓글만 넓어지고, 고치기 권한은 그대로입니다.")}
+        {opt('team', '부서·팀별', '부서·팀 업무는 그 부서·팀이 보고, 팀을 정하지 않은 업무는 같은 조직(본사·지점) 사람이 함께 봅니다. 자료실 부서·팀 폴더 자료는 그 부서·팀만 봅니다.')}
+        {opt('company', '회사 전체 공유', "같은 회사 사람이 다른 부서·팀의 업무와 부서·팀 폴더 자료도 봅니다. 보기와 댓글만 넓어지고, 고치기 권한은 그대로입니다.")}
         <p className="text-xs text-ink-3">어느 쪽이든 그대로 막히는 것: 격리 팀(회사 안의 작은 회사), 기밀 등급 자료, 내 파일, 다른 회사. 업무·파일마다 「공개 범위」를 따로 정한 것은 이 설정을 따르지 않습니다{a ? `(업무 ${a.pinnedTasks}건, 자료 ${a.pinnedFiles}건)` : ''}.</p>
         {info.canEdit && a && pick !== info.mode && <p className="rounded-input bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="share-mode-preview">{pick === 'company' || info.mode === 'company'
-          ? <>바꾸면 업무 {a.tasks}건과 「우리 팀」 자료 {a.files}건의 보이는 범위가 바뀝니다.</>
+          ? <>바꾸면 업무 {a.tasks}건과 부서·팀 폴더 자료 {a.files}건의 보이는 범위가 바뀝니다.</>
           : <>바꾸면 본사에 놓인 팀 없는 업무·회사 전체로 공유한 업무 {a.ownTasks ?? 0}건의 보이는 범위가 바뀝니다. 자료실은 그대로입니다.</>}</p>}
         {!info.canEdit && <p className="text-xs text-ink-3">공개 방식은 대표가 정합니다.</p>}
         <div className="flex justify-end gap-2">

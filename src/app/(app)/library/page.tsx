@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { MediaFull, MediaThumb } from '@/components/MediaView';
 import { useBackClose } from '@/components/backClose';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, Check, ChevronRight, Download, ExternalLink, FilePenLine, FileSpreadsheet, FileText, Folder, FolderCheck, FolderInput, FolderPlus, FolderTree, Home, Image as ImageIcon, LayoutGrid, Library, List, Loader2, Lock, Pencil, Search, ShieldAlert, Trash2, Undo2, Upload, X } from 'lucide-react';
+import { ArrowLeft, Building2, Check, ChevronRight, Download, ExternalLink, FilePenLine, FileSpreadsheet, FileText, Folder, FolderCheck, FolderInput, FolderPlus, FolderTree, Image as ImageIcon, LayoutGrid, Library, List, Loader2, Lock, Pencil, Search, ShieldAlert, Trash2, Undo2, Upload, User, Users, X } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { useSession, useTerms } from '@/components/session';
 import { DropZone, PICK_MAX, UploadProgress, fileHash, putFile } from '@/components/upload';
@@ -22,7 +22,12 @@ type F = { id: string; folder: string; title: string; file_name: string; mime_ty
   /** 292차 #804·#814 회사 전체 · 팀 · 내 파일 */ scope?: Scope; team_id?: string | null; team_name?: string | null; space?: string };
 type Scope = 'company' | 'team' | 'mine';
 type Fo = { folder: string; n: number; security: Sec; level: string };
+/** #179 조직 폴더(맨 위 뿌리): 회사 공통 · 볼 수 있는 부서·팀(depth = 들여쓰기) · 내 파일 — key = company | team:<id> | mine */
+type Root = { key: string; kind: Scope; id?: string; name: string; unit?: string; parentKey: string | null; depth: number; path: string; n: number; write: boolean; shared?: boolean };
+const ROOT_RE = /^(company|mine|team:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const rootIcon = (kind?: Scope) => (kind === 'mine' ? User : kind === 'team' ? Users : Building2);
 type Data = { files: F[]; folders: Fo[]; review: number; level: string; aiOrganize: boolean; confEdit: boolean; spaces?: string[]; spaceCounts?: Record<string, number>; myTeams?: { id: string; name: string }[];
+  roots?: Root[]; root?: string | null;
   /** 12/01 '500개 넘어도': 필터에 맞는 전체 수 · 필터 칸 개수 · 폴더가 너무 커서 최근 50,000개 안에서만 거름 */ total?: number; facets?: LibFacets; capped?: boolean };
 const PAGE = 200; // 한 번에 받는 자료 수 — [더 보기]로 200개씩
 const RANK: Record<string, number> = { none: 0, view: 1, edit: 2, delete: 3 };
@@ -56,10 +61,12 @@ export default function LibraryPage() {
   const [review, setReview] = useState(false);
   // 대표 지시(10/18): 공간별 자료실(저장소는 하나) — 사이드바에서 온 공간이 기본, [전체]로 모두
   const [libSpace, setLibSpace] = useState(['work', 'sales', 'marketing', 'all'].includes(sp.get('space') ?? '') ? sp.get('space')! : 'work');
-  // 292차 #804·#814(대표 10/29): 업무 공간 자료실 = 전체 · 회사 전체 · 우리 팀 · 내 파일 — 전체 = 볼 수 있는 것 모두(팀·내 파일은 표시)
-  const [scope, setScope] = useState<'all' | Scope>(['company', 'team', 'mine'].includes(sp.get('scope') ?? '') ? sp.get('scope') as Scope : 'all');
-  const [teamPick, setTeamPick] = useState('');
-  const scoped = libSpace === 'work' && scope !== 'all' ? scope : null;
+  // #179(대표 12/04 확정 A '자료실은 폴더 자체로 구분 — 공통·부서·팀별로만 조회'): 맨 위 뿌리 = 조직 폴더(회사 공통 · 부서·팀 · 내 파일). 292차의 범위 탭(전체·회사 전체·우리 팀·내 파일)을 대신함
+  // 주소 ?root= 로 열기 · ?file= 로 오면 서버가 그 자료가 있는 뿌리를 알려 줌(null = 아직 모름) · 그 밖에는 회사 공통부터. 영업·마케팅 공간은 회사 공통 하나
+  const hi = sp.get('file');
+  const rootsOn = libSpace === 'work' || libSpace === 'all';
+  const [root, setRoot] = useState<string | null>(() => { const r = sp.get('root') ?? ({ company: 'company', mine: 'mine' } as Record<string, string>)[sp.get('scope') ?? ''] ?? ''; return ROOT_RE.test(r) ? r : sp.get('file') ? null : 'company'; });
+  const reqRoot = rootsOn ? root : 'company';
   const [view, setView] = useState<'list' | 'grid'>('list');
   // 12/01 대표 '컴퓨터에서 정리하듯': 정렬 = 열(이름·수정한 날짜·유형·크기·올린 사람) + 방향, 필터 = 유형·수정한 날짜·올린 사람·크기·하위 폴더 포함
   const [sort, setSortState] = useState<Sort>({ key: 'name', dir: 'asc' });
@@ -70,18 +77,36 @@ export default function LibraryPage() {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [recent, setRecent] = useState<Set<string>>(new Set()); // 방금 올린 파일은 AI 가 다른 폴더로 정리해도 이 화면에 남겨 "→ ○○로 정리됨 · 바꾸기"를 보여 준다
   // 12/01 대표 '500개 넘어도 되게': 서버가 지금 폴더(하위 포함이면 그 아래까지) 자료 전체에서 거르고 정렬해 200개씩 보냄 — [더 보기]로 이어 받기
-  const baseKey = JSON.stringify([libSpace, scoped, teamPick, query, review, cur]);
+  const keyOf = (r: string | null) => JSON.stringify([libSpace, r, query, review, cur]);
+  const baseKey = keyOf(reqRoot);
   const listKey = JSON.stringify([baseKey, flt, sort]);
   const [more, setMore] = useState({ key: '', n: 1 });
   const pages = more.key === listKey ? more.n : 1; // 폴더·필터·정렬을 바꾸면 처음 200개부터
-  const url = ready ? `/api/library?${new URLSearchParams({ limit: String(PAGE * pages), space: libSpace, ...(scoped ? { scope: scoped } : {}), ...(scoped === 'team' && teamPick ? { teamId: teamPick } : {}),
-    ...(query ? { q: query } : {}), ...(review ? { review: '1' } : {}), ...filterQuery(flt, sort), ...(!query && !review ? { dir: cur } : {}), ...(recent.size ? { extra: [...recent].slice(-50).join(',') } : {}) })}` : null;
+  // 검색은 볼 수 있는 뿌리 전체에서(all=1 — 줄에 어느 뿌리 자료인지 표시), 그 밖에는 지금 뿌리만
+  const url = ready ? `/api/library?${new URLSearchParams({ limit: String(PAGE * pages), space: libSpace, roots: '1',
+    ...(!reqRoot ? (hi ? { file: hi } : {}) : reqRoot.startsWith('team:') ? { scope: 'team', teamId: reqRoot.slice(5) } : { scope: reqRoot }),
+    ...(query ? { q: query, ...(rootsOn ? { all: '1' } : {}) } : {}), ...(review ? { review: '1' } : {}), ...filterQuery(flt, sort), ...(!query && !review ? { dir: cur } : {}), ...(recent.size ? { extra: [...recent].slice(-50).join(',') } : {}) })}` : null;
   const { data, error, loading, reload } = useApi<Data>(url);
   // 새 조건의 결과가 오기 전: 폴더가 바뀌었으면 빈 칸(이전 폴더 자료를 보이지 않게), 필터·정렬·더 보기만 바뀌었으면 흐리게
   const [shown, setShown] = useState({ url: '', base: '' });
   useEffect(() => { if (data && !loading && url) setShown({ url, base: baseKey }); }, [data, loading]); // eslint-disable-line react-hooks/exhaustive-deps
   const stale = !!data && shown.url !== url;
   const staleBase = stale && shown.base !== baseKey;
+  // #179: 서버가 알려 준 뿌리(?file= 로 온 자료가 있는 곳)를 받아 둠 — 같은 목록이라 깜박이지 않게 기준 키도 함께
+  useEffect(() => { if (rootsOn && root === null && data?.root && shown.url === url) { setRoot(data.root); setShown((x) => ({ ...x, base: keyOf(data.root!) })); } }, [shown, root, data, url, rootsOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hiSeen = useRef(hi);
+  useEffect(() => { if (hi && hi !== hiSeen.current && !sp.get('root')) setRoot(null); hiSeen.current = hi; }, [hi]); // eslint-disable-line react-hooks/exhaustive-deps
+  const roots = data?.roots ?? [];
+  const curRoot = reqRoot ?? data?.root ?? 'company';
+  const rootInfo = roots.find((r) => r.key === curRoot);
+  const rootName = rootInfo?.name ?? (curRoot === 'mine' ? '내 파일' : curRoot === 'company' ? '회사 공통' : '부서·팀');
+  const RootIcon = rootIcon(rootInfo?.kind ?? (curRoot === 'mine' ? 'mine' : curRoot === 'company' ? 'company' : 'team'));
+  const pickRoot = (k: string) => {
+    setRoot(k); setCur(''); setSel(new Set()); setReview(false); setQ(''); setQuery('');
+    try { history.replaceState(null, '', `/library?${new URLSearchParams({ ...(libSpace !== 'work' ? { space: libSpace } : {}), root: k })}`); } catch {}
+  };
+  // 볼 수 없거나 없어진 부서·팀 뿌리(서버 404) → 회사 공통으로
+  useEffect(() => { if (error?.status === 404 && rootsOn && root?.startsWith('team:')) { toast.info('볼 수 없거나 없어진 부서·팀 자료실입니다 — 회사 공통을 엽니다'); pickRoot('company'); } }, [error]); // eslint-disable-line react-hooks/exhaustive-deps
   const [busy, setBusy] = useState('');
   const [edit, setEdit] = useState<F | null>(null);
   const [dlg, setDlg] = useState<null | { kind: 'new' | 'rename' | 'move' | 'doc'; value: string }>(null);
@@ -90,7 +115,6 @@ export default function LibraryPage() {
   const [preview, setPreview] = useState<any[] | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const hi = sp.get('file');
   // #615 ②(대표 10/25 '파일 상세에서 뒤로가기 단추가 없어 헤맴'): 사진·영상은 새 탭 대신 앱 안 보기창 — [← 목록]·뒤로가기로 닫히고, 목록의 폴더·스크롤·강조는 그대로
   const [viewer, setViewer] = useState<F | null>(null);
   useBackClose(!!viewer, () => setViewer(null), ['file', viewer?.id ?? '']);
@@ -99,10 +123,10 @@ export default function LibraryPage() {
   useEffect(() => { const t = setTimeout(() => setQuery(q.trim()), 300); return () => clearTimeout(t); }, [q]);
   useEffect(() => { setSel(new Set()); }, [cur, query, flt]); // 필터를 바꾸면 안 보이게 된 자료가 선택된 채 남지 않게
   useEffect(() => { if (review && data && !data.review) setReview(false); }, [review, data]); // 210차: 다 확인하면 '정리 필요' 보기에서 나옴
-  const canUpload = RANK[data?.level ?? 'edit'] >= RANK.edit;
+  const canUpload = RANK[data?.level ?? 'edit'] >= RANK.edit && (rootInfo ? rootInfo.write : true); // 부서·팀 뿌리는 그 구성원·대표·관리자만 올림(보기만 되는 뿌리는 단추를 숨김)
 
   // 폴더 나무: 보이는 폴더 + 그 상위 경로
-  const folders = data?.folders ?? [];
+  const folders = data && (!data.roots || (data.root ?? 'company') === curRoot) ? data.folders : []; // 뿌리를 바꾸는 동안 앞 뿌리의 폴더를 보이지 않게
   const allPaths = useMemo(() => {
     const s = new Set<string>();
     for (const f of folders) { const parts = f.folder.split('/').filter(Boolean); for (let i = 1; i <= parts.length; i++) s.add(parts.slice(0, i).join('/')); }
@@ -119,15 +143,12 @@ export default function LibraryPage() {
 
   // ---- 올리기 (현재 폴더 또는 놓은 폴더) ----
   const [prog, setProg] = useState<{ name: string; pct: number; error?: string; note?: string; onOpen?: () => void }[]>([]);
-  // 292차 올릴 곳: 업무 공간이면 기본 = 지금 탭(전체·우리 팀 탭은 주 팀, 팀이 없으면 회사 전체) — 바꿀 수 있음
-  const teams = data?.myTeams ?? [];
-  const [upPick, setUpPick] = useState<string | null>(null);
-  useEffect(() => { setUpPick(null); }, [scope, teamPick, libSpace]);
-  // 293차 #837(대표 10/31 '대표자가 올리는 자료가 기밀자료가 많을 수 있음'): 대표·관리자도 직원과 같게 기본 = 주 팀(292차 '관리자는 회사 전체' 해석 바꿈)
-  const upDefault = libSpace !== 'work' ? 'company' : scope === 'company' ? 'company' : scope === 'mine' ? 'mine' : teams.length ? `team:${(scope === 'team' && teamPick) || teams[0].id}` : 'company';
-  const upTo = upPick ?? upDefault;
+  // #179 올릴 곳 = 지금 보고 있는 뿌리·폴더(따로 고르지 않음) — 새 폴더·이름 바꾸기·새 문서도 지금 뿌리. 검색 결과(여러 뿌리가 섞임)에서 옮기면 자료마다 제 뿌리 안에서 폴더만 바뀜
   const destOf = (v: string) => (v.startsWith('team:') ? { scope: 'team' as const, teamId: v.slice(5) } : v === 'mine' ? { scope: 'mine' as const } : {});
-  const scopeBody = scoped === 'mine' ? { scope: 'mine' } : scoped === 'team' ? { scope: 'team', ...(teamPick ? { teamId: teamPick } : {}) } : {}; // 새 폴더·이름 바꾸기·옮기기는 지금 탭 범위
+  const scopeBody = rootsOn ? destOf(curRoot) : {};
+  const here = cur ? `${rootName} / ${cur}` : rootName;
+  // 자료 고치기 창에서 옮길 수 있는 부서·팀 = 내가 올릴 수 있는 뿌리(구성원 · 대표·관리자는 전부) — 영업·마케팅 공간처럼 뿌리 목록이 없으면 내 팀
+  const moveTeams: { id: string; path: string }[] = roots.some((r) => r.kind === 'team') ? roots.filter((r) => r.kind === 'team' && r.write).map((r) => ({ id: r.id!, path: r.path })) : (data?.myTeams ?? []).map((t) => ({ id: t.id, path: t.name }));
   async function upload(list0: FileList | File[] | null, folder = cur) {
     if (!list0 || !list0.length) return;
     const all = Array.from(list0); const list = all.slice(0, PICK_MAX); // 379차 #1003: 한 번에 200개(메신저와 같게)
@@ -139,7 +160,7 @@ export default function LibraryPage() {
     for (const [n, file] of list.entries()) {
       setBusy(`${list.length > 1 ? `${n + 1}/${list.length} ` : ''}${file.name} 올리는 중…`);
       try {
-        const meta = { fileName: file.name, mimeType: file.type || 'application/octet-stream', size: file.size, folder, contentHash: await fileHash(file), space: libSpace === 'all' ? 'work' : libSpace, ...(libSpace === 'work' ? destOf(upTo) : {}) };
+        const meta = { fileName: file.name, mimeType: file.type || 'application/octet-stream', size: file.size, folder, contentHash: await fileHash(file), space: libSpace === 'all' ? 'work' : libSpace, ...scopeBody };
         const r = await api('/api/library', { body: meta }).catch(async (e: any) => {
           if (e.code !== 'duplicate' || !confirm(`${e.message}\n그래도 한 번 더 올릴까요?`)) throw e;
           return api('/api/library', { body: { ...meta, allowDuplicate: true } });
@@ -152,7 +173,7 @@ export default function LibraryPage() {
         const c = await api(`/api/library/${r.id}/complete`, { body: frames.length ? { frames } : {} });
         setRecent((s) => new Set(s).add(r.id));
         const dest = c.organized?.folder ?? folder;
-        const open = () => { setQ(''); setReview(false); setCur(dest); history.replaceState(null, '', `/library?folder=${encodeURIComponent(dest)}&file=${r.id}`); };
+        const open = () => { setQ(''); setReview(false); setCur(dest); history.replaceState(null, '', `/library?folder=${encodeURIComponent(dest)}&file=${r.id}${curRoot !== 'company' ? `&root=${curRoot}` : ''}`); };
         if (c.organized?.by === 'ai' && c.organized?.note) { // #166: 확신 낮음·사진이 문서 폴더 등 — 옮기지 않았거나 확인 필요
           upd(n, { pct: 100, note: `${dest || '최상위'}에 둠 · 확인 필요 — ${c.organized.note}${c.organized.suggestFolder ? ` (AI 제안: ${c.organized.suggestFolder})` : ''}`, onOpen: open });
           if (list.length === 1) toast.info(`${file.name}: ${c.organized.note} — '정리 필요'에서 확인하세요`);
@@ -177,7 +198,7 @@ export default function LibraryPage() {
   // ---- 옮기기 (파일을 폴더 위에 끌어 놓기 / 여러 개 선택) ----
   async function move(ids: string[], folder: string) {
     try {
-      const r = await api('/api/library/move', { body: { ids, folder, ...scopeBody } });
+      const r = await api('/api/library/move', { body: { ids, folder, ...(query ? {} : scopeBody) } });
       toast.ok(`${r.moved}개를 "${folder || '최상위'}"로 옮겼습니다`);
       if (r.skipped.length) toast.error(`${r.skipped.length}개는 못 옮김: ${r.skipped[0].reason}`);
       setSel(new Set()); reload();
@@ -205,7 +226,7 @@ export default function LibraryPage() {
       if (dlg.kind === 'new') { const p = cur ? `${cur}/${v}` : v; await api('/api/library/folders', { body: { path: p, ...scopeBody } }); setCur(p); }
       if (dlg.kind === 'rename') { const to = parentOf(cur) ? `${parentOf(cur)}/${v}` : v; const r = await api('/api/library/folders', { method: 'PATCH', body: { from: cur, to, ...scopeBody } }); setCur(to); toast.ok(`이름을 바꿨습니다 (자료 ${r.moved}개)`); }
       if (dlg.kind === 'move') await move([...sel], v);
-      if (dlg.kind === 'doc') { const r = await api('/api/library/docs', { body: { title: dlg.value.trim(), folder: cur, space: libSpace === 'all' ? 'work' : libSpace, ...(libSpace === 'work' ? destOf(upTo) : {}) } }); setDlg(null); router.push(r.link); return; }
+      if (dlg.kind === 'doc') { const r = await api('/api/library/docs', { body: { title: dlg.value.trim(), folder: cur, space: libSpace === 'all' ? 'work' : libSpace, ...scopeBody } }); setDlg(null); router.push(r.link); return; }
       setDlg(null); reload();
     } catch (er: any) { toast.error(er.message); }
   }
@@ -332,11 +353,6 @@ export default function LibraryPage() {
           {data?.confEdit && <Button variant="ghost" onClick={() => setLogOpen(true)} data-testid="conf-log-open"><ShieldAlert />기밀 열람 기록</Button>}
           {canUpload && admin && <Button variant="secondary" onClick={previewAll} disabled={!!allBusy} data-testid="library-organize-all">{allBusy ? <><Loader2 className="animate-spin" />{allBusy}</> : <><FolderTree />전체 정리<AiMark /></>}</Button>}
           {canUpload && <Button variant="secondary" onClick={() => setDlg({ kind: 'doc', value: '' })} data-testid="library-new-doc"><FilePenLine />새 문서</Button>}
-          {canUpload && libSpace === 'work' && (
-            <select className={cx(inputCls, 'h-9 !w-auto text-sm')} value={upTo} onChange={(e) => setUpPick(e.target.value)} aria-label="올릴 곳" title="새로 올리는 파일·새 문서가 들어갈 곳" data-testid="library-upload-to">
-              {teams.map((t) => <option key={t.id} value={`team:${t.id}`}>올릴 곳: {t.name}(우리 팀)</option>)}
-              <option value="company">올릴 곳: 회사 전체</option><option value="mine">올릴 곳: 내 파일(나만)</option>
-            </select>)}
           {canUpload && <Button onClick={() => fileRef.current?.click()} disabled={!!busy} data-testid="library-upload">{busy ? <Loader2 className="animate-spin" /> : <Upload />}올리기</Button>}
         </>} />
       {(data?.spaces?.length ?? 0) > 1 && (
@@ -348,26 +364,38 @@ export default function LibraryPage() {
             </button>))}
         </div>
       )}
-      {libSpace === 'work' && (
-        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="보관 범위" data-testid="library-scopes">
-          {([['all', '전체'], ['company', '회사 전체'], ['team', '우리 팀'], ['mine', '내 파일']] as const).map(([k, label]) => (
-            <button key={k} role="tab" aria-selected={scope === k} onClick={() => { setScope(k); setCur(''); setSel(new Set()); }} data-testid={`library-scope-${k}`}
-              className={cx('rounded-full border px-3 py-1 text-xs font-medium', scope === k ? 'border-ink bg-ink text-white' : 'border-line bg-white text-ink-2 hover:bg-slate-50')}>{label}</button>))}
-          {scope === 'team' && teams.length > 1 && (
-            <select className={cx(inputCls, 'h-8 !w-auto py-0 text-xs')} value={teamPick} onChange={(e) => { setTeamPick(e.target.value); setCur(''); }} aria-label="팀 고르기" data-testid="library-team-pick">
-              <option value="">내가 볼 수 있는 팀 모두</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+      {roots.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="library-root-bar">
+          {/* 휴대폰: 맨 위에서 조직 폴더 고르기(PC 는 왼쪽 나무) */}
+          {roots.length > 1 && (
+            <select className={cx(inputCls, 'h-9 !w-auto max-w-full text-sm md:hidden')} value={curRoot} onChange={(e) => pickRoot(e.target.value)} aria-label="조직 폴더" data-testid="library-root-pick">
+              {roots.map((r) => <option key={r.key} value={r.key}>{'\u00A0\u00A0'.repeat(r.depth)}{r.name}{r.n ? ` ${r.n}` : ''}</option>)}
             </select>)}
-          <span className="text-xs text-ink-3">{scope === 'team' ? '우리 팀 자료 — 팀 구성원과 위 부서·사업부·본사 구성원, 대표·관리자가 봅니다' : scope === 'mine' ? '내 파일 — 나만 봅니다(대표·관리자도 못 봄)' : scope === 'company' ? '회사 전체 자료 — 폴더 권한·보안 등급대로' : ''}</span>
+          <span className="min-w-0 text-xs text-ink-3" data-testid="library-root-note">
+            {query ? '검색은 볼 수 있는 조직 폴더 전체에서 찾습니다' : curRoot === 'mine' ? '내 파일 — 나만 봅니다(대표·관리자도 못 봄)' : curRoot === 'company' ? '회사 공통 — 회사 사람 모두가 봅니다(폴더 권한·보안 등급대로)'
+              : `${rootName} 자료 — ${rootInfo?.shared ? '회사 공개 방식이 회사 전체 공유라 회사 사람 모두가 봅니다(기밀 등급 제외)' : '이 부서·팀 구성원과 위 부서·본사 구성원, 대표·관리자가 봅니다'}${rootInfo && !rootInfo.write ? ' · 올리기는 이 부서·팀 구성원만' : ''}`}
+          </span>
         </div>
       )}
       <input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => upload(e.target.files)} data-testid="library-file" />
       <div className="flex gap-4">
         {/* PC 폴더 나무 */}
-        <aside className="hidden w-60 shrink-0 md:block" aria-label="폴더">
+        <aside className="hidden w-60 shrink-0 space-y-2 md:block" aria-label="조직 폴더와 폴더">
+          {/* #179 조직 폴더: 회사 공통 · 볼 수 있는 부서·팀(위 단위 아래로 들여쓰기) · 내 파일 */}
+          {roots.length > 0 && (
+            <nav aria-label="조직 폴더" className="rounded-card border border-line bg-white p-1.5 shadow-card" data-testid="library-roots">
+              <p className="px-2 pb-1 pt-0.5 text-[11px] font-semibold text-ink-3">조직 폴더</p>
+              <ul className="max-h-72 space-y-0.5 overflow-y-auto">
+                {roots.map((r) => { const I = rootIcon(r.kind); const on = curRoot === r.key; return (
+                  <li key={r.key}><button type="button" onClick={() => pickRoot(r.key)} aria-current={on ? 'true' : undefined} data-root={r.key} data-depth={r.depth} title={r.path}
+                    className={cx('flex w-full items-center gap-1.5 rounded-input py-1.5 pr-2 text-left text-sm', on ? 'bg-ink font-semibold text-white' : 'text-ink-2 hover:bg-slate-100')} style={{ paddingLeft: 8 + Math.min(r.depth, 5) * 14 }}>
+                    <I className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{r.name}</span><span className={cx('shrink-0 text-[11px] tabular-nums', on ? 'text-white/80' : 'text-ink-3')}>{r.n}</span></button></li>); })}
+              </ul>
+            </nav>)}
           <ul role="tree" className="space-y-0.5 rounded-card border border-line bg-white p-1.5 shadow-card" data-testid="library-tree">
-            <li><button role="treeitem" aria-selected={cur === ''} onClick={() => setCur('')} {...dropProps('')}
-              className={cx('flex w-full items-center gap-1.5 rounded-input px-2 py-1.5 text-sm data-[over]:bg-accent-100', cur === '' ? 'bg-brand-50 font-semibold text-brand-700' : 'text-ink-2 hover:bg-slate-100')}>
-              <Home className="size-4" />자료실</button></li>
+            <li><button role="treeitem" aria-selected={cur === ''} onClick={() => setCur('')} {...dropProps('')} title={rootInfo?.path ?? rootName}
+              className={cx('flex w-full items-center gap-1.5 rounded-input px-2 py-1.5 text-left text-sm data-[over]:bg-accent-100', cur === '' ? 'bg-brand-50 font-semibold text-brand-700' : 'text-ink-2 hover:bg-slate-100')}>
+              <RootIcon className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{rootName}</span></button></li>
             <Tree p="" depth={0} />
           </ul>
         </aside>
@@ -375,7 +403,7 @@ export default function LibraryPage() {
           {/* 경로 · 검색 · 보기 */}
           <div className="flex flex-wrap items-center gap-2">
             <nav aria-label="경로" className="flex min-w-0 flex-1 items-center gap-0.5 text-sm" data-testid="library-path">
-              <button onClick={() => setCur('')} className="hit rounded px-1 font-medium text-ink-2 hover:bg-slate-100" {...dropProps('')}>자료실</button>
+              <button onClick={() => setCur('')} className="hit max-w-[60%] shrink-0 truncate rounded px-1 font-medium text-ink-2 hover:bg-slate-100" {...dropProps('')} data-testid="library-path-root">{rootName}</button>
               {crumbs.map((c) => <span key={c} className="flex min-w-0 items-center gap-0.5"><ChevronRight className="size-3.5 shrink-0 text-ink-3" />
                 <button onClick={() => setCur(c)} className={cx('hit truncate rounded px-1 hover:bg-slate-100', c === cur ? 'font-semibold text-ink' : 'text-ink-2')} {...dropProps(c)}>{nameOf(c)}</button></span>)}
               {cur && <SecBadge s={secOf(cur)} />}
@@ -436,11 +464,11 @@ export default function LibraryPage() {
           <UploadProgress items={prog} />
           {busy && <p className="text-sm text-ink-2">{busy}</p>}
           {/* 내용 영역 전체가 끌어 놓기 영역 — 안내 줄 상시 */}
-          <DropZone onFiles={(f) => upload(f)} disabled={!!busy || !canUpload} label={`놓으면 "${cur || '자료실'}"에 올라갑니다`} testid="library-drop" className="min-h-[50vh] rounded-card">
+          <DropZone onFiles={(f) => upload(f)} disabled={!!busy || !canUpload} label={`놓으면 "${here}"에 올라갑니다`} testid="library-drop" className="min-h-[50vh] rounded-card">
             {canUpload && (
               <button type="button" onClick={() => fileRef.current?.click()} className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-card border border-dashed border-slate-300 bg-slate-50/60 px-3 py-2 text-xs text-ink-2 hover:border-accent-500" data-testid="library-drop-hint">
-                <Upload className="size-3.5" /><span className="hidden sm:inline">파일을 이 영역 어디든 끌어다 놓으면 <b className="text-ink">&ldquo;{cur || '자료실'}&rdquo;</b>에 올라갑니다 · 폴더 위에 놓으면 그 폴더로</span>
-                <span className="sm:hidden">눌러서 <b className="text-ink">&ldquo;{nameOf(cur)}&rdquo;</b>에 올리기</span>
+                <Upload className="size-3.5" /><span className="hidden sm:inline">파일을 이 영역 어디든 끌어다 놓으면 <b className="text-ink">&ldquo;{here}&rdquo;</b>에 올라갑니다 · 폴더 위에 놓으면 그 폴더로</span>
+                <span className="sm:hidden">눌러서 <b className="text-ink">&ldquo;{cur ? nameOf(cur) : rootName}&rdquo;</b>에 올리기</span>
               </button>
             )}
             {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Skeleton rows={5} /> : (
@@ -458,7 +486,8 @@ export default function LibraryPage() {
                 )}
                 {staleBase ? <Skeleton rows={4} /> : !files.length && (!sub.length || filterOn(flt)) ? ( // 필터 결과가 없으면 하위 폴더가 있어도 '조건에 맞는 자료 없음 · 필터 지우기'
                   <div className="flex flex-col items-center justify-center gap-1 py-14 text-center text-sm text-ink-3" data-testid="library-empty">
-                    <Library className="size-8" />{filterOn(flt) ? <>조건에 맞는 자료가 없습니다<button type="button" className="text-sm text-brand-700 underline" onClick={() => setFlt({ ...NO_FILTER, sub: flt.sub })} data-testid="lib-empty-clear">필터 지우기</button></> : query ? '찾는 자료가 없습니다' : '이 폴더는 비어 있습니다'}
+                    <Library className="size-8" />{filterOn(flt) ? <>조건에 맞는 자료가 없습니다<button type="button" className="text-sm text-brand-700 underline" onClick={() => setFlt({ ...NO_FILTER, sub: flt.sub })} data-testid="lib-empty-clear">필터 지우기</button></> : query ? '찾는 자료가 없습니다' : cur || review ? '이 폴더는 비어 있습니다'
+                      : <><span className="font-medium text-ink-2" data-testid="library-root-empty">{rootName}에 아직 자료가 없습니다</span><span className="text-xs">{canUpload ? '파일을 끌어다 놓거나 [올리기]로 첫 자료를 올려 보세요' : '볼 수 있는 자료가 올라오면 여기에 보입니다'}</span></>}
                   </div>
                 ) : view === 'list' ? (
                   <div className="overflow-hidden rounded-card border border-line bg-white shadow-card" data-testid="library-list">
@@ -466,7 +495,7 @@ export default function LibraryPage() {
                     onSelAll={(on) => setSel(on ? new Set(files.map((f) => f.id)) : new Set())} />
                   <ul className="divide-y divide-line">
                     {files.map((f) => <FileRow key={f.id} f={f} hi={hi === f.id} sel={sel.has(f.id)} onSel={() => toggle(f.id)} onDrag={dragFile(f)} user={user.id} admin={admin} confEdit={!!data?.confEdit} onView={isImg(f) || isVid(f) ? () => setViewer(f) : undefined}
-                      showFolder={!!(query || review) || f.folder !== cur} onEdit={() => setEdit({ ...f, tags: f.tags.join(', ') as never })} onRemove={() => remove([f.id])} onOrganize={(a) => organize(f, a)} onSec={(s) => patchSec(f, s)} onOpenFolder={() => { setQ(''); setCur(f.folder); }} onRetext={async () => { try { const r = await api<{ hasText: boolean; chars: number; error: string | null }>(`/api/library/${f.id}/retext`, { method: 'POST', body: {} }); toast[r.hasText ? 'ok' : 'error'](r.hasText ? `본문 ${r.chars.toLocaleString('ko-KR')}자 추출` : `추출 못 함 — ${r.error ?? '이유 모름'}`); reload(); } catch (e: any) { toast.error(e.message); } }} />)}
+                      showFolder={!!(query || review) || f.folder !== cur} showRoot={!!query} onEdit={() => setEdit({ ...f, tags: f.tags.join(', ') as never })} onRemove={() => remove([f.id])} onOrganize={(a) => organize(f, a)} onSec={(s) => patchSec(f, s)} onOpenFolder={() => { setQ(''); setCur(f.folder); }} onRetext={async () => { try { const r = await api<{ hasText: boolean; chars: number; error: string | null }>(`/api/library/${f.id}/retext`, { method: 'POST', body: {} }); toast[r.hasText ? 'ok' : 'error'](r.hasText ? `본문 ${r.chars.toLocaleString('ko-KR')}자 추출` : `추출 못 함 — ${r.error ?? '이유 모름'}`); reload(); } catch (e: any) { toast.error(e.message); } }} />)}
                   </ul>
                   </div>
                 ) : (
@@ -499,12 +528,12 @@ export default function LibraryPage() {
         </section>
       </div>
 
-      <Modal open={!!dlg} onClose={() => setDlg(null)} title={dlg?.kind === 'new' ? `새 폴더 — ${cur || '자료실'} 안에` : dlg?.kind === 'doc' ? `새 문서 — ${cur || '자료실'} 안에` : dlg?.kind === 'rename' ? '폴더 이름 바꾸기' : `${sel.size}개 옮기기`}>
+      <Modal open={!!dlg} onClose={() => setDlg(null)} title={dlg?.kind === 'new' ? `새 폴더 — ${here} 안에` : dlg?.kind === 'doc' ? `새 문서 — ${here} 안에` : dlg?.kind === 'rename' ? '폴더 이름 바꾸기' : `${sel.size}개 옮기기`}>
         {dlg && (
           <form onSubmit={folderDialog} className="space-y-3">
             {dlg.kind === 'move' ? (
               <Field label="옮길 폴더"><select className={inputCls} value={dlg.value} onChange={(e) => setDlg({ ...dlg, value: e.target.value })} aria-label="옮길 폴더">
-                <option value="">자료실(최상위)</option>{allPaths.map((p) => <option key={p} value={p}>{p}</option>)}</select></Field>
+                <option value="">{query ? '최상위' : `${rootName}(최상위)`}</option>{allPaths.map((p) => <option key={p} value={p}>{p}</option>)}</select></Field>
             ) : dlg.kind === 'doc' ? (
               <Field label="문서 제목" hint="여러 명이 동시에 고칠 수 있는 워크인 문서(워드 대체). 자료실 검색·AI 비서·Word 내보내기가 됩니다">
                 <input className={inputCls} value={dlg.value} onChange={(e) => setDlg({ ...dlg, value: e.target.value })} autoFocus required maxLength={200} aria-label="문서 제목" /></Field>
@@ -542,12 +571,12 @@ export default function LibraryPage() {
               <select className={inputCls} value={edit.security} onChange={(e) => setEdit({ ...edit, security: e.target.value as Sec })} aria-label="보안 등급">
                 <option value="public">일반 — 전 직원</option><option value="internal">내부 — 내부 자료 열람 권한</option><option value="confidential">기밀 — 기밀 열람 권한자만</option></select></Field>
             {(edit.space ?? 'work') === 'work' && !(edit as F & { task_id?: string | null }).task_id && (edit.created_by === user.id || admin) && (
-              <Field label="보관 범위" hint="우리 팀 = 팀과 위 부서·대표·관리자 · 내 파일 = 나만(올린 사람만 고를 수 있음)">
-                <select className={inputCls} value={edit.scope === 'team' ? `team:${edit.team_id ?? ''}` : edit.scope ?? 'company'} aria-label="보관 범위" data-testid="library-edit-scope"
+              <Field label="조직 폴더" hint="회사 공통 = 회사 사람 모두 · 부서·팀 = 그 구성원과 위 부서·대표·관리자 · 내 파일 = 나만(올린 사람만 고를 수 있음)">
+                <select className={inputCls} value={edit.scope === 'team' ? `team:${edit.team_id ?? ''}` : edit.scope ?? 'company'} aria-label="조직 폴더" data-testid="library-edit-scope"
                   onChange={(e) => { const v = e.target.value; setEdit({ ...edit, scope: v.startsWith('team:') ? 'team' : (v as Scope), team_id: v.startsWith('team:') ? v.slice(5) : null }); }}>
-                  <option value="company">회사 전체</option>
-                  {edit.scope === 'team' && edit.team_id && !teams.some((t) => t.id === edit.team_id) && <option value={`team:${edit.team_id}`}>{edit.team_name ?? '팀'}(우리 팀)</option>}
-                  {teams.map((t) => <option key={t.id} value={`team:${t.id}`}>{t.name}(우리 팀)</option>)}
+                  <option value="company">회사 공통</option>
+                  {edit.scope === 'team' && edit.team_id && !moveTeams.some((t) => t.id === edit.team_id) && <option value={`team:${edit.team_id}`}>{edit.team_name ?? '부서·팀'}</option>}
+                  {moveTeams.map((t) => <option key={t.id} value={`team:${t.id}`}>{t.path}</option>)}
                   {edit.created_by === user.id && <option value="mine">내 파일(나만)</option>}
                 </select></Field>)}
             {/* #1129 '우리 팀' 자료 공개 범위: 회사 설정(공개 방식) 따름 / 회사 전체 / 이 팀만 — 저장된 팀 자료에서만, 바로 저장 */}
@@ -603,8 +632,8 @@ function FileIcon({ f, big }: { f: F; big?: boolean }) {
   return isDoc(f) ? <FilePenLine className={cx(c, 'text-brand-600')} /> : /sheet|excel|csv/.test(f.mime_type + f.file_name) ? <FileSpreadsheet className={cx(c, 'text-green-600')} /> : /^image\//.test(f.mime_type) ? <ImageIcon className={cx(c, 'text-ink-3')} /> : <FileText className={cx(c, 'text-ink-3')} />;
 }
 
-function FileRow({ f, hi, sel, onSel, onDrag, user, admin, confEdit, showFolder, onEdit, onRemove, onOrganize, onSec, onOpenFolder, onRetext, onView }: {
-  f: F; hi: boolean; sel: boolean; onSel: () => void; onDrag: (e: React.DragEvent) => void; user: string; admin: boolean; confEdit: boolean; showFolder: boolean;
+function FileRow({ f, hi, sel, onSel, onDrag, user, admin, confEdit, showFolder, showRoot, onEdit, onRemove, onOrganize, onSec, onOpenFolder, onRetext, onView }: {
+  f: F; hi: boolean; sel: boolean; onSel: () => void; onDrag: (e: React.DragEvent) => void; user: string; admin: boolean; confEdit: boolean; showFolder: boolean; /** #179 검색 결과(여러 조직 폴더가 섞임)에서만 어느 뿌리 자료인지 */ showRoot?: boolean;
   onEdit: () => void; onRemove: () => void; onOrganize: (a: 'undo' | 'redo' | 'accept') => void; onSec: (s: Sec) => void; onOpenFolder: () => void; onRetext?: () => void; onView?: () => void }) {
   const view = onView ? (e: React.MouseEvent) => { e.preventDefault(); onView(); } : undefined; // #615 ②: 사진·영상은 앱 안 보기창(새 탭 X)
   const mine = f.created_by === user;
@@ -619,8 +648,8 @@ function FileRow({ f, hi, sel, onSel, onDrag, user, admin, confEdit, showFolder,
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm font-medium">{isDoc(f) ? <a href={openHref(f)} className="min-w-0 truncate hover:underline" data-testid="doc-open">{f.title}</a> : onView ? <a href={openHref(f)} onClick={view} className="min-w-0 truncate hover:underline" data-testid="media-open">{f.title}</a> : <span className="min-w-0 truncate">{f.title}</span>}
           {f.vision?.faces && <span className="inline-flex shrink-0 items-center rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800" title="얼굴이 나온 실사 — 홍보에 쓰려면 촬영·게시 동의를 받았는지 확인" data-testid="photo-faces">얼굴 · 동의 확인</span>}
           {f.effective_security !== 'internal' && <SecBadge s={f.effective_security} />}
-          {f.scope === 'team' && <span className="inline-flex shrink-0 items-center rounded bg-sky-50 px-1.5 text-[11px] font-semibold text-sky-800" data-testid="scope-team">{f.team_name ?? '팀'}</span>}
-          {f.scope === 'mine' && <span className="inline-flex shrink-0 items-center rounded bg-slate-800 px-1.5 text-[11px] font-semibold text-white" data-testid="scope-mine">내 파일</span>}
+          {showRoot && f.scope === 'team' && <span className="inline-flex shrink-0 items-center rounded bg-sky-50 px-1.5 text-[11px] font-semibold text-sky-800" data-testid="scope-team">{f.team_name ?? '팀'}</span>}
+          {showRoot && f.scope === 'mine' && <span className="inline-flex shrink-0 items-center rounded bg-slate-800 px-1.5 text-[11px] font-semibold text-white" data-testid="scope-mine">내 파일</span>}
           {f.organized_by && <span className={cx('inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 text-[11px] font-semibold', f.needs_review ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-ink-2')}
             title={f.ai_confidence !== null ? `확신 ${Math.round(f.ai_confidence * 100)}%` : undefined} data-testid="ai-organized"><FolderCheck className="size-3" />{f.organized_by === 'ai' ? 'AI 정리됨' : '규칙 정리'}{f.needs_review && ' · 확인 필요'}</span>}
         </div>

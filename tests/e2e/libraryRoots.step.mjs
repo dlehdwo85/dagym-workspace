@@ -1,0 +1,125 @@
+// #179 대표 12/04 확정 A '자료실은 폴더 자체로 구분 — 공통·부서·팀별로만 조회':
+// ① PC 왼쪽 맨 위 '조직 폴더' 나무(회사 공통 · 부서 아래 팀 들여쓰기 · 내 파일) — 범위 탭·'올릴 곳' 고르기는 없어짐 ② 뿌리를 고르면 그 뿌리 자료·폴더만
+// ③ 올리기·새 폴더 = 지금 보고 있는 뿌리 ④ 검색은 볼 수 있는 뿌리 전체(줄에 어느 부서·팀 자료인지) ⑤ 빈 뿌리 화면
+// ⑥ 휴대폰은 맨 위 고르기 — 볼 수 없는 부서는 목록에 없고, 주소로 열어도 회사 공통으로 ⑦ 1366·390 글자·칸 겹침 0
+import assert from 'node:assert/strict';
+import { findOverlaps, overlapText } from './overlap.mjs';
+
+export async function libraryRoots({ owner, staff, ctx, sql, BASE, SHOTS, FAKE }) {
+  const mk = async (b) => (await ctx.owner.ok('POST', '/api/teams', { members: [], ...b })).id;
+  const dept = await mk({ name: 'E2E자료운영부', kind: 'dept' });
+  const team = await mk({ name: 'E2E자료1팀', kind: 'team', parentId: dept, isolated: false, members: [{ userId: ctx.staffA.id, lead: true }] });
+  const sales = await mk({ name: 'E2E자료영업부', kind: 'dept', members: [{ userId: ctx.staffB.id, lead: true }] });
+  const ins = (title, by, scope, teamId, folder = '') => sql`insert into library_files (tenant, space, folder, title, file_name, mime_type, size_bytes, created_by, upload_status, source, scope, team_id)
+    values ('default', 'work', ${folder}, ${title}, ${title + '.txt'}, 'text/plain', 1200, ${by}, 'ready', 'upload', ${scope}, ${teamId}) returning id`;
+  const row = (p, title) => p.locator('li[data-file]').filter({ hasText: title });
+  const fresh = (p) => p.locator('[data-testid="library-content"][aria-busy="false"]').waitFor({ timeout: 20_000 });
+  try {
+    await ins('E2E뿌리 회사 안내', ctx.ownerId, 'company', null);
+    await ins('E2E뿌리 팀 안내', ctx.staffA.id, 'team', team);
+    await ins('E2E뿌리 팀 점검표', ctx.staffA.id, 'team', team, '점검');
+    await ins('E2E뿌리 영업 단가', ctx.staffB.id, 'team', sales);
+    await fetch(`${FAKE}/__ctl`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ anthropicReset: true }) }); // 남은 가짜 AI 응답이 올린 파일을 옮기지 않게
+
+    // ① PC: 조직 폴더 나무 — 회사 공통부터, 부서 아래 팀은 들여쓰기 · 범위 탭·올릴 곳 고르기는 없음
+    await owner.setViewportSize({ width: 1366, height: 900 });
+    await owner.evaluate(() => { try { localStorage.setItem('wos_lib_view', 'list'); } catch { /* */ } }).catch(() => {});
+    await owner.goto(`${BASE}/library`);
+    const roots = owner.getByTestId('library-roots'); await roots.waitFor({ timeout: 20_000 });
+    const rootBtn = (k) => roots.locator(`[data-root="${k}"]`);
+    await rootBtn('company').and(owner.locator('[aria-current="true"]')).waitFor();
+    assert.equal((await rootBtn('company').innerText()).replace(/\s+/g, ' ').replace(/ \d+$/, ''), '회사 공통');
+    assert.equal(await rootBtn(`team:${dept}`).getAttribute('data-depth'), '0');
+    assert.equal(await rootBtn(`team:${team}`).getAttribute('data-depth'), '1', '부서 아래 팀은 한 칸 들여쓰기');
+    assert.equal(await rootBtn(`team:${team}`).getAttribute('title'), 'E2E자료운영부 › E2E자료1팀');
+    await rootBtn('mine').waitFor();
+    const order = await roots.locator('[data-root]').evaluateAll((els) => els.map((e) => e.getAttribute('data-root')));
+    assert.equal(order[0], 'company'); assert.equal(order.at(-1), 'mine', '회사 공통이 맨 위, 내 파일이 맨 아래');
+    assert.equal(order.indexOf(`team:${team}`), order.indexOf(`team:${dept}`) + 1, '팀은 제 부서 바로 아래');
+    assert.equal(await owner.getByTestId('library-scopes').count(), 0, '범위 탭 없음');
+    assert.equal(await owner.getByTestId('library-upload-to').count(), 0, '올릴 곳 고르기 없음');
+    await fresh(owner);
+    await row(owner, 'E2E뿌리 회사 안내').waitFor();
+    assert.equal(await row(owner, 'E2E뿌리 팀 안내').count(), 0, '회사 공통에는 팀 자료가 섞이지 않음');
+    assert.match(await owner.getByTestId('library-root-note').innerText(), /회사 공통 — 회사 사람 모두가 봅니다/);
+
+    // ② 팀 뿌리: 그 팀 자료·폴더만 · 경로 맨 앞 = 뿌리 이름
+    await rootBtn(`team:${team}`).click();
+    await rootBtn(`team:${team}`).and(owner.locator('[aria-current="true"]')).waitFor();
+    await row(owner, 'E2E뿌리 팀 안내').waitFor();
+    await fresh(owner);
+    assert.equal(await row(owner, 'E2E뿌리 회사 안내').count(), 0);
+    assert.equal(await row(owner, 'E2E뿌리 영업 단가').count(), 0);
+    assert.equal((await owner.getByTestId('library-path-root').innerText()).trim(), 'E2E자료1팀');
+    await owner.getByTestId('library-subfolders').getByText('점검').waitFor();
+    await owner.getByTestId('library-tree').getByRole('treeitem', { name: /점검/ }).waitFor();
+    assert.match(await owner.getByTestId('library-root-note').innerText(), /E2E자료1팀 자료 — 이 부서·팀 구성원과 위 부서·본사 구성원, 대표·관리자가 봅니다/);
+    assert.match(owner.url(), new RegExp(`root=team(%3A|:)${team}`), '주소에 뿌리가 남음');
+
+    // ③ 올리기·새 폴더 = 지금 보고 있는 뿌리
+    await owner.waitForLoadState('networkidle').catch(() => {});
+    const file = [{ name: 'E2E뿌리 올린 자료.txt', mimeType: 'text/plain', buffer: Buffer.from('뿌리에 올린 자료') }];
+    await owner.getByTestId('library-file').setInputFiles(file);
+    if (!(await row(owner, 'E2E뿌리 올린 자료').first().waitFor({ timeout: 10_000 }).then(() => true).catch(() => false))) await owner.getByTestId('library-file').setInputFiles(file);
+    await row(owner, 'E2E뿌리 올린 자료').first().waitFor();
+    const [up] = await sql`select scope, team_id from library_files where title = 'E2E뿌리 올린 자료' and deleted_at is null order by created_at desc limit 1`;
+    assert.deepEqual([up.scope, up.team_id], ['team', team], '올린 곳 = 보고 있던 팀 뿌리');
+    await owner.getByTestId('folder-new').click();
+    await owner.getByText('새 폴더 — E2E자료1팀 안에').waitFor();
+    await owner.getByLabel('폴더 이름').fill('회의록');
+    await owner.getByTestId('folder-save').click();
+    await owner.getByTestId('library-path').getByText('회의록').waitFor();
+    assert.equal((await sql`select count(*)::int n from library_scope_folders where scope = 'team' and team_id = ${team} and path = '회의록'`)[0].n, 1, '새 폴더도 그 뿌리에');
+    assert.equal((await sql`select count(*)::int n from library_folders where tenant = 'default' and path = '회의록'`)[0].n, 0, '회사 공통 폴더에는 안 생김');
+    await owner.getByTestId('library-path-root').click();
+    await row(owner, 'E2E뿌리 팀 안내').waitFor();
+    await fresh(owner);
+    const ov = await findOverlaps(owner); assert.equal(ov.issues.length, 0, overlapText(ov));
+    await owner.screenshot({ path: `${SHOTS}/179-library-roots.png` });
+
+    // ④ 검색은 볼 수 있는 뿌리 전체 — 줄에 어느 부서·팀 자료인지
+    await owner.getByLabel('자료 검색').fill('E2E뿌리');
+    await row(owner, 'E2E뿌리 회사 안내').waitFor();
+    await row(owner, 'E2E뿌리 영업 단가').getByTestId('scope-team').getByText('E2E자료영업부').waitFor();
+    assert.equal(await row(owner, 'E2E뿌리 회사 안내').getByTestId('scope-team').count(), 0);
+    assert.match(await owner.getByTestId('library-root-note').innerText(), /검색은 볼 수 있는 조직 폴더 전체에서 찾습니다/);
+    const ovs = await findOverlaps(owner); assert.equal(ovs.issues.length, 0, overlapText(ovs));
+    await owner.getByLabel('자료 검색').fill('');
+    await row(owner, 'E2E뿌리 회사 안내').waitFor({ state: 'detached' });
+    await row(owner, 'E2E뿌리 팀 안내').waitFor();
+    assert.equal(await row(owner, 'E2E뿌리 팀 안내').getByTestId('scope-team').count(), 0, '뿌리 안에서는 줄마다 팀 이름을 되풀이하지 않음');
+
+    // ⑤ 빈 뿌리
+    await rootBtn(`team:${dept}`).click();
+    const empty = owner.getByTestId('library-root-empty'); await empty.waitFor();
+    assert.equal((await empty.innerText()).trim(), 'E2E자료운영부에 아직 자료가 없습니다');
+    const ove = await findOverlaps(owner); assert.equal(ove.issues.length, 0, overlapText(ove));
+
+    // ⑥ 휴대폰(직원): 맨 위 고르기 — 볼 수 없는 부서는 목록에 없음
+    await staff.goto(`${BASE}/library`);
+    const pick = staff.getByTestId('library-root-pick'); await pick.waitFor({ timeout: 20_000 });
+    assert.equal(await staff.getByTestId('library-roots').isVisible(), false, '휴대폰에서는 왼쪽 나무 대신 고르기');
+    const opts = await pick.locator('option').evaluateAll((els) => els.map((e) => e.value));
+    assert.equal(opts[0], 'company'); assert.equal(opts.at(-1), 'mine');
+    assert.ok(opts.includes(`team:${team}`), '자기 팀');
+    assert.ok(!opts.includes(`team:${sales}`), '다른 부서는 없음'); assert.ok(!opts.includes(`team:${dept}`), '자료를 볼 수 없는 위 부서도 없음');
+    await pick.selectOption(`team:${team}`);
+    await row(staff, 'E2E뿌리 팀 안내').waitFor();
+    assert.equal((await staff.getByTestId('library-path-root').innerText()).trim(), 'E2E자료1팀');
+    await fresh(staff);
+    const ov2 = await findOverlaps(staff); assert.equal(ov2.issues.length, 0, overlapText(ov2));
+    assert.ok(await staff.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '390 가로 넘침 없음');
+    await staff.screenshot({ path: `${SHOTS}/179-library-roots-390.png` });
+    // 볼 수 없는 부서 뿌리를 주소로 열면 — 서버 404, 화면은 회사 공통으로
+    assert.equal((await ctx.staffA.client.req('GET', `/api/library?roots=1&scope=team&teamId=${sales}`)).status, 404);
+    await staff.goto(`${BASE}/library?root=team:${sales}`);
+    await staff.getByText('볼 수 없거나 없어진 부서·팀 자료실입니다').first().waitFor();
+    await staff.waitForFunction(() => document.querySelector('[data-testid="library-root-pick"]')?.value === 'company');
+    assert.equal(await row(staff, 'E2E뿌리 영업 단가').count(), 0);
+  } finally {
+    // 뒤 단계에 남지 않게: 자료·폴더·부서·팀 정리
+    await sql`update library_files set deleted_at = now() where tenant = 'default' and title like 'E2E뿌리%' and deleted_at is null`;
+    await sql`delete from library_scope_folders where team_id = any(${[dept, team, sales]}::uuid[])`;
+    for (const id of [team, dept, sales]) await ctx.owner.req('DELETE', `/api/teams/${id}`, { dropMembers: true });
+  }
+}
