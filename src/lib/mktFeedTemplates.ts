@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import * as D from './mktCarouselDraw';
 import { EDIT_MODEL_IDS } from './mktEditModels';
+import { repeats } from './mktText';
+export { repeats };
 
 /**
  * #544(대표 10/24 '바디랩 표지가 다 똑같다 · 바탕 글자 위에 또 글자 · 브랜드별 레퍼런스와 비교해 개선한 뒤 승인 다시'): 서버가 그리는 자동 시안의 '피드 틀'.
@@ -62,6 +64,8 @@ export const feedInput = z.object({
   /** 12/03 17:30 데스크톱 (가)(나): [보정본으로 다시 만들기] '브랜드 키트대로'의 보정 모델(비면 Qwen) · 강하게 보정을 2단계(지울 것 먼저 지운 뒤 광고 리뉴얼(강))로 */
   retouchModel: z.enum(EDIT_MODEL_IDS).nullable().optional(),
   retouchTwoStep: z.boolean().nullable().optional(),
+  /** #223 C(데스크톱 12/04 '광고에 쓸 사진은 사람이 고른 것만이 기본값'): approved = [광고에 씀]으로 고른 사진·[쓸 만함] 보정본·실사 참고 생성 사진만(기본) · auto = 예전처럼 자료실 전체에서 AI 가 고름 */
+  photoPick: z.enum(['approved', 'auto']).nullable().optional(),
 });
 export type FeedStored = z.infer<typeof feedInput>;
 /** 저장 값 정리: 틀은 중복 없이 카탈로그 순서로, 빈 글자는 뺌 */
@@ -69,7 +73,7 @@ export function normalizeFeed(i: FeedStored): FeedStored {
   const templates = TEMPLATE_IDS.filter((t) => (i.templates ?? []).includes(t));
   const palette = Object.fromEntries(Object.entries(i.palette ?? {}).filter(([, v]) => !!v).map(([k, v]) => [k, String(v).toUpperCase()]));
   return { style: i.style ?? null, templates, palette, header: i.header || null, contact: i.contact || null, kicker: i.kicker || null, ...(i.hideBrands ? { hideBrands: true } : {}), ...(i.photoUse && i.photoUse !== 'original' ? { photoUse: i.photoUse } : {}),
-    ...(i.retouchModel ? { retouchModel: i.retouchModel } : {}), ...(i.retouchTwoStep ? { retouchTwoStep: true } : {}) };
+    ...(i.retouchModel ? { retouchModel: i.retouchModel } : {}), ...(i.retouchTwoStep ? { retouchTwoStep: true } : {}), ...(i.photoPick ? { photoPick: i.photoPick } : {}) };
 }
 
 export type Kit = { style: StyleId | null; templates: TemplateId[]; bg: string; bg2: string; accent: string; text: string; header: string; contact: string; kicker: string; from: D.ColorFrom | null; hideBrands?: boolean };
@@ -139,7 +143,9 @@ export function hintsOf(o: { head: string; sub: string; title: string; body: str
   const words = o.head.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, '')).filter((w) => [...w].length >= 2);
   const keyword = c.keyword && o.head.includes(c.keyword) ? c.keyword : words.sort((a, b) => [...b].length - [...a].length)[0] ?? '';
   const title = o.title.replace(/^\s*\[시험\]\s*/, '').trim();
-  return { head: o.head, sub: o.sub && samey(o.sub, o.head) ? '' : o.sub, kicker: o.kit.kicker || c.kicker || '', points, left: c.left || vs?.[1] || '', right: c.right || vs?.[2] || '', keyword, period: cut(period, 24), prices, title };
+  const kicker = o.kit.kicker || c.kicker || '';
+  // #223 E: 작은 글·머리말이 큰 제목을 되풀이하면 뺌(키트에 적은 머리말은 그대로)
+  return { head: o.head, sub: o.sub && repeats(o.sub, o.head) ? '' : o.sub, kicker: kicker && !o.kit.kicker && repeats(kicker, o.head) ? '' : kicker, points, left: c.left || vs?.[1] || '', right: c.right || vs?.[2] || '', keyword, period: cut(period, 24), prices, title };
 }
 
 export const usesPhoto = (t: string) => ['photo', 'photos4'].includes(String(FEED_TEMPLATES[t as TemplateId]?.need ?? ''));
@@ -443,7 +449,7 @@ const DRAW: Record<TemplateId, (x: X) => Promise<Spec>> = {
     const photoH = Math.max(320, footTop - 40 - photoTop);
     // 아래 줄 왼쪽: 여러 낱말 핵심 문구만(한 낱말은 어색함) — 없으면 글 제목(큰 제목·작은 글과 같은 말이 아닐 때), 그것도 아니면 비움
     const kw = x.h.keyword.trim(); const ttl = (x.h.title ?? '').trim();
-    const foot = /\s/.test(kw) && !samey(kw, x.h.head) && !samey(kw, x.h.sub) ? cut(kw, 24) : ttl && ttl !== x.h.sub && !samey(ttl, x.h.head) && !samey(ttl, x.h.sub) ? cut(ttl, 28) : '';
+    const foot = /\s/.test(kw) && !repeats(kw, x.h.head) && !repeats(kw, x.h.sub) ? cut(kw, 24) : ttl && ttl !== x.h.sub && !repeats(ttl, x.h.head) && !repeats(ttl, x.h.sub) ? cut(ttl, 28) : '';
     const footer = (left: string) => abs({ left: PP, right: PP, bottom: PP, justifyContent: 'space-between', alignItems: 'center', fontSize: 26, color: t.mutedD }, [h({}, left), h({}, '넘겨 보기 →')]);
     const textCol = (fam: string) => abs({ left: PP, right: PP, top, flexDirection: 'column' }, [
       x.h.kicker ? h({ alignSelf: 'flex-start', fontSize: 28, fontWeight: 700, color: t.navy, background: t.pill, padding: '10px 22px', borderRadius: 999, marginBottom: 26 }, x.h.kicker) : null,

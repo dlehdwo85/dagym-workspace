@@ -71,6 +71,7 @@ export function serverEnv() {
     PERF_WEEKLY: 'off',
     AD_WATCH: 'off', // 363차 #981 서버 광고 점검(서울 9시 뒤·월요일) — tests/api/ad-watch-363.test.mjs 만 'any'
     MKT_PHOTO_AUDIT: 'off', // 329차: 글마다 AI 사진·글 대조는 시험 서버에서 끔(줄 세운 가짜 답·승인 대기 건수 시험이 안 흔들리게) — tests/api/mkt-photo-audit-329.test.mjs 만 'on'
+    MKT_PHOTO_PICK: 'auto', // #223: 운영 기본은 '사람이 [광고에 씀]으로 고른 사진만' — 예전 사진 시험들(태그 없는 시험 사진)이 그대로 돌게 시험 서버는 예전 방식. tests/api/mkt-photo-pick-223.test.mjs 만 'approved'
     MKT_PREFLIGHT_RETRY: '0', // 172차: 올리기 전 검사에 걸리면 1번 다시 쓰는 것(mktAuto produceContent)은 시험 서버에서 끔 — 줄 세운 가짜 답이 한 건씩 맞아야 하므로. tests/api/mkt-preflight-retry.test.mjs 만 '1'
     OPENAI_BASE_URL: `${FAKE}/openai/v1`,
     ANTHROPIC_API_KEY: 'sk-ant-fake-test',

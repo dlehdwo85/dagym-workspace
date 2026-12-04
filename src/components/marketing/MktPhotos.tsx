@@ -10,11 +10,12 @@ type VisionOk = { caption: string; scene: string; tags: string[]; kind: 'photo' 
   /** #174 원본 크기(px, 모르면 -1) */ w?: number; h?: number };
 type Mark = 'none' | 'has' | 'skip';
 type Item = { id: string; title: string; folder: string; tags: string[]; vision: VisionOk | { error: string; tries: number } | null; mark: Mark | null; cover: boolean; body: boolean; at: string; space: string; scene: boolean;
-  /** 189차: AI 생성(실사 참고) 사진 · [AI로 다시 만들기] 상태 */ gen: boolean; regen: { status: string; fileId: string | null } | null };
+  /** 189차: AI 생성(실사 참고) 사진 · [AI로 다시 만들기] 상태 */ gen: boolean; regen: { status: string; fileId: string | null } | null;
+  /** #223: 사람이 [광고에 씀]으로 고른 사진 · 작업 기록·테이프·다른 회사 화면으로 보이는 사진 */ ad?: boolean; warn?: 'work' | 'tape' | 'screen' | null };
 type Videos = { total: number; done: number; failed: number; skipped: number; frames: number; pending: number };
 type BrandCount = { id: string; name: string; src: 'brand' | 'screen' | 'any'; strict: boolean; photos: number; cover: number; captures: number };
 type View = { /** 287차 600장 상한 없이 센 숫자 */ all?: { total: number; described: number; faces: number; noBoxes: number; stuck?: number };
-  /** 288차 브랜드별 쓸 수 있는 사진 */ brands?: { list: BrandCount[]; unnamed: number; strict: boolean } | null; total: number; described: number; pending: number; failed: number; cover: number; graphic: number; outside: number; scenes: number; videos: Videos; ai: boolean; perPhotoKrw: number; canEdit: boolean; items: Item[];
+  /** 288차 브랜드별 쓸 수 있는 사진 */ brands?: { list: BrandCount[]; unnamed: number; strict: boolean } | null; total: number; described: number; pending: number; failed: number; cover: number; graphic: number; outside: number; scenes: number; /** #223 */ ad?: number; warned?: number; videos: Videos; ai: boolean; perPhotoKrw: number; canEdit: boolean; items: Item[];
   /** 189차 [AI로 다시 만들기] — 운영사 생성 연동이 켜져 있으면 ready · 장당 마케팅 크레딧 */ regen: { ready: boolean; credits: number | null } | null; gens: number };
 type SceneRun = { done?: number; failed?: number; skipped?: number; frames?: number; described?: number; left?: number; busy?: boolean; via?: string };
 const SPACE: Record<string, string> = { work: '업무 공간', sales: '영업 공간' };
@@ -23,6 +24,7 @@ const TEXT: Record<VisionOk['text'], string> = { none: '글자 없음', little: 
 const MARKED: Record<Mark | 'auto', string> = { auto: 'AI 판정대로 씁니다', none: '글자 없는 사진으로 고쳤습니다 — 시안 바탕으로 씁니다', has: '글자 있는 사진으로 고쳤습니다 — 시안 바탕에는 쓰지 않고 블로그 본문에는 씁니다', skip: '쓰지 않는 사진으로 표시했습니다 — 바탕·본문 모두 뺍니다' };
 const ok = (v: Item['vision']): v is VisionOk => !!v && 'caption' in v;
 const chip = 'rounded px-1.5 py-px text-[11px]';
+const WARN: Record<'work' | 'tape' | 'screen', string> = { work: '작업 기록 장면', tape: '테이프·안내문', screen: '다른 회사 화면' };
 /** #174: 원본 긴 변 1,600px 미만 = 작은 원본(시안 사진 고르기에서 뒤로) */
 const smallLong = (v: VisionOk) => { const n = typeof v.w === 'number' && typeof v.h === 'number' && v.w > 0 && v.h > 0 ? Math.max(v.w, v.h) : 0; return n && n < 1600 ? n : 0; };
 const REGEN: Record<string, string> = { generating: '다시 만드는 중', done: '다시 만듦', failed: '다시 만들지 못함' };
@@ -61,6 +63,11 @@ export function MktPhotos() {
     try { await api(`/api/marketing/photos/${it.id}/regen`, { body: {} }); toast.ok('다시 만들기를 시작했습니다 — 몇 분 뒤 «마케팅/AI 생성(실사 참고)» 폴더에 새 사진이 생깁니다'); }
     catch (e) { toast.error((e as Error).message); } finally { setBusy(''); reload(); }
   }
+  // #223 C: 광고에 쓸 사진은 사람이 고름(태그 '광고사용') — 영상 장면 사진은 자료실에서 원본 영상 파일에 '광고사용' 태그를 달면 그 장면 모두
+  async function markAd(id: string, ad: boolean) {
+    try { await api(`/api/marketing/photos/${id}`, { method: 'PATCH', body: { ad } }); toast.ok(ad ? '광고에 쓸 사진으로 골랐습니다 — 시안 사진 후보에 들어갑니다' : '광고 사진에서 뺐습니다'); reload(); }
+    catch (e) { toast.error((e as Error).message); }
+  }
   async function mark(id: string, text: Mark | 'auto') {
     try { await api(`/api/marketing/photos/${id}`, { method: 'PATCH', body: { text } }); toast.ok(MARKED[text]); reload(); }
     catch (e) { toast.error((e as Error).message); }
@@ -70,7 +77,7 @@ export function MktPhotos() {
   return (
     <section className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="auto-photos">
       <h2 className="text-sm font-semibold">사진 AI 설명 <span className="font-normal text-ink-3">— 자료실 사진(폴더·공간 무관)과 영상 장면을 AI 가 한 번 보고 한 줄 설명·태그·글자 여부를 답니다. 시안 표지·카드뉴스 장·블로그 본문 사진 고르기와 원고의 사진 설명에 씁니다. 기밀 자료·기밀 폴더·격리 팀 자료는 쓰지 않고, 마케팅 공간 밖 사진은 AI 가 실사·얼굴 없음으로 본 것만 씁니다.</span></h2>
-      <p className="mt-2 text-sm" data-testid="photos-summary">자료실 사진 {data.total}장{data.outside ? `(마케팅 공간 밖 ${data.outside}장)` : ''}{data.scenes ? ` · 영상 장면 ${data.scenes}장` : ''}{data.gens ? ` · AI 생성(실사 참고) ${data.gens}장` : ''} · 설명 {data.described}장 · 아직 {data.pending}장{data.failed ? ` · 설명 못 함 ${data.failed}장` : ''} · 시안 바탕으로 쓸 수 있는 사진 {data.cover}장 · 블로그 본문에 쓸 수 있는 사진 {data.total - data.graphic}장 · 쓰지 않는 사진(글자 그래픽·쓰지 않음 표시·설명 전 공간 밖 사진) {data.graphic}장</p>
+      <p className="mt-2 text-sm" data-testid="photos-summary">자료실 사진 {data.total}장{data.outside ? `(마케팅 공간 밖 ${data.outside}장)` : ''}{data.scenes ? ` · 영상 장면 ${data.scenes}장` : ''}{` · 광고에 쓸 사진(사람이 고름) ${data.ad ?? 0}장`}{data.warned ? ` · 작업 기록·테이프·다른 회사 화면으로 보여 안 쓰는 사진 ${data.warned}장` : ''}{data.gens ? ` · AI 생성(실사 참고) ${data.gens}장` : ''} · 설명 {data.described}장 · 아직 {data.pending}장{data.failed ? ` · 설명 못 함 ${data.failed}장` : ''} · 시안 바탕으로 쓸 수 있는 사진 {data.cover}장 · 블로그 본문에 쓸 수 있는 사진 {data.total - data.graphic}장 · 쓰지 않는 사진(글자 그래픽·쓰지 않음 표시·설명 전 공간 밖 사진) {data.graphic}장</p>
       {data.all && (data.all.total > data.total || data.all.faces > 0) && <p className="mt-1 text-xs text-ink-3" data-testid="photos-all">
         {data.all.total > data.total ? `위 숫자는 최근 ${data.total}장 기준 — 전체 사진 ${data.all.total}장(설명 ${data.all.described}장). ` : ''}
         {data.all.faces ? `얼굴이 보이는 사진 ${data.all.faces}장 — ${data.all.noBoxes ? `그중 ${data.all.noBoxes}장은 예전에 설명해 얼굴 위치를 몰라 자동 시안·블로그 본문에서 가리지 못합니다([얼굴 위치 다시 읽기]를 누르면 다시 설명해 가림).` : '자동 시안·블로그 본문에서 얼굴을 모자이크합니다.'}${data.all.stuck ? ` 다시 읽어도 얼굴 위치를 모르는 ${data.all.stuck}장은 시안·본문·영상에 쓰지 않습니다.` : ''}` : ''}</p>}
@@ -96,6 +103,8 @@ export function MktPhotos() {
                 <img src={`/api/library/${it.id}/download?inline=1`} alt={ok(v) ? v.caption : it.title} loading="lazy" className="aspect-[4/3] w-full rounded bg-slate-100 object-cover" />
                 <div className="mt-1 break-words font-medium" title={ok(v) ? v.scene : undefined} data-testid="photo-caption">{ok(v) ? v.caption : it.title}</div>
                 <div className="mt-1 flex flex-wrap gap-1">
+                  {it.ad && <span className={cx(chip, 'bg-emerald-100 text-emerald-800')} data-testid="photo-ad-on">광고에 씀</span>}
+                  {it.warn && !it.ad && <span className={cx(chip, 'bg-red-50 text-red-700')} title="이런 사진은 사람이 [광고에 씀]으로 고르기 전에는 시안에 쓰지 않습니다" data-testid="photo-warn">{WARN[it.warn]}</span>}
                   {it.scene && <span className={cx(chip, 'bg-sky-50 text-sky-800')} data-testid="photo-scene">영상 장면</span>}
                   {it.gen && <span className={cx(chip, 'bg-amber-50 text-amber-800')} title="같은 브랜드 실사를 참고로 AI 가 만든 사진 — 실사가 모자랄 때만 쓰고, 사진 기록에 '생성'으로 남습니다" data-testid="photo-gen">AI 생성</span>}
                   {it.regen && REGEN[it.regen.status] && (it.regen.status === 'done' && it.regen.fileId
@@ -116,6 +125,7 @@ export function MktPhotos() {
                   <div className="mt-1 flex items-center gap-1">
                     <span className="min-w-0 flex-1"><select className={cx(inputCls, 'h-7 py-0 text-[11px]')} value={it.mark ?? 'auto'} onChange={(e) => mark(it.id, e.target.value as Mark | 'auto')} aria-label={`${it.title} 글자 판정`} data-testid="photo-mark">
                       <option value="auto">AI 판정대로</option><option value="none">글자 없음 — 바탕으로 씀</option><option value="has">글자 있음 — 바탕에만 안 씀</option><option value="skip">쓰지 않음 — 바탕·본문 모두</option></select></span>
+                    <button type="button" className={cx('shrink-0 underline', it.ad ? 'text-ink-3' : 'font-medium text-emerald-800')} onClick={() => markAd(it.id, !it.ad)} aria-label={`${it.title} ${it.ad ? '광고에서 뺌' : '광고에 씀'}`} data-testid="photo-ad">{it.ad ? '광고에서 뺌' : '광고에 씀'}</button>
                     <button type="button" className="shrink-0 text-ink-3 underline disabled:opacity-50" disabled={!!busy || !data.ai} onClick={() => describe([it.id])} data-testid="photo-redo">{busy === it.id ? '…' : '다시'}</button>
                   </div>)}
                 {data.canEdit && data.regen?.ready && !it.gen && ok(v) && !v.faces && it.regen?.status !== 'generating' && (
