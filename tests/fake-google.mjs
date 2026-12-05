@@ -24,7 +24,7 @@ export { fakeMp3 };
 const pngs = new Map();
 /** tex = 편집 결과용 잔무늬(바둑판 ±24) — 12/03 #172 선명도 비교가 원본보다 흐리다고 보지 않게. 무늬 없는 부드러운 띠는 __ctl hfSoftOut 으로 */
 async function fakePng(ar, tex = false) {
-  const [w, h] = ar === '9:16' ? [720, 1280] : ar === '4:5' || ar === '3:4' ? [864, 1080] : [1024, 1024];
+  const [w, h] = ar === '9:16' ? [720, 1280] : ar === '4:5' || ar === '3:4' ? [864, 1080] : ar === '7:9' ? [784, 1008] : [1024, 1024]; // #227 편집 모델(4:5 없음 → 7:9)
   const key = `${w}x${h}${tex ? 't' : ''}`; if (pngs.has(key)) return pngs.get(key);
   const sharp = (await import('sharp')).default;
   const raw = Buffer.alloc(w * h * 3);
@@ -58,6 +58,7 @@ export function startFakeGoogle(port = 3199) {
     clutters: [], clutterQueue: [], // 12/03 03:50 현장 그대로 다듬기 — 지울 물건 찾기(지시문 MKT_CLUTTER — 기본 답 = 지울 것 없음)
     looks: [], lookQueue: [], // 12/03 대표 검수 광고 품질 검사(지시문 MKT_LOOK_CHECK — 기본 답 = 빛번짐·싼 집기·다른 업체 이름·깨진 곳·AI 티 없음)
     swaps: [], swapQueue: [], // 12/03 #158 사람 바꾸기 검사(지시문 MKT_SWAP_CHECK — 기본 답 = 다른 얼굴·깨진 곳 없음·AI 티 없음)
+    fillChecks: [], fillQueue: [], // #227 빈 칸 생성 사진 검사(지시문 MKT_FILL_CHECK — 기본 답 = 글자 없음·장면 맞음·얼굴 없음)
     audits: [], auditQueue: [], // 329차 AI 사진·글 대조(지시문 MKT_PHOTO_AUDIT — 다른 응답 줄과 따로, 기본 답 = 모든 칸 ok)
     fcmUnregistered: new Set(),
     webpush: [],
@@ -194,6 +195,14 @@ export function startFakeGoogle(port = 3199) {
         return json(res, 200, { id: `msg_l${state.looks.length}`, type: 'message', role: 'assistant', model: body.model, stop_sequence: null, stop_reason: 'end_turn',
           usage: { input_tokens: 2400, output_tokens: 60, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(out) }] });
       }
+      if (String(body.system ?? '').startsWith('MKT_FILL_CHECK')) {
+        state.fillChecks.push(body);
+        const v = state.fillQueue.length ? state.fillQueue.shift() : null;
+        if (v?.httpError) return json(res, v.httpError, { type: 'error', error: { type: v.errorType ?? 'api_error', message: v.message ?? 'error' } });
+        const out = { text: false, scene: true, face: false, odd: false, front: false, fake: false, old: false, cgi: false, accent: false, why: '글자 없음 · 장면 맞음', ...(v ?? {}) };
+        return json(res, 200, { id: `msg_f${state.fillChecks.length}`, type: 'message', role: 'assistant', model: body.model, stop_sequence: null, stop_reason: 'end_turn',
+          usage: { input_tokens: 1800, output_tokens: 50, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(out) }] });
+      }
       if (String(body.system ?? '').startsWith('MKT_SWAP_CHECK')) {
         state.swaps.push(body);
         const v = state.swapQueue.length ? state.swapQueue.shift() : null;
@@ -325,9 +334,10 @@ export function startFakeGoogle(port = 3199) {
       if ('invalidGrant' in body) state.invalidGrant = body.invalidGrant;
       if ('expireSyncToken' in body) state.expireSyncToken = body.expireSyncToken;
       if (body.fcmUnregister) state.fcmUnregistered.add(body.fcmUnregister);
-      if (body.anthropicReset) { state.anthropicQueue.length = 0; state.classifyQueue.length = 0; state.visionQueue.length = 0; state.auditQueue.length = 0; state.swapQueue.length = 0; state.newQueue.length = 0; state.lookQueue.length = 0; state.clutterQueue.length = 0; } // 비운 다음에 새로 넣는다
+      if (body.anthropicReset) { state.anthropicQueue.length = 0; state.classifyQueue.length = 0; state.visionQueue.length = 0; state.auditQueue.length = 0; state.swapQueue.length = 0; state.newQueue.length = 0; state.lookQueue.length = 0; state.clutterQueue.length = 0; state.fillQueue.length = 0; } // 비운 다음에 새로 넣는다
       if (body.visionQueue) state.visionQueue.push(...body.visionQueue);
       if (body.swapQueue) state.swapQueue.push(...body.swapQueue);
+      if (body.fillQueue) state.fillQueue.push(...body.fillQueue);
       if (body.newQueue) state.newQueue.push(...body.newQueue);
       if (body.lookQueue) state.lookQueue.push(...body.lookQueue);
       if (body.clutterQueue) state.clutterQueue.push(...body.clutterQueue);

@@ -327,7 +327,25 @@ export async function buildDigest(tenant: string, day = kstDay()) {
   const counts = { total: now + review + change.length, new: now + review, now, review, soon: by('soon'), result: by('result'), ref: by('ref'), amend: change.filter((i) => i.kind !== 'cancel').length, cancel: change.filter((i) => i.kind === 'cancel').length, merged, skipped };
   const cond: DigestCond = { biz: cats.map((c) => c.name), keywords: pj.keywords.length, excludes: p.excludes.length, regions: p.regions, issuers: p.issuers.length, itemCodes: p.item_codes.length, amountMin: p.amount_min, amountMax: p.amount_max,
     hq: hq ? `${hq.sido}${hq.sigungu ? ` ${hq.sigungu}` : ''}` : null };
-  return { day, since: since.toISOString(), until: new Date().toISOString(), items: items.slice(0, 300), counts, prefs: p, cond, ...(base ? {} : { plain: true as const }) };
+  // #228(로컬 12/05 — 대표 '사전규격이 진행 중에서 보여야'): 의견을 받는 중인 사전규격(본공고 전) — 이 메일 구역에 없는 것만, 관련 높은 순·의견 마감 임박순 5건(줄마다 상세 주소)
+  const prespecOpen = await (async () => {
+    const inMail = new Set(items.map((i) => i.id)); const { prespecRank } = await import('./srcViews');
+    const rows = await sql<{ src_id: string; row: any }[]>`select src_id, row from sales_src_rows where tbl = 'procurement_notices' and scope = 'global' and not gone
+      and coalesce(row->>'source_type', '') ilike '%prespec%' and row->>'deadline_at' >= ${day} limit 2000`;
+    const list: { id: string; title: string; deadlineAt: string | null; amount: string | null; biz: string | null; rank: number }[] = [];
+    for (const { src_id, row } of rows) {
+      const r = base ? row : plainNotice(row); const id = String(r.id ?? src_id);
+      if (inMail.has(id) || notTarget(id, r) || String(r.notice_kind ?? '') === 'cancel' || /취소/.test(String(r.current_status ?? ''))) continue;
+      const slug = SLUG_OF[String(r.source_type)] ?? ''; if (slug && off.has(slug)) continue;
+      const f = passPrefs(r, pj, base); if (!f.ok || (base && !f.fit)) continue;
+      const bud = num(r.budget_amount) ?? num(r.estimated_amount);
+      list.push({ id, title: String(r.title ?? '').slice(0, 120), deadlineAt: r.deadline_at ? String(r.deadline_at) : null, amount: bud && bud > 0 ? won(bud) : null, biz: f.fit ?? null,
+        rank: prespecRank({ title: r.title, work: null, classification: r.classification }, base) });
+    }
+    list.sort((a, b) => b.rank - a.rank || String(a.deadlineAt ?? '9999').localeCompare(String(b.deadlineAt ?? '9999')));
+    return list.length ? { n: list.length, items: list.slice(0, 5).map(({ rank, ...x }) => ({ ...x, low: rank === 0 })) } : null;
+  })().catch(() => null);
+  return { day, since: since.toISOString(), until: new Date().toISOString(), items: items.slice(0, 300), counts, prefs: p, cond, ...(prespecOpen ? { prespecOpen } : {}), ...(base ? {} : { plain: true as const }) };
 }
 /** 보내기(하루 1건, force 면 다시 만들어 덮어쓰고 다시 보냄). 받는 사람: digest_to 또는 영업 담당 규칙·대표 + 직접 넣은 주소 */
 export async function sendDigest(tenant: string, opt: { force?: boolean; day?: string; actorId?: string | null } = {}) {

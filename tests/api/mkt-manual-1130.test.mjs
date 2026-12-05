@@ -72,7 +72,8 @@ test('A 자동 제작 일시정지 + 사진 생성 켬: [다시 만들기]는 �
   assert.deepEqual([c.quality.fill?.status, c.quality.fill?.by], ['generating', 'manual'], JSON.stringify(c.quality.fill));
   const s = await st();
   assert.ok(s.hf.length >= 1, '생성 제출');
-  assert.ok(s.hfUploads.length >= 1, '참고 실사 올림');
+  // #227: 참고 실사는 글(장 제목·요지)과 맞는 사진만 — '매장 전경'은 어느 장과도 맞지 않아 참고 없이 글 내용으로 새로 그림(Ideogram) · 맞는 실사 편집은 mkt-photo-gen-227 에서
+  assert.ok(s.hf.every((h) => h.path === 'ideogram/v4.0'), JSON.stringify(s.hf.map((h) => h.path)));
   // 정기 실행(자동)은 일시정지라 다른 칸을 만들지 않음
   const other = await slot('수동짐 저녁 운동', { days: 4 });
   await sql`update mkt_contents set produce_at = now() where id = ${other}`;

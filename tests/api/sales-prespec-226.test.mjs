@@ -32,9 +32,14 @@ before(async () => {
 });
 after(async () => { srv?.proc.kill(); await sql?.end(); });
 
-test('진행 중 탭: 목록은 그대로 입찰만, 위 띠에 의견 마감이 남은 사전규격(임박순) — 배정예산·지역·자격 안내', async () => {
+test('진행 중 탭: 위 띠에 의견 마감이 남은 사전규격(임박순) — 배정예산·지역·자격 안내 · #228 목록에도 사전규격 카드', async () => {
   const r = await bids('tab=open');
-  assert.deepEqual(ids(r.items).sort(), ['B1', 'B2'], '진행 중 목록은 사전규격 빼고(그대로)');
+  // #228(로컬 12/05): 진행 중 목록 = 입찰 + 사전규격(의견 마감을 마감일처럼, 임박순) · 의견 마감이 지난 P3(본공고 없음)는 '본공고 대기'로 맨 뒤
+  assert.deepEqual(ids(r.items), ['P1', 'P2', 'P4', 'B1', 'B2', 'P3']);
+  assert.deepEqual(r.openSplit, { bids: 2, prespec: 4, wait: 1, low: 0 }, "개수 '입찰 2 + 사전규격 4'");
+  const p3 = r.items.find((n) => n.id === 'P3'); assert.equal(p3.pre.wait, true); assert.equal(p3.pre.main, null);
+  assert.equal(r.items.find((n) => n.id === 'P1').pre.wait, false);
+  assert.equal(r.items.find((n) => n.id === 'B1').pre, null, '입찰 카드는 pre 없음');
   assert.equal(r.prespecCount, 3, '[사전규격] 칩 숫자(의견 마감 지난 P3 빼고)');
   assert.equal(r.prespecSoon.n, 3);
   assert.deepEqual(ids(r.prespecSoon.items), ['P1', 'P2', 'P4'], '의견 마감 임박순');

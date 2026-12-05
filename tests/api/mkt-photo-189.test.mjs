@@ -4,6 +4,7 @@
 // ② 주간 크레딧 한도(진행 중 생성도 셈) · 그사이 글이 바뀌면 붙이지 않음 ③ 참고 실사 없음 · 생성 연동 꺼짐 · 모델 표 '참고 사진 칸' 검사
 // ④ 회사 설정(기본 꺼짐) → 정기 실행 ⑤ [AI로 다시 만들기](관리자·얼굴 없는 사진만) ⑥ 고객사 응답에 서비스 이름·모델·요청 주소 없음(#602)
 // #225 ⑦ 블로그 대표 이미지·본문 3장 생성 ⑧ 키트(장면만·새로) 원본도 참고 실사 ⑨ 수정 요청 뒤 빈 칸 생성 시작 — ③ 은 참고 실사가 없으면 글 내용으로 생성
+// #227 정정(대표 12/05 '실사가 없으면 반드시 새로 만든다 — AI 느낌 없이'): ③·⑦ 처럼 참고 실사가 없는 칸은 Ideogram 4 로 '영업시간에 휴대폰으로 찍은 깨끗한 실제 시설' 문체(참고 사진 없이 — 정정 2)
 // 가짜 생성 서버(tests/fake-google.mjs /hf)로만 시험 — 실제 생성·과금 없음. 실제 사진 품질·운영 모델의 참고 사진 칸 이름은 운영에서
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -94,7 +95,9 @@ test('189차 ① 빈 칸 채우기(관리자 버튼): 참고 실사 한 번 올�
     assert.equal(h.path, 'higgsfield-ai/soul/v2/standard');
     assert.equal(h.body.image_url, `${FAKE}/hf-files/${s1.hfUploads[0].id}.jpg`, '참고 사진 칸 = 올린 사진 주소');
     assert.equal(h.body.aspect_ratio, '3:4', '피드 4:5 → 모델 허용값 중 가까운 3:4');
-    assert.match(h.body.prompt, /^Photorealistic photograph/); assert.match(h.body.prompt, /\nNo people\.\n/); assert.match(h.body.prompt, /No text, letters/);
+    assert.match(h.body.prompt, /^Photo taken on a phone during opening hours at a real place in South Korea — clean and well kept/); assert.match(h.body.prompt, /\nNo people\.\n/); assert.match(h.body.prompt, /No text, letters/);
+    assert.match(h.body.prompt, /Use the reference photo only for the interior materials/); assert.match(h.body.prompt, /Camera: 24mm lens, eye-level, handheld, level horizon/);
+    assert.match(h.body.prompt, /no brand color accents/); assert.doesNotMatch(h.body.prompt, /scuffed|fire extinguisher|sensor noise|slightly crooked|documentation photo/, '#227 정정 2: 낡은 흔적·거친 촬영 말 없음');
     assert.match(h.idem, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   }
   assert.notEqual(s1.hf[0].idem, s1.hf[1].idem, '칸마다 다른 멱등 키');
@@ -153,13 +156,13 @@ test('189차 ② 주간 크레딧 한도(진행 중 생성도 셈) · 표지 칸
   assert.equal(lim.status, 400); assert.match(lim.body.error.message, /크레딧 한도/, '진행 중인 2장(13)까지 세면 한도 26 꽉 참');
   assert.equal((await cur(c)).quality.fill, undefined, '한도로 건너뛴 것은 기록하지 않음(한도가 늘면 다시)');
   const sb = await st(); assert.equal(sb.hf.length, 2, '한도 넘는 제출 없음');
-  assert.equal(sb.hf[0].body.aspect_ratio, '3:4');
+  assert.equal(sb.hf[0].path, 'ideogram/v4.0'); assert.equal(sb.hf[0].body.aspect_ratio, '4:5', '#227 참고 없이 새로 그리는 칸 = Ideogram 4(4:5 그대로)');
   const fb2 = await ctx.owner.ok('POST', `/api/marketing/contents/${b}/fill`, { action: 'check' });
   assert.equal(fb2.status, 'done', JSON.stringify(fb2));
   const cb2 = await cur(b);
   assert.equal(cb2.current_version, 2);
   assert.notEqual(cb2.media_ids[0], cb.media_ids[0], '표지를 생성 사진으로 다시 그림');
-  assert.deepEqual([cb2.quality.visual.gen, cb2.quality.visual.ref], [true, P.ref]);
+  assert.deepEqual([cb2.quality.visual.gen, cb2.quality.visual.ref], [true, null], '#227: 장 글(주말 운영 안내)과 맞는 실사가 없어 참고 없이 Ideogram — 참고 실사 기록 없음');
   assert.ok(cb2.quality.visual.photoId && !P.gens.includes(cb2.quality.visual.photoId));
   assert.deepEqual(cb2.quality.pages.map((p) => !!p.gen), [true, false, false, false], '2장까지 — 표지 + 첫 장');
   const rec = (await ctx.owner.ok('GET', `/api/marketing/contents/${b}`)).photoRecord;
@@ -181,7 +184,7 @@ test('189차 ② 주간 크레딧 한도(진행 중 생성도 셈) · 표지 칸
   assert.equal(left.length, 3, '만든 사진은 자료실에 남음 — 296차: 5장 중 절반(3장)이 되게 표지 + 장 2');
 });
 
-test('189차 ③(#225 바뀜) 참고 실사 없음(얼굴 사진만) → 글 내용으로 실사풍 생성(참고 사진 안 올림) · 생성 연동 꺼짐 · 모델 표 참고 사진 칸 형식 검사', async () => {
+test('189차 ③(#225·#227 정정) 참고 실사 없음(얼굴 사진만) → Ideogram 4 로 글 내용만으로 깨끗한 실제 시설 사진 생성(참고 사진 안 올림) · 생성 연동 꺼짐 · 모델 표 참고 사진 칸 형식 검사', async () => {
   await ctx.owner.ok('PUT', '/api/marketing/auto', { weeklyCredits: 500 });
   await lib('빈브랜드 단체 사진.jpg', await normal(), { vision: V({ caption: '회원 단체 사진', tags: ['단체'], faces: true, people: 4 }) });
   const e = await slot(P.bare, '빈브랜드 가을 이벤트', { at: day(14) });
@@ -194,14 +197,17 @@ test('189차 ③(#225 바뀜) 참고 실사 없음(얼굴 사진만) → 글 내
   assert.equal(s.hfUploads.length, 0, '얼굴 사진은 참고로 올리지 않음');
   assert.ok(s.hf.length >= 1);
   for (const h of s.hf) {
-    assert.equal(h.body.image_url, undefined, '참고 사진 칸 없이 글 → 사진');
-    assert.match(h.body.prompt, /as if shot on a real camera/); assert.match(h.body.prompt, /No text, letters/); assert.doesNotMatch(h.body.prompt, /Reference photo/);
+    assert.equal(h.path, 'ideogram/v4.0', '#227 글 내용으로 새로 그리는 칸은 Ideogram 4'); assert.equal(h.body.aspect_ratio, '4:5');
+    assert.equal(h.body.image_url, undefined, '참고 사진 칸 없이 글 → 사진'); assert.equal(h.body.negative_prompt, undefined, 'Ideogram 은 negative 칸 없음');
+    assert.match(h.body.prompt, /^Photo taken on a phone during opening hours at a real place in South Korea that fits the scene below — a modern, clean, well-kept place built a few years ago/);
+    assert.match(h.body.prompt, /Not a stock photo, not an advertisement, not an interior design visualization/); assert.match(h.body.prompt, /not old, worn, dirty or cluttered/);
+    assert.match(h.body.prompt, /No text, letters/); assert.doesNotMatch(h.body.prompt, /Reference photo/);
   }
   await ctx.owner.ok('POST', `/api/marketing/contents/${e}/fill`, { action: 'check' });
   const f = await ctx.owner.ok('POST', `/api/marketing/contents/${e}/fill`, { action: 'check' });
   assert.equal(f.status, 'done', JSON.stringify(f));
   const c = await cur(e);
-  assert.match(c.note, new RegExp(`^사진 생성 ${s.hf.length}장\\(같은 브랜드 실사가 없어 글 내용으로 ${s.hf.length}장\\)으로 빈 사진 칸을 채웠습니다`), c.note);
+  assert.match(c.note, new RegExp(`^사진 생성 ${s.hf.length}장\\(글과 맞는 같은 브랜드 실사가 없어 글 내용으로 ${s.hf.length}장\\)으로 빈 사진 칸을 채웠습니다`), c.note);
   const made = await sql`select tags, title, meta from library_files where source = 'ai_ref' and meta->'gen'->>'contentId' = ${e}`;
   assert.equal(made.length, s.hf.length);
   for (const m of made) {
@@ -339,9 +345,9 @@ test('#225 ⑦ 블로그: 대표 이미지(사진 없음) + 본문 사진 3장 �
   assert.deepEqual([f1.status, f1.total], ['generating', 4], JSON.stringify(f1));
   const s = await st();
   assert.deepEqual(s.hf.map((h) => h.body.aspect_ratio), ['1:1', '4:3', '4:3', '4:3'], '대표 이미지 1:1 · 본문 4:3');
-  assert.match(s.hf[1].body.prompt, /Card topic \(Korean\): 아침 운동 시간/);
-  assert.match(s.hf[2].body.prompt, /Card topic \(Korean\): 스트레칭 공간/);
-  assert.match(s.hf[3].body.prompt, /Card topic \(Korean\): 상담 안내/);
+  assert.match(s.hf[1].body.prompt, /Scene to show \(Korean[^)]*\): 아침 운동 시간/);
+  assert.match(s.hf[2].body.prompt, /Scene to show \(Korean[^)]*\): 스트레칭 공간/);
+  assert.match(s.hf[3].body.prompt, /Scene to show \(Korean[^)]*\): 상담 안내/);
   assert.ok(s.hf.every((h) => !h.body.prompt.includes('[사진')), '사진 자리 줄은 주제에서 뺌');
   await ctx.owner.ok('POST', `/api/marketing/contents/${c.id}/fill`, { action: 'check' });
   const f2 = await ctx.owner.ok('POST', `/api/marketing/contents/${c.id}/fill`, { action: 'check' });

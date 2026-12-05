@@ -87,7 +87,7 @@ async function promptCtx(tenant: string, b: any, brand: any) {
   const { visionText } = await import('./mktPhotos'); // #235 ⓒ 사진 AI 설명도 브랜드 맞추기에
   const score = (r: (typeof rows)[number]) => (V.backdropOk(r) ? 3 : 0) + (name && `${r.title} ${r.folder} ${(r.tags ?? []).join(' ')} ${r.description ?? ''} ${visionText(r.vision)}`.toLowerCase().includes(name) ? 6 : 0);
   const candidates = rows.filter((r) => V.bodyOk(r)).map((r) => ({ r, s: score(r) })).sort((x, y) => y.s - x.s).slice(0, 3).map(({ r }) => ({ id: r.id, title: r.title, description: r.description }));
-  return { ctx: { aspect: spec.aspect, px: spec.px, video: spec.media === 'video', brandColors: color ? [color] : [], refAvailable: candidates.length } as import('./mktPromptCheck').PromptCtx, candidates };
+  return { ctx: { aspect: spec.aspect, px: spec.px, video: spec.media === 'video', brandColors: color ? [color] : [], refAvailable: candidates.length, photo: spec.media === 'image', ...(spec.media === 'image' ? { topic: String(b?.message ?? '').slice(0, 300) } : {}) } as import('./mktPromptCheck').PromptCtx, candidates };
 }
 
 /** AI(경력 30년 마케터·아트디렉터): 브랜드 키트·회사·목적·채널 규격·참고 자료 → 영문 생성 프롬프트 + 한글 요약 + 참고 사진 + 자막
@@ -114,7 +114,7 @@ export async function writePrompt(tenant: string, briefId: string, actorId: stri
   const tone = b.tone || brand?.tone || co?.tone || '친절하고 담백하게';
   const Q = await import('./mktQuality'); const rules = await Q.qualityRules(); const voice = Q.voicePrompt(brand?.voice);
   const korean = 'All people are Korean (East Asian) and the setting is clearly South Korea; no text, letters, signage, logos or UI text in frame';
-  const fallback = { promptEn: `${video ? `A ${spec.seconds ?? 15}-second ${spec.aspect === '9:16' ? 'vertical ' : ''}Korean TV-commercial-style video` : 'A photorealistic photo'} for a Korean ${co?.industries?.[0] ?? 'local business'} brand "${brand?.name ?? co?.name ?? ''}": ${b.message}. Natural daylight, candid everyday scene, product/space close-up, warm and slightly humorous mood, minimal AI look (no close-up faces, use hands/back view). ${korean}. ${video ? '' : 'Clean negative space for a short Korean headline. '}${spec.aspect} aspect, ${spec.px}.`,
+  const fallback = { promptEn: `${video ? `A ${spec.seconds ?? 15}-second ${spec.aspect === '9:16' ? 'vertical ' : ''}Korean TV-commercial-style video` : 'A photo taken on a phone during opening hours (a clean, well-kept real place, photographed as it is)'} for a Korean ${co?.industries?.[0] ?? 'local business'} brand "${brand?.name ?? co?.name ?? ''}": ${b.message}. ${video ? 'Natural daylight, candid everyday scene, product/space close-up, warm and slightly humorous mood' : 'Daylight from windows mixed with ceiling LED lights, neutral colors, no brand color accents, no color grading, candid everyday scene of the real space, not a stock photo, not a 3D render'}, minimal AI look (no close-up faces, use hands/back view). ${korean}. ${video ? '' : 'Clean negative space for a short Korean headline. '}${spec.aspect} aspect, ${spec.px}.`,
     negativeEn: 'text artifacts, letters, signage, distorted hands, extra fingers, uncanny faces, watermark, logo, low quality, oversaturated, western-style houses, foreign-language signs, non-Korean people', summaryKo: `${spec.label}: ${PURPOSE[b.purpose]} 목적, 메시지 '${b.message}', 자연광 실사 느낌, ${tone}`, caption: b.message, refMediaIds: (picked.length ? picked : photos.slice(0, 1)).map((p) => p.id), aspect: spec.aspect, model: model?.id ?? null, source: 'template' as 'template' | 'ai' };
   let out: Record<string, any> = fallback;
   const P = await import('./ai/provider');
@@ -138,8 +138,8 @@ export async function writePrompt(tenant: string, briefId: string, actorId: stri
 - promptEn: 전체 콘셉트 한 단락(영문, 장면 전체를 아우름).`;
       const r = await p.chat({
         system: `당신은 경력 30년의 마케터이자 아트디렉터${video ? '(국내 대기업 광고 크리에이티브 디렉터 겸 촬영감독)' : ''}입니다. 이미지·영상 생성 AI(Higgsfield: ${model?.name ?? (video ? 'Kling 계열 영상' : 'SOUL 계열 실사')})에 넣을 프롬프트를 씁니다. JSON 만.
-${video ? videoRules : `- promptEn: 영문 생성 프롬프트(장면·피사체·구도·조명·분위기·카피 자리·규격 ${spec.aspect} ${spec.px}). 실사 우선, 생성 인물은 AI 느낌 최소(얼굴 클로즈업 피함). 인물은 한국인, 배경은 한국. 브랜드 로고·간판·문자를 그리게 하지 않음(글자는 뒤에 렌더).`}
-- fields: 필수 칸(영문, #534) — who(누가: 한국인, 나이대·옷), where(어디서: 실제 한국 장소), action(무엇을: 한 동작), emotion(작은 감정 변화: from ○○ to ○○), lens(렌즈 mm), angle(앵글: eye-level 등), movement(카메라 움직임: ${video ? 'slow push-in·tracking 등' : '사진은 static'}), light(빛: 시간대·자연광 + 브랜드 키트 색${PC.ctx.brandColors.length ? ` ${PC.ctx.brandColors.join(', ')}` : ''}을 소품·옷·배경 포인트로), props(소품 2~4개).
+${video ? videoRules : `- promptEn: 영문 생성 프롬프트(장면·피사체·구도·조명·분위기·카피 자리·규격 ${spec.aspect} ${spec.px}). 실사 우선 — 깨끗하고 잘 관리된, 몇 년 된 실제 시설을 영업시간에 휴대폰으로 찍은 사진처럼(시네마틱 조명·얕은 심도·보케·색 보정·광고 사진·3D 조감도 느낌 금지. 낡음·때·잡동사니도, '신축 고급·티끌 없음'도 쓰지 않음 — 실제감은 창으로 드는 빛과 천장 LED 가 섞인 빛·창 살짝 과다 노출·바닥 반사, 그 시설의 실제 마감·기구 이름으로), 소품은 무채색 일상 물건(같은 색 소품 반복·브랜드 색 소품 금지), 사람은 뒷모습이나 멀리(얼굴이 보이지 않게). 인물은 한국인, 배경은 한국. 브랜드 로고·간판·문자를 그리게 하지 않음(글자는 뒤에 렌더).`}
+- fields: 필수 칸(영문, #534) — who(누가: 한국인, 나이대·옷), where(어디서: 실제 한국 장소), action(무엇을: 한 동작), emotion(작은 감정 변화: from ○○ to ○○), lens(렌즈 mm${video ? '' : ' — 사진은 24mm'}), angle(앵글: eye-level 등), movement(카메라 움직임: ${video ? 'slow push-in·tracking 등' : '사진은 handheld, level horizon'}), light(빛: ${video ? `시간대·자연광 + 브랜드 키트 색${PC.ctx.brandColors.length ? ` ${PC.ctx.brandColors.join(', ')}` : ''}을 소품·옷·배경 포인트로` : '창으로 드는 낮빛 + 천장 LED, 무채색, 색 보정 없음(브랜드 색 소품 넣지 않음)'}), props(소품 2~4개).
 - promptEn 에 이 칸을 모두 담아 쓰고, 구도는 ${spec.aspect} ${spec.px}·아래 24%는 한국어 자막 자리로 비움(사람·제품을 두지 않음). Props: 줄을 넣음.
 - negativeEn: 피할 것(영문 — 화면 글자·로고·외국어 간판·서양식 배경·외국인·손 왜곡·손가락 뭉개짐 포함).
 - summaryKo: 의뢰자가 읽을 한글 의도 요약 3줄(왜 이 장면인지).
