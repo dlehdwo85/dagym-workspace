@@ -67,17 +67,24 @@ const rowFor = async (sql: Sql, u: SessionUser, id: string) => {
   if (!r) throw notFound('레퍼런스를 찾을 수 없습니다');
   return r;
 };
-const view = (r: any) => ({ id: r.id, brandId: r.brand_id, sourceNote: r.source_note, status: r.status, error: r.error, style: r.style, analyzedAt: r.analyzed_at,
-  createdBy: r.created_by, createdAt: r.created_at, expiresAt: r.expires_at, purged: !!r.purged_at,
+/** #236 출처 주소 — http·https 주소만(그 밖 javascript: 등은 거절) */
+export const okSourceUrl = (s: string) => { try { const x = new URL(s); return (x.protocol === 'https:' || x.protocol === 'http:') && !!x.hostname; } catch { return false; } };
+const zSourceUrl = z.string().trim().max(500, '출처 주소는 500자까지입니다').refine((s) => !s || okSourceUrl(s), '출처 주소는 http:// 또는 https:// 로 시작하는 주소만 넣을 수 있습니다');
+const zCompany = z.string().trim().max(80, '업체 이름은 80자까지입니다');
+const canEditRef = (u: SessionUser, r: any) => r.created_by === u.id || isAdmin(u);
+// #236 company·sourceUrl = 업체 이름·출처 주소(이 회사 마케팅 공간 사람만 봄 — 게시물·분석 AI 로 보내지 않음) · canEdit = 올린 사람·관리자만 고치기·지우기
+const view = (r: any, u: SessionUser) => ({ id: r.id, brandId: r.brand_id, company: r.company ?? null, sourceUrl: r.source_url ?? null, sourceNote: r.source_note, status: r.status, error: r.error, style: r.style, analyzedAt: r.analyzed_at,
+  createdBy: r.created_by, createdAt: r.created_at, expiresAt: r.expires_at, purged: !!r.purged_at, canEdit: canEditRef(u, r),
   images: r.purged_at ? [] : (r.image_keys as string[]).map((_k, n) => `/api/marketing/references/${r.id}/image/${n}`),
   costKrw: r.cost_usd == null ? null : Math.round(Number(r.cost_usd) * 1400) });
 
 export async function referenceBoard(u: SessionUser) {
   await assertSpace(u, 'marketing');
   const sql = db(); const t = tenantOf(u);
-  const rows = await sql<any[]>`select * from mkt_references where tenant = ${t} order by created_at desc limit 60`;
+  // #236: 브랜드별로 나눠 보므로 넉넉히(예전 60) — 그림은 화면에서 보일 때만 받음
+  const rows = await sql<any[]>`select * from mkt_references where tenant = ${t} order by created_at desc limit 300`;
   const brands = await sql<{ id: string; name: string }[]>`select id, name from mkt_brands where tenant = ${t} order by created_at`;
-  return { items: rows.map(view), month: await monthUsage(sql, t), brands, canOverride: isAdmin(u),
+  return { items: rows.map((r) => view(r, u)), month: await monthUsage(sql, t), brands, canOverride: isAdmin(u),
     templates: Object.fromEntries(TEMPLATE_IDS.map((id) => [id, FEED_TEMPLATES[id].label])) as Record<string, string> }; // 스타일 카드 '배치'를 우리 틀 이름(한글)으로
 }
 
@@ -96,6 +103,7 @@ async function normalizeImage(dataUrl: string): Promise<Buffer> {
 export const referenceInput = z.object({
   brandId: zUuid.nullable().optional(),
   sourceNote: z.string().trim().max(200).optional(),
+  company: zCompany.optional(), sourceUrl: zSourceUrl.optional(), // #236 업체 이름·출처 주소(데스크톱 수집 때도 함께 저장)
   confirm: z.literal(true, { errorMap: () => ({ message: "'참고용 · 게시하지 않음'에 체크해 주세요" }) }),
   images: z.array(z.string().max(5_000_000)).min(1, '그림을 1장 이상 올려 주세요').max(MAX_IMAGES, `그림은 ${MAX_IMAGES}장까지입니다`),
 });
@@ -109,7 +117,8 @@ export async function createReference(u: SessionUser, i: z.infer<typeof referenc
   const { putObject } = await import('./storage');
   const keys: string[] = [];
   for (const [n, data] of imgs.entries()) { const key = `mktref/${t}/${id}/${n}.jpg`; await putObject(key, data, 'image/jpeg'); keys.push(key); }
-  await sql`insert into mkt_references (id, tenant, brand_id, image_keys, source_note, created_by) values (${id}, ${t}, ${i.brandId ?? null}, ${keys}, ${i.sourceNote || null}, ${u.id})`;
+  await sql`insert into mkt_references (id, tenant, brand_id, image_keys, source_note, company, source_url, created_by)
+    values (${id}, ${t}, ${i.brandId ?? null}, ${keys}, ${i.sourceNote || null}, ${i.company || null}, ${i.sourceUrl || null}, ${u.id})`;
   await audit(sql, u.id, 'mkt.reference_upload', 'mkt_reference', id, { images: keys.length }, ip);
   return { id };
 }
@@ -122,6 +131,29 @@ export async function referenceImage(u: SessionUser, id: string, n: number) {
   if (r.purged_at || !key) throw notFound('90일이 지나 그림을 지웠습니다');
   return (await import('./storage')).getObject(key);
 }
+
+/** #236 고치기(올린 사람·관리자): 브랜드·업체 이름·출처 주소·출처 메모 — 빈 글자는 지움 */
+export const referenceEditInput = z.object({
+  brandId: zUuid.nullable().optional(), company: zCompany.nullable().optional(), sourceUrl: zSourceUrl.nullable().optional(), sourceNote: z.string().trim().max(200).nullable().optional(),
+}).refine((x) => Object.values(x).some((v) => v !== undefined), '고칠 칸이 없습니다');
+export async function updateReference(u: SessionUser, id: string, i: z.infer<typeof referenceEditInput>, ip: string | null) {
+  await assertSpace(u, 'marketing');
+  const sql = db(); const t = tenantOf(u);
+  const r = await rowFor(sql, u, id);
+  if (!canEditRef(u, r)) throw forbidden('올린 사람이나 관리자만 고칠 수 있습니다');
+  if (i.brandId) { const [b] = await sql`select 1 from mkt_brands where id = ${i.brandId} and tenant = ${t}`; if (!b) throw notFound('브랜드를 찾을 수 없습니다'); }
+  const set: Record<string, string | null> = {};
+  if (i.brandId !== undefined) set.brand_id = i.brandId;
+  if (i.company !== undefined) set.company = i.company || null;
+  if (i.sourceUrl !== undefined) set.source_url = i.sourceUrl || null;
+  if (i.sourceNote !== undefined) set.source_note = i.sourceNote || null;
+  const [row] = await sql<any[]>`update mkt_references set ${sql(set as never)} where id = ${id} and tenant = ${t} returning *`;
+  await audit(sql, u.id, 'mkt.reference_edit', 'mkt_reference', id, { fields: Object.keys(set) }, ip);
+  return view(row, u);
+}
+
+/** #236 분석 AI 에는 출처 메모의 주소를 빼고 보냄(출처 주소는 이 회사 마케팅 공간 사람만 봄) */
+const noteForAi = (n: string | null | undefined) => (n ?? '').replace(/https?:\/\/\S+/gi, '').replace(/\s{2,}/g, ' ').trim();
 
 /** 그림 지문(dHash 64비트) + 주 색(평균) — 베끼기 검사용, AI 안 씀 */
 export async function imagePrint(buf: Buffer): Promise<{ hash: string; color: [number, number, number] | null }> {
@@ -154,7 +186,7 @@ export async function analyzeReference(u: SessionUser, id: string, ip: string | 
   try {
     res = await p.chat({ system: SYSTEM, tools: [], format: STYLE_SCHEMA, messages: [{ role: 'user', content: [
       ...bufs.map((b) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: b.toString('base64') } })),
-      { type: 'text' as const, text: `레퍼런스 ${bufs.length}장${r.source_note ? ` · 출처 메모: ${clip(r.source_note, 200)}` : ''}` }] }] });
+      { type: 'text' as const, text: `레퍼런스 ${bufs.length}장${noteForAi(r.source_note) ? ` · 출처 메모: ${clip(noteForAi(r.source_note), 200)}` : ''}` }] }] });
   } catch (e: any) {
     await sql`update mkt_references set status = 'failed', error = ${clip(e?.message ?? e, 200)} where id = ${id}`;
     throw badRequest(`분석하지 못했습니다 — ${clip(e?.message ?? e, 120)}`);
@@ -198,7 +230,7 @@ function longestCommon(a: string, b: string) {
 const hexRgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as [number, number, number];
 const dist = (a: number[], b: number[]) => Math.sqrt(a.reduce((s, x, i) => s + (x - b[i]) ** 2, 0));
 
-export async function copyChecks(style: StyleCard, png: Buffer, o: { title: string; body: string; ourBrand: string; kit: { bg: string; accent: string } }): Promise<{ blocked: boolean; warned: boolean; items: Check[] }> {
+export async function copyChecks(style: StyleCard, png: Buffer, o: { title: string; body: string; ourBrand: string; kit: { bg: string; accent: string }; company?: string | null }): Promise<{ blocked: boolean; warned: boolean; items: Check[] }> {
   const items: Check[] = [];
   // ① 그림 지문(64칸 중 다른 칸이 10개 이하면 사실상 같은 구도·명암)
   const mine = await imagePrint(png);
@@ -215,7 +247,7 @@ export async function copyChecks(style: StyleCard, png: Buffer, o: { title: stri
   } else items.push({ kind: 'text', level: 'ok', text: '레퍼런스에 비교할 글자가 거의 없음' });
   // ③ 남의 상호·브랜드 이름(우리 브랜드 이름은 빼고)
   const ourName = plain(o.ourBrand);
-  const names = style.brandNames.filter((n) => plain(n).length >= 2 && plain(n) !== ourName && !ourName.includes(plain(n)));
+  const names = [...new Set([...style.brandNames, ...(o.company ? [o.company] : [])])].filter((n) => plain(n).length >= 2 && plain(n) !== ourName && !ourName.includes(plain(n))); // #236 적어 둔 업체 이름도
   const hit = names.filter((n) => ours.includes(plain(n)));
   items.push(hit.length ? { kind: 'name', level: 'block', text: `레퍼런스 속 상호가 우리 글에 있습니다: ${hit.join(', ')} — 빼 주세요` }
     : { kind: 'name', level: 'ok', text: names.length ? `레퍼런스 상호(${names.join(', ')})는 우리 글에 없음` : '레퍼런스 상호 없음' });
@@ -244,7 +276,7 @@ async function render(u: SessionUser, r: any, i: z.infer<typeof makeInput>) {
   const tone = i.tone !== undefined ? i.tone : style.mood === 'dark' ? 'dark' : style.mood === 'light' || style.mood === 'pastel' ? 'light' : null;
   const V = await import('./mktAutoVisual');
   const out = await V.referenceRender(t, brandId, { templates: i.template ? [i.template] : style.layouts, title: i.title, body: i.body, tone });
-  const checks = await copyChecks(style, out.png, { title: i.title, body: i.body, ourBrand: String(b.name).replace(/^\s*\[시험\]\s*/, ''), kit: out.kit });
+  const checks = await copyChecks(style, out.png, { title: i.title, body: i.body, ourBrand: String(b.name).replace(/^\s*\[시험\]\s*/, ''), kit: out.kit, company: r.company });
   return { ...out, brandId, brand: b.name, tone, checks };
 }
 

@@ -85,22 +85,32 @@ test('#229 ①④ 맞는 실사가 없는 칸 = 같은 시설 종류의 부서·
   const c1 = await produce(id, '헬스장 새 운동 공간 소식');
   assert.ok(!c1.quality.visual.photoId && c1.quality.pages.every((p) => !p.photoId), '같은 브랜드 실사가 없어 빈 사진 칸');
   await ctl({ hfReset: true, hfPolls: 1, hfMode: null, anthropicReset: true });
+  // #235(대표 12/05 '한 시안에 1장 먼저'): 처음 누름 = 1장(표지) → 보고 다시 누르면 나머지
   const f1 = await act(id);
-  assert.equal(f1.status, 'generating', JSON.stringify(f1));
-  const jobs = (await fillOf(id)).jobs;
-  assert.ok(jobs.length >= 2, JSON.stringify(jobs));
+  assert.deepEqual([f1.status, f1.total], ['generating', 1], JSON.stringify(f1));
+  const j1 = (await fillOf(id)).jobs;
+  assert.deepEqual(j1.map((j) => [j.look, !!j.lookMask]), [[P.t1, false]], '사람 수는 있어도 얼굴 없는 사진이 먼저');
+  const s1 = await st();
+  assert.equal(s1.hfUploads.length, 1);
+  assert.equal((await settle(id)).status, 'done');
+  await ctl({ hfReset: true, hfPolls: 1 });
+  const f1b = await act(id);
+  assert.equal(f1b.status, 'generating', JSON.stringify(f1b));
+  const j2 = (await fillOf(id)).jobs;
+  assert.ok(j2.length >= 2, JSON.stringify(j2));
+  const jobs = [...j1, ...j2];
   assert.ok(jobs.every((j) => !j.ref && j.model === IDEO && j.lookTeam === true), `글로 새로 그리는 칸 모두 부서·팀 현장 사진 참고 — ${JSON.stringify(jobs)}`);
   const looks = jobs.map((j) => j.look);
-  assert.equal(looks[0], P.t1, '사람 수는 있어도 얼굴 없는 사진이 먼저');
-  assert.ok(looks.includes(P.mask), '얼굴 자리를 아는 사진은 다음 칸에(가려 넘김)');
+  assert.ok(j2.some((j) => j.look === P.mask), '한 글 안에서는 현장 사진을 돌려 씀 — 얼굴 자리를 아는 사진은 다음 칸에(가려 넘김)');
   for (const x of [P.iso, P.secret, P.noBox, P.golf]) assert.ok(!looks.includes(x), `격리 팀·기밀·얼굴 자리 모름·다른 시설 사진은 안 씀 — ${JSON.stringify(looks)}`);
   assert.ok(jobs.filter((j) => j.look === P.mask).every((j) => j.lookMask === true));
   assert.ok(jobs.filter((j) => j.look === P.t1).every((j) => !j.lookMask));
   const s = await st();
   assert.equal(s.hfUploads.length, 2, '같은 사진은 한 번만 올림(가린 사본은 따로)');
-  const urls = s.hfUploads.map((u) => `${FAKE}/hf-files/${u.id}.jpg`);
-  assert.equal(s.hf.length, jobs.length);
-  for (const h of s.hf) {
+  const urls = [...s1.hfUploads, ...s.hfUploads].map((u) => `${FAKE}/hf-files/${u.id}.jpg`);
+  assert.equal(s.hf.length, j2.length);
+  const reqs = [...s1.hf, ...s.hf];
+  for (const h of reqs) {
     assert.equal(h.path, IDEO);
     assert.ok(urls.includes(h.body.image_url), `현장 사진 = image_url — ${JSON.stringify(h.body)}`);
     assert.equal(h.body.image_weight, 35, '생김새만 따르는 낮은 세기');
@@ -110,7 +120,7 @@ test('#229 ①④ 맞는 실사가 없는 칸 = 같은 시설 종류의 부서·
     assert.match(h.body.prompt, /Reference photo \(Korean description, for the look of the place only\)/);
     assert.match(h.body.prompt, /never a visible face|No people\./);
   }
-  const t1Req = s.hf.filter((h, k) => jobs[k].look === P.t1); const mReq = s.hf.filter((h, k) => jobs[k].look === P.mask);
+  const t1Req = reqs.filter((h, k) => jobs[k].look === P.t1); const mReq = reqs.filter((h, k) => jobs[k].look === P.mask);
   for (const h of t1Req) {
     assert.match(h.body.prompt, /고무 매트/, '참고 사진 설명의 바닥·조명 묘사가 지시문에');
     assert.doesNotMatch(h.body.prompt, /회원 두 명|러닝머신에서 운동/, '사람 문장은 넣지 않음');
@@ -120,7 +130,7 @@ test('#229 ①④ 맞는 실사가 없는 칸 = 같은 시설 종류의 부서·
     assert.match(h.body.prompt, /Pixelated blocks in the reference only hide faces/, '가린 사진이면 모자이크를 그리지 말라는 줄');
     assert.doesNotMatch(h.body.prompt, /한 명이 서 있다/);
   }
-  assert.ok(!JSON.stringify(s.hf).includes('운영팀'), '팀 이름은 생성 요청에 안 보냄');
+  assert.ok(!JSON.stringify(reqs).includes('운영팀'), '팀 이름은 생성 요청에 안 보냄');
 
   const f = await settle(id);
   assert.equal(f.status, 'done', JSON.stringify(f));

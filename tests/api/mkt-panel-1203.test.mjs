@@ -86,10 +86,10 @@ test('A·B: 장마다 그 장 글과 맞는 사진 · 맞는 사진 없는 장 =
   assert.notEqual(vis.plain, true, '단색 표지로 보지 않음');
   assert.ok(!c.quality.issues?.some((x) => /단색/.test(String(x))), JSON.stringify(c.quality.issues));
   assert.match(c.note, /표지 사진: 다른 업체 이름이 보여 원본은 안 씀/);
-  // 장: 1장 = 창구 사진(그 장 글과 맞음) · 2장(상황, 맞는 사진 없음) = 생성 사진 자리 · 3장 = 게이트는 표지가 이미 잡아 둬 글·구조 장 · 행동 장 = 문의 띠
+  // 장: 1장 = 창구 사진(그 장 글과 맞음) · 2장(상황, 맞는 사진 없음) = 글·구조 장(#235 생성 자리는 회사 설정 '사진 생성'이 켜졌을 때만) · 3장 = 게이트는 표지가 이미 잡아 둬 글·구조 장 · 행동 장 = 문의 띠
   const pg = c.quality.pages;
   assert.equal(pg[0].photoId, P.desk, JSON.stringify(pg));
-  assert.ok(!pg[1].photoId && pg[1].need === 'gen', `상황 장 = 생성 사진 자리 — ${JSON.stringify(pg[1])}`);
+  assert.ok(!pg[1].photoId && pg[1].need !== 'gen' && pg[1].text, `상황 장 = 글·구조 장(사진 생성 꺼짐) — ${JSON.stringify(pg[1])}`);
   assert.ok(!pg[2].photoId && !pg[2].hold && pg[2].text, `같은 사진을 두 자리에 잡지 않음 — ${JSON.stringify(pg[2])}`);
   assert.ok(pg.every((p) => p.photoId !== P.gate), '게이트 원본은 어느 장에도 안 씀');
   assert.equal(c.media_ids.length, 5, `표지 + 4장 — ${c.note}`);
@@ -97,7 +97,7 @@ test('A·B: 장마다 그 장 글과 맞는 사진 · 맞는 사진 없는 장 =
     const m = await sharp(path.join(UP, f.storage_key)).metadata();
     assert.deepEqual([m.width, m.height], [1080, 1350]);
   }
-  assert.match(c.note, /생성 사진 자리 1장/); assert.match(c.note, /글·구조 장 \d장/);
+  assert.doesNotMatch(c.note, /생성 사진 자리/); assert.match(c.note, /글·구조 장 \d장/);
   if (process.env.PANEL_SHOTS) {
     await mkdir(process.env.PANEL_SHOTS, { recursive: true });
     const files = new Map((await sql`select id::text, storage_key from library_files where id = any(${c.media_ids}::uuid[])`).map((f) => [f.id, f.storage_key]));
@@ -107,7 +107,7 @@ test('A·B: 장마다 그 장 글과 맞는 사진 · 맞는 사진 없는 장 =
   const det = await ctx.owner.ok('GET', `/api/marketing/contents/${id}`);
   const txt = JSON.stringify(det.photoRecord);
   assert.match(txt, /다른 업체 이름이 보여 원본은 안 씀\(하이링크 얼굴 출입 게이트/);
-  assert.match(txt, /생성 사진 자리\(회사 설정 '사진 생성'/);
+  assert.doesNotMatch(txt, /생성 사진 자리\(회사 설정 '사진 생성'/, '#235 사진 생성이 꺼져 있으면 생성 자리 없음');
   assert.match(txt, /사진 칸 없이 글·구조 장/);
 });
 

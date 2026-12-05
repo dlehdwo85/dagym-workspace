@@ -2,7 +2,7 @@
 // ① 편집 모델(qwen 편집 · 참고 사진 칸 image_urls[]): 칸마다 글과 맞는 같은 브랜드 실사만(다른 시설 사진·이 시안에 이미 쓴 사진·다른 칸에 쓴 실사는 안 씀) — 실사가 있는 칸 먼저(자체 사진 우선)
 //    → 실사 편집 지시문 · negative_prompt · 7:9 로 받아 칸 비율 4:5 로 잘라 저장 · 얼굴이 보이면 같은 실사로 다시(걸린 까닭을 지시문에) — 걸린 사진은 자료실에 '쓰지않음'
 // ② [생성 사진 N장 빼고 다시 채우기]: 관리자만 · 생성 사진은 '쓰지않음'(다시 안 고름) · 그 장만 비워 다시 그린 새 버전 → 새 방식으로 채움 · 다른 회사 글 404
-//    · 장면이 글과 다르면 참고 없이 Ideogram 4 로 글 내용만으로 다시 · 2번 다시 만들어도 걸리면 '다시 만들기 필요'로 붙임(사진 없이 끝내지 않음)
+//    · #235(대표 12/05 '한 시안에 1장 먼저' · #234-1·6): 첫 채우기는 1장 · 다시 만들기는 1번까지 · 장면이 글과 다르면 다시 만들지 않음 · 끝까지 걸린 사진은 붙이지 않고 칸을 비워 둠
 // ③ 블로그: 생성 표지·본문 생성 사진을 빼고 표지만 다시 그림(본문 실사는 그대로) · 맞는 실사가 없으면 Ideogram 4 로 깨끗한 실제 시설 사진 · 뺄 생성 사진이 없으면 400
 // 가짜 생성 서버(tests/fake-google.mjs /hf)·가짜 사진 검사(MKT_FILL_CHECK)로만 시험 — 실제 생성·과금 없음. 실제 편집·생성 결과 품질은 운영(데스크톱)에서
 import { test, before, after } from 'node:test';
@@ -70,7 +70,7 @@ before(async () => {
 });
 after(async () => { srv?.proc.kill(); fake?.server.close(); await sql?.end(); });
 
-test('#227 ① 편집 모델: 칸마다 글과 맞는 같은 브랜드 실사만(실사 있는 칸 먼저) · 실사 편집 지시문·negative_prompt·7:9 → 4:5 잘라 저장 · 얼굴이 보이면 같은 실사로 다시', async () => {
+test('#227 ① 편집 모델: 칸마다 글과 맞는 같은 브랜드 실사만(실사 있는 칸 먼저) · 실사 편집 지시문·negative_prompt·7:9 → 4:5 잘라 저장 · 얼굴이 보이면 같은 실사로 다시 · #235 한 시안에 1장 먼저', async () => {
   const hf = await ctx.owner.ok('GET', '/api/platform/higgsfield');
   assert.equal(hf.textGen, undefined, '#227 정정: 글만으로 만들기 끄고 켜기 칸 없음(늘 새로 그림)');
   assert.equal(hf.models.find((m) => m.id === QWEN)?.ref, 'image_urls[]', '배열 참고 사진 칸 저장');
@@ -86,15 +86,16 @@ test('#227 ① 편집 모델: 칸마다 글과 맞는 같은 브랜드 실사만
   P.space = await lib('편집브랜드 넓은 운동 공간.jpg', await normal(), { vision: V({ caption: '넓은 운동 공간', tags: ['운동', '공간'] }) });
   P.cafe = await lib('편집브랜드 카페 키오스크.jpg', await normal(), { vision: V({ caption: '카페 계산대 옆 주문 키오스크', tags: ['카페', '근력', '기구'] }) });
 
+  // #235(대표 12/05 '켜더라도 한 시안에 1장 먼저'): 이 시안에 생성 사진이 아직 없으면 사람이 눌러도 1장 — 글과 맞는 실사가 있는 첫 칸
   await ctl({ hfReset: true, hfPolls: 1, hfMode: null, anthropicReset: true });
   const f1 = await act(id);
-  assert.deepEqual([f1.status, f1.total, f1.edit], ['generating', 2, true], JSON.stringify(f1));
+  assert.deepEqual([f1.status, f1.total, f1.edit], ['generating', 1, true], JSON.stringify(f1));
   const j1 = (await fillOf(id)).jobs;
-  assert.deepEqual(j1.map((j) => j.ref).sort(), [P.rack, P.space].sort(), '글과 맞는 실사만 — 표지에 쓴 전경·카페 사진은 안 씀 · 칸마다 다른 실사 · 맞는 실사가 있는 칸 먼저(가운데 장은 다음에)');
+  assert.deepEqual(j1.map((j) => [j.slot, j.ref]), [[0, P.rack]], '글과 맞는 실사만 — 표지에 쓴 전경·카페 사진은 안 씀 · 맞는 실사가 있는 칸 먼저');
   assert.ok(j1.every((j) => j.model === QWEN && j.per === 6.5), JSON.stringify(j1));
   assert.equal(f1.flagged.length, 0); assert.equal(f1.shoot, undefined, "'촬영 필요'는 없어짐");
   const s1 = await st();
-  assert.equal(s1.hf.length, 2); assert.equal(s1.hfUploads.length, 2);
+  assert.equal(s1.hf.length, 1); assert.equal(s1.hfUploads.length, 1);
   const urls = s1.hfUploads.map((u) => `${FAKE}/hf-files/${u.id}.jpg`);
   for (const h of s1.hf) {
     assert.equal(h.path, QWEN);
@@ -104,34 +105,45 @@ test('#227 ① 편집 모델: 칸마다 글과 맞는 같은 브랜드 실사만
     assert.match(h.body.negative_prompt, /QR code/); assert.match(h.body.negative_prompt, /watermark/);
     assert.match(h.body.prompt, /^Edit the reference photo and keep it the same real photo/);
     for (const re of [/Remove people/, /never a visible face/, /Do not add any new object/, /QR codes/, /overly smooth/]) assert.match(h.body.prompt, re);
-  assert.doesNotMatch(h.body.prompt, /Photo taken on a phone|new ordinary eye-level angle|Scene to show|Place:/, '편집은 새 장면을 만들지 않음');
+    assert.doesNotMatch(h.body.prompt, /Photo taken on a phone|new ordinary eye-level angle|Scene to show|Place:/, '편집은 새 장면을 만들지 않음');
   }
-  assert.notEqual(s1.hf[0].idem, s1.hf[1].idem);
 
-  // 첫 칸 결과에 얼굴 → 붙이지 않고 같은 실사로 다시(까닭을 지시문에) · 다른 칸은 통과
+  // 결과에 얼굴 → 붙이지 않고 같은 실사로 1번 다시(까닭을 지시문에)
   await ctl({ fillQueue: [{ face: true, why: '앞모습 얼굴이 보임' }] });
   assert.equal((await act(id, { action: 'check' })).status, 'generating', '첫 확인은 아직 생성 중');
   const f2 = await act(id, { action: 'check' });
   assert.equal(f2.status, 'generating', `걸린 칸을 다시 만드는 중 — ${JSON.stringify(f2)}`);
   const s2 = await st();
-  assert.equal(s2.hf.length, 3, '걸린 칸만 다시 요청');
-  assert.equal(s2.fillChecks.length, 2, '완료된 사진마다 검사');
-  const re = s2.hf[2];
+  assert.equal(s2.hf.length, 2, '걸린 칸만 다시 요청');
+  assert.equal(s2.fillChecks.length, 1, '완료된 사진마다 검사');
+  const re = s2.hf[1];
   assert.equal(re.path, QWEN); assert.equal(re.body.image_urls.length, 1);
   assert.match(re.body.prompt, /^Edit the reference photo/);
   assert.match(re.body.prompt, /Second attempt — the previous result was rejected because \(Korean\): 얼굴이 보임/);
   assert.notEqual(re.idem, s1.hf[0].idem);
   const jf = (await fillOf(id)).jobs; const again = jf.find((j) => j.tries === 1);
-  assert.ok(again && again.ref === j1.find((j) => j.slot === again.slot).ref && again.rejected.length === 1, `같은 실사로 다시 — ${JSON.stringify(jf)}`);
+  assert.ok(again && again.ref === P.rack && again.rejected.length === 1, `같은 실사로 다시 — ${JSON.stringify(jf)}`);
   assert.equal((await act(id, { action: 'check' })).status, 'generating');
   const f3 = await act(id, { action: 'check' });
-  assert.deepEqual([f3.status, f3.made, f3.total, f3.credits], ['done', 2, 2, 19.5], `2장 + 다시 만든 1장 = 크레딧 3장 — ${JSON.stringify(f3)}`);
-
+  assert.deepEqual([f3.status, f3.made, f3.total, f3.credits, f3.empty], ['done', 1, 1, 13, 2], `1장 + 다시 만든 1장 = 크레딧 2장 — ${JSON.stringify(f3)}`);
   const c2 = await cur(id);
   assert.equal(c2.current_version, 2);
-  assert.match(c2.note, /^실사 편집 2장으로 빈 사진 칸을 채웠습니다\(서버 그리기\)/, c2.note);
+  assert.match(c2.note, /^실사 편집 1장으로 빈 사진 칸을 채웠습니다\(서버 그리기\)/, c2.note);
   assert.match(c2.note, /글자·얼굴·장면·AI 티 검사에 걸려 다시 만든 사진 1장/); assert.doesNotMatch(c2.note, /촬영 필요|다시 만들기 필요/);
-  const g = gensOf(c2.quality);
+
+  // 두 번째 누름 = 나머지(사진 장이 절반이 될 때까지 — 표지 + 2장) · 맞는 실사가 있는 칸 먼저(가운데 장은 다음에)
+  await ctl({ hfReset: true, hfPolls: 1 });
+  const f4 = await act(id);
+  assert.deepEqual([f4.status, f4.total], ['generating', 1], JSON.stringify(f4));
+  assert.deepEqual((await fillOf(id)).jobs.map((j) => [j.slot, j.ref]), [[2, P.space]], '칸마다 다른 실사');
+  const s4 = await st();
+  assert.equal(s4.hf.length, 1); assert.notEqual(s4.hf[0].idem, s1.hf[0].idem, '칸마다 다른 멱등 키');
+  const f5 = await settle(id);
+  assert.deepEqual([f5.status, f5.made, f5.total, f5.credits, f5.empty], ['done', 1, 1, 6.5, 1], JSON.stringify(f5));
+
+  const c3 = await cur(id);
+  assert.equal(c3.current_version, 3);
+  const g = gensOf(c3.quality);
   assert.equal(g.length, 2); assert.deepEqual(g.map((p) => p.ref).sort(), [P.rack, P.space].sort());
   const files = await sql`select id::text, tags, meta, title, description, storage_key from library_files where source = 'ai_ref' and meta->'gen'->>'contentId' = ${id} order by created_at`;
   assert.equal(files.length, 3, '쓴 2장 + 얼굴로 걸린 1장');
@@ -156,25 +168,26 @@ test('#227 ① 편집 모델: 칸마다 글과 맞는 같은 브랜드 실사만
   assert.equal((await ctx.staffA.client.ok('GET', `/api/marketing/contents/${id}`)).fill.canRedo, false, '직원에게는 다시 채우기 없음');
 });
 
-test('#227 ② [생성 사진 빼고 다시 채우기]: 관리자만 · 생성 사진 쓰지않음 · 그 장만 비워 다시 그림 → 새 방식으로 채움 · 장면이 다르면 Ideogram 으로 글 내용만 · 2번 다시 만들어도 걸리면 다시 만들기 필요 · 다른 회사 404', async () => {
+test('#227 ② [생성 사진 빼고 다시 채우기]: 관리자만 · 생성 사진 쓰지않음 · 그 장만 비워 다시 그림 → 새 방식으로 1장 먼저 · #235 다시 만들기는 1번까지 · 끝까지 걸리면 붙이지 않고 칸을 비워 둠 · 장면이 글과 다르면 다시 만들지 않음 · 다른 회사 404', async () => {
   const id = P.a;
   const c2 = await cur(id); const old = gensOf(c2.quality).map((p) => p.photoId);
+  assert.equal(old.length, 2);
   assert.equal((await ctx.staffA.client.req('POST', `/api/marketing/contents/${id}/fill`, { action: 'redo' })).status, 403, '관리자만');
   await sql`insert into tenants (id, name) values ('other227', '남의 회사') on conflict do nothing`;
   const [o] = await sql`insert into mkt_contents (tenant, title, channel, kind, status, current_version, created_by, auto, is_test, cross_channels, mode)
     values ('other227', '다른 회사 글', 'instagram', 'feed', 'pending', 1, ${ctx.ownerId}, true, false, ${[]}, 'content') returning id`;
   assert.equal((await ctx.owner.req('POST', `/api/marketing/contents/${o.id}/fill`, { action: 'redo' })).status, 404, '다른 회사 글은 없는 것처럼');
 
-  // 검사 순서: 첫 칸 = 장면이 글과 다름 → 참고 없이 Ideogram 으로 다시 → AI 티 → 또 다시 → 낡고 지저분함·같은 색 소품(정정 2 검사 항목, 2번 다시 만들어도 걸림) = '다시 만들기 필요'로 붙임 · 다른 칸은 통과
+  // #235(#234-1·6): 첫 결과 = AI 티 → 같은 실사로 1번만 다시 → 또 걸림(낡고 지저분함·같은 색 소품) = 붙이지 않고 칸을 비워 둠(예전: 2번 다시 + '다시 만들기 필요'로 붙임)
   const checks0 = (await st()).fillChecks.length; // 가짜 서버의 검사 기록은 시험 사이에 안 비움 — 이 시험에서 늘어난 수만 셈
-  await ctl({ hfReset: true, hfPolls: 1, fillQueue: [{ scene: false, why: '카페 계산대 장면' }, {}, { fake: true, why: '바닥이 지나치게 매끈함' }, { old: true, accent: true, why: '바닥 얼룩·청록 소품 반복' }] });
+  await ctl({ hfReset: true, hfPolls: 1, fillQueue: [{ fake: true, why: '바닥이 지나치게 매끈함' }, { old: true, accent: true, why: '바닥 얼룩·청록 소품 반복' }] });
   const r = await act(id, { action: 'redo' });
-  assert.deepEqual([r.removed, r.status, r.total], [2, 'generating', 2], JSON.stringify(r));
+  assert.deepEqual([r.removed, r.status, r.total], [2, 'generating', 1], JSON.stringify(r));
   const c3 = await cur(id);
-  assert.equal(c3.current_version, 3, '뺀 새 버전(v3)에서 다시 채움');
-  const [v3] = await sql`select note, media_ids from mkt_versions where content_id = ${id} and version = 3`;
-  assert.match(v3.note, /^생성 사진 빼고 다시 채우기 — .+ · 예전 방식 생성 사진 2장을 시안에서 뺌\(자료실에 '쓰지않음'으로 남김\) · 장 2장 비움$/, v3.note);
-  assert.equal(String(v3.media_ids[0]), String(c2.media_ids[0]), '표지(실사)는 그대로');
+  assert.equal(c3.current_version, 4, '뺀 새 버전(v4)에서 다시 채움');
+  const [v4] = await sql`select note, media_ids from mkt_versions where content_id = ${id} and version = 4`;
+  assert.match(v4.note, /^생성 사진 빼고 다시 채우기 — .+ · 예전 방식 생성 사진 2장을 시안에서 뺌\(자료실에 '쓰지않음'으로 남김\) · 장 2장 비움$/, v4.note);
+  assert.equal(String(v4.media_ids[0]), String(c2.media_ids[0]), '표지(실사)는 그대로');
   assert.ok(!old.some((x) => c3.quality.pages.some((p) => p.photoId === x)), '뺀 생성 사진은 장에서 빠짐');
   for (const f of await sql`select tags, description from library_files where id = any(${old}::uuid[])`) {
     assert.ok(f.tags.includes('쓰지않음'), f.tags.join(',')); assert.match(f.description, /새 방식으로 다시 채우며 시안에서 뺌/);
@@ -183,52 +196,45 @@ test('#227 ② [생성 사진 빼고 다시 채우기]: 관리자만 · 생성 �
   const [au] = await sql`select actor_id, detail from audit_logs where action = 'mkt.photo_fill_redo' and target_id = ${id}`;
   assert.equal(au?.actor_id, ctx.ownerId); assert.deepEqual([...au.detail.removed].sort(), [...old].sort());
   const s = await st();
-  assert.equal(s.hf.length, 2); assert.ok(s.hf.every((h) => h.path === QWEN && h.body.image_urls.length === 1));
-  const j0 = (await fillOf(id)).jobs;
-  assert.deepEqual(j0.map((j) => j.ref).sort(), [P.rack, P.space].sort(), '같은 실사를 새 방식(편집)으로');
+  assert.equal(s.hf.length, 1); assert.ok(s.hf.every((h) => h.path === QWEN && h.body.image_urls.length === 1));
+  assert.deepEqual((await fillOf(id)).jobs.map((j) => j.ref), [P.rack], '같은 실사를 새 방식(편집)으로 — 1장 먼저');
   const busy = await ctx.owner.req('POST', `/api/marketing/contents/${id}/fill`, { action: 'redo' });
   assert.equal(busy.status, 400); assert.match(busy.body.error.message, /이미 생성 중/);
   const f = await settle(id);
-  assert.deepEqual([f.status, f.made, f.total], ['done', 2, 2], `사진 없이 끝내지 않음 — ${JSON.stringify(f)}`);
+  assert.deepEqual([f.status, f.made, f.total, f.credits, f.flagged.length], ['failed', 0, 1, 13, 0], JSON.stringify(f));
+  assert.match(f.reason, /^만든 사진 2장이 검사에 걸려 붙이지 않았습니다\(칸은 비워 둠\)/);
   const s2 = await st();
-  assert.equal(s2.hf.length, 4, '걸린 칸만 2번 더 요청'); assert.equal(s2.fillChecks.length - checks0, 4, '검사 4번(첫 칸 3번 · 둘째 칸 1번)');
-  for (const h of s2.hf.slice(2)) {
-    assert.equal(h.path, IDEO, '장면이 글과 다르면 참고 실사 없이 Ideogram 4 로 글 내용만');
-    assert.equal(h.body.image_urls, undefined); assert.equal(h.body.image_url, undefined); assert.equal(h.body.aspect_ratio, '4:5');
-    assert.match(h.body.prompt, /^Photo taken on a phone during opening hours at a real place in South Korea that fits the scene below — a modern, clean, well-kept place/);
-    for (const re of [/Camera: 24mm lens, eye-level, handheld, level horizon/, /no brand color accents, no color grading, windows slightly overexposed/, /not old, worn, dirty or cluttered/,
-      /Nothing and nobody in the foreground/, /No people\./, /Scene to show \(Korean/]) assert.match(h.body.prompt, re);
-    // #227 정정 2 ④: 시설(근력 기구 → 헬스장)의 실제 마감·기구는 회사 자체 실사 AI 설명을 먼저(카페 사진 설명은 안 씀)
-    assert.match(h.body.prompt, /\nPlace: the gym\. Follow this company's own photos of it for finishes and equipment \(Korean descriptions\): .*(근력 기구가 놓인 구역|넓은 운동 공간)/);
-    // 다시 만들 때 '앞 결과가 걸린 까닭' 줄은 검사 답을 그대로 옮김(피하라는 뜻) — 그 줄을 뺀 나머지(장면·시설 설명)에 카페 사진 설명·예전 지시문 낱말이 없어야 함
-    assert.doesNotMatch(h.body.prompt.split('\n').filter((l) => !/attempt — the previous result was rejected/.test(l)).join('\n'), /카페 계산대|scuffed|fire extinguisher|sensor noise|documentation photo/);
-  }
-  assert.match(s2.hf[2].body.prompt, /Second attempt — the previous result was rejected because \(Korean\): 장면이 글과 다름/);
-  assert.match(s2.hf[3].body.prompt, /Third attempt — the previous result was rejected because \(Korean\): AI 티\(매끈함·색 보정\)/);
-  assert.equal(new Set(s2.hf.map((h) => h.idem)).size, 4, '다시 만들 때마다 다른 멱등 키');
-  assert.equal(f.flagged.length, 1, JSON.stringify(f)); assert.match(f.flagged[0].why, /^낡고 지저분해 보임·같은 색 소품 반복 — 바닥 얼룩·청록 소품 반복/); assert.match(f.flagged[0].where, /^\d장$/);
-  assert.equal(f.credits, 26, '편집 2장 + 다시 그린 2장(각 6.5)');
-  const jobs = (await fillOf(id)).jobs; const flagged = jobs.find((j) => j.flag);
-  assert.ok(flagged && flagged.tries === 2 && flagged.rejected.length === 2 && flagged.ref === null && flagged.model === IDEO, JSON.stringify(jobs));
+  assert.equal(s2.hf.length, 2, '걸린 칸을 1번만 다시'); assert.equal(s2.fillChecks.length - checks0, 2, '검사 2번');
+  assert.equal(s2.hf[1].path, QWEN, 'AI 티로 걸리면 같은 실사로 다시 고침');
+  assert.match(s2.hf[1].body.prompt, /Second attempt — the previous result was rejected because \(Korean\): AI 티\(매끈함·색 보정\)/);
+  assert.notEqual(s2.hf[0].idem, s2.hf[1].idem, '다시 만들 때마다 다른 멱등 키');
+  const [jb] = (await fillOf(id)).jobs;
+  assert.ok(jb.status === 'failed' && jb.tries === 1 && jb.rejected.length === 2 && !jb.fileId && !jb.flag, JSON.stringify(jb));
+  assert.match(jb.error, /^검사에 걸려 붙이지 않음\(칸은 비워 둠\) — 낡고 지저분해 보임·같은 색 소품 반복 — 바닥 얼룩·청록 소품 반복 · 다시 만들기는 1번까지/);
   const c4 = await cur(id);
-  assert.equal(c4.current_version, 4);
-  assert.match(c4.note, /^사진 생성 2장\(글과 맞는 같은 브랜드 실사가 없어 글 내용으로 1장 · 실사 편집 1장\)으로 빈 사진 칸을 채웠습니다/, c4.note);
-  assert.match(c4.note, /검사에 걸려 다시 만든 사진 2장/); assert.match(c4.note, /다시 만들기 필요 1장\(다시 만들어도 검사에 걸림\)/);
-  const g = gensOf(c4.quality);
-  assert.equal(g.length, 2); assert.ok(g.some((p) => p.photoId === flagged.fileId), '걸린 마지막 사진도 시안에 붙음');
-  const [fl] = await sql`select tags, description, meta from library_files where id = ${flagged.fileId}`;
-  assert.ok(fl.tags.includes('다시 만들기 필요') && fl.tags.includes('글로 생성') && !fl.tags.includes('쓰지않음'), fl.tags.join(','));
-  assert.match(fl.description, /검사에 걸렸지만 붙임\(다시 만들기 필요\): 낡고 지저분해 보임·같은 색 소품 반복/);
-  assert.deepEqual([fl.meta.gen.check.old, fl.meta.gen.check.accent, fl.meta.gen.check.cgi], [true, true, false]); assert.equal(fl.meta.gen.model, IDEO);
-  const rej = await sql`select tags, meta from library_files where id = any(${flagged.rejected}::uuid[])`;
-  assert.equal(rej.length, 2); assert.ok(rej.every((x) => x.tags.includes('쓰지않음')), '걸려서 다시 만든 사진은 쓰지않음');
-  assert.ok(rej.some((x) => x.meta.gen.check.scene === false) && rej.some((x) => x.meta.gen.check.fake === true));
-  const led = await sql`select credits::float8 as credits, note from mkt_credit_ledger where content_id = ${id} and version = 3 and credits > 0 order by id`;
-  assert.deepEqual(led.map((l) => l.note.replace(/\(\d장\)/, '')), ['실사 편집', '실사 편집', '실사풍 생성 — 다시 만듦', '실사풍 생성 — 다시 만듦'], JSON.stringify(led));
+  assert.equal(c4.current_version, 4, '붙인 사진이 없으니 새 버전 없음');
+  assert.ok(c4.quality.pages.every((p) => !p.photoId), '걸린 사진은 시안에 안 붙음 — 칸은 비워 둠');
+  const rej = await sql`select tags, meta from library_files where id = any(${jb.rejected}::uuid[])`;
+  assert.equal(rej.length, 2); assert.ok(rej.every((x) => x.tags.includes('쓰지않음') && !x.tags.includes('다시 만들기 필요')), '걸린 사진은 모두 쓰지않음');
+  assert.ok(rej.some((x) => x.meta.gen.check.fake === true) && rej.some((x) => x.meta.gen.check.old === true && x.meta.gen.check.accent === true));
+  const led = await sql`select credits::float8 as credits, note from mkt_credit_ledger where content_id = ${id} and version = 4 and credits > 0 order by id`;
+  assert.deepEqual(led.map((l) => l.note.replace(/\(\d장\)/, '')), ['실사 편집', '실사 편집 — 다시 만듦'], JSON.stringify(led));
   const d = await ctx.owner.ok('GET', `/api/marketing/contents/${id}`);
-  assert.deepEqual([d.fill.gens, d.fill.canRedo, d.fill.flagged.length], [2, true, 1], JSON.stringify(d.fill));
-  const rec = d.photoRecord.filter((x) => x.gen);
-  assert.ok(rec.some((x) => /^맞는 실사가 없어 생성 — 글과 맞는 같은 브랜드 실사가 없어 글 내용으로 실사풍/.test(x.why)) && rec.some((x) => /실사 편집/.test(x.why)), JSON.stringify(rec));
+  assert.deepEqual([d.fill.status, d.fill.gens, d.fill.canRedo, d.fill.canStart], ['failed', 0, false, true], JSON.stringify(d.fill));
+
+  // 장면이 글과 다르면 다시 만들지 않음(같은 글로 또 다른 장면 — 크레딧만 듦) · 다시 눌러도 이 시안에 생성 사진이 아직 없으니 1장
+  await ctl({ hfReset: true, hfPolls: 1, fillQueue: [{ scene: false, why: '카페 계산대 장면' }] });
+  const g1 = await act(id);
+  assert.deepEqual([g1.status, g1.total], ['generating', 1], JSON.stringify(g1));
+  const g2 = await settle(id);
+  assert.equal(g2.status, 'failed', JSON.stringify(g2)); assert.match(g2.reason, /^만든 사진 1장이 검사에 걸려 붙이지 않았습니다\(칸은 비워 둠\)/);
+  assert.equal((await st()).hf.length, 1, '장면이 다르면 다시 요청하지 않음');
+  const [jc] = (await fillOf(id)).jobs;
+  assert.ok(!jc.tries && jc.rejected.length === 1, JSON.stringify(jc)); assert.match(jc.error, /장면이 글과 다름.* · 장면이 글과 달라 다시 만들지 않음$/);
+  assert.equal((await cur(id)).current_version, 4);
+  // #227 정정 2 ④: 글 내용으로 새로 그릴 때 시설(헬스장)의 실제 마감·기구는 회사 자체 실사 설명을 먼저 — 지시문 줄 모양(장면이 달라 다시 그리던 길은 #235 로 없어짐)
+  const { placeLine } = await import('../../src/lib/mktFacilityLook.ts');
+  assert.equal(placeLine(['근력 기구 구역 소개'], ['근력 기구가 놓인 구역', '넓은 운동 공간']).line, "Place: the gym. Follow this company's own photos of it for finishes and equipment (Korean descriptions): 근력 기구가 놓인 구역 / 넓은 운동 공간");
 });
 
 test('#227 ③ 블로그: 생성 표지·본문 생성 사진을 빼고 표지만 다시 그림(본문 실사는 그대로) · 맞는 실사가 없으면 Ideogram 4 로 깨끗한 실제 시설 사진 · 뺄 생성 사진이 없으면 400', async () => {

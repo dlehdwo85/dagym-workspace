@@ -748,7 +748,7 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
   // #235 ⓑ 원고가 '[사진 n]' 줄로 고른 사진들(장면 순서) = 본문 사진(표지 바탕으로는 다시 안 씀) · 고른 사진이 없으면 예전처럼 1장
   const V = await import('./mktAutoVisual');
   let mediaIds: string[] = []; let visualNote = ''; let photoId: string | null = null; let bodyIds: string[] = []; let template: string | null = null; let photoIds: string[] = [];
-  let cover: { photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: 'face' | 'raw' | null; need?: 'gen' | null; skipped?: PickSum | null } = {}; // 188차 #621 시안 기록: 표지 사진 보정·영상 장면 · 295차 단색 표지
+  let cover: { photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: 'face' | 'raw' | null; need?: import('./mktAutoVisual').NeedKind | null; screenId?: string | null; skipped?: PickSum | null } = {}; // 188차 #621 시안 기록: 표지 사진 보정·영상 장면 · 295차 단색 표지
   if (V.serverVisual({ channel: c.channel, kind })) {
     try { const dv = await V.drawAutoVisual({ ...c, title: f.title, card: d.card }, q.body, d.photos?.length ? { bodyIds: d.photos } : {}); bodyIds = dv.bodyIds; mediaIds = [dv.fileId, ...bodyIds]; photoId = dv.photoId; template = dv.template; photoIds = dv.photoIds; cover = dv;
       visualNote = ` · 시안 서버 그리기(${[dv.templateLabel ? `틀: ${dv.templateLabel}` : '', dv.photoTitle ? `사진: ${dv.photoTitle}` : '브랜드 색 바탕'].filter(Boolean).join(' · ')})` + (dv.bodyTitle ? ` · 본문 사진: ${dv.bodyTitle}` : '') + V.coverNote(dv); }
@@ -757,7 +757,7 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
   // 요청 C §3-1·3-3(대표 10/25 22:20 '시안이 표지만 있다'): 표지 뒤 장 — 피드 = 카드뉴스 3~5장 · 스토리 = 3~5프레임(원고 AI 의 slides/frames, 없으면 본문 줄로) · 블로그 = 본문 실사가 3장이 안 되면 도표형 카드로 채움 → 못 미치면 승인함 대신 수정 요청
   let pages: import('./mktAutoVisual').CardPage[] | null = null;
   if (mediaIds.length && pagedKind(c)) {
-    try { const Q = await import('./mktQuality'); pages = V.pagesOf(kind, d.pages ?? null, q.body, Q.contactLine(factsOf(brand?.facts))); const ids = await V.drawPages({ ...c, title: f.title }, pages, { exclude: new Set([...(photoId ? [photoId] : []), ...photoIds, ...(cover.hold ? [cover.hold] : [])]) }); mediaIds = [...mediaIds, ...ids]; visualNote += ` · ${kind === 'story' ? '프레임' : '카드'} ${mediaIds.length}장${V.photoNote(pages)}`; }
+    try { const Q = await import('./mktQuality'); pages = V.pagesOf(kind, d.pages ?? null, q.body, Q.contactLine(factsOf(brand?.facts))); const ids = await V.drawPages({ ...c, title: f.title }, pages, { exclude: new Set([...(photoId ? [photoId] : []), ...photoIds, ...(cover.hold ? [cover.hold] : []), ...(cover.screenId ? [cover.screenId] : [])]) }); mediaIds = [...mediaIds, ...ids]; visualNote += ` · ${kind === 'story' ? '프레임' : '카드'} ${mediaIds.length}장${V.photoNote(pages)}`; }
     catch (e: any) { visualNote += ` · 장 그리기 실패: ${String(e?.message ?? e).slice(0, 80)}`; }
   }
   // 303차 #869: 도표형 카드(단색 바탕 + 글자)로 채우는 건 회사 설정 plain_fill 일 때만 — 기본은 채우지 않고 자료 요청(사진이 오면 다시 그림)
@@ -1360,7 +1360,7 @@ async function reviseText(c: any, comment: string, o: { text?: boolean; photo?: 
     if (repicked) tailNote = ` · 본문 사진 ${repicked}자리 다시 고름(한 영상·한 행동에서 1장)`;
     media = [drawn.fileId, ...tail];
     // 요청 C: 피드·스토리는 글이 바뀌었거나 장이 없으면 표지 뒤 장도 새 글로 다시(사진만 바꿀 때는 장 그대로) · 블로그는 표지+3장이 안 되면 도표형 카드로 채움
-    if ((c.auto || o.fresh) && pagedKind(c) && (body !== old || tail.length === 0)) { const Q = await import('./mktQuality'); pages = V.pagesOf(c.kind, pages, body, Q.contactLine(factsOf(brand?.facts))); media = [drawn.fileId, ...(await V.drawPages(c, pages, { exclude: new Set([...(drawn.photoId ? [drawn.photoId] : []), ...drawn.photoIds]) }))]; }
+    if ((c.auto || o.fresh) && pagedKind(c) && (body !== old || tail.length === 0)) { const Q = await import('./mktQuality'); pages = V.pagesOf(c.kind, pages, body, Q.contactLine(factsOf(brand?.facts))); media = [drawn.fileId, ...(await V.drawPages(c, pages, { exclude: new Set([...(drawn.photoId ? [drawn.photoId] : []), ...drawn.photoIds, ...(drawn.screenId ? [drawn.screenId] : [])]) }))]; }
     else if (c.auto && isBlog(c) && media.length < V.BLOG_AUTO_MEDIA && s.plain_fill) media = [...media, ...(await V.drawInfoCards(c, body, V.BLOG_AUTO_MEDIA - media.length).catch(() => [] as string[]))];
     visual = { by: 'server', fileId: drawn.fileId, at: new Date().toISOString(), photoId: drawn.photoId, rv: 3, tried: [...new Set([...tried, ...(drawn.photoId ? [drawn.photoId] : [])])].slice(-20), ...(media.length > 1 ? { bodyIds: media.slice(1) } : {}),
       ...(drawn.template ? { template: drawn.template } : {}), ...(drawn.photoIds.length > 1 ? { photoIds: drawn.photoIds } : {}), ...V.coverMark(drawn) };
@@ -1370,7 +1370,7 @@ async function reviseText(c: any, comment: string, o: { text?: boolean; photo?: 
     q.issues = left;
     // 289차 #814-2: 사진 요청이면 뒤쪽 사진(블로그 본문·카드 장)도 — 흔들림·브랜드 밖·겹침(+ '문구와 사진 불일치'면 그 자리 글과 안 맞는 사진)을 바꿈
     if (o.photo && media.length > 1 && repicked === null) {
-      const fx = await V.fixTail({ ...c, quality: { ...c.quality, ...(pages ? { pages } : {}) } }, { body, media_ids: media }, new Set([...(drawn.photoId ? [drawn.photoId] : []), ...drawn.photoIds]), { topic: photoAsks(comment).includes('mismatch') });
+      const fx = await V.fixTail({ ...c, quality: { ...c.quality, ...(pages ? { pages } : {}) } }, { body, media_ids: media }, new Set([...(drawn.photoId ? [drawn.photoId] : []), ...drawn.photoIds, ...(drawn.screenId ? [drawn.screenId] : [])]), { topic: photoAsks(comment).includes('mismatch') });
       if (fx) { media = [media[0], ...fx.ids]; if (fx.body) body = fx.body; if (fx.pages) pages = fx.pages; tailNote = ` · ${V.tailWhy(fx.why, isBlog(c) ? '본문' : c.kind === 'story' ? '프레임' : '카드')} 바꿈`; visual = { ...visual, ...(media.length > 1 ? { bodyIds: media.slice(1) } : {}) }; }
     }
     // 310차 보완: 장을 새로 안 그린 수정본도 예전 검정 행동 장은 흐린 사진 바탕으로(같은 글·같은 사진, AI 비용 0)

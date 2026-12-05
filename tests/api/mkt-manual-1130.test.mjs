@@ -82,14 +82,14 @@ test('A 자동 제작 일시정지 + 사진 생성 켬: [다시 만들기]는 �
   await sql`update mkt_contents set produce_at = now() + interval '30 days' where id = ${other}`;
 });
 
-test('A 사진 생성 꺼짐이면 [다시 만들기]도 예전처럼 사진 없는 장을 빼고 생성하지 않음', async () => {
+test('A 사진 생성 꺼짐이면 [다시 만들기]도 생성하지 않음 — 사진 없는 장은 글 카드(#235 빼지 않음)', async () => {
   await ctx.owner.ok('PUT', '/api/marketing/auto', { photoGen: false, autoPause: true });
   const id = await slot('수동짐 점심 운동', { days: 5 });
   await ctl({ anthropicReset: true, anthropicQueue: [feedDraft('점심 운동'), feedDraft('점심 운동')], hfReset: true });
   await regen(id);
   const c = await cur(id);
-  assert.ok((c.quality.pages ?? []).every((p) => p.photoId || p.role === 'cta'), JSON.stringify((c.quality.pages ?? []).map((p) => [p.role, !!p.photoId])));
-  assert.match(c.note, /사진 없는 장 \d장 뺌/);
+  assert.ok((c.quality.pages ?? []).every((p) => p.photoId || p.role === 'cta' || (p.card && p.need !== 'gen')), JSON.stringify((c.quality.pages ?? []).map((p) => [p.role, !!p.photoId, !!p.card])));
+  assert.match(c.note, /글 카드 \d장/); assert.doesNotMatch(c.note, /사진 없는 장 \d장 뺌/);
   assert.equal(c.quality.fill, undefined, '생성 안 함');
   assert.equal((await st()).hf.length, 0);
 });

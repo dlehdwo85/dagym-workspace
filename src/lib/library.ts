@@ -1188,7 +1188,9 @@ export async function adRefFiles(u: SessionUser, i: z.infer<typeof adRefInput>) 
       if (i.on) { // #231 여러 장 한 번에 넣을 때만 — 사람이 한 장씩 볼 사진
         const v = (f.vision && typeof f.vision === 'object' ? f.vision : {}) as { faces?: boolean; text?: string; caption?: string };
         if (v.faces === true) throw skip('faces', "얼굴이 나온 사진입니다 — 촬영·게시 동의를 확인했다면 그 사진의 [수정]에서 '광고참고' 태그를 하나씩 넣어 주세요");
-        if (f.conf_candidate || (f.security_suggested === 'confidential' && !f.security_confirmed)) throw skip('cand', "'기밀 후보' 자료입니다 — 대표가 등급을 정하거나 후보 표시를 지운 뒤 표시해 주세요");
+        // #235(대표 12/05 저녁 '현장사진은 허용합니다 — 검수 때 시안에서 보고 문제 있으면 얘기') = #231 1) (가): 옮기면서 붙은 '기밀 후보' 표시만 있는 사진은 넣음.
+        // 이름·본문 규칙이 기밀로 제안한 것(아직 확인 안 함)·얼굴·기밀 단어는 그대로 건너뜀
+        if (f.security_suggested === 'confidential' && !f.security_confirmed) throw skip('cand', "규칙이 '기밀'로 제안한 자료입니다 — 대표가 등급을 확인한 뒤 표시해 주세요");
         if (ruleSecurity(`${f.title ?? ''} ${f.file_name ?? ''} ${f.description ?? ''} ${v.text ?? ''} ${v.caption ?? ''}`, words)) throw skip('word', '이름·설명이나 사진 속 글자에 기밀 단어(비밀번호·계좌 등)가 있어 광고 참고로 쓰지 않습니다');
       }
       const cur: string[] = f.tags ?? [];

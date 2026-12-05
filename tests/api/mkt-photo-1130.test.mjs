@@ -75,18 +75,19 @@ test('G·C 첫 글이 쓴 실사는 다음 글에 다시 안 씀 · 자동화 �
   P.b = b;
 });
 
-test('B 쓸 실사가 바닥나면 다시 쓰지 않고 카드를 빼고 시안에 "사진 모자람"(뺀 장 글·안 쓴 수) · 자료 요청에 필요한 장면', async () => {
+// #235(대표 12/05 저녁): 맞는 실사가 없는 장은 빼지 않고 브랜드 색 글 카드로 — 장 수는 그대로, 판 메모에 '글 카드 n장', 자료 요청에 필요한 장면
+test('B 쓸 실사가 바닥나면 다시 쓰지 않고 그 장은 글 카드로(빼지 않음) · 판 메모 글 카드 수 · 자료 요청에 필요한 장면', async () => {
   const id = await slot('반복짐 주말 운동', 5);
   const c = await produce(id, '주말 운동');
   const uc = used(c);
   assert.deepEqual(uc.filter((x) => [...P.ua, ...used(P.b)].includes(x)), [], '앞 글들 사진 안 씀');
-  assert.notEqual(c.status, 'pending');
-  const short = (c.quality.issues ?? []).find((x) => x.startsWith('사진 모자람 — '));
-  assert.ok(short, JSON.stringify(c.quality.issues));
-  assert.match(short, /카드 글과 맞는 이 브랜드 실사가 없어 \d장을 뺐습니다: 「[^」]+」/);
-  assert.match(short, /아직 안 쓴 실사 \d+장 — 이 장면 사진을 자료실에 올리면 다시 채웁니다$/);
+  const pages = c.quality.pages ?? [];
+  assert.ok(pages.length >= 3 && pages.some((p) => p.card && !p.photoId), `빼지 않고 글 카드 — ${JSON.stringify(pages.map((p) => [p.role, !!p.photoId, !!p.card]))}`);
+  assert.equal(c.media_ids.length, 1 + pages.length, '표지 + 장 그대로');
+  assert.ok(!(c.quality.issues ?? []).some((x) => x.startsWith('사진 모자람 — ')), JSON.stringify(c.quality.issues));
+  assert.match(c.note, /글 카드 \d장/); assert.doesNotMatch(c.note, /사진 없는 장 \d장 뺌/);
   const [m] = await sql`select detail from mkt_material_requests where brand_id = ${P.brand} and status = 'requested' order by created_at desc limit 1`;
-  assert.match(m?.detail ?? '', /필요한 장면: 「/);
+  assert.match(m?.detail ?? '', /글 카드로 그렸습니다 — 필요한 장면: 「/);
 });
 
 test('G 휴지통에 넣은 글이 쓴 사진은 다시 쓸 수 있음(재고에 돌아옴)', async () => {

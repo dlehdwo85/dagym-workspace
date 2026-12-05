@@ -68,7 +68,7 @@ before(async () => {
 });
 after(async () => { srv?.proc.kill(); fake?.server.close(); await sql?.end(); });
 
-test('189차 ① 빈 칸 채우기(관리자 버튼): 참고 실사 한 번 올림 → 2칸 생성 제출(참고 사진 칸·비율·멱등 키) → 확인 → 그 칸만 사진으로 다시 그려 새 버전 · 원장 · 사진 기록 · 목록 응답', async () => {
+test('189차 ① 빈 칸 채우기(관리자 버튼): 참고 실사 한 번 올림 → 생성 제출(참고 사진 칸·비율·멱등 키) → 확인 → 그 칸만 사진으로 다시 그려 새 버전 · #235 처음 1장 · 다시 누르면 나머지 · 원장 · 사진 기록 · 목록 응답', async () => {
   const hf = await ctx.owner.ok('GET', '/api/platform/higgsfield');
   assert.equal(hf.models.find((m) => m.id === 'higgsfield-ai/soul/v2/standard').ref, 'image_url', '모델 표에 참고 사진 칸 저장');
   P.ref = await lib('참고브랜드 매장 전경.jpg', await normal(), { vision: V({ caption: '밝은 매장 전경', tags: ['매장', '전경'] }) });
@@ -85,12 +85,13 @@ test('189차 ① 빈 칸 채우기(관리자 버튼): 참고 실사 한 번 올�
   assert.equal((await ctx.staffA.client.ok('GET', `/api/marketing/contents/${id}`)).fill.canStart, false);
 
   await ctl({ hfReset: true, hfPolls: 1, hfMode: null });
+  // #235(대표 12/05 '켜더라도 한 시안에 1장 먼저'): 이 시안에 생성 사진이 아직 없으면 사람이 눌러도 1장 — 보고 괜찮으면 다시 눌러 나머지
   const f1 = await ctx.owner.ok('POST', `/api/marketing/contents/${id}/fill`, {});
-  assert.deepEqual([f1.status, f1.total, f1.made], ['generating', 2, 0], JSON.stringify(f1));
+  assert.deepEqual([f1.status, f1.total, f1.made], ['generating', 1, 0], JSON.stringify(f1));
   const s1 = await st();
   assert.equal(s1.hfUploads.length, 1, '같은 참고 사진은 한 번만 올림');
   assert.deepEqual([s1.hfUploads[0].contentType, s1.hfUploads[0].signed, s1.hfUploads[0].auth], ['image/jpeg', true, null], '받은 머리글 그대로 · 생성 서비스 키는 올리기 주소에 안 보냄');
-  assert.equal(s1.hf.length, 2);
+  assert.equal(s1.hf.length, 1);
   for (const h of s1.hf) {
     assert.equal(h.path, 'higgsfield-ai/soul/v2/standard');
     assert.equal(h.body.image_url, `${FAKE}/hf-files/${s1.hfUploads[0].id}.jpg`, '참고 사진 칸 = 올린 사진 주소');
@@ -100,20 +101,33 @@ test('189차 ① 빈 칸 채우기(관리자 버튼): 참고 실사 한 번 올�
     assert.match(h.body.prompt, /no brand color accents/); assert.doesNotMatch(h.body.prompt, /scuffed|fire extinguisher|sensor noise|slightly crooked|documentation photo/, '#227 정정 2: 낡은 흔적·거친 촬영 말 없음');
     assert.match(h.idem, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   }
-  assert.notEqual(s1.hf[0].idem, s1.hf[1].idem, '칸마다 다른 멱등 키');
   assert.equal((await fill(id)).status, 400, '생성 중에는 다시 시작 못 함');
   const f2 = await ctx.owner.ok('POST', `/api/marketing/contents/${id}/fill`, { action: 'check' });
   assert.deepEqual([f2.status, f2.made], ['generating', 0], '첫 확인은 아직 생성 중');
   assert.equal((await cur(id)).current_version, 1);
   const f3 = await ctx.owner.ok('POST', `/api/marketing/contents/${id}/fill`, { action: 'check' });
-  assert.deepEqual([f3.status, f3.made, f3.total, f3.credits, f3.empty, f3.by], ['done', 2, 2, 13, 1, 'manual'], JSON.stringify(f3));
+  assert.deepEqual([f3.status, f3.made, f3.total, f3.credits, f3.empty, f3.by], ['done', 1, 1, 6.5, 2, 'manual'], JSON.stringify(f3));
 
   const c2 = await cur(id);
   assert.deepEqual([c2.current_version, c2.status, c2.media_ids.length, c2.media_ids[0]], [2, 'pending', 5, c1.media_ids[0]], '표지는 그대로 · 장 4개 다시 그림');
-  assert.deepEqual(c2.quality.pages.map((p) => [!!p.photoId, !!p.gen, p.ref ?? null]), [[true, true, P.ref], [true, true, P.ref], [false, false, null], [false, false, null]], JSON.stringify(c2.quality.pages));
-  assert.deepEqual(c2.quality.visual.bodyIds, c2.media_ids.slice(1));
-  assert.match(c2.note, /^실사 참고 생성 2장으로 빈 사진 칸을 채웠습니다\(서버 그리기\) \(실사 0장 · 생성 2장/, c2.note);
-  const gens = gensOf(c2); P.gens = gens;
+  assert.deepEqual(c2.quality.pages.map((p) => [!!p.photoId, !!p.gen, p.ref ?? null]), [[true, true, P.ref], [false, false, null], [false, false, null], [false, false, null]], JSON.stringify(c2.quality.pages));
+  assert.match(c2.note, /^실사 참고 생성 1장으로 빈 사진 칸을 채웠습니다\(서버 그리기\) \(실사 0장 · 생성 1장/, c2.note);
+  // 두 번째 누름 = 나머지(사진 장이 절반이 될 때까지 — 표지 + 2장)
+  const d2 = await ctx.owner.ok('GET', `/api/marketing/contents/${id}`);
+  assert.deepEqual([d2.fill.empty, d2.fill.canStart], [2, true], JSON.stringify(d2.fill));
+  await ctl({ hfReset: true, hfPolls: 1, hfMode: null });
+  const f4 = await ctx.owner.ok('POST', `/api/marketing/contents/${id}/fill`, {});
+  assert.deepEqual([f4.status, f4.total], ['generating', 1], JSON.stringify(f4));
+  const s4 = await st();
+  assert.equal(s4.hf.length, 1); assert.notEqual(s4.hf[0].idem, s1.hf[0].idem, '칸마다 다른 멱등 키');
+  await ctx.owner.ok('POST', `/api/marketing/contents/${id}/fill`, { action: 'check' });
+  const f5 = await ctx.owner.ok('POST', `/api/marketing/contents/${id}/fill`, { action: 'check' });
+  assert.deepEqual([f5.status, f5.made, f5.total, f5.credits, f5.empty], ['done', 1, 1, 6.5, 1], JSON.stringify(f5));
+  const c3 = await cur(id);
+  assert.deepEqual([c3.current_version, c3.status, c3.media_ids.length, c3.media_ids[0]], [3, 'pending', 5, c1.media_ids[0]]);
+  assert.deepEqual(c3.quality.pages.map((p) => [!!p.photoId, !!p.gen, p.ref ?? null]), [[true, true, P.ref], [true, true, P.ref], [false, false, null], [false, false, null]], JSON.stringify(c3.quality.pages));
+  assert.deepEqual(c3.quality.visual.bodyIds, c3.media_ids.slice(1));
+  const gens = gensOf(c3); P.gens = gens;
   const files = await sql`select id, source, folder, space, tags, meta, mime_type, description from library_files where id = any(${gens}::uuid[])`;
   assert.equal(files.length, 2);
   for (const f of files) {
@@ -122,10 +136,10 @@ test('189차 ① 빈 칸 채우기(관리자 버튼): 참고 실사 한 번 올�
     assert.deepEqual([f.meta.gen.kind, f.meta.gen.ref, f.meta.gen.contentId], ['fill', P.ref, id]);
     assert.match(f.description, /참고: 참고브랜드 매장 전경\.jpg/);
   }
-  const [slide] = await sql`select description from library_files where id = ${c2.media_ids[1]}`;
+  const [slide] = await sql`select description from library_files where id = ${c3.media_ids[1]}`;
   assert.match(slide.description, /\(AI 생성·실사 참고\)/, '그린 장 설명에 생성 사진 표시');
   const led = await sql`select kind, credits::float8 as credits, version, note, created_by from mkt_credit_ledger where content_id = ${id} and credits > 0 order by id`;
-  assert.deepEqual(led.map((l) => [l.kind, l.credits, l.version, l.note]), [['generate_image', 6.5, 1, '실사 참고 생성(2장)'], ['generate_image', 6.5, 1, '실사 참고 생성(3장)']]);
+  assert.deepEqual(led.map((l) => [l.kind, l.credits, l.version, l.note]), [['generate_image', 6.5, 1, '실사 참고 생성(2장)'], ['generate_image', 6.5, 2, '실사 참고 생성(3장)']]);
   const [au] = await sql`select actor_id, detail from audit_logs where action = 'mkt.photo_fill' and target_id = ${id}`;
   assert.equal(au?.actor_id, ctx.ownerId, '수동 시작은 누가 눌렀는지 감사 기록');
 
@@ -143,19 +157,19 @@ test('189차 ① 빈 칸 채우기(관리자 버튼): 참고 실사 한 번 올�
 });
 
 test('189차 ② 주간 크레딧 한도(진행 중 생성도 셈) · 표지 칸도 채움 · 그사이 글이 바뀌면 붙이지 않음(사진은 자료실에 남음)', async () => {
-  await ctx.owner.ok('PUT', '/api/marketing/auto', { weeklyCredits: 26 }); // 이번 주 13 썼음 → 2장 더
+  await ctx.owner.ok('PUT', '/api/marketing/auto', { weeklyCredits: 20 }); // 이번 주 13 썼음 → 1장(6.5) 더
   await ctl({ hfReset: true, hfPolls: 0 });
   const b = await slot(P.brand, '참고브랜드 주말 운영 안내', { at: day(5) });
   const cb = await produce(b, '주말 운영 안내', SLIDES('주말 운영 안내'));
   assert.equal(cb.quality.visual.photoId ?? null, null, '가까운 같은 브랜드 글이 쓴 실사·생성 사진은 표지에도 안 씀 → 색 바탕');
   const fb = await ctx.owner.ok('POST', `/api/marketing/contents/${b}/fill`, {});
-  assert.deepEqual([fb.status, fb.total, fb.empty], ['generating', 2, 4], JSON.stringify(fb));
+  assert.deepEqual([fb.status, fb.total, fb.empty], ['generating', 1, 4], JSON.stringify(fb)); // #235 처음 1장 = 표지
   const c = await slot(P.brand, '참고브랜드 새벽 운영 안내', { at: day(8) });
   await produce(c, '새벽 운영 안내', SLIDES('새벽 운영 안내'));
   const lim = await fill(c);
-  assert.equal(lim.status, 400); assert.match(lim.body.error.message, /크레딧 한도/, '진행 중인 2장(13)까지 세면 한도 26 꽉 참');
+  assert.equal(lim.status, 400); assert.match(lim.body.error.message, /크레딧 한도/, '진행 중인 1장(6.5)까지 세면 한도 20 안에 더 못 넣음');
   assert.equal((await cur(c)).quality.fill, undefined, '한도로 건너뛴 것은 기록하지 않음(한도가 늘면 다시)');
-  const sb = await st(); assert.equal(sb.hf.length, 2, '한도 넘는 제출 없음');
+  const sb = await st(); assert.equal(sb.hf.length, 1, '한도 넘는 제출 없음');
   assert.equal(sb.hf[0].path, 'ideogram/v4.0'); assert.equal(sb.hf[0].body.aspect_ratio, '4:5', '#227 참고 없이 새로 그리는 칸 = Ideogram 4(4:5 그대로)');
   const fb2 = await ctx.owner.ok('POST', `/api/marketing/contents/${b}/fill`, { action: 'check' });
   assert.equal(fb2.status, 'done', JSON.stringify(fb2));
@@ -164,9 +178,9 @@ test('189차 ② 주간 크레딧 한도(진행 중 생성도 셈) · 표지 칸
   assert.notEqual(cb2.media_ids[0], cb.media_ids[0], '표지를 생성 사진으로 다시 그림');
   assert.deepEqual([cb2.quality.visual.gen, cb2.quality.visual.ref], [true, null], '#227: 장 글(주말 운영 안내)과 맞는 실사가 없어 참고 없이 Ideogram — 참고 실사 기록 없음');
   assert.ok(cb2.quality.visual.photoId && !P.gens.includes(cb2.quality.visual.photoId));
-  assert.deepEqual(cb2.quality.pages.map((p) => !!p.gen), [true, false, false, false], '2장까지 — 표지 + 첫 장');
+  assert.deepEqual(cb2.quality.pages.map((p) => !!p.gen), [false, false, false, false], '#235 처음 1장 — 표지만');
   const rec = (await ctx.owner.ok('GET', `/api/marketing/contents/${b}`)).photoRecord;
-  assert.deepEqual([rec[0].where, !!rec[0].gen, !!rec[1].gen], ['표지', true, true]);
+  assert.deepEqual([rec[0].where, !!rec[0].gen, !!rec[1].gen], ['표지', true, false]);
 
   // 그사이 사람이 수정본을 올리면(현재 버전이 바뀜) 생성 사진을 붙이지 않음 — 생성 사진은 자료실에 남고 원장에도 남음
   await ctx.owner.ok('PUT', '/api/marketing/auto', { weeklyCredits: null });
@@ -181,7 +195,7 @@ test('189차 ② 주간 크레딧 한도(진행 중 생성도 셈) · 표지 칸
   const c3 = await cur(c);
   assert.deepEqual([c3.current_version, c3.note], [2, '직접 수정'], '사람이 올린 버전 그대로');
   const left = await sql`select id from library_files where source = 'ai_ref' and meta->'gen'->>'contentId' = ${c}`;
-  assert.equal(left.length, 3, '만든 사진은 자료실에 남음 — 296차: 5장 중 절반(3장)이 되게 표지 + 장 2');
+  assert.equal(left.length, 1, '만든 사진은 자료실에 남음 — #235 처음 1장(표지)');
 });
 
 test('189차 ③(#225·#227 정정) 참고 실사 없음(얼굴 사진만) → Ideogram 4 로 글 내용만으로 깨끗한 실제 시설 사진 생성(참고 사진 안 올림) · 생성 연동 꺼짐 · 모델 표 참고 사진 칸 형식 검사', async () => {
@@ -251,9 +265,9 @@ test('189차 ④ 회사 설정 \'사진이 모자라면 실사 참고로 생성\
   await tick();
   const g2 = await cur(g);
   assert.deepEqual([g2.quality.fill.status, g2.current_version], ['done', 2], JSON.stringify(g2.quality.fill));
-  assert.equal(g2.quality.fill.jobs.length, 3, '296차: 5장 중 절반(3장)이 되게 — 표지 + 장 2');
+  assert.equal(g2.quality.fill.jobs.length, 1, '#235 정기 실행은 한 시안에 1장');
   const mine = await sql`select id from library_files where source = 'ai_ref' and meta->'gen'->>'contentId' = ${g}`;
-  assert.equal(mine.length, 3, '이 글을 위해 만든 사진 3장');
+  assert.equal(mine.length, 1, '이 글을 위해 만든 사진 1장');
   // 앞서 만들고 안 붙인(그사이 글이 바뀐) 생성 사진은 실사가 모자랄 때 다시 씀(새로 만들기 전에) — 사진 기록에 '생성'으로
   const reused = gensOf(g2).filter((x) => !mine.some((m) => m.id === x));
   if (reused.length) { const rs = await sql`select meta->'gen'->>'contentId' as c from library_files where id = any(${reused}::uuid[])`; assert.ok(rs.every((r) => r.c && r.c !== g), JSON.stringify(rs)); }
@@ -341,13 +355,20 @@ test('#225 ⑦ 블로그: 대표 이미지(사진 없음) + 본문 사진 3장 �
   const d0 = await ctx.owner.ok('GET', `/api/marketing/contents/${c.id}`);
   assert.deepEqual([d0.fill.empty, d0.fill.canStart], [4, true], JSON.stringify(d0.fill));
   await ctl({ hfReset: true, hfPolls: 1 });
+  // #235 처음 1장(대표 이미지 1:1) → 다시 누르면 본문 3장(4:3)
   const f1 = await ctx.owner.ok('POST', `/api/marketing/contents/${c.id}/fill`, {});
-  assert.deepEqual([f1.status, f1.total], ['generating', 4], JSON.stringify(f1));
+  assert.deepEqual([f1.status, f1.total], ['generating', 1], JSON.stringify(f1));
+  assert.deepEqual((await st()).hf.map((h) => h.body.aspect_ratio), ['1:1'], '대표 이미지 1:1');
+  await ctx.owner.ok('POST', `/api/marketing/contents/${c.id}/fill`, { action: 'check' });
+  assert.equal((await ctx.owner.ok('POST', `/api/marketing/contents/${c.id}/fill`, { action: 'check' })).status, 'done');
+  await ctl({ hfReset: true, hfPolls: 1 });
+  const f1b = await ctx.owner.ok('POST', `/api/marketing/contents/${c.id}/fill`, {});
+  assert.deepEqual([f1b.status, f1b.total], ['generating', 3], JSON.stringify(f1b));
   const s = await st();
-  assert.deepEqual(s.hf.map((h) => h.body.aspect_ratio), ['1:1', '4:3', '4:3', '4:3'], '대표 이미지 1:1 · 본문 4:3');
-  assert.match(s.hf[1].body.prompt, /Scene to show \(Korean[^)]*\): 아침 운동 시간/);
-  assert.match(s.hf[2].body.prompt, /Scene to show \(Korean[^)]*\): 스트레칭 공간/);
-  assert.match(s.hf[3].body.prompt, /Scene to show \(Korean[^)]*\): 상담 안내/);
+  assert.deepEqual(s.hf.map((h) => h.body.aspect_ratio), ['4:3', '4:3', '4:3'], '본문 4:3');
+  assert.match(s.hf[0].body.prompt, /Scene to show \(Korean[^)]*\): 아침 운동 시간/);
+  assert.match(s.hf[1].body.prompt, /Scene to show \(Korean[^)]*\): 스트레칭 공간/);
+  assert.match(s.hf[2].body.prompt, /Scene to show \(Korean[^)]*\): 상담 안내/);
   assert.ok(s.hf.every((h) => !h.body.prompt.includes('[사진')), '사진 자리 줄은 주제에서 뺌');
   await ctx.owner.ok('POST', `/api/marketing/contents/${c.id}/fill`, { action: 'check' });
   const f2 = await ctx.owner.ok('POST', `/api/marketing/contents/${c.id}/fill`, { action: 'check' });
@@ -356,7 +377,7 @@ test('#225 ⑦ 블로그: 대표 이미지(사진 없음) + 본문 사진 3장 �
   const gens = (await sql`select id::text from library_files where source = 'ai_ref' and meta->'gen'->>'contentId' = ${c.id}`).map((r) => r.id);
   assert.equal(gens.length, 4);
   const media = v.media_ids.map(String);
-  assert.deepEqual([v.current_version, media.length], [2, 4], '대표 이미지 + 본문 사진 3장');
+  assert.deepEqual([v.current_version, media.length], [3, 4], '대표 이미지 + 본문 사진 3장');
   assert.ok(media.slice(1).every((x) => gens.includes(x)), '본문 = 생성 사진(도표형 카드 대신)');
   assert.ok(!media.includes(card) && media[0] !== cover, '도표 카드 빠짐 · 대표 이미지는 생성 사진으로 다시 그림');
   assert.ok(gens.includes(v.quality.visual.photoId), JSON.stringify(v.quality.visual));

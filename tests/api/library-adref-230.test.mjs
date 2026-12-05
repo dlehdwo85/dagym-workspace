@@ -103,7 +103,7 @@ describe('#230 자료실 광고 참고 여러 장 표시', () => {
     assert.equal((await ctx.owner.req('POST', '/api/library/ad-ref', { ids: [F.p1] })).status, 400, 'on 빠짐');
   });
 
-  test('#231 넣을 때: 얼굴·기밀 후보(옮긴 자료·규칙 제안 미확인)·기밀 단어(사진 속 글자) 사진은 건너뜀(까닭) · 등급 확인·후보 표시 지우면 됨 · 한 장씩 [수정]과 빼기는 됨', async () => {
+  test('#231·#235 넣을 때: 얼굴·규칙 기밀 제안 미확인·기밀 단어(사진 속 글자) 사진은 건너뜀(까닭) · 옮기며 붙은 기밀 후보 표시만 있는 현장 사진은 넣음(대표 12/05 (가)) · 등급 확인하면 됨 · 한 장씩 [수정]과 빼기는 됨', async () => {
     const dir = { folder: '운영/현장 사진' };
     const [{ tenant }] = await sql`select tenant from library_files where id = ${F.p1}`;
     const [mv] = await sql`insert into library_folder_moves (tenant, created_by, folder, from_scope, to_scope) values (${tenant}, ${ctx.ownerId}, '운영', 'company', 'team') returning id`;
@@ -116,19 +116,25 @@ describe('#230 자료실 광고 참고 여러 장 표시', () => {
     const word = await photo(ctx.owner, '골프 시뮬레이터 화면.jpg', dir);
     await sql`update library_files set security_suggested = null, vision = ${sql.json({ kind: 'photo', text: '관리자 비밀번호 0000', caption: '시뮬레이터 설정 화면' })} where id = ${word}`;
     const ok = await photo(ctx.owner, '스트레칭 구역.jpg', dir);
-    const r = await (await adRef(ctx.owner, [face, cand, sugg, word, ok], true)).body;
-    assert.equal(r.done, 1, JSON.stringify(r));
+    // 옮기며 붙은 후보 표시 + 얼굴이 나온 사진은 얼굴 때문에 건너뜀(후보 표시를 풀어도 얼굴·단어 검사는 그대로)
+    const candFace = await photo(ctx.owner, '기구 배치 2.jpg', dir);
+    await sql`update library_files set conf_candidate = ${mv.id}, vision = ${sql.json({ kind: 'photo', faces: true, people: 1 })} where id = ${candFace}`;
+    const r = await (await adRef(ctx.owner, [face, cand, sugg, word, ok, candFace], true)).body;
+    assert.equal(r.done, 2, JSON.stringify(r));
     const k = Object.fromEntries(r.skipped.map((s) => [s.id, s]));
     assert.equal(k[face].kind, 'faces'); assert.match(k[face].reason, /얼굴이 나온 사진.*\[수정\]/);
-    assert.equal(k[cand].kind, 'cand'); assert.equal(k[sugg].kind, 'cand'); assert.match(k[cand].reason, /기밀 후보/);
+    assert.equal(k[candFace].kind, 'faces');
+    assert.ok(!k[cand], '옮기며 붙은 기밀 후보 표시만 있는 현장 사진은 넣음(#235 (가))');
+    assert.equal(k[sugg].kind, 'cand'); assert.match(k[sugg].reason, /규칙이 '기밀'로 제안/);
     assert.equal(k[word].kind, 'word'); assert.match(k[word].reason, /기밀 단어/);
-    for (const id of [face, cand, sugg, word]) assert.ok(!(await tags(id)).includes('광고참고'), `건너뛴 사진은 그대로 ${id}`);
+    for (const id of [face, sugg, word, candFace]) assert.ok(!(await tags(id)).includes('광고참고'), `건너뛴 사진은 그대로 ${id}`);
     assert.ok((await tags(ok)).includes('광고참고'));
-    // 대표가 등급을 확인하면(같은 등급 저장 = 확인) · 후보 표시를 지우면 됨
+    assert.ok((await tags(cand)).includes('광고참고'));
+    assert.ok((await sql`select conf_candidate from library_files where id = ${cand}`)[0].conf_candidate, '후보 표시는 그대로 — 등급은 대표가 정함');
+    // 대표가 등급을 확인하면(같은 등급 저장 = 확인) 됨
     await ctx.owner.ok('PATCH', `/api/library/${sugg}`, { security: 'internal' });
-    await sql`update library_files set conf_candidate = null where id = ${cand}`;
-    const again = await (await adRef(ctx.owner, [sugg, cand], true)).body;
-    assert.equal(again.done, 2, JSON.stringify(again));
+    const again = await (await adRef(ctx.owner, [sugg], true)).body;
+    assert.equal(again.done, 1, JSON.stringify(again));
     // 얼굴 사진: 동의를 확인했다면 한 장씩 [수정]에서 넣음(막지 않음) · 여러 장 빼기는 언제나
     await ctx.owner.ok('PATCH', `/api/library/${face}`, { tags: ['광고참고'] });
     assert.ok((await tags(face)).includes('광고참고'));
