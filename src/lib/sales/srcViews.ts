@@ -13,7 +13,7 @@ import { BASE_ONLY_TBLS, hubTabsOn, ownsMoved } from './hubTabs';
 import { LEAD_STAGES, stageName } from './terms';
 import { sourceAsOf } from './collectors/store';
 import { briefingLine, briefingOf, termsLine, termsRows } from './bidTerms';
-import { eligView, qualGaps } from './eligibilityText';
+import { eligView, PRESPEC_WAIT_DAYS, qualGaps } from './eligibilityText';
 import { sidoIn } from './region';
 import { judgeSet, judgeWords, likePatterns, ownsJudge, plainNotice, tenantJudgeRow } from './tenantJudge';
 
@@ -255,8 +255,8 @@ export function prespecRank(o: { title: unknown; work: unknown; classification: 
 }
 /** #233: 화면으로 보내는 원본 줄에서 규격서 앞부분(AI 판단 재료, 900자)은 뺌 — 화면은 쓰지 않음 */
 const leanRaw = (x: any) => (x?.pre_spec?.head ? { ...x, pre_spec: { ...x.pre_spec, head: undefined } } : x);
-/** #228: 의견 마감이 지나도 본공고가 수집될 때까지 '본공고 대기'로 진행 중에 남기는 날수(그 뒤에는 [전체]·[사전규격] 기록으로만) */
-const PRE_WAIT_DAYS = 60;
+/** #228: 의견 마감이 지나도 본공고가 수집될 때까지 '본공고 대기'로 진행 중에 남기는 날수(그 뒤에는 [전체]·[사전규격] 기록으로만) — #237 규격서 읽기·AI 판단과 같은 값 */
+const PRE_WAIT_DAYS = PRESPEC_WAIT_DAYS;
 
 export async function salesView(u: SessionUser, view: string, q: { q?: string; id?: string; status?: string; tab?: string; day?: string; from?: string; to?: string; biz?: string; sort?: string; box?: string; region?: string; hh?: string; period?: string; my?: string; trace?: string[] }) {
   await assertSpace(u, 'sales');

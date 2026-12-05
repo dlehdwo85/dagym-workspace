@@ -3,14 +3,16 @@
 // 규칙은 제목·규격서의 낱말을 보므로 낱말만 겹치는 다른 업종(정보보안 관제·행사 대행·홍보·차량 임차·교육 대행 등)을 '할 수 있는 일'로 너그럽게 봤다.
 // - 기준: 기본 회사(공용 공고 줄의 판정을 쓰는 회사)의 관심 사업(이름·낱말) + 회사 프로필(업종·관심 분야·하지 않는 일·보유 인증·소개) — 코드에 회사 이름을 적지 않음
 // - 저장: 공용 공고 줄 pre_ai(지문 sig = 공고 글 + 회사 기준이 바뀔 때만 다시) · 다른 회사에는 보이지 않음(tenantJudge.plainNotice)
-// - 비용: 회사 AI 한도 밖 '시스템 몫'(사용량 이름 sales_prespec_ai, 자동 수집 안전 상한만) · 공고당 한 번 · 실패는 20시간 뒤 3번까지
+// - 비용: 회사 AI 한도 밖 '시스템 몫'(사용량 이름 sales_prespec_ai, 자동 수집 안전 상한만) · 공고당 보통 한 번(규격서를 읽기 전이면 사업명·분류로 먼저, 규격서를 읽으면 한 번 더 — 최대 두 번) · 실패는 20시간 뒤 3번까지
 // - 끄기: SALES_PRESPEC_AI=off · 정기 실행(eligibilityTick)이 규격서 읽기 뒤 남은 시간에 한 번에 SALES_PRESPEC_AI_MAX(기본 8)건
+// #237(데스크톱 12/05 '64건 중 4건만 AI 판단 · 제목만으로도 보안관제·라이선스·셔틀버스 임차는 걸러질 것'): 규격서를 읽기 전 줄도 사업명·분류로 판단 ·
+//   진행 중 목록의 '본공고 대기'(의견 마감 지남·60일 안)도 판단 · 의견 받는 중을 먼저
 import { createHash, randomUUID } from 'node:crypto';
 import { db, type Sql } from '../db';
 import { aiEnabled, anthropicProvider, costUsd, type AiProvider } from '../ai/provider';
 import { tenantOf } from '../types';
 import { jsonOf } from './eligibilityAi';
-import { isPrespecRow, jsonSafe } from './eligibilityText';
+import { isPrespecRow, jsonSafe, PRESPEC_WAIT_DAYS } from './eligibilityText';
 import { preJudge, type PreAi, type PreSpec } from './prespecJudge';
 
 type Row = Record<string, any>;
@@ -50,7 +52,8 @@ export function noticeText(row: Row): string {
     one(row.issuer ?? row.demand_agency) ? `발주·수요기관: ${one(row.issuer ?? row.demand_agency).slice(0, 80)}` : '',
     one(row.bid_category) ? `분류: ${one(row.bid_category).slice(0, 60)}` : '',
     one(row.task_scope) ? `과업 범위: ${one(row.task_scope).slice(0, 300)}` : '',
-    s && !s.error && s.head ? `규격서 앞부분: ${one(s.head).slice(0, 900)}` : s?.error ? `(규격서: ${s.error} — 사업명·분류로만 판단)` : '(규격서 아직 안 읽음 — 사업명·분류로만 판단)',
+    // #237: 규격서를 아직 안 읽었거나 못 읽은 경우는 같은 글 — 제목으로 먼저 판단한 뒤 읽기에 실패해도 지문이 같아 다시 부르지 않음(읽으면 앞부분이 붙어 다시 판단)
+    s && !s.error && s.head ? `규격서 앞부분: ${one(s.head).slice(0, 900)}` : '(규격서 본문 없음 — 사업명·분류로만 판단)',
     s && !s.error && s.quals?.length ? `걸릴 자격·면허: ${s.quals.join(' · ')}` : '',
   ].filter(Boolean).join('\n');
 }
@@ -114,22 +117,27 @@ async function ruleCanOf() {
 }
 
 /**
- * 정기 실행(eligibilityTick 끝) — 규격서를 읽은(또는 못 읽은 까닭이 남은) 열린 관련 사전규격 중 규칙이 yes·check 로 본 것을
- * 의견 마감 임박순으로 max 건까지(deadline 시각 전까지). 같은 공고번호의 다른 줄에도 같은 결과
+ * 정기 실행(eligibilityTick 끝) — 관련 사전규격(의견 받는 중 + '본공고 대기' 60일 안) 중 규칙이 yes·check 로 본 것을 max 건까지(deadline 시각 전까지).
+ * 순서: 의견 받는 중 먼저(마감 임박순) → 본공고 대기(최근 것부터), 같은 묶음에서는 규격서를 읽은 줄 먼저. 규격서를 읽기 전 줄은 사업명·분류로(#237). 같은 공고번호의 다른 줄에도 같은 결과
  */
 export async function prespecAiTick(o: { deadline: number; max?: number; today: string }): Promise<{ due: number; done: number; related: number; unrelated: number; tried: string[]; skipped?: string }> {
   const off = prespecAiOff(); if (off) return { due: 0, done: 0, related: 0, unrelated: 0, tried: [], skipped: off };
   const sql = db(); const max = o.max ?? (Number(process.env.SALES_PRESPEC_AI_MAX) || 8);
+  const since = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(Date.parse(`${o.today}T12:00:00+09:00`) - PRESPEC_WAIT_DAYS * 864e5));
   const rows = await sql<{ src_id: string; row: Row }[]>`select src_id, row from sales_src_rows where scope = 'global' and tbl = 'procurement_notices' and not gone
-    and coalesce(row->>'related', 'false') = 'true' and (row ? 'pre_spec')
+    and coalesce(row->>'related', 'false') = 'true'
     and (coalesce(row->>'source_type', '') ~* 'prespec|_pre$|^pre$|사전' or coalesce(row->>'notice_type', '') ~ '사전')
-    and left(coalesce(row->>'deadline_at', ''), 10) >= ${o.today} and coalesce(row->>'current_status', '') !~ '취소'
-    order by row->>'deadline_at' asc limit 300`;
+    and left(coalesce(row->>'deadline_at', ''), 10) >= ${since} and coalesce(row->>'current_status', '') !~ '취소'
+    order by row->>'deadline_at' asc limit 400`;
+  const day = (r: { row: Row }) => String(r.row.deadline_at ?? '').slice(0, 10);
+  const read = (r: { row: Row }) => { const ps = r.row.pre_spec as PreSpec | null | undefined; return !!ps && (!!ps.error || 'head' in ps); };
+  rows.sort((a, b) => { const ao = day(a) >= o.today, bo = day(b) >= o.today; if (ao !== bo) return ao ? -1 : 1;
+    if (read(a) !== read(b)) return read(a) ? -1 : 1;
+    return ao ? String(a.row.deadline_at).localeCompare(String(b.row.deadline_at)) : String(b.row.deadline_at).localeCompare(String(a.row.deadline_at)); });
   const basis = await companyBasis(BASE, sql); const canOf = await ruleCanOf();
   const seen = new Set<string>(); const due: { src_id: string; row: Row }[] = [];
   for (const r of rows) {
-    if (!isPrespecRow(r.row)) continue;
-    const ps = r.row.pre_spec as PreSpec | null; if (!ps || (!ps.error && !('head' in ps))) continue; // 규격서 앞부분을 저장하기 전 줄은 다시 읽은 뒤에(두 번 부르지 않게)
+    if (!isPrespecRow(r.row)) continue; // #237: 규격서를 읽기 전 줄도 사업명·분류로(읽으면 앞부분이 붙어 지문이 바뀌어 한 번 더)
     const k = `${r.row.source_type}:${r.row.source_external_id ?? r.src_id}`; if (seen.has(k)) continue; seen.add(k);
     const can = canOf(r.row); if (can !== 'yes' && can !== 'check') continue;
     if (prespecAiDue(r.row.pre_ai as PreAi | undefined, aiSig(r.row, basis))) due.push(r);

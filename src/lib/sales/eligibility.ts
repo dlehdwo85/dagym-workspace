@@ -4,7 +4,7 @@
 import { sha256 } from '../crypto';
 import { db } from '../db';
 import { extractTextResult, unzip } from '../textExtract';
-import { aiLongDue, apiExtra, commonOnly, docDeadline, eligibilityItems, eligibilityLine, eligibilitySection, isPrespecRow, jsonSafe, lineOf, needsAiItems, SEC_LONG, SEC_MAX, textSig, type EligAi, type EligItem } from './eligibilityText';
+import { aiLongDue, apiExtra, commonOnly, docDeadline, eligibilityItems, eligibilityLine, eligibilitySection, isPrespecRow, jsonSafe, lineOf, needsAiItems, PRESPEC_WAIT_DAYS, SEC_LONG, SEC_MAX, textSig, type EligAi, type EligItem } from './eligibilityText';
 import { specOf, type PreSpec } from './prespecJudge';
 import { visionRead, type PhotoDoc } from './eligibilityVision';
 import { sourceFiles, type SrcFile } from './files';
@@ -126,7 +126,9 @@ export async function readEligibility(id: string, opt: { maxFiles?: number; visi
   // 350차 #938: 원천 첨부에서 못 찾았으면(첨부 없음 포함) 이 공고의 자료실 사본·업무에 올린 공고문에서
   const st0 = String(row.source_type ?? ''), ext0 = String(row.source_external_id ?? '');
   const groupIds = [id, ...(st0 && ext0 ? (await sql<{ src_id: string }[]>`select src_id from sales_src_rows where scope = 'global' and tbl = 'procurement_notices' and src_id <> ${id} and row->>'source_type' = ${st0} and row->>'source_external_id' = ${ext0}`).map((x) => x.src_id) : [])];
-  const local = await localDocs(sql, groupIds); const ldocs = local.map((d) => d.id);
+  const local = await localDocs(sql, groupIds);
+  // #237: 본 문서 id 는 전부(읽을 후보는 4개까지라도) — 4개만 저장하면 정기 실행의 '새 문서 생김' 비교(localDocIds, 개수 제한 없음)가 늘 참이라 같은 공고를 15분마다 다시 읽었음
+  const ldocs = [...new Set([...local.map((d) => d.id), ...[...(await localDocIds(sql, groupIds)).values()].flat()])];
   if (!found) for (const d of local) {
     try {
       let text = d.text;
@@ -243,13 +245,32 @@ export function eligibilityDue(r: Row, now = Date.now(), ldocIds?: string[]): bo
 /** 258차(로컬 10/29 09:20 ⓑ): 마감일 칸이 빈 관련 공고도 목록 '진행 중'에 보이므로 읽음 — 원천 목록에서 최근 30일 안에 본 것만(오래 안 보인 줄은 빼고) */
 const NO_DEADLINE_DAYS = 30;
 const seenSince = (today: string) => kstDay(new Date(Date.parse(`${today}T12:00:00+09:00`) - NO_DEADLINE_DAYS * 864e5));
+/** #237: '본공고 대기' 창의 첫날 — 의견 마감이 이날 이후인 사전규격은 화면 진행 중 카드에 남으므로 규격서도 읽음 */
+export const preWaitSince = (today: string) => kstDay(new Date(Date.parse(`${today}T12:00:00+09:00`) - PRESPEC_WAIT_DAYS * 864e5));
+/** 같은 공고번호 줄은 한 번 — 정기 실행·사전규격 읽기가 같은 열쇠를 씀 */
+const keyOf = (r: { src_id: string; row: Row }) => (r.row.source_type && r.row.source_external_id ? `${r.row.source_type}:${r.row.source_external_id}` : r.src_id);
+/**
+ * #237(데스크톱 12/05 '규격서를 읽은 것이 5건 — 하룻밤 지나도 그대로'): 규격서를 읽을 사전규격.
+ * 예전에는 의견 마감이 오늘 이후인 것만 읽어, 진행 중 목록에 '본공고 대기'로 남는 사전규격(의견 마감 지남·60일 안·본공고 아직 없음)은 영영 '규격서 읽기 전'이었음.
+ * 조건: 관련·안 사라짐·취소 아님·의견 마감이 preWaitSince 이후 · 아직 안 읽음(pre_spec 없음) 또는 규격서 앞부분(head)을 저장하기 전에 읽은 줄.
+ * 순서: 의견 받는 중(마감 오늘 이후)을 마감 임박순으로 먼저 → 본공고 대기를 최근 것부터. 같은 번호는 한 번
+ */
+export async function prespecToRead(sql: Sql, today = kstDay(), limit = 200): Promise<{ src_id: string; row: Row }[]> {
+  const rows = await sql<{ src_id: string; row: Row }[]>`select src_id, row from sales_src_rows where scope = 'global' and tbl = 'procurement_notices' and not gone
+    and coalesce(row->>'related', 'false') = 'true' and (coalesce(row->>'source_type', '') ~* 'prespec|_pre$|^pre$|사전' or coalesce(row->>'notice_type', '') ~ '사전')
+    and left(coalesce(row->>'deadline_at', ''), 10) >= ${preWaitSince(today)} and coalesce(row->>'current_status', '') !~ '취소'
+    and (not (row ? 'pre_spec') or jsonb_typeof(row->'pre_spec') <> 'object' or (coalesce(row->'pre_spec'->>'error', '') = '' and not (row->'pre_spec' ? 'head')))
+    order by left(row->>'deadline_at', 10) >= ${today} desc, case when left(row->>'deadline_at', 10) >= ${today} then row->>'deadline_at' end asc, row->>'deadline_at' desc limit ${limit}`;
+  const seen = new Set<string>();
+  return rows.filter((r) => isPrespecRow(r.row)).filter((r) => { const k = keyOf(r); if (seen.has(k)) return false; seen.add(k); return true; });
+}
 /** 257차: 정기 실행이 읽는 공고인지(아래 tick 의 조건과 같음) — 아니면 이유. 공고 조회에서 '왜 아직 안 읽혔나' */
 export function eligibilityOutOfScope(r: Row, gone = false, today = kstDay()): string | null {
   if (gone) return '사라짐·합쳐짐 줄';
   if (String(r.related ?? 'false') !== 'true') return '관련 공고 아님';
   const dl = String(r.deadline_at ?? '').slice(0, 10);
   if (!dl && String(r.last_seen_at ?? r.first_seen_at ?? '').slice(0, 10) < seenSince(today)) return `마감일 칸 없음 · 원천 목록에서 ${NO_DEADLINE_DAYS}일 넘게 안 보임`;
-  if (dl && dl < today) return '마감 지남';
+  if (dl && dl < today && !(isPrespecRow(r) && dl >= preWaitSince(today))) return '마감 지남'; // #237: 의견 마감이 지난 '본공고 대기' 사전규격은 읽음
   if (/취소|낙찰|유찰|개찰/.test(String(r.current_status ?? ''))) return `상태 '${r.current_status}'`;
   if (r.kapt_cancel_at) return 'K-apt 취소';
   return null;
@@ -261,11 +282,7 @@ export function eligibilityOutOfScope(r: Row, gone = false, today = kstDay()): s
 export async function prespecReadNow(o: { budgetMs?: number; max?: number } = {}): Promise<{ waiting: number; read: number; withText: number; left: number }> {
   if (process.env.SALES_ELIGIBILITY === 'off') return { waiting: 0, read: 0, withText: 0, left: 0 };
   const sql = db(); const t0 = Date.now(); const budget = o.budgetMs ?? 20_000; const max = o.max ?? 8;
-  const rows = await sql<{ src_id: string; row: Row }[]>`select src_id, row from sales_src_rows where scope = 'global' and tbl = 'procurement_notices' and not gone
-    and coalesce(row->>'related', 'false') = 'true' and (coalesce(row->>'source_type', '') ~* 'prespec|_pre$|^pre$|사전' or coalesce(row->>'notice_type', '') ~ '사전') and not (row ? 'pre_spec')
-    and left(coalesce(row->>'deadline_at', ''), 10) >= ${kstDay()} and coalesce(row->>'current_status', '') !~ '취소'
-    order by row->>'deadline_at' asc limit 200`;
-  const seen = new Set<string>(); const due = rows.filter((r) => isPrespecRow(r.row)).filter((r) => { const k = `${r.row.source_type}:${r.row.source_external_id ?? r.src_id}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  const due = await prespecToRead(sql); // #237: 본공고 대기(의견 마감 지남)도 — 의견 받는 중을 먼저
   let read = 0, withText = 0;
   for (const r of due) {
     if (read >= max || Date.now() - t0 > budget - 4000) break; // 첨부 받기 하나가 몇 초 — 끝 4초는 남김
@@ -287,13 +304,16 @@ export async function eligibilityTick(o: { budgetMs?: number; max?: number } = {
   const seen = new Set<string>(); const due: string[] = [];
   const lmap = await localDocIds(sql, rows.map((r) => r.src_id)); // 350차 #938
   for (const r of rows) {
-    const key = r.row.source_type && r.row.source_external_id ? `${r.row.source_type}:${r.row.source_external_id}` : r.src_id;
+    const key = keyOf(r);
     if (seen.has(key)) continue; seen.add(key);
     if (eligibilityDue(r.row, Date.now(), lmap.get(r.src_id))) due.push(r.src_id);
   }
+  const open = seen.size;
+  // #237: 의견 마감이 지난 '본공고 대기' 사전규격(진행 중 카드)도 규격서를 읽음 — 열린 공고 뒤에 서서 마감 임박 공고의 차례를 뺏지 않음(규칙만, 건당 0원)
+  for (const r of await prespecToRead(sql)) { const k = keyOf(r); if (seen.has(k)) continue; seen.add(k); rows.push(r); due.push(r.src_id); }
   // 262차: 예전에 읽은 공고 중 규칙으로 항목을 못 뽑은 것 — 공고문을 다시 받지 않고 AI 항목 정리만(공고당 한 번)
   const { aiItemsDue } = await import('./eligibilityAi');
-  const aiDue = rows.filter((r) => !isPrespecRow(r.row) && seen.has(r.row.source_type && r.row.source_external_id ? `${r.row.source_type}:${r.row.source_external_id}` : r.src_id) && !due.includes(r.src_id) && aiItemsDue(r.row.eligibility))
+  const aiDue = rows.filter((r) => !isPrespecRow(r.row) && seen.has(keyOf(r)) && !due.includes(r.src_id) && aiItemsDue(r.row.eligibility))
     .filter((r, i, a) => a.findIndex((x) => (x.row.source_external_id ?? x.src_id) === (r.row.source_external_id ?? r.src_id)) === i).map((r) => r.src_id);
   let done = 0, found = 0; const tried: string[] = [];
   const noOf = (id: string) => { const r = rows.find((x) => x.src_id === id)?.row; return String(r?.source_external_id ?? id).slice(0, 24); };
@@ -321,5 +341,5 @@ export async function eligibilityTick(o: { budgetMs?: number; max?: number } = {
   // #233(대표 12/05 "사전규격도 AI가 판단해서 우리와 관련이 있는지"): 규격서를 읽은 사전규격 중 규칙이 '할 수 있는 일·검토 필요'로 본 것만 AI 로 한 번 더(15초·8건 안)
   const prespecAi = await (await import('./prespecAi')).prespecAiTick({ deadline: Date.now() + 15_000, today: kstDay() })
     .catch((e) => ({ error: String((e as Error)?.message ?? e).slice(0, 80) }));
-  return { open: seen.size, due: due.length, done, found, aiDue: aiDue.length, aiDone, tried, waiting: due.slice(done, done + 10).map(noOf), prespecAi }; // job_runs 기록에 이번에 읽은 공고·결과와 다음 차례
+  return { open, due: due.length, done, found, aiDue: aiDue.length, aiDone, tried, waiting: due.slice(done, done + 10).map(noOf), prespecAi }; // job_runs 기록에 이번에 읽은 공고·결과와 다음 차례
 }

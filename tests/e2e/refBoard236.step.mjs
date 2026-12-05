@@ -14,6 +14,7 @@ export async function refBoard236({ browser, ctx, sql, BASE, SHOTS, login }) {
   const [first] = await sql`select id from mkt_brands where tenant = 'default' order by created_at limit 1`;
   const B1 = first?.id ?? (await ctx.owner.ok('POST', '/api/marketing/brands', { name: '참고시험 첫 브랜드' })).id;
   const B2 = (await ctx.owner.ok('POST', '/api/marketing/brands', { name: '참고시험 둘째 브랜드' })).id;
+  const B3 = (await ctx.owner.ok('POST', '/api/marketing/brands', { name: '참고시험 빈 브랜드' })).id; // #238: 레퍼런스 0건 — 칩 숨김
   const LONG = '참고시험 피트니스 앤 웰니스 센터 강남 본점 리뉴얼 오픈 기념 공식 계정';
   const URLA = 'https://example.test/reference/posts/2026/12/very-long-path-for-overlap-check-and-truncation?utm_source=board&id=1234567890';
   const post = (b) => ctx.owner.ok('POST', '/api/marketing/references', { confirm: true, ...b });
@@ -31,6 +32,7 @@ export async function refBoard236({ browser, ctx, sql, BASE, SHOTS, login }) {
     await p.getByTestId('ref-brand-chips').waitFor({ timeout: 20_000 });
     const chips = await p.getByTestId('ref-brand-chip').evaluateAll((els) => els.map((e) => e.dataset.brand));
     assert.equal(chips[0], 'all'); for (const id of [B1, B2, 'none']) assert.ok(chips.includes(id), `브랜드 칩 ${id} — ${chips.join()}`);
+    assert.ok(!chips.includes(B3), `#238 레퍼런스 0건 브랜드 칩은 숨김 — ${chips.join()}`);
     const g0 = await groupsNow(p);
     assert.ok(g0.includes(B1) && g0.includes(B2) && g0.at(-1) === 'none', `브랜드별 묶음 · 미지정은 맨 뒤 — ${g0.join()}`);
     assert.ok(await p.locator(`[data-testid="ref-group"][data-brand="none"] [data-ref="${C}"]`).count(), '브랜드 없는 것은 미지정 묶음에');
@@ -47,7 +49,16 @@ export async function refBoard236({ browser, ctx, sql, BASE, SHOTS, login }) {
     await p.reload(); await p.getByTestId('ref-group').first().waitFor({ timeout: 20_000 });
     assert.deepEqual(await groupsNow(p), [B2], '새로 고침해도 같은 브랜드');
     assert.deepEqual(await p.getByTestId('ref-card').evaluateAll((els) => els.map((e) => e.dataset.ref)), [B]);
-    await p.locator('[data-testid="ref-brand-chip"][data-brand="all"]').click();
+    // #238: 주소로 0건 브랜드를 고르면 그 칩만 보이고 빈 자리 대신 안내 · [전체 보기]로 돌아감
+    await p.goto(`${BASE}/s/marketing/references?rb=${B3}`);
+    await p.getByTestId('ref-empty-brand').waitFor({ timeout: 20_000 });
+    assert.match(await p.getByTestId('ref-empty-brand').innerText(), /이 브랜드에는 아직 레퍼런스가 없습니다/);
+    assert.equal(await p.locator(`[data-testid="ref-brand-chip"][data-brand="${B3}"]`).getAttribute('aria-pressed'), 'true');
+    assert.equal(await p.getByTestId('ref-group').count(), 0);
+    await p.getByTestId('ref-empty-all').click();
+    await p.getByTestId('ref-group').first().waitFor({ timeout: 10_000 });
+    await p.waitForFunction(() => !/[?&]rb=/.test(location.search), null, { timeout: 10_000 });
+    assert.equal(await p.locator(`[data-testid="ref-brand-chip"][data-brand="${B3}"]`).count(), 0, '다른 브랜드로 가면 0건 칩은 다시 숨김');
     // 업체 거르기
     await p.getByTestId('ref-company-filter').selectOption(LONG);
     await p.waitForFunction(() => document.querySelectorAll('[data-testid="ref-card"]').length === 1, null, { timeout: 10_000 });

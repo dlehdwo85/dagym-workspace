@@ -72,8 +72,10 @@ export function ReferenceBoard() {
     const known = new Set(brands.map((b) => b.id));
     const brandOf = (r: Item) => (r.brandId && known.has(r.brandId) ? r.brandId : NONE);
     const count = new Map<string, number>(); for (const r of items) count.set(brandOf(r), (count.get(brandOf(r)) ?? 0) + 1);
-    const chips = [...brands.map((b) => ({ id: b.id, name: b.name, n: count.get(b.id) ?? 0 })), ...(count.get(NONE) ? [{ id: NONE, name: '브랜드 미지정', n: count.get(NONE) ?? 0 }] : [])];
-    const cur = brand && chips.some((c) => c.id === brand) ? brand : '';
+    const all = [...brands.map((b) => ({ id: b.id, name: b.name, n: count.get(b.id) ?? 0 })), ...(count.get(NONE) ? [{ id: NONE, name: '브랜드 미지정', n: count.get(NONE) ?? 0 }] : [])];
+    const cur = brand && all.some((c) => c.id === brand) ? brand : '';
+    // #238(데스크톱 12/05 '칩에 [시험] 워크인 0'): 레퍼런스가 없는 브랜드 칩은 숨김 — 주소(rb)로 고른 브랜드만 0이어도 보여 줌(아래 빈 안내와 함께)
+    const chips = all.filter((c) => c.n > 0 || c.id === cur);
     const inBrand = cur ? items.filter((r) => brandOf(r) === cur) : items;
     const cm = new Map<string, number>(); for (const r of inBrand) { const k = r.company || NONE; cm.set(k, (cm.get(k) ?? 0) + 1); }
     const companies = [...cm.entries()].filter(([k]) => k !== NONE).sort((a, b) => collator.compare(a[0], b[0]));
@@ -117,6 +119,16 @@ export function ReferenceBoard() {
               </label>
             )}
           </div>
+          {!view.groups.length && ( /* #238: 고른 브랜드에 레퍼런스가 없으면 빈 자리 대신 안내 */
+            <div className="rounded-card border border-dashed border-line bg-surface px-4 py-8 text-center" data-testid="ref-empty-brand">
+              <p className="break-words text-sm font-medium text-ink">{view.cur ? '이 브랜드에는 아직 레퍼런스가 없습니다' : '조건에 맞는 레퍼런스가 없습니다'}</p>
+              <p className="mt-1 text-sm text-ink-2">레퍼런스를 올리거나 전체 목록에서 브랜드를 옮겨 주세요.</p>
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
+                <Button size="sm" onClick={() => setAdding(true)}>레퍼런스 올리기</Button>
+                <Button size="sm" variant="secondary" onClick={() => { setBrand(''); setCompany(''); }} data-testid="ref-empty-all">전체 보기</Button>
+              </div>
+            </div>
+          )}
           <div className="space-y-6">
             {view.groups.map((g) => (
               <section key={g.id} data-testid="ref-group" data-brand={g.id} aria-labelledby={`ref-g-${g.id}`}>

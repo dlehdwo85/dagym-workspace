@@ -285,6 +285,8 @@ export function lineOf(text: string, r: Record<string, any> = {}): string {
 export const ELIG_PRESPEC = '사전규격 — 참가자격은 본공고 때 확인';
 /** #232: 사전규격 '의견 마감'의 뜻(카드·띠·아침 메일 같은 말) */
 export const PRE_DUE_NOTE = '의견 마감 = 본공고 전에 규격서에 의견을 내는 기한(입찰 마감 아님)';
+/** #228: 의견 마감이 지나도 본공고가 수집될 때까지 '본공고 대기'로 진행 중에 남기는 날수 — #237: 규격서 읽기·AI 판단도 같은 창(화면에 보이는 사전규격은 다 읽음) */
+export const PRESPEC_WAIT_DAYS = 60;
 export const isPrespecRow = (r: any) => /prespec|_pre$|^pre$|사전/i.test(String(r?.source_type ?? r?.source ?? '')) || /사전/.test(String(r?.notice_type ?? ''));
 export function eligView(r: any): { line: string | null; text: string | null; error: string | null; file: string | null; fileUrl: string | null; readAt: string | null; vision: boolean; ai: boolean; aiState: string | null; failed: boolean; tries: number; prespec?: boolean } {
   const v = eligView0(r);
