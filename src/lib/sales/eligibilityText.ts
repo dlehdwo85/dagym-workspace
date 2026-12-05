@@ -281,7 +281,16 @@ export function lineOf(text: string, r: Record<string, any> = {}): string {
   return eligibilityLine(items, text, apiExtra(r, items)) ?? commonOnly(text);
 }
 /** 252차 #786 참가자격 칸(목록 줄·펼치기·상세·공고 조회 같은 말) — 한 줄은 저장한 원문에서 매번 다시 뽑음(뽑기 규칙을 고치면 공고문을 다시 받지 않고 바로 반영, 253차) */
-export function eligView(r: any): { line: string | null; text: string | null; error: string | null; file: string | null; fileUrl: string | null; readAt: string | null; vision: boolean; ai: boolean; aiState: string | null; failed: boolean; tries: number } {
+/** #226(로컬 12/05): 사전규격(입찰 예정)은 규격서라 '참가자격' 절이 없는 것이 보통 — 못 찾았을 때 오류 대신 이 안내 */
+export const ELIG_PRESPEC = '사전규격 — 참가자격은 본공고 때 확인';
+export const isPrespecRow = (r: any) => /prespec|_pre$|^pre$|사전/i.test(String(r?.source_type ?? r?.source ?? '')) || /사전/.test(String(r?.notice_type ?? ''));
+export function eligView(r: any): { line: string | null; text: string | null; error: string | null; file: string | null; fileUrl: string | null; readAt: string | null; vision: boolean; ai: boolean; aiState: string | null; failed: boolean; tries: number; prespec?: boolean } {
+  const v = eligView0(r);
+  if (v.text || !isPrespecRow(r) || (!v.error && !v.failed)) return v;
+  const extra = apiExtra(r ?? {}, []);
+  return { ...v, line: [...extra, ELIG_PRESPEC].join(' · '), error: null, failed: false, prespec: true };
+}
+function eligView0(r: any): { line: string | null; text: string | null; error: string | null; file: string | null; fileUrl: string | null; readAt: string | null; vision: boolean; ai: boolean; aiState: string | null; failed: boolean; tries: number } {
   const e = r?.eligibility; const extra = apiExtra(r ?? {}, []);
   if (!e) return { line: extra.length ? extra.join(' · ') : null, text: null, error: null, file: null, fileUrl: null, readAt: null, vision: false, ai: false, aiState: null, failed: false, tries: 0 };
   if (e.text && e.by !== 'vision' && !eligibilitySection(e.text)) // 256차: 예전 규칙으로 잘라 저장한 절이 지금 규칙으로는 절 머리가 아님(등록 절차 안내 등) — 없는 것으로(정기 실행이 다시 읽음)

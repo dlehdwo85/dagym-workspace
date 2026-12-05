@@ -1211,6 +1211,8 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
       {data?.needKeywords && tab !== 'awards' && <div className="rounded-card border border-dashed border-blue-200 bg-blue-50/60 p-3 text-sm text-ink-2" data-testid="bids-need-keywords">
         <b className="text-ink">관심 검색어를 넣어 주세요.</b> 관심 사업의 낱말이나 맞춤 검색어를 넣으면, 제목·분류에 그 낱말이 들어간 공고가 여기에 모이고 아침 메일로도 갑니다.
         <Link href="/s/sales/sources" className="ml-1 font-medium text-brand-700 underline">데이터 설정에서 넣기</Link></div>}
+      {/* #226(로컬 12/05): 진행 중·오늘 탭은 사전규격을 빼므로 위에 '사전규격 — 곧 입찰' 띠(지금 사업·지역·검색 조건, 의견 마감 임박순 5건) */}
+      {(tab === 'open' || tab === 'today') && !!data?.prespecSoon?.items?.length && <PrespecBand band={data.prespecSoon} onOpen={setOpen} onAll={() => setTab('prespec')} />}
       {tab === 'awards' ? <AwardStats onOpen={setDeep} /> : !data ? <Skeleton rows={6} /> : tab === 'skip' && data.items.length > 0 ? <SkipGroups items={data.items} row={row} />
         : tab === 'open' && data.noClose > 0 ? <>
           <ul className="space-y-1.5">{data.items.filter((n: any) => n.close).map(row)}</ul>
@@ -1232,6 +1234,24 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
       <BulkBar kind="bid" ids={sel} onDone={reload} onClear={() => setSel([])} />
       {open && <BidDetail n={data?.items.find((x: any) => x.id === open.id) ?? open} admin={data?.canAssign} canWrite={data?.readOnly === false} onChange={reload} onClose={() => setOpen(null)} />}
     </div>
+  );
+}
+/** #226(로컬 12/05): 사전규격 — 곧 입찰 띠. 줄을 누르면 그 공고 상세(입찰 상세 창) */
+function PrespecBand({ band, onOpen, onAll }: { band: { n: number; items: any[] }; onOpen: (n: any) => void; onAll: () => void }) {
+  const td = today();
+  return (
+    <section className="rounded-card border border-sky-200 bg-sky-50/50 p-2" data-testid="bids-prespec-band">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><h3 className="text-sm font-semibold text-ink">사전규격 — 곧 입찰 <span className="tabular-nums">{band.n}</span>건</h3>
+        <span className="text-xs text-ink-3">의견 마감 임박순 · 본공고 전에 미리 준비</span>
+        <button type="button" className="ml-auto text-xs font-medium text-brand-700 underline" onClick={onAll} data-testid="bids-prespec-all">[사전규격] 탭에서 {band.n > band.items.length ? `${band.n}건 ` : ''}모두 보기</button></div>
+      <ul className="mt-1.5 space-y-1">{band.items.map((n) => { const dd = n.close ? Math.round((Date.parse(n.close) - Date.parse(td)) / 864e5) : null; return (
+        <li key={n.id}><button type="button" onClick={() => onOpen(n)} className="w-full min-w-0 rounded-input border border-line bg-white px-2.5 py-1.5 text-left text-sm hover:border-sky-300" data-testid="bids-prespec-row" data-id={n.id}>
+          <div className="flex min-w-0 items-start gap-1.5"><span className="mt-0.5 shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">사전규격</span>
+            <span className="min-w-0 flex-1 break-words font-medium text-ink">{n.title}</span>
+            {dd !== null && <span className={cx('mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums', dd <= 1 ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-ink-2')}>{dd === 0 ? '오늘' : `D-${dd}`}</span>}</div>
+          <div className="mt-0.5 break-words text-xs text-ink-2">{[n.deadline && `의견 마감 ${kdt(n.deadline)}`, won(n.amount) && `배정예산 ${won(n.amount)}`, n.region, n.agency].filter(Boolean).join(' · ')}</div>
+        </button></li>); })}</ul>
+    </section>
   );
 }
 /** 246차 #773(대표 결정 10/28 21:10 '대상 아님 88건' — 권장 방식): 지우지 않고 마감 달마다 묶음 머리 · 마감 지난 것은 기본 접힘 · 사유 칩으로 거르기 */
@@ -1272,6 +1292,7 @@ function EligBox({ n, onChange }: { n: any; onChange?: () => void }) {
       {e?.line && <p className="font-medium text-ink" data-testid="bid-elig-detail-line">{e.line}{e.ai && <span className="ml-1.5 text-[11px] font-medium text-amber-800" data-testid="bid-elig-ai">{AI_ITEMS_NOTE}</span>}</p>}
       {e?.text ? <p className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-input bg-slate-50 p-2 text-xs text-ink" data-testid="bid-elig-detail-text">{e.text}</p>
         : e?.error ? <p className="text-amber-800" data-testid="bid-elig-detail-miss">{e.failed ? ELIG_FAIL : ELIG_MISS}(이유: {e.error}){e.failed && n.url && <> · <a href={n.url} target="_blank" rel="noopener noreferrer" className="underline" data-testid="bid-elig-detail-origin">원문 열기</a></>}</p>
+        : e?.prespec ? <p className="text-ink-2" data-testid="bid-elig-detail-prespec">사전규격(규격서)에는 참가자격 절이 없는 것이 보통입니다 — 참가자격은 본공고가 올라오면 다시 확인합니다.</p>
         : <p className="text-ink-3">아직 공고문을 읽지 않았습니다 — 마감 전 관련 공고는 정기 실행이 차례로 읽습니다.</p>}
       {e?.vision && e.text && <p className="mt-1 text-[11px] font-medium text-amber-800" data-testid="bid-elig-vision">{VISION_NOTE}</p>}
       {(e?.file || e?.readAt) && <p className="mt-1 text-[11px] text-ink-3">{[e.file && `공고문: ${e.file}`, e.readAt && `읽은 때 ${fmtDateTime(e.readAt)}`].filter(Boolean).join(' · ')}</p>}
@@ -1475,7 +1496,7 @@ const CAT_CLS: Record<string, string> = { '즉시 검토': 'bg-rose-50 text-rose
 /** 대표 10/24 추가 ③: 마감 D-10 안 = 입찰 준비 기간(D-4~D-10 주황 강조, 입찰 탭 '준비 기간(D-10 안)' 필터·당일 메일 배지와 같은 기준) */
 const PREP_DAYS = 10;
 /** 입찰 카드(영업관리 2-5, PC·휴대폰 같음): 상태 → 사업 → 분류 → 출처 → 단지·공고명 → 기관·지역·세대·업종 → 낙찰 → 공고·DB 등록(오늘 등록) → 키워드 → [전화][원문][첨부]·마감 */
-type Elig = { line: string | null; text: string | null; error: string | null; file: string | null; fileUrl?: string | null; readAt: string | null; vision?: boolean; ai?: boolean; failed?: boolean };
+type Elig = { line: string | null; text: string | null; error: string | null; file: string | null; fileUrl?: string | null; readAt: string | null; vision?: boolean; ai?: boolean; failed?: boolean; prespec?: boolean };
 /** 252차 #786 참가자격 한 줄 — 뽑은 요건(자본금·실적·면허·인력…) · 못 찾았으면 이유. 펼치면 공고문 '참가자격' 절 원문 */
 function EligLine({ e: e0, n }: { e: Elig; n?: any }) {
   // 350차 #938 ③·④: 3번 실패해 멈춘 공고는 '자동 확인 실패 — 원문에서' + [원문 열기] · 카드에서도 [참가자격 다시 읽기](자료실·업무에 올린 공고문도 읽음)
