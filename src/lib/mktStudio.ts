@@ -6,7 +6,7 @@ import { assertSpace } from './spaces';
 import { badRequest, forbidden, notFound } from './errors';
 import { zUuid } from './api';
 import { tenantOf, type SessionUser } from './types';
-import { HF_TERMINAL, hfSettings, hfStatus, hfSubmit, modelFor, modelId, type HfState } from './higgsfield';
+import { HF_TERMINAL, hfSettings, hfStatus, hfSubmit, lookField, modelFor, modelId, refFieldOf, refModel, textModel, type HfModel, type HfRef, type HfState } from './higgsfield';
 
 /**
  * 대표 10/20 19:00 제작의뢰실: 사용자가 의도를 적으면 AI 비서가 '경력 30년 마케터·아트디렉터'로 Higgsfield 에 넣을 영문 프롬프트 + 한글 요약 + 참고 사진 + 자막을 쓰고,
@@ -27,7 +27,9 @@ export const briefInput = z.object({ brandId: zUuid.nullable().optional(), kind:
   tone: z.string().trim().max(200).nullable().optional(), quantity: z.number().int().min(1).max(5).default(1), dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), goalWeek: z.number().int().optional(),
   /** #499-1 용도: 콘텐츠형(참여) / 광고형(전환) — 첫 줄·구성 안내와 훅 채점이 다름 */
   mode: z.enum(['content', 'ad']).default('content') });
-export const promptPatch = z.object({ promptEn: z.string().trim().min(5).max(4000), negativeEn: z.string().trim().max(1000).optional(), summaryKo: z.string().trim().max(1000).optional(), caption: z.string().trim().max(2000).optional(), model: z.string().max(40).nullable().optional(), refMediaIds: z.array(zUuid).max(10).optional() });
+export const promptPatch = z.object({ promptEn: z.string().trim().min(5).max(4000), negativeEn: z.string().trim().max(1000).optional(), summaryKo: z.string().trim().max(1000).optional(), caption: z.string().trim().max(2000).optional(), model: z.string().max(40).nullable().optional(), refMediaIds: z.array(zUuid).max(10).optional(),
+  /** #229(데스크톱 12/05 ②): 생성에 실제로 넘길 참고 사진 1장(자료실에서 고름) + 참고 세기(1~100, Ideogram image_weight) — null 이면 빼기 */
+  genRef: z.object({ id: zUuid, weight: z.number().int().min(1).max(100).default(35) }).nullable().optional() });
 export const briefAction = z.discriminatedUnion('action', [z.object({ action: z.literal('prompt') }), z.object({ action: z.literal('update'), ...promptPatch.shape }), z.object({ action: z.literal('generate') }), z.object({ action: z.literal('cancel') })]);
 
 export async function listBriefs(u: SessionUser) {
@@ -48,7 +50,7 @@ export async function listBriefs(u: SessionUser) {
   for (const b of briefs) b.progress = V.v2Progress(b.result);
   const tts = await (await import('./video/tts')).ttsSettings();
   const [caps, bgm] = await Promise.all([V.videoAssets(t, '영상 화면 캡처'), V.videoAssets(t, '영상 배경음')]);
-  return { briefs, brands, recent, kinds: KIND_SPEC, purposes: PURPOSE, canGenerate: isAdmin(u), provider: hf.enabled ? 'higgsfield' : 'card', models: hf.models.filter((m) => m.enabled).map(({ id, kind, name, credits, usd }) => ({ id, kind, name, credits, usd: usd ?? null })), pricing: hf.pricing, usdKrw: hf.usdKrw,
+  return { briefs, brands, recent, kinds: KIND_SPEC, purposes: PURPOSE, canGenerate: isAdmin(u), provider: hf.enabled ? 'higgsfield' : 'card', models: hf.models.filter((m) => m.enabled).map((m) => ({ id: m.id, kind: m.kind, name: m.name, credits: m.credits, usd: m.usd ?? null, ref: !!refFieldOf(m) })), pricing: hf.pricing, usdKrw: hf.usdKrw,
     video: { tts: { ready: tts.ready, provider: tts.provider ? tts.providers[tts.provider].label : null }, captures: caps.length, bgm: bgm.length } };
 }
 export async function createBrief(u: SessionUser, i: z.infer<typeof briefInput>) {
@@ -204,6 +206,16 @@ export async function actBrief(u: SessionUser, id: string, i: z.infer<typeof bri
     if (!['ready', 'failed'].includes(b.status)) throw badRequest('생성 전에만 고칠 수 있습니다');
     const { action: _a, ...patch } = i; void _a;
     const prompt: Record<string, any> = { ...(b.prompt ?? {}), ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)), source: 'user' };
+    // #229 생성 참고 사진: 이미지 의뢰만 · 볼 수 있는 사진만 · 제목은 고른 사람이 본 그대로 저장(카드에 표시)
+    if (patch.genRef) {
+      if (KIND_SPEC[b.kind]?.media !== 'image') throw badRequest('참고 사진은 이미지 의뢰에만 넣을 수 있습니다');
+      const f = await genRefFile(u, patch.genRef.id); prompt.genRef = { id: f.id, weight: patch.genRef.weight, title: f.title, masked: f.mask.length > 0 };
+    } else if (patch.genRef === null) delete prompt.genRef;
+    // #229: 참고 사진이 있는데 모델이 참고 사진을 받지 않으면 — 이번에 모델을 바꾸지 않았으면(AI 가 적어 둔 기본 모델 등) [자동](참고 사진을 받는 모델)으로. 이번에 직접 고른 모델은 그대로 두고 [생성] 때 알림
+    if (prompt.genRef && modelId(prompt.model) && (patch.model === undefined || modelId(patch.model) === modelId(b.prompt?.model))) {
+      const want = modelId(prompt.model)!; const m = (await hfSettings()).models.find((x) => x.id === want) ?? { id: want, ref: null };
+      if (!refFieldOf(m)) prompt.model = null;
+    }
     // 사람이 고친 자막은 그대로 두고 점수만 다시(자동으로 고치는 건 AI 가 쓴 자막만)
     if (patch.caption !== undefined) { const Q = await import('./mktQuality'); prompt.quality = captionQuality(patch.caption, prompt.scenes ?? [], KIND_SPEC[b.kind], await Q.qualityRules(), Q, Q.asMode(b.mode)).quality; }
     // #534 사람이 고친 프롬프트도 다시 검사 — 빠진 필수 칸은 AI 가 쓴 칸(없으면 기본값)으로 끝에 붙임
@@ -223,6 +235,23 @@ export async function actBrief(u: SessionUser, id: string, i: z.infer<typeof bri
   if (b.status !== 'ready' && b.status !== 'failed') throw badRequest('프롬프트가 준비된 의뢰만 생성할 수 있습니다');
   return generateBrief(u, b);
 }
+
+/** #229 생성 참고 사진 확인 — 볼 수 있는 자료실 사진만(다른 회사·볼 권한 없는 팀 자료는 404) · 얼굴이 나왔는데 자리를 못 찾은 사진은 가릴 수 없어 받지 않음 */
+async function genRefFile(u: SessionUser, id: string) {
+  const f = await (await import('./library')).loadLibraryFile(u, id, 'ai');
+  if (!/^image\//.test(String(f.mime_type ?? ''))) throw badRequest('참고 사진은 사진(이미지) 파일만 고를 수 있습니다');
+  const v = f.vision ?? null; const { facesToHide } = await import('./mktPhotos');
+  const mask = v?.faces ? facesToHide(v) : [];
+  if (v?.faces && !mask.length) throw badRequest('얼굴이 나온 사진인데 얼굴 자리를 찾지 못해 가릴 수 없습니다 — 사람이 없거나 뒷모습인 사진을 골라 주세요');
+  return { id: String(f.id), title: String(f.title || f.file_name || '참고 사진').slice(0, 120), mask };
+}
+/** #229 참고 사진을 받는 모델 — 고른 모델이 받으면 그대로, [자동]이면 Ideogram 4(현장 사진 참고 칸) → 모델 표의 참고 사진 칸이 있는 모델 */
+function genRefModel(models: HfModel[], picked: string | null): { id: string; field: string } | { error: string } {
+  if (picked) { const m = models.find((x) => x.id === picked) ?? { id: picked, ref: null }; const field = refFieldOf(m); return field ? { id: picked, field } : { error: '고른 모델은 참고 사진을 받지 않습니다 — 모델을 [자동]이나 Ideogram 으로 바꾸거나 참고 사진을 빼 주세요' }; }
+  const m = textModel(models) ?? refModel(models); const field = refFieldOf(m);
+  return m && field ? { id: m.id, field } : { error: '참고 사진을 받는 이미지 모델이 켜져 있지 않습니다(플랫폼 운영 › 모델 표)' };
+}
+const GEN_REF_LINE = (masked: boolean) => `Use the reference photo only for the look of the place: floor, ceiling, walls, lighting and equipment. Make a new composition; do not copy people, papers, signs or screens from it.${masked ? ' Pixelated blocks in the reference only hide faces; never draw pixelated blocks.' : ''}`;
 
 /** 생성: 콘텐츠(초안) + (연동 켜짐) Higgsfield → 자료실 → 새 버전 → 승인 대기 / (연동 전) 제작 요청 카드(프롬프트·참고 사진 포함) → 로컬 도우미가 [제작 완료]로 붙이면 승인 대기 */
 async function generateBrief(u: SessionUser, b: any) {
@@ -245,20 +274,33 @@ async function generateBrief(u: SessionUser, b: any) {
   if (hf.enabled) {
     { const M = await import('./mktAuto'); const why = await M.genCapReason(t, Number(b.est_credits) || 0); if (why) { await M.genCapNotify(t, why); throw badRequest(why); } } // 대표 12/01 I: 월 제작비 상한
     // 로컬 10/22: 실제 API 는 비동기 — 제출(요청 id 저장) → 상태 폴링 → 완료 시 자료실 저장. 이미지는 잠깐 기다려 보고, 남은 건 tick(hfPollTick)이 이어받음
-    const model = modelId(p.model) ?? modelFor(hf.models, spec.media)?.id;
+    // #229 참고 사진(이미지 의뢰만): 참고 사진을 받는 모델로 · 얼굴은 가려서 올림 · 지시문 끝에 '생김새만 따름' 한 줄
+    const gr = spec.media === 'image' && p.genRef?.id ? { ...(await genRefFile(u, p.genRef.id)), weight: Number(p.genRef.weight) || 35 } : null;
+    const gm = gr ? genRefModel(hf.models, modelId(p.model) ?? null) : null;
+    if (gm && 'error' in gm) throw badRequest(gm.error);
+    const model = gm?.id ?? modelId(p.model) ?? modelFor(hf.models, spec.media)?.id;
     // #454 영상은 장면별 생성 → 검수 → 서버 합성(mktVideo)
     if (spec.media === 'video' && model) return (await import('./mktVideo')).startV2(b, contentId, model);
     const jobs: HfJob[] = []; const errors: string[] = [];
+    let ref: HfRef | undefined; let prompt = withShots(p.promptEn, p.scenes, p.timing);
+    if (gr && gm && !('error' in gm)) {
+      const H = await import('./higgsfield');
+      try { ref = { field: gm.field, url: await (await import('./mktPhotoGen')).uploadRef(H, t, gr.id, new Map(), gr.mask), weight: gr.weight }; }
+      catch (e: any) { throw badRequest(`참고 사진을 올리지 못했습니다 — ${String(e?.message ?? e).slice(0, 120)}`); }
+      const line = GEN_REF_LINE(gr.mask.length > 0);
+      prompt = `${lookField(gm.id) ? prompt.slice(0, 2047 - line.length) : prompt}\n${line}`; // Ideogram 은 2048자 안 — 끝 한 줄이 잘리지 않게 앞을 줄임
+    }
     if (!model) errors.push(`쓸 수 있는 ${spec.media === 'video' ? '영상' : '이미지'} 모델이 없습니다(플랫폼 운영 › 모델 표)`);
     else for (let n = 0; n < b.quantity; n++) {
-      const r = await hfSubmit({ kind: spec.media, model, prompt: withShots(p.promptEn, p.scenes, p.timing), negative: p.negativeEn, aspect: spec.aspect, seconds: spec.seconds, idempotencyKey: randomUUID() });
+      const r = await hfSubmit({ kind: spec.media, model, prompt, negative: p.negativeEn, aspect: spec.aspect, seconds: spec.seconds, idempotencyKey: randomUUID(), ...(ref ? { ref } : {}) });
       if (r.ok) jobs.push({ n, requestId: r.requestId, statusUrl: r.statusUrl, status: 'queued', mediaIds: [] }); else errors.push(r.error);
     }
     if (!jobs.length) {
       await sql`update mkt_briefs set status = 'failed', content_id = ${contentId}, error = ${errors.join(' / ').slice(0, 500)}, result = ${sql.json({ provider: 'higgsfield', model, errors } as never)}, updated_at = now() where id = ${b.id}`;
       return { status: 'failed', contentId, errors };
     }
-    await sql`update mkt_briefs set status = 'generating', content_id = ${contentId}, error = null, result = ${sql.json({ provider: 'higgsfield', model, jobs, errors, mediaIds: [] } as never)}, updated_at = now() where id = ${b.id}`;
+    const refRec = gr && ref ? { ref: { id: gr.id, title: gr.title, weight: ref.weight ?? null, masked: gr.mask.length > 0 } } : {}; // #229 무엇을 보고 만들었는지
+    await sql`update mkt_briefs set status = 'generating', content_id = ${contentId}, error = null, result = ${sql.json({ provider: 'higgsfield', model, jobs, errors, mediaIds: [], ...refRec } as never)}, updated_at = now() where id = ${b.id}`;
     const out = await pollBrief(b.id, { waitMs: spec.media === 'image' ? 40000 : 5000 });
     return { ...out, contentId };
   }

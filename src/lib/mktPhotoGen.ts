@@ -5,7 +5,7 @@ import { isAdmin } from './access';
 import { assertSpace } from './spaces';
 import { badRequest, forbidden, notFound } from './errors';
 import { visionOk } from './mktPhotos';
-import { lookIn, ownFinishes, placeLine } from './mktFacilityLook';
+import { finishLine, lookIn, ownFinishes, peopleWords, placeLine } from './mktFacilityLook';
 import { tenantOf, type SessionUser } from './types';
 import { seesInternals } from './customerScope';
 import type { CardPage, VisualContent } from './mktAutoVisual';
@@ -38,7 +38,9 @@ type Slot = 'cover' | number;
 /** #227 topic = 보여 줄 장면(장 제목·요지) · tries = 검사에 걸려 다시 만든 횟수(2회까지) · rejected = 검사에 걸린 생성 사진(자료실에 '쓰지않음'으로 남음) · at = 이 요청을 보낸 때
  *  model·per = 이 칸을 만든 모델·장당 크레딧(실사 편집 = 참고 사진 모델, 글로 새로 = Ideogram) · flag = 마지막까지 검사에 걸려 '다시 만들기 필요'로 붙인 까닭 */
 export type FillJob = { slot: Slot; requestId: string; statusUrl: string; status: string; ref?: string | null; fileId?: string; error?: string; topic?: string; tries?: number; rejected?: string[]; check?: string; at?: string;
-  model?: string; per?: number; flag?: string; own?: string[] }; // own = #227 회사 자체 실사 설명(다시 만들 때도 같은 기준)
+  model?: string; per?: number; flag?: string; own?: string[]; // own = #227 회사 자체 실사 설명(다시 만들 때도 같은 기준)
+  /** #229 look = 맞는 실사가 없어 글로 새로 그린 칸이 '이런 곳'으로 참고한 현장 사진 id(부서·팀 자료 포함) · lookTeam = 부서·팀 자료 · lookMask = 얼굴을 모자이크해 넘김 · lookErr = 참고 사진을 못 넘겨 글로만 그린 까닭 */
+  look?: string | null; lookTeam?: boolean; lookMask?: boolean; lookErr?: string };
 /** #227 edit = 실사를 고쳐 쓰는 편집 모델로 만든 판 */
 export type Fill = { v: number; checked?: number; status: 'generating' | 'done' | 'skipped' | 'failed' | 'stale' | 'none'; reason?: string; model?: string; per?: number; credits?: number; jobs?: FillJob[]; at: string; by: 'auto' | 'manual'; error?: string;
   edit?: boolean };
@@ -141,25 +143,35 @@ export async function budgetFor(tenant: string, per: number, want: number): Prom
   return Math.max(0, Math.min(want, fit(lim.weeklyCredits, use.weekCredits), fit(lim.monthlyCredits, use.monthCredits)));
 }
 
-/** 참고 사진을 바깥 생성 서비스에 올림(우리 자료실 주소는 로그인이 필요해서) — 1536px 안 JPEG 로 */
-async function refUrl(H: typeof import('./higgsfield'), tenant: string, refId: string, cache: Map<string, string>) {
-  const hit = cache.get(refId); if (hit) return hit;
+/** 참고 사진을 바깥 생성 서비스에 올림(우리 자료실 주소는 로그인이 필요해서) — 1536px 안 JPEG 로
+ *  #229 mask = 얼굴 자리 — 넘기기 전에 모자이크(직원 얼굴이 바깥 서비스·결과에 나가지 않게) */
+async function refUrl(H: typeof import('./higgsfield'), tenant: string, refId: string, cache: Map<string, string>, mask: import('./mktPhotos').FaceBox[] = []) {
+  const key = mask.length ? `${refId}:m` : refId;
+  const hit = cache.get(key); if (hit) return hit;
   const { libBytes } = await import('./mktVideo');
   const f = await libBytes(tenant, refId, /^image\//);
   if (!f) throw new Error('참고 사진을 읽지 못했습니다');
   const sharp = (await import('sharp')).default;
-  const jpg = await sharp(f.data).rotate().resize({ width: 1536, height: 1536, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
+  const src = mask.length ? await (await import('./mktPhotos')).mosaicFaces(f.data, mask) : f.data;
+  const jpg = await sharp(src).rotate().resize({ width: 1536, height: 1536, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
   const up = await H.hfUploadImage(jpg, 'image/jpeg');
   if (!up.ok) throw new Error(up.error);
-  cache.set(refId, up.url); return up.url;
+  cache.set(key, up.url); return up.url;
 }
+/** #229 제작의뢰실 참고 사진도 같은 길(얼굴 가림·1536px JPEG)로 */
+export const uploadRef = refUrl;
+/** #229 현장 참고 사진 설명 — 사람이 든 한 줄 설명은 빼고 마감·기구 문장만(지시문이 사람을 그리지 않게) */
+const lookCaption = (lk: { caption: string; scene: string }) => (peopleWords(lk.caption) ? finishLine(lk.scene) : lk.caption);
+/** #229 현장 사진 참고 세기(Ideogram image_weight 1~100 — '입력 사진을 얼마나 지킬지'): 생김새만 따르고 구도는 새로 — 낮은 편 */
+export const LOOK_WEIGHT = 35;
 
 /** 생성 지시문 — 참고 실사와 같은 곳·재질·빛, 새 구도 · 글자·로고 없음 · 사람은 회사 설정(사진에 사람 허용)에 따라
  *  12/03 #158 ③: 허용이면 창구 응대 같은 장면에 사람이 나와도 됨 — 실제 사진처럼(매끈한 AI 피부·어색한 손 없이), 실존 인물·유명인 닮지 않게
  *  #227(데스크톱 12/05 검수 a~c): 장 제목·요지를 '보여 줄 장면'으로 맨 앞에 · 참고 실사는 재질·빛만(다른 종류의 곳이면 장면을 따름) ·
  *  간판·벽·종이·화면에 글자·숫자·QR·로고·깨진 글자 모양 없음, 화면은 꺼져 있거나 한 가지 색 · 다시 만들 때는 앞 결과가 걸린 까닭을 덧붙임 */
 const ATTEMPT = (n?: number) => ((n ?? 1) >= 2 ? 'Third' : 'Second');
-export function genPrompt(o: { topic: string; refCaption: string; people: boolean; mode: 'fill' | 'regen' | 'text' | 'edit'; post?: string; retry?: string; tries?: number; own?: string[] }) {
+/** #229 mode 'look' = 맞는 실사가 없는 칸을 글 내용으로 새로 그리되 같은 시설 종류의 현장 사진을 '이런 곳'으로 함께 넘김 · masked = 참고 사진 얼굴을 모자이크함 */
+export function genPrompt(o: { topic: string; refCaption: string; people: boolean; mode: 'fill' | 'regen' | 'text' | 'edit' | 'look'; post?: string; retry?: string; tries?: number; own?: string[]; masked?: boolean }) {
   // #227(데스크톱 12/05 운영 시험 — 대표 '실제 사진처럼'): 편집 모델은 새 구도로 그리지 않고 같은 사진에서 고칠 것만(빈 칸 채우기·다시 만들기 모두) — '새 구도'·'깨끗하고 밝고 선명하게' 문구 없음
   if (o.mode === 'edit') {
     const ed = ['Edit the reference photo and keep it the same real photo: the same place, camera position, angle, framing, objects, materials, colors and light. Change only these:',
@@ -179,6 +191,8 @@ export function genPrompt(o: { topic: string; refCaption: string; people: boolea
     ? 'Recreate the reference photo as a clean, well-lit, sharp photorealistic photograph of the same place and scene: keep the layout, objects, materials and color mood, and fix darkness, blur and noise.'
     : o.mode === 'text' // 글과 맞는 같은 브랜드 실사가 없을 때 — 글 내용만으로, 영업시간에 휴대폰으로 찍은 실제 시설 사진처럼
     ? 'Photo taken on a phone during opening hours at a real place in South Korea that fits the scene below — a modern, clean, well-kept place built a few years ago, photographed as it is. Not a stock photo, not an advertisement, not an interior design visualization.'
+    : o.mode === 'look' // #229 같은 시설 종류의 현장 사진을 '이런 곳'으로 — 바닥·천장·벽·조명·기구는 따르고 구도·사람·종이·간판·화면은 따르지 않음
+    ? `Photo taken on a phone during opening hours at a real place in South Korea that fits the scene below — clean and well kept, photographed as it is. Not a stock photo, not an advertisement, not an interior design visualization. The reference photo is a real photo of this kind of place: follow its floor, ceiling, walls, lighting and equipment, but show the scene below from a new ordinary eye-level angle — do not copy its exact composition, people, papers, signs or screens.${o.masked ? ' Pixelated blocks in the reference only hide faces — never draw pixelated blocks.' : ''}`
     : 'Photo taken on a phone during opening hours at a real place in South Korea — clean and well kept, photographed as it is. Not a stock photo, not an advertisement. Use the reference photo only for the interior materials, equipment and light of the place, from a new ordinary eye-level angle. The place and what happens in it must follow the scene below — if the reference shows a different kind of place (for example a cafe counter when the scene is a gym entrance), do not copy that place.'];
   // #227 정정 2 순서: 장면·다시 만드는 까닭·참고 사진 설명·사람·글자 금지를 앞에(지시문 끝이 잘려도 남게) → 시설 마감·기구 → 촬영·빛 → 깨끗함·소품
   const people = o.people && !pl.look?.noPeople // #227 얼굴 없음(회사 설정 '사진에 사람 허용'과 따로 — 허용이어도 뒷모습·멀리) · 사우나·키즈룸·수영장은 사람 없음
@@ -186,7 +200,7 @@ export function genPrompt(o: { topic: string; refCaption: string; people: boolea
     : 'No people.';
   const noText = `No text, letters, numbers, QR codes, barcodes, logos, brand names, watermarks, frames or collage anywhere — not even garbled letter-like shapes. Signs, posters, papers, labels and stickers are blank or absent. Every screen (kiosk, monitor, phone, TV) is off or one plain color with no interface. ${o.mode === 'regen' ? 'Natural light, realistic textures, n' : 'Not overly smooth or glossy, n'}ot an illustration, not a 3D render.`;
   const retry = o.retry ? `${ATTEMPT(o.tries)} attempt — the previous result was rejected because (Korean): ${o.retry}. Avoid that completely.` : '';
-  const ref = o.refCaption ? `Reference photo (Korean description${o.mode === 'fill' ? ', for materials and light only' : ''}): ${o.refCaption}` : '';
+  const ref = o.refCaption ? `Reference photo (Korean description${o.mode === 'fill' ? ', for materials and light only' : o.mode === 'look' ? ', for the look of the place only' : ''}): ${o.refCaption}` : '';
   if (o.mode === 'regen') {
     lines.push(people, noText);
     if (o.topic) lines.push(`Card topic (Korean): ${o.topic}`);
@@ -279,10 +293,12 @@ const aspectOf = (c: { kind: string | null; channel: string }, slot: Slot) => (c
 /** #227 negative_prompt 를 받는 모델에만 들어감(hfBody) — 글자·QR·로고 */
 const NEGATIVE = 'text, letters, words, numbers, korean characters, garbled text, signage text, QR code, barcode, logo, watermark, user interface on screen, visible face, cgi, 3d render, architectural visualization, glossy, studio lighting, cinematic lighting, shallow depth of field, bokeh, color grading, teal accents, old, worn, dirty, cluttered';
 
-/** #227 정정 2 ④: 글 내용으로 새로 그리는 칸 — 회사 자체 실사 중 같은 시설 사진의 AI 설명(최대 2줄)을 마감·기구 기준으로(사전보다 먼저) */
-const ownOf = (rows: { vision: unknown }[], texts: string[]) => {
+/** #227 정정 2 ④: 글 내용으로 새로 그리는 칸 — 회사 자체 실사 중 같은 시설 사진의 AI 설명(최대 2줄)을 마감·기구 기준으로(사전보다 먼저)
+ *  #229 ④(데스크톱 12/05): 부서·팀 현장 사진까지(lookPool) · 장면 설명의 바닥·천장·조명·기구 문장도 · 현장 참고로 고른 사진이 있으면 그 사진 설명 먼저 */
+const ownOf = (rows: { vision: unknown }[], texts: string[], look?: { caption: string; scene: string } | null) => {
   const f = lookIn(texts); if (!f) return [];
-  return ownFinishes(f, rows.filter((x) => visionOk(x.vision) && (x.vision as { kind?: string }).kind !== 'screen').map((x) => (x.vision as { caption: string }).caption));
+  const items = rows.filter((x) => visionOk(x.vision) && (x.vision as { kind?: string }).kind !== 'screen').map((x) => { const v = x.vision as { caption: string; scene?: string }; return { caption: v.caption, scene: v.scene ?? '' }; });
+  return ownFinishes(f, [...(look ? [{ ...look, sure: true }] : []), ...items]);
 };
 
 /** 빈 칸 채우기 시작 — 생성 준비 안 됨·한도는 기록하지 않고 돌려줌(다음 정기 실행이 다시 봄), 빈 칸 없음·참고 실사 없음·요청 실패는 이 버전에 기록 */
@@ -315,7 +331,16 @@ export async function startFill(c: Row, by: 'auto' | 'manual'): Promise<Fill> {
   //  · #227 정정(대표 12/05 '실사가 없으면 반드시 새로 만든다 — 단 AI 느낌 없이'): 맞는 실사가 없는 칸은 Ideogram 4 로 글 내용만으로 새로 그림(만들지 않고 끝내지 않음) — 정정 2: 영업시간에 찍은 깨끗한 실제 시설 사진 문체 + 시설별 실제 마감·기구(회사 실사 설명 먼저)
   const inDraft = new Set<string>([...pages.map((p) => p.photoId), vis.photoId, ...(Array.isArray(vis.photoIds) ? vis.photoIds : []), ...(blog ? await blogReal(c) : [])].filter((x): x is string => typeof x === 'string'));
   const want = Math.min(FILL_MAX, slots.length, need);
-  const cand: { slot: Slot; topic: string; ref: { id: string; caption: string } | null }[] = [];
+  const cand: { slot: Slot; topic: string; ref: { id: string; caption: string } | null; look?: import('./mktAutoVisual').LookRef | null }[] = [];
+  // #229(데스크톱 12/05 ①③): 맞는 실사가 없는 칸은 같은 시설 종류(헬스장·골프연습장·독서실·로비 …)의 현장 사진(부서·팀 자료 포함)을 '이런 곳'으로 함께 넘김 — 새로 그릴 모델에 참고 사진 칸이 있을 때만
+  const lookOk = !!(r.t && r.H.lookField(r.t.id));
+  let lpool: Awaited<ReturnType<typeof V.lookPool>> | null = null; const looksBy = new Map<string, import('./mktAutoVisual').LookRef[]>();
+  const lookFor = async (topic: string) => {
+    const L = lookOk ? lookIn([topic, title]) : null; if (!L) return null;
+    lpool ??= await V.lookPool(c);
+    let ls = looksBy.get(L.key); if (!ls) { ls = await V.lookRefs(c, L, lpool); looksBy.set(L.key, ls); }
+    return ls.find((x) => !cand.some((p) => p.look?.id === x.id)) ?? ls[0] ?? null; // 한 글 안에서는 돌려 씀
+  };
   for (const slot of slots) {
     if (cand.filter((p) => p.ref || p.slot === 'cover').length >= want) break; // 실사 칸만으로 다 찼으면 더 볼 필요 없음
     const page = slot === 'cover' || blog ? null : pages[slot];
@@ -325,7 +350,7 @@ export async function startFill(c: Row, by: 'auto' | 'manual'): Promise<Fill> {
     // 한 글 안에서는 참고 실사를 돌려 씀(장마다 다른 그림) — 편집 모델은 같은 실사를 두 칸에 쓰지 않음
     const ref = refs.find((x) => !cand.some((p) => p.ref?.id === x.id)) ?? (r.edit ? null : refs[0] ?? null);
     if (!ref && !r.t) continue; // 글로 새로 그릴 모델이 없음(운영사 설정)
-    cand.push({ slot, topic, ref });
+    cand.push({ slot, topic, ref, look: ref ? null : await lookFor(topic).catch(() => null) });
   }
   // #227 상업화(자체 사진 우선): 표지(단색이면 꼭 채움) → 글과 맞는 실사가 있는 칸 → 글 내용으로 새로 그리는 칸 순으로 고르고, 칸 순서대로 요청
   const plan = [...cand.filter((p) => p.slot === 'cover'), ...cand.filter((p) => p.slot !== 'cover' && p.ref), ...cand.filter((p) => p.slot !== 'cover' && !p.ref)].slice(0, want)
@@ -336,12 +361,19 @@ export async function startFill(c: Row, by: 'auto' | 'manual'): Promise<Fill> {
   const cache = new Map<string, string>(); const jobs: FillJob[] = []; const errors: string[] = [];
   for (const p of plan.slice(0, n)) {
     try {
-      const url = p.ref ? await refUrl(r.H, c.tenant, p.ref.id, cache) : null;
-      const mode = !p.ref ? 'text' : r.edit ? 'edit' : 'fill'; const mdl = p.ref ? r.m : r.t!;
-      const own = ownOf(pool.rows, [p.topic, title]); // 다시 만들 때 참고 실사를 빼고 글로 그릴 수도 있어 칸마다 둠
-      const sub = await r.H.hfSubmit({ kind: 'image', model: mdl.id, prompt: genPrompt({ topic: p.topic, post: title, refCaption: p.ref?.caption ?? '', people: !!s.allow_generated_people, mode, own }), negative: NEGATIVE, aspect: aspectOf(c, p.slot),
-        idempotencyKey: uuidOf(`fill:${c.id}:v${v}:${p.slot}`), ...(url ? { ref: { field: r.m.ref, url } } : {}) });
-      if (sub.ok) jobs.push({ slot: p.slot, requestId: sub.requestId, statusUrl: sub.statusUrl, status: 'queued', ref: p.ref?.id ?? null, topic: p.topic, at, model: mdl.id, per: Number(mdl.credits) || 0, ...(own.length ? { own } : {}) });
+      const mdl = p.ref ? r.m : r.t!;
+      let look = p.ref ? null : p.look ?? null; let lookErr: string | undefined;
+      let url = p.ref ? await refUrl(r.H, c.tenant, p.ref.id, cache) : null;
+      if (look) { try { url = await refUrl(r.H, c.tenant, look.id, cache, look.faces); } catch (e: any) { lookErr = String(e?.message ?? e).slice(0, 120); look = null; } }
+      // 다시 만들 때 참고 실사를 빼고 글로 그릴 수도 있어 칸마다 둠 · #229 부서·팀 현장 사진 설명까지(바닥·천장·조명·기구)
+      const own = ownOf((lpool as Awaited<ReturnType<typeof V.lookPool>> | null)?.rows ?? pool.rows, [p.topic, title], look);
+      const send = (lk: typeof look, key: string) => r.H.hfSubmit({ kind: 'image', model: mdl.id, negative: NEGATIVE, aspect: aspectOf(c, p.slot), idempotencyKey: uuidOf(key),
+        prompt: genPrompt({ topic: p.topic, post: title, refCaption: p.ref?.caption ?? (lk ? lookCaption(lk) : ''), people: !!s.allow_generated_people, mode: p.ref ? (r.edit ? 'edit' : 'fill') : lk ? 'look' : 'text', own, masked: !!lk?.faces.length }),
+        ...(p.ref && url ? { ref: { field: r.m.ref, url } } : lk && url ? { ref: { field: r.H.lookField(mdl.id)!, url, weight: LOOK_WEIGHT } } : {}) });
+      let sub = await send(look, `fill:${c.id}:v${v}:${p.slot}`);
+      if (!sub.ok && look) { lookErr = sub.error.slice(0, 120); look = null; sub = await send(null, `fill:${c.id}:v${v}:${p.slot}:t`); } // #229 참고 사진을 받지 않으면 글로만
+      if (sub.ok) jobs.push({ slot: p.slot, requestId: sub.requestId, statusUrl: sub.statusUrl, status: 'queued', ref: p.ref?.id ?? null, topic: p.topic, at, model: mdl.id, per: Number(mdl.credits) || 0, ...(own.length ? { own } : {}),
+        ...(look ? { look: look.id, ...(look.team ? { lookTeam: true } : {}), ...(look.faces.length ? { lookMask: true } : {}) } : {}), ...(lookErr ? { lookErr } : {}) });
       else errors.push(sub.error);
     } catch (e: any) { errors.push(String(e?.message ?? e).slice(0, 200)); }
   }
@@ -396,12 +428,13 @@ async function applyFill(c: Row, f: Fill, actor: SessionUser): Promise<Fill> {
   const spent = (f.jobs ?? []).reduce((n, j) => n + (j.per ?? f.per ?? 0) * ((j.fileId ? 1 : 0) + (j.rejected?.length ?? 0)), 0); // #227 칸마다 모델(장당 크레딧)이 다를 수 있음
   const done: Fill = { ...f, status: 'done', credits: Math.round(spent * 10) / 10 };
   const noRef = got.filter((j) => !j.ref).length; const withRef = got.length - noRef; const flagged = got.filter((j) => j.flag).length;
+  const lookN = got.filter((j) => !j.ref && j.look).length; // #229 그중 현장 사진을 참고한 장
   const v = f.v + 1;
   const ok = await sql.begin(async (tx) => {
     const [x] = await tx<{ current_version: number }[]>`select current_version from mkt_contents where id = ${c.id} for update`;
     if (!x || x.current_version !== f.v) return false;
     await tx`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${c.id}, ${v}, ${ver?.body ?? ''}, ${media},
-      ${`${noRef ? `사진 생성 ${got.length}장(글과 맞는 같은 브랜드 실사가 없어 글 내용으로 ${noRef}장${withRef ? ` · ${f.edit ? '실사 편집' : '실사 참고'} ${withRef}장` : ''})` : `${f.edit ? '실사 편집' : '실사 참고 생성'} ${got.length}장`}으로 빈 사진 칸을 채웠습니다(서버 그리기)${bodyJobs.length ? ` · 블로그 본문 사진 ${bodyJobs.length}장` : ''}${pageJobs.length ? ` ${V.photoNote(pages)}` : ''}${redo ? ` · 글자·얼굴·장면·AI 티 검사에 걸려 다시 만든 사진 ${redo}장(걸린 사진은 자료실에 '쓰지않음'으로 남김)` : ''}${flagged ? ` · ${REDO_MARK} ${flagged}장(다시 만들어도 검사에 걸림)` : ''}`}, ${actor.id})`;
+      ${`${noRef ? `사진 생성 ${got.length}장(글과 맞는 같은 브랜드 실사가 없어 글 내용으로 ${noRef}장${lookN ? `(그중 현장 사진 참고 ${lookN}장)` : ''}${withRef ? ` · ${f.edit ? '실사 편집' : '실사 참고'} ${withRef}장` : ''})` : `${f.edit ? '실사 편집' : '실사 참고 생성'} ${got.length}장`}으로 빈 사진 칸을 채웠습니다(서버 그리기)${bodyJobs.length ? ` · 블로그 본문 사진 ${bodyJobs.length}장` : ''}${pageJobs.length ? ` ${V.photoNote(pages)}` : ''}${redo ? ` · 글자·얼굴·장면·AI 티 검사에 걸려 다시 만든 사진 ${redo}장(걸린 사진은 자료실에 '쓰지않음'으로 남김)` : ''}${flagged ? ` · ${REDO_MARK} ${flagged}장(다시 만들어도 검사에 걸림)` : ''}`}, ${actor.id})`;
     const quality = { ...q, ...(pageJobs.length ? { pages } : {}), visual, fill: done, issues: ps.issues, passed: ps.passed, ...(q.report ? { report: { ...q.report, v } } : {}) };
     await tx`update mkt_contents set current_version = ${v}, status = ${ps.status}, quality = ${tx.json(quality as never)}, reminded_at = null, updated_at = now() where id = ${c.id}`;
     return true;
@@ -421,17 +454,25 @@ async function retryJob(c: Row, f: Fill, j: FillJob, ck: FillCheck): Promise<tru
   if (!r) return NOT_READY;
   let ref = j.ref ?? null; if (!ck.scene && ref && r.t) ref = null;
   if (!ref && !r.t) return NO_TEXT_MODEL;
+  // #229 현장 참고 사진: 장면이 글과 달랐거나, 얼굴을 가려 넘겼는데 얼굴이 나왔으면 다시 만들 때는 참고 사진 없이 글로만
+  let look = !ref && r.t && r.H.lookField(r.t.id) ? j.look ?? null : null; if (look && (!ck.scene || (ck.face && j.lookMask))) look = null;
   const mdl = ref ? r.m : r.t!; const per = Number(mdl.credits) || 0;
   if (!(await budgetFor(c.tenant, per, 1))) return limitReason(c.tenant);
   try {
     const s = await (await import('./mktAuto')).settingsOf(c.tenant);
     const [rf] = ref ? await db()<{ caption: string }[]>`select coalesce(vision->>'caption', '') as caption from library_files where id = ${ref}` : [];
-    const url = ref ? await refUrl(r.H, c.tenant, ref, new Map()) : null;
+    const [lf] = look ? await db()<{ vision: any }[]>`select vision from library_files where id = ${look} and tenant = ${c.tenant} and deleted_at is null` : [];
+    const { facesToHide } = await import('./mktPhotos');
+    const mask = lf?.vision?.faces ? facesToHide(lf.vision) : [];
+    if (look && (!lf || (lf.vision?.faces && !mask.length))) look = null; // 지워졌거나 얼굴 자리를 모르게 됐으면 글로만
+    const url = ref ? await refUrl(r.H, c.tenant, ref, new Map()) : look ? await refUrl(r.H, c.tenant, look, new Map(), mask) : null;
+    const lk = look && lf ? { caption: String(lf.vision?.caption ?? ''), scene: String(lf.vision?.scene ?? '') } : null;
     const sub = await r.H.hfSubmit({ kind: 'image', model: mdl.id, negative: NEGATIVE, aspect: aspectOf(c, j.slot), idempotencyKey: uuidOf(`fill:${c.id}:v${f.v}:${j.slot}:r${(j.tries ?? 0) + 1}`),
-      prompt: genPrompt({ topic: j.topic ?? '', post: c.title.replace(/^\s*\[시험\]\s*/, ''), refCaption: rf?.caption ?? '', people: !!s.allow_generated_people, mode: !ref ? 'text' : r.edit ? 'edit' : 'fill', retry: ck.why, tries: (j.tries ?? 0) + 1, own: j.own }),
-      ...(url ? { ref: { field: r.m.ref, url } } : {}) });
+      prompt: genPrompt({ topic: j.topic ?? '', post: c.title.replace(/^\s*\[시험\]\s*/, ''), refCaption: rf?.caption ?? (lk ? lookCaption(lk) : ''), people: !!s.allow_generated_people, mode: ref ? (r.edit ? 'edit' : 'fill') : lk ? 'look' : 'text', retry: ck.why, tries: (j.tries ?? 0) + 1, own: j.own, masked: !!mask.length }),
+      ...(ref && url ? { ref: { field: r.m.ref, url } } : lk && url ? { ref: { field: r.H.lookField(mdl.id)!, url, weight: LOOK_WEIGHT } } : {}) });
     if (!sub.ok) return sub.error.slice(0, 120);
-    Object.assign(j, { requestId: sub.requestId, statusUrl: sub.statusUrl, status: 'queued', ref, tries: (j.tries ?? 0) + 1, at: new Date().toISOString(), model: mdl.id, per });
+    Object.assign(j, { requestId: sub.requestId, statusUrl: sub.statusUrl, status: 'queued', ref, look: lk ? look : null, lookMask: !!(lk && mask.length), tries: (j.tries ?? 0) + 1, at: new Date().toISOString(), model: mdl.id, per });
+    if (!lk) delete j.lookTeam;
     delete j.error;
     return true;
   } catch (e: any) { return String(e?.message ?? e).slice(0, 120); }
@@ -455,15 +496,21 @@ async function pollFill(c: Row): Promise<Fill> {
         actor ??= await V.actorOf(c);
         if (!actor) throw new Error('저장할 계정이 없습니다');
         const [rf] = j.ref ? await sql<{ title: string }[]>`select coalesce(nullif(title, ''), file_name) as title from library_files where id = ${j.ref}` : [];
+        // #229 현장 사진 참고 — 부서·팀 자료는 이름을 생성 사진 설명에 쓰지 않음(마케팅 자료실은 그 팀 밖 사람도 봄) · 사진 기록은 볼 권한에 따라 이름을 보여 줌
+        const lookOn = !j.ref && !!j.look;
+        const [lf] = lookOn ? await sql<{ title: string }[]>`select coalesce(nullif(title, ''), file_name) as title from library_files where id = ${j.look!}` : [];
         const where = j.slot === 'cover' ? '표지' : c.channel === 'blog' ? `본문 사진 ${(j.slot as number) + 1}` : `${(j.slot as number) + 2}장`;
         const edit = !!(f.edit && j.ref); // #227 실사를 고쳐 쓴 사진
-        const desc = edit ? `실사 편집 — 원본: ${rf?.title ?? '같은 브랜드 실사'}` : j.ref ? `실사 참고 생성 — 참고: ${rf?.title ?? '같은 브랜드 실사'}` : '실사풍 생성 — 글과 맞는 같은 브랜드 실사가 없어 글 내용으로'; // #225 · #227
+        const desc = edit ? `실사 편집 — 원본: ${rf?.title ?? '같은 브랜드 실사'}` : j.ref ? `실사 참고 생성 — 참고: ${rf?.title ?? '같은 브랜드 실사'}`
+          : lookOn ? `현장 사진 참고 생성 — 글과 맞는 같은 브랜드 실사가 없어 글 내용으로, 참고: ${j.lookTeam ? '부서·팀 자료 현장 사진' : lf?.title ?? '현장 사진'}${j.lookMask ? '(얼굴 가려 넘김)' : ''}`
+          : '실사풍 생성 — 글과 맞는 같은 브랜드 실사가 없어 글 내용으로'; // #225 · #227
         const model = j.model ?? f.model ?? null; const per = j.per ?? f.per ?? 0;
-        const g = await saveGen(actor, st.urls[0], { title: `${brand ? `${brand} ` : ''}${c.title.replace(/^\s*\[시험\]\s*/, '').slice(0, 30)} ${where} — AI ${edit ? '편집(실사)' : `생성(${j.ref ? '실사 참고' : '글 내용'})`}`,
-          tags: ['AI 생성', ...(edit ? ['실사 편집'] : []), j.ref ? '실사 참고' : '글로 생성', '글자없음', ...(brand ? [brand] : [])], description: desc, aspect: aspectOf(c, j.slot),
-          meta: { gen: { kind: 'fill', ref: j.ref, contentId: c.id, slot: j.slot, model, ...(edit ? { edit: true } : {}), ...(j.tries ? { tries: j.tries } : {}) } } });
+        const g = await saveGen(actor, st.urls[0], { title: `${brand ? `${brand} ` : ''}${c.title.replace(/^\s*\[시험\]\s*/, '').slice(0, 30)} ${where} — AI ${edit ? '편집(실사)' : `생성(${j.ref ? '실사 참고' : lookOn ? '현장 참고' : '글 내용'})`}`,
+          tags: ['AI 생성', ...(edit ? ['실사 편집'] : []), j.ref ? '실사 참고' : '글로 생성', ...(lookOn ? ['현장 참고'] : []), '글자없음', ...(brand ? [brand] : [])], description: desc, aspect: aspectOf(c, j.slot),
+          meta: { gen: { kind: 'fill', ref: j.ref, contentId: c.id, slot: j.slot, model, ...(edit ? { edit: true } : {}), ...(j.tries ? { tries: j.tries } : {}),
+            ...(lookOn ? { look: j.look, ...(j.lookTeam ? { lookTeam: true } : {}), ...(j.lookMask ? { lookMask: true } : {}) } : {}) } } });
         await sql`insert into mkt_credit_ledger (tenant, content_id, version, kind, credits, note, created_by, title) values (${c.tenant}, ${c.id}, ${f.v}, 'generate_image', ${per},
-          ${`${edit ? '실사 편집' : j.ref ? '실사 참고 생성' : '실사풍 생성'}(${where})${j.tries ? ' — 다시 만듦' : ''}`}, ${actor.id}, ${c.title})`;
+          ${`${edit ? '실사 편집' : j.ref ? '실사 참고 생성' : lookOn ? '현장 사진 참고 생성' : '실사풍 생성'}(${where})${j.tries ? ' — 다시 만듦' : ''}`}, ${actor.id}, ${c.title})`;
         // #227(대표 12/05 정정): 붙이기 전 자동 검사 — 글자·QR·로고 모양, 얼굴, 말이 안 되는 물체·구조, 앞쪽에 낀 손·물체, AI 티(매끈함·색 보정), 장면 다름
         //  걸리면 최대 2번 다시 만들고(걸린 사진은 자료실에 '쓰지않음'), 그래도 걸리면 '다시 만들기 필요' 표시로 붙임 — 사진 없이 끝내지 않음
         //  장면이 글과 다르면 참고 실사가 글과 안 맞았던 것 → 다시 만들 때는 참고 없이 글 내용으로만
