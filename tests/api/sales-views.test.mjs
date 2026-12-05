@@ -67,11 +67,12 @@ test('영업 공간 화면', async () => {
   const p = await ctx.owner.ok('GET', '/api/sales/src?view=pipeline');
   assert.equal(p.columns[0].status, '신규리드'); assert.equal(p.columns.find((c) => c.status === '미팅예정').items.length, 2);
   const b = await ctx.owner.ok('GET', '/api/sales/src?view=bids');
-  assert.deepEqual(b.items.find((n) => n.title === '체육시설 위탁운영') && [b.items[1].work, b.items[1].agency, b.items[1].fit], ['검토 중', '성남시', 82], '기본 = 진행 중(낙찰 제외)');
-  assert.deepEqual(b.items.map((n) => n.title), ['예전 공고(first_seen 30일 전)', '체육시설 위탁운영', '상태 문구 다른 진행 공고', '사전규격 공고', '협력사 모집 공고'], '마감 임박순 · 낙찰·미참여 제외 · 상태 문구 달라도 진행 · #228 사전규격도 같은 목록에(의견 마감을 마감일처럼)');
+  const sports = b.items.find((n) => n.title === '체육시설 위탁운영');
+  assert.deepEqual([sports.work, sports.agency, sports.fit], ['검토 중', '성남시', 82], '기본 = 진행 중(낙찰 제외) · 점수 칸(fit)은 그대로');
+  assert.deepEqual(b.items.map((n) => n.title), ['체육시설 위탁운영', '예전 공고(first_seen 30일 전)', '상태 문구 다른 진행 공고', '사전규격 공고', '협력사 모집 공고'], '#228 보완: 관심 사업에 맞는 공고 먼저, 그다음 마감 임박순 · 낙찰·미참여 제외 · 상태 문구 달라도 진행 · 사전규격도 같은 목록에(의견 마감을 마감일처럼)');
   assert.ok(b.items.find((n) => n.title === '사전규격 공고').pre, '#228 사전규격 카드 표시');
   // S1-3: 원본 칸 이름 그대로 읽힘 — 출처 라벨(source_type)·사업 배지(fit_business)·세대(household_count)·업종(notice_type)·낙찰 금액(winner_amount)·협력사 모집 배지/탭
-  assert.deepEqual([b.items[1].sourceLabel, b.items[1].business, b.items[1].households, b.items[1].industry, b.items[1].vendorRecruit], ['나라장터', 'dagym', 500, '용역', false]);
+  assert.deepEqual([sports.sourceLabel, sports.business, sports.households, sports.industry, sports.vendorRecruit], ['나라장터', 'dagym', 500, '용역', false]);
   const vr = b.items.find((n) => n.title === '협력사 모집 공고'); assert.deepEqual([vr.sourceLabel, vr.business, vr.vendorRecruit], ['협력사 모집', 'both', true]);
   assert.deepEqual((await ctx.owner.ok('GET', '/api/sales/src?view=bids&tab=recruit')).items.map((n) => n.title), ['협력사 모집 공고']);
   // #228: 진행 중 탭 = 입찰 + 사전규격 카드 — 현황 '진행 중 입찰' 숫자는 입찰만(탭 개수 '입찰 n + 사전규격 n' 의 앞 숫자)
@@ -86,7 +87,7 @@ test('영업 공간 화면', async () => {
   assert.ok(!titles.some((t) => /미참여로 정리한 공고|상태 문구 다른/.test(t)), '작업 안 하는 공고는 안 넣음');
   assert.ok(ag.items.every((x) => x.space === 'sales'));
   assert.deepEqual((await ctx.staffA.client.ok('GET', '/api/spaces/agenda')).items, [], '공간 없는 직원은 빈 목록');
-  assert.deepEqual(b.items[1].classification, '적합');
+  assert.deepEqual(sports.classification, '적합');
   const all = await ctx.owner.ok('GET', '/api/sales/src?view=bids&tab=all');
   assert.equal(all.items.length, 7, '#1142: 미참여 공고는 [미참여] 탭에만');
   assert.ok((await ctx.owner.ok('GET', '/api/sales/src?view=bids&tab=noentry')).items.some((n) => n.title === '미참여로 정리한 공고'));

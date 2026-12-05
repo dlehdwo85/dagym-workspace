@@ -233,16 +233,22 @@ export function isOpenBid(n: { related?: boolean; status?: unknown; close?: stri
   return true;
 }
 
-/** #228(로컬 12/05 — 대표 '사전규격이 진행 중에서 보여야'): 사전규격 관련도 — 2 = 관심 사업과 바로 맞음(진행 기록·즉시 검토·직접 운영 낱말·체육시설 + 위탁/운영) · 0 = 공사·감리·청소·경비·병원 같은 먼 일(기본 회사만, 목록 아래로 접음) · 1 = 그 밖 */
-const PRE_FAR = /건설\s*사업\s*관리|감리|설계|공사|시공|철거|청소|미화|경비|보안\s*관제|관제\s*센터|코스\s*관리|잔디|조경|수목|방역|소독|급식|폐기물|병원|청사\s*관리|시설물\s*유지/;
-const PRE_FAC = /헬스|피트니스|체력\s*단련|체육\s*(시설|센터|관)|국민\s*체육|생활\s*체육|스포츠\s*센터|수영장|커뮤니티|주민\s*(운동|공동)\s*시설|복지관|골프\s*연습/;
+/** #228(로컬 12/05 — 대표 '사전규격이 진행 중에서 보여야'): 사전규격 관련도 — 2 = 관심 사업과 바로 맞음(진행 기록·즉시 검토·직접 운영 낱말·체육시설 + 위탁/운영) · 0 = 공사·감리·청소·경비·병원 같은 먼 일(기본 회사만, 목록 아래로 접음) · 1 = 그 밖
+ *  #228 보완(로컬 12/05 운영 확인 — '가좌국민체육센터 청소 위탁관리'가 수집기 '즉시 검토'로 맨 위, '원헬스 … 고도화 연구'가 '헬스'로 맞음): 입찰 카드에도 같은 관련도(near)를 매기고,
+ *  먼 일 낱말이 있으면 수집기가 붙인 '즉시 검토'·직접 운영 낱말보다 먼 일이 먼저 — 다만 회사가 직접 고른 분류·진행 기록, 제목의 분명한 운영 위탁 말(위탁운영·헬스장 등)은 그대로 */
+// '공사'는 기관 이름(한국토지주택공사·○○도시공사)이 아닐 때만, '청소'는 청소년(수련관 등)이 아닐 때만
+const PRE_FAR = /건설\s*사업\s*관리|감리|설계|(?<!(주택|도시|개발|관광|철도|도로|수자원|토지|에너지|가스|전력|체육|시설|환경|공항|항만)\s?)공사|시공|철거|청소(?!년)|미화|경비|보안\s*관제|관제\s*센터|코스\s*관리|잔디|조경|수목|방역|소독|급식|폐기물|병원|의료원|청사\s*관리|시설물\s*유지|학술|연구\s*(용역|사업|과제)|(기초|정책|조사|고도화)\s*연구|연구$/;
+const PRE_FAC = /(?<!원)헬스|피트니스|체력\s*단련|체육\s*(시설|센터|관)|국민\s*체육|생활\s*체육|스포츠\s*센터|수영장|커뮤니티|주민\s*(운동|공동)\s*시설|복지관|골프\s*연습/;
 const PRE_OPS = /위탁|운영|관리\s*용역|수탁|대행/;
-export function prespecRank(o: { title: unknown; work: unknown; classification: unknown; category?: unknown; scope?: unknown }, base: boolean): 0 | 1 | 2 {
-  if (settledWork(o.work) || o.classification === '즉시 검토') return 2;
-  if (!base) return 1;
+/** 먼 일 낱말이 함께 있어도 우리 일로 보는 분명한 운영 위탁 말 */
+const OPS_STRONG = /위탁\s*운영|운영\s*위탁|운영\s*(관리\s*)?용역|(?<!원)헬스장|피트니스|체력\s*단련/;
+export function prespecRank(o: { title: unknown; work: unknown; classification: unknown; own?: unknown; category?: unknown; scope?: unknown }, base: boolean): 0 | 1 | 2 {
+  if (settledWork(o.work) || o.own === '즉시 검토') return 2;
+  if (!base) return o.classification === '즉시 검토' ? 2 : 1;
   const t = String(o.title ?? '');
-  if (matchFit(t, o.category as string | null, o.scope as string | null).direct || (PRE_FAC.test(t) && PRE_OPS.test(t) && !PRE_FAR.test(t))) return 2;
-  return PRE_FAR.test(t) ? 0 : 1;
+  if (PRE_FAR.test(t) && !OPS_STRONG.test(t)) return 0;
+  if (o.classification === '즉시 검토' || matchFit(t, o.category as string | null, o.scope as string | null).direct || (PRE_FAC.test(t) && PRE_OPS.test(t))) return 2;
+  return 1;
 }
 /** #228: 의견 마감이 지나도 본공고가 수집될 때까지 '본공고 대기'로 진행 중에 남기는 날수(그 뒤에는 [전체]·[사전규격] 기록으로만) */
 const PRE_WAIT_DAYS = 60;
@@ -543,6 +549,7 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     const fromPre = new Map<string, any>(); for (const [pid, b] of mains) { const k = String(b.id ?? b.__id); if (!fromPre.has(k)) fromPre.set(k, rowOf.get(pid)); }
     const base = ownsJudge(t); const isPreSrc = (v: unknown) => /pre|사전/i.test(String(v ?? ''));
     const all = N.map((r) => { const id = String(r.id ?? r.__id); const w = byNotice.get(id); const p = P.get(id); const n0 = notice(r, cats); const why = todayReason(n0, r.first_seen_at, since, r.refound_at); const skipped = skips.hidden(r);
+      const fitOf = () => prespecRank({ title: n0.title, work: w ? pick(w, 'status') : null, classification: p?.classification ?? (n0.partner && pick(r, 'classification') === '즉시 검토' ? '중장기 영업리드' : pick(r, 'classification')), own: p?.classification, category: pick(r, 'bid_category', 'classification'), scope: pick(r, 'task_scope') }, base);
       // 234차: 처음 본 날이 오늘이어도 결과를 안 때(result_at)가 지난 메일 전이면(오래된 결과를 이제야 모은 것) 오늘 결과 묶음에 넣지 않음 — 당일 메일과 같은 기준
       const oldResult = isAwardResult(r) && since != null && Date.parse(String(r.result_at ?? '')) < since;
       return { ...n0, todayHit: why.hit && !oldResult, todayLabel: why.label, result: isAwardResult(r), work: w ? pick(w, 'status') : null,
@@ -563,7 +570,9 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
         pre: isPreSrc(n0.source) ? (() => { const mb = mains.get(id); const gone = /취소/.test(String(n0.status ?? '')) || !!(r.__history as { cancelDay?: string | null } | null)?.cancelDay;
           return { due: n0.close, wait: !mb && !gone && !!n0.close && n0.close < td && n0.close >= plus(-PRE_WAIT_DAYS),
             main: mb ? { id: String(mb.id ?? mb.__id), noticeNo: pick(mb, 'source_external_id', 'notice_no') ?? null, title: pick(mb, 'title') ?? null } : null,
-            rank: prespecRank({ title: n0.title, work: w ? pick(w, 'status') : null, classification: p?.classification ?? pick(r, 'classification'), category: pick(r, 'bid_category', 'classification'), scope: pick(r, 'task_scope') }, base) }; })() : null,
+            rank: fitOf() }; })() : null,
+        // #228 보완: 입찰 카드도 관련도(사전규격과 같은 계산) — 진행 중 기본 순서에서 관심 사업에 맞는 것 먼저, 먼 일(0)은 접음
+        near: fitOf(),
         fromPre: (() => { const f = fromPre.get(id); return f ? { id: String(f.id ?? f.__id), noticeNo: pick(f, 'source_external_id') ?? null, due: day(pick(f, 'deadline_at', 'close_at', 'deadline')) } : null; })() }; });
     // 탭 조건 — #613 '오늘 새 공고 n' 칩 건수도 같은 조건. soon(마감 임박)·prep(준비 기간) 탭은 칩에서 뺐지만(#608) 메일·홈 링크는 그대로 동작
     // 278차 #830(대표 10/31 '취소 공고는 목록에서 뺌'): 취소된 공고(원천 상태 '취소' 또는 같은 공고 묶음의 마지막 게시가 취소)는 모든 탭에서 빼고 '취소된 공고' 보관함 탭에만
@@ -629,7 +638,8 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     // #606 정렬(?sort=): 마감 D-day(deadline) · 공고일(notice) · 예산(amount) — 없으면 탭 기본(진행 중·마감순, 대상 아님·넘긴 순, 그 밖·DB 등록 최신순)
     const sortKey = ['deadline', 'notice', 'amount'].includes(String(q.sort ?? '')) ? String(q.sort) : null;
     // #228: 진행 중 기본 정렬 = 마감 임박순(사전규격은 의견 마감을 마감일처럼) — 먼 일 사전규격(관련도 0)·본공고 대기는 뒤로(화면은 따로 접어 묶음)
-    const openKey = (n: (typeof all)[number]) => (n.pre?.rank === 0 ? '9999~2' : n.pre?.wait ? `9999~1${String(n.deadline ?? '')}` : String(n.deadline ?? '9999'));
+    // #228 보완(로컬 12/05): 관심 사업에 바로 맞는 것(2) → 그 밖(1) 차례로, 각각 마감 임박순 · 그 뒤 본공고 대기 · 먼 일(0, 입찰 포함)은 맨 뒤
+    const openKey = (n: (typeof all)[number]) => (n.near === 0 ? `3~${String(n.deadline ?? '9999')}` : n.pre?.wait ? `2~${String(n.deadline ?? '')}` : `${n.near === 2 ? 0 : 1}~${String(n.deadline ?? '9999')}`);
     const cmp = (a: (typeof all)[number], b: (typeof all)[number]) => sortKey === 'deadline' ? String(a.deadline ?? a.close ?? '9999').localeCompare(String(b.deadline ?? b.close ?? '9999'))
       : sortKey === 'notice' ? String(b.noticeDate ?? b.posted ?? '').localeCompare(String(a.noticeDate ?? a.posted ?? ''))
         : sortKey === 'amount' ? (Number(b.amount) || 0) - (Number(a.amount) || 0)
@@ -660,7 +670,7 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     const prespecSoon = tab === 'open' || (tab === 'today' && !dayPick) ? all.filter((n) => inTab(n, 'prespec') && !n.pre?.main && hit(n) && bizOk(n) && (!regionPick || sidoOfNotice(n) === regionPick)) // 본공고가 올라온 사전규격은 '곧 입찰'이 아님
       .sort((a, b) => (b.pre?.rank ?? 1) - (a.pre?.rank ?? 1) || String(a.deadline ?? a.close ?? '9999').localeCompare(String(b.deadline ?? b.close ?? '9999'))) : [];
     // #228 개수 표시 '입찰 21 + 사전규격 n' — wait = 본공고 대기, low = 먼 일(접음)
-    const openSplit = tab === 'open' ? { bids: items.filter((n) => !n.pre).length, prespec: items.filter((n) => !!n.pre).length, wait: items.filter((n) => n.pre?.wait && n.pre.rank !== 0).length, low: items.filter((n) => n.pre?.rank === 0).length } : null;
+    const openSplit = tab === 'open' ? { bids: items.filter((n) => !n.pre).length, prespec: items.filter((n) => !!n.pre).length, wait: items.filter((n) => n.pre?.wait && n.near !== 0).length, low: items.filter((n) => n.near === 0).length } : null;
     // #226: 원천 지역 칸이 빈 공고는 지역 칩과 같은 시·도(수요기관·발주처·제목에서)로 채움 — '지역 미정'은 그대로 빈 칸
     const withSido = <T extends (typeof all)[number]>(n: T): T => { if (n.region) return n; const s = sidoOfNotice(n); return s === '지역 미정' ? n : { ...n, region: s, regionFrom: 'guess' }; };
     // 372차 #995 ④(로컬 21라인 대조 '래미안·공고 번호로 찾으면 안 나옴'): 검색어가 있으면 이 탭 밖(대상 아님·취소된 공고·다른 탭)과 목록에 안 읽힌 '관련 아님' 공고도

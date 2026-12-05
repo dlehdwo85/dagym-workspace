@@ -46,7 +46,9 @@ test('① 진행 중 = 입찰 + 사전규격(의견 마감 임박순) · ③ 본
   const got = ids(r.items);
   // 본공고가 수집된 사전규격(PA·PB·PC)은 진행 중에서 빠지고, 본공고 카드에 '사전규격에서 이어짐'
   for (const p of ['PA', 'PB', 'PC', 'PX']) assert.ok(!got.includes(p), `${p} 진행 중에서 빠짐: ${got}`);
-  assert.deepEqual(got, ['PM', 'PH', 'BC', 'BA', 'BB', 'PW', 'PL'], '마감 임박순(사전규격은 의견 마감) → 본공고 대기 → 먼 일');
+  // #228 보완(로컬 12/05 운영 확인): 관심 사업에 바로 맞는 것(PH·BC·BA·BB) 먼저 마감 임박순 → 그 밖(PM) → 본공고 대기 → 먼 일
+  assert.deepEqual(got, ['PH', 'BC', 'BA', 'BB', 'PM', 'PW', 'PL'], '맞는 사업 먼저(각각 마감 임박순, 사전규격은 의견 마감) → 보통 → 본공고 대기 → 먼 일');
+  assert.deepEqual(r.items.map((n) => n.near), [2, 2, 2, 2, 1, 2, 0], '입찰 카드에도 관련도');
   assert.deepEqual(r.openSplit, { bids: 3, prespec: 4, wait: 1, low: 1 });
   const by = Object.fromEntries(r.items.map((n) => [n.id, n]));
   assert.equal(by.BA.fromPre?.noticeNo, 'R26BDPA', '사전규격번호(prespec_no)로 이어짐');
@@ -93,6 +95,33 @@ test('④ 아침 메일: 사전규격 — 의견 받는 중(관련 높은 순, �
   assert.match(html, /bt=prespec/, '[사전규격] 탭 모두 보기');
   const text = (await ctx.owner.req('GET', '/api/sales/digest?preview=text')).body;
   assert.match(text, /■ 사전규격 — 의견 받는 중/); assert.match(text, /보기: .*bt=all&id=PH/);
+});
+
+test('#228 보완: 먼 일은 수집기 즉시 검토보다 먼저(입찰 카드도 접음) · 원헬스·학술 연구 · 청소년·○○공사 기관 이름은 먼 일 아님 · 회사가 고른 즉시 검토는 그대로', async () => {
+  await bid('BF', 'R26BK0404-000', { title: '시험동 국민체육센터 청소 위탁관리', issuer: '시험동', classification: '즉시 검토', deadline_at: at(d(3), '10:00') });
+  await bid('BS', 'R26BK0505-000', { title: '시험시립병원 통합보안관제시스템 운영 및 유지보수', issuer: '시험시', deadline_at: at(d(2), '10:00') });
+  await bid('BY', 'R26BK0606-000', { title: '시험청소년수련관 관리 위탁', issuer: '시험구', deadline_at: at(d(2), '11:00') });
+  await bid('BL', 'R26BK0707-000', { title: '한국토지주택공사 시험단지 커뮤니티시설 위탁관리', issuer: '한국토지주택공사', deadline_at: at(d(5), '10:00') });
+  await pre('PO', { title: '[학술] 시험 인수공통감염병 대응 원헬스 네트워크 고도화 연구', issuer: '시험연구원', deadline_at: at(d(2), '18:00') });
+  const r = await bids('tab=open');
+  const by = Object.fromEntries(r.items.map((n) => [n.id, n]));
+  assert.equal(by.BF.near, 0, "수집기 '즉시 검토'여도 청소 위탁은 먼 일");
+  assert.equal(by.BS.near, 0, '병원 보안관제 입찰 = 먼 일');
+  assert.equal(by.PO.pre.rank, 0, "'원헬스'는 헬스가 아님 · 학술 연구 = 먼 일");
+  assert.notEqual(by.BY.near, 0, '청소년수련관은 청소가 아님');
+  assert.equal(by.BL.near, 2, '한국토지주택공사(기관 이름)는 공사가 아님 · 커뮤니티 위탁 = 맞음');
+  const got = ids(r.items); const pos = (id) => got.indexOf(id);
+  for (const far of ['BF', 'BS', 'PO', 'PL', 'PG']) for (const near of ['PH', 'BL', 'BC', 'PM', 'BY', 'PW']) assert.ok(pos(far) > pos(near), `${far}(먼 일)는 ${near} 뒤: ${got}`);
+  assert.ok(pos('BL') < pos('PM') && pos('PF') < pos('PM'), `맞는 것(BL·PF)이 보통(PM)보다 먼저: ${got}`);
+  assert.equal(r.openSplit.low, 5, '먼 일 = 입찰 2 + 사전규격 3(접음)');
+  // 띠: 먼 일(PO·PL·PG)은 맞음·보통 뒤
+  const band = ids(r.prespecSoon.items);
+  assert.ok(band.indexOf('PO') > band.indexOf('PM'), band.join(','));
+  // 회사가 직접 '즉시 검토'로 고른 공고는 먼 일 낱말이 있어도 맞음
+  await sql`insert into sales_work_records (tenant, src_tbl, src_id, ref_id, data) values ('default', 'procurement_notices__progress', 'BF', 'BF', ${sql.json({ id: 'BF', classification: '즉시 검토' })})`;
+  const r2 = await bids('tab=open');
+  assert.equal(r2.items.find((n) => n.id === 'BF').near, 2, '회사가 고른 분류는 그대로');
+  await sql`delete from sales_work_records where tenant = 'default' and src_tbl = 'procurement_notices__progress' and src_id = 'BF'`;
 });
 
 test('다른 회사에는 사전규격 카드·띠·메일 줄이 보이지 않음', async () => {

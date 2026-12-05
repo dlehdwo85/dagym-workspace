@@ -1233,21 +1233,24 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
   );
 }
 /** #228(로컬 12/05 — 대표 '사전규격이 진행 중에서 보여야'): 진행 중 목록 — 입찰과 사전규격(의견 마감을 마감일처럼)을 함께 마감 임박순으로,
- *  마감일 없는 입찰 · 본공고 대기(의견 마감 지남, 본공고 아직 없음) · 관련 낮은 사전규격(공사·청소·경비 등 — 접어 둠)은 따로 묶음 */
+ *  마감일 없는 입찰 · 본공고 대기(의견 마감 지남, 본공고 아직 없음) · 관련 낮은 공고(공사·청소·경비 등 — 접어 둠)는 따로 묶음
+ *  #228 보완(로컬 12/05 운영 확인): 관심 사업에 맞는 것 먼저(서버 순서) · 관련 낮음은 입찰 카드도 함께 접음 · 본공고 대기는 기본으로 접고 개수만(펼치면 목록) */
 function OpenBids({ items, row }: { items: any[]; row: (n: any) => React.ReactNode }) {
-  const low = items.filter((n) => n.pre?.rank === 0);
-  const wait = items.filter((n) => n.pre?.wait && n.pre.rank !== 0);
-  const noClose = items.filter((n) => !n.pre && !n.close);
+  const fitOf = (n: any) => n.near ?? n.pre?.rank;
+  const low = items.filter((n) => fitOf(n) === 0);
+  const wait = items.filter((n) => n.pre?.wait && fitOf(n) !== 0);
+  const noClose = items.filter((n) => !n.pre && !n.close && fitOf(n) !== 0);
   const main = items.filter((n) => !low.includes(n) && !wait.includes(n) && !noClose.includes(n));
   return (<>
     <ul className="space-y-1.5">{main.map(row)}{!items.length && <li className="text-sm text-ink-3">해당 공고가 없습니다</li>}</ul>
     {/* 258차(로컬 10/29 09:20 ⓑ): 마감일 칸이 빈 공고는 따로 — 예고·협력사 등록·마감 칸이 빈 입찰(공고문에서 마감 확인) */}
     {noClose.length > 0 && <section className="space-y-1.5" data-testid="bids-no-close"><h3 className="pt-1 text-xs font-semibold text-ink-2">마감일 없음 <span className="font-normal text-ink-3">{noClose.length}건 · 예고·협력사 등록·마감 칸이 빈 입찰 — 공고문에서 마감을 확인해 주세요</span></h3>
       <ul className="space-y-1.5">{noClose.map(row)}</ul></section>}
-    {wait.length > 0 && <section className="space-y-1.5" data-testid="bids-pre-wait"><h3 className="pt-1 text-xs font-semibold text-ink-2">본공고 대기 <span className="tabular-nums">{wait.length}</span>건 <span className="font-normal text-ink-3">· 사전규격 의견 마감이 지났고 본공고가 아직 수집되지 않음 — 본공고가 올라오면 그 공고 카드로 이어집니다</span></h3>
-      <ul className="space-y-1.5">{wait.map(row)}</ul></section>}
+    {wait.length > 0 && <details className="rounded-card border border-line bg-slate-50 p-2" data-testid="bids-pre-wait">
+      <summary className="cursor-pointer text-xs font-semibold text-ink-2">본공고 대기 <span className="tabular-nums">{wait.length}</span>건 <span className="font-normal text-ink-3">— 사전규격 의견 마감이 지났고 본공고가 아직 수집되지 않음(접어 둠). 본공고가 올라오면 그 공고 카드로 이어집니다</span></summary>
+      <ul className="mt-2 space-y-1.5">{wait.map(row)}</ul></details>}
     {low.length > 0 && <details className="rounded-card border border-line bg-slate-50 p-2" data-testid="bids-pre-low">
-      <summary className="cursor-pointer text-xs font-semibold text-ink-2">관련 낮은 사전규격 <span className="tabular-nums">{low.length}</span>건 <span className="font-normal text-ink-3">— 공사·감리·청소·경비·병원처럼 관심 사업과 먼 일(접어 둠)</span></summary>
+      <summary className="cursor-pointer text-xs font-semibold text-ink-2">관련 낮은 공고 <span className="tabular-nums">{low.length}</span>건 <span className="font-normal text-ink-3">— 공사·감리·청소·경비·병원·학술 연구처럼 관심 사업과 먼 일(접어 둠)</span></summary>
       <ul className="mt-2 space-y-1.5">{low.map(row)}</ul></details>}
   </>);
 }
