@@ -262,7 +262,7 @@ export async function lookRefs(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>, l
     const faces = v.faces ? facesToHide(r.vision) : [];
     if (v.faces && !faces.length) continue; // 얼굴이 보이는데 자리를 모르면 가릴 수 없어 안 보냄
     let score = 0;
-    if ((r.tags ?? []).includes(LOOK_TAG)) score += 4;
+    if ((r.tags ?? []).some((t) => String(t).replace(/\s+/g, '') === LOOK_TAG)) score += 4; // #230: '광고 참고'처럼 띄어 써도 같음
     if (r.approved) score += 3;
     if (mine) score += 2;
     if (!(v.people ?? 0)) score += 2;

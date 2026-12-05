@@ -1156,6 +1156,40 @@ export async function moveFiles(u: SessionUser, i: z.infer<typeof moveInput>) {
   else if (folder && (!i.scope || i.scope === 'company')) await db()`insert into library_folders (tenant, path, created_by) values (${tenantOf(u)}, ${folder}, ${u.id}) on conflict do nothing`;
   return { moved: done.length, skipped };
 }
+/**
+ * #230(데스크톱 12/05 — 현장 사진이 팀 폴더에 수십 장이라 한 장씩 [수정]으로 태그 넣기는 어려움): 고른 사진 여러 장에 '광고참고' 표시 넣기·빼기.
+ * 권한은 태그 고치기와 같음(자료실 편집 + 자료 정리 + 그 자료를 정리할 수 있는 사람 · 회사 공통은 폴더 편집). 태그와 바꾼 때만 고침 —
+ * '정리 필요'·AI 정리 제안은 그대로(사람이 폴더·태그를 확인한 게 아니므로). 사진(jpg·png·webp)이 아닌 것·기밀·내 파일(광고 참고 후보가 아님)은 건너뜀
+ */
+export const adRefInput = z.object({ ids: z.array(z.string().uuid()).min(1).max(200), on: z.boolean() });
+export async function adRefFiles(u: SessionUser, i: z.infer<typeof adRefInput>) {
+  await requireMenu(u, 'library', 'edit');
+  await requireLibraryManage(u); // 처음부터 403 — 파일마다 건너뛰지 않음
+  const { PHOTO_MIME, markedSkip } = await import('./mktPhotos');
+  const { LOOK_TAG } = await import('./mktAutoVisual');
+  const sql = db();
+  const isRef = (t: string) => String(t).replace(/\s+/g, '') === LOOK_TAG;
+  const done: string[] = []; const skipped: { id: string; reason: string }[] = [];
+  for (const id of [...new Set(i.ids)]) {
+    try {
+      const f = await loadLibraryFile(u, id, 'meta');
+      if (!PHOTO_MIME.includes(String(f.mime_type))) throw badRequest('사진(jpg·png·webp)만 광고 참고로 표시할 수 있습니다');
+      if (f.effective_security === 'confidential' || f.security === 'confidential') throw badRequest('기밀 자료는 광고 참고로 쓰지 않습니다');
+      if (f.scope === 'mine') throw badRequest('내 파일은 광고 참고 후보가 아닙니다 — 회사 공통이나 부서·팀 폴더로 옮긴 뒤 표시해 주세요');
+      if (i.on && markedSkip(f.tags)) throw badRequest("'쓰지않음' 표시가 있는 사진입니다 — 그 표시를 먼저 빼 주세요");
+      await assertManageFile(u, f);
+      if (f.created_by !== u.id && (f.scope ?? 'company') === 'company') await requireFolder(u, f.folder, 'edit');
+      const cur: string[] = f.tags ?? [];
+      const has = cur.some(isRef);
+      if (i.on === has) { done.push(id); continue; } // 이미 그 상태
+      const tags = i.on ? [...cur, LOOK_TAG] : cur.filter((t) => !isRef(t));
+      await sql`update library_files set tags = ${tags}, updated_at = now() where id = ${id} and tenant = ${tenantOf(u)}`;
+      await (await import('./log')).audit(sql, u.id, 'library.adref_set', 'library_file', id, { on: i.on }, null);
+      done.push(id);
+    } catch (e: any) { skipped.push({ id, reason: String(e?.message ?? '실패') }); }
+  }
+  return { done: done.length, skipped };
+}
 
 /**
  * V38 4: 업무에 올린 파일을 자료실에도 자동 등록 — 같은 파일 하나(storage_key 공유, 복사 없음), 폴더 = 프로젝트 이름 또는 "업무 첨부/연-월",

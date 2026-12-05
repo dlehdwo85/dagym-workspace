@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { MediaFull, MediaThumb } from '@/components/MediaView';
 import { useBackClose } from '@/components/backClose';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, Building2, Check, ChevronRight, Download, ExternalLink, FilePenLine, FileSpreadsheet, FileText, Folder, FolderCheck, FolderInput, FolderPlus, FolderSymlink, FolderTree, Image as ImageIcon, LayoutGrid, Library, List, Loader2, Lock, MoreHorizontal, Pencil, Search, ShieldAlert, Trash2, Undo2, Upload, User, Users, X } from 'lucide-react';
+import { ArrowLeft, BookmarkMinus, BookmarkPlus, Building2, Check, ChevronRight, Download, ExternalLink, FilePenLine, FileSpreadsheet, FileText, Folder, FolderCheck, FolderInput, FolderPlus, FolderSymlink, FolderTree, Image as ImageIcon, LayoutGrid, Library, List, Loader2, Lock, MoreHorizontal, Pencil, Search, ShieldAlert, Trash2, Undo2, Upload, User, Users, X } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { useSession, useTerms } from '@/components/session';
 import { DropZone, PICK_MAX, UploadProgress, fileHash, putFile } from '@/components/upload';
@@ -39,6 +39,9 @@ const SEC: Record<Sec, { label: string; cls: string }> = {
   public: { label: '일반', cls: 'bg-green-50 text-green-700' }, internal: { label: '내부', cls: 'bg-slate-100 text-ink-2' }, confidential: { label: '기밀', cls: 'bg-red-50 text-red-700' } };
 const fmtSize = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : n >= 1024 ? `${Math.round(n / 1024)}KB` : `${n}B`);
 const isImg = (f: F) => /^image\/(png|jpe?g|gif|webp)$/.test(f.mime_type);
+/** #230 광고 참고 후보가 되는 사진(서버 PHOTO_MIME 과 같음) — 회사 공통·부서·팀 자료만, 기밀 제외 */
+const adRefOk = (f: F) => /^image\/(png|jpe?g|webp)$/.test(f.mime_type) && f.scope !== 'mine' && f.effective_security !== 'confidential';
+const isAdRef = (f: F) => f.tags.some((t) => t.replace(/\s+/g, '') === '광고참고');
 const isVid = (f: F) => /^video\//.test(f.mime_type); // 대표 10/21 02:00: 영상은 미리보기(첫 프레임)·브라우저 재생
 // 10/19 워크인 문서(공동 편집): 저장 파일 없이 Yjs 상태로 — 열면 편집 화면, 내려받기는 .docx 내보내기
 const isDoc = (f: F) => f.mime_type === 'application/x-workin-doc';
@@ -311,6 +314,15 @@ export default function LibraryPage() {
       toast.ok(action === 'undo' ? '정리 전으로 되돌렸습니다' : action === 'accept' ? `AI 제안대로 ${f.suggest_folder || '최상위'}(으)로 옮겼습니다` : '다시 정리했습니다');
     } catch (e: any) { toast.error(e.message); }
   }
+  // #230(데스크톱 12/05): 고른 사진 여러 장에 '광고참고' 표시 넣기·빼기 — AI 생성 사진의 현장 참고로 먼저 쓰임
+  async function adRef(ids: string[], on: boolean) {
+    try {
+      const r = await api('/api/library/ad-ref', { body: { ids, on } });
+      if (r.done) toast.ok(on ? `${r.done}장을 광고 참고로 표시했습니다` : `${r.done}장의 광고 참고 표시를 뺐습니다`);
+      if (r.skipped.length) toast.error(`${r.skipped.length}장은 못 함: ${r.skipped[0].reason}`);
+      setSel(new Set()); reload();
+    } catch (e: any) { toast.error(e.message); }
+  }
   // 210차 #619: '정리 필요' 묶어서 확인 — 폴더·태그가 맞으면 그대로 확인 표시(틀리면 [옮기기] → 회사 학습 예시로 남음)
   async function approve(ids: string[]) {
     let ok = 0;
@@ -540,6 +552,10 @@ export default function LibraryPage() {
               {review && manage && <Button size="sm" onClick={() => approve([...sel])} data-testid="library-bulk-approve"><Check />정리 맞음</Button>}
               {tidy && <Button size="sm" variant="secondary" onClick={() => setDlg({ kind: 'move', value: cur })} data-testid="library-bulk-move"><FolderInput />옮기기</Button>}
               {canRootMove && <Button size="sm" variant="secondary" onClick={() => setMoveReq({ mode: 'ids', ids: [...sel] })} data-testid="library-bulk-root-move"><FolderSymlink />다른 부서·팀으로</Button>}
+              {manage && !!data?.spaces?.includes('marketing') && files.some((f) => sel.has(f.id) && adRefOk(f)) && <>
+                <Button size="sm" variant="secondary" title="AI 로 광고 사진을 만들 때 '이런 곳이다'를 보여 줄 현장 사진으로 먼저 씁니다(시안에 그대로 나가지 않음)" onClick={() => adRef(files.filter((f) => sel.has(f.id) && adRefOk(f)).map((f) => f.id), true)} data-testid="library-bulk-adref"><BookmarkPlus />광고 참고로 표시</Button>
+                {files.some((f) => sel.has(f.id) && isAdRef(f)) && <Button size="sm" variant="secondary" onClick={() => adRef(files.filter((f) => sel.has(f.id) && isAdRef(f)).map((f) => f.id), false)} data-testid="library-bulk-adref-off"><BookmarkMinus />광고 참고 빼기</Button>}
+              </>}
               {files.some((f) => sel.has(f.id) && canDel(f)) && <Button size="sm" variant="secondary" onClick={() => remove(files.filter((f) => sel.has(f.id) && canDel(f)).map((f) => f.id))} data-testid="library-bulk-delete"><Trash2 />지우기</Button>}
               {!tidy && <span className="text-xs text-ink-2" data-testid="library-bulk-nomanage">옮기기·정리는 &lsquo;자료 정리&rsquo; 권한이 있어야 합니다</span>}
               <button className="ml-auto inline-flex size-8 items-center justify-center rounded-input hover:bg-white" onClick={() => setSel(new Set())} aria-label="선택 해제"><X className="size-4" /></button>
