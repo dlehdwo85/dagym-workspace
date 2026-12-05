@@ -329,7 +329,7 @@ export async function buildDigest(tenant: string, day = kstDay()) {
     hq: hq ? `${hq.sido}${hq.sigungu ? ` ${hq.sigungu}` : ''}` : null };
   // #228(로컬 12/05 — 대표 '사전규격이 진행 중에서 보여야'): 의견을 받는 중인 사전규격(본공고 전) — 이 메일 구역에 없는 것만, 관련 높은 순·의견 마감 임박순 5건(줄마다 상세 주소)
   const prespecOpen = await (async () => {
-    const inMail = new Set(items.map((i) => i.id)); const { prespecRank } = await import('./srcViews'); const { partnerNeed } = await import('./collectors/procurement'); const { preJudge } = await import('./prespecJudge');
+    const inMail = new Set(items.map((i) => i.id)); const { prespecRank } = await import('./srcViews'); const { partnerNeed } = await import('./collectors/procurement'); const { preJudge, aiOf, aiRank } = await import('./prespecJudge');
     const rows = await sql<{ src_id: string; row: any }[]>`select src_id, row from sales_src_rows where tbl = 'procurement_notices' and scope = 'global' and not gone
       and coalesce(row->>'source_type', '') ilike '%prespec%' and row->>'deadline_at' >= ${day} limit 2000`;
     const list: { id: string; title: string; deadlineAt: string | null; amount: string | null; biz: string | null; rank: number; judge: string | null; read: boolean }[] = [];
@@ -339,10 +339,11 @@ export async function buildDigest(tenant: string, day = kstDay()) {
       const slug = SLUG_OF[String(r.source_type)] ?? ''; if (slug && off.has(slug)) continue;
       const f = passPrefs(r, pj, base); if (!f.ok || (base && !f.fit)) continue;
       const bud = num(r.budget_amount) ?? num(r.estimated_amount);
-      const rank = prespecRank({ title: r.title, work: null, classification: r.classification, partner: partnerNeed(r) }, base);
+      const ruleRank = prespecRank({ title: r.title, work: null, classification: r.classification, partner: partnerNeed(r) }, base);
+      const ai = aiOf(row, base); const rank = aiRank(ruleRank, ai); // #233: AI 가 관련 없음으로 본 것은 먼 일(아래로)
       // #232(대표 12/05): 줄마다 한 줄 판단 — 관심 사업 · 할 수 있는 일인지 · 자격·면허 · 규격서 예산·기간(카드와 같은 계산). 규격서에서 본 관심 사업 말은 기본 회사 규칙이라 다른 회사에는 빼고
       const spec = row.pre_spec ? (base ? row.pre_spec : { ...row.pre_spec, fit: null, direct: false, words: [] }) : null;
-      const j = preJudge({ ...r, pre_spec: spec, fit_business: base ? r.fit_business : null }, { rank, partner: partnerNeed(r), bizNames: f.fit ? [String(f.fit)] : [], quals: p.quals ?? null, eligText: row.eligibility?.text ?? null });
+      const j = preJudge({ ...r, pre_spec: spec, fit_business: base ? r.fit_business : null }, { rank: ruleRank, partner: partnerNeed(r), bizNames: f.fit ? [String(f.fit)] : [], quals: p.quals ?? null, eligText: row.eligibility?.text ?? null, ai });
       list.push({ id, title: String(r.title ?? '').slice(0, 120), deadlineAt: r.deadline_at ? String(r.deadline_at) : null, amount: bud && bud > 0 ? won(bud) : null, biz: f.fit ?? null, rank, judge: j.cardLine || null, read: j.read });
     }
     list.sort((a, b) => b.rank - a.rank || String(a.deadlineAt ?? '9999').localeCompare(String(b.deadlineAt ?? '9999')));

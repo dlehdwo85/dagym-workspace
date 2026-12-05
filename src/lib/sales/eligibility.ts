@@ -193,7 +193,8 @@ export async function readEligibility(id: string, opt: { maxFiles?: number; visi
   const specErr = texts.length ? null : !files.length && !local.length ? '첨부 없음' : photo ? '사진(스캔)으로만 됨' : errs.some((x) => /못 받음/.test(x)) ? '못 받음' : '글 없음';
   const spec: { pre_spec?: PreSpec } = pre ? { pre_spec: (() => { const all = texts.map((x) => x.text).join('\n\n').slice(0, 80000); const sp = all ? specOf(all, row) : null;
     return { at: new Date().toISOString(), sig: sigNow, files: texts.map((x) => jsonSafe(x.name)).slice(0, 3), fit: sp?.fit ?? null, words: (sp?.words ?? []).map((w) => jsonSafe(w)), direct: !!sp?.direct,
-      quals: (sp?.quals ?? []).map((q) => jsonSafe(q)), qualText: jsonSafe(sp?.qualText ?? null), qualFrom: sp?.qualFrom ?? null, budget: sp?.budget ?? null, period: sp?.period ?? null, error: specErr }; })() } : {};
+      quals: (sp?.quals ?? []).map((q) => jsonSafe(q)), qualText: jsonSafe(sp?.qualText ?? null), qualFrom: sp?.qualFrom ?? null, budget: sp?.budget ?? null, period: sp?.period ?? null, error: specErr,
+      head: jsonSafe(sp?.head ?? null) }; })() } : {}; // #233: 규격서 앞부분 — AI 관련 판단(prespecAi)에 줌
   await sql`update sales_src_rows set row = row || ${sql.json({ eligibility: out, ...dlPatch, ...docP, ...spec } as never)}::jsonb where scope = 'global' and tbl = 'procurement_notices'
     and (src_id = ${id} ${st && ext ? sql`or (row->>'source_type' = ${st} and row->>'source_external_id' = ${ext})` : sql``})`; // synced_at 은 그대로(메일 '고침'으로 안 셈)
   await noteElig(sql, id, String(row.title ?? ''), { vision: visionStop ? 'stop' : visionDone ? 'done' : null, stopErr: visionStop, ai: out.ai });
@@ -232,6 +233,7 @@ export function eligibilityDue(r: Row, now = Date.now(), ldocIds?: string[]): bo
   if (!e) return true;
   if (e.sig !== filesSig(r)) return true;
   if (isPrespecRow(r) && !r.pre_spec) return true; // #232: 판단 재료를 만들기 전에 읽은 사전규격 — 한 번 다시(규칙만)
+  if (isPrespecRow(r) && !r.pre_spec.error && !('head' in r.pre_spec)) return true; // #233: 규격서 앞부분(AI 관련 판단 재료)을 저장하기 전에 읽은 사전규격 — 한 번 다시
   if (ldocIds?.some((x) => !(e.ldocs ?? []).includes(x))) return true; // 350차 #938 ①·④: 자료실 사본·업무 첨부에 공고문이 새로 생김
   if (needsDocDeadline(r) && !e.dl) return true; // 259차: 입찰 마감이 없는 공고는 공고문 제출 마감을 한 번 찾아봄(예전에 읽은 공고도)
   if (e.text && e.by !== 'vision' && !eligibilitySection(e.text)) return true; // 256차: 예전 규칙으로 잘못 자른 절(등록 절차 안내 등)은 다시 읽음
@@ -316,5 +318,8 @@ export async function eligibilityTick(o: { budgetMs?: number; max?: number } = {
     const a = await fillAiItems(id).catch((err) => { tried.push(`${noOf(id)} AI 항목 오류(${String((err as Error)?.message ?? err).slice(0, 40)})`); return null; }); aiDone++;
     if (a) tried.push(`${noOf(id)} AI 항목 ${a.items.length}개${a.skip ? `(건너뜀: ${a.skip.slice(0, 30)})` : a.error ? `(오류: ${a.error.slice(0, 30)})` : ''}`);
   }
-  return { open: seen.size, due: due.length, done, found, aiDue: aiDue.length, aiDone, tried, waiting: due.slice(done, done + 10).map(noOf) }; // job_runs 기록에 이번에 읽은 공고·결과와 다음 차례
+  // #233(대표 12/05 "사전규격도 AI가 판단해서 우리와 관련이 있는지"): 규격서를 읽은 사전규격 중 규칙이 '할 수 있는 일·검토 필요'로 본 것만 AI 로 한 번 더(15초·8건 안)
+  const prespecAi = await (await import('./prespecAi')).prespecAiTick({ deadline: Date.now() + 15_000, today: kstDay() })
+    .catch((e) => ({ error: String((e as Error)?.message ?? e).slice(0, 80) }));
+  return { open: seen.size, due: due.length, done, found, aiDue: aiDue.length, aiDone, tried, waiting: due.slice(done, done + 10).map(noOf), prespecAi }; // job_runs 기록에 이번에 읽은 공고·결과와 다음 차례
 }

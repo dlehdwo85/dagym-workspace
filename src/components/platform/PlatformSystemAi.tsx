@@ -4,7 +4,7 @@ import { api, useApi } from '../client';
 import { Button, Field, inputCls, toast } from '../ui';
 
 type V = { label: string; capKrw: number; month: string; krw: number; calls: number; pct: number | null; byPurpose: { purpose: string; krw: number; calls: number }[] };
-const NAMES: Record<string, string> = { sales_support_auto: '지원사업 자동 판단', sales_eligibility_items: '참가자격 항목 정리', sales_eligibility_vision: '사진 공고문 읽기' };
+const NAMES: Record<string, string> = { sales_support_auto: '지원사업 자동 판단', sales_eligibility_items: '참가자격 항목 정리', sales_eligibility_vision: '사진 공고문 읽기', sales_prespec_ai: '사전규격 관련 판단' };
 const won = (n: number) => `${n.toLocaleString('ko-KR')}원`;
 /** 382차 #1004(대표 11/07 "지원사업·공고 긁어오는 AI 는 AI 크레딧에 넣지 말고 매일 기본으로"): 자동 수집 AI 는 회사 한도 밖 시스템 몫 — 이번 달 사용·안전 상한 */
 export function PlatformSystemAi() {
