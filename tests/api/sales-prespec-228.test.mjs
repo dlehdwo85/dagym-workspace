@@ -137,3 +137,24 @@ test('다른 회사에는 사전규격 카드·띠·메일 줄이 보이지 않�
   const html = (await c.req('GET', '/api/sales/digest?preview=html')).body ?? '';
   assert.ok(!/시험동 체육센터/.test(html), '메일 미리보기에도 없음');
 });
+
+test('#228 분류 보완(데스크톱 12/05): 하이링크 출입통제·키오스크·로비폰 공사는 협력 표시를 단 채 보이는 쪽 · 대기배출 자가측정·추모공원 위탁관리는 먼 일', async () => {
+  const hl = (id, no, title, o = {}) => bid(id, no, { title, issuer: '시험시', fit_business: '하이링크', bid_category: '공사', deadline_at: at(d(4), '10:00'), ...o });
+  await hl('HX', 'R26BK0801-000', '시험전시장 동관 출입통제장비 구매설치 공사');
+  await hl('HK', 'R26BK0802-000', '[경기] 시험아파트 키오스크 추가 설치 공사업체 선정');
+  await hl('HP', 'R26BK0803-000', '[경기] 시험마을 공용 로비폰 교체공사 업체 선정');
+  await hl('HG', 'R26BK0804-000', '시험아파트 경비실 인터폰 교체 공사');
+  await hl('HW', 'R26BK0805-000', '시험아파트 외벽 청소 공사');
+  await bid('HC', 'R26BK0806-000', { title: '2027년 시험추모공원 대기배출시설 자가측정 위탁관리 용역', issuer: '시험시', classification: '즉시 검토', deadline_at: at(d(2), '10:00') });
+  const r = await bids('tab=open');
+  const by = Object.fromEntries(r.items.map((n) => [n.id, n]));
+  for (const id of ['HX', 'HK', 'HP', 'HG']) {
+    assert.notEqual(by[id].near, 0, `${id} 하이링크 공사 = 보이는 쪽 — ${by[id].title}`);
+    assert.equal(by[id].partner, '면허 업체 협력 필요', `${id} 협력 표시는 그대로`);
+  }
+  assert.equal(by.HW.near, 0, '하이링크 공사여도 청소는 먼 일');
+  assert.equal(by.HC.near, 0, "'위탁관리'·수집기 즉시 검토여도 대기배출 자가측정은 먼 일");
+  const got = ids(r.items); const pos = (id) => got.indexOf(id);
+  for (const id of ['HX', 'HK', 'HP', 'HG']) assert.ok(pos(id) < pos('HC') && pos(id) < pos('HW'), `${id} 는 먼 일 앞: ${got}`);
+  await sql`delete from sales_src_rows where src_id in ('HX', 'HK', 'HP', 'HG', 'HW', 'HC')`;
+});

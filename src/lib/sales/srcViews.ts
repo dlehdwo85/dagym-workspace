@@ -237,16 +237,18 @@ export function isOpenBid(n: { related?: boolean; status?: unknown; close?: stri
  *  #228 보완(로컬 12/05 운영 확인 — '가좌국민체육센터 청소 위탁관리'가 수집기 '즉시 검토'로 맨 위, '원헬스 … 고도화 연구'가 '헬스'로 맞음): 입찰 카드에도 같은 관련도(near)를 매기고,
  *  먼 일 낱말이 있으면 수집기가 붙인 '즉시 검토'·직접 운영 낱말보다 먼 일이 먼저 — 다만 회사가 직접 고른 분류·진행 기록, 제목의 분명한 운영 위탁 말(위탁운영·헬스장 등)은 그대로 */
 // '공사'는 기관 이름(한국토지주택공사·○○도시공사)이 아닐 때만, '청소'는 청소년(수련관 등)이 아닐 때만
-const PRE_FAR = /건설\s*사업\s*관리|감리|설계|(?<!(주택|도시|개발|관광|철도|도로|수자원|토지|에너지|가스|전력|체육|시설|환경|공항|항만)\s?)공사|시공|철거|청소(?!년)|미화|경비|보안\s*관제|관제\s*센터|코스\s*관리|잔디|조경|수목|방역|소독|급식|폐기물|병원|의료원|청사\s*관리|시설물\s*유지|학술|연구\s*(용역|사업|과제)|(기초|정책|조사|고도화)\s*연구|연구$/;
+const PRE_FAR = /건설\s*사업\s*관리|감리|설계|(?<!(주택|도시|개발|관광|철도|도로|수자원|토지|에너지|가스|전력|체육|시설|환경|공항|항만)\s?)공사|시공|철거|청소(?!년)|미화|경비(?!실)|보안\s*관제|관제\s*센터|코스\s*관리|잔디|조경|수목|방역|소독|급식|폐기물|병원|의료원|청사\s*관리|시설물\s*유지|학술|연구\s*(용역|사업|과제)|(기초|정책|조사|고도화)\s*연구|연구$|자가\s*측정|측정\s*(대행|분석)|대기\s*배출|배출\s*시설|추모\s*(공원|관)|봉안|화장장|장례/;
 const PRE_FAC = /(?<!원)헬스|피트니스|체력\s*단련|체육\s*(시설|센터|관)|국민\s*체육|생활\s*체육|스포츠\s*센터|수영장|커뮤니티|주민\s*(운동|공동)\s*시설|복지관|골프\s*연습/;
 const PRE_OPS = /위탁|운영|관리\s*용역|수탁|대행/;
 /** 먼 일 낱말이 함께 있어도 우리 일로 보는 분명한 운영 위탁 말 */
 const OPS_STRONG = /위탁\s*운영|운영\s*위탁|운영\s*(관리\s*)?용역|(?<!원)헬스장|피트니스|체력\s*단련/;
-export function prespecRank(o: { title: unknown; work: unknown; classification: unknown; own?: unknown; category?: unknown; scope?: unknown }, base: boolean): 0 | 1 | 2 {
+/** #228 분류 보완(데스크톱 12/05 — 하이링크 출입통제·키오스크·로비폰 '공사'가 관련 낮음에 접힘): 면허 업체 협력 공고(partnerNeed)는 공사·설계·시공·경비실 같은 낱말만으로는 먼 일로 보지 않음 */
+const PARTNER_BUILD = /건설\s*사업\s*관리|감리|설계|공사|시공|철거|경비실|보안\s*관제|관제\s*센터/g;
+export function prespecRank(o: { title: unknown; work: unknown; classification: unknown; own?: unknown; category?: unknown; scope?: unknown; partner?: unknown }, base: boolean): 0 | 1 | 2 {
   if (settledWork(o.work) || o.own === '즉시 검토') return 2;
   if (!base) return o.classification === '즉시 검토' ? 2 : 1;
   const t = String(o.title ?? '');
-  if (PRE_FAR.test(t) && !OPS_STRONG.test(t)) return 0;
+  if (PRE_FAR.test(t) && !OPS_STRONG.test(t) && !(o.partner && !PRE_FAR.test(t.replace(PARTNER_BUILD, ' ')))) return 0;
   if (o.classification === '즉시 검토' || matchFit(t, o.category as string | null, o.scope as string | null).direct || (PRE_FAC.test(t) && PRE_OPS.test(t))) return 2;
   return 1;
 }
@@ -549,7 +551,7 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     const fromPre = new Map<string, any>(); for (const [pid, b] of mains) { const k = String(b.id ?? b.__id); if (!fromPre.has(k)) fromPre.set(k, rowOf.get(pid)); }
     const base = ownsJudge(t); const isPreSrc = (v: unknown) => /pre|사전/i.test(String(v ?? ''));
     const all = N.map((r) => { const id = String(r.id ?? r.__id); const w = byNotice.get(id); const p = P.get(id); const n0 = notice(r, cats); const why = todayReason(n0, r.first_seen_at, since, r.refound_at); const skipped = skips.hidden(r);
-      const fitOf = () => prespecRank({ title: n0.title, work: w ? pick(w, 'status') : null, classification: p?.classification ?? (n0.partner && pick(r, 'classification') === '즉시 검토' ? '중장기 영업리드' : pick(r, 'classification')), own: p?.classification, category: pick(r, 'bid_category', 'classification'), scope: pick(r, 'task_scope') }, base);
+      const fitOf = () => prespecRank({ title: n0.title, work: w ? pick(w, 'status') : null, classification: p?.classification ?? (n0.partner && pick(r, 'classification') === '즉시 검토' ? '중장기 영업리드' : pick(r, 'classification')), own: p?.classification, category: pick(r, 'bid_category', 'classification'), scope: pick(r, 'task_scope'), partner: n0.partner }, base);
       // 234차: 처음 본 날이 오늘이어도 결과를 안 때(result_at)가 지난 메일 전이면(오래된 결과를 이제야 모은 것) 오늘 결과 묶음에 넣지 않음 — 당일 메일과 같은 기준
       const oldResult = isAwardResult(r) && since != null && Date.parse(String(r.result_at ?? '')) < since;
       return { ...n0, todayHit: why.hit && !oldResult, todayLabel: why.label, result: isAwardResult(r), work: w ? pick(w, 'status') : null,

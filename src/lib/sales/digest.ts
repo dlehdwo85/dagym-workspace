@@ -329,7 +329,7 @@ export async function buildDigest(tenant: string, day = kstDay()) {
     hq: hq ? `${hq.sido}${hq.sigungu ? ` ${hq.sigungu}` : ''}` : null };
   // #228(로컬 12/05 — 대표 '사전규격이 진행 중에서 보여야'): 의견을 받는 중인 사전규격(본공고 전) — 이 메일 구역에 없는 것만, 관련 높은 순·의견 마감 임박순 5건(줄마다 상세 주소)
   const prespecOpen = await (async () => {
-    const inMail = new Set(items.map((i) => i.id)); const { prespecRank } = await import('./srcViews');
+    const inMail = new Set(items.map((i) => i.id)); const { prespecRank } = await import('./srcViews'); const { partnerNeed } = await import('./collectors/procurement');
     const rows = await sql<{ src_id: string; row: any }[]>`select src_id, row from sales_src_rows where tbl = 'procurement_notices' and scope = 'global' and not gone
       and coalesce(row->>'source_type', '') ilike '%prespec%' and row->>'deadline_at' >= ${day} limit 2000`;
     const list: { id: string; title: string; deadlineAt: string | null; amount: string | null; biz: string | null; rank: number }[] = [];
@@ -340,7 +340,7 @@ export async function buildDigest(tenant: string, day = kstDay()) {
       const f = passPrefs(r, pj, base); if (!f.ok || (base && !f.fit)) continue;
       const bud = num(r.budget_amount) ?? num(r.estimated_amount);
       list.push({ id, title: String(r.title ?? '').slice(0, 120), deadlineAt: r.deadline_at ? String(r.deadline_at) : null, amount: bud && bud > 0 ? won(bud) : null, biz: f.fit ?? null,
-        rank: prespecRank({ title: r.title, work: null, classification: r.classification }, base) });
+        rank: prespecRank({ title: r.title, work: null, classification: r.classification, partner: partnerNeed(r) }, base) });
     }
     list.sort((a, b) => b.rank - a.rank || String(a.deadlineAt ?? '9999').localeCompare(String(b.deadlineAt ?? '9999')));
     return list.length ? { n: list.length, items: list.slice(0, 5).map(({ rank, ...x }) => ({ ...x, low: rank === 0 })) } : null;
