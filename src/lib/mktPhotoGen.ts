@@ -28,15 +28,17 @@ const TERMINAL = new Set(['completed', 'failed', 'nsfw', 'canceled', 'timeout'])
 export const NOT_READY = '사진 생성이 아직 준비되지 않았습니다(운영사 설정)';
 const LIMIT = '이번 주(또는 이번 달) 크레딧 한도라 생성하지 않았습니다';
 const NO_TEXT_MODEL = '글과 맞는 실사가 없는 칸을 새로 그릴 모델이 아직 준비되지 않았습니다(운영사 설정)';
-/** #227 정정(대표 12/05 '실사가 없으면 반드시 새로 만든다 — 단 AI 느낌 없이'): 검사(글자·얼굴·말이 안 되는 물체·앞에 끼어든 것·AI 티·장면)에 걸리면 2번까지 다시 만들고,
- *  그래도 걸리면 만들지 않고 끝내지 않고 마지막 사진을 붙이되 '다시 만들기 필요'로 표시 */
+/** #227 정정(대표 12/05): 검사(글자·얼굴·말이 안 되는 물체·앞에 끼어든 것·AI 티·장면)에 걸린 사진 표시 —
+ *  #235 부터 끝까지 걸린 사진은 붙이지 않음(칸은 비워 둠). 예전에 이 표시로 붙은 칸을 읽을 때만 씀 */
 export const REDO_MARK = '다시 만들기 필요';
-const MAX_RETRY = 2;
+// #235(대표 12/05 저녁 — 43번 생성·279.5 크레딧에 17칸 중 6칸 통과): 다시 만들기는 1번까지 · 장면이 글과 다르면 다시 만들지 않음 · 끝까지 걸린 사진은 붙이지 않고 칸을 비워 둠
+const MAX_RETRY = 1;
+export const SCREEN_NO_GEN = '화면 캡처 필요 — 이 브랜드는 앱·웹 화면 캡처만 써서 사진을 생성하지 않습니다';
 async function limitReason(tenant: string) { const M = await import('./mktAuto'); return M.planUndecided(await M.settingsOf(tenant)) ? M.UNDECIDED_GEN : LIMIT; }
 type Slot = 'cover' | number;
 /** ref = 참고 실사 id — #225: 같은 브랜드 실사가 하나도 없으면 비움(글 내용으로만 실사풍 생성) */
-/** #227 topic = 보여 줄 장면(장 제목·요지) · tries = 검사에 걸려 다시 만든 횟수(2회까지) · rejected = 검사에 걸린 생성 사진(자료실에 '쓰지않음'으로 남음) · at = 이 요청을 보낸 때
- *  model·per = 이 칸을 만든 모델·장당 크레딧(실사 편집 = 참고 사진 모델, 글로 새로 = Ideogram) · flag = 마지막까지 검사에 걸려 '다시 만들기 필요'로 붙인 까닭 */
+/** #227 topic = 보여 줄 장면(장 제목·요지) · tries = 검사에 걸려 다시 만든 횟수(MAX_RETRY 번까지) · rejected = 검사에 걸린 생성 사진(자료실에 '쓰지않음'으로 남음) · at = 이 요청을 보낸 때
+ *  model·per = 이 칸을 만든 모델·장당 크레딧(실사 편집 = 참고 사진 모델, 글로 새로 = Ideogram) · flag = 예전(#227)에 마지막까지 검사에 걸려 '다시 만들기 필요'로 붙인 까닭(#235 부터는 붙이지 않음) */
 export type FillJob = { slot: Slot; requestId: string; statusUrl: string; status: string; ref?: string | null; fileId?: string; error?: string; topic?: string; tries?: number; rejected?: string[]; check?: string; at?: string;
   model?: string; per?: number; flag?: string; own?: string[]; // own = #227 회사 자체 실사 설명(다시 만들 때도 같은 기준)
   /** #229 look = 맞는 실사가 없어 글로 새로 그린 칸이 '이런 곳'으로 참고한 현장 사진 id(부서·팀 자료 포함) · lookTeam = 부서·팀 자료 · lookMask = 얼굴을 모자이크해 넘김 · lookErr = 참고 사진을 못 넘겨 글로만 그린 까닭 */
@@ -66,7 +68,7 @@ export function emptySlots(c: { kind: string | null; channel: string }, q: any, 
   // 12/03 면 배치: 사진 없는 표지는 글과 맞는 실사가 없을 때만(vis.need) — 다른 업체 이름 때문에 보정 대기(hold)인 칸·일부러 글·구조 장(text)은 생성으로 채우지 않음
   if (vis?.by === 'server' && !vis.hold && (vis.plain || vis.need === 'gen' || (!templates && !vis.template && !vis.photoId && !(Array.isArray(vis.photoIds) && vis.photoIds.length)))) out.push('cover');
   const pages: CardPage[] = Array.isArray(q?.pages) ? q.pages : []; const story = c.kind === 'story';
-  pages.forEach((p, k) => { if (p.role !== 'cta' && !(story && k === pages.length - 1) && !p.photoId && !p.hold && !p.text) out.push(k); });
+  pages.forEach((p, k) => { if (p.role !== 'cta' && !(story && k === pages.length - 1) && !p.photoId && !p.hold && !p.text && !p.screen && p.need !== 'capture') out.push(k); }); // #235 화면 캡처 장·'캡처 필요' 장은 생성으로 채우지 않음
   return out;
 }
 /** #225 블로그 본문 사진 자리 수(대표 이미지 빼고 — BLOG_AUTO_MEDIA 4 = 표지 + 본문 3) */
@@ -309,6 +311,7 @@ export async function startFill(c: Row, by: 'auto' | 'manual'): Promise<Fill> {
   const blog = c.channel === 'blog';
   const slots = await slotsOf(c, q, V.templateReady(b));
   if (!slots.length) return saveFill(c.id, { v, status: 'none', at, by }, v);
+  if ((await V.photoRule(c.tenant, c.brand_id)).src === 'screen') return saveFill(c.id, { v, status: 'none', reason: SCREEN_NO_GEN, at, by }, v); // #235 화면 브랜드(워크인)는 생성 안 함
   // 296차(로컬 10/31 레퍼런스 대조표 '피드 사진 장 절반 이상' 8/8 미통과): 사진·화면이 든 장이 전체의 절반이 될 만큼만 — 단색 표지는 사진이 있어도 1장 채움
   //  #227 (d) 'c1d60e88 피드 2장은 여전히 사진 없음'은 이 규칙이 아니라 면 배치(사진 칸 2장까지, 나머지는 글·구조 장 p.text — emptySlots 에서 빠짐) 때문
   const pg: CardPage[] = Array.isArray(q.pages) ? q.pages : [];
@@ -329,8 +332,12 @@ export async function startFill(c: Row, by: 'auto' | 'manual'): Promise<Fill> {
   // #227(데스크톱 12/05 — 대표 '생성 인물도 시설도 AI 티가 너무 난다, 실제 사진처럼'): 칸마다 글(장 제목·요지 + 글 제목)과 맞는 같은 브랜드 실사를 먼저 찾음(다른 시설·장면 사진은 뺌)
   //  · 편집 모델은 그 실사를 고쳐 씀(같은 장소·구도) — 이 시안에 이미 쓴 사진·다른 칸에 쓴 실사는 다시 안 씀(같은 그림 두 장 방지)
   //  · #227 정정(대표 12/05 '실사가 없으면 반드시 새로 만든다 — 단 AI 느낌 없이'): 맞는 실사가 없는 칸은 Ideogram 4 로 글 내용만으로 새로 그림(만들지 않고 끝내지 않음) — 정정 2: 영업시간에 찍은 깨끗한 실제 시설 사진 문체 + 시설별 실제 마감·기구(회사 실사 설명 먼저)
-  const inDraft = new Set<string>([...pages.map((p) => p.photoId), vis.photoId, ...(Array.isArray(vis.photoIds) ? vis.photoIds : []), ...(blog ? await blogReal(c) : [])].filter((x): x is string => typeof x === 'string'));
-  const want = Math.min(FILL_MAX, slots.length, need);
+  //  · #235(#234-4 같은 그림 두 장): 두 번째 누름(한 시안에 1장 먼저 → 나머지)도 이 시안의 생성 사진이 참고한 실사는 다시 참고하지 않음
+  const inDraft = new Set<string>([...pages.map((p) => p.photoId), vis.photoId, ...(Array.isArray(vis.photoIds) ? vis.photoIds : []), ...(blog ? await blogReal(c) : []),
+    ...pages.map((p) => (p.gen ? p.ref : null)), vis.gen ? vis.ref : null, ...(vis.bodyGen && typeof vis.bodyGen === 'object' ? Object.entries(vis.bodyGen as Record<string, unknown>).filter(([k]) => Array.isArray(vis.bodyIds) && vis.bodyIds.map(String).includes(k)).map(([, x]) => x) : [])].filter((x): x is string => typeof x === 'string'));
+  // #235(대표 12/05 '켜더라도 한 시안에 1장 먼저'): 정기 실행은 1장 · 사람이 누른 채우기도 이 시안에 생성 사진이 아직 없으면 1장(대표가 보고 괜찮으면 다시 눌러 나머지)
+  const genHas = pg.some((p) => p.photoId && p.gen) || !!vis.gen || (!!vis.bodyGen && typeof vis.bodyGen === 'object' && Object.keys(vis.bodyGen).length > 0);
+  const want = Math.min(FILL_MAX, slots.length, need, by === 'auto' || !genHas ? 1 : FILL_MAX);
   const cand: { slot: Slot; topic: string; ref: { id: string; caption: string } | null; look?: import('./mktAutoVisual').LookRef | null }[] = [];
   // #229(데스크톱 12/05 ①③): 맞는 실사가 없는 칸은 같은 시설 종류(헬스장·골프연습장·독서실·로비 …)의 현장 사진(부서·팀 자료 포함)을 '이런 곳'으로 함께 넘김 — 새로 그릴 모델에 참고 사진 칸이 있을 때만
   const lookOk = !!(r.t && r.H.lookField(r.t.id));
@@ -397,7 +404,7 @@ async function applyFill(c: Row, f: Fill, actor: SessionUser): Promise<Fill> {
   const pageJobs = blog ? [] : got.filter((j) => j.slot !== 'cover' && pages[j.slot as number]); const coverJob = got.find((j) => j.slot === 'cover');
   const bodyJobs = blog ? got.filter((j) => j.slot !== 'cover').sort((a, b) => (a.slot as number) - (b.slot as number)) : []; // #225 블로그 본문 사진 자리
   if (pageJobs.length && media.length !== 1 + pages.length) return stale('장 수가 달라 생성 사진을 붙이지 못했습니다(자료실에는 남아 있습니다)');
-  for (const j of pageJobs) { const p = pages[j.slot as number]; p.photoId = j.fileId!; p.gen = true; p.ref = j.ref ?? undefined; delete p.rel; delete p.need; delete p.text; }
+  for (const j of pageJobs) { const p = pages[j.slot as number]; p.photoId = j.fileId!; p.gen = true; p.ref = j.ref ?? undefined; delete p.rel; delete p.need; delete p.text; delete p.card; }
   const c2 = { ...c, current_version: f.v };
   if (pageJobs.length) media = [media[0], ...(await V.drawPages(c2, pages, { keep: true, actor }))];
   let visual = { ...(q.visual ?? {}) };
@@ -448,7 +455,7 @@ async function applyFill(c: Row, f: Fill, actor: SessionUser): Promise<Fill> {
 }
 
 /** #227 검사에 걸린 칸을 다시 요청(최대 MAX_RETRY번) — 앞 결과가 걸린 까닭을 지시문에 덧붙임(편집 모델은 같은 실사를 다시 고침).
- *  장면이 글과 달랐으면 참고 실사가 글과 안 맞았던 것 → 참고 없이 글 내용으로만 새로 그림(Ideogram). 한도·준비 안 됨이면 까닭(문자열) */
+ *  #235: 장면이 글과 다른 칸은 부르지 않음(pollFill 이 다시 만들지 않고 끝냄). 한도·준비 안 됨이면 까닭(문자열) */
 async function retryJob(c: Row, f: Fill, j: FillJob, ck: FillCheck): Promise<true | string> {
   const r = await ready();
   if (!r) return NOT_READY;
@@ -512,19 +519,17 @@ async function pollFill(c: Row): Promise<Fill> {
         await sql`insert into mkt_credit_ledger (tenant, content_id, version, kind, credits, note, created_by, title) values (${c.tenant}, ${c.id}, ${f.v}, 'generate_image', ${per},
           ${`${edit ? '실사 편집' : j.ref ? '실사 참고 생성' : lookOn ? '현장 사진 참고 생성' : '실사풍 생성'}(${where})${j.tries ? ' — 다시 만듦' : ''}`}, ${actor.id}, ${c.title})`;
         // #227(대표 12/05 정정): 붙이기 전 자동 검사 — 글자·QR·로고 모양, 얼굴, 말이 안 되는 물체·구조, 앞쪽에 낀 손·물체, AI 티(매끈함·색 보정), 장면 다름
-        //  걸리면 최대 2번 다시 만들고(걸린 사진은 자료실에 '쓰지않음'), 그래도 걸리면 '다시 만들기 필요' 표시로 붙임 — 사진 없이 끝내지 않음
-        //  장면이 글과 다르면 참고 실사가 글과 안 맞았던 것 → 다시 만들 때는 참고 없이 글 내용으로만
+        //  #235: 걸리면 MAX_RETRY(1)번만 다시 만들고(걸린 사진은 자료실에 '쓰지않음'), 장면이 글과 다르면 다시 만들지 않음 ·
+        //  끝까지 걸리면 붙이지 않고 칸을 비워 둠(작업 상태 failed · 까닭은 error)
         const ck = await fillCheck(c.tenant, actor.id, g.data, j.topic ?? '');
         if (ck) await sql`update library_files set meta = jsonb_set(coalesce(meta, '{}'::jsonb), '{gen,check}', ${sql.json(ck as never)}::jsonb) where id = ${g.id}`;
         if (ck && !ck.ok) {
-          const again = (j.tries ?? 0) < MAX_RETRY ? await retryJob(c, f, j, ck) : `다시 만들기는 ${MAX_RETRY}번까지`;
-          if (again === true) {
-            await sql`update library_files set tags = array_append(array_remove(coalesce(tags, '{}'), '글자없음'), '쓰지않음'), description = ${`${desc} · 검사에 걸려 쓰지 않음: ${ck.why}`.slice(0, 300)} where id = ${g.id}`;
-            j.rejected = [...(j.rejected ?? []), g.id]; j.check = ck.why;
-            continue;
-          }
-          j.flag = `${ck.why} (${again})`.slice(0, 160);
-          await sql`update library_files set tags = array_append(${ck.text ? sql`array_remove(coalesce(tags, '{}'), '글자없음')` : sql`coalesce(tags, '{}')`}, ${REDO_MARK}), description = ${`${desc} · 검사에 걸렸지만 붙임(${REDO_MARK}): ${ck.why}`.slice(0, 300)} where id = ${g.id}`;
+          // #235(#234-1·6): 장면이 글과 다르면 다시 만들지 않음(같은 글로 또 다른 장면 — 크레딧만 듦) · 다시 만들기는 1번까지 · 끝까지 걸린 사진은 붙이지 않고 칸을 비워 둠(자료실에 '쓰지않음')
+          const again = !ck.scene ? '장면이 글과 달라 다시 만들지 않음' : (j.tries ?? 0) < MAX_RETRY ? await retryJob(c, f, j, ck) : `다시 만들기는 ${MAX_RETRY}번까지`;
+          await sql`update library_files set tags = array_append(array_remove(coalesce(tags, '{}'), '글자없음'), '쓰지않음'), description = ${`${desc} · 검사에 걸려 쓰지 않음: ${ck.why}`.slice(0, 300)} where id = ${g.id}`;
+          j.rejected = [...(j.rejected ?? []), g.id]; j.check = ck.why;
+          if (again !== true) { j.status = 'failed'; j.error = `검사에 걸려 붙이지 않음(칸은 비워 둠) — ${ck.why} · ${again}`.slice(0, 200); }
+          continue;
         }
         j.fileId = g.id; j.status = 'completed'; if (ck?.ok) delete j.flag;
       } catch (e: any) { j.status = 'failed'; j.error = String(e?.message ?? e).slice(0, 200); }
@@ -536,7 +541,7 @@ async function pollFill(c: Row): Promise<Fill> {
   const rejected = (f.jobs ?? []).reduce((n, j) => n + (j.rejected?.length ?? 0), 0);
   const spent = (f.jobs ?? []).reduce((n, j) => n + (j.per ?? f.per ?? 0) * ((j.fileId ? 1 : 0) + (j.rejected?.length ?? 0)), 0);
   if (!(f.jobs ?? []).some((j) => j.fileId)) return saveFill(c.id, { ...f, status: 'failed', ...(spent ? { credits: Math.round(spent * 10) / 10 } : {}),
-    reason: rejected ? `만든 사진 ${rejected}장이 검사에 걸렸고 다시 만들지 못했습니다 — 자료실 «${GEN_FOLDER}»에 '쓰지않음'으로 남아 있습니다` : '사진을 만들지 못했습니다 — 잠시 뒤 다시 눌러 주세요',
+    reason: rejected ? `만든 사진 ${rejected}장이 검사에 걸려 붙이지 않았습니다(칸은 비워 둠) — 자료실 «${GEN_FOLDER}»에 '쓰지않음'으로 남아 있습니다` : '사진을 만들지 못했습니다 — 잠시 뒤 다시 눌러 주세요',
     error: (f.jobs ?? []).map((j) => j.error).filter(Boolean).join(' / ').slice(0, 300) });
   actor ??= await V.actorOf(c);
   if (!actor) return saveFill(c.id, { ...f, status: 'failed', reason: '저장할 계정이 없습니다' });
@@ -618,8 +623,7 @@ export async function photoFillTick(o: { tenant?: string; limit?: number; budget
   if (await ready()) {
     const cand = await sql<Row[]>`select ${sql.unsafe(COLS)} from mkt_contents c join mkt_settings s on s.tenant = c.tenant and s.photo_gen and not coalesce(s.auto_pause, false)
       where c.tenant in (${(await import('./ai/consent')).autoAiTenants(sql)}) and c.status in ('pending', 'changes') and not coalesce(c.is_test, false) and (c.kind in ('feed', 'story') or c.channel = 'blog') and c.quality->'visual'->>'by' = 'server'
-        and (c.quality->'fill' is null or (c.quality->'visual'->>'plain' = 'true' and coalesce((c.quality->'fill'->>'v')::int, 0) < c.current_version and c.quality->'fill'->>'status' <> 'generating') -- 295차 #835: 단색 표지는 예전 판에서 채웠어도 새 판에서 한 번 더
-          or (c.quality->'fill'->>'status' in ('done', 'none') and coalesce((c.quality->'fill'->>'checked')::int, (c.quality->'fill'->>'v')::int, 0) < c.current_version)) -- 296차: 새 판에서 사진 장이 아직 절반이 안 되면 더 채움(절반이면 'none'·checked 로 끝)
+        and c.quality->'fill' is null -- #235(대표 12/05 '생성은 맨 마지막, 켜더라도 한 시안에 1장 먼저'): 정기 실행은 시안마다 한 번(1장)만 — 더 채우기는 대표가 결과를 보고 [빈 칸 생성으로 채우기]
         and (c.scheduled_at is null or c.scheduled_at > now() + interval '2 hours' or c.scheduled_at < now()) ${tf} -- 297차: 게시 예정이 지난 승인 대기 글도(승인 전이라 바로 게시되지 않음) — 막는 건 게시 직전 2시간만
       order by c.scheduled_at nulls last limit ${o.limit ?? 3}`;
     for (const c of cand) {
@@ -654,11 +658,11 @@ export async function fillView(u: SessionUser, c: { id: string; tenant: string; 
   const where = (x: Slot) => (x === 'cover' ? '표지' : c.channel === 'blog' ? `본문 사진 ${x + 1}` : `${x + 2}장`);
   return { status: f?.status ?? null, reason: f?.reason ?? null, total: f?.jobs?.length ?? 0, made: (f?.jobs ?? []).filter((j) => j.fileId).length, credits: f?.credits ?? null, by: f?.by ?? null,
     empty, canStart: isAdmin(u) && !busy && empty > 0 && ['pending', 'changes'].includes(c.status),
-    // #227 다시 만들어도 검사에 걸려 '다시 만들기 필요'로 붙인 칸 · [생성 사진 빼고 다시 채우기]
+    // #227 예전에 '다시 만들기 필요'로 붙은 칸(#235 부터는 새로 생기지 않음) · [생성 사진 빼고 다시 채우기]
     edit: f ? !!f.edit : !!(await ready())?.edit, flagged: (f?.jobs ?? []).filter((j) => j.flag && j.fileId).map((j) => ({ where: where(j.slot), why: j.flag! })), gens,
     canRedo: isAdmin(u) && !busy && gens > 0 && vis.by === 'server' && ['pending', 'changes'].includes(c.status),
     // #602 모델·요청 오류 원문은 슈퍼관리자·우리 회사만
-    ...(seesInternals(u) && f ? { detail: { model: f.model ?? null, error: f.error ?? null, jobs: (f.jobs ?? []).map((j) => ({ slot: j.slot, status: j.status, error: j.error ?? null })) } } : {}) };
+    ...(seesInternals(u) && f ? { detail: { model: [...new Set((f.jobs ?? []).map((j) => j.model).filter(Boolean))].join(' · ') || (f.model ?? null), /* #234-2 칸마다 실제로 쓴 모델 */ error: f.error ?? null, jobs: (f.jobs ?? []).map((j) => ({ slot: j.slot, status: j.status, model: j.model ?? null, error: j.error ?? null })) } } : {}) };
 }
 
 /**
@@ -705,7 +709,7 @@ async function redoFill(u: SessionUser, c: Row): Promise<number> {
     const d = await V.drawAutoVisual(c, ver?.body ?? '', { actor: u, template: (vis.template as string | undefined) ?? null, exclude: new Set([...gen, ...pages.map((p) => p.photoId).filter((x): x is string => !!x)]), ...(blog && tail.length ? { bodyIds: tail } : {}) });
     fileId = d.fileId; photoId = d.photoId; plain = d.plain;
     if (blog && d.bodyIds.length) tail = d.bodyIds;
-    more = { template: d.template, photoIds: d.photoIds, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, skipped: d.skipped };
+    more = { template: d.template, photoIds: d.photoIds, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, screenId: d.screenId, skipped: d.skipped };
   }
   const note = `생성 사진 빼고 다시 채우기 — ${u.name} · 예전 방식 생성 사진 ${gen.size}장을 시안에서 뺌(자료실에 '쓰지않음'으로 남김)${coverGen ? ' · 표지 다시 그림' : ''}${only.size ? ` · 장 ${only.size}장 비움` : ''}`;
   const r = await V.attachVisual(c, fileId, note, u.id, photoId, true, tail, { ...more, tail: true, ...(only.size ? { pages } : {}) });

@@ -151,6 +151,8 @@ test('사진 틀: 시안 바탕 사진만(글자 든 그림 빼고) · 4분할 =
   assert.equal(q2.template, q1.template, '사진 틀은 그대로');
   if (q1.template === 'photo_fade') assert.notEqual(q2.photoId, q1.photoId, '새 사진');
   // 초안 보관 글: [새 틀로 다시 그리기] 뒤에도 보관(승인함에 저절로 안 올라감)
+  //  #235: 위 글이 4분할을 고르면(틀은 무작위) 다섯 장을 다 써 이 글(현관)에 쓸 사진이 안 남아 흔들렸음 — 이 글 전용 현관 사진 3장(처음 그리기 1장 + 다시 그리기 새 사진)
+  for (const n of ['피드시험 현관 출입구', '피드시험 현관 로비', '피드시험 현관 안내 데스크']) await libFile(await jpg(60, 120, 90), `${n}.jpg`);
   const [h] = await sql`insert into mkt_contents (tenant, title, channel, kind, scheduled_at, status, current_version, created_by, auto, produced_at, brand_id, quality)
     values ('default', '피드시험 보관 글', 'instagram', 'feed', now() + interval '10 days', 'draft', 1, ${ctx.ownerId}, true, now(), ${P.brand}, ${sql.json({ passed: true, issues: [], held: { at: new Date().toISOString(), reason: 'template' } })}) returning id`;
   await sql`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${h.id}, 1, '현관 출입이 빨라졌습니다\n주민 반응이 좋습니다.', ${[]}, 'AI 자동 제작', ${ctx.ownerId})`;
@@ -158,5 +160,5 @@ test('사진 틀: 시안 바탕 사진만(글자 든 그림 빼고) · 4분할 =
   assert.ok(old?.version);
   const rr = await ctx.owner.ok('POST', `/api/marketing/contents/${h.id}/visual`, { redraw: true });
   const hq = await cur(h.id);
-  assert.equal(hq.status, 'draft'); assert.ok(hq.quality.held, '보관 그대로'); assert.ok(hq.quality.visual.template && rr.template);
+  assert.equal(hq.status, 'draft'); assert.ok(hq.quality.held, '보관 그대로'); assert.ok(hq.quality.visual.template && rr.template, JSON.stringify({ rr, v: hq.quality.visual, note: hq.note }));
 });

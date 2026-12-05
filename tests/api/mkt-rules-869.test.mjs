@@ -46,21 +46,21 @@ before(async () => {
 });
 after(async () => { srv?.proc.kill(); fake?.server.close(); await sql?.end(); });
 
-test('피드: 이 브랜드 사진이 모자라면 사진 없는 장(단색 바탕)을 빼고 판 메모에 남김 · 브랜드에 AI 자료 요청 카드 · 장 수 미달이라 승인 대기 대신 수정 요청', async () => {
+test('피드: 이 브랜드 사진이 모자라면 그 장은 빼지 않고 브랜드 색 글 카드(#235) · 판 메모에 글 카드 수 · 브랜드에 AI 자료 요청 카드', async () => {
   const id = await slot(P.brand, '규칙짐 아침 운동');
-  // 305차(로컬 11/01 운영): '실사 참고 생성'(photoGen)을 켜 둬도 생성이 준비 안 됐으면(운영사 설정 없음) 빈 장을 남기지 않고 뺌
+  // 305차(로컬 11/01 운영): '실사 참고 생성'(photoGen)을 켜 둬도 생성이 준비 안 됐으면(운영사 설정 없음) 생성 자리를 남기지 않음 — #235: 빼지 않고 글 카드
   await ctx.owner.ok('PUT', '/api/marketing/auto', { photoGen: true });
   await ctl({ anthropicReset: true, anthropicQueue: [feedDraft('아침 운동 시작'), feedDraft('아침 운동 시작')] });
   const run = await ctx.owner.ok('POST', '/api/marketing/auto/run', {});
   assert.ok(run.produced.some((p) => p.id === id && !p.error), JSON.stringify(run.produced));
   const c = await cur(id);
   const pages = c.quality.pages ?? [];
-  assert.ok(pages.every((p) => p.photoId || p.role === 'cta'), `사진 없는 본문 장 없음: ${JSON.stringify(pages.map((p) => [p.role, !!p.photoId]))}`);
-  assert.equal(c.media_ids.length, 1 + pages.length, '표지 + 남은 장');
-  assert.match(c.note, /사진 없는 장 \d장 뺌/);
-  assert.notEqual(c.status, 'pending', '장 수 미달이면 승인함에 안 올림');
+  assert.equal(pages.length, 4, `장 수 그대로: ${JSON.stringify(pages.map((p) => p.role))}`);
+  assert.ok(pages.every((p) => p.photoId || p.role === 'cta' || (p.card && p.need !== 'gen')), `사진 없는 본문 장 = 글 카드(생성 자리 아님): ${JSON.stringify(pages.map((p) => [p.role, !!p.photoId, !!p.card, p.need ?? null]))}`);
+  assert.equal(c.media_ids.length, 1 + pages.length, '표지 + 장');
+  assert.match(c.note, /글 카드 \d장/); assert.doesNotMatch(c.note, /사진 없는 장 \d장 뺌/);
   const [m] = await sql`select title, detail, source from mkt_material_requests where brand_id = ${P.brand} and status = 'requested'`;
-  assert.ok(m && m.source === 'ai', '자료 요청 카드'); assert.match(m.detail, /실사가 모자라 그 장을 뺐습니다/);
+  assert.ok(m && m.source === 'ai', '자료 요청 카드'); assert.match(m.detail, /실사가 모자라 그 장을 글 카드로 그렸습니다/);
   await ctx.owner.ok('PUT', '/api/marketing/auto', { photoGen: false });
 });
 

@@ -79,7 +79,7 @@ test('295차 ① 단색 틀뿐 + 실사 없음 → 수정 요청(사유) · ② 
   await ctl({ hfReset: true, hfPolls: 0, hfMode: null });
   const f1 = await ctx.owner.ok('POST', `/api/marketing/contents/${id}/fill`, {});
   assert.equal(f1.status, 'generating', JSON.stringify(f1));
-  assert.equal(f1.total, 3, `296차: 5장 중 절반(3장)이 되게 — 표지 1 + 장 2 (${JSON.stringify(f1)})`);
+  assert.equal(f1.total, 1, `#235 한 시안에 1장 먼저 — 단색 표지 칸 (${JSON.stringify(f1)})`);
   const f2 = await ctx.owner.ok('POST', `/api/marketing/contents/${id}/fill`, { action: 'check' });
   assert.equal(f2.status, 'done', JSON.stringify(f2));
   const c2 = await cur(id);
@@ -91,6 +91,11 @@ test('295차 ① 단색 틀뿐 + 실사 없음 → 수정 요청(사유) · ② 
   assert.notEqual(c2.media_ids[0], c1.media_ids[0], '표지를 새로 그림');
   const [n2] = await sql`select title, body from notifications where entity_id = ${id} and title like '표지 사진을 채웠습니다%'`;
   assert.match(n2?.body ?? '', /단색 바탕 표지를/);
+  // #235 두 번째 누름 = 나머지(사진 장이 절반이 될 때까지 — ④ 대조표의 '사진 장 절반')
+  const f3 = await ctx.owner.ok('POST', `/api/marketing/contents/${id}/fill`, {});
+  assert.equal(f3.status, 'generating', JSON.stringify(f3)); assert.ok(f3.total >= 1, JSON.stringify(f3));
+  const f4 = await ctx.owner.ok('POST', `/api/marketing/contents/${id}/fill`, { action: 'check' });
+  assert.equal(f4.status, 'done', JSON.stringify(f4));
 });
 
 test('295차 ③ 단색 틀 키트여도 실사가 있으면 공통 사진 틀로 · 예전 단색 표지(rv 7)는 한 번 다시 그림, 사진 없는 브랜드는 단색 표시만(되풀이 없음)', async () => {

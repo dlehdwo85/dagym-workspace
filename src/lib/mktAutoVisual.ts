@@ -92,6 +92,8 @@ export const defaultPick = (): PhotoPick => (process.env.MKT_PHOTO_PICK === 'aut
 export type PhotoUse = 'original' | 'retouch' | 'new';
 /** 12/03: 보정 대기 까닭 — face = 직원 얼굴(사람 바꾸기) · raw = 키트가 원본을 안 씀(새로 만들기·강하게 보정) · 없음 = 다른 업체 이름 */
 export type HoldWhy = 'face' | 'raw';
+/** #235 빈 칸 까닭 — gen = 글과 맞는 실사가 없어 생성 사진 자리(회사 설정 '사진 생성'을 켰을 때만) · capture = 글에 나온 기능의 앱·웹 화면 캡처가 자료실에 없음(생성하지 않음) */
+export type NeedKind = 'gen' | 'capture';
 export async function photoRule(tenant: string, brandId: string | null | undefined): Promise<PhotoRule> {
   if (!brandId) return { own: [], src: 'any', strict: false, pick: defaultPick() };
   const rows = await db()<{ id: string; name: string; facts: unknown; feed: unknown; video: any }[]>`select id, name, facts, feed, video from mkt_brands where tenant = ${tenant}`;
@@ -130,7 +132,8 @@ export const contentUnknown = (r: { title: string; file_name?: string | null; fo
 };
 /** #223 C: 사람이 고른 사진(library_files 를 별칭 없이 읽는 쿼리 안에서) — 태그 '광고사용'·대표 [쓸 만함] · 영상 장면은 그 장면이나 원본 영상을 고른 것 ·
  *  보정본은 원본을 고른 것(원본이 장면이면 그 영상) · 실사 참고 생성 사진(그 글을 위해 만든 사진 — photo_gen 을 켠 회사만 생김) */
-const AD_TAGS = ['광고사용', '광고사용가능'];
+// #235(대표 12/05 저녁 '현장사진은 허용합니다 — 검수 때 시안에서 보고 문제 있으면 얘기'): 자료실 '광고참고' 표시 사진도 시안에 그대로 씀(예전엔 생성 참고로만)
+const AD_TAGS = ['광고사용', '광고사용가능', '광고참고'];
 const adTagged = (sql: ReturnType<typeof db>, alias: string) => sql`exists (select 1 from unnest(coalesce(${sql(alias)}.tags, '{}')) at where replace(at, ' ', '') = any(${AD_TAGS}::text[]))`;
 const approvedSql = (sql: ReturnType<typeof db>) => sql`(coalesce(library_files.meta->'ownerVerdict'->>'ok', '') = 'true' or ${adTagged(sql, 'library_files')} or coalesce(library_files.source, '') = 'ai_ref'
   or (library_files.source = 'video_frame' and exists (select 1 from library_files apv where apv.id::text = library_files.meta->'video'->>'id' and apv.tenant = library_files.tenant and ${adTagged(sql, 'apv')}))
@@ -148,10 +151,13 @@ async function loadPool(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>, o: { ref
   const sql = db(); const { poolCond } = await import('./mktPhotos');
   const rule = await photoRule(c.tenant, c.brand_id); const noRaw = !!rule.use && rule.use !== 'original'; // 12/03 #161 ③: 원본을 안 쓰는 키트 — 검사 통과 보정본이 있는 원본은 풀에서 빼고 보정본으로
   const rows = await sql<PoolRow[]>`select id, coalesce(nullif(title, ''), file_name) as title, file_name, description, folder, tags, vision, space, source, content_hash as hash,
-      case when source = 'video_frame' then (select concat_ws(' ', coalesce(nullif(pv.title, ''), pv.file_name), pv.folder, array_to_string(pv.tags, ' ')) from library_files pv where pv.id::text = library_files.meta->'video'->>'id' and pv.tenant = library_files.tenant) end as parent,
+      nullif(concat_ws(' ', case when source = 'video_frame' then (select concat_ws(' ', coalesce(nullif(pv.title, ''), pv.file_name), pv.folder, array_to_string(pv.tags, ' ')) from library_files pv where pv.id::text = library_files.meta->'video'->>'id' and pv.tenant = library_files.tenant) end,
+        case when scope = 'team' then (select st.name from teams st where st.id = library_files.team_id) end), '') as parent,
       case when source = 'ai_retouch' and coalesce(meta->'retouch'->>'pv', '1') = '1' then (select ov.vision from library_files ov where ov.id::text = library_files.meta->'retouch'->>'from' and ov.tenant = library_files.tenant) end as "origVision",
       ${approvedSql(sql)} as approved, ${grpSql(sql)} as grp, scope
-    from library_files where ${poolCond(sql, c.tenant, { team: !!o.refs })}
+    from library_files where ${poolCond(sql, c.tenant, { team: true })}
+      -- #235: 시안 후보(photoPool)는 회사 공통 + 부서·팀 자료 중 관리자가 '광고참고'로 표시한 사진(팀 이름도 브랜드 맞추기에) · 현장 참고 후보(refs)는 부서·팀 자료 모두
+      and (${!!o.refs} or coalesce(library_files.scope, 'company') <> 'team' or exists (select 1 from unnest(coalesce(library_files.tags, '{}')) lt where replace(lt, ' ', '') = '광고참고'))
       and not coalesce(meta ? 'closeupBrand', false) -- 12/03 16:40 데스크톱 4): 제조사 글자가 가운데 큰 접사는 후보에서 뺌(넓은 장면 우선) — 사진 판정을 바꾸면 되돌림
       and coalesce(meta->'retouch'->>'step', '') <> 'erase' -- 12/03 #168: 2단계 보정의 ① 지우기(중간 결과)는 시안에 안 씀
       and (coalesce(meta->'ownerVerdict'->>'ok', '') = 'true' or not (coalesce(source, '') = 'ai_retouch' and meta->'retouch'->>'check' = 'fail'))
@@ -169,6 +175,11 @@ async function loadPool(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>, o: { ref
   return { rows, used, gen: (await import('./mktManual')).genAllowed(st), rule, faceSwap: !!st?.allow_generated_people && c.tenant === A.INTERNAL_TENANT };
 }
 export type VisualContent = Content;
+/** #235 회사 설정 '사진이 모자라면 생성'이 켜져 있는지(생성 사진 자리를 만들지) — 기본 끔 */
+async function genOn(tenant: string) {
+  const [st] = await db()<{ photo_gen: boolean | null; auto_pause: boolean | null }[]>`select photo_gen, auto_pause from mkt_settings where tenant = ${tenant}`.catch(() => []);
+  return (await import('./mktManual')).genAllowed(st);
+}
 /** 189차 실사 참고 생성의 참고 사진 후보 — 같은 브랜드 실사, 글과 맞는 순.
  *  #225(데스크톱 12/05 'c1d60e88 채우기가 「참고할 실사가 없습니다」 — 하이링크 폴더에 얼굴 없는 실사가 있는데'): 시안 바탕 규칙(키트 장면 규칙·원본 안 씀·사람이 고른 사진만·글자 없는 바탕)을
  *  거치지 않음 — 참고 사진은 시안에 그대로 나가지 않고 새 사진의 재료라서. 같은 브랜드(이름·폴더) + 얼굴 안 보임 + 홍보물·그래픽·화면 캡처 아님 + 실사 + 화질 괜찮음·흐리지 않음 +
@@ -433,7 +444,20 @@ export function headlineOf(title: string, body: string) {
   const t = clean(title.replace(/^\s*\[시험\]\s*/, ''));
   const first = clean(body.split('\n').map((l) => l.trim()).find((l) => clean(l).length >= 4 && !/^스티커 제안\s*[:：]/.test(l)) ?? ''); // 스토리 '스티커 제안:' 줄은 그림 글자로 안 씀
   const head = first && [...first].length <= 42 ? first : t || cutAt(first, 40);
-  return { head: cutAt(head, 44), sub: head === t || !t || repeats(head, t) ? '' : cutAt(t, 40) }; // #223 E: 작은 글(글 제목)이 큰 글을 되풀이하면 비움
+  // #234-3(블로그 대표 이미지 제목이 '…'로 잘림): 길면 자연스러운 끊는 곳(' — '·': '·'? '·', ' 등)에서 나눠 앞은 큰 글, 뒤는 작은 글 — 끊을 곳이 없을 때만 '…'
+  const [h1, rest] = splitNatural(head, 44);
+  const sub0 = head === t || !t || repeats(head, t) ? rest : t; // #223 E: 작은 글(글 제목)이 큰 글을 되풀이하면 비움
+  const sub = sub0 ? splitNatural(sub0, 40)[0] : '';
+  return { head: h1, sub: sub && !repeats(sub, h1) ? sub : '' };
+}
+const SPLIT_AT = [' — ', ' – ', ' - ', ': ', ' | ', '? ', '! ', '. ', ', '];
+/** n 글자 안에서 가장 뒤의 끊는 곳으로 나눔(앞 6글자 이상) — 물음표·느낌표·마침표는 앞에 남김 · 없으면 cutAt */
+export function splitNatural(s: string, n: number): [string, string] {
+  if ([...s].length <= n) return [s, ''];
+  let at = -1; let sep = '';
+  for (const x of SPLIT_AT) for (let i = s.indexOf(x); i >= 0; i = s.indexOf(x, i + 1)) { const len = [...s.slice(0, i)].length; if (len >= 6 && len <= n && i > at) { at = i; sep = x; } }
+  if (at < 0) return [cutAt(s, n), ''];
+  return [`${s.slice(0, at)}${/^[?!.]/.test(sep) ? sep.trim() : ''}`.trim(), s.slice(at + sep.length).trim()];
 }
 
 /** #235 ⓑ 블로그 본문 사진 후보(원고 AI 가 장면 순서로 골라 '[사진 P번호]' 줄로 넣음) — 본문 규칙(글자 든 그래픽·'쓰지 않음'·다른 브랜드 빼고, 이 브랜드·글과 맞는 사진 먼저) 순위 앞 n장.
@@ -569,11 +593,11 @@ export async function drawAutoVisual(c: Content, body: string, opts: DrawOpts = 
   let photoFix: string[] = []; let scene = false; let gen = false; // 188차 #621 시안 기록: 표지 사진에 한 보정 · 영상 장면 사진인지 · 189차 실사 참고 생성 사진인지
   let plain = false; // 295차 #835: 표지가 단색 바탕 + 글자뿐인지
   let coverText: { head?: string; sub?: string; kicker?: string } = { head, sub }; // #223 E: 표지 글(검사에서 되풀이 확인)
-  let hold: string | null = null; let holdWhy: HoldWhy | null = null; let need: 'gen' | null = null; // 12/03: 면 배치 표지 — 보정 대기 원본(다른 업체 이름 · 얼굴) · 생성 사진 자리
+  let hold: string | null = null; let holdWhy: HoldWhy | null = null; let need: NeedKind | null = null; let screenId: string | null = null; // #235 screenId = 표지에 넣은 화면 캡처 // 12/03: 면 배치 표지 — 보정 대기 원본(다른 업체 이름 · 얼굴) · 생성 사진 자리
   const pickWhy = new Map<string, PickWhy>(); let skipped: PickSum | null = null; // #224: 사람이 고른 사진을 표지에 못 쓴 까닭
   if (kit.templates.length) {
     const r = await drawTemplated(c, body, { kit, brand, others, head, sub, H, logo: logo?.data ?? null, font: fontData, opts, near });
-    ({ png, template, photoIds, photoFix, scene, gen, plain, hold, holdWhy, need, coverText, skipped } = r); photoId = photoIds[0] ?? null; photo = r.photoTitle ? { title: r.photoTitle } : null;
+    ({ png, template, photoIds, photoFix, scene, gen, plain, hold, holdWhy, need, coverText, skipped, screenId } = r); photoId = photoIds[0] ?? null; photo = r.photoTitle ? { title: r.photoTitle } : null;
   } else {
     // photoId = 그 바탕 사진 그대로(#545 글만 고친 수정본 — 같은 사진에 새 첫 줄, null = 브랜드 색 바탕)
     const coverPick = async (ex: Set<string>) => (await rankPhotos(c, brand, others, `${c.title} ${body}`, ex, 'cover', undefined, undefined, false, { why: pickWhy })).find((r) => { const ok = avoidOk(opts.avoid, r); if (!ok && r.approved) pickWhy.set(r.id, 'tried'); return ok; }) ?? null; // #223 B · #224 까닭
@@ -611,7 +635,7 @@ export async function drawAutoVisual(c: Content, body: string, opts: DrawOpts = 
   const picked = given ?? (blog ? [(await pickPhoto(c, brand, others, `${c.title} ${body}`, new Set([...(opts.exclude ?? []), ...near, ...(photoId ? [photoId] : [])]), 'body'))?.id].filter((x): x is string => !!x) : []);
   const bodyIds = await faceSafeIds(c.tenant, picked, actor); // 286차 #818 ④: 얼굴 자리를 아는 본문 사진은 모자이크한 사본으로
   const [bp] = bodyIds.length ? await sql<{ title: string }[]>`select coalesce(nullif(title, ''), file_name) as title from library_files where id = ${bodyIds[0]}` : [];
-  return { fileId: f.id, photoId, photoTitle: photo?.title ?? null, bodyId: bodyIds[0] ?? null, bodyIds, bodyTitle: bp ? `${bp.title}${bodyIds.length > 1 ? ` 외 ${bodyIds.length - 1}장` : ''}` : null, template, templateLabel: label, photoIds, photoFix, scene, gen, plain, hold, holdWhy, need, coverText, skipped };
+  return { fileId: f.id, photoId, photoTitle: photo?.title ?? null, bodyId: bodyIds[0] ?? null, bodyIds, bodyTitle: bp ? `${bp.title}${bodyIds.length > 1 ? ` 외 ${bodyIds.length - 1}장` : ''}` : null, template, templateLabel: label, photoIds, photoFix, scene, gen, plain, hold, holdWhy, need, coverText, skipped, screenId };
 }
 /**
  * 188차 #621(대표 10/25 '시안 기록에 어떤 사진·왜·보정 내용'): 콘텐츠 상세의 '사진 기록' — 표지·카드뉴스 장·블로그 본문마다 쓴 사진(자료실 이름·폴더·공간)·고른 까닭·보정.
@@ -634,7 +658,8 @@ export async function photoRecord(tenant: string, q: any, contentId?: string, vi
   const bodyIds: string[] = Array.isArray(vis.bodyIds) ? vis.bodyIds.map(String) : [];
   const bodyGen: Record<string, string | null> = vis.bodyGen && typeof vis.bodyGen === 'object' ? vis.bodyGen : {}; // #225 블로그 본문 생성 사진 → 참고 실사(없으면 null)
   const refs = [vis.ref, vis.hold, ...pages.map((p) => p.ref), ...pages.map((p) => p.hold), ...Object.values(bodyGen)].filter((x): x is string => typeof x === 'string'); // 189차 생성 사진의 참고 실사 · 12/03 보정 대기 원본
-  const ids = [...new Set([...coverIds, ...pages.map((p) => p.photoId).filter((x): x is string => !!x), ...bodyIds, ...refs])].filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+  const screens = [vis.screenId, ...pages.map((p) => p.screen)].filter((x): x is string => typeof x === 'string'); // #235 표지·장에 넣은 화면 캡처
+  const ids = [...new Set([...coverIds, ...pages.map((p) => p.photoId).filter((x): x is string => !!x), ...bodyIds, ...refs, ...screens])].filter((x) => /^[0-9a-f-]{36}$/i.test(x));
   type Info = { id: string; title: string; folder: string; space: string; source: string | null; vision: unknown; edit: boolean; scope: string; look: string | null };
   const readInfo = async (xs: string[]) => (xs.length ? await db()<Info[]>`select id::text, coalesce(nullif(title, ''), file_name) as title, folder, space, source, vision,
     coalesce(meta->'gen'->>'edit', '') = 'true' as edit, scope, meta->'gen'->>'look' as look from library_files where id = any(${xs}::uuid[]) and tenant = ${tenant}` : []);
@@ -666,10 +691,14 @@ export async function photoRecord(tenant: string, q: any, contentId?: string, vi
     : why === 'raw' ? `브랜드 키트가 원본을 안 씀(${info.get(id)?.title ?? '원본 사진'}) — [보정본으로 다시 만들기]로 광고 사진으로 새로 만들거나 강하게 보정한 사본을 이 자리에`
     : `다른 업체 이름이 보여 원본은 안 씀(${info.get(id)?.title ?? '원본 사진'}) — [보정본으로 다시 만들기]로 그 글자를 지운 사본을 이 자리에`;
   const NEED_WHY = '글과 맞는 실사 없음 — 생성 사진 자리(회사 설정 \'사진 생성\'이 켜져 있으면 글과 맞는 같은 브랜드 실사를 고쳐 채움 · 맞는 실사가 없으면 글 내용으로 새로 그림) · 이 장면 사진을 자료실에 올려도 됨'; // #227 // #225: D-27 은 12/03 승인으로 닫힘
-  if (!coverIds.length) out.push(row('표지', null, typeof vis.hold === 'string' ? HOLD_WHY(vis.hold, vis.holdWhy) : vis.need === 'gen' ? NEED_WHY : vis.template ? '사진 없는 틀(브랜드 색)' : '맞는 바탕 사진이 없어 브랜드 색 바탕'));
+  const SHOT_WHY = '글에 나온 기능의 앱·웹 화면 캡처(휴대폰·노트북 틀) — 자료실 «영상 화면 캡처»에서 글 낱말이 맞는 화면'; // #235
+  const CAPTURE_WHY = '이 기능 화면 캡처 필요 — 글에 나온 기능 화면이 자료실 «영상 화면 캡처»에 없어 비워 둠(사진을 생성하지 않음). 그 화면을 올리고 [다시 그리기]';
+  const CARD_WHY = '그 장 글과 맞는 사진이 없어 브랜드 색 글 카드(사진 칸 없음)';
+  if (typeof vis.screenId === 'string') out.push(row('표지 화면', vis.screenId, SHOT_WHY));
+  else if (!coverIds.length) out.push(row('표지', null, typeof vis.hold === 'string' ? HOLD_WHY(vis.hold, vis.holdWhy) : vis.need === 'gen' ? NEED_WHY : vis.need === 'capture' ? CAPTURE_WHY : vis.template ? '사진 없는 틀(브랜드 색)' : '맞는 바탕 사진이 없어 브랜드 색 바탕'));
   coverIds.forEach((id, k) => out.push(row(coverIds.length > 1 ? `표지 사진 ${k + 1}` : '표지', id, k === 0 && vis.gen ? genWhy(vis.ref, id) : info.get(id)?.source === 'ai_ref' ? '실사가 다 쓰여 전에 생성한 사진(실사 참고)' : '표지 바탕(글자 없는 실사 · 제목 낱말·브랜드가 맞는 사진부터)', k === 0 ? (vis.fix ?? []) : [], k === 0 && !!vis.scene, k === 0 && vis.gen ? vis.ref : null)));
-  pages.forEach((p, k) => out.push(p.photoId ? row(`${k + 2}장`, p.photoId, p.gen ? genWhy(p.ref, p.photoId) : info.get(p.photoId)?.source === 'ai_ref' ? '실사가 다 쓰여 전에 생성한 사진(실사 참고)' : p.rel === 'weak' ? '관련 약함 — 글과 낱말이 맞는 사진이 없어 브랜드 사진으로 채움' : '그 장 글과 낱말이 맞는 사진', p.fix ?? [], !!p.scene, p.gen ? p.ref : null)
-    : row(`${k + 2}장`, null, p.hold ? HOLD_WHY(p.hold, p.holdWhy) : p.need === 'gen' ? NEED_WHY : p.text ? '그 장 글과 맞는 사진이 없어 사진 칸 없이 글·구조 장(면 배치)' : p.back ? '행동 장 — 이 글 사진을 흐리고 어둡게 깐 바탕(얼굴·글자 안 보임, 글자 읽히게)' : p.role === 'cta' ? '행동 장 — 글자만(연락처·저장 권유)' : '쓸 실사가 남지 않아 브랜드 색 바탕')));
+  pages.forEach((p, k) => out.push(!p.photoId && p.screen ? row(`${k + 2}장`, p.screen, SHOT_WHY) : p.photoId ? row(`${k + 2}장`, p.photoId, p.gen ? genWhy(p.ref, p.photoId) : info.get(p.photoId)?.source === 'ai_ref' ? '실사가 다 쓰여 전에 생성한 사진(실사 참고)' : p.rel === 'weak' ? '관련 약함 — 글과 낱말이 맞는 사진이 없어 브랜드 사진으로 채움' : '그 장 글과 낱말이 맞는 사진', p.fix ?? [], !!p.scene, p.gen ? p.ref : null)
+    : row(`${k + 2}장`, null, p.hold ? HOLD_WHY(p.hold, p.holdWhy) : p.need === 'gen' ? NEED_WHY : p.need === 'capture' ? CAPTURE_WHY : p.card ? CARD_WHY : p.text ? '그 장 글과 맞는 사진이 없어 사진 칸 없이 글·구조 장(면 배치)' : p.back ? '행동 장 — 이 글 사진을 흐리고 어둡게 깐 바탕(얼굴·글자 안 보임, 글자 읽히게)' : p.role === 'cta' ? '행동 장 — 글자만(연락처·저장 권유)' : '쓸 실사가 남지 않아 브랜드 색 바탕')));
   bodyIds.forEach((id, k) => { const f = info.get(id); if (f && f.source !== 'ai') out.push(row(`본문 사진 ${k + 1}`, id, id in bodyGen ? genWhy(bodyGen[id], id) : f.source === 'ai_ref' ? '실사가 다 쓰여 전에 생성한 사진(실사 참고)' : '블로그 본문 — 원고가 장면 순서로 고른 실사', [], false, id in bodyGen ? bodyGen[id] : null)); });
   // 329차: AI 사진·글 대조 결과를 칸마다 '까닭' 뒤에 — 맞음/무난함/안 맞음(근거)
   const audit = q?.photoAudit; const VL: Record<string, string> = { ok: '맞음', weak: '무난함', mismatch: '안 맞음' };
@@ -715,8 +744,8 @@ async function sourceOf(id: string) {
 /** 12/03: 판 메모 — 면 배치 표지에 사진을 못 넣은 까닭 */
 /** #224: 표지에 사진이 없을 때 — 사람이 고른 사진을 못 쓴 까닭 한 줄 */
 export const skippedNote = (d: { photoId?: string | null; skipped?: PickSum | null }) => (!d.photoId && d.skipped && Object.keys(d.skipped.why).length ? ` · 광고에 쓸 사진(사람이 고름) ${d.skipped.n}장을 표지에 못 씀: ${pickWhyText(d.skipped)}` : '');
-export const coverNote = (d: { hold?: string | null; holdWhy?: HoldWhy | null; need?: 'gen' | null; photoId?: string | null; skipped?: PickSum | null }) => skippedNote(d) + (d.hold ? (d.holdWhy === 'face' ? ' · 표지 사진: 직원 얼굴이 보여 원본은 안 씀(보정본으로 다시 만들기에서 다른 사람으로 바꾼 사본을 넣음)' : d.holdWhy === 'raw' ? ' · 표지 사진: 브랜드 키트가 원본을 안 씀(보정본으로 다시 만들기에서 새로 만들거나 강하게 보정한 사본을 넣음)' : ' · 표지 사진: 다른 업체 이름이 보여 원본은 안 씀(보정본으로 다시 만들기에서 지운 사본을 넣음)') : d.need === 'gen' ? ' · 표지 사진: 글과 맞는 실사 없음(생성 사진 자리)' : '');
-export const coverMark = (d: { photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: HoldWhy | null; need?: 'gen' | null; coverText?: { head?: string; sub?: string; kicker?: string }; skipped?: PickSum | null }) => ({ ...(d.skipped?.n ? { skipped: d.skipped } : {}), ...(d.coverText?.head ? { coverText: d.coverText } : {}), ...(d.hold && d.holdWhy ? { holdWhy: d.holdWhy } : {}), ...(d.photoFix?.length ? { fix: d.photoFix } : {}), ...(d.scene ? { scene: true } : {}), ...(d.gen ? { gen: true } : {}), ...(d.plain ? { plain: true } : {}), ...(d.hold ? { hold: d.hold, ...(d.holdWhy ? { holdWhy: d.holdWhy } : {}) } : {}), ...(d.need ? { need: d.need } : {}) }); // 12/03: hold = 다른 업체 이름이 보여 보정 대기인 원본 · need 'gen' = 글과 맞는 실사가 없어 생성 사진 자리
+export const coverNote = (d: { hold?: string | null; holdWhy?: HoldWhy | null; need?: NeedKind | null; photoId?: string | null; skipped?: PickSum | null; screenId?: string | null }) => skippedNote(d) + (d.hold ? (d.holdWhy === 'face' ? ' · 표지 사진: 직원 얼굴이 보여 원본은 안 씀(보정본으로 다시 만들기에서 다른 사람으로 바꾼 사본을 넣음)' : d.holdWhy === 'raw' ? ' · 표지 사진: 브랜드 키트가 원본을 안 씀(보정본으로 다시 만들기에서 새로 만들거나 강하게 보정한 사본을 넣음)' : ' · 표지 사진: 다른 업체 이름이 보여 원본은 안 씀(보정본으로 다시 만들기에서 지운 사본을 넣음)') : d.need === 'gen' ? ' · 표지 사진: 글과 맞는 실사 없음(생성 사진 자리)' : d.need === 'capture' ? ' · 표지: 이 기능 화면 캡처 필요(생성하지 않음 — 자료실 «영상 화면 캡처»에 올려 주세요)' : d.screenId ? ' · 표지: 글에 나온 기능 화면 캡처' : '');
+export const coverMark = (d: { photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: HoldWhy | null; need?: NeedKind | null; coverText?: { head?: string; sub?: string; kicker?: string }; skipped?: PickSum | null; screenId?: string | null }) => ({ ...(d.screenId ? { screenId: d.screenId } : {}), ...(d.skipped?.n ? { skipped: d.skipped } : {}), ...(d.coverText?.head ? { coverText: d.coverText } : {}), ...(d.hold && d.holdWhy ? { holdWhy: d.holdWhy } : {}), ...(d.photoFix?.length ? { fix: d.photoFix } : {}), ...(d.scene ? { scene: true } : {}), ...(d.gen ? { gen: true } : {}), ...(d.plain ? { plain: true } : {}), ...(d.hold ? { hold: d.hold, ...(d.holdWhy ? { holdWhy: d.holdWhy } : {}) } : {}), ...(d.need ? { need: d.need } : {}) }); // 12/03: hold = 다른 업체 이름이 보여 보정 대기인 원본 · need 'gen' = 글과 맞는 실사가 없어 생성 사진 자리
 /**
  * 295차 #835(대표 10/31 '배경 단색에 글자 하나 툭 놓고 단조롭다 — 레퍼런스대로'): 인스타·페이스북 피드·스토리 표지가 단색 바탕 + 글자뿐이면 승인함에 올리지 않음(수정 요청 + 이 줄).
  * 같은 브랜드 실사를 참고해 표지 사진을 생성(회사 설정 photo_gen — 정기 실행)하면 그 줄을 지우고 승인 대기로. 블로그 대표 이미지는 본문 사진 규칙(3장)으로 따로 봄
@@ -761,6 +790,7 @@ function photoProblem(r: OrigRow, rule: PhotoRule): string | null {
   if (r.source === 'ai') return null; // 서버가 그린 도표형 카드
   const w = r.approved ? null : photoWarn(r, rule.ours ?? rule.own);
   if (w) return WARN_LABEL[w];
+  if (isCapture(r)) return null; // #235: 우리 앱·웹 화면 캡처는 사람이 고르지 않아도 씀(다른 회사 화면은 위에서 걸림)
   if (rule.pick !== 'approved') return null;
   if (!r.approved) return '사람이 [광고에 씀]으로 고르지 않은 사진';
   if (peopleOriginal(r)) return '사람이 나오는 원본(사람 바꾸기 보정 전)';
@@ -782,6 +812,9 @@ export async function photoGate(c: { tenant: string; brand_id?: string | null; c
     const blank = visual.plain && plainCoverOf({ channel: c.channel, kind: c.kind ?? null }) ? 0 : (pages ?? []).filter((p) => !p.photoId && (p.need === 'gen' || !!p.hold)).length + (!cover.length && (visual.need === 'gen' || typeof visual.hold === 'string') ? 1 : 0);
     if (blank) bad.push(`사진 칸이 빈 장 ${blank}장(생성·보정 대기)`);
   }
+  // #235(대표 12/05 저녁 '워크인 = 글에 나온 기능 화면 — 없으면 생성하지 말고 비워 두고 알려 달라'): 화면 캡처가 필요한 칸
+  const caps = blog ? 0 : (pages ?? []).filter((p) => !p.photoId && !p.screen && p.need === 'capture').length + (visual.need === 'capture' && !visual.screenId ? 1 : 0);
+  if (caps) bad.push(`이 기능 화면 캡처 필요 ${caps}장(생성하지 않음)`);
   const ct = visual.coverText as { head?: string; sub?: string; kicker?: string } | undefined;
   if (ct?.head && ((ct.sub && repeats(ct.sub, ct.head)) || (ct.kicker && repeats(ct.kicker, ct.head)))) bad.push('표지 작은 글이 큰 제목을 되풀이');
   if (slots.length) {
@@ -798,7 +831,7 @@ export async function photoGate(c: { tenant: string; brand_id?: string | null; c
     if (sameGrp) bad.push(`같은 영상 장면·같은 사진 ${sameGrp}장`);
     for (const [a, n] of act) if (n > 1) bad.push(`같은 행동(${a}) 장면 ${n}장`);
   }
-  return bad.length ? `${GATE_PREFIX}${bad.join(' · ')} — 사람이 [광고에 씀]으로 고른 사진(또는 보정본)으로 바꾼 뒤 승인함에 올립니다` : null;
+  return bad.length ? `${GATE_PREFIX}${bad.join(' · ')} — ${bad.length === 1 && caps ? '자료실 «영상 화면 캡처»에 그 기능 화면을 올린 뒤 [다시 그리기]로 채웁니다' : '사람이 [광고에 씀]으로 고른 사진(또는 보정본)으로 바꾼 뒤 승인함에 올립니다'}` : null;
 }
 /** 검사 결과로 검사 줄·통과·상태를 다시 맞춤 — 걸리면 승인 대기 → 수정 요청, 검사 줄만 남아 있다 풀리면 수정 요청 → 승인 대기(plainStatus 와 같은 꼴) */
 export function withGate(q: { passed?: boolean; issues?: string[] }, gate: string | null, status: string) {
@@ -858,7 +891,9 @@ export async function repickBlogBody(c: Content, body: string, oldIds: string[],
  */
 export type CardPage = { role: 'problem' | 'solution' | 'proof' | 'cta' | 'frame'; title: string; body: string; photoId?: string | null; rel?: 'weak'; pool?: number; fix?: string[]; scene?: boolean; gen?: boolean; ref?: string | null; back?: string | null;
   /** 12/03 면 배치: hold = 글과 맞지만 다른 업체 이름이 보여 원본을 안 쓴 사진(보정본으로 이 자리에) · need 'gen' = 상황 장인데 맞는 실사가 없음(생성 사진 자리, 표시만) · text = 일부러 글·구조 장(사진 생성으로 채우지 않음) */
-  hold?: string | null; holdWhy?: HoldWhy; need?: 'gen'; text?: boolean }; // holdWhy 'face' = 12/03 직원 얼굴이 보여 보정 대기(사람 바꾸기) · 없으면 다른 업체 이름 // back = 310차 행동 장에 흐리게 깐 사진 · photoId = 171차 그 장에 깐 실사(없으면 색 바탕) · rel 'weak' = 180차 글과 낱말이 안 맞는 사진(관련 약함) · pool = 고를 때 쓸 수 있던 실사 후보 수 · fix = 188차 보정(밝기·대비·확대·선명) · scene = 188차 영상 장면 사진
+  hold?: string | null; holdWhy?: HoldWhy; need?: NeedKind; text?: boolean;
+  /** #235 screen = 그 장에 넣은 앱·웹 화면 캡처(자료실 id) · shot = 캡처 모양(tall 휴대폰 · wide 노트북) · card = 맞는 사진이 없어 브랜드 색 글 카드(예전엔 장을 뺌) */
+  screen?: string | null; shot?: 'tall' | 'wide'; card?: boolean }; // holdWhy 'face' = 12/03 직원 얼굴이 보여 보정 대기(사람 바꾸기) · 없으면 다른 업체 이름 // back = 310차 행동 장에 흐리게 깐 사진 · photoId = 171차 그 장에 깐 실사(없으면 색 바탕) · rel 'weak' = 180차 글과 낱말이 안 맞는 사진(관련 약함) · pool = 고를 때 쓸 수 있던 실사 후보 수 · fix = 188차 보정(밝기·대비·확대·선명) · scene = 188차 영상 장면 사진
 /** 표지 포함 장 수 */
 export const PAGES_MIN = 3, PAGES_MAX = 5;
 const PAGE_ROLES = ['problem', 'solution', 'proof', 'cta'];
@@ -952,9 +987,10 @@ export const photoNote = (pages: CardPage[] | null | undefined) => {
   // 188차: 영상 장면 사진·보정(밝기·대비·확대) 장 수도 — 0 이면 안 붙임
   const scenes = ps.filter((p) => p.photoId && p.scene).length; const fixed = ps.filter((p) => p.photoId && p.fix?.length).length;
   const dropped = droppedOf(ps);
-  const holds = ps.filter((p) => !p.photoId && p.hold && !p.holdWhy).length; const faceHolds = ps.filter((p) => !p.photoId && p.hold && p.holdWhy === 'face').length; const rawHolds = ps.filter((p) => !p.photoId && p.hold && p.holdWhy === 'raw').length; const needs = ps.filter((p) => !p.photoId && p.need === 'gen').length; const texts = ps.filter((p) => !p.photoId && p.text).length; // 12/03 면 배치
-  if (!k && !gens && !pools.length && !dropped && !holds && !faceHolds && !rawHolds && !needs && !texts) return '';
-  return `(실사 ${k}장${gens ? ` · 생성 ${gens}장` : ''}${dropped ? ` · 사진 없는 장 ${dropped}장 뺌` : ''}${holds ? ` · 보정 대기 ${holds}장(다른 업체 이름)` : ''}${faceHolds ? ` · 보정 대기 ${faceHolds}장(직원 얼굴 → 사람 바꾸기)` : ''}${rawHolds ? ` · 보정 대기 ${rawHolds}장(원본 안 씀 → 새로 만들기·강하게 보정)` : ''}${needs ? ` · 생성 사진 자리 ${needs}장` : ''}${texts ? ` · 글·구조 장 ${texts}장` : ''}${pools.length ? ` · 후보 ${Math.max(...pools)}장` : ''}${weak ? ` · 관련 약함 ${weak}장` : ''}${scenes ? ` · 영상 장면 ${scenes}장` : ''}${fixed ? ` · 보정 ${fixed}장` : ''})`;
+  const holds = ps.filter((p) => !p.photoId && p.hold && !p.holdWhy).length; const faceHolds = ps.filter((p) => !p.photoId && p.hold && p.holdWhy === 'face').length; const rawHolds = ps.filter((p) => !p.photoId && p.hold && p.holdWhy === 'raw').length; const needs = ps.filter((p) => !p.photoId && p.need === 'gen').length; const texts = ps.filter((p) => !p.photoId && !p.screen && p.text && p.need !== 'capture').length; // 12/03 면 배치
+  const shots = ps.filter((p) => !p.photoId && p.screen).length; const caps = ps.filter((p) => !p.photoId && !p.screen && p.need === 'capture').length; const cards = ps.filter((p) => !p.photoId && !p.screen && p.card).length; // #235
+  if (!k && !gens && !pools.length && !dropped && !holds && !faceHolds && !rawHolds && !needs && !texts && !shots && !caps && !cards) return '';
+  return `(실사 ${k}장${gens ? ` · 생성 ${gens}장` : ''}${dropped ? ` · 사진 없는 장 ${dropped}장 뺌` : ''}${holds ? ` · 보정 대기 ${holds}장(다른 업체 이름)` : ''}${faceHolds ? ` · 보정 대기 ${faceHolds}장(직원 얼굴 → 사람 바꾸기)` : ''}${rawHolds ? ` · 보정 대기 ${rawHolds}장(원본 안 씀 → 새로 만들기·강하게 보정)` : ''}${needs ? ` · 생성 사진 자리 ${needs}장` : ''}${shots ? ` · 화면 캡처 ${shots}장` : ''}${caps ? ` · 화면 캡처 필요 ${caps}장` : ''}${cards ? ` · 글 카드 ${cards}장` : ''}${texts ? ` · 글·구조 장 ${texts}장` : ''}${pools.length ? ` · 후보 ${Math.max(...pools)}장` : ''}${weak ? ` · 관련 약함 ${weak}장` : ''}${scenes ? ` · 영상 장면 ${scenes}장` : ''}${fixed ? ` · 보정 ${fixed}장` : ''})`;
 };
 /** 표지 뒤 장들을 그려 자료실(마케팅/자동 시안)에 저장 → 파일 id(표지 다음 순서). 피드 1080×1350 · 스토리 1080×1920(위·아래 안전 영역 — 아래 답장 칸은 비움)
  *  171차 ⓑ: photoSlots 장에는 그 장 글과 맞는 실사(바탕 규칙 — 글자 없는 실사, 누운 사람·뒷모습·어두움 제외)를 깔고 글은 흰색(아래 그늘)·제목은 브랜드 색 상자.
@@ -968,21 +1004,36 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
   const actor = opts.actor ?? (await actorOf(c));
   if (!actor) throw badRequest('자료실에 저장할 사람이 없습니다(활성 계정 없음)');
   const { saveGeneratedFile } = await import('./library'); const { libBytes } = await import('./mktVideo');
-  for (const [k, p] of pages.entries()) { if (opts.only && !opts.only.has(k)) continue; delete p.fix; if (!opts.keep && !opts.refill) { delete p.photoId; delete p.rel; delete p.pool; delete p.scene; delete p.gen; delete p.ref; delete p.hold; delete p.holdWhy; delete p.need; delete p.text; } } // 다시 그릴 때 예전 장의 사진 표시는 지우고 새로 고름 — keep(189차 생성 사진 채우기)은 장마다 정해 둔 사진 그대로
+  for (const [k, p] of pages.entries()) { if (opts.only && !opts.only.has(k)) continue; delete p.fix; if (!opts.keep && !opts.refill) { delete p.photoId; delete p.rel; delete p.pool; delete p.scene; delete p.gen; delete p.ref; delete p.hold; delete p.holdWhy; delete p.need; delete p.text; delete p.screen; delete p.shot; delete p.card; } } // 다시 그릴 때 예전 장의 사진 표시는 지우고 새로 고름 — keep(189차 생성 사진 채우기)은 장마다 정해 둔 사진 그대로
   // 287차 refill = 사진이 남은 장은 그대로 두고 사진을 뺀 장(흔들린 사진)만 새로 고름 — 남은 장 사진은 다시 안 씀
-  const slots = photoSlots(pages, c.kind === 'story').filter((k) => !opts.refill || !pages[k].photoId); // 면 배치: 모든 장을 견줘 글과 맞는 장 2곳까지(12/03 — 예전엔 앞 2장)
+  const slots = photoSlots(pages, c.kind === 'story').filter((k) => !opts.refill || (!pages[k].photoId && !pages[k].screen)); // #235 화면 캡처 장도 남은 장 // 면 배치: 모든 장을 견줘 글과 맞는 장 2곳까지(12/03 — 예전엔 앞 2장)
   const { enhancePhoto, fixText } = await import('./mktPhotoFix');
   if (slots.length && !opts.keep) {
     const others = otherBrandNames(await otherBrands(c.tenant, c.brand_id, { site: false })).filter((n) => n !== brand);
     const exclude = new Set([...(opts.exclude ?? []), ...(await nearUsed(c)), ...(opts.refill ? pages.map((p) => p.photoId).filter((x): x is string => !!x) : [])]); // 188차: 같은 브랜드 가까운 12개 글 + 다른 브랜드 앞뒤 2일 글의 사진 빼기
     const cand = await loadPool(c);
+    // #235(대표 12/05 저녁 '워크인은 앱·웹 화면을 최대한'): 기능 장은 그 기능 화면 캡처 먼저 — 화면 브랜드(워크인)는 모든 장, 장면 브랜드(하이링크)는 앱·웹 이야기 장만.
+    //  캡처는 그 장 글과 낱말이 맞는 것만(표지·다른 장에 쓴 캡처 빼고) · 화면 브랜드에서 기능 장인데 맞는 캡처가 없으면 '이 기능 화면 캡처 필요'(생성·실사 안 씀 → 수정 요청 + 자료 요청)
+    const rule = cand.rule ?? await photoRule(c.tenant, c.brand_id);
+    const screenBrand = rule.src === 'screen';
+    const sRows = screenBrand || rule.src === 'scenes' ? await shotRows(c.tenant) : [];
+    const shotUsed = new Set([...(opts.exclude ?? []), ...pages.map((p) => p.screen).filter((x): x is string => !!x)]);
+    const capLost: string[] = [];
+    for (const k of slots) {
+      const txt = `${pages[k].title} ${pages[k].body}`;
+      if (!screenBrand && !appScene(txt)) continue;
+      const [m] = sRows.length ? await matchShots(c.tenant, sRows, { brand, others, rule, text: txt, exclude: shotUsed, n: 1 }) : [];
+      if (m) { pages[k].screen = m.id; pages[k].shot = m.wide ? 'wide' : 'tall'; shotUsed.add(m.id); } else if (screenBrand && appScene(txt)) { pages[k].need = 'capture'; capLost.push(pages[k].title); }
+    }
+    if (capLost.length) await (await import('./mktMaterials')).needMaterial(c as never, `이 기능 화면 캡처 필요 — ${story ? '스토리 프레임' : '카드뉴스 장'} 글에 나온 기능 화면이 자료실 «영상 화면 캡처»에 없습니다(사진을 생성하지 않음): ${capLost.map((x) => `「${cutAt(x, 20)}」`).join('·')}`).catch(() => null);
+    const open = slots.filter((k) => !pages[k].screen && pages[k].need !== 'capture'); // 아래 실사 고르기는 남은 장만
     // 180차(로컬 10/26 13:25 ①: 하이링크 스토리 5번째 장에 글('흐름은 프로필에서')과 관련 없는 GX룸 사진 · 다짐 피드 실사 1장이 사진 풀 부족 탓인지 노트로는 알 수 없음):
     //  장마다 후보 순위를 먼저 매기고 ① 글과 낱말이 맞는 사진(hit>0)이 있는 장부터 — 가장 잘 맞는 장이 먼저 가져감(순서대로 집으면 앞 장이 뒤 장의 '얼굴 등록' 사진을 가져감)
     //  ② 남은 장은 브랜드 실사 아무거나 깔되 rel 'weak'(관련 약함) 표시 · pool = 고를 때 쓸 수 있던 후보 수(표지·가까운 글 사진 제외 뒤) → 노트 '후보 m장'. 쓸 사진이 더 없으면 나머지 장은 색 바탕
     //  181차(로컬 10/26 14:00 ⓑ: 브랜드 이름 없는 GX룸 사진이 다짐 피드·하이링크 스토리 양쪽에 쓰임): ②(아무거나)는 이 브랜드 이름이 있는 사진만 — 브랜드 미지정 사진은 글과 낱말이 맞을 때(①)만 쓰고, 후보 수도 그 둘만 셈
     const ranked = new Map<number, Awaited<ReturnType<typeof rankPhotos>>>();
     // 12/03 대표 "내용과 맞는 사진과 함께": 면 배치는 그 장 글(제목·본문)만으로 맞춤 — 글 제목을 섞으면 모든 장이 같은 사진(제목 낱말)과 맞아 버림
-    for (const k of slots) ranked.set(k, await rankPhotos({ ...c, title: pages[k].title }, brand, others, panel ? `${pages[k].title} ${pages[k].body}` : `${pages[k].title} ${pages[k].body} ${c.title}`, exclude, 'cover', cand, c.title.replace(/^\s*\[시험\]\s*/, ''), panel));
+    for (const k of open) ranked.set(k, await rankPhotos({ ...c, title: pages[k].title }, brand, others, panel ? `${pages[k].title} ${pages[k].body}` : `${pages[k].title} ${pages[k].body} ${c.title}`, exclude, 'cover', cand, c.title.replace(/^\s*\[시험\]\s*/, ''), panel));
     // #223 B: 표지·다른 장과 같은 영상(출처)·같은 행동(청소 등) 사진은 안 씀 — 표지 사진(opts.exclude)의 묶음부터 셈
     const seen = { grp: new Set<string>(), act: new Set<string>() };
     { const { photoAction } = await import('./mktPhotos'); for (const r of cand.rows) if (opts.exclude?.has(r.id)) { seen.grp.add(r.grp ?? r.id); const a = photoAction(r); if (a) seen.act.add(a); } }
@@ -990,7 +1041,7 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
     const mark = (r: { grp: string; act: string | null }) => { seen.grp.add(r.grp); if (r.act) seen.act.add(r.act); };
     const usable = (r: { id: string; hit: number; brand: boolean; grp: string; act: string | null }, fit: boolean) => !exclude.has(r.id) && fresh(r) && (fit ? r.hit > 0 : r.brand);
     const pool = Math.max(0, ...[...ranked.values()].map((r) => r.filter((x) => x.brand || x.hit > 0).length));
-    for (const k of slots) pages[k].pool = pool;
+    for (const k of open) pages[k].pool = pool;
     const best = (k: number) => ranked.get(k)?.find((r) => usable(r, true))?.hit ?? 0;
     const take = (k: number, fit: boolean) => {
       const top = ranked.get(k)?.find((r) => usable(r, fit));
@@ -998,8 +1049,8 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
       pages[k].photoId = top.id; if (!fit) pages[k].rel = 'weak'; if (top.scene) pages[k].scene = true; if (top.gen) pages[k].gen = true; exclude.add(top.id); mark(top);
     };
     if (panel) { // 가장 잘 맞는 장부터 2곳 — 원본을 쓸 수 있는 사진 먼저, 없으면 다른 업체 이름이 보이는 사진을 보정 대기(hold)로
-      let n = 0;
-      for (const k of [...slots].sort((a, b) => best(b) - best(a) || a - b)) {
+      let n = screenBrand ? 0 : slots.filter((k) => pages[k].screen).length; // #235 장면 브랜드는 화면 캡처 장도 사진 칸 2장에 셈(화면 브랜드는 캡처를 다 보여 줌)
+      for (const k of [...open].sort((a, b) => best(b) - best(a) || a - b)) {
         if (n >= 2) break;
         const list = (ranked.get(k) ?? []).filter((r) => r.hit > 0 && !exclude.has(r.id) && fresh(r));
         const top = list.find((r) => !r.hold) ?? list.find((r) => r.hold);
@@ -1008,28 +1059,29 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
         exclude.add(top.id); mark(top); n++;
       }
       // 12/03 데스크톱(대표 D-27 승인 '맞는 실사가 없는 장은 생성 사진으로'): 사진 칸은 2장까지 — 남은 칸은 상황 장(problem) 먼저, 그다음 앞 장부터 생성 사진 자리(need) · 나머지는 글·구조 장
-      const rest = slots.filter((k) => !pages[k].photoId && !pages[k].hold);
-      const genAt = new Set([...rest.filter((k) => pages[k].role === 'problem'), ...rest.filter((k) => pages[k].role !== 'problem' && pages[k].role !== 'cta')].slice(0, Math.max(0, 2 - n)));
+      //  #235(대표 12/05 '생성은 맨 마지막, 기본 끔 — 켜더라도 한 시안에 1장 먼저'): 생성 자리는 회사 설정 '사진 생성'을 켰을 때만 1곳 · 화면 브랜드는 생성 안 함
+      const rest = open.filter((k) => !pages[k].photoId && !pages[k].hold);
+      const genAt = new Set([...rest.filter((k) => pages[k].role === 'problem'), ...rest.filter((k) => pages[k].role !== 'problem' && pages[k].role !== 'cta')].slice(0, cand.gen && !screenBrand ? Math.min(1, Math.max(0, 2 - n)) : 0));
       for (const k of rest) { if (genAt.has(k)) pages[k].need = 'gen'; else pages[k].text = true; }
-    } else for (const k of [...slots].sort((a, b) => best(b) - best(a) || a - b)) if (best(k) > 0) take(k, true);
+    } else for (const k of [...open].sort((a, b) => best(b) - best(a) || a - b)) if (best(k) > 0) take(k, true);
     // 320차 ⑤(대표 10/31 #818 '문구와 관련 없는 사진' 다시 지적 — 11/01 23:3x): 글과 낱말이 맞는 사진이 없는 장을 브랜드 실사 아무거나로 채우지 않음('관련 약함' 없앰)
     //  → 아래 303차 규칙대로 그 장을 빼고 자료 요청(남은 장이 모자라면 장 수 규칙으로 보류). 회사 설정 plain_fill(예전 방식)만 예전처럼 채움
     const fillWeak = (await (await import('./mktAuto')).settingsOf(c.tenant)).plain_fill;
-    if (fillWeak && !panel) for (const k of slots) if (!pages[k].photoId) take(k, false);
+    if (fillWeak && !panel) for (const k of open) if (!pages[k].photoId) take(k, false);
     // 303차 #869(대표가 '단색 배경 글자 장'을 콕 집어 반려): 사진을 못 찾은 장은 단색 바탕으로 채우지 않고 뺌 + 이 브랜드에 자료 요청 카드 —
     //  회사 설정 plain_fill(예전 방식)이거나 '실사 참고 생성'(photo_gen, 빈 장을 생성 사진으로 채움)을 켜고 생성이 준비된 회사는 그대로 둠 · 남은 장이 표지+행동 장뿐이면 장 수 규칙(3장)으로 수정 요청(보류)
     const A = await import('./mktAuto'); const st = await A.settingsOf(c.tenant);
-    const empty = slots.filter((k) => !pages[k].photoId);
+    const empty = open.filter((k) => !pages[k].photoId);
     // 305차(로컬 11/01 #874 실행 결과: photo_gen 켜짐인데 생성 모델이 준비 안 돼 빈 장이 단색으로 남음): 생성이 실제로 될 때만 빈 장을 남겨 생성 사진을 기다림
     const genOk = empty.length && (await import('./mktManual')).genAllowed(st) && !st.plain_fill ? // 대표 11/30 A: 사람이 누른 제작은 일시정지여도
       (await (await import('./mktPhotoGen')).regenInfo().catch(() => ({ ready: false }))).ready : false;
-    if (empty.length && !st.plain_fill && !genOk && !panel) { // 면 배치: 사진을 못 찾은 장은 글·구조 장으로 그대로(단색 바탕에 글자 하나가 아님)
-      const drop = new Set(empty);
-      const lost = empty.map((k) => pages[k].title).filter(Boolean);
-      const kept = pages.filter((_, k) => !drop.has(k));
-      pages.splice(0, pages.length, ...kept);
-      droppedPages.set(pages, empty.length); droppedTitles.set(pages, lost);
-      await (await import('./mktMaterials')).needMaterial(c as never, `${story ? '스토리 프레임' : '카드뉴스 장'}에 깔 이 브랜드 실사가 모자라 그 장을 뺐습니다${lost.length ? ` — 필요한 장면: ${lost.map((x) => `「${cutAt(x, 20)}」`).join('·')}` : ''}`).catch(() => null);
+    if (empty.length && !st.plain_fill && !panel) { // 면 배치: 사진을 못 찾은 장은 글·구조 장으로 그대로(단색 바탕에 글자 하나가 아님)
+      // #235(대표 12/05 저녁 — 레퍼런스 보드: 바디랩·다짐 비교 업체는 브랜드 색 면 + 굵은 글): 맞는 실사가 없는 장은 빼지 않고 브랜드 색 '글 카드'(면 배치 말풍선 장 모양, 키트 색)로 그림 —
+      //  생성을 켜고 준비된 회사는 1장만 생성 자리(나머지는 글 카드) · 화면 브랜드는 생성 안 함 · 그 장면 실사 자료 요청은 그대로
+      const genK = genOk && !screenBrand ? empty.find((k) => pages[k].role === 'problem') ?? empty[0] : -1;
+      for (const k of empty) { if (k === genK) pages[k].need = 'gen'; else pages[k].card = true; }
+      const lost = empty.filter((k) => k !== genK).map((k) => pages[k].title).filter(Boolean);
+      if (lost.length && !screenBrand) await (await import('./mktMaterials')).needMaterial(c as never, `${story ? '스토리 프레임' : '카드뉴스 장'}에 깔 이 브랜드 실사가 모자라 그 장을 글 카드로 그렸습니다 — 필요한 장면: ${lost.map((x) => `「${cutAt(x, 20)}」`).join('·')}`).catch(() => null);
     }
   }
   const safe = safeTitle(c); const n = pages.length + 1; const ids: string[] = [];
@@ -1051,16 +1103,25 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
     if (fixes.length) p.fix = fixes;
     const back = !photo && actionAt(p, k) && backBuf ? backBuf : null;
     if (back) p.back = backId; else delete p.back;
+    // #235 화면 캡처 장: 면 배치 = 사진 칸에 기기 틀째 · 그 밖 = 휴대폰(세로)·노트북(가로) 틀(키트 색) — 캡처를 못 읽으면 글 카드
+    const shotBuf = !photo && p.screen ? (await libBytes(c.tenant, p.screen, /^image\//).catch(() => null))?.data ?? null : null;
+    if (p.screen && !shotBuf) { delete p.screen; delete p.shot; if (!panel && p.role !== 'cta') p.card = true; }
+    const asCard = !panel && !photo && !shotBuf && !back && p.role !== 'cta' && (!!p.card || p.need === 'gen' || p.need === 'capture'); // #235 글 카드(빈 장을 빼지 않음)
     let png: Buffer;
-    if (panel) { // 장 모양: 마지막 행동 장 = 문의 띠 · 사진 = 사진 칸 · 비교 칸(left·right)이 있으면 한 번 비교 장 · 그 밖 = 말풍선 장. 밝은 면·진한 면 번갈아
-      const kind = p.role === 'cta' ? 'cta' : photo ? 'photo' : !compared && p.role !== 'problem' && pc?.left && pc?.right ? 'compare' : 'quote'; // 비교 장은 문제 장이 아닌 해결·사례 장에서 한 번
+    if (!panel && shotBuf) {
+      const wide = p.shot === 'wide';
+      png = await F.renderFeed({ t: wide ? 'laptop' : 'phone', kit, brand, H, h: F.hintsOf({ head: p.title, sub: p.body, title: '', body: '', card: null, kit }), photo: null, photos: [], screen: wide ? null : shotBuf, screenWide: wide ? shotBuf : null, logo, font, set: F.EVENT_SETS[F.hash(c.id) % F.EVENT_SETS.length] });
+    } else if (asCard) {
+      png = await F.renderPanelPage({ kind: 'quote', tone: k % 2 ? 'dark' : 'light', page: `${pad2(k + 2)} / ${pad2(n)}`, title: p.title, body: p.body, photo: null, points: [] }, { kit, brand, font, H });
+    } else if (panel) { // 장 모양: 마지막 행동 장 = 문의 띠 · 사진 = 사진 칸 · 비교 칸(left·right)이 있으면 한 번 비교 장 · 그 밖 = 말풍선 장. 밝은 면·진한 면 번갈아
+      const kind = p.role === 'cta' ? 'cta' : photo || shotBuf ? 'photo' : !compared && p.role !== 'problem' && pc?.left && pc?.right ? 'compare' : 'quote'; // 비교 장은 문제 장이 아닌 해결·사례 장에서 한 번
       if (kind === 'compare') compared = true;
       delete p.back;
       png = await F.renderPanelPage({ kind, tone: kind === 'compare' ? 'dark' : kind === 'cta' ? 'light' : k % 2 ? 'dark' : 'light', page: `${pad2(k + 2)} / ${pad2(n)}`, title: p.title, body: p.body,
-        photo: photo ? fx?.data ?? photo.data : null, left: pc?.left, right: pc?.right, points: pc?.points ?? [] }, { kit, brand, font, H });
+        photo: photo ? fx?.data ?? photo.data : null, screen: shotBuf, left: pc?.left, right: pc?.right, points: pc?.points ?? [] }, { kit, brand, font, H });
     } else png = await D.drawSlide({ kind: p.role === 'cta' ? 'cta' : 'body', title: p.title, body: p.body, rows: [], imagePlan: '', imageId: p.photoId ?? null }, k + 1, n, { template: 'bold', color, brand, keyword: '', logo, font, height: H, backdrop: back }, fx?.data ?? null);
     const f = await saveGeneratedFile(actor, { fileName: `${safe}_${story ? '스토리' : '피드'} ${k + 2}of${n}.jpg`, mime: 'image/jpeg', data: await D.toJpeg(png), title: `${safe} — ${story ? '프레임' : '카드'} ${k + 2}/${n}`, folder: '마케팅/자동 시안',
-      tags: ['자동 시안', ...(brand ? [brand] : [])], description: `서버 그리기(크레딧 0) · ${story ? '스토리 프레임' : '카드뉴스'} ${k + 2}/${n}${p.role === 'cta' ? ' · 행동 장' : ''}${p.back ? ' · 흐린 사진 바탕' : ''}${photo ? ` · 사진: ${photo.title}${p.scene ? '(영상 장면)' : ''}${p.gen ? '(AI 생성·실사 참고)' : ''}${p.fix?.length ? `(보정: ${fixText(p.fix)})` : ''}` : ''}`, source: 'ai', space: 'marketing', meta: { contentId: c.id, page: k + 2, of: n, role: p.role, kind: story ? 'story' : 'feed', photoId: p.photoId ?? null, ...(p.fix?.length ? { fix: p.fix } : {}) } });
+      tags: ['자동 시안', ...(brand ? [brand] : [])], description: `서버 그리기(크레딧 0) · ${story ? '스토리 프레임' : '카드뉴스'} ${k + 2}/${n}${p.role === 'cta' ? ' · 행동 장' : ''}${p.back ? ' · 흐린 사진 바탕' : ''}${shotBuf ? ' · 화면 캡처' : ''}${asCard ? ' · 글 카드' : ''}${photo ? ` · 사진: ${photo.title}${p.scene ? '(영상 장면)' : ''}${p.gen ? '(AI 생성·실사 참고)' : ''}${p.fix?.length ? `(보정: ${fixText(p.fix)})` : ''}` : ''}`, source: 'ai', space: 'marketing', meta: { contentId: c.id, page: k + 2, of: n, role: p.role, kind: story ? 'story' : 'feed', photoId: p.photoId ?? null, ...(shotBuf ? { screenId: p.screen } : {}), ...(p.fix?.length ? { fix: p.fix } : {}) } });
     ids.push(f.id);
   }
   return ids;
@@ -1139,6 +1200,61 @@ export async function nearUsed(c: Pick<Content, 'id' | 'tenant' | 'brand_id'>): 
   if (ids.size) for (const r of await sql<{ of: string }[]>`select meta->>'of' as of from library_files where tenant = ${c.tenant} and source = 'mosaic' and id = any(${[...ids]}::uuid[]) and meta ? 'of'`) ids.add(r.of);
   return ids;
 }
+/**
+ * #235(대표 12/05 저녁 '시안은 앱에서 얼굴등록이면 앱화면 보여주거나 하면 되는데 다 문구랑 맞지도 않고' · '워크인은 우리 앱이나 웹 화면을 최대한'):
+ * 화면 캡처는 글(표지 글·장 글)과 낱말이 맞는 것만 — 예전처럼 최근 캡처 아무거나 넣지 않음. 장면 브랜드(하이링크)는 글이 앱·웹 기능 이야기일 때 캡처 먼저, 기기(단말기·게이트) 이야기면 실사 먼저
+ */
+const APP_RE = /(앱|어플|애플리케이션|화면|알림|푸시|예약|모바일|등록|신청|조회|웹|홈페이지|대시보드|관리자\s*페이지|캘린더|달력|일정\s*(관리|공유|등록|확인)|체크리스트|점검표|결재|전자\s*계약|서명|메신저|대화방|화상\s*회의|회의록|자료실|업무\s*(목록|등록|배정|요청|관리|보드))/g;
+const DEVICE_RE = /(단말기|게이트|출입문|출입|입장|키오스크|인식기|리더기|얼굴\s*인식|설치|장비|기기)/g;
+export const appScene = (s: string) => { const a = (s.match(APP_RE) ?? []).length; const d = (s.match(DEVICE_RE) ?? []).length; return a > 0 && a >= d; };
+/** 화면 캡처끼리는 다 나오는 말 — 이것만 겹치면 맞음으로 안 셈 */
+const SHOT_GENERIC = new Set(['화면', '화면입니다', '캡처', '스크린샷', 'screenshot', 'screen', '영상', '앱', '어플', '모바일', '휴대폰', '스마트폰', '노트북', 'pc', '웹', '페이지', '이미지', '버튼', '메뉴', '목록', '표시', '표시된', '보여주는', '보여줍니다', '나타난', '인터페이스', 'ui', 'app']);
+type ShotRow = { id: string; title: string; description: string | null; folder: string; tags: string[]; vision: unknown };
+type ShotHit = Shot & { hit: number; wide: boolean };
+/** 이 회사 화면 캡처(자료실 '영상 화면 캡처' 폴더 또는 AI 가 화면으로 본 사진) — 사진 후보와 같은 규칙(기밀·격리 팀·AI 그림 빼고)·'쓰지않음' 빼고 */
+async function shotRows(tenant: string): Promise<ShotRow[]> {
+  const sql = db(); const { poolCond } = await import('./mktPhotos');
+  const rows = await sql<ShotRow[]>`select id::text, coalesce(nullif(title, ''), file_name) as title, description, folder, tags, vision from library_files
+    where ${poolCond(sql, tenant)} and (library_files.folder ~ '(^|/)영상 화면 캡처(/|$)' or library_files.vision->>'kind' = 'screen') order by created_at desc limit 300`;
+  return rows.filter((r) => !markedSkip(r.tags));
+}
+/** 글(text)과 낱말이 하나라도 맞는 캡처를 맞는 수 순으로 n장 — 이 브랜드 것만(브랜드가 둘 이상이면 이름이 든 것만, 다른 브랜드 이름이 든 것·다른 회사 화면은 뺌) · 세로/가로는 파일을 열어 봄 */
+async function matchShots(tenant: string, rows: ShotRow[], o: { brand: string; others: string[]; rule: PhotoRule; text: string; exclude?: Set<string>; n?: number }): Promise<ShotHit[]> {
+  const own = o.rule.own.length ? o.rule.own : o.brand ? [o.brand] : [];
+  const brandWords = words([o.brand, ...o.others, ...own].join(' '));
+  const keep = (w: string) => !brandWords.has(w) && !GENERIC_WORDS.has(w) && !SHOT_GENERIC.has(w);
+  const want = [...words(o.text)].filter(keep);
+  if (!want.length) return [];
+  const near = (a: string, b: string) => a === b || (a.length >= 2 && b.length >= 2 && (a.startsWith(b) || b.startsWith(a)));
+  const scored: { r: ShotRow; hit: number; k: number }[] = [];
+  rows.forEach((r, k) => {
+    if (o.exclude?.has(r.id)) return;
+    if (o.others.some((x) => photoHas(r, x))) return;
+    if (o.rule.strict && !own.some((x) => photoHas(r, x))) return;
+    if (photoWarn(r, o.rule.ours ?? own)) return; // 다른 회사 화면 등
+    const ws = [...words(`${r.title} ${r.folder} ${(r.tags ?? []).join(' ')} ${r.description ?? ''} ${visionText(r.vision)}`)].filter(keep);
+    const hit = want.filter((t) => ws.some((w) => near(t, w))).length;
+    if (hit) scored.push({ r, hit, k });
+  });
+  scored.sort((a, b) => b.hit - a.hit || a.k - b.k);
+  const { libBytes } = await import('./mktVideo'); const sharp = (await import('sharp')).default;
+  const out: ShotHit[] = [];
+  for (const x of scored) {
+    if (out.length >= (o.n ?? 3)) break;
+    const f = await libBytes(tenant, x.r.id, /^image\//).catch(() => null); if (!f) continue;
+    const m = await sharp(f.data).metadata().catch(() => null); const [w, hh] = (m?.orientation ?? 1) >= 5 ? [m?.height ?? 0, m?.width ?? 0] : [m?.width ?? 0, m?.height ?? 0];
+    if (!w || !hh) continue;
+    out.push({ id: x.r.id, title: x.r.title, data: f.data, hit: x.hit, wide: w / hh >= 1.2 });
+  }
+  return out;
+}
+/** #235(대표 12/05 '레퍼런스 보드에 레퍼런스할 업체들 정보 … 참고'): 이 브랜드 분석된 참고 게시물이 가까웠던 우리 틀(많이 나온 순) — 표지 틀 고를 때 같은 쓴 횟수면 먼저 */
+export async function refLayouts(tenant: string, brandId: string | null | undefined): Promise<string[]> {
+  if (!brandId) return [];
+  const rows = await db()<{ t: string; n: number }[]>`select t, count(*)::int as n from mkt_references r cross join lateral jsonb_array_elements_text(case when jsonb_typeof(r.style->'layouts') = 'array' then r.style->'layouts' else '[]'::jsonb end) as t
+    where r.tenant = ${tenant} and r.brand_id = ${brandId} and r.status = 'analyzed' and r.purged_at is null group by t order by n desc limit 4`.catch(() => []);
+  return rows.map((r) => r.t);
+}
 /** #262(대표 10/25 ④ 노트북 목업 틀): 자료실 '영상 화면 캡처'를 읽어 세로(휴대폰 틀)·가로(노트북 틀) 캡처로 나눔 — 다른 브랜드 이름이 든 캡처는 빼고 이 브랜드 이름이 든 것 먼저, 최근 8장까지(가로·세로는 파일을 열어야 앎) */
 type Shot = { id: string; title: string; data: Buffer };
 async function screenShots(tenant: string, brand: string, others: string[], rule?: PhotoRule): Promise<{ any: Shot[]; tall: Shot[]; wide: Shot[] }> {
@@ -1172,6 +1288,15 @@ async function drawTemplated(c: Content, body: string, a: { kit: import('./mktFe
   // 12/03 대표 '내용과 맞는 사진': 면 배치 표지는 표지 글(큰 제목·작은 글)과 낱말이 맞는 사진만 — 글 전체(본문)로 고르면 아무 사진이나 맞음.
   //  맞는 사진이 다른 업체 이름이 보이는 원본뿐이면 그 사진은 쓰지 않고 hold(보정본으로 다시 만들기에서 지운 사본을 이 자리에), 아무것도 없으면 사진 칸 없는 표지 + need 'gen'(생성 사진 자리)
   const panelKit = c.kind !== 'story' && a.kit.templates.includes('panel');
+  // #235(대표 12/05 저녁 — 빈 칸 채우는 순서): 화면 브랜드(워크인) = 표지 글에 나온 기능의 앱·웹 화면 캡처만(없으면 '이 기능 화면 캡처 필요' — 생성·실사 안 씀) ·
+  //  장면 브랜드(하이링크) = 표지 글이 앱·웹 기능 이야기면 캡처 먼저, 없으면 실사 · 캡처는 표지 글과 낱말이 맞는 것만(최근 캡처 아무거나 안 씀)
+  const rule = await photoRule(c.tenant, c.brand_id);
+  const coverTxt = `${c.title.replace(/^\s*\[시험\]\s*/, '')} ${a.head} ${a.sub}`;
+  const screenBrand = rule.src === 'screen';
+  const appCover = screenBrand || (rule.src === 'scenes' && appScene(coverTxt));
+  const sRows = appCover || a.kit.templates.includes('phone') || a.kit.templates.includes('laptop') ? await shotRows(c.tenant) : [];
+  const matched = sRows.length ? await matchShots(c.tenant, sRows, { brand: a.brand, others: a.others, rule, text: coverTxt, exclude: a.opts.exclude, n: 3 }) : [];
+  const forceShot = appCover && matched.length > 0 && !keep?.length; // 글만 고친 수정본(쓰던 사진 그대로)은 예외
   const held = { id: null as string | null, why: null as HoldWhy | null };
   const why = new Map<string, PickWhy>(); // #224 ①②: 사람이 고른 사진을 표지에 못 쓴 까닭(시안 기록·수정 검사에)
   const tried = (r: { id: string; approved: boolean; grp: string; act: string | null }) => { const ok = avoidOk(a.opts.avoid, r); if (!ok && r.approved) why.set(r.id, 'tried'); return ok; };
@@ -1185,7 +1310,7 @@ async function drawTemplated(c: Content, body: string, a: { kit: import('./mktFe
   };
   let ranked: { id: string; title: string; scene?: boolean; gen?: boolean }[] = keep ? (await sql<{ id: string; title: string; scene: boolean; gen: boolean }[]>`select id::text, coalesce(nullif(title, ''), file_name) as title, coalesce(source, '') = 'video_frame' as scene, coalesce(source, '') = 'ai_ref' as gen from library_files where id = any(${keep}::uuid[]) and tenant = ${c.tenant} and deleted_at is null`)
       .sort((x, y) => keep.indexOf(x.id) - keep.indexOf(y.id))
-    : a.opts.photoId === null ? [] : await coverRank(exclude);
+    : a.opts.photoId === null || forceShot || screenBrand ? [] : await coverRank(exclude); // #235 캡처를 쓰는 표지·화면 브랜드는 실사를 안 고름
   if (keep && ranked.length) { // 315차: 쓰던 사진이 얼굴 자리를 모르는 사진이면(314차 전 표지) 빼고, 다 빠지면 새로 고름(단색 틀로 가지 않게)
     const bad = await unknownFaces(c.tenant, ranked.map((r) => r.id));
     ranked = ranked.filter((r) => !bad.has(r.id));
@@ -1199,8 +1324,8 @@ async function drawTemplated(c: Content, body: string, a: { kit: import('./mktFe
     ranked = ranked.filter((r) => ok.has(r.id));
     if (!ranked.length && a.opts.photoId !== null) ranked = await coverRank(new Set([...exclude, ...rows.map((r) => r.id)]));
   }
-  // #262(대표 10/25 ④ 노트북 목업 틀): 화면 캡처를 세로(휴대폰 틀)·가로(노트북 틀)로 나눠 읽음 — 그 틀을 골랐을 때만
-  let shots = a.kit.templates.includes('phone') || a.kit.templates.includes('laptop') ? await screenShots(c.tenant, a.brand, a.others, await photoRule(c.tenant, c.brand_id)) : { any: [] as Shot[], tall: [] as Shot[], wide: [] as Shot[] };
+  // #262(대표 10/25 ④ 노트북 목업 틀): 화면 캡처를 세로(휴대폰 틀)·가로(노트북 틀)로 나눔 — #235: 표지 글과 낱말이 맞는 캡처만
+  const shots = { any: matched as Shot[], tall: matched.filter((x) => !x.wide) as Shot[], wide: matched.filter((x) => x.wide) as Shot[] };
   const hints = F.hintsOf({ head: a.head, sub: a.sub, title: c.title, body, card: c.card ?? me?.card ?? null, kit: a.kit });
   // 317차(로컬 11/01: 다짐 표지 4분할 중 2칸이 같은 사진): 4분할은 같은 그림(내용 해시)·같은 영상에서 뽑은 장면은 한 장씩만
   const four = await distinctPhotos(ranked, 4);
@@ -1213,11 +1338,12 @@ async function drawTemplated(c: Content, body: string, a: { kit: import('./mktFe
   const wantsPhoto = a.kit.templates.some((t) => ['photo', 'photos4'].includes(needOf(t) ?? ''));
   const richer = rich.filter((t) => ['photo', 'photos4', 'screen', 'screen_wide', 'prices', 'compare'].includes(needOf(t) ?? ''));
   if (wantsPhoto && richer.length) rich = richer;
-  if (!rich.length) {
-    if (!shots.any.length) shots = await screenShots(c.tenant, a.brand, a.others, await photoRule(c.tenant, c.brand_id));
-    rich = F.COVER_FALLBACK.filter(elig);
-  }
-  const template = F.chooseTemplate(rich.length ? rich : pool, { near: near.map((r) => r.t), usage, seed: `${c.id}:${c.current_version}`, prefer: a.opts.template, avoid: a.opts.notTemplate }) ?? 'title'; // 쓸 수 있는 틀이 없으면 제목형(키트 색)
+  if (!rich.length) rich = F.COVER_FALLBACK.filter(elig);
+  const bias = await refLayouts(c.tenant, c.brand_id); // #235 레퍼런스 보드에서 이 브랜드 참고 게시물이 가까웠던 틀 먼저(같은 쓴 횟수일 때)
+  const cho = { near: near.map((r) => r.t), usage, seed: `${c.id}:${c.current_version}`, prefer: a.opts.template, avoid: a.opts.notTemplate, bias };
+  // #235: 캡처를 쓰는 표지는 면 배치 키트면 면 배치(사진 칸에 기기 틀째 — 브랜드 디자인 그대로), 아니면 휴대폰·노트북 틀(키트에 없어도 키트 색으로)
+  const shotPool = [...(shots.tall.length ? ['phone' as const] : []), ...(shots.wide.length ? ['laptop' as const] : [])];
+  const template = (forceShot ? (panelKit ? 'panel' : F.chooseTemplate(shotPool, cho)) : null) ?? F.chooseTemplate(rich.length ? rich : pool, cho) ?? 'title'; // 쓸 수 있는 틀이 없으면 제목형(키트 색)
   const need = F.FEED_TEMPLATES[template].need as string | null;
   const pick = need === 'photo' ? ranked.slice(0, 1) : need === 'photos4' ? four : [];
   // 188차: 사진 틀은 칸(1080×H) 크기로 중요 부분 기준 자르기 + 보정, 4분할은 색만 보정(칸이 작아 자르기는 틀이 함)
@@ -1229,14 +1355,21 @@ async function drawTemplated(c: Content, body: string, a: { kit: import('./mktFe
     const fx = raw ? await enhancePhoto(raw.data, need === 'photo' && template !== 'panel' ? { w: 1080, h: a.H } : undefined) : null; // 면 배치 표지는 사진 칸이 가로라 색만
     return { p, f: raw && fx ? { ...raw, data: fx.data } : null, fixes: [...(fx?.fixes ?? []), ...(raw && masked !== raw0?.data ? [FACE_FIX] : [])] };
   }))).filter((x) => x.f);
-  const screen = need === 'screen' ? shots.tall[0] ?? shots.any[0] ?? null : null; // 휴대폰 틀은 세로 캡처 먼저
-  const screenWide = need === 'screen_wide' ? shots.wide[0] ?? null : null;
+  const panelShot = template === 'panel' && forceShot ? matched[0] : null; // #235 면 배치 표지 사진 칸에 넣을 캡처
+  const screen = need === 'screen' ? shots.tall[0] ?? shots.any[0] ?? null : panelShot && !panelShot.wide ? panelShot : null; // 휴대폰 틀은 세로 캡처 먼저
+  const screenWide = need === 'screen_wide' ? shots.wide[0] ?? null : panelShot?.wide ? panelShot : null;
+  const usedShot = screen ?? screenWide;
+  // #235: 화면 브랜드인데 표지 글과 맞는 캡처가 없음 → '이 기능 화면 캡처 필요'(생성하지 않음 — 단색 표지 검사 대신 사진 검사 줄로 수정 요청 + 자료 요청)
+  const capNeed = screenBrand && !usedShot && !keep?.length;
+  if (capNeed) await (await import('./mktMaterials')).needMaterial(c, `이 기능 화면 캡처 필요 — 표지 글 「${cutAt(coverTxt.trim(), 30)}」에 나온 기능 화면이 자료실 «영상 화면 캡처»에 없습니다(사진을 생성하지 않음)`).catch(() => null);
+  const gen = panelKit ? await genOn(c.tenant) : false; // #235: 생성 사진 자리는 회사 설정 '사진 생성'을 켰을 때만(기본 끔 — 끄면 사진 칸 없는 면 배치 표지)
   const set = F.EVENT_SETS[F.hash(c.id) % F.EVENT_SETS.length];
   // 315차: 사진 틀 키트인데 사진·화면·도표 없이 글자뿐인 표지(사진이 없어 목록형·제목형으로 감) = 단색 표지로 봄 → 승인함 대신 수정 요청 + 자료 요청
-  const noPhotoPanel = template === 'panel' && !files.length; // 12/03: 사진 칸 없는 면 배치 표지 = 단색 표지가 아님(제목·작은 글·요점 칸) — 생성 사진 자리로 표시
-  const textOnly = wantsPhoto && !files.length && !screen && !screenWide && !['prices', 'compare'].includes(need ?? '') && !noPhotoPanel;
+  const noPhotoPanel = template === 'panel' && !files.length && !panelShot; // 12/03: 사진 칸 없는 면 배치 표지 = 단색 표지가 아님(제목·작은 글·요점 칸) — 생성 사진 자리로 표시
+  const textOnly = wantsPhoto && !files.length && !screen && !screenWide && !['prices', 'compare'].includes(need ?? '') && !noPhotoPanel && !capNeed;
   const png = await F.renderFeed({ t: template, kit: a.kit, brand: a.brand, H: a.H, h: hints, photo: files[0]?.f?.data ?? null, photos: files.map((x) => ({ data: x.f!.data, label: F.labelOf(x.p.title) })), screen: screen?.data ?? null, screenWide: screenWide?.data ?? null, logo: a.logo, font: a.font, set });
-  return { png, template, photoIds: files.map((x) => x.p.id), photoTitle: files[0]?.p.title ?? null, photoFix: [...new Set(files.flatMap((x) => x.fixes))], scene: files.some((x) => !!x.p.scene), gen: files.some((x) => !!x.p.gen), coverText: { head: hints.head, sub: hints.sub, ...(hints.kicker && hints.kicker !== a.kit.kicker ? { kicker: hints.kicker } : {}) }, plain: F.plainCover(template, hints) || textOnly, hold: noPhotoPanel ? held.id : null, holdWhy: noPhotoPanel && held.id ? held.why : null, need: noPhotoPanel && !held.id ? 'gen' as const : null, skipped: why.size ? pickSummary(why) : null }; // #224 skipped = 고른 사진 못 쓴 까닭 · 320차: 제목 시설 사진이 없으면 textOnly → 보류 + 그 시설 자료 요청(needMaterial 이 제목을 봄)
+  return { png, template, photoIds: files.map((x) => x.p.id), photoTitle: files[0]?.p.title ?? null, photoFix: [...new Set(files.flatMap((x) => x.fixes))], scene: files.some((x) => !!x.p.scene), gen: files.some((x) => !!x.p.gen), coverText: { head: hints.head, sub: hints.sub, ...(hints.kicker && hints.kicker !== a.kit.kicker ? { kicker: hints.kicker } : {}) }, plain: !capNeed && (F.plainCover(template, hints) || textOnly), hold: noPhotoPanel ? held.id : null, holdWhy: noPhotoPanel && held.id ? held.why : null,
+    need: capNeed ? 'capture' as const : noPhotoPanel && !held.id && gen && !screenBrand ? 'gen' as const : null, screenId: usedShot?.id ?? null, skipped: why.size ? pickSummary(why) : null }; // #224 skipped = 고른 사진 못 쓴 까닭 · 320차: 제목 시설 사진이 없으면 textOnly → 보류 + 그 시설 자료 요청(needMaterial 이 제목을 봄)
 }
 
 /**
@@ -1250,7 +1383,7 @@ export const VISUAL_ISSUE = /^(시안 이미지 없음|영상 시안 제작 중)
 /** 시안 붙여 새 버전(같은 글). 시안이 없어서만 막혀 있던 글(수정 요청 상태)은 승인 대기로, 열린 이미지 제작 요청은 '서버 그리기로 대체'
  *  replace = 서버가 그린 시안만 붙어 있을 때 새로 그린 것으로 바꿈(다시 그리기). rv 2 = 글자 든 그래픽을 빼는 규칙으로 그림 · tried = 이 글에 써 본 바탕 사진 */
 /** 287차: tail = 다시 그리기에서도 뒤쪽(블로그 본문 사진·장)을 extra 로 바꿈 · keep = 표지는 그대로(표지 기록 유지, 뒤쪽만 바꾼 새 버전) · body = 바뀐 원고('[사진 n]' 줄) */
-export async function attachVisual(c: Content, fileId: string, note: string, actorId: string | null, photoId: string | null = null, replace = false, extra: string[] = [], more: { template?: string | null; photoIds?: string[]; pages?: CardPage[] | null; photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: HoldWhy | null; need?: 'gen' | null; tail?: boolean; keep?: boolean; body?: string; coverText?: { head?: string; sub?: string; kicker?: string }; skipped?: PickSum | null } = {}) {
+export async function attachVisual(c: Content, fileId: string, note: string, actorId: string | null, photoId: string | null = null, replace = false, extra: string[] = [], more: { template?: string | null; photoIds?: string[]; pages?: CardPage[] | null; photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: HoldWhy | null; need?: NeedKind | null; screenId?: string | null; tail?: boolean; keep?: boolean; body?: string; coverText?: { head?: string; sub?: string; kicker?: string }; skipped?: PickSum | null } = {}) {
   const sql = db(); const M = await import('./marketing');
   return sql.begin(async (tx) => {
     const [cur] = await tx<any[]>`select id, current_version, status, quality from mkt_contents where id = ${c.id} for update`;
@@ -1300,8 +1433,8 @@ export async function fillMissingVisuals(tenant: string, limit = 4, budgetMs = 2
     try {
       const [v] = await sql<{ body: string }[]>`select body from mkt_versions where content_id = ${c.id} and version = ${c.current_version}`;
       const d = await drawAutoVisual(c, v?.body ?? '', { bodyIds: c.quality?.bodyPlan ?? null }); // #235 ⓑ 원고가 고른 블로그 사진(그릴 때 실패해 못 붙였던 것)
-      const after = await pagesAfterCover(c, v?.body ?? '', 1 + d.bodyIds.length, { exclude: new Set([...(d.photoId ? [d.photoId] : []), ...d.photoIds, ...(d.hold ? [d.hold] : [])]) }); // 요청 C: 카드뉴스 장·스토리 프레임·블로그 도표형 카드
-      const r = await attachVisual(c, d.fileId, `시안 자동 그리기(서버·크레딧 0)${d.templateLabel ? ` — 틀: ${d.templateLabel}` : ''}${d.photoTitle ? ` — 사진: ${d.photoTitle}` : ' — 브랜드 색 바탕'}${d.bodyTitle ? ` · 본문 사진: ${d.bodyTitle}` : c.channel === 'blog' && !after.ids.length ? ' · 본문 사진 없음(실사를 붙여 주세요)' : ''}${after.note}${coverNote(d)}`, c.created_by, d.photoId, false, [...d.bodyIds, ...after.ids], { template: d.template, photoIds: d.photoIds, pages: after.pages, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, skipped: d.skipped });
+      const after = await pagesAfterCover(c, v?.body ?? '', 1 + d.bodyIds.length, { exclude: new Set([...(d.photoId ? [d.photoId] : []), ...d.photoIds, ...(d.hold ? [d.hold] : []), ...(d.screenId ? [d.screenId] : [])]) }); // 요청 C: 카드뉴스 장·스토리 프레임·블로그 도표형 카드
+      const r = await attachVisual(c, d.fileId, `시안 자동 그리기(서버·크레딧 0)${d.templateLabel ? ` — 틀: ${d.templateLabel}` : ''}${d.photoTitle ? ` — 사진: ${d.photoTitle}` : ' — 브랜드 색 바탕'}${d.bodyTitle ? ` · 본문 사진: ${d.bodyTitle}` : c.channel === 'blog' && !after.ids.length ? ' · 본문 사진 없음(실사를 붙여 주세요)' : ''}${after.note}${coverNote(d)}`, c.created_by, d.photoId, false, [...d.bodyIds, ...after.ids], { template: d.template, photoIds: d.photoIds, pages: after.pages, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, screenId: d.screenId, skipped: d.skipped });
       if (!r) continue;
       out.push({ id: c.id, version: r.version });
       if (r.status === 'pending') await M.mktNotify(sql, c, null, { approval: true, type: 'review_requested', title: `시안을 붙여 다시 올렸습니다(v${r.version}): ${c.title}`, body: '시안 없이 올라갔던 자동 제작 글에 서버가 그린 이미지를 붙였습니다 — 승인해 주세요',
@@ -1496,10 +1629,10 @@ export async function redrawTextVisuals(tenant: string, limit = 8, budgetMs = 15
       let r: Awaited<ReturnType<typeof attachVisual>>;
       if (!d) r = await attachVisual(c, vis.fileId, `시안 사진 바꾸기(서버·크레딧 0) — 표지는 그대로${shook}`, c.created_by, photoId, true, tail!.ids, { pages: tail!.pages, tail: true, keep: true, body: tail!.body });
       else {
-        const after = tail ? { ids: tail.ids, note: shook, pages: tail.pages } : (v?.media_ids?.length ?? 0) <= 1 ? await pagesAfterCover(c, v?.body ?? '', 1, { exclude: new Set([...(d.photoId ? [d.photoId] : []), ...d.photoIds, ...(d.hold ? [d.hold] : [])]) }) : { ids: [] as string[], note: '', pages: null }; // 요청 C: 표지 1장뿐이던 예전 글은 장도 함께
+        const after = tail ? { ids: tail.ids, note: shook, pages: tail.pages } : (v?.media_ids?.length ?? 0) <= 1 ? await pagesAfterCover(c, v?.body ?? '', 1, { exclude: new Set([...(d.photoId ? [d.photoId] : []), ...d.photoIds, ...(d.hold ? [d.hold] : []), ...(d.screenId ? [d.screenId] : [])]) }) : { ids: [] as string[], note: '', pages: null }; // 요청 C: 표지 1장뿐이던 예전 글은 장도 함께
         const q = { ...c.quality, visual: { ...vis, photoId } };
         await sql`update mkt_contents set quality = ${sql.json(q as never)} where id = ${c.id} and current_version = ${c.current_version}`;
-        r = await attachVisual(c, d.fileId, `시안 다시 그리기(${blur ? '흔들린·초점 나간 바탕 사진 바꿈 · ' : ''}${offBrand ? '브랜드 밖 바탕 사진 바꿈 · ' : ''}${plainOld ? '단색 바탕 + 글자 표지 바꿈 · ' : ''}바탕 = 브랜드 색 또는 고른 사진·서버·크레딧 0)${d.templateLabel ? ` — 틀: ${d.templateLabel}` : ''}${d.photoTitle ? ` — 사진: ${d.photoTitle}` : ' — 브랜드 색 바탕'}${after.note}${coverNote(d)}`, c.created_by, d.photoId, true, after.ids, { template: d.template, photoIds: d.photoIds, pages: after.pages, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, skipped: d.skipped, tail: !!tail, body: tail?.body });
+        r = await attachVisual(c, d.fileId, `시안 다시 그리기(${blur ? '흔들린·초점 나간 바탕 사진 바꿈 · ' : ''}${offBrand ? '브랜드 밖 바탕 사진 바꿈 · ' : ''}${plainOld ? '단색 바탕 + 글자 표지 바꿈 · ' : ''}바탕 = 브랜드 색 또는 고른 사진·서버·크레딧 0)${d.templateLabel ? ` — 틀: ${d.templateLabel}` : ''}${d.photoTitle ? ` — 사진: ${d.photoTitle}` : ' — 브랜드 색 바탕'}${after.note}${coverNote(d)}`, c.created_by, d.photoId, true, after.ids, { template: d.template, photoIds: d.photoIds, pages: after.pages, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, screenId: d.screenId, skipped: d.skipped, tail: !!tail, body: tail?.body });
       }
       if (!r) continue;
       out.push({ id: c.id, version: r.version });
@@ -1532,7 +1665,7 @@ export async function redrawPlainForBrand(tenant: string, brandId: string, limit
       const d = await drawAutoVisual(c, v?.body ?? '', { exclude: new Set((c.quality.visual.tried ?? []) as string[]) });
       if (d.plain) { out.push({ id: c.id, still: true }); continue; }
       const r = await attachVisual(c, d.fileId, `받은 자료로 표지 다시 그리기(서버·크레딧 0)${d.templateLabel ? ` — 틀: ${d.templateLabel}` : ''}${d.photoTitle ? ` · 사진: ${d.photoTitle}` : ''}`, c.created_by, d.photoId, true, [],
-        { template: d.template, photoIds: d.photoIds, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, skipped: d.skipped });
+        { template: d.template, photoIds: d.photoIds, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, screenId: d.screenId, skipped: d.skipped });
       if (!r) continue;
       out.push({ id: c.id, version: r.version, status: r.status });
       if (r.status === 'pending') await M.mktNotify(sql, c, null, { approval: true, type: 'review_requested', title: `받은 자료로 표지를 다시 그렸습니다(v${r.version}): ${c.title}`,
@@ -1659,7 +1792,7 @@ async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boole
   const bodyIds = opts.redraw ? (v?.media_ids ?? []).slice(1).map(String) : (c.quality?.bodyPlan ?? null);
   const d = await drawAutoVisual(c, v?.body ?? '', { actor: u, exclude, brandOnly: !!opts.redraw, notTemplate: opts.redraw ? vis?.template ?? null : null, bodyIds });
   // 요청 C: 처음 그릴 때 카드뉴스 장·도표형 카드도 함께 · 다시 그리기는 표지만(장은 그대로) — 표지 1장뿐이던 예전 글은 다시 그릴 때 장도 붙임
-  const coverIds = new Set([...(d.photoId ? [d.photoId] : []), ...d.photoIds, ...(d.hold ? [d.hold] : [])]); // 188차: 장에 표지 사진을 다시 쓰지 않게
+  const coverIds = new Set([...(d.photoId ? [d.photoId] : []), ...d.photoIds, ...(d.hold ? [d.hold] : []), ...(d.screenId ? [d.screenId] : [])]); // 188차: 장에 표지 사진을 다시 쓰지 않게
   // 12/03 데스크톱(대표 "글은 그대로 두고"): 면 배치형 브랜드는 [다시 그리기]가 장까지 새 규칙(장마다 그 장 글과 맞는 사진 · 다른 업체 이름이 보이는 원본은 보정 대기 · 맞는 사진 없는 장은 생성 사진 자리/글·구조 장)으로 — 원고·장 글은 그대로
   const full = opts.redraw && c.kind !== 'story' && d.template === 'panel' && Array.isArray(c.quality?.pages) && (c.quality.pages as CardPage[]).length > 0 && (v?.media_ids?.length ?? 0) > 1
     ? await (async () => { const pages = JSON.parse(JSON.stringify(c.quality.pages)) as CardPage[]; const ids = await drawPages(c, pages, { actor: u, exclude: coverIds }); return { ids, note: ` · 장 ${ids.length}장도 다시 그림(글 그대로 · 장마다 그 장 글과 맞는 사진) ${photoNote(pages)}`.trimEnd(), pages }; })()
@@ -1676,7 +1809,7 @@ async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boole
     await audit(sql, u.id, 'mkt.visual_redraw', 'mkt_content', id, { skipped: 'plain' }).catch(() => {});
     return { skipped: true as const, reason: 'plain' as const, message: '쓸 수 있는 사진이 없어 표지를 다시 그리지 않았습니다(글자뿐 표지는 올리지 않음) — 지금 시안 그대로 두고 자료 요청을 기다립니다', material };
   }
-  const r = await attachVisual(c, d.fileId, `${opts.redraw ? '시안 다시 그리기' : '시안 그리기'}(서버·크레딧 0) — ${u.name}${d.templateLabel ? ` · 틀: ${d.templateLabel}` : ''}${d.photoTitle ? ` · 사진: ${d.photoTitle}` : ' · 브랜드 색 바탕'}${d.bodyTitle && !opts.redraw ? ` · 본문 사진: ${d.bodyTitle}` : ''}${after.note}${coverNote(d)}`, u.id, d.photoId, !!opts.redraw, opts.redraw ? (act?.n ? act.tail : after.ids) : [...d.bodyIds, ...after.ids], { template: d.template, photoIds: d.photoIds, pages: act?.n ? act.pages : after.pages, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, skipped: d.skipped, ...(act?.n || full ? { tail: true } : {}) });
+  const r = await attachVisual(c, d.fileId, `${opts.redraw ? '시안 다시 그리기' : '시안 그리기'}(서버·크레딧 0) — ${u.name}${d.templateLabel ? ` · 틀: ${d.templateLabel}` : ''}${d.photoTitle ? ` · 사진: ${d.photoTitle}` : ' · 브랜드 색 바탕'}${d.bodyTitle && !opts.redraw ? ` · 본문 사진: ${d.bodyTitle}` : ''}${after.note}${coverNote(d)}`, u.id, d.photoId, !!opts.redraw, opts.redraw ? (act?.n ? act.tail : after.ids) : [...d.bodyIds, ...after.ids], { template: d.template, photoIds: d.photoIds, pages: act?.n ? act.pages : after.pages, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, screenId: d.screenId, skipped: d.skipped, ...(act?.n || full ? { tail: true } : {}) });
   if (!r) throw badRequest('그사이 콘텐츠가 바뀌었습니다 — 새로 고쳐 다시');
   await audit(sql, u.id, opts.redraw ? 'mkt.visual_redraw' : 'mkt.visual_now', 'mkt_content', id, { version: r.version, photoId: d.photoId }).catch(() => {});
   if (d.plain && plainCoverOf(c)) await (await import('./mktMaterials')).needMaterial(c).catch(() => null); // 315차: 다시 그려도 단색 표지 → 승인함 대신 수정 요청 + 자료 요청

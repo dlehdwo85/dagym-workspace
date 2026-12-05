@@ -43,7 +43,7 @@ const isImg = (f: F) => /^image\/(png|jpe?g|gif|webp)$/.test(f.mime_type);
 const adRefOk = (f: F) => /^image\/(png|jpe?g|webp)$/.test(f.mime_type) && f.scope !== 'mine' && f.effective_security !== 'confidential';
 const isAdRef = (f: F) => f.tags.some((t) => t.replace(/\s+/g, '') === '광고참고');
 /** #231 광고 참고 여러 장 표시에서 건너뛴 까닭(서버 kind) → 알림의 짧은 이름 */
-const ADREF_SKIP: Record<string, string> = { faces: '얼굴 · 동의 확인', cand: '기밀 후보', word: '기밀 단어', conf: '기밀', type: '사진 아님', mine: '내 파일', skipmark: '쓰지않음', perm: '권한 없음' };
+const ADREF_SKIP: Record<string, string> = { faces: '얼굴 · 동의 확인', cand: '기밀 제안 미확인', word: '기밀 단어', conf: '기밀', type: '사진 아님', mine: '내 파일', skipmark: '쓰지않음', perm: '권한 없음' };
 const isVid = (f: F) => /^video\//.test(f.mime_type); // 대표 10/21 02:00: 영상은 미리보기(첫 프레임)·브라우저 재생
 // 10/19 워크인 문서(공동 편집): 저장 파일 없이 Yjs 상태로 — 열면 편집 화면, 내려받기는 .docx 내보내기
 const isDoc = (f: F) => f.mime_type === 'application/x-workin-doc';
@@ -566,7 +566,7 @@ export default function LibraryPage() {
               {tidy && <Button size="sm" variant="secondary" onClick={() => setDlg({ kind: 'move', value: cur })} data-testid="library-bulk-move"><FolderInput />옮기기</Button>}
               {canRootMove && <Button size="sm" variant="secondary" onClick={() => setMoveReq({ mode: 'ids', ids: [...sel] })} data-testid="library-bulk-root-move"><FolderSymlink />다른 부서·팀으로</Button>}
               {manage && !!data?.spaces?.includes('marketing') && files.some((f) => sel.has(f.id) && adRefOk(f)) && <>
-                <Button size="sm" variant="secondary" title="AI 로 광고 사진을 만들 때 '이런 곳이다'를 보여 줄 현장 사진으로 먼저 씁니다(시안에 그대로 나가지 않음). 얼굴이 나온 사진·기밀 후보·기밀 단어가 든 사진은 빼고 표시합니다" onClick={() => adRef(files.filter((f) => sel.has(f.id) && adRefOk(f)).map((f) => f.id), true, adRefPre(files.filter((f) => sel.has(f.id))))} data-testid="library-bulk-adref"><BookmarkPlus />광고 참고로 표시</Button>
+                <Button size="sm" variant="secondary" title="광고 시안 사진으로도 씁니다(대표가 시안에서 보고 고를 수 있음) · AI 로 광고 사진을 만들 때 '이런 곳이다'를 보여 줄 현장 사진으로도 먼저 씁니다. 얼굴이 나온 사진·규칙이 기밀로 제안한 자료·기밀 단어가 든 사진은 빼고 표시합니다" onClick={() => adRef(files.filter((f) => sel.has(f.id) && adRefOk(f)).map((f) => f.id), true, adRefPre(files.filter((f) => sel.has(f.id))))} data-testid="library-bulk-adref"><BookmarkPlus />광고 참고로 표시</Button>
                 {files.some((f) => sel.has(f.id) && isAdRef(f)) && <Button size="sm" variant="secondary" onClick={() => adRef(files.filter((f) => sel.has(f.id) && isAdRef(f)).map((f) => f.id), false)} data-testid="library-bulk-adref-off"><BookmarkMinus />광고 참고 빼기</Button>}
               </>}
               {files.some((f) => sel.has(f.id) && canDel(f)) && <Button size="sm" variant="secondary" onClick={() => remove(files.filter((f) => sel.has(f.id) && canDel(f)).map((f) => f.id))} data-testid="library-bulk-delete"><Trash2 />지우기</Button>}

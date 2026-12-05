@@ -165,14 +165,16 @@ export function eligible(t: TemplateId, h: Hints, a: Assets) {
 }
 export const hash = (s: string) => { let x = 2166136261; for (const ch of s) { x ^= ch.codePointAt(0)!; x = Math.imul(x, 16777619) >>> 0; } return x; };
 /** 틀 고르기: 최근 3개(게시 시각이 가까운 같은 브랜드 글)에 쓴 틀은 빼고, 최근 12개에서 덜 쓴 틀 먼저 · prefer = 그 틀 그대로(글만 고친 수정본) · avoid = 다른 틀로 다시 그리기 */
-export function chooseTemplate(pool: TemplateId[], o: { near: (string | null)[]; usage: Record<string, number>; seed: string; prefer?: string | null; avoid?: string | null }): TemplateId | null {
+/** #235 bias = 레퍼런스 보드에서 이 브랜드 참고 게시물이 가까웠던 틀(분석 결과 layouts) — 쓴 횟수가 같으면 그 틀 먼저(키트 틀 안에서만) */
+export function chooseTemplate(pool: TemplateId[], o: { near: (string | null)[]; usage: Record<string, number>; seed: string; prefer?: string | null; avoid?: string | null; bias?: string[] }): TemplateId | null {
   if (!pool.length) return null;
   if (o.prefer && pool.includes(o.prefer as TemplateId) && o.prefer !== o.avoid) return o.prefer as TemplateId;
   const keep = pool.filter((t) => t !== o.avoid); const fresh = keep.filter((t) => !o.near.includes(t));
   // 295차: 쓸 수 있는 틀이 적어(단색 틀을 빼면 2~3종) 가까운 3개를 다 피할 수 없으면 바로 앞 글(가장 가까운 글) 틀만이라도 피함
   const notLast = keep.filter((t) => t !== o.near[0]);
   const cands = fresh.length ? fresh : notLast.length ? notLast : keep.length ? keep : pool;
-  return [...cands].sort((a, b) => (o.usage[a] ?? 0) - (o.usage[b] ?? 0) || hash(o.seed + a) - hash(o.seed + b))[0];
+  const used = (t: TemplateId) => (o.usage[t] ?? 0) - (o.bias?.includes(t) ? 0.5 : 0);
+  return [...cands].sort((a, b) => used(a) - used(b) || hash(o.seed + a) - hash(o.seed + b))[0];
 }
 /** 자료실 사진 이름 → 4분할 이름표(카메라 파일 이름·숫자만이면 비움) */
 export const labelOf = (title: string) => { const t = title.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ').trim(); return /^(img|dsc|kakaotalk|photo|사진|image)[\s_-]*\d/i.test(t) || /^\d[\d\s_-]*$/.test(t) ? '' : cut(t, 10); };
@@ -217,6 +219,8 @@ export function fitTo(M: Meter, s: string, width: number, lines: number, max: nu
   for (const t of texts) { const r = tryAt(t, lines, down(max, Math.max(12, Math.floor(min * 0.85)))); if (r) return r; }
   if (o.spill !== false) for (const t of texts) { const r = tryAt(t, lines + 1, down(max, min)); if (r) return r; }
   const n = o.spill !== false ? lines + 1 : lines; const words = flat.split(/\s+/);
+  // #235(#234-3 블로그 표지 제목이 '…'로 잘림): 자르기 전에 더 작은 글자(최소의 70%까지)로 한 번 더 — 글이 잘리는 것보다 조금 작은 글자가 낫다
+  for (const t of texts) { const r = tryAt(t, n, down(Math.max(12, Math.floor(min * 0.85) - 2), Math.max(12, Math.floor(min * 0.7)))); if (r) return r; }
   for (let k = words.length - 1; k >= 1; k--) {
     const t = `${words.slice(0, k).join(' ').replace(/[\s,.·…]+$/, '')}…`; const c = wrapCount(M, t, min, width, o);
     if (c <= n) return { text: t, size: min, lines: c };
@@ -275,6 +279,28 @@ async function screenFit(buf: Buffer, w: number, h: number, r: number) {
     fitted = await sharp({ create: { width: w, height: h, channels: 4, background: { r: cr, g: cg, b: cb, alpha: 1 } } }).composite([{ input: img, left: 0, top: 0 }]).png().toBuffer();
   }
   return sharp(fitted).composite([{ input: svg(w, h, `<rect width="${w}" height="${h}" rx="${r}" ry="${r}"/>`), blend: 'dest-in' }]).png().toBuffer();
+}
+/** #235(대표 12/05 저녁 '앱 기능이면 앱 화면을 보여 주면 되는데'): 사진 칸(w×h) 안에 화면 캡처를 기기 틀째 — 세로 캡처 = 휴대폰, 가로 캡처(1.2 이상) = 노트북.
+ *  칸 바탕은 bg(키트 색에서), 모서리 r. 기기는 칸 안에 다 들어가게 줄임(잘리지 않음) */
+export async function deviceBox(screen: Buffer, w: number, h: number, bg: string, r = 0): Promise<Buffer> {
+  const sharp = (await import('sharp')).default;
+  const m = await sharp(screen).metadata(); const [iw, ih] = (m.orientation ?? 1) >= 5 ? [m.height ?? 0, m.width ?? 0] : [m.width ?? 0, m.height ?? 0];
+  const pad = Math.max(24, Math.round(Math.min(w, h) * 0.06));
+  let dev: Buffer;
+  if (iw && ih && iw / ih >= 1.2) {
+    const bez = 14, base = 20; const room = { w: w - pad * 2, h: h - pad * 2 };
+    const sw = Math.max(80, Math.min(room.w - bez * 2, Math.round((room.h - bez * 2 - base) * 16 / 10))); const sh = Math.round(sw * 10 / 16); const lw = sw + bez * 2; const lh = sh + bez * 2 + base;
+    dev = await sharp(svg(lw, lh, `<rect width="${lw}" height="${sh + bez * 2}" rx="22" ry="22" fill="#0B0B0F"/><circle cx="${lw / 2}" cy="${bez / 2 + 1}" r="3" fill="#2A2A33"/><rect y="${sh + bez * 2 - 4}" width="${lw}" height="${base + 4}" rx="8" ry="8" fill="#C3C7D0"/><rect x="${Math.round(lw / 2 - 70)}" y="${sh + bez * 2 - 4}" width="140" height="7" rx="3" ry="3" fill="#8E929C"/>`))
+      .composite([{ input: await cover(screen, sw, sh, 6), left: bez, top: bez }]).png().toBuffer();
+  } else {
+    const ph = Math.max(200, Math.min(h - pad * 2, Math.round((w - pad * 2) * 2.05))); const pw = Math.round(ph / 2.05); const rx = Math.round(pw * 0.15); const in0 = Math.max(8, Math.round(pw * 0.033));
+    const notch = { w: Math.round(pw * 0.27), h: Math.max(10, Math.round(pw * 0.07)) };
+    dev = await sharp(svg(pw, ph, `<rect width="${pw}" height="${ph}" rx="${rx}" ry="${rx}" fill="#0B0B0F"/><rect x="4" y="4" width="${pw - 8}" height="${ph - 8}" rx="${rx - 4}" ry="${rx - 4}" fill="none" stroke="#2A2A33" stroke-width="3"/>`))
+      .composite([{ input: await screenFit(screen, pw - in0 * 2, ph - in0 * 2, Math.max(8, rx - in0)), left: in0, top: in0 }, { input: fill(notch.w, notch.h, '#0B0B0F', 1, Math.round(notch.h / 2)), left: Math.round((pw - notch.w) / 2), top: in0 + 8 }]).png().toBuffer();
+  }
+  const dm = await sharp(dev).metadata();
+  const base = await sharp(fill(w, h, bg, 1, r)).png().toBuffer();
+  return sharp(base).composite([{ input: dev, left: Math.max(0, Math.round((w - (dm.width ?? w)) / 2)), top: Math.max(0, Math.round((h - (dm.height ?? h)) / 2)) }]).png().toBuffer();
 }
 type Logo = { src: string; w: number; h: number; lum: number };
 async function logoOf(buf: Buffer): Promise<Logo> {
@@ -440,7 +466,7 @@ const DRAW: Record<TemplateId, (x: X) => Promise<Spec>> = {
   /** 12/01 시안 표지(Main.dc.html): 진한 면 + 머리줄 + 머리말 알약 + 큰 제목(2줄) + 작은 글 + 둥근 사진 칸(남은 높이 전부) + 아래 줄(핵심 문구 · 넘겨 보기)
    *  12/03 대표 '내용과 맞는 사진': 표지 글과 맞는 사진이 없으면 사진 칸 없이 — 큰 제목(3줄) + 작은 글 + 요점 칸(번호 카드 · 없으면 비교 두 칸 · 없으면 핵심 문구 띠) */
   async panel(x) {
-    const t = panelTokens(x.kit); const w = W - PP * 2; const photo = !!x.photo;
+    const t = panelTokens(x.kit); const w = W - PP * 2; const shot = !x.photo ? x.screen ?? x.screenWide ?? null : null; const photo = !!x.photo || !!shot; // #235 앱 기능 표지 = 사진 칸에 화면 캡처(기기 틀)
     const T = x.fitB(x.h.head, w, photo ? 2 : 3, photo ? 104 : 120, 60); const S = x.h.sub ? x.fitB(x.h.sub, w, photo ? 2 : 3, photo ? 40 : 44, 28, { bold: false }) : null;
     const top = PP + 44 + 72;
     const kick = x.h.kicker ? 56 + 26 : 0;
@@ -455,7 +481,7 @@ const DRAW: Record<TemplateId, (x: X) => Promise<Spec>> = {
       x.h.kicker ? h({ alignSelf: 'flex-start', fontSize: 28, fontWeight: 700, color: t.navy, background: t.pill, padding: '10px 22px', borderRadius: 999, marginBottom: 26 }, x.h.kicker) : null,
       titleEl(T.text, T.size, '#FFFFFF', fam, { lh: 1.16 }),
       S ? h({ flexDirection: 'column', marginTop: 24, fontSize: S.size, fontWeight: 400, lineHeight: 1.5, color: t.mutedD, wordBreak: 'keep-all' }, rows(S.text, S.size)) : null].filter(Boolean));
-    if (photo) return { bg: t.navy, layers: [{ input: await cover(x.photo!, w, photoH, 28, true), left: PP, top: photoTop }],
+    if (photo) return { bg: t.navy, layers: [{ input: x.photo ? await cover(x.photo, w, photoH, 28, true) : await deviceBox(shot!, w, photoH, t.cardD, 28), left: PP, top: photoTop }],
       el: (fam) => root(x.H, [abs({ left: PP, top: PP }, [panelHead(x.kit, x.brand, t, true, '')]), textCol(fam), footer(foot)]) };
     // 사진 칸 없는 표지: 남은 높이에 요점 칸 — 단색 바탕에 글자 하나가 아니게
     const boxTop = textBottom + 64; const boxH = Math.max(200, footTop - 48 - boxTop);
@@ -506,7 +532,8 @@ function panelHead(kit: Kit, brand: string, t: PT, onDark: boolean, page: string
 }
 const sentencesOf = (s: string) => s.split(/(?<=[.?!。])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
 /** 2장부터 한 장: photo = 큰 제목 + 둥근 사진 칸 + 설명 · quote = 말풍선(제목) + 한 문장 + 번호 카드(나머지 문장) · compare = 두 칸 비교 + VS · cta = 큰 포인트 색 제목 + 문장 + 3칸 + 진한 문의 띠 */
-export type PanelPage = { kind: 'photo' | 'quote' | 'compare' | 'cta'; tone: 'light' | 'dark'; page: string; title: string; body: string; photo: Buffer | null; left?: string; right?: string; points?: string[] };
+export type PanelPage = { kind: 'photo' | 'quote' | 'compare' | 'cta'; tone: 'light' | 'dark'; page: string; title: string; body: string; photo: Buffer | null; left?: string; right?: string; points?: string[];
+  /** #235 사진 대신 화면 캡처(기기 틀째 사진 칸에) */ screen?: Buffer | null };
 export async function renderPanelPage(p0: PanelPage, o: { kit: Kit; brand: string; font: Buffer | null; H?: number }): Promise<Buffer> {
   const f = await D.fonts(); const c = (s: string) => D.clean(s ?? '', f.has); const M = await meter();
   const fit = (s: string, w: number, n: number, max: number, min: number, op: FitOpts = {}) => fitTo(M, s, w, n, max, min, op);
@@ -524,6 +551,7 @@ export async function renderPanelPage(p0: PanelPage, o: { kit: Kit; brand: strin
     const bodyH = B ? Math.round(B.lines * B.size * 1.5) + 40 : 0;
     const photoTop = Math.round(top + T.lines * T.size * 1.22 + 44); const photoH = Math.max(320, H - PP - bodyH - photoTop);
     if (p.photo) layers.push({ input: await cover(p.photo, w, photoH, 32, true), left: PP, top: photoTop }); // 12/03 C4 눈에 띄는 부분 기준 자르기
+    else if (p.screen) layers.push({ input: await deviceBox(p.screen, w, photoH, onDark ? t.cardD : t.border, 32), left: PP, top: photoTop }); // #235 화면 캡처는 기기 틀째
     el = (fam) => root(H, [head, abs({ left: PP, right: PP, top, flexDirection: 'column' }, [titleEl(T.text, T.size, fg, fam, { lh: 1.22 })]),
       B ? abs({ left: PP, right: PP, bottom: PP, flexDirection: 'column' }, [para(B, muted, 400, 1.5)]) : null]);
   } else if (p.kind === 'quote') {

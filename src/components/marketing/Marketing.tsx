@@ -878,7 +878,7 @@ function FillBox({ id, f, onDone }: { id: string; f: FillView; onDone: () => voi
       <p className="text-ink-2"><b>빈 사진 칸 {f.empty}칸</b>{f.status ? ` · ${f.edit ? '실사 편집' : '실사 참고 생성'}: ${FILL_KO[f.status] ?? f.status}` : ''}{f.status === 'generating' ? ` (${f.made}/${f.total}장)` : ''}{f.status === 'done' ? ` ${f.made}장${f.credits ? ` · 크레딧 ${f.credits}` : ''}` : ''}</p>
       {f.reason && <p className="mt-0.5 text-ink-3" data-testid="mkt-fill-reason">{f.reason}</p>}
       {!!f.flagged?.length && <ul className="mt-1 space-y-0.5 rounded-input bg-amber-50 px-2 py-1.5 text-amber-900" data-testid="mkt-fill-flagged">
-        <li className="font-semibold">다시 만들기 필요 {f.flagged.length}장 — 2번 다시 만들어도 검사에 걸려 마지막 사진을 붙였습니다(확인 뒤 바꾸거나 다시 채우기)</li>
+        <li className="font-semibold">다시 만들기 필요 {f.flagged.length}장 — 예전 방식으로 검사에 걸린 사진을 붙였습니다(확인 뒤 바꾸거나 다시 채우기)</li>
         {f.flagged.map((x, k) => <li key={k} className="break-words"><b>{x.where}</b> · {x.why}</li>)}</ul>}
       {f.detail?.error && <p className="mt-0.5 break-all text-ink-3">자세히(운영): {f.detail.model ?? ''} {f.detail.error}</p>}
       {(f.canStart || f.canRedo || f.status === 'generating') && <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
