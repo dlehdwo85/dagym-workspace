@@ -33,7 +33,7 @@ function estLabel(m: { kind: string; credits: number; usd?: number | null }, qua
   return `${m.credits * quantity}크레딧`;
 }
 type Brief = { id: string; brand: string | null; brand_id: string | null; channel: string; kind: string; purpose: string; mode?: string | null; message: string; refs: any; tone: string | null; quantity: number; due_date: string | null; status: string; prompt: any; content_id: string | null; est_credits: number; result: any; error: string | null; created_by_name: string | null; created_at: string; content_status: string | null; open_requests: number ; progress?: Progress | null };
-type View = { briefs: Brief[]; brands: { id: string; name: string; tone: string | null }[]; recent: { id: string; title: string; channel: string }[]; kinds: Record<string, { label: string; aspect: string; px: string; media: string }>; purposes: Record<string, string>; canGenerate: boolean; pricing?: 'credits' | 'usd'; usdKrw?: number; provider: 'higgsfield' | 'card'; models: { id: string; kind: string; name: string; credits: number }[] ; video?: { tts: { ready: boolean; provider: string | null }; captures: number; bgm: number } };
+type View = { briefs: Brief[]; brands: { id: string; name: string; tone: string | null }[]; recent: { id: string; title: string; channel: string }[]; kinds: Record<string, { label: string; aspect: string; px: string; media: string }>; purposes: Record<string, string>; canGenerate: boolean; pricing?: 'credits' | 'usd'; usdKrw?: number; provider: 'higgsfield' | 'card'; models: { id: string; kind: string; name: string; credits: number; ref?: boolean }[] ; video?: { tts: { ready: boolean; provider: string | null }; captures: number; bgm: number } };
 const STATUS: Record<string, [string, string]> = { queued: ['대기', 'bg-slate-100 text-ink-2'], prompting: ['프롬프트 작성 중', 'bg-sky-50 text-sky-800'], ready: ['프롬프트 준비', 'bg-violet-50 text-violet-800'], generating: ['생성 중', 'bg-amber-50 text-amber-800'], review: ['승인 대기', 'bg-orange-50 text-orange-800'], published: ['게시됨', 'bg-emerald-50 text-emerald-800'], rejected: ['반려', 'bg-red-50 text-red-800'], failed: ['실패', 'bg-red-50 text-red-800'] };
 const labelOf = (b: Brief) => (b.content_status === 'published' ? STATUS.published : b.content_status === 'changes' && b.status === 'review' ? ['수정 요청', 'bg-slate-100 text-ink-2'] : STATUS[b.status] ?? [b.status, 'bg-slate-100 text-ink-2']);
 
@@ -177,7 +177,10 @@ export function Studio() {
 function BriefCard({ b, view, onChange }: { b: Brief; view: View; onChange: () => void }) {
   const [edit, setEdit] = useState(false); const [p, setP] = useState({ promptEn: b.prompt?.promptEn ?? '', negativeEn: b.prompt?.negativeEn ?? '', summaryKo: b.prompt?.summaryKo ?? '', caption: b.prompt?.caption ?? '', model: b.prompt?.model ?? '' });
   const [busy, setBusy] = useState(false);
-  useEffect(() => setP({ promptEn: b.prompt?.promptEn ?? '', negativeEn: b.prompt?.negativeEn ?? '', summaryKo: b.prompt?.summaryKo ?? '', caption: b.prompt?.caption ?? '', model: b.prompt?.model ?? '' }), [b]);
+  // #229 생성 참고 사진 1장 + 참고 세기
+  const refOf = (x: Brief) => (x.prompt?.genRef?.id ? [{ id: String(x.prompt.genRef.id), title: String(x.prompt.genRef.title ?? '참고 사진') }] : []);
+  const [gref, setGref] = useState<{ id: string; title: string }[]>(refOf(b)); const [gw, setGw] = useState<number>(Number(b.prompt?.genRef?.weight) || 35);
+  useEffect(() => { setP({ promptEn: b.prompt?.promptEn ?? '', negativeEn: b.prompt?.negativeEn ?? '', summaryKo: b.prompt?.summaryKo ?? '', caption: b.prompt?.caption ?? '', model: b.prompt?.model ?? '' }); setGref(refOf(b)); setGw(Number(b.prompt?.genRef?.weight) || 35); }, [b]);
   async function act(body: Record<string, unknown>, msg: string) {
     setBusy(true);
     try { const r = await api<any>(`/api/marketing/studio/${b.id}`, { method: 'PATCH', body }); toast.ok(r?.prompt?.check && body.action === 'update' ? `${msg} · 프롬프트 검사 ${r.prompt.check.score}점${r.prompt.check.fixed?.length ? '(빠진 칸 보강)' : ''}` : r?.status === 'generating' && r.requestIds ? `제작 요청 카드 ${r.requestIds.length}건으로 넘겼습니다` : r?.status === 'generating' ? 'Higgsfield 에 제출했습니다 — 끝나면 승인 대기로 올라갑니다' : r?.status === 'review' ? '시안을 만들어 승인 대기에 올렸습니다' : r?.status === 'failed' ? `생성 실패: ${(r.errors ?? []).join(' / ')}` : msg); setEdit(false); onChange(); }
@@ -200,7 +203,8 @@ function BriefCard({ b, view, onChange }: { b: Brief; view: View; onChange: () =
       {b.progress && <VideoProgress p={b.progress} />}
       {pr && !edit && b.result?.provider !== 'reuse' && <div className="mt-2 grid gap-2 md:grid-cols-2 text-xs" data-testid="studio-prompt">
         <div className="rounded-input bg-slate-50 p-2"><div className="flex items-center justify-between font-semibold text-ink-2">생성 프롬프트(EN){pr.source === 'ai' ? <span className="font-normal text-ink-3">AI 마케터</span> : pr.source === 'user' ? <span className="font-normal text-ink-3">직접 고침</span> : <span className="font-normal text-ink-3">기본</span>}<button type="button" onClick={() => copy(pr.promptEn)} className="inline-flex items-center gap-0.5 text-violet-700" aria-label="프롬프트 복사"><Copy size={12} />복사</button></div>
-          <p className="mt-1 whitespace-pre-wrap text-ink" data-testid="studio-prompt-en">{pr.promptEn}</p>{pr.negativeEn && <p className="mt-1 text-ink-3">피할 것: {pr.negativeEn}</p>}{pr.model && <p className="mt-1 text-ink-3">모델 {pr.model} · {pr.aspect}</p>}{designUsed(pr.design) && <p className="mt-1 text-violet-800" data-testid="studio-design-used">{designUsed(pr.design)}</p>}{pr.check && <PromptCheckBox c={pr.check as PCheck} />}</div>
+          <p className="mt-1 whitespace-pre-wrap text-ink" data-testid="studio-prompt-en">{pr.promptEn}</p>{pr.negativeEn && <p className="mt-1 text-ink-3">피할 것: {pr.negativeEn}</p>}{pr.model && <p className="mt-1 text-ink-3">모델 {pr.model} · {pr.aspect}</p>}{designUsed(pr.design) && <p className="mt-1 text-violet-800" data-testid="studio-design-used">{designUsed(pr.design)}</p>}{pr.check && <PromptCheckBox c={pr.check as PCheck} />}
+          {pr.genRef?.id && <GenRefLine id={pr.genRef.id} title={pr.genRef.title} weight={pr.genRef.weight} masked={pr.genRef.masked} used={b.result?.ref?.id === pr.genRef.id} />}</div>
         <div className="space-y-1.5"><div className="rounded-input bg-violet-50/50 p-2"><div className="font-semibold text-violet-800">한글 의도 요약</div><p className="mt-0.5 whitespace-pre-wrap">{pr.summaryKo || '—'}</p></div>
           <div className="rounded-input border border-line p-2"><div className="font-semibold text-ink-2">자막·카피</div><p className="mt-0.5 whitespace-pre-wrap">{pr.caption || '—'}</p>
             {pr.quality && <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="studio-quality"><ScoreChip label="사람다움" score={pr.quality.human.score} pass={pr.quality.human.pass} />{pr.quality.hook && <ScoreChip label="훅" score={pr.quality.hook.score} pass={pr.quality.hook.pass} />}
@@ -211,10 +215,14 @@ function BriefCard({ b, view, onChange }: { b: Brief; view: View; onChange: () =
       {edit && <div className="mt-2 space-y-2 text-xs" data-testid="studio-edit">
         <Field label="생성 프롬프트(EN)"><textarea className={inputCls} rows={5} value={p.promptEn} onChange={(e) => setP({ ...p, promptEn: e.target.value })} aria-label="프롬프트" data-testid="studio-edit-prompt" /></Field>
         <div className="grid gap-2 sm:grid-cols-2"><Field label="피할 것(EN)"><input className={inputCls} value={p.negativeEn} onChange={(e) => setP({ ...p, negativeEn: e.target.value })} aria-label="피할 것" /></Field>
-          <Field label="모델"><select className={inputCls} value={p.model} onChange={(e) => setP({ ...p, model: e.target.value })} aria-label="모델"><option value="">자동</option>{view.models.filter((m) => m.kind === spec?.media).map((m) => <option key={m.id} value={m.id}>{m.name} · {m.credits}크레딧</option>)}</select></Field></div>
+          <Field label="모델"><select className={inputCls} value={p.model} onChange={(e) => setP({ ...p, model: e.target.value })} aria-label="모델"><option value="">자동</option>{view.models.filter((m) => m.kind === spec?.media).map((m) => <option key={m.id} value={m.id} disabled={gref.length > 0 && !m.ref}>{m.name} · {m.credits}크레딧{gref.length > 0 && !m.ref ? ' · 참고 사진 못 받음' : ''}</option>)}</select></Field></div>
+        {spec?.media === 'image' && <div className="grid gap-2 sm:grid-cols-[1fr_8rem]" data-testid="studio-genref-edit">
+          <Field label="생성 참고 사진(자료실 사진 1장 — 바닥·천장·조명·기구 생김새만 따르고 구도는 새로)"><MediaPick value={gref} onChange={(v) => { setGref(v); if (v.length && p.model && !view.models.find((m) => m.id === p.model)?.ref) setP((q) => ({ ...q, model: '' })); }} max={1} accept="image" label={gref.length ? '다른 사진으로' : '자료실에서 고르기'} testId="studio-genref-pick" /></Field>
+          <Field label="참고 세기(1~100)"><input className={inputCls} type="number" min={1} max={100} value={gw} onChange={(e) => setGw(Math.max(1, Math.min(100, Number(e.target.value) || 35)))} aria-label="참고 세기" data-testid="studio-genref-weight" disabled={!gref.length} /></Field>
+        </div>}
         <Field label="한글 의도 요약"><textarea className={inputCls} rows={2} value={p.summaryKo} onChange={(e) => setP({ ...p, summaryKo: e.target.value })} aria-label="요약" /></Field>
         <Field label="자막·카피"><textarea className={inputCls} rows={2} value={p.caption} onChange={(e) => setP({ ...p, caption: e.target.value })} aria-label="자막" /></Field>
-        <div className="flex gap-1.5"><Button size="sm" onClick={() => act({ action: 'update', promptEn: p.promptEn, negativeEn: p.negativeEn, summaryKo: p.summaryKo, caption: p.caption, model: p.model || null }, '저장했습니다')} disabled={busy || p.promptEn.trim().length < 5} data-testid="studio-edit-save">저장</Button><Button size="sm" variant="secondary" onClick={() => setEdit(false)}>취소</Button></div>
+        <div className="flex gap-1.5"><Button size="sm" onClick={() => act({ action: 'update', promptEn: p.promptEn, negativeEn: p.negativeEn, summaryKo: p.summaryKo, caption: p.caption, model: p.model || null, ...(spec?.media === 'image' ? { genRef: gref.length ? { id: gref[0].id, weight: gw } : null } : {}) }, '저장했습니다')} disabled={busy || p.promptEn.trim().length < 5} data-testid="studio-edit-save">저장</Button><Button size="sm" variant="secondary" onClick={() => setEdit(false)}>취소</Button></div>
       </div>}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {['ready', 'failed'].includes(b.status) && !edit && b.result?.provider !== 'reuse' && <><Button size="sm" variant="secondary" onClick={() => setEdit(true)} data-testid="studio-edit-open">수정</Button><Button size="sm" variant="secondary" onClick={() => act({ action: 'prompt' }, '프롬프트를 다시 썼습니다')} disabled={busy}>AI 다시 쓰기</Button>
@@ -225,5 +233,15 @@ function BriefCard({ b, view, onChange }: { b: Brief; view: View; onChange: () =
         {!['review', 'published'].includes(b.status) && <Button size="sm" variant="secondary" onClick={() => act({ action: 'cancel' }, '취소했습니다')} disabled={busy}>취소</Button>}
       </div>
     </li>
+  );
+}
+
+/** #229 생성 참고 사진 한 줄 — 무엇을 보고 만들지/만들었는지 · 얼굴이 나온 사진은 가려서 넘김 */
+function GenRefLine({ id, title, weight, masked, used }: { id: string; title?: string; weight?: number; masked?: boolean; used?: boolean }) {
+  return (
+    <div className="mt-1.5 flex items-center gap-2 rounded-input border border-line bg-white p-1.5" data-testid="studio-genref">
+      <img src={`/api/library/${id}/download?inline=1`} alt="" className="size-10 shrink-0 rounded-input object-cover" loading="lazy" />
+      <span className="min-w-0 text-ink-2"><b className="text-ink">{used ? '참고로 쓴 사진' : '생성 참고 사진'}</b> <span className="break-all">{title ?? '참고 사진'}</span> · 세기 {weight ?? 35}{masked ? ' · 얼굴 가려 넘김' : ''}</span>
+    </div>
   );
 }

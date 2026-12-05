@@ -321,6 +321,8 @@ export function startFakeGoogle(port = 3199) {
         if (state.hfMode === 'unavailable') return json(res, 503, { detail: 'This model is temporarily unavailable' }); // 12/03 #167 데스크톱 Seedream 실제 응답
         if (state.hfMode === 'server500') return json(res, 500, { detail: 'Internal error' }); // 접수됐는지 모름 = 예상 금액 셈
         if (state.hfMode === 'validation') return json(res, 422, { detail: [{ loc: ['body', 'aspect_ratio'], msg: 'Input should be 1:1' }] });
+        // #229 참고 사진 칸을 거절하는 경우(모델 문서와 실제가 다를 때) — 참고 사진이 든 요청만 422, 글만 든 요청은 받음
+        if (state.hfMode === 'ref422' && JSON.stringify(body ?? {}).includes('/hf-files/')) { state.hfRejected = [...(state.hfRejected ?? []), { path: p.slice(4), body }]; return json(res, 422, { detail: [{ loc: ['body', 'image_url'], msg: 'Extra inputs are not permitted' }] }); }
         const id = randomUUID();
         state.hf.push({ path: p.slice(4), body, idem: req.headers['idempotency-key'] ?? null });
         state.hfJobs[id] = { polls: 0, need: state.hfPolls, video: /video/.test(p), final: state.hfMode === 'nsfw' ? 'nsfw' : state.hfMode === 'fail_unavail' ? 'failed' : null, seconds: body.duration ?? 5, aspect: body.aspect_ratio ?? '9:16', ref: JSON.stringify(body ?? {}).includes('/hf-files/'),
@@ -350,7 +352,7 @@ export function startFakeGoogle(port = 3199) {
       if ('hfPolls' in body) state.hfPolls = body.hfPolls;
       if (body.hfFinishAll) for (const j of Object.values(state.hfJobs)) j.need = 0; // 12/03: 진행 중인 요청을 다음 상태 조회에서 끝냄
       if (body.hfFinishAll) for (const j of Object.values(state.hfJobs)) j.need = 0; // 12/02 진행 중인 생성을 모두 끝냄(오래 걸린 생성 뒤 [확인] 시험)
-      if (body.hfReset) { state.hf.length = 0; state.hfJobs = {}; state.hfUploads.length = 0; state.hfDarkNext = 0; state.hfSoftOut = false; }
+      if (body.hfReset) { state.hf.length = 0; state.hfJobs = {}; state.hfUploads.length = 0; state.hfDarkNext = 0; state.hfSoftOut = false; state.hfRejected = []; }
       if ('hfSoftOut' in body) state.hfSoftOut = !!body.hfSoftOut;
       if (body.hfEstimateUsd !== undefined) state.hfEstimateUsd = body.hfEstimateUsd;
       if (body.hfEstimateVideoRaw !== undefined) state.hfEstimateVideoRaw = body.hfEstimateVideoRaw;

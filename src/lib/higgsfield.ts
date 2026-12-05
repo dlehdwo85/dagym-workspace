@@ -36,10 +36,12 @@ function normalizeModels(list: HfModel[]): HfModel[] {
 /** 엔드포인트별 입력 규칙(문서 입력 스키마) — 화면 비율은 가장 가까운 허용값으로, 길이는 허용 범위로 맞춘다. 표에 없는 경로는 prompt·aspect_ratio(+duration)만 보냄 */
 const SOUL_AR = ['9:16', '16:9', '4:3', '3:4', '1:1', '2:3', '3:2'];
 /** edit = 참고 사진을 고쳐 쓰는 편집 모델(#227 — 새로 그리지 않고 같은 사진에서 어둠·흐림·글자·사람만 고침) */
-const ENDPOINTS: Record<string, { aspects?: string[]; dur?: [number, number]; durs?: number[]; negative?: boolean; noAspect?: boolean; extra?: Record<string, unknown>; edit?: boolean }> = {
+/** #229 look = 현장 사진을 '어떻게 생긴 곳인지' 참고로 받는 칸(모델 문서 입력 스키마 — 운영자 모델 표의 참고 사진 칸과 따로) · weight = 참고 세기 칸(1~100) · maxPrompt = 지시문 최대 글자 */
+const ENDPOINTS: Record<string, { aspects?: string[]; dur?: [number, number]; durs?: number[]; negative?: boolean; noAspect?: boolean; extra?: Record<string, unknown>; edit?: boolean; look?: string; weight?: string; maxPrompt?: number }> = {
   'higgsfield-ai/soul/v2/standard': { aspects: SOUL_AR, extra: { resolution: '1080p', batch_size: 1 } },
   'higgsfield-ai/soul/standard': { aspects: SOUL_AR, extra: { resolution: '1080p', batch_size: 1 } },
-  'ideogram/v4.0': { aspects: ['1:1', '1:2', '2:1', '2:3', '3:2', '4:5', '5:4', '9:16', '16:9', '5:8', '8:5', '3:4', '4:3'] },
+  // #229(데스크톱 12/05 — 대표 '현장 사진들이 있지 않은가? 레퍼런스하라니까'): 모델 페이지 입력 스키마(12/05 확인) — prompt 최대 2048자 · image_url(참고 사진) · image_weight 1~100('입력 사진을 얼마나 지킬지')
+  'ideogram/v4.0': { aspects: ['1:1', '1:2', '2:1', '2:3', '3:2', '4:5', '5:4', '9:16', '16:9', '5:8', '8:5', '3:4', '4:3'], look: 'image_url', weight: 'image_weight', maxPrompt: 2048 },
   'recraft/v4.1/text-to-image': { aspects: ['1:1', '2:1', '1:2', '3:2', '2:3', '4:3', '3:4', '5:4', '4:5', '16:9', '9:16'], extra: { output_format: 'png' } },
   // #227(데스크톱 12/05 운영 시험 — 대표 '생성 인물도 시설도 AI 티가 너무 난다, 실제 사진처럼'): 실사 편집 · 4:5 가 없어 가장 가까운 7:9 로 받고 저장할 때 4:5 로 자름(saveGen)
   'alibaba/qwen-image-3/edit': { aspects: ['1:1', '3:4', '4:3', '7:9', '9:7', '9:16', '16:9', '21:9'], extra: { resolution: '2k' }, negative: true, edit: true },
@@ -50,9 +52,10 @@ const ENDPOINTS: Record<string, { aspects?: string[]; dur?: [number, number]; du
   'bytedance/seedance-2.5/text-to-video': { aspects: ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9'], dur: [4, 30], extra: { resolution: '1080p' } },
 };
 const ratio = (a: string) => { const [w, h] = a.split(':').map(Number); return w > 0 && h > 0 ? w / h : 1; };
-export function hfBody(model: string, opt: { kind: 'image' | 'video'; prompt: string; negative?: string; aspect: string; seconds?: number; ref?: { field: string; url: string } }) {
+export type HfRef = { field: string; url: string; /** #229 참고 세기(1~100) — 모델에 세기 칸이 있을 때만 */ weight?: number };
+export function hfBody(model: string, opt: { kind: 'image' | 'video'; prompt: string; negative?: string; aspect: string; seconds?: number; ref?: HfRef }) {
   const e = ENDPOINTS[model] ?? {};
-  const body: Record<string, unknown> = { prompt: opt.prompt, ...e.extra };
+  const body: Record<string, unknown> = { prompt: e.maxPrompt ? opt.prompt.slice(0, e.maxPrompt) : opt.prompt, ...e.extra }; // #229 Ideogram 은 2048자 넘으면 거절
   if (!e.noAspect) body.aspect_ratio = e.aspects && !e.aspects.includes(opt.aspect) ? e.aspects.reduce((b, a) => (Math.abs(Math.log(ratio(a) / ratio(opt.aspect))) < Math.abs(Math.log(ratio(b) / ratio(opt.aspect))) ? a : b)) : opt.aspect;
   if (opt.kind === 'video') {
     const s = Math.round(opt.seconds ?? 15);
@@ -60,8 +63,14 @@ export function hfBody(model: string, opt: { kind: 'image' | 'video'; prompt: st
   }
   if (e.negative && opt.negative) body.negative_prompt = opt.negative;
   if (opt.ref && REF_FIELD.test(opt.ref.field)) { const list = opt.ref.field.endsWith('[]'); body[opt.ref.field.replace(/\[\]$/, '')] = list ? [opt.ref.url] : opt.ref.url; } // 189차 참고 사진
+  if (opt.ref && e.weight && typeof opt.ref.weight === 'number' && Number.isFinite(opt.ref.weight)) body[e.weight] = Math.min(100, Math.max(1, Math.round(opt.ref.weight))); // #229
   return body;
 }
+/** #229 현장 사진을 참고로 받는 칸(모델 문서 기준 — 없으면 null) · 세기 칸이 있는지 */
+export const lookField = (id?: string | null) => ENDPOINTS[modelId(id) ?? '']?.look ?? null;
+export const hasWeight = (id?: string | null) => !!ENDPOINTS[modelId(id) ?? '']?.weight;
+/** #229 이 모델에 참고 사진을 넣을 칸 — 모델 문서의 칸(Ideogram image_url) 먼저, 없으면 운영자 모델 표의 '참고 사진 칸' */
+export const refFieldOf = (m: Pick<HfModel, 'id' | 'ref'> | null | undefined) => (!m ? null : lookField(m.id) ?? (m.ref && REF_FIELD.test(m.ref) ? m.ref : null));
 /** #227 참고 사진을 고쳐 쓰는 편집 모델인지(새 구도로 그리지 않음 — 참고 사진이 꼭 있어야 함) */
 export const isEditModel = (id?: string | null) => !!ENDPOINTS[modelId(id) ?? '']?.edit;
 /** #227 정정(대표 12/05 '실사가 없으면 반드시 새로 만든다 — AI 느낌 없이, 차라리 Ideogram 으로'): 글과 맞는 실사가 없는 칸을 글만으로 새로 그리는 모델 = Ideogram 4(모델 표에 켜져 있을 때) */
@@ -125,7 +134,7 @@ function statusUrlFor(base: string, requestId: string, given?: string | null) {
 
 export type HfSubmit = { ok: true; requestId: string; statusUrl: string } | { ok: false; error: string; /** 12/03 #167: 응답을 받은 거절(HTTP 상태) — 없으면 연결·시간 초과(접수됐는지 모름) */ http?: number };
 /** 생성 제출(과금 시작) — 연동이 켜져 있을 때만. 결과는 hfStatus 로 받는다 */
-export async function hfSubmit(opt: { kind: 'image' | 'video'; model: string; prompt: string; negative?: string; aspect: string; seconds?: number; idempotencyKey: string; ref?: { field: string; url: string } }): Promise<HfSubmit> {
+export async function hfSubmit(opt: { kind: 'image' | 'video'; model: string; prompt: string; negative?: string; aspect: string; seconds?: number; idempotencyKey: string; ref?: HfRef }): Promise<HfSubmit> {
   const c = await creds();
   if (c.err) return { ok: false, error: c.err };
   if (!c.s.enabled) return { ok: false, error: 'not_configured' };

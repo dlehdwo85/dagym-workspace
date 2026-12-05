@@ -68,7 +68,8 @@ type PoolRow = { id: string; title: string; file_name: string; description: stri
   /** 288차: 영상 장면 사진의 원본 영상 이름·폴더·태그(장면 사진은 폴더가 '마케팅/영상 장면'이라 브랜드 폴더를 원본에서 봄) */ parent?: string | null;
   /** 12/03: 다른 업체 이름 지우기 전(pv 1) 보정본 — 원본의 지금 AI 설명(원본을 다시 읽어 다른 업체 이름이 나오면 이 보정본도 보정 대기) */ origVision?: unknown;
   /** #223: 사람이 광고에 쓰라고 고른 사진(태그 '광고사용' · 대표 [쓸 만함] · 고른 영상의 장면 · 고른 사진의 보정본 · 실사 참고 생성 사진) */ approved?: boolean;
-  /** #223 B '한 영상에서 1장만': 같은 출처 묶음 — 영상 장면은 원본 영상 id, 보정본은 원본의(원본이 장면이면 그 영상), 그 밖은 자기 id */ grp?: string | null };
+  /** #223 B '한 영상에서 1장만': 같은 출처 묶음 — 영상 장면은 원본 영상 id, 보정본은 원본의(원본이 장면이면 그 영상), 그 밖은 자기 id */ grp?: string | null;
+  /** #229 자료 범위(company·team) — 부서·팀 현장 사진은 '현장 참고'로만 읽음(lookPool) */ scope?: string };
 /**
  * 288차 #814-2(대표 10/31 "브랜드 사진 폴더 밖 사진은 못 쓰게 · 워크인은 앱 화면 녹화·캡처만"): 브랜드 키트 '시안 사진'(video.photoSource)
  * · brand(기본) = 브랜드가 둘 이상인 회사는 이 브랜드 이름(다른 표기 포함)이 폴더·파일 이름·태그·설명·AI 설명(영상 장면은 원본 영상)에 든 사진만 — 이름 없는 사진·다른 브랜드 사진은 안 씀
@@ -142,14 +143,15 @@ const grpSql = (sql: ReturnType<typeof db>) => sql`case when library_files.sourc
 /** 188차: 사진 후보(자료실 전체 — mktPhotos.poolCond, 마케팅 공간 먼저·최근 순 400장) + 최근 30일 다른 글에 쓴 사진(표지·4분할·장 사진·붙은 미디어) — 한 글을 그리는 동안 한 번만 읽음 */
 /** gen = 회사 설정 '사진이 모자라면 실사 참고로 생성'(282차 #818 ② — 켠 회사만 관련 없는 사진 대신 빈 칸 → 생성) */
 export type Pool = { rows: PoolRow[]; used: Set<string>; gen?: boolean; rule?: PhotoRule; allowUsed?: boolean; faceSwap?: boolean }; // faceSwap = 12/03 '사진에 사람 허용' + 보정 가능 회사: 직원 얼굴 원본은 면 배치에서 보정 대기(사람 바꾸기) // allowUsed = 참고 사진처럼 쓴 사진도 되는 경우(대표 11/30 G)
-async function loadPool(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>): Promise<Pool> {
+/** #229 o.refs = 현장 참고 후보로 읽음 — 회사 공통 + 부서·팀 자료(격리·보관 팀 빼고 · 기밀 빼고). 시안에 그대로 쓰는 후보(photoPool)는 지금처럼 회사 공통만 */
+async function loadPool(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>, o: { refs?: boolean } = {}): Promise<Pool> {
   const sql = db(); const { poolCond } = await import('./mktPhotos');
   const rule = await photoRule(c.tenant, c.brand_id); const noRaw = !!rule.use && rule.use !== 'original'; // 12/03 #161 ③: 원본을 안 쓰는 키트 — 검사 통과 보정본이 있는 원본은 풀에서 빼고 보정본으로
   const rows = await sql<PoolRow[]>`select id, coalesce(nullif(title, ''), file_name) as title, file_name, description, folder, tags, vision, space, source, content_hash as hash,
       case when source = 'video_frame' then (select concat_ws(' ', coalesce(nullif(pv.title, ''), pv.file_name), pv.folder, array_to_string(pv.tags, ' ')) from library_files pv where pv.id::text = library_files.meta->'video'->>'id' and pv.tenant = library_files.tenant) end as parent,
       case when source = 'ai_retouch' and coalesce(meta->'retouch'->>'pv', '1') = '1' then (select ov.vision from library_files ov where ov.id::text = library_files.meta->'retouch'->>'from' and ov.tenant = library_files.tenant) end as "origVision",
-      ${approvedSql(sql)} as approved, ${grpSql(sql)} as grp
-    from library_files where ${poolCond(sql, c.tenant)}
+      ${approvedSql(sql)} as approved, ${grpSql(sql)} as grp, scope
+    from library_files where ${poolCond(sql, c.tenant, { team: !!o.refs })}
       and not coalesce(meta ? 'closeupBrand', false) -- 12/03 16:40 데스크톱 4): 제조사 글자가 가운데 큰 접사는 후보에서 뺌(넓은 장면 우선) — 사진 판정을 바꾸면 되돌림
       and coalesce(meta->'retouch'->>'step', '') <> 'erase' -- 12/03 #168: 2단계 보정의 ① 지우기(중간 결과)는 시안에 안 씀
       and (coalesce(meta->'ownerVerdict'->>'ok', '') = 'true' or not (coalesce(source, '') = 'ai_retouch' and meta->'retouch'->>'check' = 'fail'))
@@ -224,6 +226,55 @@ export async function refPhotos(c: Content, text: string, pool?: Pool, o: { fit?
   return out.sort((a, b) => b.score - a.score || a.k - b.k).map(({ id, title, caption }) => ({ id, title, caption }));
 }
 export const photoPool = (c: Pick<Content, 'tenant' | 'id' | 'brand_id'>) => loadPool(c);
+/** #229 현장 참고 후보(회사 공통 + 부서·팀 현장 사진) — lookRefs 에 넘김 */
+export const lookPool = (c: Pick<Content, 'tenant' | 'id' | 'brand_id'>) => loadPool(c, { refs: true });
+export type LookRef = { id: string; title: string; caption: string; scene: string; team: boolean; faces: import('./mktPhotos').FaceBox[] };
+/** 광고 참고에 써도 된다고 관리자가 표시한 사진(태그) — 시안에 그대로 쓰는 '광고사용'과 따로 */
+export const LOOK_TAG = '광고참고';
+/**
+ * #229(데스크톱 12/05 ①③ — 로컬 글만 시험: 헬스장은 됨, 골프 로비 보통, 골프 타석은 실패 → 사진 자체를 참고로): 맞는 같은 브랜드 실사가 없어 글 내용으로 새로 그리는 칸에
+ * '이런 곳이다'를 보여 줄 현장 사진. 글의 시설 종류(헬스장·골프연습장·독서실·로비 …)와 같은 사진만 — 이름·폴더·태그·AI 한 줄 설명·장면 설명에서.
+ * 회사 공통 + 부서·팀 현장 사진(운영/시설·이용 현황 등). 생성 사진의 재료로만 쓰고 시안에 그대로 나가지 않음.
+ * 얼굴이 보이는 사진은 얼굴 자리를 아는 것만(넘기기 전에 모자이크) · 화면 캡처·홍보물·흐린 사진·다른 업체 이름·작업 기록 안내문은 뺌.
+ * 순서 = 관리자 '광고참고' 표시 → 사람이 고른 사진 → 같은 브랜드 → 사람 없음 → 큰 원본 → 참고로 덜 쓴 사진
+ */
+export async function lookRefs(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>, look: { key: string; re: RegExp }, pool?: Pool): Promise<LookRef[]> {
+  const [b] = c.brand_id ? await db()<{ name: string }[]>`select name from mkt_brands where id = ${c.brand_id}` : [];
+  const brand = (b?.name ?? '').replace(/^\s*\[시험\]\s*/, '').trim();
+  const others = otherBrandNames(await otherBrands(c.tenant, c.brand_id, { site: false })).filter((n) => n !== brand);
+  const p = pool ?? (await lookPool(c));
+  const { blurryPhoto, smallPhoto, otherBrandsShown, photoWarn, facesToHide, groupShown } = await import('./mktPhotos');
+  const own = p.rule?.own.length ? p.rule.own : brand ? [brand] : [];
+  const ours = p.rule?.ours ?? own;
+  const uses = new Map((await db()<{ id: string; n: number }[]>`select meta->'gen'->>'look' as id, count(*)::int as n from library_files
+    where tenant = ${c.tenant} and source = 'ai_ref' and deleted_at is null and meta->'gen'->>'look' is not null group by 1`.catch(() => [])).map((r) => [r.id, r.n]));
+  const out: (LookRef & { score: number; k: number })[] = [];
+  for (const [k, r] of p.rows.entries()) {
+    if (r.source === 'ai_ref' || r.source === 'ai' || isCapture(r) || markedSkip(r.tags) || contentUnknown(r) || bodyPhoto(r) || !visionOk(r.vision)) continue;
+    const v = r.vision as { kind?: string; faces?: boolean; promo?: boolean; quality?: string; people?: number; caption?: string; scene?: string };
+    if (v.kind !== 'photo' || v.promo || v.quality === 'poor' || blurryPhoto(r.vision)) continue;
+    const mine = own.some((n) => photoHas(r, n));
+    if (!mine && others.some((o) => photoHas(r, o))) continue; // 다른 브랜드 현장 사진은 안 씀(이름 없는 부서·팀 사진은 됨)
+    if (otherBrandsShown(r.vision, ours).length) continue;
+    const warn = photoWarn(r, ours);
+    if (warn === 'screen' || (warn && !r.approved)) continue;
+    if (!look.re.test(`${r.title} ${r.folder} ${(r.tags ?? []).join(' ')} ${r.description ?? ''} ${v.caption ?? ''} ${v.scene ?? ''}`)) continue;
+    const faces = v.faces ? facesToHide(r.vision) : [];
+    if (v.faces && !faces.length) continue; // 얼굴이 보이는데 자리를 모르면 가릴 수 없어 안 보냄
+    let score = 0;
+    if ((r.tags ?? []).includes(LOOK_TAG)) score += 4;
+    if (r.approved) score += 3;
+    if (mine) score += 2;
+    if (!(v.people ?? 0)) score += 2;
+    if (faces.length) score -= 3; else if (groupShown({ people: v.people, caption: v.caption, scene: v.scene, tags: r.tags })) score -= 1;
+    if (smallPhoto(r.vision)) score -= 2;
+    if (r.space === 'marketing') score += 1;
+    if (r.source === 'video_frame') score -= 1;
+    score -= Math.min(3, uses.get(r.id) ?? 0);
+    out.push({ id: r.id, title: r.title, caption: String(v.caption ?? ''), scene: String(v.scene ?? ''), team: r.scope === 'team', faces, score, k });
+  }
+  return out.sort((a, b) => b.score - a.score || a.k - b.k).map(({ score: _s, k: _k, ...x }) => x);
+}
 /**
  * 대표 11/30 C·G: 브랜드별 실사 재고 — usable = 이 브랜드 이름이 든(브랜드 하나뿐이면 이름 없는 사진도) 무엇이 찍혔는지 알고 흔들리지 않은 실사,
  * unused = 그중 아직 어느 시안·게시에도 안 쓴 것(쓴 사진은 다시 안 씀). 화면 숫자는 대략(장마다 시설·장면 규칙은 글에 따라 더 거름)
@@ -567,10 +618,14 @@ export async function drawAutoVisual(c: Content, body: string, opts: DrawOpts = 
  * quality.visual(표지 photoId·photoIds·fix·scene·bodyIds) + quality.pages(장 photoId·rel·fix·scene)에서 만들고, 사진 이름은 자료실에서(지워진 사진도 이름은 보임). 서버가 그린 시안이 아니면 null
  */
 export type PhotoRecordRow = { where: string; id: string | null; title: string | null; folder: string | null; space: string | null; scene: boolean; gen: boolean; why: string; fix: string[]; face?: 'masked' | 'dropped';
-  /** #174: 작은 원본 — 긴 변(px, 1,600 미만일 때만) */ small?: number };
+  /** #174: 작은 원본 — 긴 변(px, 1,600 미만일 때만) */ small?: number;
+  /** #229 ③(데스크톱 12/05 — 대표가 '무엇을 보고 만들었는지'): 생성 사진이 보고 만든 사진 — edit = 실사를 고쳐 씀 · ref = 같은 브랜드 실사 참고 · look = 현장 사진 참고(부서·팀 자료 포함).
+   *  hidden = 보는 사람이 열 수 없는 자료(부서·팀 자료 등) — id·이름을 빼고 '볼 권한 없음'만 */
+  ref?: { id: string | null; title: string | null; kind: 'edit' | 'ref' | 'look'; team?: boolean; hidden?: boolean } };
 /** #174: 작은 원본이면 긴 변(px) */
 const smallOf = (v: unknown) => { const n = photoLongOf(v); return n !== null && n < SMALL_LONG ? { small: n } : {}; };
-export async function photoRecord(tenant: string, q: any, contentId?: string): Promise<PhotoRecordRow[] | null> {
+/** #229 viewer = 보는 사람 — 참고 사진 이름·링크는 그 사람이 열 수 있는 자료만(없으면 이름 없이 '볼 권한 없음') */
+export async function photoRecord(tenant: string, q: any, contentId?: string, viewer?: SessionUser | null): Promise<PhotoRecordRow[] | null> {
   const vis = q?.visual;
   const scenes = contentId ? await sceneRecord(tenant, contentId).catch(() => []) : [];
   if (!vis || vis.by !== 'server') return scenes.length ? scenes : null;
@@ -580,25 +635,42 @@ export async function photoRecord(tenant: string, q: any, contentId?: string): P
   const bodyGen: Record<string, string | null> = vis.bodyGen && typeof vis.bodyGen === 'object' ? vis.bodyGen : {}; // #225 블로그 본문 생성 사진 → 참고 실사(없으면 null)
   const refs = [vis.ref, vis.hold, ...pages.map((p) => p.ref), ...pages.map((p) => p.hold), ...Object.values(bodyGen)].filter((x): x is string => typeof x === 'string'); // 189차 생성 사진의 참고 실사 · 12/03 보정 대기 원본
   const ids = [...new Set([...coverIds, ...pages.map((p) => p.photoId).filter((x): x is string => !!x), ...bodyIds, ...refs])].filter((x) => /^[0-9a-f-]{36}$/i.test(x));
-  const info = new Map((ids.length ? await db()<{ id: string; title: string; folder: string; space: string; source: string | null; vision: unknown; edit: boolean }[]>`select id::text, coalesce(nullif(title, ''), file_name) as title, folder, space, source, vision,
-    coalesce(meta->'gen'->>'edit', '') = 'true' as edit from library_files where id = any(${ids}::uuid[]) and tenant = ${tenant}` : []).map((r) => [r.id, r]));
-  const row = (where: string, id: string | null, why: string, fix: string[] = [], scene = false): PhotoRecordRow => {
-    const f = id ? info.get(id) : undefined;
-    return { where, id, title: f?.title ?? null, folder: f?.folder ?? null, space: f?.space ?? null, scene: scene || f?.source === 'video_frame', gen: f?.source === 'ai_ref', why, fix, ...smallOf(f?.vision) };
+  type Info = { id: string; title: string; folder: string; space: string; source: string | null; vision: unknown; edit: boolean; scope: string; look: string | null };
+  const readInfo = async (xs: string[]) => (xs.length ? await db()<Info[]>`select id::text, coalesce(nullif(title, ''), file_name) as title, folder, space, source, vision,
+    coalesce(meta->'gen'->>'edit', '') = 'true' as edit, scope, meta->'gen'->>'look' as look from library_files where id = any(${xs}::uuid[]) and tenant = ${tenant}` : []);
+  const info = new Map((await readInfo(ids)).map((r) => [r.id, r]));
+  // #229: 현장 사진 참고 생성 사진(meta.gen.look)의 참고 사진도 읽음
+  const lookIds = [...new Set([...info.values()].map((f) => f.look).filter((x): x is string => !!x && /^[0-9a-f-]{36}$/i.test(x) && !info.has(x)))];
+  for (const r of await readInfo(lookIds)) info.set(r.id, r);
+  // #229: 보는 사람이 열 수 없는 참고 사진(부서·팀 자료 등)은 이름·링크를 빼고 '볼 권한 없음' — 보는 사람을 모르면(정기 작업) 부서·팀 자료만 가림
+  const seen = new Map<string, boolean>();
+  if (viewer) { const L = await import('./library'); for (const id of new Set([...refs, ...lookIds].filter((x) => info.has(x)))) seen.set(id, await L.loadLibraryFile(viewer, id, 'meta').then(() => true, () => false)); }
+  const canSee = (id: string) => seen.get(id) ?? info.get(id)?.scope !== 'team';
+  const refName = (id: string, dflt: string) => (canSee(id) ? info.get(id)?.title || dflt : '부서·팀 자료(볼 권한 없음)');
+  const refOf = (gid: string | null | undefined, ref?: string | null): PhotoRecordRow['ref'] => {
+    const g = gid ? info.get(gid) : undefined; const id = ref ?? g?.look ?? null;
+    if (!id || g?.source !== 'ai_ref') return undefined;
+    const f = info.get(id); const ok = canSee(id); const kind = ref ? (g?.edit ? 'edit' : 'ref') : 'look';
+    return { id: ok ? id : null, title: ok ? f?.title ?? null : null, kind, ...(f?.scope === 'team' ? { team: true } : {}), ...(ok ? {} : { hidden: true }) };
   };
-  // #225 · #227 편집 모델로 만든 사진(meta.gen.edit)은 '글과 맞는 실사를 고쳐 씀'
-  const genWhy = (ref?: string | null, id?: string | null) => (!ref ? '맞는 실사가 없어 생성 — 글과 맞는 같은 브랜드 실사가 없어 글 내용으로 실사풍'
-    : id && info.get(id)?.edit ? `글과 맞는 실사를 고쳐 씀(실사 편집) — 원본: ${info.get(ref)?.title || '같은 브랜드 사진'}` : `실사가 모자라 생성 — 참고 실사: ${info.get(ref)?.title || '같은 브랜드 사진'}`);
+  const row = (where: string, id: string | null, why: string, fix: string[] = [], scene = false, ref?: string | null): PhotoRecordRow => {
+    const f = id ? info.get(id) : undefined; const rf = refOf(id, ref);
+    return { where, id, title: f?.title ?? null, folder: f?.folder ?? null, space: f?.space ?? null, scene: scene || f?.source === 'video_frame', gen: f?.source === 'ai_ref', why, fix, ...smallOf(f?.vision), ...(rf ? { ref: rf } : {}) };
+  };
+  // #225 · #227 편집 모델로 만든 사진(meta.gen.edit)은 '글과 맞는 실사를 고쳐 씀' · #229 현장 사진 참고(meta.gen.look)
+  const genWhy = (ref?: string | null, id?: string | null) => { const look = id ? info.get(id)?.look : null;
+    return !ref ? (look ? `맞는 실사가 없어 현장 사진을 참고해 새로 그림 — 참고 현장 사진: ${refName(look, '현장 사진')}` : '맞는 실사가 없어 생성 — 글과 맞는 같은 브랜드 실사가 없어 글 내용으로 실사풍')
+      : id && info.get(id)?.edit ? `글과 맞는 실사를 고쳐 씀(실사 편집) — 원본: ${refName(ref, '같은 브랜드 사진')}` : `실사가 모자라 생성 — 참고 실사: ${refName(ref, '같은 브랜드 사진')}`; };
   const out: PhotoRecordRow[] = [];
   const HOLD_WHY = (id: string, why?: string | null) => why === 'face' ? `직원 얼굴이 보여 원본은 안 씀(${info.get(id)?.title ?? '원본 사진'}) — [보정본으로 다시 만들기](사람 바꾸기)로 다른 사람으로 바꾼 사본을 이 자리에`
     : why === 'raw' ? `브랜드 키트가 원본을 안 씀(${info.get(id)?.title ?? '원본 사진'}) — [보정본으로 다시 만들기]로 광고 사진으로 새로 만들거나 강하게 보정한 사본을 이 자리에`
     : `다른 업체 이름이 보여 원본은 안 씀(${info.get(id)?.title ?? '원본 사진'}) — [보정본으로 다시 만들기]로 그 글자를 지운 사본을 이 자리에`;
   const NEED_WHY = '글과 맞는 실사 없음 — 생성 사진 자리(회사 설정 \'사진 생성\'이 켜져 있으면 글과 맞는 같은 브랜드 실사를 고쳐 채움 · 맞는 실사가 없으면 글 내용으로 새로 그림) · 이 장면 사진을 자료실에 올려도 됨'; // #227 // #225: D-27 은 12/03 승인으로 닫힘
   if (!coverIds.length) out.push(row('표지', null, typeof vis.hold === 'string' ? HOLD_WHY(vis.hold, vis.holdWhy) : vis.need === 'gen' ? NEED_WHY : vis.template ? '사진 없는 틀(브랜드 색)' : '맞는 바탕 사진이 없어 브랜드 색 바탕'));
-  coverIds.forEach((id, k) => out.push(row(coverIds.length > 1 ? `표지 사진 ${k + 1}` : '표지', id, k === 0 && vis.gen ? genWhy(vis.ref, id) : info.get(id)?.source === 'ai_ref' ? '실사가 다 쓰여 전에 생성한 사진(실사 참고)' : '표지 바탕(글자 없는 실사 · 제목 낱말·브랜드가 맞는 사진부터)', k === 0 ? (vis.fix ?? []) : [], k === 0 && !!vis.scene)));
-  pages.forEach((p, k) => out.push(p.photoId ? row(`${k + 2}장`, p.photoId, p.gen ? genWhy(p.ref, p.photoId) : info.get(p.photoId)?.source === 'ai_ref' ? '실사가 다 쓰여 전에 생성한 사진(실사 참고)' : p.rel === 'weak' ? '관련 약함 — 글과 낱말이 맞는 사진이 없어 브랜드 사진으로 채움' : '그 장 글과 낱말이 맞는 사진', p.fix ?? [], !!p.scene)
+  coverIds.forEach((id, k) => out.push(row(coverIds.length > 1 ? `표지 사진 ${k + 1}` : '표지', id, k === 0 && vis.gen ? genWhy(vis.ref, id) : info.get(id)?.source === 'ai_ref' ? '실사가 다 쓰여 전에 생성한 사진(실사 참고)' : '표지 바탕(글자 없는 실사 · 제목 낱말·브랜드가 맞는 사진부터)', k === 0 ? (vis.fix ?? []) : [], k === 0 && !!vis.scene, k === 0 && vis.gen ? vis.ref : null)));
+  pages.forEach((p, k) => out.push(p.photoId ? row(`${k + 2}장`, p.photoId, p.gen ? genWhy(p.ref, p.photoId) : info.get(p.photoId)?.source === 'ai_ref' ? '실사가 다 쓰여 전에 생성한 사진(실사 참고)' : p.rel === 'weak' ? '관련 약함 — 글과 낱말이 맞는 사진이 없어 브랜드 사진으로 채움' : '그 장 글과 낱말이 맞는 사진', p.fix ?? [], !!p.scene, p.gen ? p.ref : null)
     : row(`${k + 2}장`, null, p.hold ? HOLD_WHY(p.hold, p.holdWhy) : p.need === 'gen' ? NEED_WHY : p.text ? '그 장 글과 맞는 사진이 없어 사진 칸 없이 글·구조 장(면 배치)' : p.back ? '행동 장 — 이 글 사진을 흐리고 어둡게 깐 바탕(얼굴·글자 안 보임, 글자 읽히게)' : p.role === 'cta' ? '행동 장 — 글자만(연락처·저장 권유)' : '쓸 실사가 남지 않아 브랜드 색 바탕')));
-  bodyIds.forEach((id, k) => { const f = info.get(id); if (f && f.source !== 'ai') out.push(row(`본문 사진 ${k + 1}`, id, id in bodyGen ? genWhy(bodyGen[id], id) : f.source === 'ai_ref' ? '실사가 다 쓰여 전에 생성한 사진(실사 참고)' : '블로그 본문 — 원고가 장면 순서로 고른 실사')); });
+  bodyIds.forEach((id, k) => { const f = info.get(id); if (f && f.source !== 'ai') out.push(row(`본문 사진 ${k + 1}`, id, id in bodyGen ? genWhy(bodyGen[id], id) : f.source === 'ai_ref' ? '실사가 다 쓰여 전에 생성한 사진(실사 참고)' : '블로그 본문 — 원고가 장면 순서로 고른 실사', [], false, id in bodyGen ? bodyGen[id] : null)); });
   // 329차: AI 사진·글 대조 결과를 칸마다 '까닭' 뒤에 — 맞음/무난함/안 맞음(근거)
   const audit = q?.photoAudit; const VL: Record<string, string> = { ok: '맞음', weak: '무난함', mismatch: '안 맞음' };
   if (audit && Array.isArray(audit.rows)) { const by = new Map((audit.rows as { where: string; verdict: string; why?: string }[]).map((x) => [x.where, x])); for (const r of out) { const a = by.get(r.where); if (a) r.why = `${r.why} · AI 대조: ${VL[a.verdict] ?? a.verdict}${a.why ? `(${a.why})` : ''}`; } }

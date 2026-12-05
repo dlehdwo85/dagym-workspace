@@ -35,13 +35,29 @@ export const lookIn = (texts: string[]): Look | null => { for (const t of texts)
 /** 아파트 단지 커뮤니티 시설 맥락(글에 아파트·단지·입주민이 나올 때만 — 다른 업종 회사에는 붙이지 않음) */
 const APT = /아파트|입주민|입주자|apartment (complex|community)/i;
 const one = (s: string, n: number) => s.replace(/\s+/g, ' ').trim().slice(0, n);
-/** 회사 자체 실사 중 같은 시설 사진의 AI 설명(최대 2줄) — 사진 AI 설명만으로 시설을 맞춤(이름·태그는 사람이 붙여 틀릴 수 있음) */
-export function ownFinishes(f: Look, captions: string[]): string[] {
+/** #229 ④(데스크톱 12/05 — 로컬이 현장 사진을 보고 손으로 옮긴 '바닥·천장·조명·기구' 묘사를 자동으로): 장면 설명(2~3문장) 중 마감·기구 문장 — 사람·분위기 문장은 뺌 */
+const FINISH = /바닥|천장|조명|LED|등[이은을]|형광|창(문|가|이|은|을)?\b|창문|유리|벽|거울|타일|마루|원목|나무|목재|매트|인조\s*잔디|잔디|러닝\s*머신|트레드밀|기구|머신|덤벨|벤치|책상|의자|칸막이|선반|게이트|기둥|석재|대리석|카펫|그물|네트|타석/;
+// '조명이'·'아이콘'처럼 사람이 아닌 말에 걸리지 않게 — 사람 수(n명·두 명)·사람 낱말만
+const PEOPLE = /사람|\d\s*명|(한|두|세|네|다섯|여러|몇)\s*명|회원|직원|여성|남성|아이들|아이가|어린이들|강사|얼굴|웃고|미소/;
+/** 사람 낱말이 든 설명인지 — 참고 사진 설명을 지시문에 넣을 때 사람을 그리지 않게 */
+export const peopleWords = (t: string) => PEOPLE.test(t);
+export function finishLine(scene: string): string {
+  const parts = String(scene ?? '').split(/(?<=[.!?。])\s+|(?<=다\.)\s*/).map((x) => x.trim()).filter(Boolean);
+  return one(parts.filter((x) => FINISH.test(x) && !PEOPLE.test(x)).slice(0, 2).join(' '), 160);
+}
+/** 회사 자체 실사 중 같은 시설 사진의 AI 설명(최대 2줄) — 사진 AI 설명만으로 시설을 맞춤(이름·태그는 사람이 붙여 틀릴 수 있음)
+ *  #229: 한 줄 설명 + 장면 설명의 마감·기구 문장(바닥·천장·조명·기구) — 한 줄 설명에 시설 이름이 없으면 장면 설명으로 시설을 맞춤 */
+/** sure = 이미 같은 시설로 고른 사진(현장 참고 사진 — 이름·폴더로 맞춘 것)이라 설명에 시설 이름이 없어도 씀 · 사람이 든 한 줄 설명은 빼고 마감·기구 문장만(지시문이 사람을 그리지 않게) */
+export function ownFinishes(f: Look, items: (string | { caption: string; scene?: string | null; sure?: boolean })[]): string[] {
   const out: string[] = [];
-  for (const x of captions) {
+  for (const x of items) {
     if (out.length >= 2) break;
-    const c = one(x, 140);
-    if (c && lookOf(c)?.key === f.key && !out.includes(c)) out.push(c);
+    const cap = one(typeof x === 'string' ? x : x.caption, 140); const scene = typeof x === 'string' ? '' : String(x.scene ?? '');
+    const k = typeof x !== 'string' && x.sure ? f.key : lookOf(cap)?.key ?? lookOf(scene)?.key;
+    if (!cap || k !== f.key) continue;
+    const fin = finishLine(scene); const capOk = typeof x === 'string' || !PEOPLE.test(cap);
+    const line = one(capOk ? (fin ? `${cap} — ${fin}` : cap) : fin, 300);
+    if (line && !out.some((o) => o.startsWith(line.slice(0, 40)))) out.push(line);
   }
   return out;
 }
