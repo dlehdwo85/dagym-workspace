@@ -131,6 +131,29 @@ function leadsTo(pre: any, bid: any) {
   return gap >= 0 && gap <= PROJECT_DAYS && sameTitle(projectTitle(pre), projectTitle(bid)) && orgsOf(pre).some((o) => orgsOf(bid).includes(o));
 }
 export const sameProject = (a: any, b: any) => a !== b && (leadsTo(a, b) || leadsTo(b, a));
+/**
+ * #228(대표 12/05 '사전규격이 진행 중에서 보여야 한다' — 데스크톱 ③ 본공고가 수집되면 같은 카드가 본공고로 이어지게): 사전규격 카드 id → 이어진 본 공고 카드.
+ * 번호로 먼저(본 공고의 사전규격 등록번호 prespec_no = 사전규격 번호 · 사전규격의 입찰공고번호 목록 bid_notice_nos), 번호가 없으면 같은 사업 기준(같은 기관·같은 제목·120일 안)
+ */
+export function prespecMains(cards: any[]): Map<string, any> {
+  const bids = cards.filter((r) => !isPrespec(r) && !NOT_BID.test(s(r?.source_type)));
+  const byPno = new Map<string, any>(), byBase = new Map<string, any>(), byOrg = new Map<string, any[]>();
+  for (const b of bids) {
+    const p = s(b?.prespec_no).trim(); if (p) byPno.set(p, b);
+    const base = s(b?.source_external_id).trim().split('-')[0]; if (base) byBase.set(base, b);
+    for (const o of orgsOf(b)) byOrg.set(o, [...(byOrg.get(o) ?? []), b]);
+  }
+  const out = new Map<string, any>();
+  for (const r of cards) {
+    if (!isPrespec(r)) continue;
+    const ext = s(r?.source_external_id).trim();
+    let m = ext ? byPno.get(ext) : undefined;
+    if (!m) for (const no of s(r?.bid_notice_nos).split(/[,;\s]+/).filter(Boolean)) { m = byBase.get(no.split('-')[0]); if (m) break; }
+    if (!m) for (const o of orgsOf(r)) { m = (byOrg.get(o) ?? []).find((b) => leadsTo(r, b)); if (m) break; }
+    if (m) out.set(idOf(r), m);
+  }
+  return out;
+}
 /** 대상 아님 줄(카드)들 → 줄 하나를 주면 같은 사업으로 이어진 대상 아님 줄(없으면 null) */
 export function projectSkipOf(skipped: any[]): (r: any) => any | null {
   const byOrg = new Map<string, any[]>();

@@ -1,4 +1,5 @@
 // #226(로컬 12/05): 진행 중 탭 위 '사전규격 — 곧 입찰' 띠 — 의견 마감 임박순·배정예산·지역, 줄을 누르면 입찰 상세(참가자격 '본공고 때 확인'),
+// #228: 진행 중 목록 안에도 사전규격 카드(딱지·의견 마감 D-n·배정예산, 입찰과 함께 임박순) · 개수 '입찰 n + 사전규격 n',
 // [사전규격] 탭에서 모두 보기 · 1366·390 폭에서 겹침 0
 import assert from 'node:assert/strict';
 import { findOverlaps, overlapText } from './overlap.mjs';
@@ -27,9 +28,19 @@ export async function prespecBand226({ owner, ctx, sql, BASE, SHOTS }) {
       assert.match(await rows.nth(0).innerText(), /D-1[\s\S]*의견 마감 .*23:59 · 배정예산 350,000,000원 · 세종 · 시험연구회/);
       assert.match(await rows.nth(1).innerText(), /배정예산 120,000,000원 · 인천/);
       assert.match(await band.innerText(), /사전규격 — 곧 입찰 2건/);
-      // 진행 중 목록은 입찰만(본 공고 B1: 배정예산·발주처 지역)
+      // 본 공고 B1: 배정예산·발주처 지역
       const card = owner.getByTestId('sales-bid').filter({ hasText: 'E2E226 시험구' }); await card.waitFor();
       assert.match(await card.innerText(), /부산광역시 시험구청 · 부산/);
+      assert.equal(await card.getByTestId('bid-prespec').count(), 0, '입찰 카드에는 사전규격 딱지 없음');
+      // #228(로컬 12/05): 진행 중 목록 안에도 사전규격 카드 — '사전규격' 딱지 · '의견 마감 D-n' · 배정예산 · 의견 마감 임박순(입찰과 함께) · 개수 '입찰 n + 사전규격 n'
+      assert.match(await owner.getByTestId('bids-count').innerText(), /입찰 1 \+ 사전규격 2/);
+      const titles = await owner.getByTestId('sales-bid').allInnerTexts();
+      const at = (t) => titles.findIndex((x) => x.includes(t));
+      assert.ok(at('E2E226 시험연구단지') >= 0 && at('E2E226 시험연구단지') < at('E2E226 2027년') && at('E2E226 2027년') < at('E2E226 시험구'), '의견 마감 D-1 → D-2 → 입찰 D-5');
+      const pc = owner.getByTestId('sales-bid').filter({ hasText: 'E2E226 시험연구단지' });
+      assert.equal(await pc.getByTestId('bid-prespec').innerText(), '사전규격');
+      assert.equal(await pc.getByTestId('bid-status').innerText(), '의견 마감 D-1');
+      assert.match(await pc.innerText(), /배정예산 350,000,000원/);
       assert.equal(await owner.getByTestId('bids-outside-row').filter({ hasText: 'E2E226 시험연구단지' }).count(), 0, "띠에 보인 사전규격은 '목록 밖'에 다시 안 나옴");
       const ov = await findOverlaps(owner); assert.equal(ov.issues.length, 0, `${w}: ${overlapText(ov)}`);
       await owner.screenshot({ path: `${SHOTS}/226-prespec-band-${w}.png` });

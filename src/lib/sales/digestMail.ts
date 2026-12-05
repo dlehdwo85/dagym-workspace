@@ -7,7 +7,9 @@ import type { DigestCond, DigestItem, DigestSection } from './digest';
 import type { RegionLimit } from './region';
 import { sidoIn } from './region';
 
-type Digest = { day: string; since?: string; until?: string; cond?: DigestCond; /** 414차: 기본 회사가 아닌 회사(회사 검색어로만 고른 메일) */ plain?: boolean; items: DigestItem[]; counts: { total: number; new: number; now: number; review: number; soon: number; result?: number; ref: number; amend: number; cancel: number; merged: number; skipped: Record<string, number> } };
+/** #228 의견을 받는 중인 사전규격(이 메일 구역 밖) — 관련 높은 순 5건 */
+type PrespecOpen = { n: number; items: { id: string; title: string; deadlineAt: string | null; amount: string | null; biz: string | null; low?: boolean }[] };
+type Digest = { day: string; since?: string; until?: string; cond?: DigestCond; prespecOpen?: PrespecOpen | null; /** 414차: 기본 회사가 아닌 회사(회사 검색어로만 고른 메일) */ plain?: boolean; items: DigestItem[]; counts: { total: number; new: number; now: number; review: number; soon: number; result?: number; ref: number; amend: number; cancel: number; merged: number; skipped: Record<string, number> } };
 
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
 /** 'YYYY-MM-DD' → '10/24(금)' */
@@ -137,7 +139,13 @@ export function digestMail(fromName: string, d: Digest, base: string, opt: { tes
     const rows = groups.map((g) => `${groups.length > 1 ? groupHtml(g) : ''}${g.map((x) => itemHtml(x, ++n, base, d.day, hq)).join('')}`).join('');
     return `<tr><td style="padding:18px 16px 6px" data-digest-section="${s.key}"><div style="font-size:15px;font-weight:800;color:${C.ink}">${esc(s.title)} <span style="color:${C.ink3};font-weight:700">${list.length}</span></div>${s.sub ? `<div style="margin-top:2px;font-size:12px;color:${C.ink3}">${esc(s.sub)}</div>` : ''}${s.key === 'soon' && list.some(isPre) ? `<div style="margin-top:2px;font-size:12px;color:${C.ink3}" data-digest-prespec="1">이 가운데 사전규격 ${list.filter(isPre).length}건은 의견 마감(입찰 공고는 나중에) — <a href="${esc(`${base}/s/sales/hub?tab=bids&bt=prespec`)}" style="color:${C.brand}">입찰 화면 [사전규격] 탭</a></div>` : ''}</td></tr>${rows}${rest > 0 ? `<tr><td style="padding:10px 16px;border-top:1px solid ${C.line};font-size:13px;color:${C.ink2}" data-digest-more="${s.key}">나머지 ${rest}건 — <a href="${esc(open)}" style="color:${C.brand}">보기</a></td></tr>` : ''}`; }).join('');
   const ref = d.counts.ref ? `<tr><td style="padding:14px 16px;border-top:1px solid ${C.line};font-size:13px;color:${C.ink2}" data-digest-section="ref"><b>참고(검색어만 일치)</b> ${d.counts.ref}건 — <a href="${esc(refs)}" style="color:${C.brand}">보기</a></td></tr>` : '';
-  const empty = !sections && !ref ? `<tr><td style="padding:18px 16px;font-size:14px;color:${C.ink2}">지난 메일 뒤 들어온 맞춤 공고가 없습니다.</td></tr>` : '';
+  // #228(로컬 12/05): 사전규격 — 의견 받는 중(본공고 전 미리 준비). 줄마다 상세가 열리는 주소, 끝에 [사전규격] 탭
+  const pre = d.prespecOpen?.items?.length ? d.prespecOpen : null; const preTab = `${base}/s/sales/hub?tab=bids&bt=prespec`;
+  const preLine = (x: PrespecOpen['items'][number]) => [x.biz, x.deadlineAt && `의견 마감 ${whenLabel(x.deadlineAt)}`, x.amount && `배정예산 ${x.amount}`, x.low && '관련 낮음'].filter(Boolean).join(' · ');
+  const preHtml = pre ? `<tr><td style="padding:14px 16px 6px;border-top:1px solid ${C.line}" data-digest-section="prespec"><div style="font-size:15px;font-weight:800;color:${C.ink}">사전규격 — 의견 받는 중 <span style="color:${C.ink3};font-weight:700">${pre.n}</span></div><div style="margin-top:2px;font-size:12px;color:${C.ink3}">본공고가 올라오기 전 미리 준비할 공고 · 관심 사업에 맞는 것 먼저</div>
+${pre.items.map((x) => `<div style="margin-top:6px;font-size:13px;line-height:19px" data-digest-prespec-row="1"><a href="${esc(`${base}/s/sales/hub?tab=bids&bt=all&id=${encodeURIComponent(x.id)}`)}" style="color:${C.ink};font-weight:700;text-decoration:none">${esc(x.title)}</a><br><span style="color:${C.ink2}">${esc(preLine(x))}</span></div>`).join('')}
+<div style="margin-top:6px;font-size:12px;color:${C.ink3}">${pre.n > pre.items.length ? `나머지 ${pre.n - pre.items.length}건 — ` : ''}<a href="${esc(preTab)}" style="color:${C.brand}">입찰 화면 [사전규격] 탭에서 모두 보기</a></div></td></tr>` : '';
+  const empty = !sections && !ref && !pre ? `<tr><td style="padding:18px 16px;font-size:14px;color:${C.ink2}">지난 메일 뒤 들어온 맞춤 공고가 없습니다.</td></tr>` : '';
   const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(subject)}</title></head>
 <body style="margin:0;padding:0;background:${C.bg}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${C.bg}"><tr><td align="center" style="padding:16px 8px">
 <table role="presentation" width="680" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:680px;background:#FFFFFF;border:1px solid ${C.line};border-radius:10px;font-family:${FONT};color:${C.ink}" data-digest="1">
@@ -150,7 +158,7 @@ ${testNote ? `<div style="margin-top:8px;padding:6px 10px;border-radius:6px;back
 ${bizs ? `<div style="margin-top:2px;font-size:13px;line-height:20px;color:${C.ink2}" data-digest-biz="1">${esc(bizs)}</div>` : ''}
 <div style="margin-top:8px">${button(today, '오늘 공고 전체 보기', true)}${button(prefs, '맞춤 설정', false)}</div></td></tr>
 ${cond ? `<tr><td style="padding:10px 16px;border-top:1px solid ${C.line};background:#F9FAFB;font-size:12px;line-height:19px;color:${C.ink2}" data-digest-cond="1"><b style="color:${C.ink};margin-right:4px">맞춤 조건</b>${esc(cond.join(' · '))} — <a href="${esc(prefs)}" style="color:${C.brand}">바꾸기</a></td></tr>` : ''}
-${sections}${ref}${empty}
+${sections}${preHtml}${ref}${empty}
 <tr><td style="padding:14px 16px 18px;border-top:1px solid ${C.line};font-size:12px;line-height:19px;color:${C.ink3}">${esc(skippedLine(d))}${d.counts.merged ? ` · 같은 공고 ${d.counts.merged}줄은 최신 차수 하나로` : ''} — <a href="${esc(prefs)}" style="color:${C.brand}">맞춤 설정에서 바꾸기</a>${hqHint ? `<br><a href="${esc(profile)}" style="color:${C.brand}" data-digest-hq-hint="1">${esc(hqHint)}</a>` : ''}<br>이 메일은 워크인 영업실 당일 공고 알림입니다.</td></tr>
 </table></td></tr></table></body></html>`;
   const txt = (i: DigestItem, n: number) => { const { l2, lim, sched, l4, elig } = parts(i, d.day, hq);
@@ -164,8 +172,9 @@ ${sections}${ref}${empty}
     ...sectionsOf(d).flatMap((s) => { const list = of(d, s.key); const shown = cap(s.key, list); const rest = list.length - shown.length;
       const groups = s.key === 'soon' ? [shown] : grouped(shown, order); let n = 0;
       return list.length ? ['', `■ ${s.title} (${list.length})${s.sub ? ` — ${s.sub}` : ''}`, ...(s.key === 'soon' && list.some(isPre) ? [`  이 가운데 사전규격 ${list.filter(isPre).length}건은 의견 마감(입찰 공고는 나중에) — ${base}/s/sales/hub?tab=bids&bt=prespec`] : []), ...groups.flatMap((g) => [...(groups.length > 1 ? [`  ◇ ${bizName(g[0]) || '기타'} ${g.length}건`] : []), ...g.map((x) => txt(x, ++n))]), ...(rest > 0 ? [`   나머지 ${rest}건 — 보기: ${open}`] : [])] : []; }),
+    ...(pre ? ['', `■ 사전규격 — 의견 받는 중 (${pre.n}) — 본공고 전 미리 준비`, ...pre.items.flatMap((x, k) => [`${k + 1}. ${x.title}`, `   ${preLine(x)}`, `   보기: ${base}/s/sales/hub?tab=bids&bt=all&id=${encodeURIComponent(x.id)}`]), `  모두 보기: ${preTab}`] : []),
     ...(d.counts.ref ? ['', `■ 참고(검색어만 일치) ${d.counts.ref}건 — 보기: ${refs}`] : []),
-    ...(!d.items.some((i) => i.section !== 'ref') && !d.counts.ref ? ['', '지난 메일 뒤 들어온 맞춤 공고가 없습니다.'] : []),
+    ...(!d.items.some((i) => i.section !== 'ref') && !d.counts.ref && !pre ? ['', '지난 메일 뒤 들어온 맞춤 공고가 없습니다.'] : []),
     '', `${skippedLine(d)}${d.counts.merged ? ` · 같은 공고 ${d.counts.merged}줄은 최신 차수 하나로` : ''} — 맞춤 설정에서 바꾸기: ${prefs}`, ...(hqHint ? [`${hqHint}: ${profile}`] : []), '이 메일은 워크인 영업실 당일 공고 알림입니다.'].join('\n');
   return { subject, html, text };
 }

@@ -157,12 +157,13 @@ test('#1123 사전규격 쪽 넘기기: 원천 250건(3쪽)을 끝까지 받아 
     assert.match(p.summary, /사전규격 원천 전체 500건 중 500건 받음/, p.summary); // 용역·물품 각 250건
     const [r] = await sql`select row from sales_src_rows where tbl = 'procurement_notices' and row->>'source_external_id' = 'PRE-P3'`;
     assert.ok(r, '3쪽에만 있던 관련 사전규격도 저장'); assert.equal(r.row.notice_type, '사전규격');
-    // 목록: [사전규격] 탭(의견 마감 오늘 이후)에 보이고 숫자가 칩에 · 진행 중(입찰만)에는 없음 — 메일 '진행 중(D-3 안)'의 사전규격과 같은 기준
+    // 목록: [사전규격] 탭(의견 마감 오늘 이후)에 보이고 숫자가 칩에 · #228(로컬 12/05) 진행 중 목록에도 '사전규격' 카드로
     const pre = await ctx.owner.ok('GET', '/api/sales/src?view=bids&tab=prespec');
     assert.ok(pre.items.some((i) => i.title.includes('체육센터 시설관리 용역 사전규격(3쪽)')), JSON.stringify(pre.items.map((i) => i.title)));
     assert.ok(pre.prespecCount >= 1); assert.ok(pre.items.every((i) => /pre|사전/i.test(String(i.source ?? ''))), '사전규격만');
     const open = await ctx.owner.ok('GET', '/api/sales/src?view=bids&tab=open');
-    assert.equal(open.items.some((i) => i.title.includes('(3쪽)')), false, '진행 중 탭은 입찰만');
+    const p3 = open.items.find((i) => i.title.includes('(3쪽)'));
+    assert.ok(p3?.pre && !p3.pre.main, '#228 진행 중 탭에도 사전규격 카드(본공고 아직 없음)');
     const list = (await ctx.owner.ok('GET', '/api/sales/collectors')).collectors.find((c) => c.slug === 'g2b_prespec_awards');
     assert.ok(JSON.stringify(list).includes('12') && JSON.stringify(list).includes('18'), '06·12·18시');
   } finally { prespecPaged = false; }

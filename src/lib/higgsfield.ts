@@ -35,11 +35,14 @@ function normalizeModels(list: HfModel[]): HfModel[] {
 }
 /** 엔드포인트별 입력 규칙(문서 입력 스키마) — 화면 비율은 가장 가까운 허용값으로, 길이는 허용 범위로 맞춘다. 표에 없는 경로는 prompt·aspect_ratio(+duration)만 보냄 */
 const SOUL_AR = ['9:16', '16:9', '4:3', '3:4', '1:1', '2:3', '3:2'];
-const ENDPOINTS: Record<string, { aspects?: string[]; dur?: [number, number]; durs?: number[]; negative?: boolean; noAspect?: boolean; extra?: Record<string, unknown> }> = {
+/** edit = 참고 사진을 고쳐 쓰는 편집 모델(#227 — 새로 그리지 않고 같은 사진에서 어둠·흐림·글자·사람만 고침) */
+const ENDPOINTS: Record<string, { aspects?: string[]; dur?: [number, number]; durs?: number[]; negative?: boolean; noAspect?: boolean; extra?: Record<string, unknown>; edit?: boolean }> = {
   'higgsfield-ai/soul/v2/standard': { aspects: SOUL_AR, extra: { resolution: '1080p', batch_size: 1 } },
   'higgsfield-ai/soul/standard': { aspects: SOUL_AR, extra: { resolution: '1080p', batch_size: 1 } },
   'ideogram/v4.0': { aspects: ['1:1', '1:2', '2:1', '2:3', '3:2', '4:5', '5:4', '9:16', '16:9', '5:8', '8:5', '3:4', '4:3'] },
   'recraft/v4.1/text-to-image': { aspects: ['1:1', '2:1', '1:2', '3:2', '2:3', '4:3', '3:4', '5:4', '4:5', '16:9', '9:16'], extra: { output_format: 'png' } },
+  // #227(데스크톱 12/05 운영 시험 — 대표 '생성 인물도 시설도 AI 티가 너무 난다, 실제 사진처럼'): 실사 편집 · 4:5 가 없어 가장 가까운 7:9 로 받고 저장할 때 4:5 로 자름(saveGen)
+  'alibaba/qwen-image-3/edit': { aspects: ['1:1', '3:4', '4:3', '7:9', '9:7', '9:16', '16:9', '21:9'], extra: { resolution: '2k' }, negative: true, edit: true },
   'kling-video/v3.0-turbo/text-to-video': { aspects: ['16:9', '9:16', '1:1'], dur: [3, 15], extra: { resolution: '1080p' } },
   'kling-video/v3.0/std/text-to-video': { aspects: ['16:9', '9:16', '1:1'], dur: [3, 15], extra: { sound: 'off' } }, // #454 소리는 합성 단계(내레이션·배경음)에서
   'kling-video/v3.0/pro/text-to-video': { aspects: ['16:9', '9:16', '1:1'], dur: [3, 15], extra: { sound: 'off' } },
@@ -59,6 +62,11 @@ export function hfBody(model: string, opt: { kind: 'image' | 'video'; prompt: st
   if (opt.ref && REF_FIELD.test(opt.ref.field)) { const list = opt.ref.field.endsWith('[]'); body[opt.ref.field.replace(/\[\]$/, '')] = list ? [opt.ref.url] : opt.ref.url; } // 189차 참고 사진
   return body;
 }
+/** #227 참고 사진을 고쳐 쓰는 편집 모델인지(새 구도로 그리지 않음 — 참고 사진이 꼭 있어야 함) */
+export const isEditModel = (id?: string | null) => !!ENDPOINTS[modelId(id) ?? '']?.edit;
+/** #227 정정(대표 12/05 '실사가 없으면 반드시 새로 만든다 — AI 느낌 없이, 차라리 Ideogram 으로'): 글과 맞는 실사가 없는 칸을 글만으로 새로 그리는 모델 = Ideogram 4(모델 표에 켜져 있을 때) */
+export const TEXT_PHOTO_MODEL = 'ideogram/v4.0';
+export const textModel = (models: HfModel[]) => models.find((m) => m.enabled && m.kind === 'image' && m.id === TEXT_PHOTO_MODEL) ?? null;
 /** 189차: 참고 사진을 받는 이미지 모델(모델 표의 '참고 사진 칸'이 있는 첫 모델) */
 export const refModel = (models: HfModel[]) => models.find((m) => m.enabled && m.kind === 'image' && !!m.ref && REF_FIELD.test(m.ref)) ?? null;
 /** 209차: 영상 모델 고르기 — withRef = 시작 사진 칸이 있는 이미지→영상 모델(출연진 고정), 아니면 글로만 만드는 모델. want 가 맞으면 그것 */

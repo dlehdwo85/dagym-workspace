@@ -244,7 +244,7 @@ function ContentDetail({ id, onClose, onChange }: { id: string; onClose: () => v
           <div className="mt-2 flex flex-wrap gap-1.5">{v.media_ids.length ? v.media_ids.map((m: string) => <a key={m} href={`/api/library/${m}/download?inline=1`} target="_blank" rel="noopener" className="rounded-full bg-violet-50 px-2 py-0.5 text-xs text-violet-800 underline">{titleOf(m)}</a>) : <span className="text-xs text-amber-700">{textOk(c.channel) ? `사진 없음 — ${c.channel === 'threads' ? '스레드' : '기타(광고 문구 등)'}는 글만으로도 승인됩니다` : c.channel === 'blog' ? '사진 없음 — 블로그는 표지·본문 사진을 붙여야 승인됩니다' : '시안 없음 — 승인 불가'}</span>}</div>
           {(data.media ?? []).some((m: any) => m.faces && v.media_ids.includes(m.id)) && <p className="mt-2 rounded-input border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="content-face-warning">얼굴이 나온 실사 사진이 있습니다 — 촬영·게시 동의를 받은 사진인지 확인한 뒤 승인해 주세요.</p>}</div>
         {!!data.photoRecord?.length && <PhotoRecord rows={data.photoRecord} />}
-        {data.fill && (data.fill.status || data.fill.empty > 0) && <FillBox id={id} f={data.fill as FillView} onDone={() => { reload(); onChange(); }} />}
+        {data.fill && (data.fill.status || data.fill.empty > 0 || (data.fill as FillView).canRedo) && <FillBox id={id} f={data.fill as FillView} onDone={() => { reload(); onChange(); }} />}
         {/* 로컬 QA 10/24 ⑥: 릴스·쇼츠 컷 대본 — 영상 만들 때만 쓰고 게시 글(캡션)에는 안 들어감 */}
         {!!c.quality?.script?.length && <div className="rounded-input border border-line p-3 text-xs" data-testid="mkt-script"><p className="font-medium text-ink-2">대본(컷) <span className="font-normal text-ink-3">영상 제작용 — 게시 글에는 안 들어감</span></p>
           <ol className="mt-1 list-decimal space-y-0.5 pl-5">{(c.quality.script as string[]).map((l, k) => <li key={k}>{l}</li>)}</ol></div>}
@@ -856,27 +856,36 @@ export function Calls() {
 type PhotoRow = { where: string; id: string | null; title: string | null; folder: string | null; space: string | null; scene: boolean; gen?: boolean; why: string; fix: string[]; face?: 'masked' | 'dropped'; small?: number };
 const SPACE_KO: Record<string, string> = { work: '업무 공간', sales: '영업 공간', marketing: '마케팅 공간' };
 /** 189차 빈 사진 칸 · 실사 참고 생성 상태(고객사엔 상태·까닭·장 수만, 우리 회사·슈퍼관리자는 detail) */
-type FillView = { status: string | null; reason: string | null; total: number; made: number; credits: number | null; by: string | null; empty: number; canStart: boolean; detail?: { model: string | null; error: string | null } };
+type FillView = { status: string | null; reason: string | null; total: number; made: number; credits: number | null; by: string | null; empty: number; canStart: boolean; detail?: { model: string | null; error: string | null };
+  edit?: boolean; flagged?: { where: string; why: string }[]; gens?: number; canRedo?: boolean; removed?: number; skip?: string };
 const FILL_KO: Record<string, string> = { generating: '만드는 중', done: '채움', failed: '못 만듦', skipped: '건너뜀', stale: '붙이지 않음', none: '빈 칸 없음' };
 function FillBox({ id, f, onDone }: { id: string; f: FillView; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
-  async function go(action: 'start' | 'check') {
+  async function go(action: 'start' | 'check' | 'redo') {
+    // #227 예전 방식 생성 사진은 자료실에 남고(쓰지 않음) 시안에서만 빠짐 — 새 사진은 크레딧이 듦
+    if (action === 'redo' && !confirm(`이 시안에 붙은 생성 사진 ${f.gens ?? 0}장을 빼고 새 방식으로 다시 채웁니다.\n· 뺀 사진은 자료실에 '쓰지않음'으로 남습니다(다시 고르지 않음)\n· 새 방식: 글과 맞는 같은 브랜드 실사가 있으면 그대로 고쳐 씀(어둠·흐림·글자·사람만) — 없으면 글 내용으로 '영업시간에 찍은 깨끗한 실제 시설 사진'처럼 새로 그림\n· 붙이기 전 자동 검사(글자·얼굴·이상한 물체·앞에 끼어든 것·AI 티·낡고 지저분함·3D 조감도 같음·같은 색 소품 반복)에 걸리면 2번까지 다시 만듦\n· 마케팅 크레딧 한도 안에서 장당 크레딧이 듭니다\n진행할까요?`)) return;
     setBusy(true);
     try {
       const r = await api<FillView>(`/api/marketing/contents/${id}/fill`, { body: { action } });
-      toast.ok(r.status === 'generating' ? `실사 참고 생성을 시작했습니다(${r.total}장) — 다 되면 그 칸만 다시 그려 새 버전으로 올립니다` : r.status === 'done' ? `생성 사진 ${r.made}장으로 빈 칸을 채웠습니다 — 다시 승인 대기` : r.reason ?? '확인했습니다');
+      const kind = r.edit ? '실사 편집' : '실사 참고 생성';
+      const head = r.removed ? `생성 사진 ${r.removed}장을 뺐습니다 · ` : '';
+      toast.ok(r.removed && r.skip ? `${head}${r.skip}` : r.status === 'generating' ? `${head}${kind}을 시작했습니다(${r.total}장) — 다 되면 그 칸만 다시 그려 새 버전으로 올립니다` : r.status === 'done' ? `생성 사진 ${r.made}장으로 빈 칸을 채웠습니다 — 다시 승인 대기` : `${head}${r.reason ?? '확인했습니다'}`);
       onDone();
     } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
   return (
     <div className="rounded-input border border-line p-3 text-xs" data-testid="mkt-fill" data-status={f.status ?? ''}>
-      <p className="text-ink-2"><b>빈 사진 칸 {f.empty}칸</b>{f.status ? ` · 실사 참고 생성: ${FILL_KO[f.status] ?? f.status}` : ''}{f.status === 'generating' ? ` (${f.made}/${f.total}장)` : ''}{f.status === 'done' ? ` ${f.made}장${f.credits ? ` · 크레딧 ${f.credits}` : ''}` : ''}</p>
+      <p className="text-ink-2"><b>빈 사진 칸 {f.empty}칸</b>{f.status ? ` · ${f.edit ? '실사 편집' : '실사 참고 생성'}: ${FILL_KO[f.status] ?? f.status}` : ''}{f.status === 'generating' ? ` (${f.made}/${f.total}장)` : ''}{f.status === 'done' ? ` ${f.made}장${f.credits ? ` · 크레딧 ${f.credits}` : ''}` : ''}</p>
       {f.reason && <p className="mt-0.5 text-ink-3" data-testid="mkt-fill-reason">{f.reason}</p>}
+      {!!f.flagged?.length && <ul className="mt-1 space-y-0.5 rounded-input bg-amber-50 px-2 py-1.5 text-amber-900" data-testid="mkt-fill-flagged">
+        <li className="font-semibold">다시 만들기 필요 {f.flagged.length}장 — 2번 다시 만들어도 검사에 걸려 마지막 사진을 붙였습니다(확인 뒤 바꾸거나 다시 채우기)</li>
+        {f.flagged.map((x, k) => <li key={k} className="break-words"><b>{x.where}</b> · {x.why}</li>)}</ul>}
       {f.detail?.error && <p className="mt-0.5 break-all text-ink-3">자세히(운영): {f.detail.model ?? ''} {f.detail.error}</p>}
-      {(f.canStart || f.status === 'generating') && <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+      {(f.canStart || f.canRedo || f.status === 'generating') && <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         {f.canStart && <Button size="sm" variant="secondary" disabled={busy} onClick={() => go('start')} data-testid="mkt-fill-start">{busy ? '요청하는 중…' : '빈 칸 생성으로 채우기'}</Button>}
+        {f.canRedo && <Button size="sm" variant="secondary" disabled={busy} onClick={() => go('redo')} data-testid="mkt-fill-redo">{busy ? '요청하는 중…' : `생성 사진 ${f.gens}장 빼고 다시 채우기`}</Button>}
         {f.status === 'generating' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => go('check')} data-testid="mkt-fill-check">지금 확인</Button>}
-        {f.canStart && <span className="text-ink-3">같은 브랜드 실사(얼굴 안 보이는 사진)를 참고로 실사풍 사진을 만들어 그 칸만 다시 그립니다(참고할 실사가 없으면 글 내용으로) — 한 글 4장까지(블로그는 대표 이미지·본문 사진 3장까지) · 마케팅 크레딧 한도 안 · 글자·로고 없는 사진 · 생성 사진은 자료실 «마케팅/AI 생성(실사 참고)»에 남습니다.</span>}
+        {(f.canStart || f.canRedo) && <span className="text-ink-3">글과 맞는 같은 브랜드 실사(얼굴 안 보이는 사진){f.edit ? '를 그대로 고쳐 씁니다(같은 장소·구도에서 어둠·흐림·글자·사람만)' : '를 참고로 실사풍 사진을 만들어 그 칸만 다시 그립니다'} — 맞는 실사가 없는 칸은 글 내용으로 영업시간에 찍은 깨끗한 실제 시설 사진처럼 새로 그립니다(얼굴은 보이지 않게, 회사 실사가 있으면 그 시설 마감·기구를 따름) · 한 번에 4장까지(블로그는 대표 이미지·본문 사진 3장까지) · 마케팅 크레딧 한도 안 · 글자·얼굴·이상한 물체·AI 티·낡고 지저분함·3D 조감도 같음·같은 색 소품 반복이 보이면 2번까지 다시 만들고, 그래도 걸리면 &apos;다시 만들기 필요&apos;로 표시 · 생성 사진은 자료실 «마케팅/AI 생성(실사 참고)»에 남습니다.</span>}
       </div>}
     </div>
   );

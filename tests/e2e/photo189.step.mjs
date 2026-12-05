@@ -31,7 +31,8 @@ export async function photo189({ owner, ctx, BASE, FAKE, SHOTS, sql }) {
   };
   const jpg = (r, g, b, w = 800, h = 1000) => sharp({ create: { width: w, height: h, channels: 3, background: { r, g, b } } }).jpeg().toBuffer();
   const b = await ctx.owner.ok('POST', '/api/marketing/brands', { name: 'E2E참고짐' });
-  const ref = await lib('E2E참고짐 매장 전경.jpg', await jpg(90, 120, 140), { vision: V({ caption: '밝은 매장 전경' }) });
+  // #227: 장 글과 맞는 실사만 참고로 씀(맞는 실사가 없으면 참고 없이 글로 새로) — 첫 빈 장 '아침 운동 자리 걱정'과 맞는 설명
+  const ref = await lib('E2E참고짐 매장 전경.jpg', await jpg(90, 120, 140), { vision: V({ caption: '밝은 매장 전경 — 아침 운동 기구 구역' }) });
   // 서버가 그린 시안(표지 = 실사, 장 2개는 실사가 모자라 색 바탕, 행동 장) — 장 그림 파일 3장은 자리만
   const pageFiles = [];
   for (let k = 0; k < 3; k++) pageFiles.push(await lib(`E2E참고짐 시안 ${k + 2}.jpg`, await jpg(30, 60, 90, 540, 675), { folder: '마케팅/자동 시안', source: 'ai' }));

@@ -293,6 +293,7 @@ export function validateNoticePayload(p: Record<string, unknown>, now: Date): No
     base_amount: num(p.base_amount),
     // 259차: 마감이 API 입찰 마감이 아닐 때 — 'agreement' 공동수급협정 마감(임시) · 'doc' 공고문에서 읽은 제출 마감 / 공동수급협정 마감(따로 보임)
     deadline_src: p.deadline_src === 'agreement' || p.deadline_src === 'doc' ? p.deadline_src : null, agreement_close_at: ts(p.agreement_close_at),
+    ...(txt(p.prespec_no) ? { prespec_no: txt(p.prespec_no) } : {}), ...(txt(p.bid_notice_nos) ? { bid_notice_nos: txt(p.bid_notice_nos)!.slice(0, 300) } : {}), // #228 사전규격 등록번호(본 공고 쪽)·입찰공고번호 목록(사전규격 쪽) — 같은 사업 카드 잇기
     notice_no: txt(p.notice_no), // #543 차수·구분 없는 공고번호(온비드·국방·LH — 원천 사이트에서 검색할 번호)
     // 231차 K-apt 상세: 참여업체(이름·사업자번호·응찰금액·낙찰 여부·무효만 — 대표자·전화 칸은 받지 않음)·낙찰/유찰/취소 사유·상세 읽은 때
     ...(Array.isArray(p.participants) ? { participants: (p.participants as any[]).slice(0, 60).map((b) => ({ name: txt(b?.name)?.slice(0, 100) ?? '', bizNo: txt(b?.bizNo), amount: num(b?.amount), won: b?.won === true, invalid: b?.invalid === true,

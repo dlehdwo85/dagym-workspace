@@ -1198,7 +1198,7 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
       {data?.canAssign && data?.readOnly === false && <BidLeadsBanner onDone={reload} />}
       <div className="flex flex-wrap items-center gap-1.5">{chips.map(([k, l]) => <button key={k} type="button" onClick={() => setTab(k)} data-testid={`sales-bids-tab-${k}`} className={cx('rounded-full border px-3 py-1 text-xs', tab === k ? 'border-transparent text-white' : 'border-line')} style={tab === k ? { background: C } : undefined}>{l}</button>)}
         {tab !== 'awards' && <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={sort} onChange={(e) => setSort(e.target.value)} aria-label="정렬" data-testid="bids-sort">{BID_SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
-        {data && <span className="self-center text-xs text-ink-3">{data.items.length}{data.items.length === 300 ? '+(최근 300)' : ''} / 관련 {data.total}</span>}</div>
+        {data && <span className="self-center text-xs text-ink-3" data-testid="bids-count">{data.openSplit ? <>입찰 {data.openSplit.bids} + 사전규격 {data.openSplit.prespec}</> : data.items.length}{data.items.length === 300 ? '+(최근 300)' : ''} / 관련 {data.total}</span>}</div>
       {/* 338차(대표 11/02 #922 새 공고 날짜별): 오늘 새 공고 칩 아래 최근 7일 날짜 칸(건수) + 날짜 고르기 — 고른 날은 주소 ?bt=YYYY-MM-DD, 오늘은 bt=today 그대로(당일 메일·앱 하단 링크 그대로) */}
       {tab === 'today' && !!data?.days?.length && <div className="flex flex-wrap items-center gap-1.5" data-testid="bids-days">
         <span className="text-[11px] text-ink-3">날짜별</span>
@@ -1211,14 +1211,10 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
       {data?.needKeywords && tab !== 'awards' && <div className="rounded-card border border-dashed border-blue-200 bg-blue-50/60 p-3 text-sm text-ink-2" data-testid="bids-need-keywords">
         <b className="text-ink">관심 검색어를 넣어 주세요.</b> 관심 사업의 낱말이나 맞춤 검색어를 넣으면, 제목·분류에 그 낱말이 들어간 공고가 여기에 모이고 아침 메일로도 갑니다.
         <Link href="/s/sales/sources" className="ml-1 font-medium text-brand-700 underline">데이터 설정에서 넣기</Link></div>}
-      {/* #226(로컬 12/05): 진행 중·오늘 탭은 사전규격을 빼므로 위에 '사전규격 — 곧 입찰' 띠(지금 사업·지역·검색 조건, 의견 마감 임박순 5건) */}
+      {/* #226(로컬 12/05): 진행 중·오늘 탭 위 '사전규격 — 곧 입찰' 띠(지금 사업·지역·검색 조건) · #228 관련 높은 것 먼저, 5건 뒤 [모두 펼치기](최대 50건) — 진행 중 목록 안에도 사전규격 카드 */}
       {(tab === 'open' || tab === 'today') && !!data?.prespecSoon?.items?.length && <PrespecBand band={data.prespecSoon} onOpen={setOpen} onAll={() => setTab('prespec')} />}
       {tab === 'awards' ? <AwardStats onOpen={setDeep} /> : !data ? <Skeleton rows={6} /> : tab === 'skip' && data.items.length > 0 ? <SkipGroups items={data.items} row={row} />
-        : tab === 'open' && data.noClose > 0 ? <>
-          <ul className="space-y-1.5">{data.items.filter((n: any) => n.close).map(row)}</ul>
-          {/* 258차(로컬 10/29 09:20 ⓑ): 마감일 칸이 빈 공고는 따로 — 예고·협력사 등록·마감 칸이 빈 입찰(공고문에서 마감 확인) */}
-          <section className="space-y-1.5" data-testid="bids-no-close"><h3 className="pt-1 text-xs font-semibold text-ink-2">마감일 없음 <span className="font-normal text-ink-3">{data.noClose}건 · 예고·협력사 등록·마감 칸이 빈 입찰 — 공고문에서 마감을 확인해 주세요</span></h3>
-            <ul className="space-y-1.5">{data.items.filter((n: any) => !n.close).map(row)}</ul></section></>
+        : tab === 'open' ? <OpenBids items={data.items} row={row} />
         : <ul className="space-y-1.5">{data.items.map(row)}
         {!data.items.length && <li className="text-sm text-ink-3">해당 공고가 없습니다</li>}</ul>}
       {/* 로컬 10/24 12:20(#537 후속): 오늘 새 공고에서 뺀 결과(낙찰·유찰) — 당일 메일 '결과' 구역과 같은 기준, 접어 둠 */}
@@ -1236,21 +1232,42 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
     </div>
   );
 }
-/** #226(로컬 12/05): 사전규격 — 곧 입찰 띠. 줄을 누르면 그 공고 상세(입찰 상세 창) */
+/** #228(로컬 12/05 — 대표 '사전규격이 진행 중에서 보여야'): 진행 중 목록 — 입찰과 사전규격(의견 마감을 마감일처럼)을 함께 마감 임박순으로,
+ *  마감일 없는 입찰 · 본공고 대기(의견 마감 지남, 본공고 아직 없음) · 관련 낮은 사전규격(공사·청소·경비 등 — 접어 둠)은 따로 묶음 */
+function OpenBids({ items, row }: { items: any[]; row: (n: any) => React.ReactNode }) {
+  const low = items.filter((n) => n.pre?.rank === 0);
+  const wait = items.filter((n) => n.pre?.wait && n.pre.rank !== 0);
+  const noClose = items.filter((n) => !n.pre && !n.close);
+  const main = items.filter((n) => !low.includes(n) && !wait.includes(n) && !noClose.includes(n));
+  return (<>
+    <ul className="space-y-1.5">{main.map(row)}{!items.length && <li className="text-sm text-ink-3">해당 공고가 없습니다</li>}</ul>
+    {/* 258차(로컬 10/29 09:20 ⓑ): 마감일 칸이 빈 공고는 따로 — 예고·협력사 등록·마감 칸이 빈 입찰(공고문에서 마감 확인) */}
+    {noClose.length > 0 && <section className="space-y-1.5" data-testid="bids-no-close"><h3 className="pt-1 text-xs font-semibold text-ink-2">마감일 없음 <span className="font-normal text-ink-3">{noClose.length}건 · 예고·협력사 등록·마감 칸이 빈 입찰 — 공고문에서 마감을 확인해 주세요</span></h3>
+      <ul className="space-y-1.5">{noClose.map(row)}</ul></section>}
+    {wait.length > 0 && <section className="space-y-1.5" data-testid="bids-pre-wait"><h3 className="pt-1 text-xs font-semibold text-ink-2">본공고 대기 <span className="tabular-nums">{wait.length}</span>건 <span className="font-normal text-ink-3">· 사전규격 의견 마감이 지났고 본공고가 아직 수집되지 않음 — 본공고가 올라오면 그 공고 카드로 이어집니다</span></h3>
+      <ul className="space-y-1.5">{wait.map(row)}</ul></section>}
+    {low.length > 0 && <details className="rounded-card border border-line bg-slate-50 p-2" data-testid="bids-pre-low">
+      <summary className="cursor-pointer text-xs font-semibold text-ink-2">관련 낮은 사전규격 <span className="tabular-nums">{low.length}</span>건 <span className="font-normal text-ink-3">— 공사·감리·청소·경비·병원처럼 관심 사업과 먼 일(접어 둠)</span></summary>
+      <ul className="mt-2 space-y-1.5">{low.map(row)}</ul></details>}
+  </>);
+}
+/** #226(로컬 12/05): 사전규격 — 곧 입찰 띠. 줄을 누르면 그 공고 상세(입찰 상세 창) · #228 관련 높은 것 먼저, 5건 뒤 [모두 펼치기] */
 function PrespecBand({ band, onOpen, onAll }: { band: { n: number; items: any[] }; onOpen: (n: any) => void; onAll: () => void }) {
-  const td = today();
+  const td = today(); const [more, setMore] = useState(false);
+  const list = more ? band.items : band.items.slice(0, 5);
   return (
     <section className="rounded-card border border-sky-200 bg-sky-50/50 p-2" data-testid="bids-prespec-band">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><h3 className="text-sm font-semibold text-ink">사전규격 — 곧 입찰 <span className="tabular-nums">{band.n}</span>건</h3>
-        <span className="text-xs text-ink-3">의견 마감 임박순 · 본공고 전에 미리 준비</span>
+        <span className="text-xs text-ink-3">관심 사업에 맞는 것 먼저 · 의견 마감 임박순</span>
         <button type="button" className="ml-auto text-xs font-medium text-brand-700 underline" onClick={onAll} data-testid="bids-prespec-all">[사전규격] 탭에서 {band.n > band.items.length ? `${band.n}건 ` : ''}모두 보기</button></div>
-      <ul className="mt-1.5 space-y-1">{band.items.map((n) => { const dd = n.close ? Math.round((Date.parse(n.close) - Date.parse(td)) / 864e5) : null; return (
-        <li key={n.id}><button type="button" onClick={() => onOpen(n)} className="w-full min-w-0 rounded-input border border-line bg-white px-2.5 py-1.5 text-left text-sm hover:border-sky-300" data-testid="bids-prespec-row" data-id={n.id}>
+      <ul className="mt-1.5 space-y-1">{list.map((n) => { const dd = n.close ? Math.round((Date.parse(n.close) - Date.parse(td)) / 864e5) : null; return (
+        <li key={n.id}><button type="button" onClick={() => onOpen(n)} className={cx('w-full min-w-0 rounded-input border border-line bg-white px-2.5 py-1.5 text-left text-sm hover:border-sky-300', n.pre?.rank === 0 && 'opacity-70')} data-testid="bids-prespec-row" data-id={n.id} data-rank={n.pre?.rank ?? undefined}>
           <div className="flex min-w-0 items-start gap-1.5"><span className="mt-0.5 shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">사전규격</span>
             <span className="min-w-0 flex-1 break-words font-medium text-ink">{n.title}</span>
             {dd !== null && <span className={cx('mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums', dd <= 1 ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-ink-2')}>{dd === 0 ? '오늘' : `D-${dd}`}</span>}</div>
-          <div className="mt-0.5 break-words text-xs text-ink-2">{[n.deadline && `의견 마감 ${kdt(n.deadline)}`, won(n.amount) && `배정예산 ${won(n.amount)}`, n.region, n.agency].filter(Boolean).join(' · ')}</div>
+          <div className="mt-0.5 break-words text-xs text-ink-2">{[n.pre?.rank === 0 && '관련 낮음', n.businesses?.length && n.businesses.map((b: { name: string }) => b.name).join('·'), n.deadline && `의견 마감 ${kdt(n.deadline)}`, won(n.amount) && `배정예산 ${won(n.amount)}`, n.region, n.agency].filter(Boolean).join(' · ')}</div>
         </button></li>); })}</ul>
+      {band.items.length > 5 && <button type="button" className="mt-1.5 text-xs font-medium text-brand-700 underline" onClick={() => setMore((v) => !v)} aria-expanded={more} data-testid="bids-prespec-more">{more ? '5건만 보기' : `모두 펼치기(${band.items.length}건)`}</button>}
     </section>
   );
 }
@@ -1549,6 +1566,8 @@ function BidCard({ n, onOpen, onChange, canWrite }: { n: any; onOpen?: () => voi
     : dd === 0 ? [`오늘 마감 ${String(n.deadline ?? '').slice(11, 16)}`, 'bg-red-600 text-white'] : dd !== null && dd <= 3 ? [`D-${dd}`, 'bg-red-50 text-red-700']
     // 대표 10/24 추가 ③: 입찰 준비는 9~10일 전부터 — D-4~D-10 주황·굵게 '준비 시작' + 카드 왼쪽 주황 줄
     : dd !== null && dd <= PREP_DAYS ? [`D-${dd} · 준비 시작`, 'bg-amber-100 font-bold text-amber-800'] : dd !== null ? [`D-${dd}`, 'bg-slate-100 text-ink-2'] : ['마감일 없음', 'bg-slate-100 text-ink-2']; // 258차: '진행중' → 마감 칸이 비었음을 그대로
+  // #228: 사전규격 카드 — 마감 = 의견 마감('의견 마감 D-n'), 의견 마감이 지났고 본공고가 없으면 '본공고 대기'
+  if (n.pre && !/취소/.test(st[0])) { if (n.pre.wait) { st[0] = '본공고 대기'; st[1] = 'bg-sky-50 text-sky-800'; } else if (dd !== null && dd >= 0) { st[0] = dd === 0 ? '의견 마감 오늘' : `의견 마감 D-${dd}`; st[1] = dd <= 1 ? 'bg-red-50 text-red-700' : 'bg-sky-50 text-sky-800'; } }
   const prep = dd !== null && dd > 3 && dd <= PREP_DAYS && st[0].endsWith('준비 시작');
   // 239차(#744): 필수 현장설명이 3일 안이면 마감 임박처럼(입찰 마감보다 먼저 다가옴)
   const bdd = n.briefing?.at && !/취소|낙찰/.test(st[0]) ? Math.round((Date.parse(String(n.briefing.at).slice(0, 10)) - Date.parse(td)) / 864e5) : null;
@@ -1558,6 +1577,7 @@ function BidCard({ n, onOpen, onChange, canWrite }: { n: any; onOpen?: () => voi
   return (
     <li className={cx('rounded-card border border-line bg-white p-3 text-sm', urgent && 'border-l-4 border-l-red-500', prep && 'border-l-4 border-l-amber-300')} data-testid="sales-bid" data-prep={prep ? '1' : undefined} data-urgent={urgent ? '1' : undefined}>
       <div className="flex flex-wrap items-center gap-1.5">
+        {n.pre && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800" data-testid="bid-prespec">사전규격</span>}
         <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', st[1])} data-testid="bid-status">{st[0]}</span>
         <BizBadges items={n.businesses} testid="bid-business" />
         {cat && <span className={cx('hidden rounded-full px-2 py-0.5 text-[11px] font-medium md:inline', CAT_CLS[String(cat)] ?? 'bg-slate-100 text-ink-2')}>{String(cat)}</span>}
@@ -1582,7 +1602,10 @@ function BidCard({ n, onOpen, onChange, canWrite }: { n: any; onOpen?: () => voi
         {/* 344차(#925 ②): 이전 공고를 넘겨 만든 업무의 상태 — 재공고는 되살리지 않고 다시 넘겨 새 업무 */}
         {n.prevCancel.task && <> · <Link href={`/tasks/${n.prevCancel.task.id}`} className="underline" data-testid="bid-prev-cancel-task">이전 업무 {n.prevCancel.task.done ? '완료됨' : '열려 있음(확인 필요)'}</Link></>}</div>}
       {(n.briefing || n.terms || n.elig?.line || n.elig?.text || n.elig?.error || n.bodyWhy || n.docChecks) && <BidTermsLine n={n} bdd={bdd} />}
-      {(won(n.amount) || n.winner) && <div className="mt-0.5 text-xs text-ink-2">{won(n.amount) && <>예산 {won(n.amount)}</>}{n.winner && <>{won(n.amount) ? ' · ' : ''}낙찰 {n.winner}{won(n.awardAmount) ? ` · ${won(n.awardAmount)}` : ''}{n.awardDate ? ` (${kd(n.awardDate)})` : ''}</>}</div>}
+      {/* #228: 사전규격번호 ↔ 입찰공고번호 — 본공고가 수집되면 같은 사업으로 이어 표시 */}
+      {n.fromPre && <div className="mt-0.5 text-xs text-sky-800" data-testid="bid-from-pre">사전규격{n.fromPre.noticeNo ? ` ${n.fromPre.noticeNo}` : ''}에서 이어진 본공고{n.fromPre.due ? `(의견 마감 ${kd(n.fromPre.due)})` : ''}</div>}
+      {n.pre?.main && <div className="mt-0.5 text-xs text-sky-800" data-testid="bid-pre-main">본공고 올라옴{n.pre.main.noticeNo ? ` ${n.pre.main.noticeNo}` : ''} — 진행 중 목록에서는 본공고 카드로 보입니다</div>}
+      {(won(n.amount) || n.winner) && <div className="mt-0.5 text-xs text-ink-2">{won(n.amount) && <>{n.pre ? '배정예산' : '예산'} {won(n.amount)}</>}{n.winner && <>{won(n.amount) ? ' · ' : ''}낙찰 {n.winner}{won(n.awardAmount) ? ` · ${won(n.awardAmount)}` : ''}{n.awardDate ? ` (${kd(n.awardDate)})` : ''}</>}</div>}
       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-3" data-testid="bid-dates"><span className="hidden md:inline">{[n.noticeDate && `공고 ${kd(n.noticeDate)}`, n.posted && `DB 등록 ${kd(n.posted)}`].filter(Boolean).join(' · ')}</span>{n.todayNew && <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white" data-testid="bid-today">오늘 등록</span>}{n.todayLabel && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900" title="오늘 탭에 있는 까닭 — 공고일과 수집 시각이 다름" data-testid="bid-today-why">{n.todayLabel}</span>}</div>
       <BidHistory h={n.history} />
       {n.keywords && <div className="mt-0.5 hidden text-xs text-ink-3 md:block">키워드: {n.keywords}</div>}

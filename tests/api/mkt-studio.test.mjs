@@ -31,8 +31,13 @@ test('의뢰(직원도) → AI 프롬프트(영문·한글 요약·자막·참�
   for (const k of ['scene', 'korean', 'camera', 'composition', 'props', 'negative']) assert.ok(ck.fixed.includes(k), `보강: ${k}`);
   assert.match(r.prompt.promptEn, /^A photorealistic photo of a bright apartment community gym at golden hour/);
   assert.match(r.prompt.promptEn, /\nComposition: 4:5 \(1080×1350\); keep the bottom 24% of the frame clean/);
-  assert.match(r.prompt.promptEn, /\nCamera: 35mm lens, eye-level, static on a tripod\./);
-  assert.match(r.prompt.negativeEn, /^uncanny faces, watermark, .*foreign-language signage, distorted hands/);
+  // #227 정정 2(데스크톱 12/05 4차 시험): 사진 종류는 '영업시간에 휴대폰으로 찍은 깨끗한 실제 시설' 문체 — 삼각대·브랜드 색 소품 대신 손에 든 휴대폰·수평·섞인 빛,
+  //  시설별 실제 마감·기구 줄(헬스장 + 아파트 단지), 낡음·조감도·같은 색 소품 말은 피할 것에
+  assert.match(r.prompt.promptEn, /\nCamera: 24mm lens, eye-level, handheld, level horizon; everything in focus\./);
+  assert.match(r.prompt.promptEn, /\nPlace: the gym of a modern Korean apartment complex community center\. Real finishes and equipment: white walls, grid ceiling with flat LED panel lights, black rubber floor tiles/);
+  assert.match(r.prompt.promptEn, /\nLook: photo taken on a phone during opening hours of a clean, well-kept real place built a few years ago/);
+  assert.doesNotMatch(r.prompt.promptEn, /tripod|brand kit color|scuffed|worn floor|sensor noise|slightly crooked|spotless|premium/);
+  assert.match(r.prompt.negativeEn, /^uncanny faces, watermark, .*foreign-language signage, distorted hands.*, cgi, 3d render, architectural visualization, .*teal accents, visible face, old, worn, dirty, cluttered$/);
   const sent = JSON.stringify(fake.state.anthropic.at(-1)?.body ?? {});
   assert.ok(sent.includes('경력 30년') && sent.includes('1080×1350') && sent.includes('최저가') && sent.includes('example.com/ref'), '역할·규격·금지어·레퍼런스가 프롬프트 재료에');
   const l = await ctx.staffA.client.ok('GET', '/api/marketing/studio');
@@ -58,7 +63,8 @@ test('#534 프롬프트 검사: AI 가 쓴 필수 칸(fields)으로 빠진 칸 �
   const ck = r.prompt.check;
   assert.deepEqual([ck.score, ck.by], [100, 'ai']); assert.ok(ck.before <= 25, `처음 ${ck.before}점`);
   assert.match(r.prompt.promptEn, /\nScene: a Korean woman in her 40s in a navy cardigan at a bright apartment community lounge in Seoul, checking the class timetable on the wall; small emotional change: from unsure to relieved\./);
-  assert.match(r.prompt.promptEn, /\nCamera: 50mm lens, eye-level, static\./);
+  assert.match(r.prompt.promptEn, /\nCamera: 50mm lens, eye-level, static; everything in focus\./);
+  assert.match(r.prompt.promptEn, /\nPlace: the residents lounge of a modern Korean apartment complex community center\. Real finishes and equipment: residents lounge with light wooden tables, fabric armchairs/, '#227 정정 2: AI 가 고른 장면(라운지)의 실제 마감·기구');
   assert.match(r.prompt.promptEn, /\nLight: soft morning window light/);
   assert.match(r.prompt.promptEn, /\nComposition: 9:16 \(1080×1920\); keep the bottom 24%/);
   assert.match(r.prompt.promptEn, /\nProps: timetable board, water bottle\./);

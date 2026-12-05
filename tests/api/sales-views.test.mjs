@@ -68,12 +68,15 @@ test('영업 공간 화면', async () => {
   assert.equal(p.columns[0].status, '신규리드'); assert.equal(p.columns.find((c) => c.status === '미팅예정').items.length, 2);
   const b = await ctx.owner.ok('GET', '/api/sales/src?view=bids');
   assert.deepEqual(b.items.find((n) => n.title === '체육시설 위탁운영') && [b.items[1].work, b.items[1].agency, b.items[1].fit], ['검토 중', '성남시', 82], '기본 = 진행 중(낙찰 제외)');
-  assert.deepEqual(b.items.map((n) => n.title), ['예전 공고(first_seen 30일 전)', '체육시설 위탁운영', '상태 문구 다른 진행 공고', '협력사 모집 공고'], '마감 임박순 · 낙찰·미참여·사전규격 제외 · 상태 문구 달라도 진행');
+  assert.deepEqual(b.items.map((n) => n.title), ['예전 공고(first_seen 30일 전)', '체육시설 위탁운영', '상태 문구 다른 진행 공고', '사전규격 공고', '협력사 모집 공고'], '마감 임박순 · 낙찰·미참여 제외 · 상태 문구 달라도 진행 · #228 사전규격도 같은 목록에(의견 마감을 마감일처럼)');
+  assert.ok(b.items.find((n) => n.title === '사전규격 공고').pre, '#228 사전규격 카드 표시');
   // S1-3: 원본 칸 이름 그대로 읽힘 — 출처 라벨(source_type)·사업 배지(fit_business)·세대(household_count)·업종(notice_type)·낙찰 금액(winner_amount)·협력사 모집 배지/탭
   assert.deepEqual([b.items[1].sourceLabel, b.items[1].business, b.items[1].households, b.items[1].industry, b.items[1].vendorRecruit], ['나라장터', 'dagym', 500, '용역', false]);
-  assert.deepEqual([b.items[3].sourceLabel, b.items[3].business, b.items[3].vendorRecruit], ['협력사 모집', 'both', true]);
+  const vr = b.items.find((n) => n.title === '협력사 모집 공고'); assert.deepEqual([vr.sourceLabel, vr.business, vr.vendorRecruit], ['협력사 모집', 'both', true]);
   assert.deepEqual((await ctx.owner.ok('GET', '/api/sales/src?view=bids&tab=recruit')).items.map((n) => n.title), ['협력사 모집 공고']);
-  assert.equal(s.kpi.bidsOpen, b.items.length, '현황 진행 중 입찰 = 진행 중 탭 건수');
+  // #228: 진행 중 탭 = 입찰 + 사전규격 카드 — 현황 '진행 중 입찰' 숫자는 입찰만(탭 개수 '입찰 n + 사전규격 n' 의 앞 숫자)
+  assert.equal(s.kpi.bidsOpen, b.openSplit.bids, '현황 진행 중 입찰 = 진행 중 탭의 입찰 건수');
+  assert.equal(b.openSplit.bids + b.openSplit.prespec, b.items.length);
   assert.ok(!b.items.some((n) => n.title === '오늘 이미 지난 마감'), '오늘이라도 마감 시각이 지났으면 진행 중 아님');
   // 대표 확정(10/19): 홈·캘린더 영업 주요 일정 — 리드 다음 연락·작업 중 입찰 마감만(공고 하나하나·미참여 공고는 없음)
   const ag = await ctx.owner.ok('GET', `/api/spaces/agenda?from=${today}&to=${plus(7)}`);
