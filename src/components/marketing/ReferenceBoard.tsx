@@ -1,15 +1,16 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ImagePlus, Images, Loader2, OctagonX, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, ImagePlus, Images, Loader2, OctagonX, Pencil, Trash2 } from 'lucide-react';
 import { ApiError, api, useApi } from '@/components/client';
 import { shrinkImage } from '@/components/Attachments';
-import { AiMark, Button, Card, Empty, ErrorBox, Field, Modal, PageHeader, Skeleton, cx, inputCls, toast } from '@/components/ui';
+import { AiMark, Button, Card, Empty, ErrorBox, Field, Modal, PageHeader, Skeleton, btnCls, cx, inputCls, toast } from '@/components/ui';
+import { useUrlState } from '@/components/urlState';
 
 type Style = {
   summary: string; layouts: string[]; textAmount: 'low' | 'mid' | 'high'; titleScale: 'small' | 'medium' | 'large'; mood: 'dark' | 'light' | 'vivid' | 'pastel';
   photoUse: 'full' | 'partial' | 'none'; photoSubject: string; decoration: string[]; tone: string; brandNames: string[]; logo: boolean; faces: boolean;
 };
-type Item = { id: string; brandId: string | null; sourceNote: string | null; status: 'new' | 'analyzed' | 'failed'; error: string | null; style: Style | null;
+type Item = { id: string; brandId: string | null; company: string | null; sourceUrl: string | null; canEdit: boolean; sourceNote: string | null; status: 'new' | 'analyzed' | 'failed'; error: string | null; style: Style | null;
   analyzedAt: string | null; createdBy: string; createdAt: string; expiresAt: string; purged: boolean; images: string[]; costKrw: number | null };
 type Board = { items: Item[]; month: { used: number; cap: number; plan: string | null }; brands: { id: string; name: string }[]; canOverride: boolean; templates: Record<string, string> };
 type Check = { kind: 'image' | 'text' | 'name' | 'color'; level: 'block' | 'warn' | 'ok'; text: string };
@@ -31,16 +32,57 @@ const CHIPS: { key: string; label: string; set: { template?: string | null; tone
 const daysLeft = (iso: string) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 864e5));
 const toDataUrl = (f: File) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(f); });
 
+/** #236 출처 주소 — http·https 만 링크로(서버도 같은 검사) */
+const safeUrl = (u: string | null | undefined) => (u && /^https?:\/\/[^\s]+$/i.test(u) ? u : null);
+const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+const NONE = 'none';
+const collator = new Intl.Collator('ko');
+/** 브랜드 안에서는 업체 이름 순(업체 미입력은 뒤) → 최근 올린 순 */
+const byCompany = (a: Item, b: Item) => (a.company ? 0 : 1) - (b.company ? 0 : 1) || collator.compare(a.company ?? '', b.company ?? '') || Date.parse(b.createdAt) - Date.parse(a.createdAt);
+
+function SourceLink({ url, className, testId = 'ref-source' }: { url: string | null; className?: string; testId?: string }) {
+  const u = safeUrl(url);
+  if (!u) return null;
+  return (
+    <a href={u} target="_blank" rel="noopener noreferrer nofollow" data-testid={testId} title={u}
+      className={cx('inline-flex min-w-0 items-center gap-1 text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', className)}>
+      <ExternalLink className="size-3.5 shrink-0" aria-hidden /><span className="min-w-0 truncate">출처 열기 · {hostOf(u)}</span>
+    </a>
+  );
+}
+
 /**
  * 레퍼런스 보드(대표 11/29 1단계 · 설계 docs/research/REFERENCE_BOARD_DESIGN_2026-11-27.md):
  * 올리기 → [분석](표준 모델 1회, 구조·분위기만) → [이 스타일로 만들기](우리 틀·색·사진, 서버가 그림) → 나란히 다듬기(칩) → 베끼기 검사 → 승인함.
  * 레퍼런스 그림은 비공개(게시 안 함)·90일 뒤 삭제 · 얼굴이 보이면 흐리게.
+ * #236(대표 12/05 밤 '뒤죽박죽처럼 보임'): 브랜드 칩·브랜드별 묶음(안에서는 업체 이름 순) · 업체 거르기 · 그림 누르면 크게 · [출처 열기] · 업체 이름·출처 주소 고치기.
  */
 export function ReferenceBoard() {
   const { data, error, loading, reload } = useApi<Board>('/api/marketing/references');
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<{ id: string; n: number } | null>(null);
+  const [brand, setBrand] = useUrlState('rb', ''); // '' 전체 · 'none' 브랜드 미지정 · 그 밖 브랜드 id (#242 주소에 둠 — 다녀와도 그대로)
+  const [company, setCompany] = useUrlState('rc', ''); // '' 전체 · 'none' 업체 미입력 · 그 밖 업체 이름
   const open = data?.items.find((x) => x.id === openId) ?? null;
+  const zoomed = zoom ? data?.items.find((x) => x.id === zoom.id) ?? null : null;
+
+  const view = useMemo(() => {
+    const items = data?.items ?? []; const brands = data?.brands ?? [];
+    const known = new Set(brands.map((b) => b.id));
+    const brandOf = (r: Item) => (r.brandId && known.has(r.brandId) ? r.brandId : NONE);
+    const count = new Map<string, number>(); for (const r of items) count.set(brandOf(r), (count.get(brandOf(r)) ?? 0) + 1);
+    const chips = [...brands.map((b) => ({ id: b.id, name: b.name, n: count.get(b.id) ?? 0 })), ...(count.get(NONE) ? [{ id: NONE, name: '브랜드 미지정', n: count.get(NONE) ?? 0 }] : [])];
+    const cur = brand && chips.some((c) => c.id === brand) ? brand : '';
+    const inBrand = cur ? items.filter((r) => brandOf(r) === cur) : items;
+    const cm = new Map<string, number>(); for (const r of inBrand) { const k = r.company || NONE; cm.set(k, (cm.get(k) ?? 0) + 1); }
+    const companies = [...cm.entries()].filter(([k]) => k !== NONE).sort((a, b) => collator.compare(a[0], b[0]));
+    const curCo = company && cm.has(company) ? company : '';
+    const shown = curCo ? inBrand.filter((r) => (r.company || NONE) === curCo) : inBrand;
+    const groups = chips.map((c) => ({ ...c, rows: shown.filter((r) => brandOf(r) === c.id).sort(byCompany) })).filter((g) => g.rows.length && (!cur || g.id === cur));
+    return { chips, cur, companies, noCompany: cm.get(NONE) ?? 0, curCo, groups, total: items.length };
+  }, [data, brand, company]);
+
   return (
     <div className="mx-auto max-w-5xl">
       <PageHeader icon={Images} title="레퍼런스 보드"
@@ -52,36 +94,111 @@ export function ReferenceBoard() {
           다른 회사 게시물을 그대로 쓰지 않고, 배치·글자 양·분위기만 참고해 우리 것으로 만듭니다.
         </Empty>
       ) : (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="ref-list">
-          {data.items.map((r) => (
-            <li key={r.id}>
-              <button type="button" onClick={() => setOpenId(r.id)} data-testid="ref-card" data-ref={r.id}
-                className="block w-full overflow-hidden rounded-card border border-line bg-surface text-left shadow-card hover:border-brand-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
-                <div className="relative aspect-[4/5] bg-canvas">
-                  {r.images[0] ? <img src={r.images[0]} alt="" className={cx('size-full object-cover', r.style?.faces && 'blur-sm')} loading="lazy" />
-                    : <span className="flex size-full items-center justify-center px-2 text-center text-xs text-ink-3">90일이 지나 그림을 지웠습니다</span>}
-                </div>
-                <div className="min-w-0 space-y-1 p-2.5">
-                  <p className="line-clamp-2 text-sm font-medium text-ink">{r.style?.summary || r.sourceNote || '분석 전 레퍼런스'}</p>
-                  <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-3">
-                    <span className={cx(r.status === 'analyzed' ? 'text-emerald-700' : r.status === 'failed' ? 'text-red-700' : 'text-ink-2')}>{r.status === 'analyzed' ? '분석됨' : r.status === 'failed' ? '분석 실패' : '분석 전'}</span>
-                    {!r.purged && <span>그림 {daysLeft(r.expiresAt)}일 뒤 삭제</span>}
-                  </p>
-                </div>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <div className="mb-4 space-y-2">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="브랜드" data-testid="ref-brand-chips">
+              {[{ id: '', name: '전체', n: view.total }, ...view.chips].map((c) => (
+                <button key={c.id || 'all'} type="button" aria-pressed={view.cur === c.id} onClick={() => { setBrand(c.id); setCompany(''); }} data-testid="ref-brand-chip" data-brand={c.id || 'all'}
+                  className={cx('rounded-full border px-3 py-1 text-sm', view.cur === c.id ? 'border-brand-600 bg-brand-50 font-semibold text-brand-700' : 'border-line text-ink-2 hover:bg-canvas')}>
+                  {c.name} <span className="tabular-nums text-ink-3">{c.n}</span>
+                </button>
+              ))}
+            </div>
+            {view.companies.length > 0 && (
+              <label className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
+                <span className="shrink-0">업체</span>
+                <span className="block min-w-0 flex-1 sm:max-w-xs">{/* PC 에서 한 줄 다 차지하지 않게 */}
+                <select className={cx(inputCls, 'py-1.5')} value={view.curCo} onChange={(e) => setCompany(e.target.value)} data-testid="ref-company-filter">
+                  <option value="">전체</option>
+                  {view.companies.map(([k, n]) => <option key={k} value={k}>{k} ({n})</option>)}
+                  {view.noCompany > 0 && <option value={NONE}>업체 미입력 ({view.noCompany})</option>}
+                </select>
+                </span>
+              </label>
+            )}
+          </div>
+          <div className="space-y-6">
+            {view.groups.map((g) => (
+              <section key={g.id} data-testid="ref-group" data-brand={g.id} aria-labelledby={`ref-g-${g.id}`}>
+                <h2 id={`ref-g-${g.id}`} className="mb-2 flex flex-wrap items-baseline gap-x-2 text-base font-semibold text-ink">{g.name}<span className="text-sm font-normal text-ink-3">{g.rows.length}개</span></h2>
+                <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="ref-list">
+                  {g.rows.map((r) => (
+                    <li key={r.id} className="min-w-0">
+                      <article className="flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card">
+                        <button type="button" onClick={() => (r.images.length ? setZoom({ id: r.id, n: 0 }) : setOpenId(r.id))} data-testid="ref-zoom" aria-label="그림 크게 보기"
+                          className="relative block aspect-[4/5] w-full bg-canvas focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+                          {r.images[0] ? <img src={r.images[0]} alt="" className={cx('size-full object-cover', r.style?.faces && 'blur-sm')} loading="lazy" />
+                            : <span className="flex size-full items-center justify-center px-2 text-center text-xs text-ink-3">90일이 지나 그림을 지웠습니다</span>}
+                          {r.images.length > 1 && <span className="absolute right-1.5 top-1.5 rounded-full bg-black/60 px-1.5 py-0.5 text-[11px] text-white">{r.images.length}장</span>}
+                        </button>
+                        <button type="button" onClick={() => setOpenId(r.id)} data-testid="ref-card" data-ref={r.id}
+                          className="block min-w-0 flex-1 space-y-1 p-2.5 text-left hover:bg-canvas focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+                          {r.company && <p className="break-words text-xs font-semibold text-ink-2" data-testid="ref-company">{r.company}</p>}
+                          <p className="line-clamp-2 break-words text-sm font-medium text-ink">{r.style?.summary || r.sourceNote || '분석 전 레퍼런스'}</p>
+                          <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-3">
+                            <span className={cx(r.status === 'analyzed' ? 'text-emerald-700' : r.status === 'failed' ? 'text-red-700' : 'text-ink-2')}>{r.status === 'analyzed' ? '분석됨' : r.status === 'failed' ? '분석 실패' : '분석 전'}</span>
+                            {!r.purged && <span>그림 {daysLeft(r.expiresAt)}일 뒤 삭제</span>}
+                          </p>
+                        </button>
+                        {safeUrl(r.sourceUrl) && <div className="flex min-w-0 border-t border-line px-2.5 py-1.5 text-xs"><SourceLink url={r.sourceUrl} /></div>}
+                      </article>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        </>
       )}
-      {adding && data && <AddModal brands={data.brands} onClose={() => setAdding(false)} onDone={(id) => { setAdding(false); reload(); setOpenId(id); }} />}
+      {adding && data && <AddModal brands={data.brands} defBrand={view.cur && view.cur !== NONE ? view.cur : undefined} onClose={() => setAdding(false)} onDone={(id) => { setAdding(false); reload(); setOpenId(id); }} />}
+      {zoomed && zoom && <Zoom item={zoomed} n={zoom.n} onN={(n) => setZoom({ id: zoomed.id, n })} onClose={() => setZoom(null)} onDetail={() => { setZoom(null); setOpenId(zoomed.id); }} />}
       {open && data && <Detail key={open.id} item={open} board={data} onClose={() => setOpenId(null)} onChanged={reload} />}
     </div>
   );
 }
 
-function AddModal({ brands, onClose, onDone }: { brands: Board['brands']; onClose: () => void; onDone: (id: string) => void }) {
+/** #236 그림 크게 보기 — 얼굴이 보인 레퍼런스는 크게 봐도 흐리게 · 여러 장이면 옆 그림 · [출처 열기] */
+function Zoom({ item, n, onN, onClose, onDetail }: { item: Item; n: number; onN: (n: number) => void; onClose: () => void; onDetail: () => void }) {
+  const k = Math.min(Math.max(0, n), Math.max(0, item.images.length - 1));
+  const many = item.images.length > 1;
+  useEffect(() => {
+    if (!many) return;
+    const h = (e: KeyboardEvent) => { if (e.key === 'ArrowRight') onN((k + 1) % item.images.length); if (e.key === 'ArrowLeft') onN((k - 1 + item.images.length) % item.images.length); };
+    window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
+  }, [k, many, item.images.length, onN]);
+  return (
+    <Modal open onClose={onClose} title={item.company || item.style?.summary || '레퍼런스'} xl>
+      <div className="space-y-3" data-testid="ref-zoom-view">
+        <div className="relative flex items-center justify-center overflow-hidden rounded-card bg-canvas">
+          {item.images[k] ? <img src={item.images[k]} alt={`레퍼런스 그림 ${k + 1}`} className={cx('max-h-[68vh] w-auto max-w-full object-contain', item.style?.faces && 'blur-md')} data-testid="ref-zoom-img" />
+            : <p className="p-6 text-sm text-ink-3">90일이 지나 그림을 지웠습니다</p>}
+          {many && <>
+            <button type="button" onClick={() => onN((k - 1 + item.images.length) % item.images.length)} aria-label="앞 그림" className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-black/55 p-1.5 text-white hover:bg-black/70"><ChevronLeft className="size-5" aria-hidden /></button>
+            <button type="button" onClick={() => onN((k + 1) % item.images.length)} aria-label="다음 그림" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-black/55 p-1.5 text-white hover:bg-black/70"><ChevronRight className="size-5" aria-hidden /></button>
+          </>}
+        </div>
+        {many && <p className="text-center text-xs text-ink-3">{k + 1} / {item.images.length}</p>}
+        {item.style?.faces && <p className="text-xs text-ink-3">얼굴이 보여 크게 봐도 흐리게 표시합니다.</p>}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+          <div className="min-w-0 space-y-0.5 text-sm">{/* 업체 이름은 창 제목에 있음 */}
+            {item.company && item.style?.summary && <p className="break-words text-ink-2">{item.style.summary}</p>}
+            {item.sourceNote && <p className="break-words text-ink-3">{item.sourceNote}</p>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {safeUrl(item.sourceUrl) && <a href={safeUrl(item.sourceUrl)!} target="_blank" rel="noopener noreferrer nofollow" className={btnCls('secondary', 'sm')} data-testid="ref-zoom-source"><ExternalLink className="size-4" aria-hidden />출처 열기</a>}
+            <Button size="sm" onClick={onDetail} data-testid="ref-zoom-detail">분석·만들기</Button>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function AddModal({ brands, defBrand, onClose, onDone }: { brands: Board['brands']; defBrand?: string; onClose: () => void; onDone: (id: string) => void }) {
   const [files, setFiles] = useState<File[]>([]);
-  const [brandId, setBrandId] = useState(brands[0]?.id ?? '');
+  const [brandId, setBrandId] = useState(defBrand ?? brands[0]?.id ?? '');
+  const [company, setCompany] = useState('');
+  const [url, setUrl] = useState('');
   const [note, setNote] = useState('');
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -89,11 +206,12 @@ function AddModal({ brands, onClose, onDone }: { brands: Board['brands']; onClos
   useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews]);
   const submit = async () => {
     if (!files.length) return toast.error('그림을 1장 이상 골라 주세요');
+    if (url.trim() && !safeUrl(url.trim())) return toast.error('출처 주소는 http:// 또는 https:// 로 시작하는 주소만 넣을 수 있습니다');
     if (!confirm) return toast.error("'참고용 · 게시하지 않음'에 체크해 주세요");
     setBusy(true);
     try {
       const images = await Promise.all(files.map(async (f) => toDataUrl(await shrinkImage(f))));
-      const r = await api<{ id: string }>('/api/marketing/references', { body: { brandId: brandId || null, sourceNote: note.trim() || undefined, confirm: true, images } });
+      const r = await api<{ id: string }>('/api/marketing/references', { body: { brandId: brandId || null, company: company.trim() || undefined, sourceUrl: url.trim() || undefined, sourceNote: note.trim() || undefined, confirm: true, images } });
       toast.ok('올렸습니다 — [분석]을 누르면 스타일 카드를 만듭니다');
       onDone(r.id);
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
@@ -113,6 +231,12 @@ function AddModal({ brands, onClose, onDone }: { brands: Board['brands']; onClos
             </select>
           </Field>
         )}
+        <Field label="업체 이름(선택)" hint="참고한 게시물의 업체 — 보드에서 업체별로 모아 봅니다.">
+          <input className={inputCls} value={company} maxLength={80} onChange={(e) => setCompany(e.target.value)} data-testid="ref-company-input" />
+        </Field>
+        <Field label="출처 주소(선택)" hint="게시물 주소를 붙여 넣으면 보드에서 [출처 열기]로 바로 갑니다. 우리 회사 사람만 봅니다.">
+          <input className={inputCls} type="url" inputMode="url" value={url} maxLength={500} placeholder="https://" onChange={(e) => setUrl(e.target.value)} data-testid="ref-url-input" />
+        </Field>
         <Field label="출처 메모(선택)" hint="어디서 봤는지 적어 두면 나중에 찾기 쉽습니다.">
           <input className={inputCls} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} data-testid="ref-note" />
         </Field>
@@ -129,6 +253,44 @@ function AddModal({ brands, onClose, onDone }: { brands: Board['brands']; onClos
   );
 }
 
+/** #236 업체 이름·출처 주소·브랜드·출처 메모 고치기(올린 사람·관리자) */
+function EditSource({ item, brands, onDone, onCancel }: { item: Item; brands: Board['brands']; onDone: () => void; onCancel: () => void }) {
+  const [brandId, setBrandId] = useState(item.brandId ?? '');
+  const [company, setCompany] = useState(item.company ?? '');
+  const [url, setUrl] = useState(item.sourceUrl ?? '');
+  const [note, setNote] = useState(item.sourceNote ?? '');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (url.trim() && !safeUrl(url.trim())) return toast.error('출처 주소는 http:// 또는 https:// 로 시작하는 주소만 넣을 수 있습니다');
+    setBusy(true);
+    try {
+      await api(`/api/marketing/references/${item.id}`, { method: 'PATCH', body: { brandId: brandId || null, company: company.trim(), sourceUrl: url.trim(), sourceNote: note.trim() } });
+      toast.ok('고쳤습니다'); onDone();
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="space-y-2 rounded-card border border-line bg-canvas p-3" data-testid="ref-edit">
+      <div className="grid gap-2 sm:grid-cols-2">
+        {brands.length > 0 && (
+          <Field label="브랜드">
+            <select className={inputCls} value={brandId} onChange={(e) => setBrandId(e.target.value)} data-testid="ref-edit-brand">
+              <option value="">브랜드 미지정</option>
+              {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </Field>
+        )}
+        <Field label="업체 이름"><input className={inputCls} value={company} maxLength={80} onChange={(e) => setCompany(e.target.value)} data-testid="ref-edit-company" /></Field>
+      </div>
+      <Field label="출처 주소"><input className={inputCls} type="url" inputMode="url" value={url} maxLength={500} placeholder="https://" onChange={(e) => setUrl(e.target.value)} data-testid="ref-edit-url" /></Field>
+      <Field label="출처 메모"><input className={inputCls} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} data-testid="ref-edit-note" /></Field>
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" size="sm" onClick={onCancel}>그만두기</Button>
+        <Button size="sm" onClick={save} disabled={busy} data-testid="ref-edit-save">{busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}저장</Button>
+      </div>
+    </div>
+  );
+}
+
 function Detail({ item, board, onClose, onChanged }: { item: Item; board: Board; onClose: () => void; onChanged: () => void }) {
   const [analyzing, setAnalyzing] = useState(false);
   const [title, setTitle] = useState('');
@@ -139,6 +301,9 @@ function Detail({ item, board, onClose, onChanged }: { item: Item; board: Board;
   const [making, setMaking] = useState(false);
   const [reason, setReason] = useState('');
   const [sending, setSending] = useState(false);
+  const [editing, setEditing] = useState(false); // #236 업체·출처 고치기
+  const [big, setBig] = useState<number | null>(null); // #236 그림 누르면 크게(창 안에서)
+  useEffect(() => { if (item.brandId) setBrandId(item.brandId); }, [item.brandId]); // 고치기로 브랜드를 바꾸면 만들기 브랜드도
   const s = item.style;
 
   const analyze = async () => {
@@ -178,10 +343,34 @@ function Detail({ item, board, onClose, onChanged }: { item: Item; board: Board;
         <div className="grid gap-4 md:grid-cols-2">
           <section className="min-w-0 space-y-2">
             <h3 className="text-sm font-semibold text-ink">레퍼런스{s?.faces ? <span className="ml-1 font-normal text-ink-3">(얼굴이 보여 흐리게 표시)</span> : null}</h3>
-            {item.images.length ? (
-              <div className="grid grid-cols-3 gap-2">{item.images.map((u) => <img key={u} src={u} alt="레퍼런스 그림" className={cx('aspect-[4/5] w-full rounded-input border border-line object-cover', s?.faces && 'blur-sm')} />)}</div>
-            ) : <p className="rounded-input border border-dashed border-line p-4 text-sm text-ink-3">90일이 지나 그림을 지웠습니다. 스타일 카드는 그대로 씁니다.</p>}
-            {item.sourceNote && <p className="text-xs text-ink-3">출처: {item.sourceNote}</p>}
+            {item.images.length ? (big != null && item.images[big] ? (
+              <div className="space-y-1.5">
+                <button type="button" onClick={() => setBig(null)} aria-label="작게 보기" data-testid="ref-detail-big"
+                  className="block w-full overflow-hidden rounded-input border border-line bg-canvas focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+                  <img src={item.images[big]} alt={`레퍼런스 그림 ${big + 1}`} className={cx('mx-auto max-h-[60vh] w-auto max-w-full object-contain', s?.faces && 'blur-md')} />
+                </button>
+                {item.images.length > 1 && <div className="flex flex-wrap gap-1.5">{item.images.map((u, k) => (
+                  <button key={u} type="button" onClick={() => setBig(k)} aria-pressed={k === big} aria-label={`그림 ${k + 1}`}
+                    className={cx('block h-14 w-11 overflow-hidden rounded-input border', k === big ? 'border-brand-600' : 'border-line')}>
+                    <img src={u} alt="" className={cx('size-full object-cover', s?.faces && 'blur-sm')} />
+                  </button>))}</div>}
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">{item.images.map((u, k) => (
+                <button key={u} type="button" onClick={() => setBig(k)} aria-label={`그림 ${k + 1} 크게 보기`} data-testid="ref-detail-img"
+                  className="block overflow-hidden rounded-input border border-line focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+                  <img src={u} alt="레퍼런스 그림" className={cx('aspect-[4/5] w-full object-cover', s?.faces && 'blur-sm')} />
+                </button>))}</div>
+            )) : <p className="rounded-input border border-dashed border-line p-4 text-sm text-ink-3">90일이 지나 그림을 지웠습니다. 스타일 카드는 그대로 씁니다.</p>}
+            {(item.company || safeUrl(item.sourceUrl) || item.sourceNote) && (
+              <div className="min-w-0 space-y-0.5 text-xs" data-testid="ref-source-box">
+                {item.company && <p className="break-words font-semibold text-ink-2">업체: {item.company}</p>}
+                <SourceLink url={item.sourceUrl} testId="ref-detail-source" className="max-w-full" />
+                {item.sourceNote && <p className="break-words text-ink-3">출처 메모: {item.sourceNote}</p>}
+              </div>
+            )}
+            {item.canEdit && !editing && <Button variant="ghost" size="sm" onClick={() => setEditing(true)} data-testid="ref-edit-open"><Pencil className="size-4" aria-hidden />업체·출처 고치기</Button>}
+            {editing && <EditSource item={item} brands={board.brands} onCancel={() => setEditing(false)} onDone={() => { setEditing(false); onChanged(); }} />}
           </section>
           <section className="min-w-0 space-y-2">
             <h3 className="text-sm font-semibold text-ink">우리 시안</h3>
@@ -266,7 +455,7 @@ function Detail({ item, board, onClose, onChanged }: { item: Item; board: Board;
         )}
 
         <div className="flex justify-between border-t border-line pt-3">
-          <Button variant="ghost" size="sm" onClick={remove} data-testid="ref-delete"><Trash2 className="size-4" aria-hidden />지우기</Button>
+          {item.canEdit ? <Button variant="ghost" size="sm" onClick={remove} data-testid="ref-delete"><Trash2 className="size-4" aria-hidden />지우기</Button> : <span />}
           <Button variant="secondary" size="sm" onClick={onClose}>닫기</Button>
         </div>
       </div>
