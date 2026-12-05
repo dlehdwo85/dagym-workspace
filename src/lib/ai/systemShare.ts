@@ -10,7 +10,7 @@ import { usdKrw } from './provider';
  * - 안전 상한만 둠(기본 월 20,000원, 플랫폼 운영 › AI·제작 도구에서 바꿈) — 닿으면 그 달은 멈추고 슈퍼관리자에게 알림(달마다 한 번)
  * - 사용량 화면에는 '자동 수집(회사 한도 밖)' 줄로 보임
  */
-export const SYSTEM_PURPOSES = ['sales_support_auto', 'sales_eligibility_items', 'sales_eligibility_vision'] as const;
+export const SYSTEM_PURPOSES = ['sales_support_auto', 'sales_eligibility_items', 'sales_eligibility_vision', 'sales_prespec_ai'] as const;
 export const SYSTEM_LABEL = '자동 수집(회사 한도 밖)';
 const KEY = 'ai_system_cap';
 const DEFAULT_CAP_KRW = 20_000;
@@ -41,7 +41,7 @@ export async function assertSystemAi(sql: Sql = db()) {
   if (cap > 0 && s.krw < cap) return { cap, ...s };
   const admins = await (await import('../superAdmin')).platformAdminIds(sql);
   await notify(sql, { userIds: admins, type: 'usage_alert', title: `자동 수집 AI 월 상한 ${cap.toLocaleString('ko-KR')}원에 닿음`,
-    body: `이번 달 지원사업 자동 판단·참가자격 읽기·사진 공고문 읽기 ${s.calls}번 · ${s.krw.toLocaleString('ko-KR')}원 — 다음 달 1일까지 멈춥니다. 플랫폼 운영 › AI·제작 도구에서 상한을 바꿀 수 있습니다.`,
+    body: `이번 달 지원사업 자동 판단·참가자격 읽기·사진 공고문 읽기·사전규격 관련 판단 ${s.calls}번 · ${s.krw.toLocaleString('ko-KR')}원 — 다음 달 1일까지 멈춥니다. 플랫폼 운영 › AI·제작 도구에서 상한을 바꿀 수 있습니다.`,
     link: '/platform?tab=ai#ai-system', dedupeKey: `ai_system_cap:${s.month}` }).catch(() => {});
   throw new HttpError(402, 'ai_system_cap', `자동 수집 AI 월 상한(${cap.toLocaleString('ko-KR')}원)에 닿아 이번 달은 멈췄습니다 — 다음 달 1일에 다시 돕니다`);
 }

@@ -9,7 +9,9 @@ export const ownsJudge = (tenant: string) => tenant === 'default';
 
 /** 다른 회사에 보여 줄 공고 줄 — 기본 회사 판정·영업 메모·기본 회사 리드 연결을 뗀다(공고 자체 정보는 그대로) */
 export function plainNotice<T extends Record<string, any>>(r: T): T {
-  return { ...r, related: false, fit_business: null, matched_keywords: [], classification: null, fit_score: null, sales_point: null, qualification_gap: null, lead_id: null, refound_at: null };
+  // #233: 사전규격 규격서 재료의 관심 사업·맞은 낱말(기본 회사 규칙)과 AI 관련 판단(기본 회사 기준)도 뗌 — 규격서 예산·기간·자격 항목은 공고 자체 정보라 그대로
+  const spec = r.pre_spec && typeof r.pre_spec === 'object' ? { pre_spec: { ...r.pre_spec, fit: null, direct: false, words: [] } } : {};
+  return { ...r, related: false, fit_business: null, matched_keywords: [], classification: null, fit_score: null, sales_point: null, qualification_gap: null, lead_id: null, refound_at: null, pre_ai: null, ...spec };
 }
 
 /** 검색어 비교용(digest.passPrefs 와 같은 규칙: 빈칸을 없애고 대문자로) */

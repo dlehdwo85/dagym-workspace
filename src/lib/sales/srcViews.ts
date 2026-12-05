@@ -6,7 +6,7 @@ import { tenantOf, type SessionUser } from '../types';
 import { type BizCat, bizKey, listBizCats, matchBiz } from './bizCats';
 import { vendorDateOk } from './collectors/vendorRules';
 import { aptContext, initialClassification, isAwardResult, matchFit, onbidSale, partnerNeed, zonedKst } from './collectors/procurement';
-import { preJudge } from './prespecJudge';
+import { aiOf, aiRank, preJudge } from './prespecJudge';
 import { groupNotices, isCancel, oneCardPerNotice, plainTitle, prespecMains, renoticeKey, settledWork, skipLinks } from './noticeGroups';
 import { fixG2bUrl, searchHint } from './sourceLink';
 import { BASE_ONLY_TBLS, hubTabsOn, ownsMoved } from './hubTabs';
@@ -253,6 +253,8 @@ export function prespecRank(o: { title: unknown; work: unknown; classification: 
   if (o.classification === '즉시 검토' || matchFit(t, o.category as string | null, o.scope as string | null).direct || (PRE_FAC.test(t) && PRE_OPS.test(t))) return 2;
   return 1;
 }
+/** #233: 화면으로 보내는 원본 줄에서 규격서 앞부분(AI 판단 재료, 900자)은 뺌 — 화면은 쓰지 않음 */
+const leanRaw = (x: any) => (x?.pre_spec?.head ? { ...x, pre_spec: { ...x.pre_spec, head: undefined } } : x);
 /** #228: 의견 마감이 지나도 본공고가 수집될 때까지 '본공고 대기'로 진행 중에 남기는 날수(그 뒤에는 [전체]·[사전규격] 기록으로만) */
 const PRE_WAIT_DAYS = 60;
 
@@ -552,7 +554,9 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     const fromPre = new Map<string, any>(); for (const [pid, b] of mains) { const k = String(b.id ?? b.__id); if (!fromPre.has(k)) fromPre.set(k, rowOf.get(pid)); }
     const base = ownsJudge(t); const isPreSrc = (v: unknown) => /pre|사전/i.test(String(v ?? ''));
     const all = N.map((r) => { const id = String(r.id ?? r.__id); const w = byNotice.get(id); const p = P.get(id); const n0 = notice(r, cats); const why = todayReason(n0, r.first_seen_at, since, r.refound_at); const skipped = skips.hidden(r);
-      const fitOf = () => prespecRank({ title: n0.title, work: w ? pick(w, 'status') : null, classification: p?.classification ?? (n0.partner && pick(r, 'classification') === '즉시 검토' ? '중장기 영업리드' : pick(r, 'classification')), own: p?.classification, category: pick(r, 'bid_category', 'classification'), scope: pick(r, 'task_scope'), partner: n0.partner }, base);
+      const ruleFit = () => prespecRank({ title: n0.title, work: w ? pick(w, 'status') : null, classification: p?.classification ?? (n0.partner && pick(r, 'classification') === '즉시 검토' ? '중장기 영업리드' : pick(r, 'classification')), own: p?.classification, category: pick(r, 'bid_category', 'classification'), scope: pick(r, 'task_scope'), partner: n0.partner }, base);
+      // #233: 사전규격은 AI 판단(기본 회사만)이 있으면 관련도에 반영 — 관련 없음 → 먼 일(접음)
+      const preAi = isPreSrc(n0.source) ? aiOf(r.__orig ?? r, base) : null; const fitOf = () => aiRank(ruleFit(), preAi);
       // 234차: 처음 본 날이 오늘이어도 결과를 안 때(result_at)가 지난 메일 전이면(오래된 결과를 이제야 모은 것) 오늘 결과 묶음에 넣지 않음 — 당일 메일과 같은 기준
       const oldResult = isAwardResult(r) && since != null && Date.parse(String(r.result_at ?? '')) < since;
       // #232(데스크톱 12/05 '분류가 빈 46건'): 원래 영업관리에서 옮겨 온 공고(특히 사전규격)는 분류 칸이 비어 옴(원본이 분류하지 않음·옮길 때 진행 칸으로 빠짐) —
@@ -563,7 +567,7 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
         // #752: 면허 업체 협력이 필요한 공사 공고는 규칙이 붙인 '즉시 검토'를 검토(중장기)로 — 회사가 직접 바꾼 분류는 그대로
         classification: clsAuto ? initialClassification(r) : cls0, clsAuto, judgment: p?.representative_judgment ?? pick(r, 'representative_judgment'),
         // 대표 검수 10/20 ②: 입찰 상세(메모·다음 조치·원본) · #610 넘기기로 만든 리드면 카드에 [되돌리기]
-        workMemo: w ? pick(w, 'memo', 'note') : null, workNext: w ? day(pick(w, 'next_action_date', 'next_date', 'due_date')) : null, workLeadId: w?.lead_id ?? null, workHandoff: !!(w?.lead_id && pick(w, 'handoff_by')), raw: r.__orig ?? r,
+        workMemo: w ? pick(w, 'memo', 'note') : null, workNext: w ? day(pick(w, 'next_action_date', 'next_date', 'due_date')) : null, workLeadId: w?.lead_id ?? null, workHandoff: !!(w?.lead_id && pick(w, 'handoff_by')), raw: leanRaw(r.__orig ?? r),
         // 결정 15-35: 입찰 업무로 넘긴 공고 — 업무 열기·기한·결과·[되돌리기]
         workBid: w && pick(w, 'bid_task_id') ? { taskId: String(pick(w, 'bid_task_id')), due: pick(w, 'bid_due_auto'), dueTime: pick(w, 'bid_due_time'), result: pick(w, 'bid_result'), winner: pick(w, 'bid_winner'), amount: pick(w, 'bid_amount'), auto: !!pick(w, 'bid_result_auto'), contractTaskId: pick(w, 'bid_contract_task_id'), assignees: Array.isArray(w.assignees) ? w.assignees.length : 0 } : null,
         history: r.__history ?? null, ...(r.__liveId ? { liveNoticeId: String(r.__liveId) } : {}), ...relink(r), skipped, // 로컬 11/30: 진행 기록은 취소 게시에, 보이는 공고는 재공고(liveNoticeId)
@@ -577,7 +581,7 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
         pre: isPreSrc(n0.source) ? (() => { const mb = mains.get(id); const gone = /취소/.test(String(n0.status ?? '')) || !!(r.__history as { cancelDay?: string | null } | null)?.cancelDay;
           return { due: n0.close, wait: !mb && !gone && !!n0.close && n0.close < td && n0.close >= plus(-PRE_WAIT_DAYS),
             main: mb ? { id: String(mb.id ?? mb.__id), noticeNo: pick(mb, 'source_external_id', 'notice_no') ?? null, title: pick(mb, 'title') ?? null } : null,
-            rank: fitOf() }; })() : null,
+            rank: fitOf(), ...(preAi ? { ruleRank: ruleFit() } : {}) }; })() : null,
         // #228 보완: 입찰 카드도 관련도(사전규격과 같은 계산) — 진행 중 기본 순서에서 관심 사업에 맞는 것 먼저, 먼 일(0)은 접음
         near: fitOf(),
         fromPre: (() => { const f = fromPre.get(id); return f ? { id: String(f.id ?? f.__id), noticeNo: pick(f, 'source_external_id') ?? null, due: day(pick(f, 'deadline_at', 'close_at', 'deadline')) } : null; })() }; });
@@ -680,7 +684,7 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     // 규격서에서 본 관심 사업·운영 위탁 말(fit·direct)은 기본 회사 판정 규칙이라 다른 회사에는 쓰지 않음(그 회사는 자기 분류·사업 칩으로)
     for (const n of [...items, ...prespecSoon] as any[]) if (n.pre && !n.pre.judge) {
       const raw = n.raw ?? {}; const spec = raw.pre_spec && !base ? { ...raw.pre_spec, fit: null, direct: false, words: [] } : raw.pre_spec;
-      n.pre.judge = preJudge({ ...raw, pre_spec: spec ?? null, fit_business: base ? raw.fit_business : null }, { rank: n.pre.rank, partner: n.partner, bizNames: (n.businesses ?? []).map((b: { name: string }) => b.name), quals: quals ?? null, eligText: n.elig?.text ?? null });
+      n.pre.judge = preJudge({ ...raw, pre_spec: spec ?? null, fit_business: base ? raw.fit_business : null }, { rank: n.pre.ruleRank ?? n.pre.rank, partner: n.partner, bizNames: (n.businesses ?? []).map((b: { name: string }) => b.name), quals: quals ?? null, eligText: n.elig?.text ?? null, ai: aiOf(raw, base) });
     }
     // #228 개수 표시 '입찰 21 + 사전규격 n' — wait = 본공고 대기, low = 먼 일(접음)
     const openSplit = tab === 'open' ? { bids: items.filter((n) => !n.pre).length, prespec: items.filter((n) => !!n.pre).length, wait: items.filter((n) => n.pre?.wait && n.near !== 0).length, low: items.filter((n) => n.near === 0).length } : null;

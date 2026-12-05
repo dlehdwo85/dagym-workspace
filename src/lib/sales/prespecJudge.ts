@@ -14,7 +14,18 @@ export type PreSpec = {
   /** 걸릴 자격·면허(규칙으로 뽑은 항목) · 자격 문장 원문(회사 자격 표와 대조할 때) */ quals: string[]; qualText: string | null; qualFrom: 'section' | 'sentences' | null;
   /** 규격서에서 읽은 예산(원) — 원천 배정예산 칸이 비었을 때 · 계약(사업) 기간 */ budget: number | null; period: string | null;
   /** 글을 못 뽑은 까닭(첨부 없음·사진으로만·받기 실패) */ error: string | null;
+  /** #233: 규격서 앞부분(사업 목적·과업 개요, 900자까지) — AI 관련 판단에 줌. 예전에 읽은 줄은 없음(정기 실행이 한 번 다시 읽음) */ head?: string | null;
 };
+/**
+ * #233(데스크톱 12/05 — 대표 "사전규격도 AI가 판단해서 우리와 관련이 있는지 확인 해주세요"): 규칙이 '할 수 있는 일·검토 필요'로 본 사전규격만
+ * 빠른 모델로 한 번 더 본 결과(공용 공고 줄 pre_ai — 기본 회사 기준). related = 관련 있음/없음 · reason = 까닭 한 줄 · biz = 맞는 관심 사업
+ */
+export type PreAi = { sig: string; at: string; related: boolean | null; biz: string | null; reason: string | null; model?: string; usd?: number; error?: string; skip?: string; tries: number };
+/** 판단에 쓸 AI 결과 — 관련 있음/없음이 정해진 것만, 기본 회사만(다른 회사에는 공용 줄의 AI 판단을 쓰지 않음) */
+export const aiOf = (row: Record<string, any> | null | undefined, base: boolean): PreAi | null =>
+  base && row?.pre_ai && typeof row.pre_ai.related === 'boolean' ? (row.pre_ai as PreAi) : null;
+/** 관련도에 AI 반영 — 관련 없음 → 0(먼 일로 접음) · 관련 있음인데 규칙이 먼 일 → 1 */
+export const aiRank = (rank: 0 | 1 | 2, ai: PreAi | null | undefined): 0 | 1 | 2 => (ai?.related === false ? 0 : ai?.related === true && rank === 0 ? 1 : rank);
 
 const one = (s: string) => s.replace(/\s+/g, ' ').trim();
 /** 규격서에는 '참가자격' 절이 없는 것이 보통 — 자격·면허·인력·실적 말이 든 문장만 모아 항목을 뽑음(주소·과업 설명 속 낱말을 덜 잡게) */
@@ -48,30 +59,43 @@ export function specOf(text: string, row: { title?: unknown; bid_category?: unkn
   const sec = eligibilitySection(t); const sent = sec ? null : qualSentences(t);
   const items = eligibilityItems(sec ?? sent).filter((x) => sec || !['region', 'briefing', 'joint'].includes(x.k)); // 문장만 모은 것은 주소·현장설명 말을 자격으로 보지 않음
   return { fit: f.fit, words: f.matched.slice(0, 6), direct: f.direct || DIRECT_OPS.test(head), quals: items.map((x) => x.label).slice(0, 5), qualText: (sec ?? sent)?.slice(0, 1500) ?? null, qualFrom: sec ? 'section' : sent ? 'sentences' : null,
-    budget: budgetOf(t), period: periodOf(t) };
+    budget: budgetOf(t), period: periodOf(t), head: head.trim().slice(0, 900) || null };
 }
 
 export type PreCan = 'yes' | 'check' | 'partner' | 'gap' | 'far';
 export type PreJudge = { biz: string | null; can: PreCan; canLabel: string; quals: string[]; gaps: string[]; budget: number | null; budgetFrom: 'source' | 'spec' | null; period: string | null; basis: string; read: boolean; line: string;
-  /** 카드용 — 원천 배정예산은 카드에 따로 한 줄이 있어 뺌(규격서에서 읽은 예산만 '규격서 예산') */ cardLine: string };
+  /** 카드용 — 원천 배정예산은 카드에 따로 한 줄이 있어 뺌(규격서에서 읽은 예산만 '규격서 예산') */ cardLine: string;
+  /** #233: AI 가 한 번 더 본 결과(있으면) · rule = 규칙 판단이 AI 와 갈렸을 때 규칙의 판단 */ ai: { related: boolean; reason: string | null } | null; rule: string | null };
 const won = (n: number) => (n >= 1e8 ? `${(n / 1e8).toFixed(1).replace(/\.0$/, '')}억 원` : n >= 1e4 ? `${Math.round(n / 1e4).toLocaleString('ko-KR')}만 원` : `${n.toLocaleString('ko-KR')}원`);
 const numOf = (v: unknown) => { if (v == null || v === '') return null; const n = Number(String(v).replace(/[,\s원]/g, '')); return Number.isFinite(n) && n > 0 ? n : null; };
 /**
  * 한 줄 판단 — rank(관련도: 2 맞음 · 1 보통 · 0 먼 일, 제목·분류 규칙) + 면허 협력(partner) + 규격서 재료(pre_spec) + 회사 자격 표.
  *  먼 일 → '먼 일(관련 낮음)' · 면허 업체 협력 → '면허 업체와 함께' · 자격 모자람 → '자격 모자람: …' · 맞음(또는 규격서에 운영·위탁 말) → '할 수 있는 일' · 그 밖 → '검토 필요'
  */
-export function preJudge(row: Record<string, any>, o: { rank: 0 | 1 | 2; partner?: string | null; bizNames?: string[]; quals?: CompanyQuals | null; eligText?: string | null }): PreJudge {
+const labelOf = (can: PreCan, gaps: string[]) => (can === 'far' ? '먼 일(관련 낮음)' : can === 'partner' ? '면허 업체와 함께 해야 함' : can === 'gap' ? `자격 모자람: ${gaps.join(' · ')}` : can === 'yes' ? '우리가 할 수 있는 일' : '검토 필요');
+export const AI_FAR_LABEL = '관련 없음(AI 판단)';
+/** o.rank = 규칙 관련도(AI 반영 전) · o.ai = AI 판단(aiOf — 기본 회사만). 규칙과 AI 가 갈리면 AI 쪽을 보여 주고 근거에 '규칙은 ○○' */
+export function preJudge(row: Record<string, any>, o: { rank: 0 | 1 | 2; partner?: string | null; bizNames?: string[]; quals?: CompanyQuals | null; eligText?: string | null; ai?: PreAi | null }): PreJudge {
   const s = (row.pre_spec ?? null) as PreSpec | null; const read = !!s && !s.error;
   const quals = read ? s!.quals : [];
   const gaps = qualGaps(read ? s!.qualText ?? o.eligText ?? null : o.eligText ?? null, o.quals ?? null);
   const src = numOf(row.budget_amount) ?? numOf(row.estimated_amount); const budget = src ?? (read ? s!.budget : null);
-  const biz = (o.bizNames?.length ? o.bizNames.join('·') : null) ?? (row.fit_business ? String(row.fit_business) : null) ?? (read && s!.fit ? s!.fit : null);
-  const can: PreCan = o.rank === 0 && !(read && s!.direct && s!.fit) ? 'far' : o.partner ? 'partner' : gaps.length ? 'gap' : o.rank === 2 || (read && s!.direct && !!s!.fit) ? 'yes' : 'check';
-  const canLabel = can === 'far' ? '먼 일(관련 낮음)' : can === 'partner' ? '면허 업체와 함께 해야 함' : can === 'gap' ? `자격 모자람: ${gaps.join(' · ')}` : can === 'yes' ? '우리가 할 수 있는 일' : '검토 필요';
-  const basis = read ? `규격서 읽음${s!.files.length ? `(${s!.files[0]}${s!.files.length > 1 ? ` 외 ${s!.files.length - 1}` : ''})` : ''}`
+  const ai = o.ai && typeof o.ai.related === 'boolean' ? o.ai : null; const aiFar = ai?.related === false;
+  const biz = aiFar ? null : (o.bizNames?.length ? o.bizNames.join('·') : null) ?? (row.fit_business ? String(row.fit_business) : null) ?? (ai?.biz || null) ?? (read && s!.fit ? s!.fit : null);
+  const ruleCan: PreCan = o.rank === 0 && !(read && s!.direct && s!.fit) ? 'far' : o.partner ? 'partner' : gaps.length ? 'gap' : o.rank === 2 || (read && s!.direct && !!s!.fit) ? 'yes' : 'check';
+  // AI 관련 없음 → 먼 일(관련 없음) · AI 관련 있음 → 규칙의 '검토 필요·먼 일'을 '할 수 있는 일'로(면허 협력·자격 모자람은 규칙 그대로)
+  const can: PreCan = !ai ? ruleCan : aiFar ? 'far' : ruleCan === 'check' || ruleCan === 'far' ? 'yes' : ruleCan;
+  const canLabel = aiFar ? AI_FAR_LABEL : labelOf(can, gaps);
+  const rule = ai && can !== ruleCan ? labelOf(ruleCan, gaps) : null;
+  const reason = ai?.reason ? String(ai.reason) : null;
+  const basis0 = read ? `규격서 읽음${s!.files.length ? `(${s!.files[0]}${s!.files.length > 1 ? ` 외 ${s!.files.length - 1}` : ''})` : ''}`
     : s?.error ? `규격서 ${s.error} — 제목·분류로 판단` : '규격서 읽기 전 — 제목·분류로 판단';
+  const basis = [basis0, ai && !aiFar && reason ? `AI: ${reason}` : null, rule ? `규칙은 '${rule}'` : null].filter(Boolean).join(' · ');
   const qualPart = quals.length ? `자격 ${quals.join(' · ')}` : read ? '자격·면허 말 없음(본공고 때 확인)' : null;
-  const line = [biz, canLabel, can === 'gap' ? null : qualPart, budget ? `배정예산 ${won(budget)}` : null, read ? s!.period : null].filter(Boolean).join(' · ');
-  const cardLine = [biz, canLabel, can === 'gap' ? null : qualPart, !src && budget ? `규격서 예산 ${won(budget)}` : null, read ? s!.period : null].filter(Boolean).join(' · ');
-  return { biz, can, canLabel, quals, gaps, budget, budgetFrom: src ? 'source' : budget ? 'spec' : null, period: read ? s!.period : null, basis, read, line, cardLine };
+  const line = aiFar ? [canLabel, reason, budget ? `배정예산 ${won(budget)}` : null].filter(Boolean).join(' · ')
+    : [biz, canLabel, can === 'gap' ? null : qualPart, budget ? `배정예산 ${won(budget)}` : null, read ? s!.period : null].filter(Boolean).join(' · ');
+  const cardLine = aiFar ? [canLabel, reason].filter(Boolean).join(' · ')
+    : [biz, canLabel, can === 'gap' ? null : qualPart, !src && budget ? `규격서 예산 ${won(budget)}` : null, read ? s!.period : null].filter(Boolean).join(' · ');
+  return { biz, can, canLabel, quals, gaps, budget, budgetFrom: src ? 'source' : budget ? 'spec' : null, period: read ? s!.period : null, basis, read, line, cardLine,
+    ai: ai ? { related: ai.related as boolean, reason } : null, rule };
 }
