@@ -1160,7 +1160,11 @@ export async function moveFiles(u: SessionUser, i: z.infer<typeof moveInput>) {
  * #230(데스크톱 12/05 — 현장 사진이 팀 폴더에 수십 장이라 한 장씩 [수정]으로 태그 넣기는 어려움): 고른 사진 여러 장에 '광고참고' 표시 넣기·빼기.
  * 권한은 태그 고치기와 같음(자료실 편집 + 자료 정리 + 그 자료를 정리할 수 있는 사람 · 회사 공통은 폴더 편집). 태그와 바꾼 때만 고침 —
  * '정리 필요'·AI 정리 제안은 그대로(사람이 폴더·태그를 확인한 게 아니므로). 사진(jpg·png·webp)이 아닌 것·기밀·내 파일(광고 참고 후보가 아님)은 건너뜀
+ * #231(데스크톱 12/05 운영 확인 뒤 권고 — '보이는 자료 모두 선택' 뒤 한 번에 넣으면 얼굴 나온 사진·기밀 후보·비밀번호 화면 사진이 함께 들어감):
+ * 표시를 넣을 때(on)는 ① 얼굴 · 동의 확인 사진 ② 기밀 후보(#197 옮긴 자료 · 이름·본문 규칙 제안을 아직 확인 안 함) ③ 이름·설명·사진 속 글자에 기밀 단어가 있는 사진도
+ * 건너뛰고, 건너뛴 까닭(kind)을 돌려줘 화면이 까닭별 장수를 알림. 동의를 확인한 얼굴 사진은 그 사진의 [수정]에서 하나씩 태그를 넣음(사람이 한 장씩 보고 고르므로 막지 않음). 빼기(off)는 언제나 됨
  */
+export type AdRefSkip = 'type' | 'conf' | 'mine' | 'skipmark' | 'faces' | 'cand' | 'word' | 'perm';
 export const adRefInput = z.object({ ids: z.array(z.string().uuid()).min(1).max(200), on: z.boolean() });
 export async function adRefFiles(u: SessionUser, i: z.infer<typeof adRefInput>) {
   await requireMenu(u, 'library', 'edit');
@@ -1169,16 +1173,24 @@ export async function adRefFiles(u: SessionUser, i: z.infer<typeof adRefInput>) 
   const { LOOK_TAG } = await import('./mktAutoVisual');
   const sql = db();
   const isRef = (t: string) => String(t).replace(/\s+/g, '') === LOOK_TAG;
-  const done: string[] = []; const skipped: { id: string; reason: string }[] = [];
+  const words = i.on ? await confWords(tenantOf(u)) : [];
+  const skip = (kind: AdRefSkip, msg: string) => Object.assign(badRequest(msg), { kind });
+  const done: string[] = []; const skipped: { id: string; kind: AdRefSkip; reason: string }[] = [];
   for (const id of [...new Set(i.ids)]) {
     try {
       const f = await loadLibraryFile(u, id, 'meta');
-      if (!PHOTO_MIME.includes(String(f.mime_type))) throw badRequest('사진(jpg·png·webp)만 광고 참고로 표시할 수 있습니다');
-      if (f.effective_security === 'confidential' || f.security === 'confidential') throw badRequest('기밀 자료는 광고 참고로 쓰지 않습니다');
-      if (f.scope === 'mine') throw badRequest('내 파일은 광고 참고 후보가 아닙니다 — 회사 공통이나 부서·팀 폴더로 옮긴 뒤 표시해 주세요');
-      if (i.on && markedSkip(f.tags)) throw badRequest("'쓰지않음' 표시가 있는 사진입니다 — 그 표시를 먼저 빼 주세요");
+      if (!PHOTO_MIME.includes(String(f.mime_type))) throw skip('type', '사진(jpg·png·webp)만 광고 참고로 표시할 수 있습니다');
+      if (f.effective_security === 'confidential' || f.security === 'confidential') throw skip('conf', '기밀 자료는 광고 참고로 쓰지 않습니다');
+      if (f.scope === 'mine') throw skip('mine', '내 파일은 광고 참고 후보가 아닙니다 — 회사 공통이나 부서·팀 폴더로 옮긴 뒤 표시해 주세요');
+      if (i.on && markedSkip(f.tags)) throw skip('skipmark', "'쓰지않음' 표시가 있는 사진입니다 — 그 표시를 먼저 빼 주세요");
       await assertManageFile(u, f);
       if (f.created_by !== u.id && (f.scope ?? 'company') === 'company') await requireFolder(u, f.folder, 'edit');
+      if (i.on) { // #231 여러 장 한 번에 넣을 때만 — 사람이 한 장씩 볼 사진
+        const v = (f.vision && typeof f.vision === 'object' ? f.vision : {}) as { faces?: boolean; text?: string; caption?: string };
+        if (v.faces === true) throw skip('faces', "얼굴이 나온 사진입니다 — 촬영·게시 동의를 확인했다면 그 사진의 [수정]에서 '광고참고' 태그를 하나씩 넣어 주세요");
+        if (f.conf_candidate || (f.security_suggested === 'confidential' && !f.security_confirmed)) throw skip('cand', "'기밀 후보' 자료입니다 — 대표가 등급을 정하거나 후보 표시를 지운 뒤 표시해 주세요");
+        if (ruleSecurity(`${f.title ?? ''} ${f.file_name ?? ''} ${f.description ?? ''} ${v.text ?? ''} ${v.caption ?? ''}`, words)) throw skip('word', '이름·설명이나 사진 속 글자에 기밀 단어(비밀번호·계좌 등)가 있어 광고 참고로 쓰지 않습니다');
+      }
       const cur: string[] = f.tags ?? [];
       const has = cur.some(isRef);
       if (i.on === has) { done.push(id); continue; } // 이미 그 상태
@@ -1186,7 +1198,7 @@ export async function adRefFiles(u: SessionUser, i: z.infer<typeof adRefInput>) 
       await sql`update library_files set tags = ${tags}, updated_at = now() where id = ${id} and tenant = ${tenantOf(u)}`;
       await (await import('./log')).audit(sql, u.id, 'library.adref_set', 'library_file', id, { on: i.on }, null);
       done.push(id);
-    } catch (e: any) { skipped.push({ id, reason: String(e?.message ?? '실패') }); }
+    } catch (e: any) { skipped.push({ id, kind: (e?.kind as AdRefSkip) ?? 'perm', reason: String(e?.message ?? '실패') }); }
   }
   return { done: done.length, skipped };
 }

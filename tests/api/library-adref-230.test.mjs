@@ -1,6 +1,7 @@
 // #230(데스크톱 12/05 — 현장 사진이 팀 폴더에 수십 장이라 한 장씩 [수정]으로 태그 넣기는 어려움): 자료실에서 고른 사진 여러 장에 '광고참고' 표시 넣기·빼기
 // 권한은 태그 고치기와 같음(자료 정리 권한 없으면 처음부터 403) · 다른 회사 자료는 없는 것처럼 · 사진이 아닌 것·기밀·내 파일·'쓰지않음' 사진은 건너뜀
 // 태그와 바꾼 때만 고침('정리 필요'·AI 정리 제안은 그대로) · 같은 표시 두 번 넣지 않음 · 빼기는 띄어 쓴 '광고 참고'도 뺌 · 감사 기록
+// #231(데스크톱 12/05 권고): 넣을 때는 얼굴 · 동의 확인·기밀 후보·기밀 단어 사진도 건너뛰고 까닭(kind)을 돌려줌
 // 사람 이름·회사 이름은 시험 자료의 지어낸 이름
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,6 +53,8 @@ describe('#230 자료실 광고 참고 여러 장 표시', () => {
     const why = Object.fromEntries(r.skipped.map((s) => [s.id, s.reason]));
     assert.match(why[F.gif], /사진\(jpg·png·webp\)만/); assert.match(why[F.txt], /사진\(jpg·png·webp\)만/);
     assert.match(why[F.conf], /기밀/); assert.match(why[F.mine], /내 파일/); assert.match(why[F.skip], /쓰지않음/);
+    const kind = Object.fromEntries(r.skipped.map((s) => [s.id, s.kind])); // #231 화면이 까닭별 장수를 세는 값
+    assert.deepEqual([kind[F.gif], kind[F.txt], kind[F.conf], kind[F.mine], kind[F.skip]], ['type', 'type', 'conf', 'mine', 'skipmark']);
     assert.ok((await tags(F.p1)).includes('광고참고')); assert.ok((await tags(F.p2)).includes('광고참고'));
     for (const id of [F.gif, F.txt, F.conf, F.mine, F.skip]) assert.ok(!(await tags(id)).includes('광고참고'), `건너뛴 것은 그대로 ${id}`);
     const [p1] = await sql`select needs_review, organize_preview from library_files where id = ${F.p1}`;
@@ -81,7 +84,7 @@ describe('#230 자료실 광고 참고 여러 장 표시', () => {
     const team = (await ctx.owner.ok('POST', '/api/teams', { name: '시험 현장부', kind: 'dept', members: [{ userId: ctx.ownerId, lead: true }] })).id;
     F.team = await photo(ctx.owner, '현장팀 사진.jpg', { scope: 'team', teamId: team });
     const r = await (await adRef(s, [F.p1, F.team], true)).body;
-    assert.equal(r.done, 1, JSON.stringify(r)); assert.deepEqual(r.skipped.map((x) => x.id), [F.team]);
+    assert.equal(r.done, 1, JSON.stringify(r)); assert.deepEqual(r.skipped.map((x) => x.id), [F.team]); assert.equal(r.skipped[0].kind, 'perm');
     assert.ok((await tags(F.p1)).includes('광고참고')); assert.ok(!(await tags(F.team)).includes('광고참고'), '그 팀 구성원이 아니면 못 함');
     // 대표는 팀 사진도 됨(부서·팀 현장 사진도 광고 참고 후보)
     assert.equal((await (await adRef(ctx.owner, [F.team], true)).body).done, 1);
@@ -90,7 +93,7 @@ describe('#230 자료실 광고 참고 여러 장 표시', () => {
 
   test('다른 회사 사진은 없는 것처럼(건너뜀·그대로) · 다른 회사에서 우리 사진도 · 잘못된 값 400', async () => {
     const r = await (await adRef(ctx.owner, [other.p], true)).body;
-    assert.equal(r.done, 0); assert.match(r.skipped[0].reason, /자료가 없습니다/);
+    assert.equal(r.done, 0); assert.match(r.skipped[0].reason, /자료가 없습니다/); assert.equal(r.skipped[0].kind, 'perm');
     assert.ok(!(await tags(other.p)).includes('광고참고'));
     const back = await (await adRef(other.c, [F.p2], true)).body;
     assert.equal(back.done, 0); assert.match(back.skipped[0].reason, /자료가 없습니다/);
@@ -98,6 +101,40 @@ describe('#230 자료실 광고 참고 여러 장 표시', () => {
     assert.equal((await adRef(ctx.owner, [], true)).status, 400, '빈 목록');
     assert.equal((await adRef(ctx.owner, ['abc'], true)).status, 400, '모양이 틀린 id');
     assert.equal((await ctx.owner.req('POST', '/api/library/ad-ref', { ids: [F.p1] })).status, 400, 'on 빠짐');
+  });
+
+  test('#231 넣을 때: 얼굴·기밀 후보(옮긴 자료·규칙 제안 미확인)·기밀 단어(사진 속 글자) 사진은 건너뜀(까닭) · 등급 확인·후보 표시 지우면 됨 · 한 장씩 [수정]과 빼기는 됨', async () => {
+    const dir = { folder: '운영/현장 사진' };
+    const [{ tenant }] = await sql`select tenant from library_files where id = ${F.p1}`;
+    const [mv] = await sql`insert into library_folder_moves (tenant, created_by, folder, from_scope, to_scope) values (${tenant}, ${ctx.ownerId}, '운영', 'company', 'team') returning id`;
+    const face = await photo(ctx.owner, '로비 안내 데스크.jpg', dir);
+    await sql`update library_files set vision = ${sql.json({ kind: 'photo', faces: true, people: 1 })} where id = ${face}`;
+    const cand = await photo(ctx.owner, '기구 배치.jpg', dir);
+    await sql`update library_files set conf_candidate = ${mv.id} where id = ${cand}`;
+    const sugg = await photo(ctx.owner, '락커 구역.jpg', dir);
+    await sql`update library_files set security_suggested = 'confidential', security_confirmed = false where id = ${sugg}`;
+    const word = await photo(ctx.owner, '골프 시뮬레이터 화면.jpg', dir);
+    await sql`update library_files set security_suggested = null, vision = ${sql.json({ kind: 'photo', text: '관리자 비밀번호 0000', caption: '시뮬레이터 설정 화면' })} where id = ${word}`;
+    const ok = await photo(ctx.owner, '스트레칭 구역.jpg', dir);
+    const r = await (await adRef(ctx.owner, [face, cand, sugg, word, ok], true)).body;
+    assert.equal(r.done, 1, JSON.stringify(r));
+    const k = Object.fromEntries(r.skipped.map((s) => [s.id, s]));
+    assert.equal(k[face].kind, 'faces'); assert.match(k[face].reason, /얼굴이 나온 사진.*\[수정\]/);
+    assert.equal(k[cand].kind, 'cand'); assert.equal(k[sugg].kind, 'cand'); assert.match(k[cand].reason, /기밀 후보/);
+    assert.equal(k[word].kind, 'word'); assert.match(k[word].reason, /기밀 단어/);
+    for (const id of [face, cand, sugg, word]) assert.ok(!(await tags(id)).includes('광고참고'), `건너뛴 사진은 그대로 ${id}`);
+    assert.ok((await tags(ok)).includes('광고참고'));
+    // 대표가 등급을 확인하면(같은 등급 저장 = 확인) · 후보 표시를 지우면 됨
+    await ctx.owner.ok('PATCH', `/api/library/${sugg}`, { security: 'internal' });
+    await sql`update library_files set conf_candidate = null where id = ${cand}`;
+    const again = await (await adRef(ctx.owner, [sugg, cand], true)).body;
+    assert.equal(again.done, 2, JSON.stringify(again));
+    // 얼굴 사진: 동의를 확인했다면 한 장씩 [수정]에서 넣음(막지 않음) · 여러 장 빼기는 언제나
+    await ctx.owner.ok('PATCH', `/api/library/${face}`, { tags: ['광고참고'] });
+    assert.ok((await tags(face)).includes('광고참고'));
+    const off = await (await adRef(ctx.owner, [face, word], false)).body;
+    assert.equal(off.done, 2, JSON.stringify(off));
+    assert.ok(!(await tags(face)).includes('광고참고'));
   });
 
   test('목록에 표시가 보임(#광고참고)', async () => {
