@@ -4,7 +4,8 @@
 import { sha256 } from '../crypto';
 import { db } from '../db';
 import { extractTextResult, unzip } from '../textExtract';
-import { aiLongDue, apiExtra, commonOnly, docDeadline, eligibilityItems, eligibilityLine, eligibilitySection, jsonSafe, lineOf, needsAiItems, SEC_LONG, SEC_MAX, textSig, type EligAi, type EligItem } from './eligibilityText';
+import { aiLongDue, apiExtra, commonOnly, docDeadline, eligibilityItems, eligibilityLine, eligibilitySection, isPrespecRow, jsonSafe, lineOf, needsAiItems, SEC_LONG, SEC_MAX, textSig, type EligAi, type EligItem } from './eligibilityText';
+import { specOf, type PreSpec } from './prespecJudge';
 import { visionRead, type PhotoDoc } from './eligibilityVision';
 import { sourceFiles, type SrcFile } from './files';
 
@@ -62,6 +63,15 @@ export function rankFiles(files: SrcFile[]): SrcFile[] {
   };
   return files.map((f, i) => ({ f, i, s: score(f) })).sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.f);
 }
+/** #232: 사전규격은 규격서(사전규격서·제안요청서·과업지시서·사양서)부터 — 공고문 순위의 '과업·제안요청 −2'를 쓰지 않음 */
+const SPEC_NAME = /규격|제안\s*요청|과업|사양|시방|사업\s*(?:계획|설명|개요)|요구\s*사항/;
+export function rankSpecFiles(files: SrcFile[]): SrcFile[] {
+  const score = (f: SrcFile) => {
+    const n = String(f.name ?? ''); const ext = /\.([a-z0-9]{1,5})$/i.exec(n)?.[1]?.toLowerCase() ?? '';
+    return (SPEC_NAME.test(n) ? 3 : 0) + (/공고/.test(n) ? 1 : 0) - (/양식|서식|서약|위임|확약|청렴|별지/.test(n) ? 2 : 0) + (/^(hwp|hwpx|pdf|docx|txt)$/.test(ext) ? 1 : 0) - (/^(jpe?g|png|gif|bmp|tiff?|zip|7z|egg|alz|xlsx?|pptx?)$/.test(ext) ? 5 : 0);
+  };
+  return files.map((f, i) => ({ f, i, s: score(f) })).sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.f);
+}
 /** 글 → 저장할 결과(절·항목·한 줄). 절이 없으면 null */
 export function eligibilityOf(text: string | null | undefined, r: Row = {}): { text: string; items: EligItem[]; line: string } | null {
   const sec = eligibilitySection(text); if (!sec) return null;
@@ -87,7 +97,9 @@ export async function readEligibility(id: string, opt: { maxFiles?: number; visi
   const src = await noticeFiles(id).catch((e) => ({ files: [] as SrcFile[], bid: null, listError: String((e as Error)?.message ?? e).slice(0, 80) }));
   const [r1] = await sql<{ row: Row }[]>`select row from sales_src_rows where scope = 'global' and tbl = 'procurement_notices' and src_id = ${id}`; // K-apt 목록을 읽으면 첨부 칸이 바뀜
   const row = r1?.row ?? r0.row; const prev = (row.eligibility ?? null) as Eligibility | null;
-  const files = rankFiles(src?.files ?? []).slice(0, opt.maxFiles ?? 3);
+  // #232: 사전규격은 규격서를 읽어 판단 재료(pre_spec)까지 — 규칙만(사진 공고문 AI 읽기·AI 항목 정리 안 함, 건당 0원)
+  const pre = isPrespecRow(row); const texts: { name: string; text: string }[] = [];
+  const files = (pre ? rankSpecFiles : rankFiles)(src?.files ?? []).slice(0, opt.maxFiles ?? 3);
   let found: { text: string; items: EligItem[]; line: string } | null = null; let used: SrcFile | null = null; let tried: SrcFile | null = null; const errs: string[] = [];
   let full: string | null = null; // 264차: 절을 찾은 공고문 글 전체(잘린 절을 더 길게 다시 자를 때)
   const needDl = needsDocDeadline(row); let dl: { at: string; label: string } | null = null; // 259차
@@ -103,6 +115,7 @@ export async function readEligibility(id: string, opt: { maxFiles?: number; visi
       else { const got = await fetchFile(f.url, f.name, { bid: src?.bid ?? null }); const x = await extractTextResult(got.data, got.fileName, got.mime); text = x.text; terr = x.text ? null : fileErr(x.error, got.data, got.fileName); f.name = f.name ?? got.fileName;
         if (terr === PHOTO_ONLY && !photo) photo = { f, doc: { data: got.data, fileName: got.fileName, mime: got.mime } }; }
       if (!text) { errs.push(terr ?? '본문 글자 없음'); continue; }
+      texts.push({ name: String(f.name ?? '첨부'), text });
       if (needDl && !dl) dl = docDeadline(text, row.posted_date ? String(row.posted_date) : null);
       docText ??= text; // 대표 11/27(로컬 7·8): 현장설명 필수·서로 다른 값
       found = eligibilityOf(text, row); used = f;
@@ -119,7 +132,7 @@ export async function readEligibility(id: string, opt: { maxFiles?: number; visi
       let text = d.text;
       if (!text && d.key) { const { getObject } = await import('../storage'); const buf = await getObject(d.key); const x = await extractTextResult(buf, d.name, d.mime ?? 'application/octet-stream'); text = x.text; if (!text) { errs.push(`${d.name}: ${fileErr(x.error, buf, d.name)}`); continue; } }
       if (!text) { errs.push(`${d.name}: 글 없음`); continue; }
-      tried = tried ?? { url: d.url, name: d.name };
+      tried = tried ?? { url: d.url, name: d.name }; texts.push({ name: d.name, text });
       if (needDl && !dl) dl = docDeadline(text, row.posted_date ? String(row.posted_date) : null);
       docText ??= text;
       found = eligibilityOf(text, row);
@@ -133,7 +146,7 @@ export async function readEligibility(id: string, opt: { maxFiles?: number; visi
     visionUsd = prev!.visionUsd;
     if (prev!.text) { found = { text: prev!.text, items: eligibilityItems(prev!.text), line: lineOf(prev!.text, row) }; used = photo.f; by = 'vision'; }
     else errs.push('사진에서도 참가자격 절을 못 찾음');
-  } else if (!found && photo && opt.vision !== false) {
+  } else if (!found && photo && opt.vision !== false && !pre) {
     try {
       const v = await visionRead(photo.doc, String(row.title ?? ''));
       if ('skip' in v) { visionSkip = true; errs.push(`AI 사진 읽기 안 함: ${v.skip}`); }
@@ -158,7 +171,7 @@ export async function readEligibility(id: string, opt: { maxFiles?: number; visi
     readAt: new Date().toISOString(), sig: sigNow, ldocs, tries: found ? 0 : visionDone || visionBefore ? 3 : visionSkip ? prevTries : prevTries + 1, // 사진 읽기를 한 공고는 첨부가 바뀔 때까지 다시 안 함 · 설정 이유로 건너뛴 것은 세지 않음
     ...(by ? { by } : {}), ...(visionUsd != null ? { visionUsd } : {}), ...(needDl ? { dl: { at: dl?.at ?? null, label: dl ? jsonSafe(dl.label) : null } } : {}) };
   // 262차: 규칙으로 항목을 못 뽑은 절은 빠른 AI 로 정리(같은 절이면 전에 정리한 것을 그대로 — 다시 부르지 않음)
-  if (out.text && needsAiItems(out.text)) {
+  if (out.text && needsAiItems(out.text) && !pre) {
     const keep = prev?.ai && prev.ai.sig === textSig(out.text) ? prev.ai : null;
     const { aiItemsDue, aiItemsFor } = await import('./eligibilityAi');
     // 264차: 절이 1,500자에서 잘렸으면 공고문 글에서 4,000자까지 다시 잘라 AI 에(전에 짧은 절로 정리했으면 한 번 다시)
@@ -176,7 +189,12 @@ export async function readEligibility(id: string, opt: { maxFiles?: number; visi
   // 259차: 공고문에서 제출 마감을 찾으면 마감으로(deadline_src 'doc' — 다음 수집의 임시 마감이 덮지 않음, API 에 진짜 입찰 마감이 오면 그것으로)
   const dlPatch = dl ? { deadline_at: dl.at, deadline_src: 'doc', doc_deadline_label: jsonSafe(dl.label) } : {};
   const dp = docText ? (await import('./bodyFit')).docPatch(docText) : {}; const docP = Object.fromEntries(Object.entries(dp).map(([k, v]) => [k, typeof v === 'string' ? jsonSafe(v) : Array.isArray(v) ? v.map((x) => jsonSafe(String(x))) : v]));
-  await sql`update sales_src_rows set row = row || ${sql.json({ eligibility: out, ...dlPatch, ...docP } as never)}::jsonb where scope = 'global' and tbl = 'procurement_notices'
+  // #232: 사전규격 판단 재료 — 읽은 규격서 글(최대 3개)을 합쳐 규칙으로. 못 읽었으면 까닭만(카드는 '제목·분류로 판단')
+  const specErr = texts.length ? null : !files.length && !local.length ? '첨부 없음' : photo ? '사진(스캔)으로만 됨' : errs.some((x) => /못 받음/.test(x)) ? '못 받음' : '글 없음';
+  const spec: { pre_spec?: PreSpec } = pre ? { pre_spec: (() => { const all = texts.map((x) => x.text).join('\n\n').slice(0, 80000); const sp = all ? specOf(all, row) : null;
+    return { at: new Date().toISOString(), sig: sigNow, files: texts.map((x) => jsonSafe(x.name)).slice(0, 3), fit: sp?.fit ?? null, words: (sp?.words ?? []).map((w) => jsonSafe(w)), direct: !!sp?.direct,
+      quals: (sp?.quals ?? []).map((q) => jsonSafe(q)), qualText: jsonSafe(sp?.qualText ?? null), qualFrom: sp?.qualFrom ?? null, budget: sp?.budget ?? null, period: sp?.period ?? null, error: specErr }; })() } : {};
+  await sql`update sales_src_rows set row = row || ${sql.json({ eligibility: out, ...dlPatch, ...docP, ...spec } as never)}::jsonb where scope = 'global' and tbl = 'procurement_notices'
     and (src_id = ${id} ${st && ext ? sql`or (row->>'source_type' = ${st} and row->>'source_external_id' = ${ext})` : sql``})`; // synced_at 은 그대로(메일 '고침'으로 안 셈)
   await noteElig(sql, id, String(row.title ?? ''), { vision: visionStop ? 'stop' : visionDone ? 'done' : null, stopErr: visionStop, ai: out.ai });
   return out;
@@ -213,6 +231,7 @@ export function eligibilityDue(r: Row, now = Date.now(), ldocIds?: string[]): bo
   const e = r.eligibility as Eligibility | undefined;
   if (!e) return true;
   if (e.sig !== filesSig(r)) return true;
+  if (isPrespecRow(r) && !r.pre_spec) return true; // #232: 판단 재료를 만들기 전에 읽은 사전규격 — 한 번 다시(규칙만)
   if (ldocIds?.some((x) => !(e.ldocs ?? []).includes(x))) return true; // 350차 #938 ①·④: 자료실 사본·업무 첨부에 공고문이 새로 생김
   if (needsDocDeadline(r) && !e.dl) return true; // 259차: 입찰 마감이 없는 공고는 공고문 제출 마감을 한 번 찾아봄(예전에 읽은 공고도)
   if (e.text && e.by !== 'vision' && !eligibilitySection(e.text)) return true; // 256차: 예전 규칙으로 잘못 자른 절(등록 절차 안내 등)은 다시 읽음
@@ -233,6 +252,27 @@ export function eligibilityOutOfScope(r: Row, gone = false, today = kstDay()): s
   if (r.kapt_cancel_at) return 'K-apt 취소';
   return null;
 }
+/**
+ * #232(대표 12/05 "긁어올 때 애초에 바로 판단하면 되잖아요"): 사전규격을 모은 직후 아직 규격서를 안 읽은 관련 사전규격(의견 마감 전)을 바로 읽음 —
+ * 수집기가 남은 시간 안에서 부름(의견 마감 임박순, 같은 번호는 한 번). 규칙만(AI 없음, 건당 0원). 못 다 읽은 것은 15분마다 도는 정기 실행(eligibilityTick)이 이어 읽음
+ */
+export async function prespecReadNow(o: { budgetMs?: number; max?: number } = {}): Promise<{ waiting: number; read: number; withText: number; left: number }> {
+  if (process.env.SALES_ELIGIBILITY === 'off') return { waiting: 0, read: 0, withText: 0, left: 0 };
+  const sql = db(); const t0 = Date.now(); const budget = o.budgetMs ?? 20_000; const max = o.max ?? 8;
+  const rows = await sql<{ src_id: string; row: Row }[]>`select src_id, row from sales_src_rows where scope = 'global' and tbl = 'procurement_notices' and not gone
+    and coalesce(row->>'related', 'false') = 'true' and (coalesce(row->>'source_type', '') ~* 'prespec|_pre$|^pre$|사전' or coalesce(row->>'notice_type', '') ~ '사전') and not (row ? 'pre_spec')
+    and left(coalesce(row->>'deadline_at', ''), 10) >= ${kstDay()} and coalesce(row->>'current_status', '') !~ '취소'
+    order by row->>'deadline_at' asc limit 200`;
+  const seen = new Set<string>(); const due = rows.filter((r) => isPrespecRow(r.row)).filter((r) => { const k = `${r.row.source_type}:${r.row.source_external_id ?? r.src_id}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  let read = 0, withText = 0;
+  for (const r of due) {
+    if (read >= max || Date.now() - t0 > budget - 4000) break; // 첨부 받기 하나가 몇 초 — 끝 4초는 남김
+    const e = await readEligibility(r.src_id).catch(() => null); read++;
+    const [x] = await sql<{ ok: boolean }[]>`select coalesce(row->'pre_spec'->>'error', '') = '' and row ? 'pre_spec' as ok from sales_src_rows where scope = 'global' and tbl = 'procurement_notices' and src_id = ${r.src_id}`;
+    if (e && x?.ok) withText++;
+  }
+  return { waiting: due.length, read, withText, left: Math.max(0, due.length - read) };
+}
 /** 정기 실행(tick) — 열린 관련 공고(마감 전·취소/낙찰/유찰 아님)를 마감 가까운 순으로 한 건씩(K-apt 는 빠른 연속 요청을 끊음). SALES_ELIGIBILITY=off 면 안 돎 */
 export async function eligibilityTick(o: { budgetMs?: number; max?: number } = {}) {
   if (process.env.SALES_ELIGIBILITY === 'off') return { skipped: 'off' };
@@ -251,7 +291,7 @@ export async function eligibilityTick(o: { budgetMs?: number; max?: number } = {
   }
   // 262차: 예전에 읽은 공고 중 규칙으로 항목을 못 뽑은 것 — 공고문을 다시 받지 않고 AI 항목 정리만(공고당 한 번)
   const { aiItemsDue } = await import('./eligibilityAi');
-  const aiDue = rows.filter((r) => seen.has(r.row.source_type && r.row.source_external_id ? `${r.row.source_type}:${r.row.source_external_id}` : r.src_id) && !due.includes(r.src_id) && aiItemsDue(r.row.eligibility))
+  const aiDue = rows.filter((r) => !isPrespecRow(r.row) && seen.has(r.row.source_type && r.row.source_external_id ? `${r.row.source_type}:${r.row.source_external_id}` : r.src_id) && !due.includes(r.src_id) && aiItemsDue(r.row.eligibility))
     .filter((r, i, a) => a.findIndex((x) => (x.row.source_external_id ?? x.src_id) === (r.row.source_external_id ?? r.src_id)) === i).map((r) => r.src_id);
   let done = 0, found = 0; const tried: string[] = [];
   const noOf = (id: string) => { const r = rows.find((x) => x.src_id === id)?.row; return String(r?.source_external_id ?? id).slice(0, 24); };
@@ -264,7 +304,8 @@ export async function eligibilityTick(o: { budgetMs?: number; max?: number } = {
       const fail: Eligibility = prev?.text && r && prev.sig === filesSig(r) && aiLongDue(prev) ? { ...prev, aiLongTry: new Date().toISOString() } // 264차: 더 긴 절 읽기만 실패 — 전 결과 그대로
         : { text: null, items: [], line: null, error: `읽기 오류: ${msg}`, file: null, readAt: new Date().toISOString(), sig: r ? filesSig(r) : '', tries: (prev && !prev.text ? prev.tries ?? 0 : 0) + 1,
         ...(r && needsDocDeadline(r) ? { dl: { at: null, label: null } } : {}) }; // 259차: 오류 난 공고가 '마감 찾기'로 매번 다시 앞자리에 서지 않게
-      await sql`update sales_src_rows set row = row || ${sql.json({ eligibility: fail } as never)}::jsonb where scope = 'global' and tbl = 'procurement_notices' and src_id = ${id}`.catch(() => {});
+      const preFail = r && isPrespecRow(r) ? { pre_spec: { at: new Date().toISOString(), sig: filesSig(r), files: [], fit: null, words: [], direct: false, quals: [], qualText: null, qualFrom: null, budget: null, period: null, error: '읽기 오류' } satisfies PreSpec } : {}; // #232: 다음 차례에 같은 줄만 다시 서지 않게
+      await sql`update sales_src_rows set row = row || ${sql.json({ eligibility: fail, ...preFail } as never)}::jsonb where scope = 'global' and tbl = 'procurement_notices' and src_id = ${id}`.catch(() => {});
       tried.push(`${noOf(id)} 오류(${msg.slice(0, 40)})`); return null;
     }); done++;
     if (e?.text) { found++; tried.push(`${noOf(id)} 절 찾음`); } else if (e) tried.push(`${noOf(id)} ${String(e.error ?? '못 찾음').slice(0, 40)}`);

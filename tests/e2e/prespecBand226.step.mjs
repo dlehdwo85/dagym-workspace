@@ -47,6 +47,14 @@ export async function prespecBand226({ owner, ctx, sql, BASE, SHOTS }) {
       assert.equal(await pc.getByTestId('bid-prespec').innerText(), '사전규격');
       assert.equal(await pc.getByTestId('bid-status').innerText(), '의견 마감 D-1');
       assert.match(await pc.innerText(), /배정예산 350,000,000원/);
+      // #232(데스크톱 12/05): 사전규격 카드에 자동 판단 한 줄(규칙 — 규격서를 아직 안 읽었으면 제목·분류로) + '의견 마감' 뜻 한 줄
+      const pj = pc.getByTestId('bid-pre-judge');
+      assert.equal(await pj.getAttribute('data-can'), 'yes', await pj.innerText());
+      assert.match(await pj.innerText(), /자동 판단 다짐 · 우리가 할 수 있는 일/);
+      assert.equal(await pj.getByTestId('bid-pre-basis').innerText(), '규격서 읽기 전 — 제목·분류로 판단');
+      assert.equal(await pc.getByTestId('bid-pre-due-note').innerText(), '의견 마감 = 본공고 전에 규격서에 의견을 내는 기한(입찰 마감 아님)');
+      assert.match(await band.getByTestId('bids-prespec-due-note').innerText(), /입찰 마감 아님/);
+      assert.equal(await card.getByTestId('bid-pre-judge').count(), 0, '입찰 카드에는 사전규격 판단 줄 없음');
       assert.equal(await owner.getByTestId('bids-outside-row').filter({ hasText: 'E2E226 시험연구단지' }).count(), 0, "띠에 보인 사전규격은 '목록 밖'에 다시 안 나옴");
       const ov = await findOverlaps(owner); assert.equal(ov.issues.length, 0, `${w}: ${overlapText(ov)}`);
       await owner.screenshot({ path: `${SHOTS}/226-prespec-band-${w}.png` });

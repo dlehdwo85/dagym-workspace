@@ -5,7 +5,8 @@ import { badRequest, notFound } from '../errors';
 import { tenantOf, type SessionUser } from '../types';
 import { type BizCat, bizKey, listBizCats, matchBiz } from './bizCats';
 import { vendorDateOk } from './collectors/vendorRules';
-import { aptContext, isAwardResult, matchFit, onbidSale, partnerNeed, zonedKst } from './collectors/procurement';
+import { aptContext, initialClassification, isAwardResult, matchFit, onbidSale, partnerNeed, zonedKst } from './collectors/procurement';
+import { preJudge } from './prespecJudge';
 import { groupNotices, isCancel, oneCardPerNotice, plainTitle, prespecMains, renoticeKey, settledWork, skipLinks } from './noticeGroups';
 import { fixG2bUrl, searchHint } from './sourceLink';
 import { BASE_ONLY_TBLS, hubTabsOn, ownsMoved } from './hubTabs';
@@ -554,9 +555,13 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
       const fitOf = () => prespecRank({ title: n0.title, work: w ? pick(w, 'status') : null, classification: p?.classification ?? (n0.partner && pick(r, 'classification') === '즉시 검토' ? '중장기 영업리드' : pick(r, 'classification')), own: p?.classification, category: pick(r, 'bid_category', 'classification'), scope: pick(r, 'task_scope'), partner: n0.partner }, base);
       // 234차: 처음 본 날이 오늘이어도 결과를 안 때(result_at)가 지난 메일 전이면(오래된 결과를 이제야 모은 것) 오늘 결과 묶음에 넣지 않음 — 당일 메일과 같은 기준
       const oldResult = isAwardResult(r) && since != null && Date.parse(String(r.result_at ?? '')) < since;
+      // #232(데스크톱 12/05 '분류가 빈 46건'): 원래 영업관리에서 옮겨 온 공고(특히 사전규격)는 분류 칸이 비어 옴(원본이 분류하지 않음·옮길 때 진행 칸으로 빠짐) —
+      // 비었으면 수집 때와 같은 규칙(initialClassification, 아침 메일과 같음)으로 채워 보여 줌(clsAuto = 규칙으로 채움 표시). 저장은 하지 않음(회사가 직접 고르면 그 값)
+      const cls0 = p?.classification ?? (n0.partner && pick(r, 'classification') === '즉시 검토' ? '중장기 영업리드' : pick(r, 'classification'));
+      const clsAuto = !cls0 && base && n0.related;
       return { ...n0, todayHit: why.hit && !oldResult, todayLabel: why.label, result: isAwardResult(r), work: w ? pick(w, 'status') : null,
         // #752: 면허 업체 협력이 필요한 공사 공고는 규칙이 붙인 '즉시 검토'를 검토(중장기)로 — 회사가 직접 바꾼 분류는 그대로
-        classification: p?.classification ?? (n0.partner && pick(r, 'classification') === '즉시 검토' ? '중장기 영업리드' : pick(r, 'classification')), judgment: p?.representative_judgment ?? pick(r, 'representative_judgment'),
+        classification: clsAuto ? initialClassification(r) : cls0, clsAuto, judgment: p?.representative_judgment ?? pick(r, 'representative_judgment'),
         // 대표 검수 10/20 ②: 입찰 상세(메모·다음 조치·원본) · #610 넘기기로 만든 리드면 카드에 [되돌리기]
         workMemo: w ? pick(w, 'memo', 'note') : null, workNext: w ? day(pick(w, 'next_action_date', 'next_date', 'due_date')) : null, workLeadId: w?.lead_id ?? null, workHandoff: !!(w?.lead_id && pick(w, 'handoff_by')), raw: r.__orig ?? r,
         // 결정 15-35: 입찰 업무로 넘긴 공고 — 업무 열기·기한·결과·[되돌리기]
@@ -671,6 +676,12 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     // #228: 관련도 높은 것 먼저(같으면 의견 마감 임박순) · 화면은 5건 뒤 [모두 펼치기]
     const prespecSoon = tab === 'open' || (tab === 'today' && !dayPick) ? all.filter((n) => inTab(n, 'prespec') && !n.pre?.main && hit(n) && bizOk(n) && (!regionPick || sidoOfNotice(n) === regionPick)) // 본공고가 올라온 사전규격은 '곧 입찰'이 아님
       .sort((a, b) => (b.pre?.rank ?? 1) - (a.pre?.rank ?? 1) || String(a.deadline ?? a.close ?? '9999').localeCompare(String(b.deadline ?? b.close ?? '9999'))) : [];
+    // #232(대표 12/05 "긁어올 때 애초에 바로 판단하면 되잖아요"): 사전규격 카드마다 한 줄 판단 — 어느 관심 사업 · 할 수 있는 일인지 · 걸릴 자격·면허 · 배정예산(규격서를 읽었으면 그 내용, 아니면 제목·분류로)
+    // 규격서에서 본 관심 사업·운영 위탁 말(fit·direct)은 기본 회사 판정 규칙이라 다른 회사에는 쓰지 않음(그 회사는 자기 분류·사업 칩으로)
+    for (const n of [...items, ...prespecSoon] as any[]) if (n.pre && !n.pre.judge) {
+      const raw = n.raw ?? {}; const spec = raw.pre_spec && !base ? { ...raw.pre_spec, fit: null, direct: false, words: [] } : raw.pre_spec;
+      n.pre.judge = preJudge({ ...raw, pre_spec: spec ?? null, fit_business: base ? raw.fit_business : null }, { rank: n.pre.rank, partner: n.partner, bizNames: (n.businesses ?? []).map((b: { name: string }) => b.name), quals: quals ?? null, eligText: n.elig?.text ?? null });
+    }
     // #228 개수 표시 '입찰 21 + 사전규격 n' — wait = 본공고 대기, low = 먼 일(접음)
     const openSplit = tab === 'open' ? { bids: items.filter((n) => !n.pre).length, prespec: items.filter((n) => !!n.pre).length, wait: items.filter((n) => n.pre?.wait && n.near !== 0).length, low: items.filter((n) => n.near === 0).length } : null;
     // #226: 원천 지역 칸이 빈 공고는 지역 칩과 같은 시·도(수요기관·발주처·제목에서)로 채움 — '지역 미정'은 그대로 빈 칸

@@ -362,18 +362,24 @@ export const g2bPrespecAwards: Collector = {
     if (cov.short) pre.errors.push(`사전규격 덜 받음 — ${cov.line}${leftPages ? ` · 못 받은 쪽 ${leftPages}개는 기억해 두고 다음 실행(06·12·18시)에 이어 받음` : ''}`);
     const resNote = `${resumed.length ? ` · 지난번 못 받은 쪽 이어 받음 ${resCalls}쪽(관련 ${resItems.length}건)` : ''}${leftPages ? ` · 남은 쪽 ${leftPages}(다음 실행에 이어 받음)` : ''}`;
     const preCalls = pre.stats.calls + resCalls;
+    // #232(대표 12/05 "긁어올 때 애초에 바로 판단하면 되잖아요"): 모은 직후 관련 사전규격의 규격서를 바로 읽어 판단 재료를 붙임(규칙만, 건당 0원) — 남은 것은 15분마다 정기 실행이 이어 읽음
+    const readSpec = async (ms: number) => { if (ms < 6000) return ''; const { prespecReadNow } = await import('../eligibility');
+      const x = await prespecReadNow({ budgetMs: ms }).catch((e) => { pre.errors.push(`규격서 바로 읽기 오류: ${String((e as Error)?.message ?? e).slice(0, 60)}`); return null; });
+      return x && x.waiting ? ` · 규격서 바로 읽음 ${x.read}건(글 나옴 ${x.withText})${x.left ? ` · 남은 ${x.left}건은 정기 실행이 이어 읽음` : ''}` : ''; };
     if (prespecOnly) {
+      const specNote = await readSpec(Math.min(25_000, remain() - 3000));
       return { inserted: r1.inserted, updated: r1.updated, unchanged: r1.unchanged, errors: r1.errors + r1.invalid + pre.failed + (cov.short ? 1 : 0), retry: retryable(pre), errorLog: pre.errors.length ? pre.errors.join('\n') : undefined, providerMode: 'api',
-        summary: `사전규격만(낮 수집) · ${cov.line} · 관련 ${pre.items.length}건(신규 ${r1.inserted})${resNote} · 호출 ${preCalls}회${pre.denied.length ? ` · 활용신청·주소 확인 필요 ${pre.denied.length}` : ''}` };
+        summary: `사전규격만(낮 수집) · ${cov.line} · 관련 ${pre.items.length}건(신규 ${r1.inserted})${resNote}${specNote} · 호출 ${preCalls}회${pre.denied.length ? ` · 활용신청·주소 확인 필요 ${pre.denied.length}` : ''}` };
     }
     const monthBack = (new Date().getUTCDate() % 12) + 1; const old = new Date(Date.now() - monthBack * 30 * 864e5);
     const aw = await searchAll(AWARD_OPS, G2B_WORDS, 28, awardPayload, ctx, key);
     const aw2 = ctx.deadlineMs - (ctx.now() - ctx.now()) > 0 ? await searchAll(AWARD_OPS, G2B_WORDS.slice(0, 5), 30, awardPayload, { ...ctx, deadlineMs: Math.max(0, ctx.deadlineMs - 10000) }, key, { inqryBgnDt: `${fmt(old)}0000`, inqryEndDt: `${fmt(new Date(old.getTime() + 30 * 864e5))}2359` }) : { items: [], errors: [], denied: [] };
     const awardItems = [...aw.items, ...aw2.items].filter((p) => matchFit(String(p.title), String(p.bid_category ?? '')).fit);
     const r2 = await write(awardItems, aw.errors, { mergeScope: 'award' });
+    const specNote = await readSpec(Math.min(20_000, remain() - 2000));
     const errors = [...pre.errors, ...aw.errors, ...aw2.errors];
     return { inserted: r1.inserted + r2.inserted, updated: r1.updated + r2.updated, unchanged: r1.unchanged + r2.unchanged, errors: r1.errors + r2.errors + r1.invalid + r2.invalid + pre.failed + aw.failed + (cov.short ? 1 : 0) + ('failed' in aw2 ? aw2.failed : 0), retry: retryable(pre) && retryable(aw), errorLog: errors.length ? errors.join('\n') : undefined, providerMode: 'api',
-      summary: `사전규격 ${cov.line} · 관련 ${pre.items.length}건(신규 ${r1.inserted})${resNote} · 낙찰 관련 ${awardItems.length}건(병합 ${r2.updated}·신규 ${r2.inserted}) · 호출 사전규격 ${preCalls}회·낙찰 ${aw.stats.calls + ('stats' in aw2 ? (aw2 as { stats: DataGoStats }).stats.calls : 0)}회` + (pre.denied.length + aw.denied.length ? ` · 활용신청·주소 확인 필요 ${pre.denied.length + aw.denied.length}개 서비스` : '') };
+      summary: `사전규격 ${cov.line} · 관련 ${pre.items.length}건(신규 ${r1.inserted})${resNote}${specNote} · 낙찰 관련 ${awardItems.length}건(병합 ${r2.updated}·신규 ${r2.inserted}) · 호출 사전규격 ${preCalls}회·낙찰 ${aw.stats.calls + ('stats' in aw2 ? (aw2 as { stats: DataGoStats }).stats.calls : 0)}회` + (pre.denied.length + aw.denied.length ? ` · 활용신청·주소 확인 필요 ${pre.denied.length + aw.denied.length}개 서비스` : '') };
   },
 };
 

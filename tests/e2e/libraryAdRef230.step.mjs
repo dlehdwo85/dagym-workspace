@@ -32,7 +32,7 @@ export async function libraryAdRef230({ owner, staff, ctx, sql, BASE, SHOTS }) {
     assert.equal(await bulk.getByTestId('library-bulk-adref-off').count(), 0, '표시된 사진이 없으면 [빼기] 없음');
     await owner.screenshot({ path: `${SHOTS}/230-library-adref-bulk.png` });
     await bulk.getByTestId('library-bulk-adref').click();
-    await owner.getByText('2장을 광고 참고로 표시했습니다').first().waitFor();
+    await owner.getByText('2장을 광고 참고로 표시했습니다 · 사진이 아닌 자료 1개는 건너뜀').first().waitFor(); // #231 보완 2) 화면에서 거른 글 파일 수
     await owner.getByText('1장은 뺐습니다(얼굴 · 동의 확인 1장)').first().waitFor(); // #231 빠진 장수를 까닭별로
     assert.ok((await tagsOf(a.id)).includes('광고참고')); assert.ok((await tagsOf(b.id)).includes('광고참고'));
     assert.ok(!(await tagsOf(t.id)).includes('광고참고'), '글 파일은 보내지 않음');

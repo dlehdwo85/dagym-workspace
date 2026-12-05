@@ -317,14 +317,21 @@ export default function LibraryPage() {
     } catch (e: any) { toast.error(e.message); }
   }
   // #230(데스크톱 12/05): 고른 사진 여러 장에 '광고참고' 표시 넣기·빼기 — AI 생성 사진의 현장 참고로 먼저 쓰임
-  async function adRef(ids: string[], on: boolean) {
+  /** #231 보완 2)(데스크톱 12/05): 고른 것 중 화면에서 먼저 거른 자료 — 사진 아님 · 내 파일·기밀(서버로 보내지 않음) */
+  function adRefPre(list: F[]) {
+    const nonPhoto = list.filter((f) => !/^image\/(png|jpe?g|webp)$/.test(f.mime_type)).length;
+    return { nonPhoto, other: list.filter((f) => !adRefOk(f)).length - nonPhoto };
+  }
+  async function adRef(ids: string[], on: boolean, pre: { nonPhoto: number; other: number } = { nonPhoto: 0, other: 0 }) {
+    const preNote = [pre.nonPhoto ? `사진이 아닌 자료 ${pre.nonPhoto}개는 건너뜀` : '', pre.other ? `내 파일·기밀 ${pre.other}개도 건너뜀` : ''].filter(Boolean).join(' · ');
     try {
       const r = await api<{ done: number; skipped: { id: string; kind?: string; reason: string }[] }>('/api/library/ad-ref', { body: { ids, on } });
-      if (r.done) toast.ok(on ? `${r.done}장을 광고 참고로 표시했습니다` : `${r.done}장의 광고 참고 표시를 뺐습니다`);
+      if (r.done) toast.ok(`${on ? `${r.done}장을 광고 참고로 표시했습니다` : `${r.done}장의 광고 참고 표시를 뺐습니다`}${preNote ? ` · ${preNote}` : ''}`);
+      else if (preNote && !r.skipped.length) toast.error(preNote);
       if (r.skipped.length) { // #231 빠진 장수를 까닭별로 — 한 가지 까닭이면 그 안내도
         const by = new Map<string, number>();
         for (const s of r.skipped) { const k = ADREF_SKIP[s.kind ?? 'perm'] ?? '그 밖'; by.set(k, (by.get(k) ?? 0) + 1); }
-        toast.error(`${r.skipped.length}장은 뺐습니다(${[...by].map(([k, n]) => `${k} ${n}장`).join(' · ')})${by.size === 1 ? `: ${r.skipped[0].reason}` : ''}`);
+        toast.error(`${r.skipped.length}장은 뺐습니다(${[...by].map(([k, n]) => `${k} ${n}장`).join(' · ')})${by.size === 1 ? `: ${r.skipped[0].reason}` : ''}${!r.done && preNote ? ` · ${preNote}` : ''}`);
       }
       setSel(new Set()); reload();
     } catch (e: any) { toast.error(e.message); }
@@ -559,7 +566,7 @@ export default function LibraryPage() {
               {tidy && <Button size="sm" variant="secondary" onClick={() => setDlg({ kind: 'move', value: cur })} data-testid="library-bulk-move"><FolderInput />옮기기</Button>}
               {canRootMove && <Button size="sm" variant="secondary" onClick={() => setMoveReq({ mode: 'ids', ids: [...sel] })} data-testid="library-bulk-root-move"><FolderSymlink />다른 부서·팀으로</Button>}
               {manage && !!data?.spaces?.includes('marketing') && files.some((f) => sel.has(f.id) && adRefOk(f)) && <>
-                <Button size="sm" variant="secondary" title="AI 로 광고 사진을 만들 때 '이런 곳이다'를 보여 줄 현장 사진으로 먼저 씁니다(시안에 그대로 나가지 않음). 얼굴이 나온 사진·기밀 후보·기밀 단어가 든 사진은 빼고 표시합니다" onClick={() => adRef(files.filter((f) => sel.has(f.id) && adRefOk(f)).map((f) => f.id), true)} data-testid="library-bulk-adref"><BookmarkPlus />광고 참고로 표시</Button>
+                <Button size="sm" variant="secondary" title="AI 로 광고 사진을 만들 때 '이런 곳이다'를 보여 줄 현장 사진으로 먼저 씁니다(시안에 그대로 나가지 않음). 얼굴이 나온 사진·기밀 후보·기밀 단어가 든 사진은 빼고 표시합니다" onClick={() => adRef(files.filter((f) => sel.has(f.id) && adRefOk(f)).map((f) => f.id), true, adRefPre(files.filter((f) => sel.has(f.id))))} data-testid="library-bulk-adref"><BookmarkPlus />광고 참고로 표시</Button>
                 {files.some((f) => sel.has(f.id) && isAdRef(f)) && <Button size="sm" variant="secondary" onClick={() => adRef(files.filter((f) => sel.has(f.id) && isAdRef(f)).map((f) => f.id), false)} data-testid="library-bulk-adref-off"><BookmarkMinus />광고 참고 빼기</Button>}
               </>}
               {files.some((f) => sel.has(f.id) && canDel(f)) && <Button size="sm" variant="secondary" onClick={() => remove(files.filter((f) => sel.has(f.id) && canDel(f)).map((f) => f.id))} data-testid="library-bulk-delete"><Trash2 />지우기</Button>}
