@@ -152,3 +152,19 @@ test('④ 자료실 사본이 5개 이상인 공고도 한 번 읽으면 다음 
   e = await tick();
   assert.ok(e.tried.some((x) => x.startsWith('R26BK2370005')), `새 문서 → 다시 읽음 — ${e.tried.join(' ; ')}`);
 });
+
+test('⑤ 운영 첫 실행 \'빈 답\' 3건: 빠른 모델은 생각이 기본으로 켜져 있어 답 길이를 넉넉히(2000) · 빈 답이면 멈춘 까닭을 남김 · 같은 차례에 다시 부르지 않음', async () => {
+  await pre('W4', { title: '시험읍 체육관 셔틀버스 임차 용역', issuer: '시험읍', deadline_at: at(d(-2)) }); // 첨부 없음 → 제목으로
+  await queue([{ content: [], stop_reason: 'max_tokens', usage: { input_tokens: 1500, output_tokens: 2000 } }]);
+  const n0 = (await aiReqs()).length;
+  await tick();
+  const reqs = (await aiReqs()).slice(n0);
+  assert.equal(reqs.length, 1, '새 줄 W4 만');
+  assert.ok(reqs[0].body.max_tokens >= 2000, `답 길이 ${reqs[0].body.max_tokens}`);
+  const w4 = await rowOf('W4');
+  assert.match(String(w4.pre_ai?.error), /빈 답 · max_tokens/, JSON.stringify(w4.pre_ai));
+  assert.equal(w4.pre_ai.tries, 1);
+  await queue([]); const u0 = await used();
+  await tick();
+  assert.equal(await used(), u0, '실패는 20시간 뒤 다시(정기 실행마다 부르지 않음)');
+});

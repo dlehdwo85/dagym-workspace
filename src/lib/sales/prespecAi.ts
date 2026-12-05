@@ -57,7 +57,9 @@ export function noticeText(row: Row): string {
     s && !s.error && s.quals?.length ? `걸릴 자격·면허: ${s.quals.join(' · ')}` : '',
   ].filter(Boolean).join('\n');
 }
-export const aiSig = (row: Row, basis: CompanyBasis) => hash(`${noticeText(row)}\n${basis.sig}`);
+/** 판단 방식 판 — 부르는 방식을 고쳐 예전 결과(특히 빈 답 오류)를 한 번씩 다시 볼 때 올림(#237: 답 길이 300 → 2000) */
+const AI_VER = '2';
+export const aiSig = (row: Row, basis: CompanyBasis) => hash(`${noticeText(row)}\n${basis.sig}\nv${AI_VER}`);
 
 /** 다시 볼 차례 — 처음 · 공고 글이나 회사 기준이 바뀜 · 건너뜀(설정·예산)이나 실패 뒤 20시간 지남(실패는 3번까지) */
 export function prespecAiDue(a: PreAi | null | undefined, sig: string, now = Date.now()): boolean {
@@ -78,7 +80,8 @@ export async function prespecAiFor(row: Row, basis: CompanyBasis, prev: PreAi | 
     await (await import('../ai/systemShare')).assertSystemAi(sql); // 자동 수집 AI '시스템 몫'(안전 상한만)
     await (await import('../ai/guard')).assertAiCredit(sql);
   } catch (e) { return { ...empty, skip: `AI 예산·한도: ${String((e as Error)?.message ?? e).slice(0, 60)}`, tries }; }
-  const provider = o.provider ?? anthropicProvider({ tier: 'fast', maxTokens: 300 });
+  // #237(운영 첫 실행 8건 중 3건 '빈 답'): 빠른 모델은 생각이 기본으로 켜져 있어 답 길이 300 이면 생각만 하다 끝남 — 넉넉히(실제 답은 짧아 원가는 그대로에 가까움)
+  const provider = o.provider ?? anthropicProvider({ tier: 'fast', maxTokens: 2000 });
   const system = `공공 입찰의 사전규격(본공고 전에 미리 공개하는 사업 내용)입니다. 아래 회사가 이 사업을 직접 맡아 할 수 있는 일인지(우리와 관련 있는 일인지) 판단하세요.
 [회사]
 ${basis.text || '(회사 정보 없음)'}
@@ -100,7 +103,7 @@ ${basis.text || '(회사 정보 없음)'}
     values (${tenantOf(payer)}, null, ${randomUUID()}, ${provider.name}, ${model}, ${r.usage.input_tokens}, ${r.usage.output_tokens}, ${r.usage.cache_read_input_tokens ?? 0}, ${r.usage.cache_creation_input_tokens ?? 0}, ${usd}, ${PRESPEC_AI_PURPOSE})`;
   const raw = r.content.filter((b): b is Extract<typeof b, { type: 'text' }> => b.type === 'text').map((b) => b.text).join('');
   const j = jsonOf(raw) as { related?: unknown; biz?: unknown; reason?: unknown } | null;
-  if (!j || typeof j.related !== 'boolean') return { ...empty, model, usd, error: `AI 답을 못 읽음(${raw.replace(/\s+/g, ' ').trim().slice(0, 50) || '빈 답'})`, tries: tries + 1 };
+  if (!j || typeof j.related !== 'boolean') return { ...empty, model, usd, error: `AI 답을 못 읽음(${raw.replace(/\s+/g, ' ').trim().slice(0, 50) || `빈 답 · ${String(r.stop_reason ?? '?')}`})`, tries: tries + 1 }; // 빈 답이면 멈춘 까닭(max_tokens·refusal)
   const biz = j.related && typeof j.biz === 'string' ? basis.bizNames.find((n) => n === one(j.biz)) ?? null : null; // 목록에 없는 이름은 버림
   const reason = jsonSafe(one(j.reason).slice(0, 80)) || null;
   return { sig, at, related: j.related, biz: biz ? jsonSafe(biz) : null, reason, model, usd, tries: 0 };

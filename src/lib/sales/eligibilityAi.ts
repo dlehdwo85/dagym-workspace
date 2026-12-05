@@ -33,7 +33,7 @@ export function aiItemsDue(e: { text?: string | null; ai?: EligAi | null } | nul
 
 /** 절 → AI 항목. 설정·예산 이유로 못 부르면 skip(횟수 안 셈), 그 밖 오류는 error(tries +1) · o.long = 잘린 절 대신 줄 더 긴 절 */
 export async function aiItemsFor(text: string, title: string, prev: EligAi | null | undefined, o: { long?: string | null; provider?: AiProvider } = {}): Promise<EligAi> {
-  const provider = o.provider ?? anthropicProvider({ tier: 'fast', maxTokens: 700 });
+  const provider = o.provider ?? anthropicProvider({ tier: 'fast', maxTokens: 3000 }); // #237: 빠른 모델은 생각이 기본으로 켜짐 — 700 이면 생각에 다 써 항목이 잘릴 수 있음
   const sig = textSig(text); const at = new Date().toISOString();
   const long = o.long && o.long.length > text.length ? o.long.slice(0, SEC_LONG) : null;
   const tries = prev && prev.sig === sig ? prev.tries ?? 0 : 0;
