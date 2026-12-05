@@ -156,7 +156,7 @@ const notice = (r: any, cats: BizCat[] = []) => { const m = matchBiz(r, cats); r
   // #543 옛 나라장터 주소는 새 형식으로, 바로 가는 주소가 없는 원천은 번호 검색 안내
   search: searchHint({ source: pick(r, 'source_type', 'source', 'source_code'), url: pick(r, 'source_url', 'url', 'detail_url', 'link'), externalId: pick(r, 'source_external_id'), noticeNo: pick(r, 'notice_no') }),
   attachments: attachmentsOf(r),
-  fit: pick(r, 'fit_score'), status: pick(r, 'current_status', 'status'), amount: pick(r, 'amount', 'budget', 'estimated_price', 'base_amount', 'presumed_price'), related: r.related === true || r.related === 'true',
+  fit: pick(r, 'fit_score'), status: pick(r, 'current_status', 'status'), amount: pick(r, 'amount', 'budget', 'estimated_price', 'base_amount', 'presumed_price', 'budget_amount', 'estimated_amount'), related: r.related === true || r.related === 'true',
   // 영업관리 입찰 카드 칸(SALES_SCREEN_INVENTORY 2-5): 사업·분류·출처·단지·세대·업종·낙찰·키워드·전화·DB 등록·오늘 등록
   business: bizKey(m), businesses: m.map((c) => ({ key: c.key, name: c.name, color: c.color })), category: pick(r, 'classification', 'category_label', 'lead_class'), sourceLabel: SOURCE_LABEL[String(pick(r, 'source_type', 'source', 'source_code') ?? '').toLowerCase()] ?? pick(r, 'source_type', 'source', 'source_code'),
   complex: pick(r, 'complex_name', 'facility_name', 'apartment_name'), households: pick(r, 'household_count', 'households', 'total_households', 'units'), industry: pick(r, 'industry', 'business_type', 'work_type', 'notice_type', 'bid_category'),
@@ -626,11 +626,16 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     const noEntryCount = all.filter((n) => inTab(n, 'noentry')).length; // #1142 '미참여' 탭 건수
     // 258차(로컬 10/29 09:20 ⓑ): 진행 중 탭에서 마감일 칸이 빈 공고(예고·협력사 등록·마감 칸 빈 입찰) 수 — 화면은 따로 묶어 보여 줌
     const noClose = tab === 'open' ? items.filter((n) => !n.close).length : 0;
+    // #226(로컬 12/05): 진행 중·오늘 탭은 사전규격(입찰 예정)을 빼므로 위에 '사전규격 — 곧 입찰' 띠 — 지금 사업·지역·검색 조건 그대로, 의견 마감 임박순 5건
+    const prespecSoon = tab === 'open' || (tab === 'today' && !dayPick) ? all.filter((n) => inTab(n, 'prespec') && hit(n) && bizOk(n) && (!regionPick || sidoOfNotice(n) === regionPick))
+      .sort((a, b) => String(a.deadline ?? a.close ?? '9999').localeCompare(String(b.deadline ?? b.close ?? '9999'))) : [];
+    // #226: 원천 지역 칸이 빈 공고는 지역 칩과 같은 시·도(수요기관·발주처·제목에서)로 채움 — '지역 미정'은 그대로 빈 칸
+    const withSido = <T extends (typeof all)[number]>(n: T): T => { if (n.region) return n; const s = sidoOfNotice(n); return s === '지역 미정' ? n : { ...n, region: s, regionFrom: 'guess' }; };
     // 372차 #995 ④(로컬 21라인 대조 '래미안·공고 번호로 찾으면 안 나옴'): 검색어가 있으면 이 탭 밖(대상 아님·취소된 공고·다른 탭)과 목록에 안 읽힌 '관련 아님' 공고도
     // 제목·공고 번호·발주처·수요기관·단지 이름으로 찾아 어디 있는지·왜 안 보이는지 한 줄(최대 10건)
     let outside: { id: string; title: string; noticeNo: string | null; where: string; why: string | null }[] = [];
     if (term.length >= 2) {
-      const shown = new Set(items.map((n) => String(n.id)));
+      const shown = new Set([...items, ...prespecSoon.slice(0, 5)].map((n) => String(n.id))); // #226: 위 띠에 보인 사전규격은 '목록 밖'에 다시 안 씀
       const like = `%${String(q.q ?? '').trim()}%`;
       const rowsQ = await sql<{ src_id: string; row: any }[]>`select src_id, row from sales_src_rows where scope = 'global' and tbl = 'procurement_notices' and not gone
         and (coalesce(row->>'title', '') ilike ${like} or coalesce(row->>'source_external_id', '') ilike ${like} or coalesce(row->>'notice_no', '') ilike ${like}
@@ -671,7 +676,7 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     }
     // 414차: 다른 회사가 검색어를 아직 안 넣었으면 화면이 '관심 검색어를 넣어 주세요' 안내를 보여 줌
     const needKeywords = !ownsJudge(t) && !(await judgeWords(t)).length;
-    return { ...meta, ...(needKeywords ? { needKeywords } : {}), tab, sort: sortKey, total: N.filter((r) => !skips.hidden(r)).length, skipCount, doneCount, noEntryCount, todayCount, prespecCount, day: dayPick ?? (tab === 'today' ? td : null), days, region: regionPick || null, regions, canceledCount, noClose, items: tab === 'today' ? items.filter((n) => !n.result) : items, results, outside, biz: q.biz ?? null, categories: cats.map((c) => ({ key: c.key, name: c.name, color: c.color })) };
+    return { ...meta, ...(needKeywords ? { needKeywords } : {}), tab, sort: sortKey, total: N.filter((r) => !skips.hidden(r)).length, skipCount, doneCount, noEntryCount, todayCount, prespecCount, ...(prespecSoon.length ? { prespecSoon: { n: prespecSoon.length, items: prespecSoon.slice(0, 5).map(withSido) } } : {}), day: dayPick ?? (tab === 'today' ? td : null), days, region: regionPick || null, regions, canceledCount, noClose, items: (tab === 'today' ? items.filter((n) => !n.result) : items).map(withSido), results: results.map(withSido), outside, biz: q.biz ?? null, categories: cats.map((c) => ({ key: c.key, name: c.name, color: c.color })) };
   }
   if (view === 'hub') {
     const tab = q.tab ?? 'buildings'; const td = today();
