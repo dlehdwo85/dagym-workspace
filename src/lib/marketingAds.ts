@@ -11,6 +11,7 @@ import { zUuid } from './api';
 import { tenantOf, type SessionUser } from './types';
 import { metaDialog, metaGraph } from './metaGraph';
 import { adCampaignBrands, campBrandExpr, campBrandJoin } from './adBrand';
+import type { NaverSnap } from './adSettingsLog';
 
 /**
  * V41 4-2 광고 성과 읽기 — 회사별 직접 연결(F-5, Windsor 등 중개 없음). 읽기 전용: 광고를 바꾸는 기능은 없다.
@@ -93,14 +94,18 @@ async function naverStats(customerId: string, s: NaverSecret, days: string[], ca
 /** #98 ③ 키워드/소재 단위(캠페인 아래) — 네이버 키워드·소재, 구글 키워드·광고, Meta 광고 */
 type ItemRow = { day: string; kind: 'keyword' | 'ad'; item_id: string; item_name: string; campaign_id: string; campaign_name: string; adgroup_name: string; impressions: number; clicks: number; cost: number; conversions: number; currency: string };
 const ITEM_LIMIT = 500; // 계정당 키워드+소재 최대(요청 수 제한)
-async function naverItems(customerId: string, s: NaverSecret, days: string[], camps: { nccCampaignId: string; name: string }[]): Promise<ItemRow[]> {
+async function naverItems(customerId: string, s: NaverSecret, days: string[], camps: { nccCampaignId: string; name: string }[], snap?: NaverSnap): Promise<ItemRow[]> {
   const names = new Map(camps.map((c) => [c.nccCampaignId, c.name]));
   const groups: { nccAdgroupId: string; name: string; nccCampaignId: string }[] = [];
   for (const c of camps.slice(0, 50)) groups.push(...(((await naver('/ncc/adgroups', s, customerId, `?nccCampaignId=${encodeURIComponent(c.nccCampaignId)}`)) ?? []) as typeof groups));
+  if (snap) snap.groups.push(...groups); // #239 설정값 기록(입찰가·하루 예산·켜짐) — 이미 받은 응답을 그대로 씀
   const items: { kind: 'keyword' | 'ad'; id: string; name: string; campaign_id: string; adgroup_name: string }[] = [];
   for (const g of groups.slice(0, 100)) {
     if (items.length >= ITEM_LIMIT) break;
-    for (const k of ((await naver('/ncc/keywords', s, customerId, `?nccAdgroupId=${encodeURIComponent(g.nccAdgroupId)}`)) ?? []) as any[]) items.push({ kind: 'keyword', id: String(k.nccKeywordId), name: String(k.keyword ?? ''), campaign_id: g.nccCampaignId, adgroup_name: g.name });
+    for (const k of ((await naver('/ncc/keywords', s, customerId, `?nccAdgroupId=${encodeURIComponent(g.nccAdgroupId)}`)) ?? []) as any[]) {
+      items.push({ kind: 'keyword', id: String(k.nccKeywordId), name: String(k.keyword ?? ''), campaign_id: g.nccCampaignId, adgroup_name: g.name });
+      if (snap) snap.keywords.push({ ...k, nccAdgroupId: k.nccAdgroupId ?? g.nccAdgroupId, nccCampaignId: g.nccCampaignId });
+    }
     for (const a of ((await naver('/ncc/ads', s, customerId, `?nccAdgroupId=${encodeURIComponent(g.nccAdgroupId)}`)) ?? []) as any[]) items.push({ kind: 'ad', id: String(a.nccAdId), name: String(a.ad?.headline ?? a.ad?.description ?? a.nccAdId ?? ''), campaign_id: g.nccCampaignId, adgroup_name: g.name });
   }
   const list = items.slice(0, ITEM_LIMIT); if (!list.length) return [];
@@ -206,8 +211,9 @@ export async function syncAccount(a: Acc, days = daysBack(7)) {
     }
     // #98 ③ 키워드/소재(캠페인 아래) — 실패해도 캠페인 성과는 그대로(계정 줄에는 표시하지 않고 결과에만)
     let items = 0, itemError: string | null = null;
+    const snap: NaverSnap = { groups: [], keywords: [] };
     try {
-      const its = a.provider === 'naver' ? await naverItems(a.external_id, sec, days, camps) : a.provider === 'meta' ? await metaItems(a.external_id, sec.token, days) : await googleItems(a.external_id, sec.refresh, days);
+      const its = a.provider === 'naver' ? await naverItems(a.external_id, sec, days, camps, snap) : a.provider === 'meta' ? await metaItems(a.external_id, sec.token, days) : await googleItems(a.external_id, sec.refresh, days);
       for (const r of its.filter((x) => x.day && x.item_id)) {
         await sql`insert into mkt_ad_items (account_id, day, kind, item_id, item_name, campaign_id, campaign_name, adgroup_name, impressions, clicks, cost_krw, conversions, currency)
           values (${a.id}, ${r.day}, ${r.kind}, ${r.item_id}, ${r.item_name.slice(0, 200)}, ${r.campaign_id}, ${r.campaign_name}, ${r.adgroup_name.slice(0, 200)}, ${r.impressions}, ${r.clicks}, ${r.cost}, ${r.conversions}, ${r.currency})
@@ -216,8 +222,11 @@ export async function syncAccount(a: Acc, days = daysBack(7)) {
         items++;
       }
     } catch (e: any) { itemError = String(e?.message ?? e).slice(0, 200); }
+    // #239 ① 설정값 기록(네이버: 캠페인·광고 그룹·키워드 — 바뀐 날만) — 실패해도 성과 읽기는 그대로
+    let settings: number | null = null;
+    if (a.provider === 'naver') try { settings = (await (await import('./adSettingsLog')).recordNaverSettings(a, camps, snap)).wrote; } catch (e) { await logError('ads.settings_log', e).catch(() => {}); }
     await sql`update mkt_ad_accounts set status = 'active', last_sync_at = now(), last_error = null where id = ${a.id}`;
-    return { id: a.id, rows: rows.length, items, ...(itemError ? { itemError } : {}) };
+    return { id: a.id, rows: rows.length, items, ...(settings !== null ? { settings } : {}), ...(itemError ? { itemError } : {}) };
   } catch (e: any) {
     await sql`update mkt_ad_accounts set status = 'error', last_sync_at = now(), last_error = ${String(e?.message ?? e).slice(0, 300)} where id = ${a.id}`;
     return { id: a.id, error: String(e?.message ?? e).slice(0, 200) };

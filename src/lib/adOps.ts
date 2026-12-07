@@ -150,6 +150,7 @@ export async function setCap(u: SessionUser, i: z.infer<typeof capInput>) {
   await db()`insert into mkt_ad_caps (tenant, monthly_cap, updated_by) values (${tenantOf(u)}, ${i.monthlyCap}, ${u.id})
     on conflict (tenant) do update set monthly_cap = excluded.monthly_cap, updated_by = excluded.updated_by, updated_at = now(), stopped_month = case when excluded.monthly_cap > mkt_ad_caps.monthly_cap then null else mkt_ad_caps.stopped_month end`;
   await audit(db(), u.id, 'mkt_ads.cap', 'tenant', null, { before: prev?.monthlyCap ?? null, after: i.monthlyCap }).catch(() => {});
+  await (await import('./adSettingsLog')).recordPlanSettings(tenantOf(u), { actorId: u.id }).catch(() => {}); // #239 회사 월 상한 바뀐 날·바꾼 사람
   return { ok: true };
 }
 

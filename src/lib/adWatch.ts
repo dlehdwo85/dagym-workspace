@@ -23,8 +23,13 @@ import { adCampaignBrands, campBrandExpr, campBrandJoin } from './adBrand';
  * - 시험 서버는 AD_WATCH=off(tests/helpers.mjs), 'any' 는 시각·요일과 상관없이(하루·한 주 한 번은 그대로).
  */
 export const WATCH_DEFAULT = { kwCost: 10000, kwDays: 7, pauseWeeks: 2, dayRatio: 1.5, capPct: 80 };
-export type WatchSettings = typeof WATCH_DEFAULT & { enabled: boolean; exists: boolean; brandPlans: Record<string, number> };
-export type WatchFinding = { kind: 'kw_bid_down' | 'kw_pause' | 'brand_day' | 'cap'; title: string; detail: string; key?: string; brandId?: string | null; planId?: string | null; cost?: number; weeks?: number };
+/** #239(대표 12/07): 덜 쓰는 쪽(달이 underElapsed % 지났는데 계획 속도의 underRatio 배 미만) · 키워드 없는 캠페인(플레이스 등) 기간 비용 campCost 원 이상 + 그 사업 문의 0 · 주간·월간 AI 검수 */
+export const REVIEW_DEFAULT = { underElapsed: 30, underRatio: 0.5, campCost: 20000, aiReview: true };
+export type WatchSettings = typeof WATCH_DEFAULT & typeof REVIEW_DEFAULT & { enabled: boolean; exists: boolean; brandPlans: Record<string, number> };
+export type WatchFinding = { kind: 'kw_bid_down' | 'kw_pause' | 'brand_day' | 'cap' | 'brand_under' | 'camp_no_lead'; title: string; detail: string; key?: string; brandId?: string | null; planId?: string | null; cost?: number; weeks?: number;
+  campaignId?: string; accountId?: string; itemId?: string | null };
+/** 매일 알림에 세는 것(월 상한은 따로 · 덜 쓰는 쪽은 화면·주간 검수에서만) */
+export const notifyKinds = (f: WatchFinding) => f.kind !== 'cap' && f.kind !== 'brand_under';
 const won = (n: number) => `${Math.round(n).toLocaleString('ko-KR')}원`;
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 const daysIn = (ym: string) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
@@ -38,9 +43,10 @@ function kstParts(now: Date) {
 const plansOf = (v: unknown): Record<string, number> => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v as Record<string, unknown> : {}).filter(([, n]) => Number(n) > 0).map(([k, n]) => [k, Math.round(Number(n))]));
 
 export async function watchSettings(t: string): Promise<WatchSettings> {
-  const [r] = await db()<any[]>`select enabled, kw_cost, kw_days, pause_weeks, day_ratio::float8 as day_ratio, cap_pct, brand_plans from mkt_ad_watch where tenant = ${t}`;
-  if (!r) return { exists: false, enabled: false, ...WATCH_DEFAULT, brandPlans: {} }; // 행이 없는 회사는 꺼짐(화면에서 켬) — 워크인 운영 회사는 마이그레이션 249 가 켠 채로 만듦
-  return { exists: true, enabled: r.enabled, kwCost: r.kw_cost, kwDays: r.kw_days, pauseWeeks: r.pause_weeks, dayRatio: Number(r.day_ratio), capPct: r.cap_pct, brandPlans: plansOf(r.brand_plans) };
+  const [r] = await db()<any[]>`select enabled, kw_cost, kw_days, pause_weeks, day_ratio::float8 as day_ratio, cap_pct, brand_plans, under_elapsed, under_ratio::float8 as under_ratio, camp_cost, ai_review from mkt_ad_watch where tenant = ${t}`;
+  if (!r) return { exists: false, enabled: false, ...WATCH_DEFAULT, ...REVIEW_DEFAULT, brandPlans: {} }; // 행이 없는 회사는 꺼짐(화면에서 켬) — 워크인 운영 회사는 마이그레이션 249 가 켠 채로 만듦
+  return { exists: true, enabled: r.enabled, kwCost: r.kw_cost, kwDays: r.kw_days, pauseWeeks: r.pause_weeks, dayRatio: Number(r.day_ratio), capPct: r.cap_pct, brandPlans: plansOf(r.brand_plans),
+    underElapsed: r.under_elapsed, underRatio: Number(r.under_ratio), campCost: r.camp_cost, aiReview: r.ai_review };
 }
 
 /** 지금 숫자로 점검(알림 없음) — 매일 점검과 화면이 같이 씀. 키워드·사업별 하루 비용은 어제까지(광고 성과는 하루 한 번 새벽에 읽어 옴) */
@@ -58,13 +64,13 @@ export async function watchCheck(t: string, now = new Date(), s?: WatchSettings)
     let streak = 1; while (streak < hit.length && hit[streak].has(r.key)) streak++;
     const pause = streak >= st.pauseWeeks;
     const where = `${r.keyword || r.itemId}${r.campaign ? ` (${r.campaign})` : ''}`;
-    findings.push({ kind: pause ? 'kw_pause' : 'kw_bid_down', key: r.key, planId: r.planId, cost: r.cost, weeks: streak,
+    findings.push({ kind: pause ? 'kw_pause' : 'kw_bid_down', key: r.key, planId: r.planId, cost: r.cost, weeks: streak, itemId: r.itemId,
       title: `${pause ? '중지 제안' : '입찰가 내림 제안'}: ${where}`,
       detail: `${st.kwDays}일 비용 ${won(r.cost)} · 클릭 ${r.clicks} · 문의·신청 0${pause ? ` — ${st.kwDays}일씩 ${streak}번 연속` : ''}` });
   }
   const cur = wins[0];
   const caveat = cur.coverage === null || cur.coverage < 50
-    ? `광고 키워드를 아는 문의·신청이 ${cur.coverage ?? 0}%입니다${!cur.tracking.beacon || !cur.tracking.naverIds || !cur.tracking.calls ? `(꺼진 추적: ${[!cur.tracking.beacon && '사이트 전화·문의 단추', !cur.tracking.naverIds && '네이버 자동 추적 주소', !cur.tracking.calls && '전화 기록의 광고 키워드'].filter(Boolean).join('·')})` : ''}. 문의 0이 실제로 0인지 모르니 입찰가를 내리거나 끄기 전에 확인하세요.`
+    ? `광고 키워드를 아는 문의·신청이 ${cur.coverage ?? 0}%입니다${!cur.tracking.beacon || !cur.tracking.naverIds || !cur.tracking.calls ? `(이 기간 기록 없음: ${[!cur.tracking.beacon && '사이트 전화·문의 단추', !cur.tracking.naverIds && '네이버 자동 추적 주소로 들어온 기록', !cur.tracking.calls && '광고 키워드가 적힌 전화 기록'].filter(Boolean).join('·')})` : ''}. 문의 0이 실제로 0인지 모르니 입찰가를 내리거나 끄기 전에 확인하세요.`
     : null;
   // ② 사업별: 이번 달(어제가 속한 달) 1일~어제 비용 — 캠페인 단위 브랜드(221차 #531)
   const brands = await sql<{ id: string; name: string }[]>`select id, name from mkt_brands where tenant = ${t} and not test_mode order by ad_priority nulls last, name`;
@@ -80,6 +86,26 @@ export async function watchCheck(t: string, now = new Date(), s?: WatchSettings)
   const other = spend.filter((x) => !x.brand_id || !ids.has(x.brand_id));
   for (const b of brandRows) if (b.dailyPlan && b.yesterday > b.dailyPlan * st.dayRatio) findings.push({ kind: 'brand_day', brandId: b.brandId, cost: b.yesterday,
     title: `하루 비용 확인: ${b.name}`, detail: `${md(yday)} ${won(b.yesterday)} — 하루 계획 ${won(b.dailyPlan)}의 ${(b.yesterday / b.dailyPlan).toFixed(1)}배(기준 ${st.dayRatio}배) · 이번 달 ${won(b.mtd)} / 계획 ${won(b.plan!)}` });
+  // #239 ⑤ 덜 쓰는 쪽: 어제 기준 달이 underElapsed % 이상 지났는데 이번 달 집행이 계획 × 지난 비율 × underRatio 미만 — 화면·주간 검수에서만(매일 알림 아님)
+  const passed = Number(yday.slice(8, 10)) / dim; const passedPct = Math.round(passed * 100);
+  if (passedPct >= st.underElapsed) for (const b of brandRows) if (b.plan && b.mtd < b.plan * passed * st.underRatio) findings.push({ kind: 'brand_under', brandId: b.brandId, cost: b.mtd,
+    title: `덜 쓰는 중: ${b.name}`, detail: `이번 달 ${won(b.mtd)} / 계획 ${won(b.plan)} (${b.planPct}%) — 달은 ${passedPct}% 지남(기준: 계획 속도의 ${Math.round(st.underRatio * 100)}% 미만) · 켜진 캠페인·하루 예산·입찰가를 확인하세요` });
+  // #239 ⑥ 키워드 없는 캠페인(플레이스 등 — 키워드 단위 성과가 없어 ①에 안 걸림): kwDays 일 비용 campCost 원 이상 + 그 사업 전화·문의 0
+  const wFrom = addDays(yday, -(st.kwDays - 1));
+  const camps = await sql<{ account_id: string; campaign_id: string; name: string; brand_id: string | null; cost: number; clicks: number; kw: boolean }[]>`select s.account_id, s.campaign_id, max(s.campaign_name) as name, ${campBrandExpr(sql)} as brand_id,
+      sum(s.cost_krw)::float8 cost, sum(s.clicks)::float8 clicks,
+      exists (select 1 from mkt_ad_items i where i.account_id = s.account_id and i.campaign_id = s.campaign_id and i.kind = 'keyword' and i.day between ${wFrom}::date and ${yday}::date) as kw
+    from mkt_ad_stats s join mkt_ad_accounts a on a.id = s.account_id ${campBrandJoin(sql, cb)} where a.tenant = ${t} and s.day between ${wFrom}::date and ${yday}::date
+    group by s.account_id, s.campaign_id, 4 having sum(s.cost_krw) >= ${st.campCost}`;
+  const noKw = camps.filter((c) => !c.kw && c.brand_id && ids.has(c.brand_id));
+  if (noKw.length) {
+    const L = await brandPeriod(t, wFrom, yday);
+    for (const c of noKw.sort((a, b) => b.cost - a.cost)) {
+      const br = L.rows.find((x) => x.brandId === c.brand_id); if (!br || br.leads > 0) continue;
+      findings.push({ kind: 'camp_no_lead', brandId: c.brand_id, campaignId: c.campaign_id, accountId: c.account_id, cost: Math.round(c.cost),
+        title: `문의 없는 캠페인: ${c.name || c.campaign_id}`, detail: `${st.kwDays}일 비용 ${won(c.cost)} · 클릭 ${Math.round(c.clicks)} · ${br.name} 전화·문의 0 — 키워드 단위 성과가 없는 캠페인(플레이스 등)이라 캠페인째로 봅니다` });
+    }
+  }
   // ③ 회사 월 상한(모든 매체 합계, 광고 집행 화면의 상한과 같은 값)
   const { capOf, monthSpend } = await import('./adOps');
   const [cap, spendM] = await Promise.all([capOf(t), monthSpend(t)]);
@@ -88,8 +114,9 @@ export async function watchCheck(t: string, now = new Date(), s?: WatchSettings)
   if (capInfo && capInfo.pct >= st.capPct) findings.push({ kind: 'cap', cost: capInfo.spend, title: `월 광고비 상한 ${st.capPct}% 넘음`,
     detail: `이번 달 ${won(capInfo.spend)} / 상한 ${won(capInfo.cap)} (${capInfo.pct}%) · 이번 달 ${elapsedPct}% 지남${capInfo.pct >= 100 ? ' · 상한에 닿아 워크인이 켠 광고는 자동으로 꺼집니다' : ''}` });
   return { at: now.toISOString(), day: today, checkedDay: yday, month: ym,
-    settings: { enabled: st.enabled, kwCost: st.kwCost, kwDays: st.kwDays, pauseWeeks: st.pauseWeeks, dayRatio: st.dayRatio, capPct: st.capPct },
-    findings, counts: { bidDown: findings.filter((f) => f.kind === 'kw_bid_down').length, pause: findings.filter((f) => f.kind === 'kw_pause').length, brandDay: findings.filter((f) => f.kind === 'brand_day').length, cap: findings.filter((f) => f.kind === 'cap').length },
+    settings: { enabled: st.enabled, kwCost: st.kwCost, kwDays: st.kwDays, pauseWeeks: st.pauseWeeks, dayRatio: st.dayRatio, capPct: st.capPct, underElapsed: st.underElapsed, underRatio: st.underRatio, campCost: st.campCost },
+    findings, counts: { bidDown: findings.filter((f) => f.kind === 'kw_bid_down').length, pause: findings.filter((f) => f.kind === 'kw_pause').length, brandDay: findings.filter((f) => f.kind === 'brand_day').length, cap: findings.filter((f) => f.kind === 'cap').length,
+      under: findings.filter((f) => f.kind === 'brand_under').length, campNoLead: findings.filter((f) => f.kind === 'camp_no_lead').length },
     brands: brandRows, unbranded: { mtd: sum(other), yesterday: sum(other, yday) }, cap: capInfo,
     tracking: { coverage: cur.coverage, ...cur.tracking, window: { from: cur.from, to: cur.to } }, caveat };
 }
@@ -107,11 +134,12 @@ export async function runDaily(t: string, now = new Date()) {
   if (!acc.n) return { tenant: t, skipped: 'no_accounts' };
   const r = await watchCheck(t, now);
   await sql`update mkt_ad_watch set last_daily = ${sql.json(r as never)} where tenant = ${t}`;
+  await (await import('./adSettingsLog')).recordPlanSettings(t, { now }).catch(() => {}); // #239 사업 월 계획·회사 월 상한도 바뀐 날 기록
   const owners = await ownersOf(t); const ids = owners.map((o) => o.id);
-  const main = r.findings.filter((f) => f.kind !== 'cap');
+  const main = r.findings.filter(notifyKinds);
   let notified = 0, capSent = false;
   if (main.length && ids.length) {
-    const kwN = r.counts.bidDown + r.counts.pause;
+    const kwN = r.counts.bidDown + r.counts.pause + (r.counts.campNoLead ?? 0);
     const title = `광고 점검: 확인할 것 ${main.length}건 (${md(r.checkedDay)})`;
     const body = [main.slice(0, 3).map((f) => f.title).join(' · ') + (main.length > 3 ? ` 외 ${main.length - 3}건` : ''), kwN && r.caveat ? '문의 추적이 덜 돼 있어 문의 0은 확인이 필요합니다.' : '', '입찰가·켜기/끄기는 바꾸지 않았습니다 — 광고 집행 화면에서 확인 뒤 실행하세요.'].filter(Boolean).join(' ');
     await notify(sql, { userIds: ids, type: 'usage_alert', title, body, link: '/s/marketing/ad-ops#ad-watch', space: 'marketing', dedupeKey: `adwatch:${t}:${r.day}` }).catch(() => {});
@@ -131,19 +159,14 @@ export async function runDaily(t: string, now = new Date()) {
   return { tenant: t, findings: r.findings.length, notified, capSent };
 }
 
-/** 지난주(월~일) 사업별 표 — 비용·클릭(캠페인 단위 브랜드)·문의(전화 기록 + 홈페이지 문의)·신청(워크인 체험 신청)·전환당 비용·이번 달 계획 대비 */
-export async function weeklyTable(t: string, now = new Date(), s?: WatchSettings) {
-  const st = s ?? await watchSettings(t);
-  const sql = db(); const today = todaySeoul(now); const mon = weekMonday(today); const from = addDays(mon, -7), to = addDays(mon, -1);
-  const fromTs = `${from}T00:00:00+09:00`, toTs = `${mon}T00:00:00+09:00`;
-  const yday = addDays(today, -1); const ym = yday.slice(0, 7); const dim = daysIn(ym);
+/** 기간(서울 날짜 from~to, 양끝 포함) 사업별 비용·클릭(캠페인 단위 브랜드)·문의(전화 기록 + 홈페이지 문의)·신청(워크인 체험 신청) — 주간 보고·광고 검수(#239)가 같이 씀. '(사업 없음)' 줄은 brandId null */
+export async function brandPeriod(t: string, from: string, to: string) {
+  const sql = db(); const fromTs = `${from}T00:00:00+09:00`, toTs = `${addDays(to, 1)}T00:00:00+09:00`;
   const brands = await sql<{ id: string; name: string }[]>`select id, name from mkt_brands where tenant = ${t} and not test_mode order by ad_priority nulls last, name`;
   const cb = await adCampaignBrands(sql, t);
-  const [week, month, calls, inq, signups] = await Promise.all([
+  const [stat, calls, inq, signups] = await Promise.all([
     sql<{ brand_id: string | null; cost: number; clicks: number }[]>`select ${campBrandExpr(sql)} as brand_id, sum(s.cost_krw)::float8 cost, sum(s.clicks)::float8 clicks
       from mkt_ad_stats s join mkt_ad_accounts a on a.id = s.account_id ${campBrandJoin(sql, cb)} where a.tenant = ${t} and s.day between ${from}::date and ${to}::date group by 1`,
-    sql<{ brand_id: string | null; cost: number }[]>`select ${campBrandExpr(sql)} as brand_id, sum(s.cost_krw)::float8 cost
-      from mkt_ad_stats s join mkt_ad_accounts a on a.id = s.account_id ${campBrandJoin(sql, cb)} where a.tenant = ${t} and s.day between ${`${ym}-01`}::date and ${yday}::date group by 1`,
     sql<{ brand_id: string | null; n: number }[]>`select brand_id, count(*)::int n from mkt_calls where tenant = ${t} and status <> 'excluded' and called_at >= ${fromTs}::timestamptz and called_at < ${toTs}::timestamptz group by brand_id`,
     sql<{ site: string; n: number }[]>`select site, count(*)::int n from inquiries where tenant = ${t} and created_at >= ${fromTs}::timestamptz and created_at < ${toTs}::timestamptz group by site`,
     t !== WORKIN_TENANT ? Promise.resolve([{ n: 0 }]) : sql<{ n: number }[]>`select count(*)::int n from tenants where kind = 'company' and id not in ('default', 'demo') and status not in ('deleted', 'blocked') and signup_status <> 'rejected' and not is_test
@@ -151,17 +174,33 @@ export async function weeklyTable(t: string, now = new Date(), s?: WatchSettings
   ]);
   const { brandOfSite } = await import('./mktSites');
   const workinId = t === WORKIN_TENANT ? brands.find((b) => WORKIN_BRAND.test(b.name))?.id ?? null : null;
+  const known = (id: string | null) => !!id && brands.some((b) => b.id === id);
   const row = (id: string | null, name: string) => {
-    const w = week.filter((x) => (id ? x.brand_id === id : !x.brand_id || !brands.some((b) => b.id === x.brand_id)));
+    const w = stat.filter((x) => (id ? x.brand_id === id : !known(x.brand_id)));
     const cost = Math.round(w.reduce((a, x) => a + x.cost, 0)), clicks = Math.round(w.reduce((a, x) => a + x.clicks, 0));
     const callsN = calls.filter((c) => (id ? c.brand_id === id : !c.brand_id)).reduce((a, c) => a + c.n, 0);
     const inqN = inq.filter((i) => (brandOfSite(i.site, brands) ?? null) === id).reduce((a, i) => a + i.n, 0);
     const sign = id && id === workinId ? signups[0]?.n ?? 0 : 0;
-    const leads = callsN + inqN + sign; const plan = id ? st.brandPlans[id] ?? null : null;
-    const mtd = Math.round(month.filter((x) => (id ? x.brand_id === id : !x.brand_id || !brands.some((b) => b.id === x.brand_id))).reduce((a, x) => a + x.cost, 0));
-    return { brandId: id, name, cost, clicks, calls: callsN, inquiries: inqN, signups: sign, leads, cpa: leads ? Math.round(cost / leads) : null, plan, mtd, planPct: plan ? Math.round((mtd / plan) * 100) : null };
+    const leads = callsN + inqN + sign;
+    return { brandId: id, name, cost, clicks, calls: callsN, inquiries: inqN, signups: sign, leads, cpa: leads ? Math.round(cost / leads) : null };
   };
-  const rows = [...brands.map((b) => row(b.id, b.name)), row(null, '(사업 없음)')].filter((r) => r.brandId ? r.cost || r.leads || r.plan || r.mtd : r.cost || r.leads || r.mtd);
+  return { from, to, brands, rows: [...brands.map((b) => row(b.id, b.name)), row(null, '(사업 없음)')] };
+}
+
+/** 지난주(월~일) 사업별 표 — 비용·클릭(캠페인 단위 브랜드)·문의(전화 기록 + 홈페이지 문의)·신청(워크인 체험 신청)·전환당 비용·이번 달 계획 대비 */
+export async function weeklyTable(t: string, now = new Date(), s?: WatchSettings) {
+  const st = s ?? await watchSettings(t);
+  const sql = db(); const today = todaySeoul(now); const mon = weekMonday(today); const from = addDays(mon, -7), to = addDays(mon, -1);
+  const yday = addDays(today, -1); const ym = yday.slice(0, 7); const dim = daysIn(ym);
+  const P = await brandPeriod(t, from, to); const brands = P.brands;
+  const cb = await adCampaignBrands(sql, t);
+  const month = await sql<{ brand_id: string | null; cost: number }[]>`select ${campBrandExpr(sql)} as brand_id, sum(s.cost_krw)::float8 cost
+      from mkt_ad_stats s join mkt_ad_accounts a on a.id = s.account_id ${campBrandJoin(sql, cb)} where a.tenant = ${t} and s.day between ${`${ym}-01`}::date and ${yday}::date group by 1`;
+  const rows = P.rows.map((r) => {
+    const id = r.brandId; const plan = id ? st.brandPlans[id] ?? null : null;
+    const mtd = Math.round(month.filter((x) => (id ? x.brand_id === id : !x.brand_id || !brands.some((b) => b.id === x.brand_id))).reduce((a, x) => a + x.cost, 0));
+    return { ...r, plan, mtd, planPct: plan ? Math.round((mtd / plan) * 100) : null };
+  }).filter((r) => r.brandId ? r.cost || r.leads || r.plan || r.mtd : r.cost || r.leads || r.mtd);
   const total = rows.reduce((a, r) => ({ ...a, cost: a.cost + r.cost, clicks: a.clicks + r.clicks, calls: a.calls + r.calls, inquiries: a.inquiries + r.inquiries, signups: a.signups + r.signups, leads: a.leads + r.leads, mtd: a.mtd + r.mtd, plan: a.plan + (r.plan ?? 0) }),
     { cost: 0, clicks: 0, calls: 0, inquiries: 0, signups: 0, leads: 0, mtd: 0, plan: 0 });
   return { from, to, month: ym, pacePct: Math.round((Number(yday.slice(8, 10)) / dim) * 100), rows, total: { ...total, cpa: total.leads ? Math.round(total.cost / total.leads) : null, planPct: total.plan ? Math.round((total.mtd / total.plan) * 100) : null } };
@@ -175,23 +214,27 @@ export async function runWeekly(t: string, now = new Date()) {
   const w = await weeklyTable(t, now);
   const [row] = await sql<{ last_daily: WatchCheck | null }[]>`select last_daily from mkt_ad_watch where tenant = ${t}`;
   const d = row?.last_daily ?? null;
-  const report = { at: now.toISOString(), ...w, daily: d ? { day: d.checkedDay, counts: d.counts, top: d.findings.filter((f) => f.kind !== 'cap').slice(0, 5).map((f) => f.title), caveat: d.caveat } : null };
+  const sug = await (await import('./adReview')).topSuggestions(t, 'week', 3).catch(() => []); // #239 ③ 주간 검수 제안 상위 3개(적용은 화면에서 사람이)
+  const report = { at: now.toISOString(), ...w, daily: d ? { day: d.checkedDay, counts: d.counts, top: d.findings.filter(notifyKinds).slice(0, 5).map((f) => f.title), caveat: d.caveat } : null,
+    suggestions: sug.map((x) => ({ title: x.title, reason: x.reason })) };
   await sql`update mkt_ad_watch set last_weekly = ${sql.json(report as never)} where tenant = ${t}`;
   const owners = await ownersOf(t); if (!owners.length) return { tenant: t, rows: w.rows.length, notified: 0 };
   const T = w.total; const range = `${md(w.from)}~${md(w.to)}`;
   const title = `광고 주간 보고 (${range}): 광고비 ${won(T.cost)} · 문의·신청 ${T.leads}건`;
-  const body = `클릭 ${T.clicks.toLocaleString('ko-KR')}${T.cpa ? ` · 전환당 ${won(T.cpa)}` : ''}${T.plan ? ` · 이번 달 계획 대비 ${T.planPct}%(달 ${w.pacePct}% 지남)` : ''}${d && d.counts.bidDown + d.counts.pause ? ` · 키워드 제안 ${d.counts.bidDown + d.counts.pause}건` : ''}`;
+  const body = `클릭 ${T.clicks.toLocaleString('ko-KR')}${T.cpa ? ` · 전환당 ${won(T.cpa)}` : ''}${T.plan ? ` · 이번 달 계획 대비 ${T.planPct}%(달 ${w.pacePct}% 지남)` : ''}${d && d.counts.bidDown + d.counts.pause ? ` · 키워드 제안 ${d.counts.bidDown + d.counts.pause}건` : ''}${sug.length ? ` · 수정 제안 ${sug.length}건(광고 검수)` : ''}`;
   await notify(sql, { userIds: owners.map((o) => o.id), type: 'usage_alert', title, body, link: '/s/marketing/ad-ops#ad-watch', space: 'marketing', dedupeKey: `adweekly:${t}:${w.from}` }).catch(() => {});
   const fmt = (r: (typeof w.rows)[number] | (typeof T & { name: string })) => [r.name, won(r.cost), r.clicks.toLocaleString('ko-KR'), `${r.leads}(전화 ${r.calls}·문의 ${r.inquiries}${r.signups ? `·신청 ${r.signups}` : ''})`, r.cpa ? won(r.cpa) : '-', r.plan ? `${won(r.mtd)} / ${won(r.plan)} (${r.planPct}%)` : `${won(r.mtd)} / 계획 없음`];
   const head = ['사업', '광고비', '클릭', '문의·신청', '전환당 비용', '이번 달 / 계획'];
   const all = [...w.rows.map(fmt), fmt({ ...T, name: '합계' })];
   const text = [`지난주(${w.from}~${w.to}) 사업별 광고 결과입니다. 이번 달은 ${w.pacePct}% 지났습니다.`, '', ...all.map((c) => c.join(' | ')),
     '', ...(d ? [`매일 점검(${d.checkedDay} 기준): 입찰가 내림 제안 ${d.counts.bidDown} · 중지 제안 ${d.counts.pause} · 하루 비용 확인 ${d.counts.brandDay}`, ...(report.daily?.top ?? []).map((x) => `- ${x}`), ...(d.caveat ? [d.caveat] : []), ''] : []),
+    ...(sug.length ? ['이번 주 수정 제안(광고 검수 — [적용]은 광고 집행 화면에서 사람이 누릅니다):', ...sug.map((x, i) => `${i + 1}. ${x.title}${x.reason ? ` — ${x.reason}` : ''}`), ''] : []),
     '문의 = 전화 기록 + 홈페이지 문의, 신청 = 워크인 체험 신청. 입찰가·켜기/끄기는 바꾸지 않았습니다.', `광고 집행 화면: ${appUrl()}/s/marketing/ad-ops#ad-watch`].join('\n');
   const html = `<div style="font-family:Pretendard,Apple SD Gothic Neo,sans-serif;font-size:14px;line-height:1.6;color:#1e293b"><p>지난주(${esc(w.from)}~${esc(w.to)}) 사업별 광고 결과입니다. 이번 달은 ${w.pacePct}% 지났습니다.</p>
     <table style="border-collapse:collapse;font-size:13px"><tr>${head.map((h, i) => `<th align="${i ? 'right' : 'left'}" style="padding:3px 8px;border-bottom:1px solid #e2e8f0">${h}</th>`).join('')}</tr>
     ${all.map((c, j) => `<tr${j === all.length - 1 ? ' style="font-weight:600"' : ''}>${c.map((v, i) => `<td align="${i ? 'right' : 'left'}" style="padding:3px 8px;border-bottom:1px solid #f1f5f9">${esc(String(v))}</td>`).join('')}</tr>`).join('')}</table>
     ${d ? `<p style="margin-top:12px">매일 점검(${esc(d.checkedDay)} 기준): 입찰가 내림 제안 ${d.counts.bidDown} · 중지 제안 ${d.counts.pause} · 하루 비용 확인 ${d.counts.brandDay}</p>${(report.daily?.top ?? []).length ? `<ul style="margin:0;padding-left:18px">${report.daily!.top.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${d.caveat ? `<p style="color:#92400e">${esc(d.caveat)}</p>` : ''}` : ''}
+    ${sug.length ? `<p style="margin-top:12px">이번 주 수정 제안(광고 검수 — [적용]은 광고 집행 화면에서 사람이 누릅니다):</p><ol style="margin:0;padding-left:18px">${sug.map((x) => `<li>${esc(x.title)}${x.reason ? ` — ${esc(x.reason)}` : ''}</li>`).join('')}</ol>` : ''}
     <p style="color:#64748b;font-size:12px">문의 = 전화 기록 + 홈페이지 문의, 신청 = 워크인 체험 신청. 입찰가·켜기/끄기는 바꾸지 않았습니다.</p>
     <p><a href="${appUrl()}/s/marketing/ad-ops#ad-watch">광고 집행 화면 열기</a></p></div>`;
   for (const o of owners) if (o.email) await sendMail(o.email, `[워크인] ${title}`, text, html).catch(() => {});
@@ -206,15 +249,30 @@ export async function adWatchTick(now = new Date()) {
   if (!any && hour < 9) return { skipped: 'hour' };
   const sql = db(); const today = todaySeoul(now); const mon = weekMonday(today);
   const ts = await sql<{ tenant: string }[]>`select tenant from mkt_ad_watch where enabled order by tenant limit 50`;
-  const daily = [], weekly = [];
+  const daily = [], weekly = [], review = [];
+  const R = await import('./adReview'); const lastMonth = addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7);
   for (const { tenant: t } of ts) {
+    const err = (e: any) => ({ tenant: t, error: String(e?.message ?? e).slice(0, 200) });
     const d = await sql`update mkt_ad_watch set daily_on = ${today}::date where tenant = ${t} and enabled and (daily_on is null or daily_on < ${today}::date) returning tenant`;
-    if (d.length) daily.push(await runDaily(t, now).catch((e) => ({ tenant: t, error: String(e?.message ?? e).slice(0, 200) })));
+    if (d.length) {
+      daily.push(await runDaily(t, now).catch(err));
+      review.push(await R.reviewResults(t, now).catch(err)); // #239 ⑧ 적용 14일 뒤 결과(하루 한 번)
+    }
+    // #239 ③ 월간 검수: 매달 1일(지난달 전체) — 'any' 는 날짜와 상관없이(달 한 번은 그대로)
+    if (any || today.endsWith('-01')) {
+      const m = await sql`update mkt_ad_watch set review_month = ${lastMonth} where tenant = ${t} and enabled and (review_month is null or review_month < ${lastMonth}) returning tenant`;
+      if (m.length) review.push(await R.runReview(t, 'month', { now }).catch(err));
+    }
     if (!any && dow !== 1) continue;
     const w = await sql`update mkt_ad_watch set weekly_on = ${mon}::date where tenant = ${t} and enabled and (weekly_on is null or weekly_on < ${mon}::date) returning tenant`;
-    if (w.length) weekly.push(await runWeekly(t, now).catch((e) => ({ tenant: t, error: String(e?.message ?? e).slice(0, 200) })));
+    if (w.length) {
+      // #239 ③ 주간 검수(지난주) → 주간 보고 메일에 제안 상위 3개
+      const r = await sql`update mkt_ad_watch set review_week = ${mon}::date where tenant = ${t} and (review_week is null or review_week < ${mon}::date) returning tenant`;
+      if (r.length) review.push(await R.runReview(t, 'week', { now }).catch(err));
+      weekly.push(await runWeekly(t, now).catch(err));
+    }
   }
-  return { tenants: ts.length, daily, weekly };
+  return { tenants: ts.length, daily, weekly, review };
 }
 
 // ---------------- 화면·API ----------------
@@ -227,6 +285,10 @@ export const watchInput = z.object({
   dayRatio: z.number().min(1).max(10).optional(),
   capPct: nInt(10, 100).optional(),
   brandPlans: z.record(z.string().uuid(), nInt(0, 1_000_000_000).nullable()).optional(),
+  underElapsed: nInt(5, 95).optional(),
+  underRatio: z.number().min(0.05).max(0.95).optional(),
+  campCost: nInt(1000, 10_000_000).optional(),
+  aiReview: z.boolean().optional(),
 });
 export const watchAction = z.object({ action: z.enum(['daily', 'weekly']) });
 
@@ -236,7 +298,7 @@ export async function watchView(u: SessionUser) {
   const s = await watchSettings(t);
   const [row] = await sql<{ last_daily: any; last_weekly: any; daily_on: string | null; weekly_on: string | null }[]>`select last_daily, last_weekly, daily_on::text, weekly_on::text from mkt_ad_watch where tenant = ${t}`;
   const live = await watchCheck(t, new Date(), s);
-  return { canEdit: isAdmin(u), settings: s, defaults: WATCH_DEFAULT, live, lastDaily: row?.last_daily ?? null, lastWeekly: row?.last_weekly ?? null, dailyOn: row?.daily_on ?? null, weeklyOn: row?.weekly_on ?? null,
+  return { canEdit: isAdmin(u), settings: s, defaults: { ...WATCH_DEFAULT, ...REVIEW_DEFAULT }, live, lastDaily: row?.last_daily ?? null, lastWeekly: row?.last_weekly ?? null, dailyOn: row?.daily_on ?? null, weeklyOn: row?.weekly_on ?? null,
     schedule: '매일 서울 9시 뒤 첫 정기 실행(어제까지의 숫자) · 월요일 같은 때 지난주 보고 · 받는 사람: 회사 대표' };
 }
 
@@ -249,12 +311,15 @@ export async function setWatch(u: SessionUser, i: z.infer<typeof watchInput>) {
     plans = { ...plans };
     for (const [id, v] of Object.entries(i.brandPlans)) { if (!ok.has(id)) continue; if (v && v > 0) plans[id] = v; else delete plans[id]; }
   }
-  const next = { enabled: i.enabled ?? (cur.exists ? cur.enabled : true), kwCost: i.kwCost ?? cur.kwCost, kwDays: i.kwDays ?? cur.kwDays, pauseWeeks: i.pauseWeeks ?? cur.pauseWeeks, dayRatio: Math.round((i.dayRatio ?? cur.dayRatio) * 100) / 100, capPct: i.capPct ?? cur.capPct };
-  await sql`insert into mkt_ad_watch (tenant, enabled, kw_cost, kw_days, pause_weeks, day_ratio, cap_pct, brand_plans, updated_by, updated_at)
-    values (${t}, ${next.enabled}, ${next.kwCost}, ${next.kwDays}, ${next.pauseWeeks}, ${next.dayRatio}, ${next.capPct}, ${sql.json(plans)}, ${u.id}, now())
+  const next = { enabled: i.enabled ?? (cur.exists ? cur.enabled : true), kwCost: i.kwCost ?? cur.kwCost, kwDays: i.kwDays ?? cur.kwDays, pauseWeeks: i.pauseWeeks ?? cur.pauseWeeks, dayRatio: Math.round((i.dayRatio ?? cur.dayRatio) * 100) / 100, capPct: i.capPct ?? cur.capPct,
+    underElapsed: i.underElapsed ?? cur.underElapsed, underRatio: Math.round((i.underRatio ?? cur.underRatio) * 100) / 100, campCost: i.campCost ?? cur.campCost, aiReview: i.aiReview ?? cur.aiReview };
+  await sql`insert into mkt_ad_watch (tenant, enabled, kw_cost, kw_days, pause_weeks, day_ratio, cap_pct, brand_plans, under_elapsed, under_ratio, camp_cost, ai_review, updated_by, updated_at)
+    values (${t}, ${next.enabled}, ${next.kwCost}, ${next.kwDays}, ${next.pauseWeeks}, ${next.dayRatio}, ${next.capPct}, ${sql.json(plans)}, ${next.underElapsed}, ${next.underRatio}, ${next.campCost}, ${next.aiReview}, ${u.id}, now())
     on conflict (tenant) do update set enabled = excluded.enabled, kw_cost = excluded.kw_cost, kw_days = excluded.kw_days, pause_weeks = excluded.pause_weeks, day_ratio = excluded.day_ratio,
-      cap_pct = excluded.cap_pct, brand_plans = excluded.brand_plans, updated_by = excluded.updated_by, updated_at = now()`;
+      cap_pct = excluded.cap_pct, brand_plans = excluded.brand_plans, under_elapsed = excluded.under_elapsed, under_ratio = excluded.under_ratio, camp_cost = excluded.camp_cost, ai_review = excluded.ai_review,
+      updated_by = excluded.updated_by, updated_at = now()`;
   await audit(sql as never, u.id, 'mkt_ads.watch', 'tenant', null, { before: { ...cur, exists: undefined }, after: { ...next, brandPlans: plans } }).catch(() => {});
+  await (await import('./adSettingsLog')).recordPlanSettings(t, { actorId: u.id }).catch(() => {}); // #239 사업 월 계획 바뀐 날·바꾼 사람 기록
   return { ok: true, settings: await watchSettings(t) };
 }
 
