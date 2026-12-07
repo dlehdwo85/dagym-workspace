@@ -5,6 +5,7 @@ import { isAdmin, denyDemo, teamScope } from './access';
 import { RANK, menuLevel, requireMenu } from './menuPerms';
 import type { SessionUser } from './types';
 import { tenantOf } from './types';
+import { COMPANY_ROOT_NAME } from './libraryKinds';
 import { canSeeSec, cleanFolder, folderLevelOf, folderPerms, folderSec, maxSec, secCtx, spaceForFolder, visibleTeamIds, type FolderPerm, type SecCtx, type Security } from './library';
 
 /**
@@ -47,7 +48,7 @@ async function requireMover(u: SessionUser) {
   await (await import('./library')).requireLibraryManage(u); // #221 자료 정리를 끈 관리자는 못 옮김
 }
 async function rootOf(u: SessionUser, key: string, sql = db()): Promise<Root> {
-  if (key === 'company') return { key, scope: 'company', teamId: null, name: '회사 공통', archived: false, isolated: false, unit: null };
+  if (key === 'company') return { key, scope: 'company', teamId: null, name: COMPANY_ROOT_NAME, archived: false, isolated: false, unit: null };
   const id = key.slice(5);
   const [t] = await sql<{ id: string; name: string; archived: boolean; isolated: boolean; kind: string }[]>`select id, name, archived, isolated, kind from teams where id = ${id} and tenant = ${tenantOf(u)}`;
   if (!t) throw notFound('부서·팀이 없습니다');
@@ -242,8 +243,8 @@ export async function listFolderMoves(u: SessionUser) {
   await requireMover(u);
   const rows = await db()<any[]>`select m.id, m.folder, m.from_scope, m.to_scope, m.created_at, m.undone_at, jsonb_array_length(m.items)::int as moved,
       coalesce(m.counts->>'mode', 'folder') as mode, coalesce((m.counts->>'cand')::int, 0) as cand,
-      coalesce(ft.name, case when m.from_scope = 'company' then '회사 공통' else '(지운 팀)' end) as from_name,
-      coalesce(tt.name, case when m.to_scope = 'company' then '회사 공통' else '(지운 팀)' end) as to_name, cu.name as created_by_name
+      coalesce(ft.name, case when m.from_scope = 'company' then ${COMPANY_ROOT_NAME}::text else '(지운 팀)' end) as from_name,
+      coalesce(tt.name, case when m.to_scope = 'company' then ${COMPANY_ROOT_NAME}::text else '(지운 팀)' end) as to_name, cu.name as created_by_name
     from library_folder_moves m left join teams ft on ft.id = m.from_team_id left join teams tt on tt.id = m.to_team_id left join users cu on cu.id = m.created_by
     where m.tenant = ${tenantOf(u)} order by m.created_at desc limit 20`;
   return { moves: rows };

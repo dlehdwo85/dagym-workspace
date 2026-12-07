@@ -9,7 +9,8 @@ import { useSession, useTerms } from '@/components/session';
 import { DropZone, PICK_MAX, UploadProgress, fileHash, putFile } from '@/components/upload';
 import { type Role } from '@/lib/types';
 import { Button, ErrorBox, Field, Modal, PageHeader, Skeleton, cx, fmtDateTime, inputCls, toast, AiMark } from '@/components/ui';
-import { ItemShareSelect, ShareModeButton } from '@/components/ShareMode';
+import { ItemShareSelect } from '@/components/ShareMode';
+import { COMPANY_ROOT_NAME } from '@/lib/libraryKinds';
 import { LockedVaultModal, NewVaultModal, VAULT_ID_RE, VaultNav, VaultView, useVaults, type LockedVault } from '@/components/LibraryVault';
 import { Popover } from '@/components/TaskQuick';
 import { LibFilterBar, LibSortHeader, NO_FILTER, SORT_OPTIONS, filterOn, filterQuery, fmtModified, kindLabel, parseSort, type LibFacets, type LibFilter, type Sort } from '@/components/libraryFilters';
@@ -24,9 +25,11 @@ type F = { id: string; folder: string; title: string; file_name: string; mime_ty
   /** 292차 #804·#814 회사 전체 · 팀 · 내 파일 */ scope?: Scope; team_id?: string | null; team_name?: string | null; space?: string;
   /** #197 회사 공통 전체 → 본사로 옮긴 자료 중 아직 기밀로 정하지 않은 것(대표·관리자·기밀 편집 권한자에게만) */ conf_cand?: boolean };
 type Scope = 'company' | 'team' | 'mine';
+type AttachPlan = { total: number; move: { teamId: string; name: string; n: number }[]; moveTotal: number; stay: number; gone: number };
 type Fo = { folder: string; n: number; security: Sec; level: string };
 /** #179 조직 폴더(맨 위 뿌리): 회사 공통 · 볼 수 있는 부서·팀(depth = 들여쓰기) · 내 파일 — key = company | team:<id> | mine */
-type Root = { key: string; kind: Scope; id?: string; name: string; unit?: string; parentKey: string | null; depth: number; path: string; n: number; write: boolean; shared?: boolean };
+type Root = { key: string; kind: Scope; id?: string; name: string; unit?: string; parentKey: string | null; depth: number; path: string; n: number; write: boolean; shared?: boolean;
+  /** #244 A: 보는 사람(본문 크기 한 줄) · 짧은 표시('전 직원이 봄'·부서 이름·'나만') · 아래 부서·팀도 보기 켬 · 위 부서 자료를 보기만 */ who?: string; tag?: string; downView?: boolean; viewOnly?: boolean };
 const ROOT_RE = /^(company|mine|team:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const rootIcon = (kind?: Scope) => (kind === 'mine' ? User : kind === 'team' ? Users : Building2);
 type Data = { files: F[]; folders: Fo[]; review: number; level: string; aiOrganize: boolean; confEdit: boolean; /** #221 자료 정리(폴더 만들기·옮기기·이름 바꾸기·새 문서) */ manage?: boolean; spaces?: string[]; spaceCounts?: Record<string, number>; myTeams?: { id: string; name: string }[];
@@ -53,10 +56,21 @@ const nameOf = (p: string) => p.split('/').pop() || '최상위';
 const DRAG = 'application/x-workin-files';
 const pref = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const setPref = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} };
+/** #244 A: '올라갈 곳'·줄 표시에 쓰는 짧은 '보는 사람' */
+const whoOf = (r: { kind: Scope; name: string; parentKey: string | null; shared?: boolean; downView?: boolean } | undefined, key: string) =>
+  !r ? (key === 'mine' ? '나만' : key === 'company' ? '전 직원' : '')
+    : r.kind === 'mine' ? '나만' : r.kind === 'company' || r.shared ? '전 직원' : `${r.name}${r.parentKey ? '·위 부서' : ' 구성원'}·대표·관리자${r.downView ? '·아래 부서(보기만)' : ''}`;
+/** #244 A 3번: 자료 줄의 보는 범위(회사 전체 · 부서 이름 · 나만) */
+function ScopeChip({ f }: { f: { scope?: Scope; team_name?: string | null } }) {
+  const s = f.scope ?? 'company';
+  return <span className={cx('inline-flex max-w-[10rem] shrink-0 items-center truncate rounded px-1.5 text-[11px] font-semibold', s === 'team' ? 'bg-sky-50 text-sky-800' : s === 'mine' ? 'bg-slate-800 text-white' : 'bg-green-50 text-green-700')}
+    title={s === 'team' ? `${f.team_name ?? '부서·팀'} 자료 — 그 구성원과 위 부서·대표·관리자가 봄` : s === 'mine' ? '내 파일 — 나만 봄' : (f as F & { task_id?: string | null }).task_id ? '업무 첨부 — 그 업무를 볼 수 있는 사람만 봄' : `${COMPANY_ROOT_NAME} — 전 직원이 봄`} data-testid={`scope-${s}`}>
+    {s === 'team' ? (f.team_name ?? '부서·팀') : s === 'mine' ? '나만' : (f as F & { task_id?: string | null }).task_id ? '업무 볼 사람만' : '회사 전체'}</span>;
+}
 
 /** #197 '기밀 후보' — 회사 공통 전체를 본사로 옮기며 붙인 표시(등급은 그대로, 대표가 정함) */
 function CandBadge() {
-  return <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-red-50 px-1.5 text-[11px] font-semibold text-red-700" title="회사 공통에서 옮겨 온 자료 — 기밀로 정할지 대표가 고릅니다" data-testid="conf-cand"><Lock className="size-3" />기밀 후보</span>;
+  return <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-red-50 px-1.5 text-[11px] font-semibold text-red-700" title="회사 전체에서 옮겨 온 자료 — 기밀로 정할지 대표가 고릅니다" data-testid="conf-cand"><Lock className="size-3" />기밀 후보</span>;
 }
 function SecBadge({ s, suggested }: { s: Sec; suggested?: boolean }) {
   return <span className={cx('inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 text-[11px] font-semibold', SEC[s].cls)} data-testid="sec-badge" data-sec={s}>
@@ -78,7 +92,7 @@ export default function LibraryPage() {
   // 주소 ?root= 로 열기 · ?file= 로 오면 서버가 그 자료가 있는 뿌리를 알려 줌(null = 아직 모름) · 그 밖에는 회사 공통부터. 영업·마케팅 공간은 회사 공통 하나
   const hi = sp.get('file');
   const rootsOn = libSpace === 'work' || libSpace === 'all';
-  const [root, setRoot] = useState<string | null>(() => { const r = sp.get('root') ?? ({ company: 'company', mine: 'mine' } as Record<string, string>)[sp.get('scope') ?? ''] ?? ''; return ROOT_RE.test(r) ? r : sp.get('file') ? null : 'company'; });
+  const [root, setRoot] = useState<string | null>(() => { const r = sp.get('root') ?? ({ company: 'company', mine: 'mine' } as Record<string, string>)[sp.get('scope') ?? ''] ?? ''; return ROOT_RE.test(r) ? r : sp.get('folder') !== null && !sp.get('file') ? 'company' : null; }); // #244 B 4번: 주소·기억이 없으면 서버가 고름(내 부서, 대표·관리자는 맨 위 부서) · 뿌리 없이 폴더만 짚은 예전 주소는 회사 전체 폴더
   const reqRoot = rootsOn ? root : 'company';
   // #189(대표 12/04 확정) 주요 자료 보관함: 조직 폴더 아래 '보관함' 묶음 — 주소 ?vault=<id>. 초대받은 사람만 내용을 봄(대표·관리자도 초대돼야 봄).
   // 마지막에 본 곳으로 기억하지 않는다(자료실을 열자마자 보관함 내용이 화면에 뜨지 않게)
@@ -97,13 +111,16 @@ export default function LibraryPage() {
   useEffect(() => {
     setView(pref('wos_lib_view', 'list') as 'list' | 'grid'); setSortState(parseSort(pref('wos_lib_sort', 'name')));
     // 대표 12/04: 자료실은 마지막에 본 조직 폴더에서 열림(주소로 폴더·자료·뿌리를 짚어 온 경우는 그 주소대로) — 없어졌거나 볼 수 없게 된 폴더면 아래 404 처리로 회사 공통
-    if (!['root', 'scope', 'file', 'folder', 'vault'].some((k) => sp.get(k))) { const r = pref('wos_lib_root', ''); if (ROOT_RE.test(r) && r !== 'company') setRoot(r); }
+    if (!['root', 'scope', 'file', 'folder', 'vault'].some((k) => sp.get(k))) { const r = pref('wos_lib_root', ''); if (ROOT_RE.test(r)) setRoot(r); }
     setReady(true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [recent, setRecent] = useState<Set<string>>(new Set()); // 방금 올린 파일은 AI 가 다른 폴더로 정리해도 이 화면에 남겨 "→ ○○로 정리됨 · 바꾸기"를 보여 준다
   // 12/01 대표 '500개 넘어도 되게': 서버가 지금 폴더(하위 포함이면 그 아래까지) 자료 전체에서 거르고 정렬해 200개씩 보냄 — [더 보기]로 이어 받기
-  const keyOf = (r: string | null) => JSON.stringify([libSpace, r, query, review, cur]);
+  // #244 B 5번: 위 부서 사람이 부서·팀 뿌리에서 '아래 부서 자료 함께 보기'(검색 중에는 끔)
+  const [withSub, setWithSub] = useState(false);
+  const subOn = withSub && rootsOn && !!root?.startsWith('team:') && !query;
+  const keyOf = (r: string | null) => JSON.stringify([libSpace, r, query, review, cur, subOn]);
   const baseKey = keyOf(reqRoot);
   const listKey = JSON.stringify([baseKey, flt, sort]);
   const [more, setMore] = useState({ key: '', n: 1 });
@@ -111,7 +128,7 @@ export default function LibraryPage() {
   // 검색은 볼 수 있는 뿌리 전체에서(all=1 — 줄에 어느 뿌리 자료인지 표시), 그 밖에는 지금 뿌리만
   const url = ready ? `/api/library?${new URLSearchParams({ limit: String(PAGE * pages), space: libSpace, roots: '1',
     ...(!reqRoot ? (hi ? { file: hi } : {}) : reqRoot.startsWith('team:') ? { scope: 'team', teamId: reqRoot.slice(5) } : { scope: reqRoot }),
-    ...(query ? { q: query, ...(rootsOn ? { all: '1' } : {}) } : {}), ...(review ? { review: '1' } : {}), ...filterQuery(flt, sort), ...(!query && !review ? { dir: cur } : {}), ...(recent.size ? { extra: [...recent].slice(-50).join(',') } : {}) })}` : null;
+    ...(query ? { q: query, ...(rootsOn ? { all: '1' } : {}) } : {}), ...(review ? { review: '1' } : {}), ...(subOn ? { sub: '1' } : {}), ...filterQuery(flt, sort), ...(!query && !review ? { dir: cur } : {}), ...(recent.size ? { extra: [...recent].slice(-50).join(',') } : {}) })}` : null;
   const { data, error, loading, reload } = useApi<Data>(url);
   // 새 조건의 결과가 오기 전: 폴더가 바뀌었으면 빈 칸(이전 폴더 자료를 보이지 않게), 필터·정렬·더 보기만 바뀌었으면 흐리게
   const [shown, setShown] = useState({ url: '', base: '' });
@@ -125,19 +142,24 @@ export default function LibraryPage() {
   const roots = data?.roots ?? [];
   const curRoot = reqRoot ?? data?.root ?? 'company';
   const rootInfo = roots.find((r) => r.key === curRoot);
-  const rootName = rootInfo?.name ?? (curRoot === 'mine' ? '내 파일' : curRoot === 'company' ? '회사 공통' : '부서·팀');
+  const rootName = rootInfo?.name ?? (curRoot === 'mine' ? '내 파일' : curRoot === 'company' ? COMPANY_ROOT_NAME : '부서·팀');
   const RootIcon = rootIcon(rootInfo?.kind ?? (curRoot === 'mine' ? 'mine' : curRoot === 'company' ? 'company' : 'team'));
   const pickRoot = (k: string) => {
     setVault(null);
-    setRoot(k); setCur(''); setSel(new Set()); setReview(false); setQ(''); setQuery(''); setPref('wos_lib_root', k);
+    setRoot(k); setCur(''); setSel(new Set()); setReview(false); setQ(''); setQuery(''); setPref('wos_lib_root', k); setWithSub(false);
     try { history.replaceState(null, '', `/library?${new URLSearchParams({ ...(libSpace !== 'work' ? { space: libSpace } : {}), root: k })}`); } catch {}
+  };
+  // #244: 볼 수 없게 된 뿌리·보관함에서 나올 때 = 서버가 고른 기본(내 부서)으로
+  const goHome = () => {
+    setVault(null); setRoot(null); setCur(''); setSel(new Set()); setReview(false); setQ(''); setQuery(''); setPref('wos_lib_root', ''); setWithSub(false);
+    try { history.replaceState(null, '', `/library${libSpace !== 'work' ? `?space=${libSpace}` : ''}`); } catch {}
   };
   const openVault = (id: string) => {
     setVault(id); setCur(''); setSel(new Set()); setReview(false); setQ(''); setQuery('');
     try { history.replaceState(null, '', `/library?${new URLSearchParams({ vault: id })}`); } catch {}
   };
-  // 볼 수 없거나 없어진 부서·팀 뿌리(서버 404) → 회사 공통으로
-  useEffect(() => { if (error?.status === 404 && rootsOn && root?.startsWith('team:')) { toast.info('볼 수 없거나 없어진 부서·팀 자료실입니다 — 회사 공통을 엽니다'); pickRoot('company'); } }, [error]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 볼 수 없거나 없어진 부서·팀 뿌리(서버 404) → 기본(내 부서)으로
+  useEffect(() => { if (error?.status === 404 && rootsOn && root?.startsWith('team:')) { toast.info('볼 수 없거나 없어진 부서·팀 자료실입니다 — 기본 자료실을 엽니다'); goHome(); } }, [error]); // eslint-disable-line react-hooks/exhaustive-deps
   const [busy, setBusy] = useState('');
   const [edit, setEdit] = useState<F | null>(null);
   const [dlg, setDlg] = useState<null | { kind: 'new' | 'rename' | 'move' | 'doc'; value: string }>(null);
@@ -186,7 +208,16 @@ export default function LibraryPage() {
   const tidy = manage || (curRoot === 'mine' && !query); // 내 파일(나만 보는 곳)은 자기 정리
   const canDel = (f: F) => RANK[f.level] >= RANK.delete || (f.scope === 'mine' && f.created_by === user.id); // 지우기 = 삭제 단계(올리기로는 못 지움) · 내 파일은 자기 것
   const canRootMove = admin && manage && rootsOn && !vaultOn && !query && !review && (curRoot === 'company' || curRoot.startsWith('team:')) && roots.some((r) => r.kind !== 'mine' && r.key !== curRoot);
+  // #244 C 8번: 대표·관리자가 부서·팀마다 '아래 부서·팀도 이 자료 보기'(기본 끔 · 보기만 · 기밀 제외 · 변경 기록)
+  async function setDownView(r: Root, on: boolean) {
+    if (!confirm(on ? `"${r.name}" 자료를 아래 부서·팀 사람도 보게 할까요?\n\n· 보기만 됩니다(고치기·지우기·옮기기 안 됨)\n· 기밀 등급 자료·기밀 폴더는 빠집니다\n· 내 파일·보관함·격리된 팀은 그대로입니다\n· 바꾼 기록이 남습니다` : `"${r.name}" 자료를 아래 부서·팀 사람이 더는 못 보게 할까요?`)) return;
+    try { const x = await api<{ changed: boolean; lowerPeople: number }>('/api/library/down-view', { method: 'PUT', body: { teamId: r.id, on } });
+      toast.ok(on ? `켰습니다 — 아래 부서·팀 ${x.lowerPeople}명이 보기만 할 수 있습니다` : '껐습니다'); reload(); } catch (e: any) { toast.error(e.message); }
+  }
+  // #244 D 12번: 회사 전체의 업무 첨부를 그 업무의 부서 폴더로 옮기는 안(숫자만 · 옮기기는 대표 결정 뒤)
+  const plan = useApi<AttachPlan>(admin && rootsOn && curRoot === 'company' && !cur && !query && !review ? '/api/library/attach-plan' : null);
   const here = cur ? `${rootName} / ${cur}` : rootName;
+  const whoShort = whoOf(rootInfo, curRoot);
   // 자료 고치기 창에서 옮길 수 있는 부서·팀 = 내가 올릴 수 있는 뿌리(구성원 · 대표·관리자는 전부) — 영업·마케팅 공간처럼 뿌리 목록이 없으면 내 팀
   const moveTeams: { id: string; path: string }[] = roots.some((r) => r.kind === 'team') ? roots.filter((r) => r.kind === 'team' && r.write).map((r) => ({ id: r.id!, path: r.path })) : (data?.myTeams ?? []).map((t) => ({ id: t.id, path: t.name }));
   async function upload(list0: FileList | File[] | null, folder = cur) {
@@ -422,7 +453,6 @@ export default function LibraryPage() {
     <div className="mx-auto max-w-6xl space-y-3">
       <PageHeader title="자료실" icon={Library} sub="폴더로 정리하고, 업무에 바로 첨부하고, AI 비서가 찾아 씁니다. 기밀 자료는 권한 있는 사람만 봅니다."
         actions={<>
-          <ShareModeButton /> {/* #1129 자료실·업무 공개 방식(보기 누구나, 바꾸기 대표) */}
           {data?.confEdit && <Button variant="ghost" onClick={() => setLogOpen(true)} data-testid="conf-log-open"><ShieldAlert />기밀 열람 기록</Button>}
           {canUpload && manage && !vaultOn && admin && <Button variant="secondary" onClick={previewAll} disabled={!!allBusy} data-testid="library-organize-all">{allBusy ? <><Loader2 className="animate-spin" />{allBusy}</> : <><FolderTree />전체 정리<AiMark /></>}</Button>}
           {canUpload && tidy && !vaultOn && <Button variant="secondary" onClick={() => setDlg({ kind: 'doc', value: '' })} data-testid="library-new-doc"><FilePenLine />새 문서</Button>}
@@ -443,20 +473,27 @@ export default function LibraryPage() {
           {(roots.length > 1 || vaults.list.vaults.length + vaults.list.locked.length > 0) && (
             <select className={cx(inputCls, 'h-9 !w-auto max-w-full text-sm md:hidden')} value={vaultOn ? `vault:${vault}` : curRoot} aria-label="조직 폴더" data-testid="library-root-pick"
               onChange={(e) => { const k = e.target.value; if (k.startsWith('locked:')) { setVaultLocked(vaults.list.locked.find((x) => x.id === k.slice(7)) ?? null); return; } if (k.startsWith('vault:')) openVault(k.slice(6)); else pickRoot(k); }}>
-              {roots.map((r) => <option key={r.key} value={r.key}>{'\u00A0\u00A0'.repeat(r.depth)}{r.name}{r.n ? ` ${r.n}` : ''}</option>)}
+              {roots.map((r) => <option key={r.key} value={r.key}>{'\u00A0\u00A0'.repeat(r.depth)}{r.name}{r.kind === 'company' ? ' · 전 직원이 봄' : r.viewOnly ? ' · 보기만' : ''}{r.n ? ` ${r.n}` : ''}</option>)}
               {/* #189 휴대폰: 보관함도 같은 고르기에서(PC 는 왼쪽 나무 아래 '보관함' 묶음) */}
               {vaults.list.vaults.length > 0 && <optgroup label="보관함">{vaults.list.vaults.map((x) => <option key={x.id} value={`vault:${x.id}`}>{x.name}{x.files ? ` ${x.files}` : ''}</option>)}</optgroup>}
               {vaultOn && !vaultInfo && <option value={`vault:${vault}`}>보관함</option>}
               {vaults.list.locked.length > 0 && <optgroup label="내용을 볼 수 없는 보관함">{vaults.list.locked.map((x) => <option key={x.id} value={`locked:${x.id}`}>{x.name} · 관리자 {x.manager_name} · {x.people}명</option>)}</optgroup>}
             </select>)}
           {rootsOn && vaults.list.canCreate && <button type="button" onClick={() => setVaultNew(true)} className="inline-flex h-9 shrink-0 items-center gap-1 rounded-input border border-line bg-white px-2.5 text-xs font-medium text-ink-2 hover:bg-slate-50 md:hidden" data-testid="vault-new-phone"><Lock className="size-3.5 shrink-0" />새 보관함</button>}
-          <span className="min-w-0 text-xs text-ink-3" data-testid="library-root-note">
-            {vaultOn ? '보관함 — 초대받은 사람만 봅니다(대표·관리자도 초대되어야 내용을 봄). 자료실 검색·AI 비서에는 나오지 않습니다' : query ? '검색은 볼 수 있는 조직 폴더 전체에서 찾습니다' : curRoot === 'mine' ? '내 파일 — 나만 봅니다(대표·관리자도 못 봄)' : curRoot === 'company' ? '회사 공통 — 회사 사람 모두가 봅니다(폴더 권한·보안 등급대로)'
-              : `${rootName} 자료 — ${rootInfo?.shared ? '회사 공개 방식이 회사 전체 공유라 회사 사람 모두가 봅니다(기밀 등급 제외)' : '이 부서·팀 구성원과 위 부서·본사 구성원, 대표·관리자가 봅니다'}${rootInfo && !rootInfo.write ? ' · 올리기는 이 부서·팀 구성원만' : ''}`}
-          </span>
+          <p className="min-w-0 basis-full text-sm text-ink-2" data-testid="library-root-note">
+            {vaultOn ? '보관함 — 초대받은 사람만 봅니다(대표·관리자도 초대되어야 내용을 봄). 자료실 검색·AI 비서에는 나오지 않습니다' : query ? '검색은 볼 수 있는 조직 폴더 전체에서 찾습니다 — 줄마다 어느 곳 자료인지 표시합니다'
+              : <><b className="font-semibold text-ink">{rootName}</b> 자료 · 보는 사람: {rootInfo?.who ?? (curRoot === 'mine' ? '나만' : '전 직원')}{rootInfo?.viewOnly ? ' · 위 부서가 열어 둔 자료라 보기만 됩니다' : rootInfo && !rootInfo.write ? ' · 올리기는 이 부서·팀 구성원만' : ''}{subOn ? ' · 아래 부서·팀 자료 함께 보는 중' : ''}</>}
+          </p>
+          {/* #244 B 5번: 아래 부서가 있는 부서·팀 뿌리에서 함께 보기 · C 8번: 대표·관리자가 '아래 부서·팀도 이 자료 보기' 켜고 끄기(변경 기록 남음) */}
+          {!vaultOn && !query && curRoot.startsWith('team:') && roots.some((r) => r.parentKey === curRoot) && (
+            <label className="inline-flex shrink-0 items-center gap-1.5 text-xs text-ink-2" data-testid="library-with-sub">
+              <input type="checkbox" checked={withSub} onChange={(e) => { setWithSub(e.target.checked); setCur(''); }} />아래 부서 자료 함께 보기</label>)}
+          {!vaultOn && !query && admin && rootInfo?.kind === 'team' && !rootInfo.viewOnly && roots.some((r) => r.parentKey === curRoot) && (
+            <label className="inline-flex shrink-0 items-center gap-1.5 text-xs text-ink-2" title="켜면 아래 부서·팀 사람도 이 자료를 봅니다(보기만 · 기밀 등급 제외 · 내 파일·보관함 제외 · 격리된 팀 제외). 바꾼 기록이 남습니다" data-testid="library-down-view">
+              <input type="checkbox" checked={!!rootInfo.downView} onChange={(e) => setDownView(rootInfo, e.target.checked)} />아래 부서·팀도 이 자료 보기</label>)}
           {/* 대표 12/04: 잘못 올리지 않게 '올라갈 곳'을 늘 보여 줌(올릴 수 있는 사람에게만) */}
           {vaultOn ? (vaultInfo?.manager && <span className="min-w-0 max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-xs text-ink-2" title={`보관함 ${vaultInfo.name}`} data-testid="library-dest">올라갈 곳: <b className="font-medium text-ink">보관함 {vaultInfo.name}</b></span>)
-            : canUpload && !query && <span className="min-w-0 max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-xs text-ink-2" title={here} data-testid="library-dest">올라갈 곳: <b className="font-medium text-ink">{here}</b></span>}
+            : canUpload && !query && <span className="min-w-0 max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-xs text-ink-2" title={here} data-testid="library-dest">올라갈 곳: <b className="font-medium text-ink">{here}</b>{whoShort && <> · 보는 사람: {whoShort}</>}</span>}
         </div>
       )}
       <input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => upload(e.target.files)} data-testid="library-file" />
@@ -471,7 +508,9 @@ export default function LibraryPage() {
                 {roots.map((r) => { const I = rootIcon(r.kind); const on = !vaultOn && curRoot === r.key; return (
                   <li key={r.key}><button type="button" onClick={() => pickRoot(r.key)} aria-current={on ? 'true' : undefined} data-root={r.key} data-depth={r.depth} title={r.path}
                     className={cx('flex w-full items-center gap-1.5 rounded-input py-1.5 pr-2 text-left text-sm', on ? 'bg-ink font-semibold text-white' : 'text-ink-2 hover:bg-slate-100')} style={{ paddingLeft: 8 + Math.min(r.depth, 5) * 14 }}>
-                    <I className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{r.name}</span><span className={cx('shrink-0 text-[11px] tabular-nums', on ? 'text-white/80' : 'text-ink-3')}>{r.n}</span></button></li>); })}
+                    <I className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{r.name}</span>
+                    {(r.kind === 'company' || r.viewOnly) && <span className={cx('shrink-0 rounded px-1 text-[10px] font-semibold', on ? 'bg-white/20 text-white' : r.viewOnly ? 'bg-amber-50 text-amber-800' : 'bg-green-50 text-green-700')} data-testid="root-tag">{r.viewOnly ? '보기만' : '전 직원이 봄'}</span>}
+                    <span className={cx('shrink-0 text-[11px] tabular-nums', on ? 'text-white/80' : 'text-ink-3')}>{r.n}</span></button></li>); })}
               </ul>
               {/* #189 주요 자료 보관함 묶음 — 업무 공간 자료실에서만 */}
               {rootsOn && <VaultNav list={vaults.list} cur={vaultOn ? vault : null} onOpen={openVault} onNew={() => setVaultNew(true)} onLocked={setVaultLocked} />}
@@ -485,7 +524,7 @@ export default function LibraryPage() {
         </aside>
         {vaultOn ? (
           <VaultView id={vault!} onChanged={vaults.reload}
-            onGone={(why) => { if (why === 'missing') toast.info('볼 수 없거나 없어진 보관함입니다 — 회사 공통을 엽니다'); vaults.reload(); pickRoot('company'); }} />
+            onGone={(why) => { if (why === 'missing') toast.info('볼 수 없거나 없어진 보관함입니다 — 기본 자료실을 엽니다'); vaults.reload(); goHome(); }} />
         ) : (
         <section className="min-w-0 flex-1 space-y-2">
           {/* 경로 · 검색 · 보기 */}
@@ -522,7 +561,7 @@ export default function LibraryPage() {
               <Button size="sm" variant="ghost" onClick={() => setMoveReq({ mode: 'folder', folder: cur })} data-testid="folder-move-open"><FolderSymlink />부서·팀으로 옮기기</Button>
             )}
             {!cur && canRootMove && curRoot === 'company' && roots.some((r) => r.kind === 'team') && ( // #197 대표 12/04: 회사 공통 전체 → 본사(폴더 밖 낱개 자료 포함) 한 번에
-              <Button size="sm" variant="ghost" onClick={() => setMoveReq({ mode: 'whole' })} data-testid="whole-move-open"><FolderSymlink />회사 공통 전체 옮기기</Button>
+              <Button size="sm" variant="ghost" onClick={() => setMoveReq({ mode: 'whole' })} data-testid="whole-move-open"><FolderSymlink />{COMPANY_ROOT_NAME} 전체 옮기기</Button>
             )}
             {cur && (admin || data?.confEdit) && (
               <select className={cx(inputCls, 'h-8 !w-auto text-xs')} value={folders.find((f) => f.folder === cur) ? (secOf(cur) === 'public' ? '' : secOf(cur)) : ''} onChange={(e) => setFolderSec(e.target.value)} aria-label="폴더 보안 등급">
@@ -546,9 +585,16 @@ export default function LibraryPage() {
               <button className="hit" onClick={() => setLastMove(null)} aria-label="안내 닫기"><X className="size-3.5" /></button>
             </div>
           )}
+          {!!plan.data?.total && (
+            <div className="rounded-card border border-line bg-white px-3 py-2 text-xs text-ink-2" data-testid="attach-plan">
+              <p><b className="text-ink">{COMPANY_ROOT_NAME}의 업무 첨부 {plan.data.total.toLocaleString('ko-KR')}개</b> — 옮기지 않고 그대로 둡니다. 각 자료는 그 업무를 볼 수 있는 사람에게만 보입니다(줄의 «업무 볼 사람만» 표시).
+                {plan.data.move.length > 0 && ` 업무의 부서: ${plan.data.move.map((m) => `${m.name} ${m.n.toLocaleString('ko-KR')}`).join(' · ')}`}{plan.data.stay > 0 && ` · 부서 없는 업무 ${plan.data.stay.toLocaleString('ko-KR')}`}{plan.data.gone > 0 && ` · 지워진 업무 ${plan.data.gone.toLocaleString('ko-KR')}`}</p>
+              <p className="mt-0.5 text-ink-3">새로 다는 업무 첨부는 그 업무의 부서 폴더로 올라갑니다.</p>
+            </div>
+          )}
           {!!data?.cand?.total && curRoot.startsWith('team:') && !query && ( // #197: 회사 공통에서 옮겨 온 자료 — 등급은 그대로, 대표가 하나씩 정함
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900" data-testid="conf-cand-bar" data-n={data.cand.total}>
-              <span className="min-w-0"><Lock className="mr-0.5 inline size-3.5 align-[-2px]" />회사 공통에서 옮겨 온 자료 중 <b>기밀 후보 {data.cand.total}개</b> — 등급은 그대로입니다. 자료 줄의 [기밀로 정하기]나 등급 칸으로 정하세요.</span>
+              <span className="min-w-0"><Lock className="mr-0.5 inline size-3.5 align-[-2px]" />회사 전체에서 옮겨 온 자료 중 <b>기밀 후보 {data.cand.total}개</b> — 등급은 그대로입니다. 자료 줄의 [기밀로 정하기]나 등급 칸으로 정하세요.</span>
               {admin && <button className="hit ml-auto font-semibold underline" onClick={() => clearCand(curRoot.slice(5))} data-testid="conf-cand-clear">표시 모두 지우기</button>}
             </div>
           )}
@@ -580,7 +626,7 @@ export default function LibraryPage() {
           <DropZone onFiles={(f) => upload(f)} disabled={!!busy || !canUpload} label={`놓으면 "${here}"에 올라갑니다`} testid="library-drop" className="min-h-[50vh] rounded-card">
             {canUpload && (
               <button type="button" onClick={() => fileRef.current?.click()} className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-card border border-dashed border-slate-300 bg-slate-50/60 px-3 py-2 text-xs text-ink-2 hover:border-accent-500" data-testid="library-drop-hint">
-                <Upload className="size-3.5" /><span className="hidden sm:inline">파일을 이 영역 어디든 끌어다 놓으면 <b className="text-ink">&ldquo;{here}&rdquo;</b>에 올라갑니다 · 폴더 위에 놓으면 그 폴더로</span>
+                <Upload className="size-3.5" /><span className="hidden sm:inline">파일을 이 영역 어디든 끌어다 놓으면 <b className="text-ink">&ldquo;{here}&rdquo;</b>에 올라갑니다{whoShort && <> · 보는 사람: {whoShort}</>} · 폴더 위에 놓으면 그 폴더로</span>
                 <span className="sm:hidden">눌러서 <b className="text-ink">&ldquo;{cur ? nameOf(cur) : rootName}&rdquo;</b>에 올리기</span>
               </button>
             )}
@@ -593,7 +639,8 @@ export default function LibraryPage() {
                         className={cx('flex w-full items-center gap-2 rounded-card border border-line bg-white px-3 py-2.5 text-left text-sm shadow-card hover:border-slate-400 data-[over]:border-accent-500 data-[over]:bg-accent-50', canRootMove && 'pr-10')}>
                         <Folder className="size-5 shrink-0 text-amber-500" /><span className="min-w-0 flex-1 truncate font-medium">{nameOf(c)}</span>
                         {secOf(c) === 'confidential' && <Lock className="size-3.5 shrink-0 text-red-600" />}
-                        {cn > 0 && <span className="shrink-0 rounded bg-red-50 px-1.5 text-[11px] font-semibold text-red-700" title="회사 공통에서 옮겨 온 기밀 후보 자료 수" data-testid="conf-cand-folder">후보 {cn}</span>}
+                        {rootsOn && rootInfo?.tag && <span className="max-w-[7rem] shrink-0 truncate rounded bg-slate-100 px-1.5 text-[11px] font-semibold text-ink-2" title={`보는 사람: ${rootInfo.who ?? ''}`} data-testid="folder-scope">{rootInfo.tag}</span>}
+                        {cn > 0 && <span className="shrink-0 rounded bg-red-50 px-1.5 text-[11px] font-semibold text-red-700" title="회사 전체에서 옮겨 온 기밀 후보 자료 수" data-testid="conf-cand-folder">후보 {cn}</span>}
                         <span className="shrink-0 text-xs text-ink-3">{countUnder(c)}</span>
                       </button>
                       {canRootMove && <SubFolderMenu name={nameOf(c)} onMove={() => setMoveReq({ mode: 'folder', folder: c })} />}</li>
@@ -611,7 +658,7 @@ export default function LibraryPage() {
                     onSelAll={(on) => setSel(on ? new Set(files.map((f) => f.id)) : new Set())} />
                   <ul className="divide-y divide-line">
                     {files.map((f) => <FileRow key={f.id} f={f} hi={hi === f.id} sel={sel.has(f.id)} onSel={() => toggle(f.id)} onDrag={dragFile(f)} user={user.id} admin={admin} manage={manage} canDelete={canDel(f)} confEdit={!!data?.confEdit} onView={isImg(f) || isVid(f) ? () => setViewer(f) : undefined}
-                      showFolder={!!(query || review) || f.folder !== cur} showRoot={!!query} onEdit={() => setEdit({ ...f, tags: f.tags.join(', ') as never })} onRemove={() => remove([f.id])} onOrganize={(a) => organize(f, a)} onSec={(s) => patchSec(f, s)} onOpenFolder={() => { setQ(''); setCur(f.folder); }} onCandClear={admin && f.team_id ? () => clearCand(f.team_id!, [f.id]) : undefined} onRetext={async () => { try { const r = await api<{ hasText: boolean; chars: number; error: string | null }>(`/api/library/${f.id}/retext`, { method: 'POST', body: {} }); toast[r.hasText ? 'ok' : 'error'](r.hasText ? `본문 ${r.chars.toLocaleString('ko-KR')}자 추출` : `추출 못 함 — ${r.error ?? '이유 모름'}`); reload(); } catch (e: any) { toast.error(e.message); } }} />)}
+                      showFolder={!!(query || review) || f.folder !== cur} showRoot={rootsOn} onEdit={() => setEdit({ ...f, tags: f.tags.join(', ') as never })} onRemove={() => remove([f.id])} onOrganize={(a) => organize(f, a)} onSec={(s) => patchSec(f, s)} onOpenFolder={() => { setQ(''); setCur(f.folder); }} onCandClear={admin && f.team_id ? () => clearCand(f.team_id!, [f.id]) : undefined} onRetext={async () => { try { const r = await api<{ hasText: boolean; chars: number; error: string | null }>(`/api/library/${f.id}/retext`, { method: 'POST', body: {} }); toast[r.hasText ? 'ok' : 'error'](r.hasText ? `본문 ${r.chars.toLocaleString('ko-KR')}자 추출` : `추출 못 함 — ${r.error ?? '이유 모름'}`); reload(); } catch (e: any) { toast.error(e.message); } }} />)}
                   </ul>
                   </div>
                 ) : (
@@ -622,7 +669,7 @@ export default function LibraryPage() {
                         <a href={openHref(f)} target={isDoc(f) ? undefined : '_blank'} rel="noreferrer" className="flex aspect-[4/3] items-center justify-center bg-slate-50" onClick={(e) => { if (isImg(f) || isVid(f)) { e.preventDefault(); setViewer(f); } }} data-testid="library-grid-open">
                           {isImg(f) ? <img src={`/api/library/${f.id}/download?inline=1`} alt="" className="size-full object-contain" loading="lazy" /> : isVid(f) ? <MediaThumb src={`/api/library/${f.id}/download?inline=1`} mime={f.mime_type} className="size-full" /> : <FileIcon f={f} big />}
                         </a>
-                        <div className="p-2"><div className="flex items-center gap-1 text-sm font-medium"><span className="min-w-0 flex-1 truncate">{f.title}</span>{f.conf_cand && <CandBadge />}{f.effective_security !== 'internal' && <SecBadge s={f.effective_security} />}</div>
+                        <div className="p-2"><div className="flex items-center gap-1 text-sm font-medium"><span className="min-w-0 flex-1 truncate">{f.title}</span>{rootsOn && <ScopeChip f={f} />}{f.conf_cand && <CandBadge />}{f.effective_security !== 'internal' && <SecBadge s={f.effective_security} />}</div>
                           <div className="truncate text-[11px] text-ink-3">{kindLabel(f)} · {fmtSize(Number(f.size_bytes))} · {f.created_by_name}</div>
                           <div className="truncate text-[11px] tabular-nums text-ink-3" data-testid="lib-grid-date">{fmtModified(f.updated_at)}</div></div>
                       </li>
@@ -692,10 +739,10 @@ export default function LibraryPage() {
               <select className={inputCls} value={edit.security} onChange={(e) => setEdit({ ...edit, security: e.target.value as Sec })} aria-label="보안 등급">
                 <option value="public">일반 — 전 직원</option><option value="internal">내부 — 내부 자료 열람 권한</option><option value="confidential">기밀 — 기밀 열람 권한자만</option></select></Field>
             {(edit.space ?? 'work') === 'work' && !(edit as F & { task_id?: string | null }).task_id && (edit.created_by === user.id || admin) && (
-              <Field label="조직 폴더" hint="회사 공통 = 회사 사람 모두 · 부서·팀 = 그 구성원과 위 부서·대표·관리자 · 내 파일 = 나만(올린 사람만 고를 수 있음)">
+              <Field label="조직 폴더" hint={`${COMPANY_ROOT_NAME} = 전 직원 · 부서·팀 = 그 구성원과 위 부서·대표·관리자 · 내 파일 = 나만(올린 사람만 고를 수 있음)`}>
                 <select className={inputCls} value={edit.scope === 'team' ? `team:${edit.team_id ?? ''}` : edit.scope ?? 'company'} aria-label="조직 폴더" data-testid="library-edit-scope"
                   onChange={(e) => { const v = e.target.value; setEdit({ ...edit, scope: v.startsWith('team:') ? 'team' : (v as Scope), team_id: v.startsWith('team:') ? v.slice(5) : null }); }}>
-                  <option value="company">회사 공통</option>
+                  <option value="company">{COMPANY_ROOT_NAME}</option>
                   {edit.scope === 'team' && edit.team_id && !moveTeams.some((t) => t.id === edit.team_id) && <option value={`team:${edit.team_id}`}>{edit.team_name ?? '부서·팀'}</option>}
                   {moveTeams.map((t) => <option key={t.id} value={`team:${t.id}`}>{t.path}</option>)}
                   {edit.created_by === user.id && <option value="mine">내 파일(나만)</option>}
@@ -754,7 +801,7 @@ function FileIcon({ f, big }: { f: F; big?: boolean }) {
 }
 
 function FileRow({ f, hi, sel, onSel, onDrag, user, admin, manage, canDelete, confEdit, showFolder, showRoot, onEdit, onRemove, onOrganize, onSec, onOpenFolder, onRetext, onView, onCandClear }: {
-  f: F; hi: boolean; sel: boolean; onSel: () => void; onDrag: (e: React.DragEvent) => void; user: string; admin: boolean; /** #221 자료 정리 권한 */ manage: boolean; /** #221 삭제 단계(또는 내 파일) */ canDelete: boolean; confEdit: boolean; showFolder: boolean; /** #179 검색 결과(여러 조직 폴더가 섞임)에서만 어느 뿌리 자료인지 */ showRoot?: boolean;
+  f: F; hi: boolean; sel: boolean; onSel: () => void; onDrag: (e: React.DragEvent) => void; user: string; admin: boolean; /** #221 자료 정리 권한 */ manage: boolean; /** #221 삭제 단계(또는 내 파일) */ canDelete: boolean; confEdit: boolean; showFolder: boolean; /** #244 A 3번: 줄마다 보는 범위(전사·부서 이름·나만) — 보관함처럼 뿌리가 없는 곳은 false */ showRoot?: boolean;
   onEdit: () => void; onRemove: () => void; onOrganize: (a: 'undo' | 'redo' | 'accept') => void; onSec: (s: Sec) => void; onOpenFolder: () => void; onRetext?: () => void; onView?: () => void; onCandClear?: () => void }) {
   const view = onView ? (e: React.MouseEvent) => { e.preventDefault(); onView(); } : undefined; // #615 ②: 사진·영상은 앱 안 보기창(새 탭 X)
   const mine = f.created_by === user;
@@ -771,8 +818,7 @@ function FileRow({ f, hi, sel, onSel, onDrag, user, admin, manage, canDelete, co
           {f.vision?.faces && <span className="inline-flex shrink-0 items-center rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800" title="얼굴이 나온 실사 — 홍보에 쓰려면 촬영·게시 동의를 받았는지 확인" data-testid="photo-faces">얼굴 · 동의 확인</span>}
           {f.conf_cand && <CandBadge />}
           {f.effective_security !== 'internal' && <SecBadge s={f.effective_security} />}
-          {showRoot && f.scope === 'team' && <span className="inline-flex shrink-0 items-center rounded bg-sky-50 px-1.5 text-[11px] font-semibold text-sky-800" data-testid="scope-team">{f.team_name ?? '팀'}</span>}
-          {showRoot && f.scope === 'mine' && <span className="inline-flex shrink-0 items-center rounded bg-slate-800 px-1.5 text-[11px] font-semibold text-white" data-testid="scope-mine">내 파일</span>}
+          {showRoot !== false && <ScopeChip f={f} />}
           {f.organized_by && <span className={cx('inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 text-[11px] font-semibold', f.needs_review ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-ink-2')}
             title={f.ai_confidence !== null ? `확신 ${Math.round(f.ai_confidence * 100)}%` : undefined} data-testid="ai-organized"><FolderCheck className="size-3" />{f.organized_by === 'ai' ? 'AI 정리됨' : '규칙 정리'}{f.needs_review && ' · 확인 필요'}</span>}
         </div>
@@ -813,7 +859,7 @@ function FileRow({ f, hi, sel, onSel, onDrag, user, admin, manage, canDelete, co
         )}
         {f.conf_cand && ( // #197: 회사 공통에서 옮겨 온 자료 — 대표가 하나씩 정함(등급은 옮기며 바꾸지 않음)
           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-red-700" data-testid="conf-cand-row">
-            <span>회사 공통에서 옮겨 온 자료 · 지금 {SEC[f.effective_security].label}</span>
+            <span>회사 전체에서 옮겨 온 자료 · 지금 {SEC[f.effective_security].label}</span>
             <button className="font-semibold underline" onClick={() => onSec('confidential')} data-testid="conf-cand-set">기밀로 정하기</button>
             {onCandClear && <button className="text-ink-3 underline" onClick={onCandClear} data-testid="conf-cand-no">후보 아님</button>}
           </div>
@@ -970,11 +1016,11 @@ function FolderMove({ req, from, fromName, roots, onClose, onDone, onUndo }: { r
             {P && <p data-testid="folder-move-people">보는 사람: 지금 <b>{P.before}명</b> → 옮긴 뒤 <b>{P.after}명</b></p>}
             {P && P.gain > 0 && <p className="text-amber-800" data-testid="folder-move-gain">새로 보게 되는 사람 {P.gain}명: {P.gainNames.join(', ')}{P.gain > P.gainNames.length ? ` 외 ${P.gain - P.gainNames.length}명` : ''}</p>}
             {P && P.lose > 0 && <p data-testid="folder-move-lose">못 보게 되는 사람 {P.lose}명: {P.loseNames.join(', ')}{P.lose > P.loseNames.length ? ` 외 ${P.lose - P.loseNames.length}명` : ''}</p>}
-            {(pv.keptTask > 0 || pv.keptSpace > 0) && <p className="text-xs text-ink-2" data-testid="folder-move-kept">{[pv.keptTask ? `업무 첨부 ${pv.keptTask}개` : '', pv.keptSpace ? `영업·마케팅 자료 ${pv.keptSpace}개` : ''].filter(Boolean).join(' · ')}는 회사 공통에 그대로 둡니다(그 업무·공간을 보는 사람이 봄).</p>}
+            {(pv.keptTask > 0 || pv.keptSpace > 0) && <p className="text-xs text-ink-2" data-testid="folder-move-kept">{[pv.keptTask ? `업무 첨부 ${pv.keptTask}개` : '', pv.keptSpace ? `영업·마케팅 자료 ${pv.keptSpace}개` : ''].filter(Boolean).join(' · ')}는 회사 전체에 그대로 둡니다(그 업무·공간을 보는 사람이 봄).</p>}
             {pv.raised > 0 && <p className="text-xs text-ink-2">회사 폴더 보안 등급(내부·기밀)이 걸린 자료 {pv.raised}개는 그 등급을 자료에 옮겨 적습니다 — 지금 보는 등급 그대로이고, 일괄로 올리는 것이 아닙니다.</p>}
             {pv.cand > 0 && <p className="text-xs text-red-800" data-testid="folder-move-cand">옮긴 뒤 {pv.to.name} 자료 {pv.cand}개에 &lsquo;기밀 후보&rsquo; 표시가 붙습니다. 등급은 바꾸지 않으니, 대표가 자료마다 기밀로 정하거나 표시를 지우세요.</p>}
             {pv.mergeInto > 0 && <p className="text-xs text-ink-2">{mode === 'whole' ? `${pv.to.name}에 이미 있는 자료 ${pv.mergeInto}개와 함께 놓입니다(같은 이름 폴더는 합쳐짐).` : `옮길 곳에 같은 이름 폴더가 있어 자료 ${pv.mergeInto}개와 합쳐집니다.`}</p>}
-            {pv.permRules > 0 && <p className="text-xs text-ink-2">{pv.to.key === 'company' ? `회사 공통의 이 폴더에 걸린 역할별 폴더 권한 ${pv.permRules}개가 적용됩니다.` : `역할별 폴더 권한 ${pv.permRules}개는 부서·팀 자료에는 쓰이지 않습니다(그 부서·팀 구성원 기준).`}</p>}
+            {pv.permRules > 0 && <p className="text-xs text-ink-2">{pv.to.key === 'company' ? `회사 전체의 이 폴더에 걸린 역할별 폴더 권한 ${pv.permRules}개가 적용됩니다.` : `역할별 폴더 권한 ${pv.permRules}개는 부서·팀 자료에는 쓰이지 않습니다(그 부서·팀 구성원 기준).`}</p>}
             {pv.files === 0 && <p className="text-xs text-ink-2">{mode === 'whole' ? '옮길 자료가 없습니다(빈 폴더만 옮김).' : '자료 없이 빈 폴더만 옮깁니다.'}</p>}
           </div>
         )}

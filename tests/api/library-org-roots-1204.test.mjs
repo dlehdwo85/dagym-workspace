@@ -46,26 +46,34 @@ after(async () => { srv?.proc.kill(); await sql?.end(); });
 
 describe('#179 자료실 조직 폴더(뿌리)', () => {
   test('뿌리 목록: 직원은 회사 공통 + 자기 팀(+아래 단위) + 내 파일만 · 위 부서 사람은 아래 팀까지 들여쓰기 · 대표는 조직도 전부', async () => {
-    assert.deepEqual(await keys(ctx.staffA.client), ['company', `team:${T.ops1}`, 'mine']);
-    const a = await lib(ctx.staffA.client);
-    assert.equal(a.root, 'company', '범위를 안 주면 회사 공통부터');
+    // #244 A 1번: 부서 나무가 위, '회사 전체'는 부서 목록 맨 아래(내 파일 바로 위)
+    assert.deepEqual(await keys(ctx.staffA.client), [`team:${T.ops1}`, 'company', 'mine']);
+    const d0 = await lib(ctx.staffA.client);
+    assert.equal(d0.root, `team:${T.ops1}`, '#244 B 4번: 범위를 안 주면 내 부서부터'); assert.deepEqual(names(d0), ['운영1팀 점검표.txt']);
+    const a = await lib(ctx.staffA.client, '&scope=company');
+    assert.equal(a.root, 'company');
     assert.deepEqual(names(a), ['회사 소개서.txt'], '회사 공통에는 회사 자료만(팀·내 파일은 섞이지 않음)');
     const ra = Object.fromEntries(a.roots.map((r) => [r.key, r]));
-    assert.deepEqual([ra.company.name, ra.company.n, ra.company.write], ['회사 공통', 1, true]);
+    assert.deepEqual([ra.company.name, ra.company.n, ra.company.write], ['회사 전체', 1, true]);
+    assert.deepEqual([ra.company.tag, ra.mine.tag, ra[`team:${T.ops1}`].tag], ['전 직원이 봄', '나만', '운영1팀'], '#244 A: 짧은 보는 범위');
+    assert.match(ra.company.who, /^전 직원/); assert.match(ra.mine.who, /^나만/);
+    assert.equal(ra[`team:${T.ops1}`].who, '운영1팀 구성원, 위 부서(운영부) 구성원, 대표·관리자', '#244 A 2번: 직원이 위 부서 뿌리를 못 봐도 보는 사람은 정확히');
     assert.deepEqual([ra[`team:${T.ops1}`].name, ra[`team:${T.ops1}`].depth, ra[`team:${T.ops1}`].parentKey, ra[`team:${T.ops1}`].n, ra[`team:${T.ops1}`].write], ['운영1팀', 0, null, 1, true], '위 부서 뿌리를 못 보면 맨 위 줄에');
     assert.deepEqual([ra.mine.name, ra.mine.n], ['내 파일', 1]);
     // 위 부서(운영부) 구성원: 운영부 › 운영1팀 — 아래 팀은 보기만(올리기는 그 팀 구성원)
     const m = await lib(ctx.managerA.client);
-    assert.deepEqual(m.roots.map((r) => r.key), ['company', `team:${T.ops}`, `team:${T.ops1}`, 'mine']);
+    assert.deepEqual(m.roots.map((r) => r.key), [`team:${T.ops}`, `team:${T.ops1}`, 'company', 'mine']);
+    assert.equal(m.root, `team:${T.ops}`, '위 부서 사람의 기본 = 자기 부서');
     const kid = m.roots.find((r) => r.key === `team:${T.ops1}`);
     assert.deepEqual([kid.depth, kid.parentKey, kid.path, kid.write, kid.unit], [1, `team:${T.ops}`, '운영부 › 운영1팀', false, 'team']);
     assert.equal(m.roots.find((r) => r.key === `team:${T.ops}`).write, true);
     assert.equal(m.roots.find((r) => r.key === 'mine').n, 0, '남의 내 파일은 숫자에도 없음');
     // 다른 부서 직원
-    assert.deepEqual(await keys(ctx.staffB.client), ['company', `team:${T.sales}`, 'mine']);
+    assert.deepEqual(await keys(ctx.staffB.client), [`team:${T.sales}`, 'company', 'mine']);
     // 대표: 조직도 전부(자료가 없는 부서 포함) — 위 단위 아래로, 이름순
     const o = await lib(ctx.owner);
-    assert.deepEqual(o.roots.map((r) => r.key), ['company', `team:${T.rnd}`, `team:${T.lab}`, `team:${T.sales}`, `team:${T.ops}`, `team:${T.ops1}`, 'mine']);
+    assert.deepEqual(o.roots.map((r) => r.key), [`team:${T.rnd}`, `team:${T.lab}`, `team:${T.sales}`, `team:${T.ops}`, `team:${T.ops1}`, 'company', 'mine']);
+    assert.ok([T.rnd, T.sales, T.ops].map((id) => `team:${id}`).includes(o.root), '대표의 기본 = 맨 위 부서 가운데 하나');
     assert.ok(o.roots.filter((r) => r.kind === 'team').every((r) => r.write), '대표·관리자는 어느 부서·팀에나 올림');
     assert.equal(o.roots.find((r) => r.key === `team:${T.lab}`).n, 1);
     // 뿌리 목록을 청하지 않는 옛 호출(AI 비서·첨부 고르기)은 그대로 — 볼 수 있는 것 전부
@@ -90,7 +98,7 @@ describe('#179 자료실 조직 폴더(뿌리)', () => {
     // 다른 회사에서 우리 팀 뿌리
     assert.equal((await other.c.req('GET', `/api/library?roots=1${at(T.ops1)}`)).status, 404);
     const ot = await lib(other.c);
-    assert.deepEqual(ot.roots.map((r) => r.name), ['회사 공통', '다른회사 개발부', '내 파일']);
+    assert.deepEqual(ot.roots.map((r) => r.name), ['다른회사 개발부', '회사 전체', '내 파일']);
     assert.deepEqual(names(await lib(other.c, at(other.team))), ['다른회사 설계서.txt']);
     assert.ok(!(await lib(ctx.owner)).roots.some((r) => r.name === '다른회사 개발부'), '우리 대표 목록에 다른 회사 부서가 없음');
   });
@@ -121,14 +129,14 @@ describe('#179 자료실 조직 폴더(뿌리)', () => {
     assert.equal(sub.total, 3); assert.deepEqual(sub.files.map((f) => f.file_name), ['운영1팀 점검표.txt', '주간 점검 1.txt', '주간 점검 2.txt']);
   });
 
-  test('?file= 로 열면 그 자료가 있는 뿌리(못 보는 자료면 회사 공통) · 검색 all=1 은 볼 수 있는 뿌리 전체에서만', async () => {
+  test('?file= 로 열면 그 자료가 있는 뿌리(못 보는 자료면 내 부서 기본) · 검색 all=1 은 볼 수 있는 뿌리 전체에서만', async () => {
     const a = await lib(ctx.staffA.client, `&file=${F.ops1}`);
     assert.equal(a.root, `team:${T.ops1}`); assert.ok(names(a).includes('운영1팀 점검표.txt'));
     assert.equal((await lib(ctx.staffA.client, `&file=${F.mine}`)).root, 'mine');
     assert.equal((await lib(ctx.staffA.client, `&file=${F.co}`)).root, 'company');
     const b = await lib(ctx.staffB.client, `&file=${F.ops1}`);
-    assert.equal(b.root, 'company', '못 보는 자료는 어느 뿌리인지도 안 알려 줌'); assert.ok(!names(b).includes('운영1팀 점검표.txt'));
-    assert.equal((await lib(ctx.staffA.client, `&file=${other.file}`)).root, 'company', '다른 회사 자료도 같음');
+    assert.equal(b.root, `team:${T.sales}`, '못 보는 자료는 어느 뿌리인지도 안 알려 줌(그냥 내 부서)'); assert.ok(!names(b).includes('운영1팀 점검표.txt'));
+    assert.equal((await lib(ctx.staffA.client, `&file=${other.file}`)).root, `team:${T.ops1}`, '다른 회사 자료도 같음');
     assert.deepEqual(names(await lib(ctx.staffA.client, '&scope=company&q=점검표')), [], '뿌리 안 검색');
     assert.deepEqual(names(await lib(ctx.staffA.client, '&scope=company&q=점검표&all=1')), ['운영1팀 점검표.txt'], '전체 검색 = 볼 수 있는 뿌리 모두');
     assert.deepEqual(names(await lib(ctx.staffB.client, '&scope=company&q=점검표&all=1')), [], '못 보는 뿌리 자료는 전체 검색에도 없음');
@@ -138,7 +146,7 @@ describe('#179 자료실 조직 폴더(뿌리)', () => {
   test('회사 공개 방식(#1129) 존중: 회사 전체 공유면 다른 부서 뿌리가 보이되 올리기는 안 됨 · 격리 팀은 그래도 숨김 · 되돌리면 다시 없음', async () => {
     await mode('company');
     const a = await lib(ctx.staffA.client);
-    assert.deepEqual(a.roots.map((r) => r.key), ['company', `team:${T.sales}`, `team:${T.ops1}`, 'mine'], '자료가 보이는 영업부만 추가(자료 없는 연구소·격리 신사업팀은 없음)');
+    assert.deepEqual(a.roots.map((r) => r.key), [`team:${T.sales}`, `team:${T.ops1}`, 'company', 'mine'], '자료가 보이는 영업부만 추가(자료 없는 연구소·격리 신사업팀은 없음)');
     const s = a.roots.find((r) => r.key === `team:${T.sales}`);
     assert.deepEqual([s.n, s.write, s.shared], [1, false, true]);
     assert.deepEqual(names(await lib(ctx.staffA.client, at(T.sales))), ['영업 단가표.txt']);
@@ -146,7 +154,7 @@ describe('#179 자료실 조직 폴더(뿌리)', () => {
     assert.equal((await ctx.staffA.client.req('GET', `/api/library?roots=1${at(T.lab)}`)).status, 404, '격리 팀은 공개 방식으로도 안 보임');
     assert.equal((await ctx.staffA.client.req('GET', `/api/library/${F.lab}`)).status, 404);
     await mode('team');
-    assert.deepEqual(await keys(ctx.staffA.client), ['company', `team:${T.ops1}`, 'mine']);
+    assert.deepEqual(await keys(ctx.staffA.client), [`team:${T.ops1}`, 'company', 'mine']);
     assert.equal((await ctx.staffA.client.req('GET', `/api/library?roots=1${at(T.sales)}`)).status, 404);
   });
 
@@ -171,7 +179,7 @@ describe('#179 자료실 조직 폴더(뿌리)', () => {
     assert.equal((await lib(ctx.staffA.client, `${at(T.ops1)}&q=점검표`)).files[0].team_name, '운영지원팀');
     const r = await ctx.owner.req('DELETE', `/api/teams/${T.ops1}`, { moveTo: T.ops });
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.deepEqual(await keys(ctx.staffA.client), ['company', `team:${T.ops}`, 'mine'], '구성원도 옮겨져 운영부 뿌리가 보임');
+    assert.deepEqual(await keys(ctx.staffA.client), [`team:${T.ops}`, 'company', 'mine'], '구성원도 옮겨져 운영부 뿌리가 보임');
     const d = await lib(ctx.staffA.client, at(T.ops));
     assert.deepEqual(d.files.map((f) => f.file_name).sort(), ['운영1팀 점검표.txt', '주간 점검 1.txt', '주간 점검 2.txt'], '자료가 합친 부서 뿌리에');
     assert.deepEqual(d.folders.map((f) => f.folder), ['점검', '회의록'], '폴더도 함께');

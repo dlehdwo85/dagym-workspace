@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { applyFilter, facetsOf, sortFiles, type LibFacets, type LibFilter, type Sort } from './libraryKinds';
+import { COMPANY_ROOT_NAME, applyFilter, facetsOf, sortFiles, type LibFacets, type LibFilter, type Sort } from './libraryKinds';
 import { db } from './db';
 import { HttpError, badRequest, forbidden, notFound } from './errors';
 import { isAdmin, denyDemo, accessibleUnitIds, isolatedSql, taskVisibleSql, teamScope } from './access';
@@ -54,6 +54,20 @@ export async function visibleTeamIds(u: SessionUser, sql = db()): Promise<string
   if (isAdmin(u)) return (await sql<{ id: string }[]>`select id from teams where tenant = ${tenantOf(u)}`).map((r) => r.id);
   return (await sql<{ id: string }[]>`with recursive down as (select m.team_id as id from team_members m join teams t on t.id = m.team_id where m.user_id = ${u.id} and t.tenant = ${tenantOf(u)}
       union select t.id from teams t join down on t.parent_id = down.id) select id from down`).map((r) => r.id);
+}
+/**
+ * #244 C 8번: 아래 → 위 보기 — 내가 속한 팀의 위 단위(부모·조부모…) 가운데 '아래 부서·팀도 이 자료 보기'(teams.library_down_view)를 켠 곳.
+ * 보기만 · 기밀 자료는 빠짐(teamOk·loadLibraryFile 에서) · 격리 팀 구성원·대표·관리자(이미 전체)는 빈 목록 · 보관한 단위는 빠짐 · 이미 보이는 팀(내 팀·아래)은 빼고
+ */
+export async function downViewTeamIds(u: SessionUser, sql = db()): Promise<string[]> {
+  if (isAdmin(u)) return [];
+  if ((await teamScope(u, sql)).isolated) return [];
+  const rows = await sql<{ id: string }[]>`with recursive up as (
+      select t.parent_id as id, 0 as d from teams t join team_members m on m.team_id = t.id where m.user_id = ${u.id} and t.tenant = ${tenantOf(u)} and t.parent_id is not null
+      union select p.parent_id, up.d + 1 from up join teams p on p.id = up.id where p.parent_id is not null and up.d < 12)
+    select t.id from teams t where t.id in (select id from up) and t.tenant = ${tenantOf(u)} and t.library_down_view and not t.archived and not t.isolated`;
+  const mine = new Set(await visibleTeamIds(u, sql));
+  return rows.map((r) => r.id).filter((id) => !mine.has(id));
 }
 /** 내가 속한 팀 — 맨 앞 = 주 팀(조직도에서 가장 위 단위, 같은 높이면 먼저 들어간 팀). 올리기 기본값·옮기기 대상 */
 export async function myTeams(u: SessionUser, sql = db()): Promise<{ id: string; name: string }[]> {
@@ -178,10 +192,13 @@ export async function librarySpaces(u: SessionUser) { return (await (await impor
 export type LibraryListQuery = { f: LibFilter; s: Sort; dir: string | null; extra: string[] };
 const LIST_SCAN_MAX = 50000; // 한 폴더(하위 포함)에서 거르고 정렬할 최대 자료 수 — 넘으면 최근 바뀐 것부터 이만큼
 /** #179(대표 12/04 확정 A '자료실은 폴더 자체로 구분 — 공통·부서·팀별로만 조회'): 자료실 맨 위 뿌리 = 회사 공통 · 볼 수 있는 부서·팀(조직도 순서) · 내 파일 */
-export type LibRoot = { key: string; kind: Scope; id?: string; name: string; unit?: string; parentKey: string | null; depth: number; path: string; n: number; write: boolean; /** 회사 공개 방식(#1129)으로 회사 전체가 보는 팀 자료인지 — 안내 문구용 */ shared?: boolean };
+export type LibRoot = { key: string; kind: Scope; id?: string; name: string; unit?: string; parentKey: string | null; depth: number; path: string; n: number; write: boolean; /** 회사 공개 방식(#1129)으로 회사 전체가 보는 팀 자료인지 — 안내 문구용 */ shared?: boolean;
+  /** #244 A 2·3번: 이 뿌리 자료를 보는 사람(본문 한 줄) · 짧은 범위 표시(전사 / 부서 이름 / 나만) */ who: string; tag: string;
+  /** #244 C 8번: '아래 부서·팀도 이 자료 보기' 켜짐 · 내가 아래 부서라 보기만 하는 뿌리 */ downView?: boolean; viewOnly?: boolean };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function listLibrary(u: SessionUser, q: { q?: string; folder?: string; limit?: number; review?: boolean; space?: string; scope?: string; teamId?: string; list?: LibraryListQuery;
-  /** #179 자료실 화면: 뿌리 목록을 함께 · 범위를 안 주면 회사 공통(?file= 이 있으면 그 파일이 있는 뿌리) · 검색은 볼 수 있는 뿌리 전체에서 */ roots?: boolean; hiFile?: string; searchAll?: boolean }) {
+  /** #179 자료실 화면: 뿌리 목록을 함께 · 범위를 안 주면 회사 공통(?file= 이 있으면 그 파일이 있는 뿌리) · 검색은 볼 수 있는 뿌리 전체에서 */ roots?: boolean; hiFile?: string; searchAll?: boolean;
+  /** #244 B 5번: 부서·팀 뿌리에서 아래 단위 자료도 함께(내가 볼 수 있는 아래 단위만 — 위 → 아래 규칙 그대로) */ withSub?: boolean }) {
   // 스토어 심사(10/19): 체험 계정도 자료실 보기는 됨(예시 파일) — 올리기·폴더 바꾸기는 막음
   const mySpaces = await librarySpaces(u);
   if (q.space && q.space !== 'all' && !mySpaces.includes(q.space)) throw notFound();
@@ -219,7 +236,14 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
   //   목록·개수·뿌리 숫자·전체 검색·AI 검색이 모두 이 조건을 거침 · 올린 사람 본인은 그대로 봄 · 폴더 등급 값은 바꾸지 않음
   const blockedFolders = sc.folders.filter((x) => x.folder && !secAllowed(sc, x.security)).map((x) => x.folder);
   const folderSecOk = blockedFolders.length ? sql`not exists (select 1 from unnest(${blockedFolders}::text[]) bf(p) where f.folder = bf.p or left(f.folder, length(bf.p) + 1) = bf.p || '/')` : sql`true`;
-  const teamOk = sql`(f.scope = 'team' and f.space = any(${spaceList}::text[]) and (f.created_by = ${u.id} or (f.security = any(${secs}::text[]) and ${folderSecOk} and (f.team_id = any(${teams}::uuid[]) or ${shareTeam}))))`;
+  // #244 C 8번: 위 단위가 '아래 부서·팀도 이 자료 보기'를 켰으면 아래 구성원도 봄 — 보기만, 기밀(파일·폴더 등급) 빠짐, 격리 팀원은 빈 목록
+  const downTeams = await downViewTeamIds(u, sql);
+  const confFolders = sc.folders.filter((x) => x.folder && x.security === 'confidential').map((x) => x.folder);
+  const notConf = sql`f.security <> 'confidential' ${confFolders.length ? sql`and not exists (select 1 from unnest(${confFolders}::text[]) cf(p) where f.folder = cf.p or left(f.folder, length(cf.p) + 1) = cf.p || '/')` : sql``}`;
+  const downOk = downTeams.length ? sql`or (f.team_id = any(${downTeams}::uuid[]) and ${notConf})` : sql``;
+  // #244 급한 확인: 부서·팀 자료로 옮겨진 업무 첨부도 '그 업무를 볼 수 있는 사람만'(회사 공통 secCond 와 같은 규칙)
+  const taskOk = sql`(f.task_id is null or exists (select 1 from tasks t where t.id = f.task_id and t.deleted_at is null and ${taskVisibleSql(sql, u, units)}))`;
+  const teamOk = sql`(f.scope = 'team' and f.space = any(${spaceList}::text[]) and (f.created_by = ${u.id} or (f.security = any(${secs}::text[]) and ${folderSecOk} and ${taskOk} and (f.team_id = any(${teams}::uuid[]) or ${shareTeam} ${downOk}))))`;
   const mineOk = sql`(f.scope = 'mine' and f.created_by = ${u.id})`;
   const allOk = sql`(${companyOk} or ${teamOk} or ${mineOk})`;
   const live = sql`f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.upload_status = 'ready'`;
@@ -230,12 +254,20 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
   if (q.roots && !workSpace && scope !== 'company') { scope = 'company'; teamId = null; }
   if (q.roots && !scope) {
     const [hf] = q.hiFile && UUID.test(q.hiFile) && workSpace ? await sql<{ scope: Scope; team_id: string | null }[]>`select f.scope, f.team_id from library_files f where f.id = ${q.hiFile} and ${live} and ${allOk}` : [];
-    scope = hf?.scope ?? 'company'; teamId = hf?.scope === 'team' ? hf.team_id : null;
+    // #244 B 4번: 짚어 온 자료가 없으면 내 부서(주 소속 — 조직도에서 가장 위 단위)부터, 대표·관리자는 맨 위 부서(본사 먼저), 부서가 없으면 회사 전체
+    // [전체] 공간은 공간 자료가 모이는 회사 전체부터
+    const home = hf ? null : (!q.space || q.space === 'work') ? (isAdmin(u)
+      ? (await sql<{ id: string }[]>`select id from teams where tenant = ${tenantOf(u)} and parent_id is null and not archived order by (kind = 'hq') desc, name limit 1`)[0]?.id
+      : (await myTeams(u, sql))[0]?.id) ?? null : null;
+    scope = hf?.scope ?? (home ? 'team' : 'company'); teamId = hf?.scope === 'team' ? hf.team_id : home;
   }
   // #179: 볼 수 없는 부서·팀 뿌리는 주소로 직접 불러도 없는 것으로(다른 팀·격리 팀·다른 회사) — 내 팀·아래 단위이거나, 회사 공개 방식으로 보이는 자료가 한 건이라도 있어야
-  if (scope === 'team' && teamId && !teams.includes(teamId)
+  if (scope === 'team' && teamId && !teams.includes(teamId) && !downTeams.includes(teamId)
     && !(await sql`select 1 from library_files f where ${live} and f.team_id = ${teamId} and ${teamOk} limit 1`).length) throw notFound('자료가 없습니다');
-  const teamPick = teamId ? sql`and f.team_id = ${teamId}` : sql``;
+  // #244 B 5번: '아래 부서 자료 함께 보기' — 이 단위 아래(자식·손자…) 가운데 내가 볼 수 있는 단위(visibleTeamIds)만 더함. 옆 부서·아래→위 보기 단위는 섞지 않음
+  const subIds = teamId && q.withSub ? (await sql<{ id: string }[]>`with recursive d as (select id from teams where parent_id = ${teamId} and tenant = ${tenantOf(u)}
+      union select c.id from teams c join d on c.parent_id = d.id) select id from d`).map((r) => r.id).filter((id) => teams.includes(id)) : [];
+  const teamPick = teamId ? (subIds.length ? sql`and f.team_id = any(${[teamId, ...subIds]}::uuid[])` : sql`and f.team_id = ${teamId}`) : sql``;
   const scopeOk = scope === 'company' ? companyOk : scope === 'team' ? sql`(${teamOk} ${teamPick})` : scope === 'mine' ? mineOk : allOk;
   const terms = (q.q ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 6);
   const like = (t: string) => `%${t.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
@@ -297,13 +329,16 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
     const canWrite = RANK[base] >= RANK.edit;
     const cnt = await sql<{ scope: Scope; team_id: string | null; n: number }[]>`select f.scope, f.team_id, count(*)::int n from library_files f where ${live} and ${allOk} group by f.scope, f.team_id`;
     const nOf = (sc0: Scope) => cnt.filter((c) => c.scope === sc0).reduce((a, c) => a + c.n, 0);
-    roots = [{ key: 'company', kind: 'company', name: '회사 공통', parentKey: null, depth: 0, path: '회사 공통', n: nOf('company'), write: canWrite }];
+    // #244 A 1번: 전 직원이 보는 뿌리는 부서 목록 맨 아래(내 파일 바로 위)로, 이름 '회사 전체'·'전 직원이 봄'
+    const companyRoot: LibRoot = { key: 'company', kind: 'company', name: COMPANY_ROOT_NAME, parentKey: null, depth: 0, path: COMPANY_ROOT_NAME, n: nOf('company'), write: canWrite,
+      who: '전 직원(폴더 권한·보안 등급대로, 업무 첨부는 그 업무를 볼 수 있는 사람만)', tag: '전 직원이 봄' };
+    roots = [];
     if (workSpace) {
-      const all = await sql<{ id: string; name: string; kind: string; parent_id: string | null; archived: boolean; isolated: boolean }[]>`select id, name, kind, parent_id, archived, isolated from teams where tenant = ${tenantOf(u)}`;
+      const all = await sql<{ id: string; name: string; kind: string; parent_id: string | null; archived: boolean; isolated: boolean; library_down_view: boolean }[]>`select id, name, kind, parent_id, archived, isolated, library_down_view from teams where tenant = ${tenantOf(u)}`;
       const [tn] = await sql<{ share_mode: string }[]>`select share_mode from tenants where id = ${tenantOf(u)}`;
       const byId = new Map(all.map((t) => [t.id, t]));
       const teamN = new Map(cnt.filter((c) => c.scope === 'team' && c.team_id).map((c) => [c.team_id as string, c.n]));
-      const seen = new Set([...teams, ...teamN.keys()].filter((id) => byId.has(id) && (!byId.get(id)!.archived || teamN.has(id))));
+      const seen = new Set([...teams, ...downTeams, ...teamN.keys()].filter((id) => byId.has(id) && (!byId.get(id)!.archived || teamN.has(id))));
       const upOf = (id: string) => { let p = byId.get(id)?.parent_id ?? null; for (let i = 0; p && i < 12; i++) { if (seen.has(p)) return p; p = byId.get(p)?.parent_id ?? null; } return null; };
       const kids = new Map<string | null, string[]>();
       for (const id of seen) { const p = upOf(id); kids.set(p, [...(kids.get(p) ?? []), id]); }
@@ -311,15 +346,21 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
       const walk = (p: string | null, depth: number, path: string) => {
         for (const id of (kids.get(p) ?? []).sort((a, b) => byId.get(a)!.name.localeCompare(byId.get(b)!.name, 'ko'))) {
           const t = byId.get(id)!; const full = path ? `${path} › ${t.name}` : t.name;
+          const shared = tn?.share_mode === 'company' && !t.isolated && !t.archived;
+          // #244 A 2번: 보는 사람 = 이 단위 구성원 + 위 단위(이름) 구성원 + 대표·관리자 (+ 켜면 아래 부서·팀 보기만 · 공개 방식이 회사 전체면 모두)
+          const ups: string[] = []; for (let q0 = t.parent_id, i = 0; q0 && i < 12; i++) { const pt = byId.get(q0); if (!pt) break; ups.unshift(pt.name); q0 = pt.parent_id; }
+          const who = shared ? '전 직원(공개 방식이 회사 전체 공유 — 기밀 등급 제외)'
+            : [`${t.name} 구성원`, ups.length ? `위 부서(${ups.join(' › ')}) 구성원` : '', '대표·관리자', t.library_down_view && !t.isolated ? '아래 부서·팀(보기만, 기밀 제외)' : ''].filter(Boolean).join(', ');
           roots!.push({ key: `team:${id}`, kind: 'team', id, name: t.name, unit: t.kind, parentKey: p ? `team:${p}` : null, depth, path: full, n: teamN.get(id) ?? 0,
             write: canWrite && !t.archived && (mineIds.has(id) || isAdmin(u)), // 올리기 = 그 팀 구성원·대표·관리자(teamFor 와 같은 규칙)
-            shared: tn?.share_mode === 'company' && !t.isolated && !t.archived });
+            shared, who, tag: t.name, downView: t.library_down_view, ...(downTeams.includes(id) ? { viewOnly: true } : {}) });
           if (depth < 12) walk(id, depth + 1, full);
         }
       };
       walk(null, 0, '');
-      roots.push({ key: 'mine', kind: 'mine', name: '내 파일', parentKey: null, depth: 0, path: '내 파일', n: nOf('mine'), write: canWrite });
-    }
+      roots.push(companyRoot);
+      roots.push({ key: 'mine', kind: 'mine', name: '내 파일', parentKey: null, depth: 0, path: '내 파일', n: nOf('mine'), write: canWrite, who: '나만(대표·관리자도 못 봄)', tag: '나만' });
+    } else roots.push(companyRoot);
   }
   // #197 '기밀 후보'(회사 공통 전체 → 본사로 옮긴 자료, 등급은 그대로) — 정할 수 있는 대표·관리자·기밀 편집 권한자에게만 표시, 부서·팀 뿌리의 폴더별 수
   const canMark = isAdmin(u) || sc.confEdit;
@@ -400,9 +441,17 @@ export async function loadLibraryFile(u: SessionUser, id: string, purpose: 'open
   f.effective_security = effSec(sc, f);
   if (f.scope === 'mine' && f.created_by !== u.id) throw notFound('자료가 없습니다'); // 292차: 내 파일 = 올린 사람만(대표·관리자도 존재를 모름)
   if (f.scope === 'team' && f.created_by !== u.id) { // 292차: 팀 자료 = 그 팀·위 단위 구성원·대표·관리자 — 폴더 권한 대신 팀, 등급은 그대로
-    if (!f.team_id || (!(await visibleTeamIds(u)).includes(f.team_id) && !(await fileCompanyShared(u, f)))) throw notFound('자료가 없습니다');
+    // #244 C 8번: 위 단위가 '아래 부서·팀도 이 자료 보기'를 켰으면 아래 구성원도 봄 — 기밀(파일·폴더 등급)은 빠짐
+    const down = !!f.team_id && f.effective_security !== 'confidential' && (await downViewTeamIds(u)).includes(f.team_id);
+    const member = !!f.team_id && ((await visibleTeamIds(u)).includes(f.team_id) || (await fileCompanyShared(u, f)));
+    if (!f.team_id || (!member && !down)) throw notFound('자료가 없습니다');
+    if (!member) f.view_only = true; // 아래 부서 보기만 — 고치기·지우기·정리는 viewOnlyGuard 에서 403
     await requireMenu(u, 'library', 'view');
     if (!canSeeSec(sc, u, f)) throw notFound('자료가 없습니다');
+    if (f.task_id) { // #244 급한 확인: 부서·팀 자료로 옮긴 업무 첨부도 그 업무를 볼 수 있어야(회사 공통과 같은 규칙)
+      const { loadTaskForUser } = await import('./access');
+      await loadTaskForUser(u, f.task_id).catch(() => { throw notFound('자료가 없습니다'); });
+    }
     if (f.effective_security === 'confidential' && purpose !== 'meta') await secAudit(u, f, purpose);
     return f;
   }
@@ -422,6 +471,8 @@ export async function loadLibraryFile(u: SessionUser, id: string, purpose: 'open
   return f;
 }
 const canEdit = (u: SessionUser, f: { created_by?: string | null }) => f.created_by === u.id || isAdmin(u);
+/** #244 C 8번: 아래 부서가 '보기만' 하는 위 부서 자료 — 고치기·지우기·옮기기·AI 정리는 막음 */
+const viewOnlyGuard = (f: { view_only?: boolean }) => { if (f.view_only) throw forbidden('위 부서 자료는 보기만 할 수 있습니다'); };
 /**
  * #221(대표 12/05 '직원도 올릴 수는 있어야 함, 지우거나 만들고 옮기는 건 관리자급 이상 — 그 권한은 별도로'):
  * 자료 정리 = 폴더 만들기·이름 바꾸기·지우기 · 파일 옮기기 · 새 문서 · 자료 정보(제목·태그·설명) 고치기 · AI 정리 확인·되돌리기. '올리기'만 가진 사람은 403
@@ -514,6 +565,7 @@ export async function resetTextRetry(u: SessionUser, limit = 300) {
 
 export async function updateLibraryFile(u: SessionUser, id: string, i: z.infer<typeof libraryPatch>) {
   const f = await loadLibraryFile(u, id);
+  viewOnlyGuard(f);
   await requireMenu(u, 'library', 'edit');
   // #221: 보안 등급만 바꾸는 것(기밀로 올리기 등)은 예전 규칙(올린 사람·관리자, 내리기는 기밀 편집 권한) — 그 밖의 고치기·옮기기·[정리 맞음]은 자료 정리 권한
   const secOnly = i.security !== undefined && Object.entries(i).every(([k, v]) => k === 'security' || v === undefined);
@@ -579,6 +631,7 @@ export async function listConfidentialSuggestions(u: SessionUser, limit = 50) {
 }
 export async function deleteLibraryFile(u: SessionUser, id: string) {
   const f = await loadLibraryFile(u, id);
+  viewOnlyGuard(f);
   // #221(대표 12/05): 지우기는 '삭제' 단계만 — '올리기'는 내가 올린 파일도 지우지 못함(예전: 올리기·수정이면 내 파일은 지움)
   const lv = await folderLevel(u, f.folder);
   const ownMine = f.scope === 'mine' && f.created_by === u.id && RANK[await menuLevel(u, 'library')] >= RANK.edit; // 내 파일(나만 보는 곳)은 자기 정리
@@ -868,6 +921,7 @@ const restoreOf = (f: any) => ({ organized_by: f.organized_by ?? null, ai_confid
   ai_prev: f.ai_prev ? { ...f.ai_prev, ai_prev: null } : null, restore: true });
 export async function undoOrganize(u: SessionUser, id: string) {
   const f = await loadLibraryFile(u, id);
+  viewOnlyGuard(f);
   await requireMenu(u, 'library', 'edit');
   await assertManageFile(u, f); // #221 되돌리기도 옮기기 — 자료 정리 권한
   if (!f.ai_prev) throw badRequest('되돌릴 자동 정리가 없습니다');
@@ -881,6 +935,7 @@ export async function undoOrganize(u: SessionUser, id: string) {
 }
 export async function reorganize(u: SessionUser, id: string, frames?: string[]) {
   const f = await loadLibraryFile(u, id);
+  viewOnlyGuard(f);
   await requireMenu(u, 'library', 'edit');
   await assertManageFile(u, f); // #221 다시 정리 = 옮길 수 있음 — 자료 정리 권한
   return organizeLibraryFile(u, id, { frames });
@@ -920,6 +975,7 @@ export async function applyOrganizePreviews(u: SessionUser, ids: string[], opt: 
 /** #166: 파일 하나의 AI 제안대로 옮기기(정리 필요 목록) — 올린 사람·관리자 */
 export async function acceptOrganize(u: SessionUser, id: string) {
   const f = await loadLibraryFile(u, id);
+  viewOnlyGuard(f);
   await requireMenu(u, 'library', 'edit');
   await assertManageFile(u, f); // #221 자료 정리 권한
   const [row] = await db()<any[]>`select * from library_files where id = ${id}`;
@@ -1185,7 +1241,7 @@ export async function adRefFiles(u: SessionUser, i: z.infer<typeof adRefInput>) 
       const f = await loadLibraryFile(u, id, 'meta');
       if (!PHOTO_MIME.includes(String(f.mime_type))) throw skip('type', '사진(jpg·png·webp)만 광고 참고로 표시할 수 있습니다');
       if (f.effective_security === 'confidential' || f.security === 'confidential') throw skip('conf', '기밀 자료는 광고 참고로 쓰지 않습니다');
-      if (f.scope === 'mine') throw skip('mine', '내 파일은 광고 참고 후보가 아닙니다 — 회사 공통이나 부서·팀 폴더로 옮긴 뒤 표시해 주세요');
+      if (f.scope === 'mine') throw skip('mine', '내 파일은 광고 참고 후보가 아닙니다 — 회사 전체이나 부서·팀 폴더로 옮긴 뒤 표시해 주세요');
       if (i.on && markedSkip(f.tags)) throw skip('skipmark', "'쓰지않음' 표시가 있는 사진입니다 — 그 표시를 먼저 빼 주세요");
       await assertManageFile(u, f);
       if (f.created_by !== u.id && (f.scope ?? 'company') === 'company') await requireFolder(u, f.folder, 'edit');
@@ -1222,7 +1278,9 @@ export async function registerTaskAttachment(u: SessionUser, a: { id: string; ta
   if (ten && !ten.on && !opt.force) return null; // 332차 [자료실로]: 사람이 고른 것은 자동 등록이 꺼져 있어도 등록
   const [dup] = await sql`select 1 from library_files where tenant = ${t} and storage_key = ${a.storage_key} limit 1`;
   if (dup) return null;
-  const [task] = await sql<{ title: string; project: string | null }[]>`select t.title, p.name as project from tasks t left join projects p on p.id = t.project_id where t.id = ${a.task_id}`;
+  const [task] = await sql<{ title: string; project: string | null; team_id: string | null }[]>`select t.title, p.name as project,
+      (select tm.id from teams tm where tm.id = t.team_id and tm.tenant = ${t} and not tm.archived) as team_id
+    from tasks t left join projects p on p.id = t.project_id where t.id = ${a.task_id}`;
   if (!task) return null;
   const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' }).format(new Date());
   const folder = cleanFolder(task.project ? `업무 첨부/${task.project}` : `업무 첨부/${month}`);
@@ -1231,8 +1289,11 @@ export async function registerTaskAttachment(u: SessionUser, a: { id: string; ta
   // 업무 화면 첨부는 이 행의 등급과 무관하게 기존 규칙(storageSecurity 가 task_attach 행을 보지 않음)
   const suggested = ruleSecurity(`${a.file_name} ${task.title}`, await confWords(t));
   const security = suggested ?? 'internal';
-  const [f] = await sql<{ id: string }[]>`insert into library_files (tenant, folder, title, file_name, mime_type, size_bytes, storage_key, upload_status, tags, description, source, created_by, task_id, security, security_suggested)
-    values (${t}, ${folder}, ${title}, ${a.file_name}, ${a.mime_type}, ${size}, ${a.storage_key}, 'ready', ${['업무 첨부']}, ${`업무: ${task.title}`}, 'task_attach', ${u.id}, ${a.task_id}, ${security}, ${suggested})
+  // #244 D 11번(데스크톱 12/08): 부서·팀이 정해진 업무의 첨부는 그 부서·팀 자료실(뿌리)의 '업무 첨부' 폴더로 — 팀 없는 업무는 지금처럼 회사 전체.
+  //   어느 쪽이든 그 업무를 볼 수 있는 사람만 봄(목록 taskOk·상세 loadTaskForUser)
+  const [f] = await sql<{ id: string }[]>`insert into library_files (tenant, folder, title, file_name, mime_type, size_bytes, storage_key, upload_status, tags, description, source, created_by, task_id, security, security_suggested, scope, team_id)
+    values (${t}, ${folder}, ${title}, ${a.file_name}, ${a.mime_type}, ${size}, ${a.storage_key}, 'ready', ${['업무 첨부']}, ${`업무: ${task.title}`}, 'task_attach', ${u.id}, ${a.task_id}, ${security}, ${suggested},
+      ${task.team_id ? 'team' : 'company'}, ${task.team_id})
     returning id`;
   return f.id;
 }
@@ -1252,4 +1313,48 @@ export async function setAttachToLibrary(u: SessionUser, i: { on?: boolean; conf
     await sql`update tenants set conf_words = ${list.length ? list.join(', ') : null} where id = ${tenantOf(u)}`;
   }
   return getAttachToLibrary(u);
+}
+
+/**
+ * #244 C 8번(데스크톱 12/08): 부서·팀 뿌리마다 '아래 부서·팀도 이 자료 보기' 켜고 끄기 — 대표·관리자만, 바꿀 때마다 감사 기록.
+ * 기본 꺼짐(지금 동작). 켜도 보기만 · 기밀 자료·격리 팀·내 파일·보관함은 그대로 막힘 · 옆 부서는 안 보임(위 단위의 아래 구성원만)
+ */
+export const downViewInput = z.object({ teamId: z.string().uuid(), on: z.boolean() });
+export async function setDownView(u: SessionUser, i: z.infer<typeof downViewInput>, ip: string | null) {
+  denyDemo(u);
+  if (!isAdmin(u)) throw forbidden('대표·관리자만 바꿀 수 있습니다');
+  const sql = db();
+  const [t] = await sql<{ id: string; name: string; isolated: boolean; archived: boolean; library_down_view: boolean }[]>`
+    select id, name, isolated, archived, library_down_view from teams where id = ${i.teamId} and tenant = ${tenantOf(u)}`;
+  if (!t) throw notFound('부서·팀이 없습니다');
+  if (t.archived) throw badRequest('보관한 부서·팀은 바꿀 수 없습니다');
+  if (t.isolated && i.on) throw badRequest('격리 팀(회사 안의 작은 회사) 자료는 아래 단위에도 열지 않습니다');
+  if (t.library_down_view === i.on) return { ok: true, on: i.on, changed: false };
+  const [{ n }] = await sql<{ n: number }[]>`with recursive d as (select id from teams where parent_id = ${t.id} union select c.id from teams c join d on c.parent_id = d.id)
+    select count(distinct m.user_id)::int n from team_members m join teams x on x.id = m.team_id where m.team_id in (select id from d) and not x.archived`;
+  await sql.begin(async (tx) => {
+    await tx`update teams set library_down_view = ${i.on} where id = ${t.id}`;
+    const { audit } = await import('./log');
+    await audit(tx as unknown as typeof sql, u.id, 'library.down_view', 'team', t.id, { name: t.name, on: i.on, lowerPeople: n }, ip);
+  });
+  return { ok: true, on: i.on, changed: true, lowerPeople: n };
+}
+
+/**
+ * #244 D 12번(데스크톱 12/08): 회사 전체에 있는 예전 업무 첨부를 업무의 부서·팀 자료실로 옮길 계획 — 숫자만(아무것도 바꾸지 않음).
+ * 옮기기는 대표 승인(D-43) 뒤 따로. 대표·관리자만. 부서·팀 없는 업무의 첨부는 그대로 두는 수로 따로 셈.
+ */
+export async function attachMovePlan(u: SessionUser) {
+  if (!isAdmin(u)) throw forbidden('대표·관리자만 볼 수 있습니다');
+  const sql = db();
+  const rows = await sql<{ team_id: string | null; name: string | null; archived: boolean | null; n: number }[]>`
+    select tm.id as team_id, tm.name, tm.archived, count(*)::int n from library_files f join tasks t on t.id = f.task_id
+      left join teams tm on tm.id = t.team_id and tm.tenant = ${tenantOf(u)}
+    where f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.scope = 'company' and f.source = 'task_attach'
+    group by tm.id, tm.name, tm.archived order by n desc, tm.name`;
+  const teams = rows.filter((r) => r.team_id && !r.archived).map((r) => ({ teamId: r.team_id!, name: r.name!, n: r.n }));
+  const stay = rows.filter((r) => !r.team_id || r.archived).reduce((a, r) => a + r.n, 0);
+  const [{ gone }] = await sql<{ gone: number }[]>`select count(*)::int gone from library_files f where f.tenant = ${tenantOf(u)} and f.deleted_at is null
+    and f.scope = 'company' and f.source = 'task_attach' and not exists (select 1 from tasks t where t.id = f.task_id)`;
+  return { total: teams.reduce((a, r) => a + r.n, 0) + stay + gone, move: teams, moveTotal: teams.reduce((a, r) => a + r.n, 0), stay, gone };
 }

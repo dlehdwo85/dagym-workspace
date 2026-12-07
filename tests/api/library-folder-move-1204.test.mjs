@@ -61,7 +61,7 @@ describe('#191 폴더 통째로 부서·팀으로 옮기기', () => {
     assert.equal(pv.files, 2); assert.equal(pv.subfolders, 2, '인사/평가 + 빈 폴더 인사/빈칸');
     assert.equal(pv.raised, 2, '회사 폴더 등급(내부)을 파일 등급으로');
     assert.deepEqual([pv.keptTask, pv.keptSpace, pv.mergeInto], [0, 0, 0]);
-    assert.deepEqual([pv.from.name, pv.to.name], ['회사 공통', '운영1팀']);
+    assert.deepEqual([pv.from.name, pv.to.name], ['회사 전체', '운영1팀']); // #244 이름 '회사 전체'
     // 지금: 회사 공통 '인사'(내부) = 내부 등급을 보는 사람 · 옮긴 뒤: 운영1팀 구성원 + 위 부서(운영부) + 대표·관리자
     // 운영1팀은 '팀' 종류라 기본이 '자기 팀만'(격리) — 이직원은 지금 회사 공통 자료(남이 올린 것)를 못 보고, 옮기면 자기 팀 자료로 봄
     const P = pv.people;
