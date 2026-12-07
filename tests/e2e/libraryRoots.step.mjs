@@ -13,12 +13,17 @@ export async function libraryRoots({ owner, staff, ctx, sql, BASE, SHOTS, FAKE }
   const ins = (title, by, scope, teamId, folder = '') => sql`insert into library_files (tenant, space, folder, title, file_name, mime_type, size_bytes, created_by, upload_status, source, scope, team_id)
     values ('default', 'work', ${folder}, ${title}, ${title + '.txt'}, 'text/plain', 1200, ${by}, 'ready', 'upload', ${scope}, ${teamId}) returning id`;
   const row = (p, title) => p.locator('li[data-file]').filter({ hasText: title });
+  let atask = null;
   const fresh = (p) => p.locator('[data-testid="library-content"][aria-busy="false"]').waitFor({ timeout: 20_000 });
   try {
     await ins('E2E뿌리 회사 안내', ctx.ownerId, 'company', null);
     await ins('E2E뿌리 팀 안내', ctx.staffA.id, 'team', team);
     await ins('E2E뿌리 팀 점검표', ctx.staffA.id, 'team', team, '점검');
     await ins('E2E뿌리 영업 단가', ctx.staffB.id, 'team', sales);
+    // #244 후속(데스크톱 12/08 가·나): 회사 전체의 업무 첨부 하나(예전 방식) — '업무 첨부' 폴더 카드·안의 보는 사람 표시
+    atask = (await ctx.owner.ok('POST', '/api/tasks', { title: 'E2E뿌리 첨부 업무', assigneeId: ctx.ownerId, approvalRequired: false })).id;
+    await sql`insert into library_files (tenant, space, folder, title, file_name, mime_type, size_bytes, created_by, upload_status, source, scope, task_id)
+      values ('default', 'work', '업무 첨부/E2E뿌리', 'E2E뿌리 업무 사진', 'E2E뿌리 업무 사진.txt', 'text/plain', 1200, ${ctx.ownerId}, 'ready', 'task_attach', 'company', ${atask})`;
     await fetch(`${FAKE}/__ctl`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ anthropicReset: true }) }); // 남은 가짜 AI 응답이 올린 파일을 옮기지 않게
 
     // ① PC: 조직 폴더 나무 — #244 부서 나무가 맨 위(부서 아래 팀은 들여쓰기) · 그 아래 '회사 전체 · 전 직원이 봄' · 맨 아래 내 파일 · 범위 탭·올릴 곳 고르기는 없음
@@ -71,6 +76,15 @@ export async function libraryRoots({ owner, staff, ctx, sql, BASE, SHOTS, FAKE }
     await owner.goto(`${BASE}/library?root=company`);
     await rootBtn('company').and(owner.locator('[aria-current="true"]')).waitFor({ timeout: 20_000 });
     assert.equal((await owner.getByTestId('library-dest').innerText()).replace(/\s+/g, ' ').trim(), '올라갈 곳: 회사 전체 · 보는 사람: 전 직원');
+    // #244 후속 (나) 위 카드 숫자 = '업무 첨부' 폴더 + 다른 폴더로 옮겨진 것 · (가) '업무 첨부' 폴더 카드·안은 '업무 볼 사람만'
+    assert.match(await owner.getByTestId('attach-plan-split').innerText(), /«업무 첨부» 폴더 \d+/);
+    const attachCard = owner.getByTestId('library-subfolders').locator('[data-folder="업무 첨부"]');
+    assert.equal((await attachCard.getByTestId('folder-scope').innerText()).trim(), '업무 볼 사람만');
+    assert.equal(await attachCard.getByTestId('folder-scope').getAttribute('data-attach'), '1');
+    await attachCard.click();
+    await owner.getByTestId('library-dest').getByText('업무 볼 사람만(직접 올린 것은 전 직원)').waitFor();
+    await owner.getByTestId('library-path-root').click();
+    await owner.getByTestId('attach-plan').waitFor();
     await rootBtn(`team:${team}`).click();
     await row(owner, 'E2E뿌리 팀 안내').waitFor();
 
@@ -118,12 +132,19 @@ export async function libraryRoots({ owner, staff, ctx, sql, BASE, SHOTS, FAKE }
     await row(owner, 'E2E뿌리 팀 안내').getByTestId('scope-team').getByText('E2E자료1팀').waitFor();
     assert.equal(await row(owner, 'E2E뿌리 영업 단가').count(), 0, '옆 부서는 안 섞임');
     assert.match(await owner.getByTestId('library-root-note').innerText(), /아래 부서·팀 자료 함께 보는 중/);
-    const dv = owner.getByTestId('library-down-view').locator('input');
+    // #244 후속 (다): 권한 버튼은 체크칸이 아님(옆 '함께 보기'와 구분) · 누르면 확인 창
+    const dv = owner.getByTestId('library-down-view');
+    assert.equal(await dv.locator('input').count(), 0, '권한 설정은 체크칸이 아닌 버튼');
+    assert.equal(await dv.getAttribute('aria-pressed'), 'false'); assert.match(await dv.innerText(), /권한: 아래 부서·팀에 열기/);
+    owner.once('dialog', (d) => d.dismiss()); await dv.click(); // 확인 창에서 취소하면 그대로
+    await owner.waitForTimeout(300);
+    assert.equal((await sql`select library_down_view from teams where id = ${dept}`)[0].library_down_view, false, '취소하면 안 바뀜');
     owner.once('dialog', (d) => d.accept()); await dv.click();
     await owner.getByText(/켰습니다 — 아래 부서·팀 \d+명이 보기만/).first().waitFor();
     assert.equal((await sql`select library_down_view from teams where id = ${dept}`)[0].library_down_view, true);
     await owner.waitForFunction(() => /아래 부서·팀\(보기만, 기밀 제외\)/.test(document.querySelector('[data-testid="library-root-note"]')?.textContent ?? ''));
     const ovd = await findOverlaps(owner); assert.equal(ovd.issues.length, 0, overlapText(ovd));
+    assert.equal(await dv.getAttribute('aria-pressed'), 'true'); assert.match(await dv.innerText(), /권한: 아래 부서·팀에 열림 · 닫기/);
     await owner.screenshot({ path: `${SHOTS}/244-library-dept-1366.png` });
     owner.once('dialog', (d) => d.accept()); await dv.click();
     await owner.getByText('껐습니다').first().waitFor();
@@ -164,6 +185,7 @@ export async function libraryRoots({ owner, staff, ctx, sql, BASE, SHOTS, FAKE }
     for (const pg of [owner, staff]) await pg.evaluate(() => { try { localStorage.removeItem('wos_lib_root'); } catch { /* */ } }).catch(() => {});
     await sql`update library_files set deleted_at = now() where tenant = 'default' and title like 'E2E뿌리%' and deleted_at is null`;
     await sql`delete from library_scope_folders where team_id = any(${[dept, team, sales]}::uuid[])`;
+    if (atask) await ctx.owner.req('DELETE', `/api/tasks/${atask}`);
     for (const id of [team, dept, sales]) await ctx.owner.req('DELETE', `/api/teams/${id}`, { dropMembers: true });
   }
 }
