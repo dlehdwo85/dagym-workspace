@@ -40,6 +40,34 @@ function kstParts(now: Date) {
   const p = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', weekday: 'short', hour: 'numeric', hour12: false }).formatToParts(now);
   return { dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.find((x) => x.type === 'weekday')?.value ?? ''), hour: Number(p.find((x) => x.type === 'hour')?.value ?? 0) % 24 };
 }
+/**
+ * 광고 점검·주간 보고·검수에 나오는 사업 — 시험 브랜드는 빼되, 광고 점검에 월 계획을 넣은 사업은 넣음(데스크톱 12/08 ①: 홍보 대기 중인 새 브랜드도 계획 대비 '덜 쓰는 중'이 보이게 ·
+ * 자동 제작은 시험 브랜드 설정 그대로라 멈춘 채). priority = 사업 설정의 광고 우선순위(1 = 최우선)
+ */
+async function adWatchBrands(t: string) {
+  return db()<{ id: string; name: string; priority: number | null }[]>`select b.id, b.name, b.ad_priority as priority from mkt_brands b
+    where b.tenant = ${t} and (not b.test_mode or coalesce((select (w.brand_plans ->> b.id::text)::numeric from mkt_ad_watch w where w.tenant = b.tenant), 0) > 0)
+    order by b.ad_priority nulls last, b.name`;
+}
+/**
+ * 데스크톱 12/08 ②(대표: "워크인과 하이링크가 유사해야 하고 바디랩과 다짐이 유사해야"): 같은 순위 사업끼리 이번 달 지출 차이.
+ * 순위 = 사업 설정의 광고 우선순위 — 비어 있으면 월 계획이 같은 사업끼리. 두 곳 이상인 묶음만
+ */
+export function tierGaps(rows: { name: string; priority?: number | null; plan: number | null; mtd: number }[]) {
+  const groups = new Map<string, { label: string; order: number; rows: typeof rows }>();
+  for (const r of rows) {
+    if (!r.plan && !r.mtd) continue; // 계획도 지출도 없는 사업(광고 안 하는 사업)은 비교에서 뺌
+    const k = r.priority != null ? `p${r.priority}` : r.plan ? `plan${r.plan}` : null; if (!k) continue;
+    const g = groups.get(k) ?? { label: r.priority != null ? `${r.priority}순위` : `월 계획 ${won(r.plan!)}`, order: r.priority ?? 1000 - (r.plan ?? 0) / 1e9, rows: [] };
+    g.rows.push(r); groups.set(k, g);
+  }
+  return [...groups.values()].filter((g) => g.rows.length >= 2).sort((a, b) => a.order - b.order).map((g) => {
+    const xs = [...g.rows].sort((a, b) => b.mtd - a.mtd); const hi = xs[0], lo = xs.at(-1)!;
+    const pct = (r: (typeof xs)[number]) => (r.plan ? `(${Math.round((r.mtd / r.plan) * 100)}%)` : '');
+    return { label: g.label, gap: hi.mtd - lo.mtd, high: hi.name, low: lo.name, rows: xs.map((r) => ({ name: r.name, mtd: r.mtd, plan: r.plan })),
+      text: `${g.label}: ${xs.map((r) => `${r.name} ${won(r.mtd)}${pct(r)}`).join(' · ')} — 차이 ${won(hi.mtd - lo.mtd)}(${hi.name} − ${lo.name})` };
+  });
+}
 const plansOf = (v: unknown): Record<string, number> => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v as Record<string, unknown> : {}).filter(([, n]) => Number(n) > 0).map(([k, n]) => [k, Math.round(Number(n))]));
 
 export async function watchSettings(t: string): Promise<WatchSettings> {
@@ -73,7 +101,7 @@ export async function watchCheck(t: string, now = new Date(), s?: WatchSettings)
     ? `광고 키워드를 아는 문의·신청이 ${cur.coverage ?? 0}%입니다${!cur.tracking.beacon || !cur.tracking.naverIds || !cur.tracking.calls ? `(이 기간 기록 없음: ${[!cur.tracking.beacon && '사이트 전화·문의 단추', !cur.tracking.naverIds && '네이버 자동 추적 주소로 들어온 기록', !cur.tracking.calls && '광고 키워드가 적힌 전화 기록'].filter(Boolean).join('·')})` : ''}. 문의 0이 실제로 0인지 모르니 입찰가를 내리거나 끄기 전에 확인하세요.`
     : null;
   // ② 사업별: 이번 달(어제가 속한 달) 1일~어제 비용 — 캠페인 단위 브랜드(221차 #531)
-  const brands = await sql<{ id: string; name: string }[]>`select id, name from mkt_brands where tenant = ${t} and not test_mode order by ad_priority nulls last, name`;
+  const brands = await adWatchBrands(t);
   const cb = await adCampaignBrands(sql, t);
   const spend = await sql<{ brand_id: string | null; day: string; cost: number; clicks: number }[]>`select ${campBrandExpr(sql)} as brand_id, to_char(s.day, 'YYYY-MM-DD') as day, sum(s.cost_krw)::float8 cost, sum(s.clicks)::float8 clicks
     from mkt_ad_stats s join mkt_ad_accounts a on a.id = s.account_id ${campBrandJoin(sql, cb)} where a.tenant = ${t} and s.day >= ${`${ym}-01`}::date and s.day <= ${yday}::date group by 1, 2`;
@@ -81,7 +109,7 @@ export async function watchCheck(t: string, now = new Date(), s?: WatchSettings)
   const sum = (rows: { day: string; cost: number }[], day?: string) => Math.round(rows.filter((x) => !day || x.day === day).reduce((a, x) => a + x.cost, 0));
   const brandRows = brands.map((b) => {
     const rows = spend.filter((x) => x.brand_id === b.id); const plan = st.brandPlans[b.id] ?? null; const mtd = sum(rows);
-    return { brandId: b.id, name: b.name, plan, dailyPlan: plan ? Math.round(plan / dim) : null, yesterday: sum(rows, yday), mtd, planPct: plan ? Math.round((mtd / plan) * 100) : null };
+    return { brandId: b.id, name: b.name, priority: b.priority, plan, dailyPlan: plan ? Math.round(plan / dim) : null, yesterday: sum(rows, yday), mtd, planPct: plan ? Math.round((mtd / plan) * 100) : null };
   });
   const other = spend.filter((x) => !x.brand_id || !ids.has(x.brand_id));
   for (const b of brandRows) if (b.dailyPlan && b.yesterday > b.dailyPlan * st.dayRatio) findings.push({ kind: 'brand_day', brandId: b.brandId, cost: b.yesterday,
@@ -117,7 +145,7 @@ export async function watchCheck(t: string, now = new Date(), s?: WatchSettings)
     settings: { enabled: st.enabled, kwCost: st.kwCost, kwDays: st.kwDays, pauseWeeks: st.pauseWeeks, dayRatio: st.dayRatio, capPct: st.capPct, underElapsed: st.underElapsed, underRatio: st.underRatio, campCost: st.campCost, overRatio: st.overRatio },
     findings, counts: { bidDown: findings.filter((f) => f.kind === 'kw_bid_down').length, pause: findings.filter((f) => f.kind === 'kw_pause').length, brandDay: findings.filter((f) => f.kind === 'brand_day').length, cap: findings.filter((f) => f.kind === 'cap').length,
       under: findings.filter((f) => f.kind === 'brand_under').length, campNoLead: findings.filter((f) => f.kind === 'camp_no_lead').length },
-    brands: brandRows, unbranded: { mtd: sum(other), yesterday: sum(other, yday) }, cap: capInfo,
+    brands: brandRows, tiers: tierGaps(brandRows), unbranded: { mtd: sum(other), yesterday: sum(other, yday) }, cap: capInfo,
     tracking: { coverage: cur.coverage, ...cur.tracking, window: { from: cur.from, to: cur.to } }, caveat };
 }
 export type WatchCheck = Awaited<ReturnType<typeof watchCheck>>;
@@ -162,7 +190,7 @@ export async function runDaily(t: string, now = new Date()) {
 /** 기간(서울 날짜 from~to, 양끝 포함) 사업별 비용·클릭(캠페인 단위 브랜드)·문의(전화 기록 + 홈페이지 문의)·신청(워크인 체험 신청) — 주간 보고·광고 검수(#239)가 같이 씀. '(사업 없음)' 줄은 brandId null */
 export async function brandPeriod(t: string, from: string, to: string) {
   const sql = db(); const fromTs = `${from}T00:00:00+09:00`, toTs = `${addDays(to, 1)}T00:00:00+09:00`;
-  const brands = await sql<{ id: string; name: string }[]>`select id, name from mkt_brands where tenant = ${t} and not test_mode order by ad_priority nulls last, name`;
+  const brands = await adWatchBrands(t);
   const cb = await adCampaignBrands(sql, t);
   const [stat, calls, inq, signups] = await Promise.all([
     sql<{ brand_id: string | null; cost: number; clicks: number }[]>`select ${campBrandExpr(sql)} as brand_id, sum(s.cost_krw)::float8 cost, sum(s.clicks)::float8 clicks
@@ -199,11 +227,12 @@ export async function weeklyTable(t: string, now = new Date(), s?: WatchSettings
   const rows = P.rows.map((r) => {
     const id = r.brandId; const plan = id ? st.brandPlans[id] ?? null : null;
     const mtd = Math.round(month.filter((x) => (id ? x.brand_id === id : !x.brand_id || !brands.some((b) => b.id === x.brand_id))).reduce((a, x) => a + x.cost, 0));
-    return { ...r, plan, mtd, planPct: plan ? Math.round((mtd / plan) * 100) : null };
+    return { ...r, priority: id ? brands.find((b) => b.id === id)?.priority ?? null : null, plan, mtd, planPct: plan ? Math.round((mtd / plan) * 100) : null };
   }).filter((r) => r.brandId ? r.cost || r.leads || r.plan || r.mtd : r.cost || r.leads || r.mtd);
   const total = rows.reduce((a, r) => ({ ...a, cost: a.cost + r.cost, clicks: a.clicks + r.clicks, calls: a.calls + r.calls, inquiries: a.inquiries + r.inquiries, signups: a.signups + r.signups, leads: a.leads + r.leads, mtd: a.mtd + r.mtd, plan: a.plan + (r.plan ?? 0) }),
     { cost: 0, clicks: 0, calls: 0, inquiries: 0, signups: 0, leads: 0, mtd: 0, plan: 0 });
-  return { from, to, month: ym, pacePct: Math.round((Number(yday.slice(8, 10)) / dim) * 100), rows, total: { ...total, cpa: total.leads ? Math.round(total.cost / total.leads) : null, planPct: total.plan ? Math.round((total.mtd / total.plan) * 100) : null } };
+  const tiers = tierGaps(rows.filter((r) => r.brandId)); // 데스크톱 12/08 ② 같은 순위끼리 이번 달 지출 차이
+  return { from, to, month: ym, tiers, pacePct: Math.round((Number(yday.slice(8, 10)) / dim) * 100), rows, total: { ...total, cpa: total.leads ? Math.round(total.cost / total.leads) : null, planPct: total.plan ? Math.round((total.mtd / total.plan) * 100) : null } };
 }
 
 /** 월요일 주간 보고 1회: 표 저장 → 회사 대표에게 알림 + 메일 */
@@ -227,12 +256,14 @@ export async function runWeekly(t: string, now = new Date()) {
   const head = ['사업', '광고비', '클릭', '문의·신청', '전환당 비용', '이번 달 / 계획'];
   const all = [...w.rows.map(fmt), fmt({ ...T, name: '합계' })];
   const text = [`지난주(${w.from}~${w.to}) 사업별 광고 결과입니다. 이번 달은 ${w.pacePct}% 지났습니다.`, '', ...all.map((c) => c.join(' | ')),
+    ...(w.tiers.length ? ['', '같은 순위 사업끼리 이번 달 지출(비슷하게 쓰는지):', ...w.tiers.map((x) => `- ${x.text}`)] : []),
     '', ...(d ? [`매일 점검(${d.checkedDay} 기준): 입찰가 내림 제안 ${d.counts.bidDown} · 중지 제안 ${d.counts.pause} · 하루 비용 확인 ${d.counts.brandDay}`, ...(report.daily?.top ?? []).map((x) => `- ${x}`), ...(d.caveat ? [d.caveat] : []), ''] : []),
     ...(sug.length ? ['이번 주 수정 제안(광고 검수 — [적용]은 광고 집행 화면에서 사람이 누릅니다):', ...sug.map((x, i) => `${i + 1}. ${x.title}${x.reason ? ` — ${x.reason}` : ''}`), ''] : []),
     '문의 = 전화 기록 + 홈페이지 문의, 신청 = 워크인 체험 신청. 입찰가·켜기/끄기는 바꾸지 않았습니다.', `광고 집행 화면: ${appUrl()}/s/marketing/ad-ops#ad-watch`].join('\n');
   const html = `<div style="font-family:Pretendard,Apple SD Gothic Neo,sans-serif;font-size:14px;line-height:1.6;color:#1e293b"><p>지난주(${esc(w.from)}~${esc(w.to)}) 사업별 광고 결과입니다. 이번 달은 ${w.pacePct}% 지났습니다.</p>
     <table style="border-collapse:collapse;font-size:13px"><tr>${head.map((h, i) => `<th align="${i ? 'right' : 'left'}" style="padding:3px 8px;border-bottom:1px solid #e2e8f0">${h}</th>`).join('')}</tr>
     ${all.map((c, j) => `<tr${j === all.length - 1 ? ' style="font-weight:600"' : ''}>${c.map((v, i) => `<td align="${i ? 'right' : 'left'}" style="padding:3px 8px;border-bottom:1px solid #f1f5f9">${esc(String(v))}</td>`).join('')}</tr>`).join('')}</table>
+    ${w.tiers.length ? `<p style="margin-top:12px">같은 순위 사업끼리 이번 달 지출(비슷하게 쓰는지):</p><ul style="margin:0;padding-left:18px">${w.tiers.map((x) => `<li>${esc(x.text)}</li>`).join('')}</ul>` : ''}
     ${d ? `<p style="margin-top:12px">매일 점검(${esc(d.checkedDay)} 기준): 입찰가 내림 제안 ${d.counts.bidDown} · 중지 제안 ${d.counts.pause} · 하루 비용 확인 ${d.counts.brandDay}</p>${(report.daily?.top ?? []).length ? `<ul style="margin:0;padding-left:18px">${report.daily!.top.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${d.caveat ? `<p style="color:#92400e">${esc(d.caveat)}</p>` : ''}` : ''}
     ${sug.length ? `<p style="margin-top:12px">이번 주 수정 제안(광고 검수 — [적용]은 광고 집행 화면에서 사람이 누릅니다):</p><ol style="margin:0;padding-left:18px">${sug.map((x) => `<li>${esc(x.title)}${x.reason ? ` — ${esc(x.reason)}` : ''}</li>`).join('')}</ol>` : ''}
     <p style="color:#64748b;font-size:12px">문의 = 전화 기록 + 홈페이지 문의, 신청 = 워크인 체험 신청. 입찰가·켜기/끄기는 바꾸지 않았습니다.</p>

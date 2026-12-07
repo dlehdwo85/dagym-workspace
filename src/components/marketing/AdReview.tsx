@@ -21,7 +21,7 @@ type Change = { id: string; day: string; level: string; campaign_name: string; a
 type Data = { period: 'week' | 'month'; periods: Win[]; canDecide: boolean; canEdit: boolean; brands: { brandId: string | null; name: string; plan: number | null; cells: BCell[] }[]; campaigns: Camp[]; changes: Change[]; suggestions: Sug[];
   unlinked: { campaignId: string; name: string; on: boolean | null; cost7: number; brandName: string }[];
   tracking: { coverage: number | null; beacon: boolean; naverIds: boolean; calls: boolean; window: { from: string; to: string }; campaigns: { campaignId: string; name: string; mode: string | null; on: boolean | null }[] };
-  settingsOn: string | null; settingsFrom: string | null; naverAccounts: number; lastReview: any; usdKrw: number; review: { aiReview: boolean }; aiMonth: { usd: number; krw: number; runs: number }; schedule: string };
+  tiers?: { label: string; text: string }[]; settingsOn: string | null; settingsFrom: string | null; naverAccounts: number; lastReview: any; usdKrw: number; review: { aiReview: boolean }; aiMonth: { usd: number; krw: number; runs: number }; schedule: string };
 
 /** 데스크톱 12/08 가: 캠페인 종류·매체를 한국어로(네이버 검색광고 campaignTp) */
 const TYPE: Record<string, string> = { WEB_SITE: '파워링크', PLACE: '플레이스', SHOPPING: '쇼핑검색', BRAND_SEARCH: '브랜드검색', POWER_CONTENTS: '파워콘텐츠' };
@@ -90,6 +90,9 @@ export function AdReview() {
           · AI 비용 {krwOf(Number(L.costUsd ?? 0), data.usdKrw)}{L.aiError ? ` · AI 안 씀: ${L.aiError}` : ''}</> : '아직 검수한 적이 없습니다.'}
         {' '}· 이번 달 AI 검수 {data.aiMonth.runs}번 {krwOf(data.aiMonth.usd, data.usdKrw)}{!data.review.aiReview && ' · AI 검수 꺼짐(광고 점검 기준에서 켬)'}
       </p>
+      {/* 데스크톱 12/08 ②: 같은 순위 사업끼리 이번 달 지출 차이(대표: 순위 안에서는 비슷하게) */}
+      {!!data.tiers?.length && <div className="mt-2 rounded-input border border-line p-2 text-xs" data-testid="review-tiers"><p className="font-semibold text-ink">같은 순위 사업끼리 이번 달 지출</p>
+        <ul className="mt-0.5 space-y-0.5 text-ink-2">{data.tiers.map((x) => <li key={x.label}>{x.text}</li>)}</ul></div>}
       {L?.summary && <div className="mt-2 rounded-input bg-slate-50 p-2 text-xs" data-testid="review-summary"><p>{L.summary}</p>
         {(L.good?.length || L.bad?.length) ? <ul className="mt-1 space-y-0.5">{(L.good ?? []).map((x: string, i: number) => <li key={`g${i}`} className="text-emerald-800">좋은 점: {x}</li>)}{(L.bad ?? []).map((x: string, i: number) => <li key={`b${i}`} className="text-amber-800">볼 점: {x}</li>)}</ul> : null}</div>}
 

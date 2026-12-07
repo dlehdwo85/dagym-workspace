@@ -9,6 +9,11 @@ export async function adReview239({ owner, ctx, sql, BASE, SHOTS }) {
   await owner.setViewportSize({ width: 1366, height: 900 });
   const day = (n) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(Date.now() - n * 864e5));
   const brand = (await ctx.owner.ok('POST', '/api/marketing/brands', { name: 'E2E검수가온' })).id;
+  // 데스크톱 12/08 ② 같은 순위(1순위) 두 사업 — 계획만 있고 지출 0원
+  const tierIds = [];
+  for (const name of ['E2E검수나래', 'E2E검수다온']) tierIds.push((await ctx.owner.ok('POST', '/api/marketing/brands', { name })).id);
+  await sql`update mkt_brands set ad_priority = 1 where id = any(${tierIds}::uuid[])`;
+  await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { brandPlans: Object.fromEntries(tierIds.map((id) => [id, 120000])) });
   const [acc] = await sql`insert into mkt_ad_accounts (tenant, provider, external_id, label, created_by) values ('default', 'naver', '2390239', 'E2E 검수 네이버', ${ctx.ownerId})
     on conflict (tenant, provider, external_id) do update set label = excluded.label returning id`;
   const camp = { account_id: acc.id, provider: 'naver', level: 'campaign', key: 'e239-c', campaign_id: 'e239-c', campaign_name: 'E2E검수 검색광고' };
@@ -43,6 +48,7 @@ export async function adReview239({ owner, ctx, sql, BASE, SHOTS }) {
     assert.match(await sug('E2E 하루 예산 내림').innerText(), /AI[\s\S]*확인 필요\(추적 덜 됨\)[\s\S]*하루 예산 7,000원 → 하루 예산 5,600원[\s\S]*워크인에 연결 안 됨 — 먼저 가져오기/);
     assert.equal(await sug('E2E 하루 예산 내림').getByTestId('review-apply').count(), 0, '연결 안 된 캠페인은 [적용] 없음');
     assert.match(await sug('E2E 입찰가 올림').innerText(), /돈 늘어남 · 관리자/);
+    assert.match(await sec.getByTestId('review-tiers').innerText(), /같은 순위 사업끼리 이번 달 지출[\s\S]*1순위: [^\n]*E2E검수나래 0원\(0%\)[^\n]*E2E검수다온 0원\(0%\)|1순위: [^\n]*E2E검수다온 0원\(0%\)[^\n]*E2E검수나래 0원\(0%\)/);
     assert.match(await sug('E2E 자동 추적 켜기').getByTestId('review-apply').innerText(), /확인함/);
     assert.match(await sec.getByTestId('review-changes').innerText(), /캠페인 E2E검수 검색광고 하루 예산 5,000원 → 7,000원 · 네이버 화면 등/);
     const ct = await sec.getByTestId('review-campaigns').innerText();

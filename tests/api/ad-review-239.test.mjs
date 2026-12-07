@@ -515,4 +515,63 @@ describe('#239 광고 반복 검수', () => {
     assert.equal((await sql`select count(*)::int n from mkt_ad_changes where plan_id = ${planId}`)[0].n, c1[0].n, '광고 집행 기록 없음');
     assert.equal((await sql`select status from mkt_ad_suggestions where id = ${fit.id}`)[0].status, 'stale');
   });
+
+  test('⑨ 데스크톱 12/08 ①②③: 시험 브랜드도 월 계획이 있으면 점검에 · 같은 순위끼리 이번 달 지출 차이 · 덜 씀 까닭(검색어·입찰가 / 하루 예산 작음)', async () => {
+    // 새별학원 = 시험 브랜드(홍보 보류)지만 광고 월 계획 있음 · 한솔공방 = 보통 브랜드 · 둘 다 1순위
+    const [N, S] = (await sql`insert into mkt_brands (tenant, name, test_mode, ad_priority) values ('default', '새별학원', true, 1), ('default', '한솔공방', false, 1) returning id`).map((r) => r.id);
+    await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { brandPlans: { [N]: 900000, [S]: 900000 }, overRatio: 1.5 });
+    Object.assign(camps, {
+      'cmp-n': { nccCampaignId: 'cmp-n', customerId: 1234567, name: '새별학원 검색광고', campaignTp: 'WEB_SITE', dailyBudget: 20000, useDailyBudget: true, userLock: false, status: 'ELIGIBLE', statusReason: 'ELIGIBLE', trackingMode: 'AUTO_TRACKING_MODE' },
+      'cmp-s': { nccCampaignId: 'cmp-s', customerId: 1234567, name: '한솔공방 검색광고', campaignTp: 'WEB_SITE', dailyBudget: 1000, useDailyBudget: true, userLock: false, status: 'ELIGIBLE', statusReason: 'ELIGIBLE', trackingMode: 'AUTO_TRACKING_MODE' },
+    });
+    for (const [id, g] of [grp('grp-n1', 'cmp-n', '새별 일반', 300), grp('grp-s1', 'cmp-s', '한솔 일반', 200)]) groups.set(id, g);
+    await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
+    // 최근 7일: 새별 하루 1,000원(하루 예산 20,000원의 5% — 예산이 남음) · 한솔 하루 700원(하루 예산 1,000원의 70% — 예산이 작음)
+    for (let d = 1; d <= 7; d++) { await stat(addDays(today, -d), 'cmp-n', '새별학원 검색광고', 1000, 2); await stat(addDays(today, -d), 'cmp-s', '한솔공방 검색광고', 700, 1); }
+    const dim = new Date(Date.UTC(Number(yday.slice(0, 4)), Number(yday.slice(5, 7)), 0)).getUTCDate();
+    const passedPct = Math.round((Number(yday.slice(8, 10)) / dim) * 100);
+    const mtdOf = (cost) => { let n = 0; for (let d = 1; d <= 7; d++) if (addDays(today, -d).slice(0, 7) === yday.slice(0, 7)) n += cost; return n; };
+
+    // ① 시험 브랜드도 월 계획이 있으면 매일 점검 사업 목록에(캠페인 이름으로 찾음)
+    const wv = await ctx.owner.ok('GET', '/api/marketing/ad-ops/watch');
+    const nb = wv.live.brands.find((b) => b.brandId === N);
+    assert.ok(nb, JSON.stringify(wv.live.brands.map((b) => b.name)));
+    assert.deepEqual([nb.name, nb.plan, nb.mtd], ['새별학원', 900000, mtdOf(1000)]);
+    // ② 같은 순위끼리 이번 달 지출
+    const tier = wv.live.tiers.find((x) => x.label === '1순위');
+    assert.ok(tier, JSON.stringify(wv.live.tiers));
+    assert.deepEqual(tier.rows.map((r) => r.name).sort(), ['새별학원', '한솔공방']);
+    assert.equal(tier.gap, mtdOf(1000) - mtdOf(700));
+    if (mtdOf(1000)) assert.match(tier.text, /^1순위: 새별학원 [\d,]+원\(\d+%\) · 한솔공방 [\d,]+원\(\d+%\) — 차이 [\d,]+원\(새별학원 − 한솔공방\)$/);
+    // 시험 브랜드라도 계획을 지우면 다시 빠짐
+    await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { brandPlans: { [N]: 0 } });
+    assert.ok(!(await ctx.owner.ok('GET', '/api/marketing/ad-ops/watch')).live.brands.some((b) => b.brandId === N));
+    await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { brandPlans: { [N]: 900000 } });
+
+    await ctx.owner.ok('POST', '/api/marketing/ad-ops/review', { period: 'week' });
+    const v = await ctx.owner.ok('GET', '/api/marketing/ad-ops/review');
+    assert.ok(v.tiers.some((x) => x.label === '1순위'), '검수 화면에도 같은 순위 줄');
+    const wk = v.suggestions.filter((s) => s.status === 'open' && s.period === 'week');
+    if (passedPct < 5) return; // 달 초에는 덜 쓰는 쪽을 보지 않음
+    // ③-가 예산이 남는데 못 씀 → 검색어·입찰가 카드(그룹 입찰가 올림 / 검색어 늘리기) · 하루 예산 올림·월 계획 내림 제안 없음
+    const ns = wk.find((s) => s.title === '검색어·입찰가가 낮아 예산을 못 씀: 새별학원');
+    assert.ok(ns, JSON.stringify(wk.map((s) => s.title)));
+    assert.deepEqual(ns.options.map((o) => [o.key, o.target, o.moneyUp]), [['bid_up', 'group_bid', true], ['keywords', 'hold', false]]);
+    assert.deepEqual([ns.options[0].current, ns.options[0].proposed, ns.options[0].bids], [300, 360, { 'grp-n1': 360 }]);
+    assert.match(ns.reason, /하루 예산 합은 20,000원인데 최근 7일 하루 평균 1,000원만 썼습니다/); assert.match(ns.reason, /하루 예산을 올려도 늘지 않습니다/);
+    assert.match(ns.reason, /하루 예산도 월 계획 속도\(하루 약 [\d,]+원\)보다 작지만/);
+    assert.ok(!wk.some((s) => s.campaign_id === 'cmp-n' && s.target === 'budget' && s.proposed_value > s.current_value), '예산 올림 아님');
+    assert.ok(!wk.some((s) => s.target === 'brand_plan' && s.brand_name === '새별학원'), '월 계획 내림 아님');
+    // 늘리는 [적용]은 관리자만 · 검색어 늘리기는 [확인함]
+    const sa = ctx.staffA.client;
+    assert.equal((await sa.req('POST', `/api/marketing/ad-ops/review/${ns.id}`, { action: 'apply', option: 0 })).status, 403, '입찰가 올림 = 돈 늘어남');
+    const ok = await sa.req('POST', `/api/marketing/ad-ops/review/${ns.id}`, { action: 'apply', option: 1 });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body)); assert.equal(groups.get('grp-n1').bidAmt, 300, '광고는 안 바뀜');
+    // ③-나 예산을 거의 다 쓰는데 계획보다 작음 → 하루 예산 올림(모자란 만큼, 최대 1.5배 · 관리자)
+    const sb = wk.find((s) => /^하루 예산이 계획보다 작음: 한솔공방 검색광고/.test(s.title));
+    assert.ok(sb, JSON.stringify(wk.map((s) => s.title)));
+    assert.deepEqual([sb.campaign_id, sb.target, sb.current_value, sb.proposed_value, sb.money_up], ['cmp-s', 'budget', 1000, 1500, true]);
+    assert.match(sb.reason, /하루 예산 합 1,000원을 거의 다 쓰는데\(최근 7일 하루 평균 700원\)/);
+    assert.ok(!wk.some((s) => /검색어·입찰가가 낮아/.test(s.title) && s.brand_name === '한솔공방'));
+  });
 });

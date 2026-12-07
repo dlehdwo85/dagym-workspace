@@ -194,6 +194,7 @@ function materialText(M: Mat) {
   const c = M.check;
   L.push(`[회사 월 상한] ${c.cap ? `${won(c.cap.cap)} · 이번 달 ${won(c.cap.spend)}(${c.cap.pct}%) · 달 ${c.cap.elapsedPct}% 지남` : '없음'} — 상한을 올리는 제안은 하지 않음`);
   L.push(`[문의 추적] 광고 키워드를 아는 문의·신청 ${c.tracking.coverage ?? '알 수 없음'}% · 사이트 단추 기록 ${c.tracking.beacon ? '있음' : '없음'} · 네이버 자동 추적 주소 기록 ${c.tracking.naverIds ? '있음' : '없음'} · 광고 키워드 적힌 전화 ${c.tracking.calls ? '있음' : '없음'}`);
+  for (const x of c.tiers) L.push(`[같은 순위 이번 달 지출] ${x.text} — 대표: 같은 순위 사업은 비슷하게 씀`);
   for (const b of c.brands) {
     const rows = M.brandWins.map((bw) => bw.rows.find((x) => x.brandId === b.brandId));
     const D = M.camps.filter((x) => x.brandId === b.brandId && x.provider === 'naver' && x.read && x.on !== false && (x.dailyBudget ?? 0) > 0).reduce((a, x) => a + x.dailyBudget!, 0);
@@ -240,6 +241,18 @@ const trackingWeak = (M: Mat) => M.check.tracking.coverage === null || M.check.t
 const untrackedCamp = (x: Camp | null | undefined) => !!x && x.provider === 'naver' && (x.trackingMode === 'TRACKING_DISABLED' || x.type === 'PLACE');
 const isDown = (s: Sug) => s.target === 'pause' || s.target === 'kw_pause' || ((s.target === 'group_bid' || s.target === 'budget') && s.proposed != null && s.current != null && s.proposed < s.current);
 
+/**
+ * 데스크톱 12/08 ③: 덜 쓰는 사업이 왜 못 쓰는지 — 켜진 네이버 캠페인 하루 예산 합(D)과 최근 7일 하루 평균 비용(avg)으로 나눔.
+ * noSpend = 예산이 있는데 그 절반도 못 씀(검색어가 적거나 입찰가가 낮아 노출·클릭이 적음) → 예산을 올려도 늘지 않음
+ * smallBudget = 예산을 다 써도 월 계획 속도(perDay)에 못 미침 → 하루 예산 올림
+ */
+function spendCause(M: Mat, brandId: string, plan: number) {
+  const days = daysIn(M.today.slice(0, 7)); const perDay = plan / days;
+  const xs = M.camps.filter((x) => x.brandId === brandId && x.provider === 'naver' && x.read && x.on !== false && (x.dailyBudget ?? 0) > 0);
+  const D = xs.reduce((a, x) => a + x.dailyBudget!, 0); const avg = Math.round(xs.reduce((a, x) => a + x.cost7, 0) / 7);
+  return { xs, D, avg, perDay, noSpend: xs.length > 0 && avg < D * 0.5, smallBudget: xs.length > 0 && D < perDay * 0.9 };
+}
+
 function ruleSuggestions(M: Mat): Sug[] {
   const out: Sug[] = []; const c = M.check; const st = M.st;
   const camp = (id: string) => M.camps.find((x) => x.campaignId === id) ?? null;
@@ -281,6 +294,8 @@ function ruleSuggestions(M: Mat): Sug[] {
     const D = xs.reduce((a, x) => a + x.dailyBudget!, 0);
     if (!xs.length || D * days <= b.plan * st.overRatio) continue;
     over.add(b.brandId); const perDay = b.plan / days;
+    // 데스크톱 12/08 ③: 예산을 절반도 못 쓰고 실제 지출이 계획 속도보다 낮은 사업은 예산이 막는 게 아님 — 예산 내림 대신(덜 쓰는 중이면) ④의 '검색어·입찰가가 낮아 못 씀' 카드로
+    { const sc = spendCause(M, b.brandId, b.plan); if (sc.noSpend && sc.avg < perDay) continue; } // 실제로는 계획 속도보다 덜 씀 — 예산을 내려도 바뀌는 것 없음
     for (const x of xs.sort((a, y) => y.dailyBudget! - a.dailyBudget!).slice(0, 3)) {
       const p = Math.max(50, Math.floor((x.dailyBudget! * perDay) / D / 10) * 10); if (p >= x.dailyBudget!) continue;
       if (lim.has(x.campaignId)) { fold.set(x.campaignId, { value: p, why: 'plan', D, plan: b.plan, days }); continue; }
@@ -305,15 +320,49 @@ function ruleSuggestions(M: Mat): Sug[] {
       if (!g.length) out.push({ ...base(x), planId: null, target: 'hold', targetIds: [], current: null, proposed: null, title: `확인 필요: ${x.name}`, reason: '비용이 나가는데 문의가 없고, 하루 예산·입찰가를 읽지 못했습니다 — 네이버 광고 화면에서 확인하세요.', evidence: [f.detail], expected: '', confidence: 'low' });
     }
   }
-  // ④ 덜 쓰는 쪽: 예산에 막힌 캠페인이 있으면 하루 예산 올림(돈 늘어남 — 관리자), 없으면 사업 월 계획을 실제 속도에 맞춤
+  // ④ 덜 쓰는 쪽: 예산에 막힌 캠페인이 있으면 하루 예산 올림(돈 늘어남 — 관리자) · 예산이 남는데 못 쓰면 검색어·입찰가(데스크톱 12/08 ③) ·
+  //    예산을 다 써도 계획에 못 미치면 하루 예산 올림 · 켜진 캠페인이 없으면 사업 월 계획을 실제 속도에 맞춤. 늘리는 [적용]은 대표·관리자만
   const passed = Number(addDays(M.today, -1).slice(8, 10)) / daysIn(addDays(M.today, -1).slice(0, 7));
   for (const f of c.findings.filter((y) => y.kind === 'brand_under')) {
-    const b = c.brands.find((y) => y.brandId === f.brandId); if (!b?.plan || over.has(b.brandId!)) continue; // 예산이 계획보다 큰 사업은 ②-1 제안만(계획 내림·예산 올림과 엇갈리지 않게)
+    const b = c.brands.find((y) => y.brandId === f.brandId); if (!b?.plan) continue;
+    const sc = spendCause(M, b.brandId!, b.plan);
+    if (over.has(b.brandId!) && !sc.noSpend) continue; // 예산이 계획보다 큰 사업은 ②-1 제안만(계획 내림·예산 올림과 엇갈리지 않게)
     if (M.camps.some((x) => x.brandId === b.brandId && lim.has(x.campaignId))) continue; // 한도 소진 카드에서 함께 고름
     const limited = M.camps.filter((x) => x.brandId === b.brandId && x.on !== false && x.statusReason === 'CAMPAIGN_LIMITED_BY_BUDGET' && x.dailyBudget);
-    if (limited.length) for (const x of limited.slice(0, 2)) { const p = r10(x.dailyBudget! * 1.2);
-      out.push({ ...base(x), target: 'budget', targetIds: [], current: x.dailyBudget, proposed: p, title: `하루 예산 올림: ${x.name} ${won(x.dailyBudget!)} → ${won(p)}`, reason: `${b.name}은(는) 계획보다 덜 쓰는데 이 캠페인은 하루 예산에 막혀 노출이 멈춥니다(네이버 상태: 예산 소진).`, evidence: [f.detail], expected: '노출 시간이 늘어 계획 속도에 가까워짐', confidence: 'mid' });
-    } else { const proj = Math.round(b.mtd / Math.max(passed, 0.01)); const p = Math.max(proj > 0 ? 10000 : 0, Math.ceil(proj / 10000) * 10000);
+    if (limited.length) { for (const x of limited.slice(0, 2)) { const p = r10(x.dailyBudget! * 1.2);
+      out.push({ ...base(x), target: 'budget', targetIds: [], current: x.dailyBudget, proposed: p, title: `하루 예산 올림: ${x.name} ${won(x.dailyBudget!)} → ${won(p)}`, reason: `${b.name}은(는) 계획보다 덜 쓰는데 이 캠페인은 하루 예산에 막혀 노출이 멈춥니다(네이버 상태: 예산 소진).`, evidence: [f.detail], expected: '노출 시간이 늘어 계획 속도에 가까워짐', confidence: 'mid' }); } continue; }
+    if (sc.noSpend) { // 예산은 남는데 못 씀 — 예산을 올려도 늘지 않음: 그룹 입찰가 올림(20%) 고르기 + 검색어 늘리기는 네이버 화면에서
+      const top = sc.xs.sort((a, y) => y.dailyBudget! - a.dailyBudget!)[0];
+      const gs = top.groups.filter((y) => y.bidAmt && y.on !== false).sort((a, y) => a.bidAmt! - y.bidAmt!).slice(0, 5);
+      const bids: Record<string, number> = {}; for (const y of gs) { const v = Math.min(100000, r10(y.bidAmt! * 1.2)); if (v > y.bidAmt!) bids[y.id] = v; }
+      const bk = Object.keys(bids);
+      const opts: Opt[] = [
+        ...(bk.length ? [{ key: 'bid_up', label: '그룹 입찰가 올림(20%)', target: 'group_bid' as Target, targetIds: bk, current: bk.length === 1 ? gs.find((y) => y.id === bk[0])!.bidAmt : null, proposed: bk.length === 1 ? bids[bk[0]] : null,
+          moneyUp: true, bids, base: Object.fromEntries(gs.filter((y) => bids[y.id]).map((y) => [y.id, y.bidAmt!])), detail: gs.filter((y) => bids[y.id]).map((y) => `${y.name} ${won(y.bidAmt!)} → ${won(bids[y.id])}`).join(', '),
+          note: '노출 순위·클릭이 늘 수 있음 — 클릭당 비용도 오름' }] : []),
+        { key: 'keywords', label: '검색어 늘리기(네이버 광고 화면에서)', target: 'hold', targetIds: [], current: null, proposed: null, moneyUp: false,
+          detail: `${top.name}에 찾는 사람이 많은 검색어를 더하거나 꺼진 키워드·그룹을 확인`, note: '워크인에서 바꾸지 않음 — 확인한 뒤 [확인함]' },
+      ];
+      out.push({ ...base(top), target: opts[0].target, targetIds: opts[0].targetIds, current: opts[0].current, proposed: opts[0].proposed, moneyUp: false, options: opts,
+        title: `검색어·입찰가가 낮아 예산을 못 씀: ${b.name}`,
+        reason: `켜진 캠페인 하루 예산 합은 ${won(sc.D)}인데 최근 7일 하루 평균 ${won(sc.avg)}만 썼습니다 — 예산이 막는 게 아니라 검색어가 적거나 입찰가가 낮아 노출·클릭이 적습니다. 하루 예산을 올려도 늘지 않습니다.`
+          + (sc.smallBudget ? ` 하루 예산도 월 계획 속도(하루 약 ${won(sc.perDay)})보다 작지만, 지금 예산부터 쓰이게 한 뒤 올리세요.` : ''),
+        evidence: [f.detail, `켜진 캠페인 ${sc.xs.length}개 하루 예산 합 ${won(sc.D)} · 최근 7일 하루 평균 ${won(sc.avg)}`, `월 계획 ${won(b.plan)} = 하루 약 ${won(sc.perDay)}`,
+          ...(gs.length ? [`${top.name} 그룹 입찰가: ${gs.map((y) => `${y.name} ${won(y.bidAmt!)}`).join(', ')}`] : [])].slice(0, 4),
+        expected: '노출·클릭이 늘어 계획 속도에 가까워짐 — 2주 뒤 결과를 붙임', confidence: 'mid' });
+      continue;
+    }
+    if (sc.smallBudget) { // 예산을 거의 다 쓰는데 계획 속도보다 작음 → 가장 큰 캠페인 하루 예산을 모자란 만큼(최대 1.5배 — 적용 범위와 같음)
+      const top = sc.xs.sort((a, y) => y.dailyBudget! - a.dailyBudget!)[0];
+      const p = Math.min(r10(top.dailyBudget! * 1.5), Math.ceil((top.dailyBudget! + (sc.perDay - sc.D)) / 10) * 10);
+      if (p > top.dailyBudget!) out.push({ ...base(top), target: 'budget', targetIds: [], current: top.dailyBudget, proposed: p, moneyUp: true,
+        title: `하루 예산이 계획보다 작음: ${top.name} ${won(top.dailyBudget!)} → ${won(p)}`,
+        reason: `${b.name} 켜진 캠페인 하루 예산 합 ${won(sc.D)}을 거의 다 쓰는데(최근 7일 하루 평균 ${won(sc.avg)}) 월 계획 속도는 하루 약 ${won(sc.perDay)}입니다 — 예산이 작아 못 씁니다.`,
+        evidence: [f.detail, `켜진 캠페인 ${sc.xs.length}개 하루 예산 합 ${won(sc.D)} · 최근 7일 하루 평균 ${won(sc.avg)}`, `월 계획 ${won(b.plan)} = 하루 약 ${won(sc.perDay)}`],
+        expected: '하루 최대 비용이 계획 속도에 가까워짐 — 실제 비용은 클릭에 따라 더 적을 수 있음', confidence: 'mid' });
+      continue;
+    }
+    { const proj = Math.round(b.mtd / Math.max(passed, 0.01)); const p = Math.max(proj > 0 ? 10000 : 0, Math.ceil(proj / 10000) * 10000);
       if (p < b.plan) out.push({ ...base(null), brandId: b.brandId, brandName: b.name, target: 'brand_plan', targetIds: [], current: b.plan, proposed: p, title: `${b.name} 월 계획 ${won(b.plan)} → ${won(p)}`, reason: '켜진 캠페인·하루 예산으로는 이 계획을 다 쓰지 못합니다 — 계획을 실제 속도에 맞추거나, 캠페인을 늘리려면 [보류]하세요.', evidence: [f.detail, `지금 속도로 이번 달 예상 ${won(proj)}`], expected: '다른 사업에 계획을 나눌 수 있음(회사 월 상한은 그대로)', confidence: 'low' });
     }
   }
@@ -644,7 +693,7 @@ export async function reviewView(u: SessionUser, q: z.infer<typeof reviewQuery>)
   // 설정값 기록을 처음 쌓은 날(캠페인·그룹) — 그 전 기간 칸은 화면에서 비우고 '○/○부터 기록' 한 줄만(데스크톱 12/08 다)
   const [first] = await sql<{ d: string | null }[]>`select min(day)::text as d from mkt_ad_setting_log where tenant = ${t} and level in ('campaign', 'adgroup')`;
   const { usdKrwRate } = await import('./aiLimits'); const rate = usdKrwRate();
-  return { period, periods: wins, canDecide, canEdit: isAdmin(u), brands, campaigns, changes: changes.slice(0, 40), suggestions, unlinked,
+  return { period, periods: wins, canDecide, canEdit: isAdmin(u), brands, tiers: check.tiers, campaigns, changes: changes.slice(0, 40), suggestions, unlinked,
     tracking: { coverage: check.tracking.coverage, beacon: check.tracking.beacon, naverIds: check.tracking.naverIds, calls: check.tracking.calls, window: check.tracking.window,
       campaigns: naver.map((c) => ({ campaignId: c.campaignId, name: c.name, mode: c.trackingMode, on: c.on })) },
     settingsOn: settingsOn?.d ?? null, settingsFrom: first?.d ?? null, naverAccounts: settingsOn?.n ?? 0, lastReview: row?.last_review ?? null, usdKrw: rate, reviewWeek: row?.review_week ?? null, reviewMonth: row?.review_month ?? null,

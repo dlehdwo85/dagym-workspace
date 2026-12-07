@@ -4,7 +4,8 @@ import type { Sql } from './db';
  * 221차 #531 광고 성과 캠페인 단위 브랜드 — 여러 브랜드가 같이 쓰는 광고 계정(계정에 브랜드 없음)도 캠페인마다 브랜드로 나눈다.
  * 순서: 관리자 직접 지정(mkt_ad_campaign_brands, '공통(브랜드 없음)'도 직접 정할 수 있음) > 계정 브랜드 > 캠페인 이름.
  * 캠페인 이름: 브랜드 이름·찾는 낱말(ad_aliases)이 들어 있으면 그 브랜드 — 띄어쓰기·괄호·밑줄은 빼고 대소문자 무시, 가장 긴 낱말이 이김,
- * 두 브랜드가 같은 길이로 걸리면 정하지 않음(표에서 직접). 시험 브랜드(test_mode)는 이름으로 찾지 않는다(직접 지정은 됨).
+ * 두 브랜드가 같은 길이로 걸리면 정하지 않음(표에서 직접). 시험 브랜드(test_mode)는 이름으로 찾지 않는다(직접 지정은 됨) —
+ * 다만 광고 점검에 월 계획을 잡은 시험 브랜드(데스크톱 12/08 ①: 신규 브랜드 홍보 보류 중이어도 광고는 씀)는 이름으로도 찾는다.
  */
 export type BrandSource = 'manual' | 'account' | 'name';
 export type CampBrand = { account_id: string; campaign_id: string; brand_id: string | null; source: BrandSource | null; auto_brand_id: string | null; auto_source: BrandSource | null };
@@ -24,7 +25,8 @@ export function brandFromName(name: string, brands: { id: string; name: string; 
 
 /** 이 회사 광고 성과에 나온 캠페인마다 브랜드(직접 > 계정 > 이름) — auto_* 는 직접 지정이 없을 때 정해질 값(화면 '자동' 칸 안내) */
 export async function adCampaignBrands(sql: Sql, tenant: string): Promise<CampBrand[]> {
-  const brands = await sql<{ id: string; name: string; aliases: string[] }[]>`select id, name, ad_aliases as aliases from mkt_brands where tenant = ${tenant} and not test_mode`;
+  const brands = await sql<{ id: string; name: string; aliases: string[] }[]>`select id, name, ad_aliases as aliases from mkt_brands b where tenant = ${tenant}
+    and (not test_mode or coalesce((select (w.brand_plans ->> b.id::text)::numeric from mkt_ad_watch w where w.tenant = b.tenant), 0) > 0)`;
   const rows = await sql<{ account_id: string; campaign_id: string; campaign_name: string; account_brand: string | null; manual: boolean; manual_brand: string | null }[]>`
     select c.account_id, c.campaign_id, c.campaign_name, a.brand_id as account_brand, m.account_id is not null as manual, m.brand_id as manual_brand
     from (select distinct on (s.account_id, s.campaign_id) s.account_id, s.campaign_id, s.campaign_name from mkt_ad_stats s join mkt_ad_accounts x on x.id = s.account_id
