@@ -54,8 +54,8 @@ export function CheckReport() {
           <a href={ok ? `/api/check/report/export?${qs}` : undefined} download className={cx('ml-auto inline-flex h-9 items-center gap-1 rounded-input border border-line px-3 font-medium text-ink-2 hover:bg-slate-50', !ok && 'pointer-events-none opacity-50')} data-testid="check-report-export"><Download className="size-4" />엑셀</a>
         </div>
         <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-[auto_auto_1fr]">
-          <label className="flex items-center gap-1.5 text-xs text-ink-2">시작<input type="date" className={cx(inputCls, 'h-9')} value={from} max={to} onChange={(e) => { setPreset('custom'); setFrom(e.target.value); }} data-testid="check-report-from" /></label>
-          <label className="flex items-center gap-1.5 text-xs text-ink-2">끝<input type="date" className={cx(inputCls, 'h-9')} value={to} min={from} max={today} onChange={(e) => { setPreset('custom'); setTo(e.target.value); }} data-testid="check-report-to" /></label>
+          <label className="flex min-w-0 items-center gap-1.5 text-xs text-ink-2"><span className="shrink-0">시작</span><input type="date" className={cx(inputCls, 'h-9 min-w-0 flex-1')} value={from} max={to} onChange={(e) => { setPreset('custom'); setFrom(e.target.value); }} data-testid="check-report-from" /></label>
+          <label className="flex min-w-0 items-center gap-1.5 text-xs text-ink-2"><span className="shrink-0">끝</span><input type="date" className={cx(inputCls, 'h-9 min-w-0 flex-1')} value={to} min={from} max={today} onChange={(e) => { setPreset('custom'); setTo(e.target.value); }} data-testid="check-report-to" /></label>
           {multi && units.length > 1 && (
             <select className={cx(inputCls, 'col-span-2 h-9 sm:col-span-1')} value={unit} onChange={(e) => setUnit(e.target.value)} aria-label={terms.unit.branch} data-testid="check-report-unit">
               <option value="">{`모든 ${terms.unit.branch}`}</option>{units.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}

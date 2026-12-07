@@ -150,8 +150,14 @@ describe('#239 광고 반복 검수', () => {
       ] })]);
     const r = await ctx.owner.ok('POST', '/api/marketing/ad-ops/review', { period: 'week' });
     assert.equal(r.source, 'ai'); assert.equal(r.aiError, null); assert.ok(r.costUsd > 0, '이번 검수 AI 비용');
-    const reqs = (await fakeState()).anthropic.slice(n0);
+    const st = await fakeState(); const reqs = st.anthropic.slice(n0);
     assert.equal(reqs.length, 1);
+    // #242 운영 400: 구조화 출력은 모든 object 에 additionalProperties: false 가 있어야 함(시험 가짜 서버도 이제 400 으로 막음)
+    const sch = reqs[0].body.output_config?.format?.schema;
+    assert.equal(sch?.additionalProperties, false, '바깥 object additionalProperties: false');
+    assert.equal(sch?.properties?.suggestions?.items?.additionalProperties, false, '제안 object additionalProperties: false');
+    assert.deepEqual(sch?.properties?.suggestions?.items?.required?.slice().sort(), Object.keys(sch.properties.suggestions.items.properties).sort(), '제안 칸 모두 required');
+    assert.deepEqual(st.schemaErrors ?? [], [], '스키마 거절 없음');
     const m0 = reqs[0].body.messages[0].content; const mat = typeof m0 === 'string' ? m0 : m0.map((x) => x.text ?? '').join('');
     assert.match(mat, /\[캠페인 cmp-w\] 가온링크 검색광고 · 사업 가온링크/); assert.match(mat, /하루 예산 6,000원/); assert.match(mat, /자동 추적 꺼짐/);
     assert.match(mat, /grp-1\(가온링크 브랜드\) 500원/); assert.match(mat, /\[캠페인 cmp-x\][^\n]*워크인 연결 안 됨\(적용 불가\)/);

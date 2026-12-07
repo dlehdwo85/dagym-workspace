@@ -306,18 +306,19 @@ function checkAi(M: Mat, list: any[]): { ok: Sug[]; dropped: number } {
   return { ok, dropped };
 }
 
-const AI_SCHEMA = { type: 'object', properties: {
+// 구조화 출력 규칙(#242, 운영 400 원인): 모든 object 에 additionalProperties: false · 칸은 모두 required(해당 없으면 ''·[]·null)
+const AI_SCHEMA = { type: 'object', additionalProperties: false, properties: {
   summary: { type: 'string' }, good: { type: 'array', items: { type: 'string' } }, bad: { type: 'array', items: { type: 'string' } },
-  suggestions: { type: 'array', items: { type: 'object', properties: {
+  suggestions: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
     target: { type: 'string', enum: TARGETS }, campaignId: { type: 'string' }, brandName: { type: 'string' }, adgroupIds: { type: 'array', items: { type: 'string' } }, keywordIds: { type: 'array', items: { type: 'string' } },
     proposedValue: { type: ['number', 'null'] }, title: { type: 'string' }, reason: { type: 'string' }, evidence: { type: 'array', items: { type: 'string' } }, expected: { type: 'string' }, confidence: { type: 'string', enum: ['high', 'mid', 'low'] } },
-    required: ['target', 'title', 'reason', 'evidence', 'expected', 'confidence'] } } },
+    required: ['target', 'campaignId', 'brandName', 'adgroupIds', 'keywordIds', 'proposedValue', 'title', 'reason', 'evidence', 'expected', 'confidence'] } } },
   required: ['summary', 'good', 'bad', 'suggestions'] };
 const AI_SYSTEM = `당신은 경력 30년의 검색광고 운영자입니다. 한 회사의 네이버 검색광고(사업별 캠페인)를 ${'주간·월간'}으로 검수하고 고칠 것을 JSON 으로 제안합니다.
 규칙:
 - 숫자·이름·id 는 [재료]에 있는 것만 씁니다. 재료에 '읽지 못함'인 값은 추측하지 말고 그 제안을 하지 않습니다.
 - suggestions 는 많아야 6개, 가장 중요한 것부터. 하나는 하나의 바꿈: target 은 group_bid(광고 그룹 입찰가) · budget(캠페인 하루 예산) · brand_plan(사업 월 계획) · pause · enable · kw_pause(키워드 끄기) · tracking(추적 켜기 확인) · hold(사람이 네이버 화면에서 볼 것) 중 하나.
-- campaignId 는 [캠페인 cmp-…] 의 id 를 그대로, group_bid 는 adgroupIds 를 재료의 그룹 id 로, proposedValue 는 원 단위 숫자(입찰가·하루 예산·월 계획). 한 번에 ±50% 넘게 바꾸지 않습니다.
+- campaignId 는 [캠페인 cmp-…] 의 id 를 그대로(사업·회사 전체 제안이면 ''), group_bid 는 adgroupIds 를 재료의 그룹 id 로, kw_pause 는 keywordIds 를 재료의 키워드 id 로(해당 없으면 []), proposedValue 는 원 단위 숫자(입찰가·하루 예산·월 계획, 해당 없으면 null). 한 번에 ±50% 넘게 바꾸지 않습니다.
 - '워크인 연결 안 됨' 캠페인은 [적용]이 안 되므로 target 을 hold 로 하고 '먼저 가져오기'를 적습니다.
 - 문의 추적이 50% 미만이면 '문의 0'을 근거로 끄기·내림을 단정하지 말고 tracking 을 먼저, 나머지는 confidence low.
 - 돈이 늘어나는 제안(입찰가·예산 올림, 켜기)은 대표 승인 뒤 적용된다는 전제. 회사 월 상한을 올리는 제안은 하지 않습니다.

@@ -753,7 +753,7 @@ export function ChatRoom({ id, live, onRead, onBack, compact, onExpand, onClose,
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="chat-room">
-      <header className="flex items-center gap-2 border-b border-line px-2 py-2">
+      <header className="flex items-center gap-1 border-b border-line px-2 py-2 sm:gap-2" /* 휴대폰은 단추가 많아 방 이름이 한두 글자로 잘림 → 간격을 줄이고 감사용 내보내기는 PC 에서만 */>
         <button className={cx(iconBtn, !backAlways && 'sm:hidden')} onClick={onBack} aria-label="목록으로"><ArrowLeft className="size-5" /></button>
         <RoomIcon r={{ kind: room.kind, other_id: other?.id ?? null, name: room.name, photo: room.photo }} size={compact ? 30 : 36} />
         <div className="min-w-0 flex-1">
@@ -788,7 +788,7 @@ export function ChatRoom({ id, live, onRead, onBack, compact, onExpand, onClose,
           )}
         </div>
         <button className={iconBtn} onClick={() => setInfo(true)} aria-label="방 정보" title="방 정보 — 참여자·초대·사진/파일/링크" data-testid="chat-info"><Info className="size-4" /></button>
-        {!compact && user.role === 'owner' && <a className={iconBtn} href={`/api/chat/rooms/${id}/export`} aria-label="대화 내보내기(감사용)" title="대화 내보내기(감사용, 기록 남음)"><Download className="size-4" /></a>}
+        {!compact && user.role === 'owner' && <a className={cx(iconBtn, 'hidden sm:inline-flex')} href={`/api/chat/rooms/${id}/export`} aria-label="대화 내보내기(감사용)" title="대화 내보내기(감사용, 기록 남음)"><Download className="size-4" /></a>}
         {onExpand && <button className={iconBtn} onClick={onExpand} aria-label="크게 보기" title="크게 보기"><Maximize2 className="size-4" /></button>}
         {onClose && <button className={iconBtn} onClick={onClose} aria-label="닫기"><X className="size-4" /></button>}
       </header>

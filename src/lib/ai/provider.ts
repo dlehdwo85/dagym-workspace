@@ -59,6 +59,20 @@ export const modelFor = (tier: AiTier = 'default') =>
   tier === 'fast' ? process.env.AI_MODEL_FAST || process.env.AI_LIGHT_MODEL || 'claude-haiku-5-5'
   : tier === 'deep' ? process.env.AI_MODEL_DEEP || 'claude-opus-5-5'
   : process.env.AI_MODEL || 'claude-sonnet-5-5';
+/** #242(운영 광고 검수 AI 400): 구조화 출력(JSON 스키마)은 모든 object 에 additionalProperties: false 가 있어야 받아 줌 — 빠뜨린 스키마도 보내기 전에 채움(다른 값은 그대로) */
+export function strictSchema<T>(node: T): T {
+  if (Array.isArray(node)) return node.map((x) => strictSchema(x)) as T;
+  if (!node || typeof node !== 'object') return node;
+  const o: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+    if (k === 'properties' || k === '$defs' || k === 'definitions') o[k] = Object.fromEntries(Object.entries((v ?? {}) as Record<string, unknown>).map(([n, x]) => [n, strictSchema(x)]));
+    else if (k === 'items' || k === 'anyOf' || k === 'allOf' || k === 'oneOf') o[k] = strictSchema(v);
+    else o[k] = v;
+  }
+  const t = o.type; const isObj = t === 'object' || (Array.isArray(t) && t.includes('object')) || (o.properties !== undefined && t === undefined);
+  if (isObj) o.additionalProperties = false;
+  return o as T;
+}
 export function anthropicProvider(opt: { tier?: AiTier; maxTokens?: number } = {}): AiProvider { // maxTokens: 긴 글(블로그 1,800자 이상)을 빠른 모델로 쓸 때만 늘림
   client ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, baseURL: process.env.ANTHROPIC_BASE_URL || undefined, maxRetries: 2, timeout: 100_000 });
   const light = opt.tier === 'fast';
@@ -81,7 +95,7 @@ export function anthropicProvider(opt: { tier?: AiTier; maxTokens?: number } = {
         messages,
         ...(tools.length ? { tools } : {}),
         // 구조화 출력(JSON 스키마)이 필요하면 format — "자료로 채우기"
-        output_config: { ...(withEffort ? { effort } : {}), ...(format ? { format: { type: 'json_schema', schema: format } } : {}) } as never,
+        output_config: { ...(withEffort ? { effort } : {}), ...(format ? { format: { type: 'json_schema', schema: strictSchema(format) } } : {}) } as never,
         cache_control: { type: 'ephemeral' },
         ...(FALLBACK_MODELS.has(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
       };

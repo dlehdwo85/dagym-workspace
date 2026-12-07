@@ -48,6 +48,7 @@ export function startFakeGoogle(port = 3199) {
     fcm: [],
     openai: [],
     anthropic: [], // 받은 /v1/messages 요청
+    schemaErrors: [], // #242 구조화 출력 스키마 규칙 위반(400 으로 돌려준 곳)
     anthropicQueue: [], // 다음 응답들 (비면 짧은 글 답)
     anthropicFiles: {}, // V22 Files API: id → { filename, mime, b64 } (코드 실행 결과·올린 파일)
     anthropicUploads: [], // 올린 파일 이름 기록
@@ -151,6 +152,14 @@ export function startFakeGoogle(port = 3199) {
     }
     // ---- 가짜 Anthropic Messages API (V9 AI 비서): 요청을 기록하고, 시험이 넣어 둔 응답을 차례로 돌려준다 ----
     if (p === '/v1/messages' && req.method === 'POST') {
+      // #242: 실제 API 처럼 구조화 출력 스키마의 object 에 additionalProperties: false 가 없으면 400(운영에서 광고 검수 AI 가 이걸로 실패했는데 가짜 서버는 받아 줬음)
+      const loose = (n, at = '$') => { if (!n || typeof n !== 'object') return null; if (Array.isArray(n)) { for (const [i, x] of n.entries()) { const r = loose(x, `${at}[${i}]`); if (r) return r; } return null; }
+        const obj = n.type === 'object' || (Array.isArray(n.type) && n.type.includes('object')) || (n.properties && n.type === undefined);
+        if (obj && n.additionalProperties !== false) return at;
+        for (const k of ['properties', '$defs']) for (const [name, x] of Object.entries(n[k] ?? {})) { const r = loose(x, `${at}.${name}`); if (r) return r; }
+        for (const k of ['items', 'anyOf', 'allOf', 'oneOf']) { const r = loose(n[k], `${at}.${k}`); if (r) return r; } return null; };
+      const bad = body.output_config?.format?.schema ? loose(body.output_config.format.schema) : null;
+      if (bad) { state.schemaErrors.push(bad); return json(res, 400, { type: 'error', error: { type: 'invalid_request_error', message: `output_config.format.schema: For 'object' type, 'additionalProperties' must be explicitly set to false (${bad})` } }); }
       // V14 5번: 업무 무관 질문 분류(가벼운 모델)는 시험 응답 줄을 쓰지 않고 따로 답한다(기본: 업무 맞음)
       if (String(body.system ?? '').startsWith('WORKIN_TOPIC_CLASSIFIER')) {
         state.classified.push(body.messages[0].content);
