@@ -25,7 +25,8 @@ type F = { id: string; folder: string; title: string; file_name: string; mime_ty
   /** 292차 #804·#814 회사 전체 · 팀 · 내 파일 */ scope?: Scope; team_id?: string | null; team_name?: string | null; space?: string;
   /** #197 회사 공통 전체 → 본사로 옮긴 자료 중 아직 기밀로 정하지 않은 것(대표·관리자·기밀 편집 권한자에게만) */ conf_cand?: boolean };
 type Scope = 'company' | 'team' | 'mine';
-type AttachPlan = { total: number; move: { teamId: string; name: string; n: number }[]; moveTotal: number; stay: number; gone: number };
+type AttachPlan = { inFolder: number; others: { folder: string; n: number }[]; othersTotal: number; total: number; move: { teamId: string; name: string; n: number }[]; moveTotal: number; stay: number; gone: number };
+const isAttachFolder = (c: string) => c === '업무 첨부' || c.startsWith('업무 첨부/');
 type Fo = { folder: string; n: number; security: Sec; level: string };
 /** #179 조직 폴더(맨 위 뿌리): 회사 공통 · 볼 수 있는 부서·팀(depth = 들여쓰기) · 내 파일 — key = company | team:<id> | mine */
 type Root = { key: string; kind: Scope; id?: string; name: string; unit?: string; parentKey: string | null; depth: number; path: string; n: number; write: boolean; shared?: boolean;
@@ -218,6 +219,8 @@ export default function LibraryPage() {
   const plan = useApi<AttachPlan>(admin && rootsOn && curRoot === 'company' && !cur && !query && !review ? '/api/library/attach-plan' : null);
   const here = cur ? `${rootName} / ${cur}` : rootName;
   const whoShort = whoOf(rootInfo, curRoot);
+  // #244 후속(데스크톱 12/08 가): '업무 첨부' 폴더 안 자료는 그 업무를 볼 수 있는 사람만 봄 — 폴더 카드·올라갈 곳 표시가 줄 표시와 어긋나지 않게
+  const whoHere = whoShort && isAttachFolder(cur) ? `업무 볼 사람만(직접 올린 것은 ${whoShort})` : whoShort;
   // 자료 고치기 창에서 옮길 수 있는 부서·팀 = 내가 올릴 수 있는 뿌리(구성원 · 대표·관리자는 전부) — 영업·마케팅 공간처럼 뿌리 목록이 없으면 내 팀
   const moveTeams: { id: string; path: string }[] = roots.some((r) => r.kind === 'team') ? roots.filter((r) => r.kind === 'team' && r.write).map((r) => ({ id: r.id!, path: r.path })) : (data?.myTeams ?? []).map((t) => ({ id: t.id, path: t.name }));
   async function upload(list0: FileList | File[] | null, folder = cur) {
@@ -489,11 +492,14 @@ export default function LibraryPage() {
             <label className="inline-flex shrink-0 items-center gap-1.5 text-xs text-ink-2" data-testid="library-with-sub">
               <input type="checkbox" checked={withSub} onChange={(e) => { setWithSub(e.target.checked); setCur(''); }} />아래 부서 자료 함께 보기</label>)}
           {!vaultOn && !query && admin && rootInfo?.kind === 'team' && !rootInfo.viewOnly && roots.some((r) => r.parentKey === curRoot) && (
-            <label className="inline-flex shrink-0 items-center gap-1.5 text-xs text-ink-2" title="켜면 아래 부서·팀 사람도 이 자료를 봅니다(보기만 · 기밀 등급 제외 · 내 파일·보관함 제외 · 격리된 팀 제외). 바꾼 기록이 남습니다" data-testid="library-down-view">
-              <input type="checkbox" checked={!!rootInfo.downView} onChange={(e) => setDownView(rootInfo, e.target.checked)} />아래 부서·팀도 이 자료 보기</label>)}
+            // #244 후속(데스크톱 12/08 다): 권한을 여는 설정 — 옆의 '함께 보기'(보기 거르기)와 헷갈리지 않게 체크칸 대신 테두리 있는 권한 버튼 + 확인 창
+            <button type="button" onClick={() => setDownView(rootInfo, !rootInfo.downView)} aria-pressed={!!rootInfo.downView} data-on={rootInfo.downView ? '1' : '0'}
+              className={cx('inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold', rootInfo.downView ? 'border-amber-400 bg-amber-50 text-amber-900' : 'border-slate-300 bg-white text-ink-2 hover:border-slate-400')}
+              title="권한 설정(대표·관리자) — 켜면 아래 부서·팀 사람도 이 자료를 봅니다(보기만 · 기밀 등급 제외 · 내 파일·보관함 제외 · 격리된 팀 제외). 누르면 확인 창이 뜨고, 바꾼 기록이 남습니다" data-testid="library-down-view">
+              <Lock className="size-3.5" />{rootInfo.downView ? '권한: 아래 부서·팀에 열림 · 닫기' : '권한: 아래 부서·팀에 열기'}</button>)}
           {/* 대표 12/04: 잘못 올리지 않게 '올라갈 곳'을 늘 보여 줌(올릴 수 있는 사람에게만) */}
           {vaultOn ? (vaultInfo?.manager && <span className="min-w-0 max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-xs text-ink-2" title={`보관함 ${vaultInfo.name}`} data-testid="library-dest">올라갈 곳: <b className="font-medium text-ink">보관함 {vaultInfo.name}</b></span>)
-            : canUpload && !query && <span className="min-w-0 max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-xs text-ink-2" title={here} data-testid="library-dest">올라갈 곳: <b className="font-medium text-ink">{here}</b>{whoShort && <> · 보는 사람: {whoShort}</>}</span>}
+            : canUpload && !query && <span className="min-w-0 max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-xs text-ink-2" title={here} data-testid="library-dest">올라갈 곳: <b className="font-medium text-ink">{here}</b>{whoHere && <> · 보는 사람: {whoHere}</>}</span>}
         </div>
       )}
       <input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => upload(e.target.files)} data-testid="library-file" />
@@ -587,7 +593,9 @@ export default function LibraryPage() {
           )}
           {!!plan.data?.total && (
             <div className="rounded-card border border-line bg-white px-3 py-2 text-xs text-ink-2" data-testid="attach-plan">
-              <p><b className="text-ink">{COMPANY_ROOT_NAME}의 업무 첨부 {plan.data.total.toLocaleString('ko-KR')}개</b> — 옮기지 않고 그대로 둡니다. 각 자료는 그 업무를 볼 수 있는 사람에게만 보입니다(줄의 «업무 볼 사람만» 표시).
+              <p><b className="text-ink">{COMPANY_ROOT_NAME}의 업무에서 온 자료 {plan.data.total.toLocaleString('ko-KR')}개</b>
+                <span data-testid="attach-plan-split"> = «업무 첨부» 폴더 {plan.data.inFolder.toLocaleString('ko-KR')}{plan.data.othersTotal > 0 && ` + 다른 폴더로 옮겨진 것 ${plan.data.othersTotal.toLocaleString('ko-KR')}(${plan.data.others.slice(0, 3).map((o) => `${o.folder} ${o.n.toLocaleString('ko-KR')}`).join(' · ')}${plan.data.others.length > 3 ? ' 외' : ''})`}</span>
+                {' '}— 옮기지 않고 그대로 둡니다. 각 자료는 그 업무를 볼 수 있는 사람에게만 보입니다(줄의 «업무 볼 사람만» 표시).
                 {plan.data.move.length > 0 && ` 업무의 부서: ${plan.data.move.map((m) => `${m.name} ${m.n.toLocaleString('ko-KR')}`).join(' · ')}`}{plan.data.stay > 0 && ` · 부서 없는 업무 ${plan.data.stay.toLocaleString('ko-KR')}`}{plan.data.gone > 0 && ` · 지워진 업무 ${plan.data.gone.toLocaleString('ko-KR')}`}</p>
               <p className="mt-0.5 text-ink-3">새로 다는 업무 첨부는 그 업무의 부서 폴더로 올라갑니다.</p>
             </div>
@@ -626,7 +634,7 @@ export default function LibraryPage() {
           <DropZone onFiles={(f) => upload(f)} disabled={!!busy || !canUpload} label={`놓으면 "${here}"에 올라갑니다`} testid="library-drop" className="min-h-[50vh] rounded-card">
             {canUpload && (
               <button type="button" onClick={() => fileRef.current?.click()} className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-card border border-dashed border-slate-300 bg-slate-50/60 px-3 py-2 text-xs text-ink-2 hover:border-accent-500" data-testid="library-drop-hint">
-                <Upload className="size-3.5" /><span className="hidden sm:inline">파일을 이 영역 어디든 끌어다 놓으면 <b className="text-ink">&ldquo;{here}&rdquo;</b>에 올라갑니다{whoShort && <> · 보는 사람: {whoShort}</>} · 폴더 위에 놓으면 그 폴더로</span>
+                <Upload className="size-3.5" /><span className="hidden sm:inline">파일을 이 영역 어디든 끌어다 놓으면 <b className="text-ink">&ldquo;{here}&rdquo;</b>에 올라갑니다{whoHere && <> · 보는 사람: {whoHere}</>} · 폴더 위에 놓으면 그 폴더로</span>
                 <span className="sm:hidden">눌러서 <b className="text-ink">&ldquo;{cur ? nameOf(cur) : rootName}&rdquo;</b>에 올리기</span>
               </button>
             )}
@@ -639,7 +647,9 @@ export default function LibraryPage() {
                         className={cx('flex w-full items-center gap-2 rounded-card border border-line bg-white px-3 py-2.5 text-left text-sm shadow-card hover:border-slate-400 data-[over]:border-accent-500 data-[over]:bg-accent-50', canRootMove && 'pr-10')}>
                         <Folder className="size-5 shrink-0 text-amber-500" /><span className="min-w-0 flex-1 truncate font-medium">{nameOf(c)}</span>
                         {secOf(c) === 'confidential' && <Lock className="size-3.5 shrink-0 text-red-600" />}
-                        {rootsOn && rootInfo?.tag && <span className="max-w-[7rem] shrink-0 truncate rounded bg-slate-100 px-1.5 text-[11px] font-semibold text-ink-2" title={`보는 사람: ${rootInfo.who ?? ''}`} data-testid="folder-scope">{rootInfo.tag}</span>}
+                        {rootsOn && rootInfo?.tag && (isAttachFolder(c)
+                          ? <span className="max-w-[9rem] shrink-0 truncate rounded bg-slate-100 px-1.5 text-[11px] font-semibold text-ink-2" title={`보는 사람: 업무 첨부는 그 업무를 볼 수 있는 사람만 · 이 폴더에 직접 올린 것은 ${whoShort ?? rootInfo.tag}`} data-testid="folder-scope" data-attach="1">업무 볼 사람만</span>
+                          : <span className="max-w-[7rem] shrink-0 truncate rounded bg-slate-100 px-1.5 text-[11px] font-semibold text-ink-2" title={`보는 사람: ${rootInfo.who ?? ''}`} data-testid="folder-scope">{rootInfo.tag}</span>)}
                         {cn > 0 && <span className="shrink-0 rounded bg-red-50 px-1.5 text-[11px] font-semibold text-red-700" title="회사 전체에서 옮겨 온 기밀 후보 자료 수" data-testid="conf-cand-folder">후보 {cn}</span>}
                         <span className="shrink-0 text-xs text-ink-3">{countUnder(c)}</span>
                       </button>

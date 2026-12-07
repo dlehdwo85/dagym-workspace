@@ -228,6 +228,12 @@ describe('#244 부서별 자료실: 위·아래·옆 보기 규칙', () => {
     assert.ok(p.total >= 2); assert.ok(p.move.some((m) => m.name === '운영팀' && m.n >= 1), JSON.stringify(p));
     assert.ok(p.stay >= 1, '부서 없는 현장 업무 첨부는 그대로 남는 수');
     assert.equal(p.moveTotal + p.stay + p.gone, p.total);
+    // #244 후속(데스크톱 12/08 나): 같은 숫자를 '업무 첨부' 폴더 + 다른 폴더로 옮겨진 것으로 나눔
+    await sql`update library_files set folder = '견적244/정산' where id = ${fid}`;
+    const q = await ctx.owner.ok('GET', '/api/library/attach-plan');
+    assert.equal(q.inFolder + q.othersTotal, q.total, JSON.stringify(q));
+    assert.ok(q.others.some((o) => o.folder === '견적244' && o.n === 1), '다른 폴더는 맨 위 폴더 이름으로 묶음');
+    assert.equal(q.total, p.total, '나눠도 합은 같음');
     assert.deepEqual(await sql`select id, scope, team_id from library_files order by id`, before, '숫자만 — 바뀐 것 없음');
   });
 });

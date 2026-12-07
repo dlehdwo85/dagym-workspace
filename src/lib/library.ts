@@ -1356,5 +1356,13 @@ export async function attachMovePlan(u: SessionUser) {
   const stay = rows.filter((r) => !r.team_id || r.archived).reduce((a, r) => a + r.n, 0);
   const [{ gone }] = await sql<{ gone: number }[]>`select count(*)::int gone from library_files f where f.tenant = ${tenantOf(u)} and f.deleted_at is null
     and f.scope = 'company' and f.source = 'task_attach' and not exists (select 1 from tasks t where t.id = f.task_id)`;
-  return { total: teams.reduce((a, r) => a + r.n, 0) + stay + gone, move: teams, moveTotal: teams.reduce((a, r) => a + r.n, 0), stay, gone };
+  // #244 후속(데스크톱 12/08 나): 위 숫자는 '업무에서 온 자료' 전체 — 사람이 다른 폴더로 옮긴 것도 있어 '업무 첨부' 폴더 수와 다를 수 있다. 폴더별로 나눠 보여 줌
+  const byFolder = await sql<{ top: string; n: number }[]>`
+    select case when f.folder = '업무 첨부' or f.folder like '업무 첨부/%' then '' else coalesce(nullif(split_part(f.folder, '/', 1), ''), '맨 위') end as top, count(*)::int n
+      from library_files f where f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.scope = 'company' and f.source = 'task_attach'
+    group by 1 order by n desc, top`;
+  const inFolder = byFolder.find((r) => r.top === '')?.n ?? 0;
+  const others = byFolder.filter((r) => r.top !== '').map((r) => ({ folder: r.top, n: r.n }));
+  return { total: teams.reduce((a, r) => a + r.n, 0) + stay + gone, move: teams, moveTotal: teams.reduce((a, r) => a + r.n, 0), stay, gone,
+    inFolder, others, othersTotal: others.reduce((a, r) => a + r.n, 0) };
 }
