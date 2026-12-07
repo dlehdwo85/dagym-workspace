@@ -28,4 +28,21 @@ export async function mktText1181({ owner, ctx, sql, BASE, SHOTS }) {
   await card.getByTestId('card-approve').click();
   for (let i = 0; i < 40; i++) { if ((await sql`select status from mkt_contents where id = ${ad.id}`)[0].status === 'approved') break; await owner.waitForTimeout(250); }
   assert.equal((await sql`select status from mkt_contents where id = ${ad.id}`)[0].status, 'approved', '글 시안 승인');
+
+  // #243(데스크톱 12/08): 사진 필요(수정 요청) 글도 상세 창에서 [지금 만들기] → 서버가 그린 시안이면 [다시 그리기]
+  const row2 = owner.getByTestId('mkt-photo-need-row').filter({ hasText: 'E2E 사진 없는 블로그' });
+  assert.match(await row2.getByTestId('mkt-photo-need-open').innerText(), /다시 그리기·사진 붙이기/);
+  await row2.getByTestId('mkt-photo-need-open').click();
+  const note = owner.getByTestId('mkt-detail-photo-need');
+  await note.waitFor();
+  assert.match(await note.innerText(), /사진 필요: [\s\S]*\[다시 그리기\]·\[지금 만들기\][\s\S]*\[수정본 올리기\]/);
+  assert.equal(await owner.getByTestId('mkt-detail-redraw').count(), 0, '시안이 없으면 [다시 그리기]는 없음');
+  await owner.getByTestId('mkt-detail-draw').click();
+  for (let i = 0; i < 120; i++) { if ((await sql`select current_version from mkt_contents where id = ${blog.id}`)[0].current_version > 1) break; await owner.waitForTimeout(250); }
+  const [after] = await sql`select c.status, c.current_version, c.quality->'visual'->>'by' as by, c.quality->'visual'->>'fileId' as file, v.media_ids from mkt_contents c join mkt_versions v on v.content_id = c.id and v.version = c.current_version where c.id = ${blog.id}`;
+  assert.ok(after.current_version > 1, '서버가 시안을 그려 새 버전'); assert.equal(after.by, 'server'); assert.equal(String(after.media_ids[0]), after.file);
+  await owner.getByTestId('mkt-detail-redraw').waitFor();
+  assert.match(await owner.getByTestId('mkt-detail-redraw').innerText(), /다시 그리기/);
+  assert.equal(await owner.getByTestId('mkt-detail-draw').count(), 0);
+  await owner.screenshot({ path: `${SHOTS}/243-detail-redraw.png`, fullPage: false });
 }

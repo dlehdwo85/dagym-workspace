@@ -103,6 +103,32 @@ describe('210차 #619 자료실 자동 분류 고도화', () => {
     assert.equal(e.done.organized.by, 'rule'); assert.ok((await row(e.id)).tags.includes('바른숲'));
   });
 
+  test('#243 «영상 화면 캡처» 폴더(올릴 때 고른 곳·AI 가 고른 곳·하위 폴더)는 올린 파일 이름이 제목 그대로 — 다른 폴더는 AI 제목', async () => {
+    const png = await sharp({ create: { width: 32, height: 48, channels: 3, background: '#eee' } }).png().toBuffer();
+    const titled = (folder) => ({ content: [{ type: 'text', text: JSON.stringify({ folder, tags: ['앱 화면'], title: '가온링크 시안 리뷰 회의록 화면', summary: '앱 화면 캡처', confidence: 0.9, security: 'internal' }) }], stop_reason: 'end_turn' });
+    const upIn = async (name, folder) => {
+      const init = await ctx.owner.ok('POST', '/api/library', { fileName: name, mimeType: 'image/png', size: png.length, folder });
+      await fetch(BASE + init.upload.url, { method: 'PUT', headers: init.upload.headers, body: png });
+      await ctx.owner.ok('POST', `/api/library/${init.id}/complete`, {});
+      return (await sql`select title, folder, tags from library_files where id = ${init.id}`)[0];
+    };
+    await queue([titled('마케팅/영상 화면 캡처')]);
+    let r = await upIn('AI 회의록.png', '마케팅/영상 화면 캡처');
+    assert.equal(r.title, 'AI 회의록', '올릴 때 고른 캡처 폴더'); assert.equal(r.folder, '마케팅/영상 화면 캡처'); assert.ok(r.tags.includes('앱 화면'), '태그는 정리');
+    await queue([titled('마케팅/영상 화면 캡처/업무')]);
+    r = await upIn('업무 목록.png', '마케팅/영상 화면 캡처/업무');
+    assert.equal(r.title, '업무 목록', '하위 폴더');
+    await queue([titled('마케팅/영상 화면 캡처')]);
+    r = await upIn('점검 리포트.png', '');
+    assert.equal(r.folder, '마케팅/영상 화면 캡처'); assert.equal(r.title, '점검 리포트', 'AI 가 캡처 폴더로 옮겨도 제목 그대로');
+    await queue([titled('마케팅/전단')]);
+    r = await upIn('IMG_0001.png', '마케팅/전단');
+    assert.equal(r.title, '가온링크 시안 리뷰 회의록 화면', '다른 폴더는 지금처럼 AI 제목');
+    await queue([titled('마케팅/영상 화면 캡처 모음')]);
+    r = await upIn('IMG_0002.png', '');
+    assert.equal(r.title, '가온링크 시안 리뷰 회의록 화면', '이름만 비슷한 폴더는 해당 없음');
+  });
+
   test('확신 0.7 미만만 정리 필요 → [정리 맞음](빈 PATCH)으로 확인하면 빠짐', async () => {
     await queue([organized('운영/보고', 0.65)]);
     const low = await up('주간보고_초안.txt', 'text/plain', Buffer.from('주간 보고'));

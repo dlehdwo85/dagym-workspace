@@ -12,7 +12,7 @@ import { useBackClose } from '@/components/backClose';
 import { Button, ErrorBox, Field, Modal, Skeleton, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
 import { PublishHelper } from './PublishHelper';
 import { MediaPick } from './MediaPick';
-import { ApprovalCard, BrandChip, CardMediaGate, decideMessage, needsVisual, StatusChip, channelLabel, deadlineLabel, formatLabel, whenLabel, type CardContent, type DecideRevision, WhyBox } from './ApprovalCard';
+import { ApprovalCard, BrandChip, CardMediaGate, canDrawVisual, decideMessage, needsVisual, StatusChip, channelLabel, deadlineLabel, formatLabel, whenLabel, type CardContent, type DecideRevision, WhyBox } from './ApprovalCard';
 import { VersionCompare, requestLabel } from './VersionCompare';
 import { ProposalCard, BudgetCard } from './Ops';
 import { GoalCard, type Goal } from './Goals';
@@ -262,6 +262,8 @@ function ContentDetail({ id, onClose, onChange }: { id: string; onClose: () => v
         {data.canDecide && !['published', 'canceled'].includes(c.status) && (
           <div className="flex flex-wrap gap-2 text-xs">
             {c.quality?.failed && c.status === 'draft' && <p className="basis-full text-red-700" data-testid="mkt-failed-note">제작 실패: {c.quality.failed.reason ?? '원고 형식 오류'} — 본문에 넣지 않았습니다{(c.quality.failed.n ?? 1) >= 2 ? '. 자동으로는 다시 만들지 않으니 [AI 다시 만들기]를 눌러 주세요' : '. 2시간 뒤 자동으로 한 번 더 만듭니다'}</p>}
+            {photoNeeded(c) && <p className="basis-full text-amber-900" data-testid="mkt-detail-photo-need">사진 필요: {photoNeedLabel(c)} — {canDrawVisual(c) ? '[다시 그리기]·[지금 만들기]는 자료실 사진으로 서버가 다시 그립니다(크레딧 0). 쓸 사진이 없으면 ' : ''}아래 [수정본 올리기]에서 사진을 직접 붙이면 승인 대기로 올라갑니다.</p>}
+            <DetailDraw c={c} mediaIds={v?.media_ids ?? []} onDone={() => { reload(); onChange(); }} />
             {c.auto && c.status !== 'approved' && <Button size="sm" variant="secondary" onClick={() => auto('regen')} data-testid="mkt-regen">AI 다시 만들기</Button>}
             <Button size="sm" variant="secondary" onClick={() => auto('archive')} data-testid="mkt-archive">보관(숨기기)</Button>
             <Button size="sm" variant="ghost" className="text-red-700" onClick={trashOne} data-testid="mkt-trash-one">휴지통으로</Button>
@@ -473,7 +475,7 @@ function ApprovalList({ contents, canDecide, plain, onOpen, onDone, simple = fal
       {photoNeed.length > 0 && <details open className="rounded-card border border-amber-300 bg-amber-50/40 p-3 text-sm" data-testid="mkt-photo-need"><summary className="cursor-pointer font-medium text-amber-900">사진 필요 {photoNeed.length}건 — 사진·시안을 붙이면 승인 대기로 올라옵니다</summary>
         <ul className="mt-2 divide-y divide-amber-200 text-xs">{photoNeed.map((c) => <li key={c.id} className="flex flex-wrap items-center gap-2 py-1.5" data-testid="mkt-photo-need-row"><button type="button" className="min-w-0 flex-1 truncate text-left font-medium hover:underline" onClick={() => onOpen(c.id)}>{c.title}</button>
           <span className="text-amber-900">{photoNeedLabel(c)}</span><span className="text-ink-3">{[channelLabel(c.channel, c.kind), whenLabel(c.scheduled_at)].filter(Boolean).join(' · ')}</span>{c.brand && <BrandChip name={c.brand} color={c.brand_color ?? null} />}
-          {canDecide && <Button size="sm" variant="secondary" onClick={() => onOpen(c.id)} data-testid="mkt-photo-need-open">열어서 사진 붙이기</Button>}</li>)}</ul></details>}
+          {canDecide && <Button size="sm" variant="secondary" onClick={() => onOpen(c.id)} data-testid="mkt-photo-need-open">{canDrawVisual(c) ? '열어서 다시 그리기·사진 붙이기' : '열어서 사진 붙이기'}</Button>}</li>)}</ul></details>}
       {noVisual.length > 0 && <details open className="rounded-card border border-red-300 bg-red-50/40 p-3 text-sm" data-testid="mkt-no-visual"><summary className="cursor-pointer font-medium text-red-800">시안 없음 — 시안을 붙여야 승인할 수 있습니다 {noVisual.length}건 (승인 숫자에서 뺌)</summary>
         <div className="mt-2 space-y-2">{noVisual.map((c) => <ApprovalCard key={c.id} c={c} canDecide={canDecide} simple={simple} onDone={onDone} onOpen={() => onOpen(c.id)} />)}</div></details>}
       {approvedWait.length > 0 && <details open className="rounded-card border border-emerald-200 bg-emerald-50/30 p-3 text-sm" data-testid="mkt-approved-wait"><summary className="cursor-pointer font-medium text-emerald-900">승인됨 · 게시 전 {approvedWait.length}건 — 열어서 [지금 게시] 또는 예정 시각에 자동</summary>
@@ -622,6 +624,24 @@ function HeldSubmit({ id, onDone }: { id: string; onDone: () => void }) {
   }}>승인 요청</Button>;
 }
 /** #544 초안 보관 시안을 브랜드 키트 피드 틀로 다시 그림(무료·새 버전·보관 그대로) — 그다음 [승인 요청] */
+/** #243(데스크톱 12/08 '사진 필요(수정 요청) 글은 상세 창에 [다시 그리기]·[지금 만들기]가 없음'): 상세 창의 서버 그리기 단추(크레딧 0)
+ *  시안 없음 → [지금 만들기] · 서버가 그린 시안 → [다시 그리기] — 서버 makeVisualOnce 와 같은 조건(승인·게시·취소 글 제외) */
+function DetailDraw({ c, mediaIds, onDone }: { c: { id: string; status: string; channel: string; kind?: string | null; brand_templates?: boolean; quality?: any }; mediaIds: string[]; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  if (['approved', 'published', 'canceled'].includes(c.status) || !canDrawVisual(c)) return null;
+  const vis = c.quality?.visual;
+  const redraw = mediaIds.length > 0 && vis?.by === 'server' && String(mediaIds[0]) === vis?.fileId;
+  if (mediaIds.length > 0 && !redraw) return null; // 직접 붙인 시안은 [수정본 올리기]로
+  return <Button size="sm" variant="secondary" disabled={busy} data-testid={redraw ? 'mkt-detail-redraw' : 'mkt-detail-draw'} onClick={async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ version?: number; status?: string; template?: string | null; skipped?: boolean; message?: string }>(`/api/marketing/contents/${c.id}/visual`, { body: redraw ? { redraw: true } : {} });
+      if (r.skipped) toast.info(r.message ?? '쓸 수 있는 사진이 없어 다시 그리지 않았습니다');
+      else toast.ok(`${redraw ? '다시 그렸습니다' : '시안을 그렸습니다'}(v${r.version})${r.template ? ` — 틀: ${r.template}` : ''}${r.status === 'pending' ? ' — 승인 대기로 올라갔습니다' : r.status === 'changes' ? ' — 아직 사진이 더 필요합니다' : ''}`);
+      onDone();
+    } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+  }}>{busy ? '그리는 중…' : redraw ? (c.brand_templates ? '다른 틀로 다시 그리기' : '브랜드 색으로 다시 그리기') : '지금 만들기(시안 그리기)'}</Button>;
+}
 function HeldRedraw({ id, onDone }: { id: string; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   return <Button size="sm" variant="secondary" disabled={busy} data-testid="mkt-held-redraw" onClick={async () => {

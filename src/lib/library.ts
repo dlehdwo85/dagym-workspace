@@ -17,6 +17,8 @@ import { RANK, canUse, menuLevel, requireMenu, requireUse } from './menuPerms';
 export { tenantOf } from './types';
 import { tenantOf } from './types';
 import { SCENE_FOLDER } from './mktScenes';
+/** 앱·웹 화면 캡처 폴더(하위 폴더 포함) — mktAutoVisual isCapture 와 같은 규칙 */
+const CAPTURE_FOLDER = /(^|\/)영상 화면 캡처(\/|$)/;
 const BLOCKED_EXT = /\.(exe|bat|cmd|com|msi|scr|ps1|vbs|jar|apk|ipa|dll|sh)$/i;
 export const cleanFolder = (f?: string | null) => (f ?? '').split('/').map((s) => s.trim()).filter(Boolean).join('/').slice(0, 200);
 
@@ -832,7 +834,9 @@ export async function organizeLibraryFile(u: SessionUser, id: string, opt: { kee
   const misplaced = media && !docOk && isDocFolder(f.folder); // 이미(또는 올릴 때 열린) 문서 폴더에 든 사진·영상
   if (misplaced) notes.push('사진·영상이 문서 폴더에 있음 — 확인 필요');
   const tags = [...new Set([...f.tags, ...out.tags.map((t) => t.replace(/^#/, '').trim().slice(0, 30)).filter(Boolean), ...brands])].slice(0, 20); // 210차: 브랜드 이름은 AI 가 빠뜨려도 태그로
-  const title = (out.title || '').trim().slice(0, 200) || f.title;
+  // #243(데스크톱 12/08: 'AI 회의록' 캡처가 '판교 카페 3D 시안 리뷰 회의록'으로 바뀜): «영상 화면 캡처» 폴더는 올린 파일 이름이 곧 기능 이름 — 제목은 그대로 두고 폴더·태그·설명만
+  const keepTitle = CAPTURE_FOLDER.test(f.folder ?? '') || CAPTURE_FOLDER.test(aiFolder ?? '');
+  const title = keepTitle ? f.title : (out.title || '').trim().slice(0, 200) || f.title;
   const description = f.description || (out.summary || '').trim().slice(0, 500) || null;
   const confidence = Math.max(0, Math.min(1, out.confidence));
   const hold = !opt.preview && confidence < MOVE_BELOW; // 확신 낮으면 옮기지 않고 제안만
