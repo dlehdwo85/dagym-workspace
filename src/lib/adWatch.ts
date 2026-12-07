@@ -24,7 +24,7 @@ import { adCampaignBrands, campBrandExpr, campBrandJoin } from './adBrand';
  */
 export const WATCH_DEFAULT = { kwCost: 10000, kwDays: 7, pauseWeeks: 2, dayRatio: 1.5, capPct: 80 };
 /** #239(대표 12/07): 덜 쓰는 쪽(달이 underElapsed % 지났는데 계획 속도의 underRatio 배 미만) · 키워드 없는 캠페인(플레이스 등) 기간 비용 campCost 원 이상 + 그 사업 문의 0 · 주간·월간 AI 검수 */
-export const REVIEW_DEFAULT = { underElapsed: 30, underRatio: 0.5, campCost: 20000, aiReview: true };
+export const REVIEW_DEFAULT = { underElapsed: 30, underRatio: 0.5, campCost: 20000, aiReview: true, overRatio: 1.5 }; // overRatio: 하루 예산 합 × 날 수 가 월 계획의 이 배를 넘으면 검수 제안(데스크톱 12/08)
 export type WatchSettings = typeof WATCH_DEFAULT & typeof REVIEW_DEFAULT & { enabled: boolean; exists: boolean; brandPlans: Record<string, number> };
 export type WatchFinding = { kind: 'kw_bid_down' | 'kw_pause' | 'brand_day' | 'cap' | 'brand_under' | 'camp_no_lead'; title: string; detail: string; key?: string; brandId?: string | null; planId?: string | null; cost?: number; weeks?: number;
   campaignId?: string; accountId?: string; itemId?: string | null };
@@ -43,10 +43,10 @@ function kstParts(now: Date) {
 const plansOf = (v: unknown): Record<string, number> => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v as Record<string, unknown> : {}).filter(([, n]) => Number(n) > 0).map(([k, n]) => [k, Math.round(Number(n))]));
 
 export async function watchSettings(t: string): Promise<WatchSettings> {
-  const [r] = await db()<any[]>`select enabled, kw_cost, kw_days, pause_weeks, day_ratio::float8 as day_ratio, cap_pct, brand_plans, under_elapsed, under_ratio::float8 as under_ratio, camp_cost, ai_review from mkt_ad_watch where tenant = ${t}`;
+  const [r] = await db()<any[]>`select enabled, kw_cost, kw_days, pause_weeks, day_ratio::float8 as day_ratio, cap_pct, brand_plans, under_elapsed, under_ratio::float8 as under_ratio, camp_cost, ai_review, over_ratio::float8 as over_ratio from mkt_ad_watch where tenant = ${t}`;
   if (!r) return { exists: false, enabled: false, ...WATCH_DEFAULT, ...REVIEW_DEFAULT, brandPlans: {} }; // 행이 없는 회사는 꺼짐(화면에서 켬) — 워크인 운영 회사는 마이그레이션 249 가 켠 채로 만듦
   return { exists: true, enabled: r.enabled, kwCost: r.kw_cost, kwDays: r.kw_days, pauseWeeks: r.pause_weeks, dayRatio: Number(r.day_ratio), capPct: r.cap_pct, brandPlans: plansOf(r.brand_plans),
-    underElapsed: r.under_elapsed, underRatio: Number(r.under_ratio), campCost: r.camp_cost, aiReview: r.ai_review };
+    underElapsed: r.under_elapsed, underRatio: Number(r.under_ratio), campCost: r.camp_cost, aiReview: r.ai_review, overRatio: Number(r.over_ratio) };
 }
 
 /** 지금 숫자로 점검(알림 없음) — 매일 점검과 화면이 같이 씀. 키워드·사업별 하루 비용은 어제까지(광고 성과는 하루 한 번 새벽에 읽어 옴) */
@@ -114,7 +114,7 @@ export async function watchCheck(t: string, now = new Date(), s?: WatchSettings)
   if (capInfo && capInfo.pct >= st.capPct) findings.push({ kind: 'cap', cost: capInfo.spend, title: `월 광고비 상한 ${st.capPct}% 넘음`,
     detail: `이번 달 ${won(capInfo.spend)} / 상한 ${won(capInfo.cap)} (${capInfo.pct}%) · 이번 달 ${elapsedPct}% 지남${capInfo.pct >= 100 ? ' · 상한에 닿아 워크인이 켠 광고는 자동으로 꺼집니다' : ''}` });
   return { at: now.toISOString(), day: today, checkedDay: yday, month: ym,
-    settings: { enabled: st.enabled, kwCost: st.kwCost, kwDays: st.kwDays, pauseWeeks: st.pauseWeeks, dayRatio: st.dayRatio, capPct: st.capPct, underElapsed: st.underElapsed, underRatio: st.underRatio, campCost: st.campCost },
+    settings: { enabled: st.enabled, kwCost: st.kwCost, kwDays: st.kwDays, pauseWeeks: st.pauseWeeks, dayRatio: st.dayRatio, capPct: st.capPct, underElapsed: st.underElapsed, underRatio: st.underRatio, campCost: st.campCost, overRatio: st.overRatio },
     findings, counts: { bidDown: findings.filter((f) => f.kind === 'kw_bid_down').length, pause: findings.filter((f) => f.kind === 'kw_pause').length, brandDay: findings.filter((f) => f.kind === 'brand_day').length, cap: findings.filter((f) => f.kind === 'cap').length,
       under: findings.filter((f) => f.kind === 'brand_under').length, campNoLead: findings.filter((f) => f.kind === 'camp_no_lead').length },
     brands: brandRows, unbranded: { mtd: sum(other), yesterday: sum(other, yday) }, cap: capInfo,
@@ -288,6 +288,7 @@ export const watchInput = z.object({
   underElapsed: nInt(5, 95).optional(),
   underRatio: z.number().min(0.05).max(0.95).optional(),
   campCost: nInt(1000, 10_000_000).optional(),
+  overRatio: z.number().min(1).max(10).optional(),
   aiReview: z.boolean().optional(),
 });
 export const watchAction = z.object({ action: z.enum(['daily', 'weekly']) });
@@ -312,11 +313,11 @@ export async function setWatch(u: SessionUser, i: z.infer<typeof watchInput>) {
     for (const [id, v] of Object.entries(i.brandPlans)) { if (!ok.has(id)) continue; if (v && v > 0) plans[id] = v; else delete plans[id]; }
   }
   const next = { enabled: i.enabled ?? (cur.exists ? cur.enabled : true), kwCost: i.kwCost ?? cur.kwCost, kwDays: i.kwDays ?? cur.kwDays, pauseWeeks: i.pauseWeeks ?? cur.pauseWeeks, dayRatio: Math.round((i.dayRatio ?? cur.dayRatio) * 100) / 100, capPct: i.capPct ?? cur.capPct,
-    underElapsed: i.underElapsed ?? cur.underElapsed, underRatio: Math.round((i.underRatio ?? cur.underRatio) * 100) / 100, campCost: i.campCost ?? cur.campCost, aiReview: i.aiReview ?? cur.aiReview };
-  await sql`insert into mkt_ad_watch (tenant, enabled, kw_cost, kw_days, pause_weeks, day_ratio, cap_pct, brand_plans, under_elapsed, under_ratio, camp_cost, ai_review, updated_by, updated_at)
-    values (${t}, ${next.enabled}, ${next.kwCost}, ${next.kwDays}, ${next.pauseWeeks}, ${next.dayRatio}, ${next.capPct}, ${sql.json(plans)}, ${next.underElapsed}, ${next.underRatio}, ${next.campCost}, ${next.aiReview}, ${u.id}, now())
+    underElapsed: i.underElapsed ?? cur.underElapsed, underRatio: Math.round((i.underRatio ?? cur.underRatio) * 100) / 100, campCost: i.campCost ?? cur.campCost, aiReview: i.aiReview ?? cur.aiReview, overRatio: Math.round((i.overRatio ?? cur.overRatio) * 100) / 100 };
+  await sql`insert into mkt_ad_watch (tenant, enabled, kw_cost, kw_days, pause_weeks, day_ratio, cap_pct, brand_plans, under_elapsed, under_ratio, camp_cost, ai_review, over_ratio, updated_by, updated_at)
+    values (${t}, ${next.enabled}, ${next.kwCost}, ${next.kwDays}, ${next.pauseWeeks}, ${next.dayRatio}, ${next.capPct}, ${sql.json(plans)}, ${next.underElapsed}, ${next.underRatio}, ${next.campCost}, ${next.aiReview}, ${next.overRatio}, ${u.id}, now())
     on conflict (tenant) do update set enabled = excluded.enabled, kw_cost = excluded.kw_cost, kw_days = excluded.kw_days, pause_weeks = excluded.pause_weeks, day_ratio = excluded.day_ratio,
-      cap_pct = excluded.cap_pct, brand_plans = excluded.brand_plans, under_elapsed = excluded.under_elapsed, under_ratio = excluded.under_ratio, camp_cost = excluded.camp_cost, ai_review = excluded.ai_review,
+      cap_pct = excluded.cap_pct, brand_plans = excluded.brand_plans, under_elapsed = excluded.under_elapsed, under_ratio = excluded.under_ratio, camp_cost = excluded.camp_cost, ai_review = excluded.ai_review, over_ratio = excluded.over_ratio,
       updated_by = excluded.updated_by, updated_at = now()`;
   await audit(sql as never, u.id, 'mkt_ads.watch', 'tenant', null, { before: { ...cur, exists: undefined }, after: { ...next, brandPlans: plans } }).catch(() => {});
   await (await import('./adSettingsLog')).recordPlanSettings(t, { actorId: u.id }).catch(() => {}); // #239 사업 월 계획 바뀐 날·바꾼 사람 기록

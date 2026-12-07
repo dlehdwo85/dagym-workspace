@@ -5,6 +5,7 @@ import { Button, ErrorBox, Skeleton, cx, fmtDateTime, inputCls, toast } from '@/
 
 const won = (n: number) => `${Math.round(n).toLocaleString('ko-KR')}원`;
 const num = (n: number) => Math.round(n).toLocaleString('ko-KR');
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 type Win = { key: string; from: string; to: string; label: string; partial: boolean };
 type BCell = { cost: number; clicks: number; leads: number; calls: number; inquiries: number; signups: number; cpa: number | null; plan: number | null; planPct: number | null };
 type CCell = { cost: number; clicks: number; conv: number; dailyBudget: number | null; on: boolean | null; read: boolean; bidMin: number | null; bidMax: number | null; groups: number; changes: number; byWorkin: number };
@@ -17,15 +18,20 @@ type Change = { id: string; day: string; level: string; campaign_name: string; a
 type Data = { period: 'week' | 'month'; periods: Win[]; canDecide: boolean; canEdit: boolean; brands: { brandId: string | null; name: string; plan: number | null; cells: BCell[] }[]; campaigns: Camp[]; changes: Change[]; suggestions: Sug[];
   unlinked: { campaignId: string; name: string; on: boolean | null; cost7: number; brandName: string }[];
   tracking: { coverage: number | null; beacon: boolean; naverIds: boolean; calls: boolean; window: { from: string; to: string }; campaigns: { campaignId: string; name: string; mode: string | null; on: boolean | null }[] };
-  settingsOn: string | null; naverAccounts: number; lastReview: any; review: { aiReview: boolean }; aiMonth: { usd: number; runs: number }; schedule: string };
+  settingsOn: string | null; settingsFrom: string | null; naverAccounts: number; lastReview: any; usdKrw: number; review: { aiReview: boolean }; aiMonth: { usd: number; krw: number; runs: number }; schedule: string };
 
+/** 데스크톱 12/08 가: 캠페인 종류·매체를 한국어로(네이버 검색광고 campaignTp) */
+const TYPE: Record<string, string> = { WEB_SITE: '파워링크', PLACE: '플레이스', SHOPPING: '쇼핑검색', BRAND_SEARCH: '브랜드검색', POWER_CONTENTS: '파워콘텐츠' };
+const PROV: Record<string, string> = { naver: '네이버', meta: '메타', google: '구글', kakao: '카카오' };
+/** 데스크톱 12/08 나: AI 비용은 원으로(서버가 준 환율) */
+const krwOf = (usd: number, rate: number) => { const v = usd * rate; return v <= 0 ? '0원' : v < 1 ? '1원 미만' : `약 ${won(v)}`; };
 const TRACK: Record<string, string> = { TRACKING_DISABLED: '꺼짐', AUTO_TRACKING_MODE: '자동 추적', PASS_THROUGH_SITE_MODE: '사이트 추적' };
 const LEVEL: Record<string, string> = { campaign: '캠페인', adgroup: '광고 그룹', keyword: '키워드', brand_plan: '사업 월 계획', company_cap: '회사 월 상한' };
 const KEY: Record<string, string> = { dailyBudget: '하루 예산', on: '켜짐', bidAmt: '입찰가', status: '상태', statusReason: '상태 이유', trackingMode: '자동 추적', useGroupBidAmt: '그룹 입찰가 씀', qi: '품질지수', plan: '월 계획', cap: '월 상한', campaignTp: '종류' };
 const BY: Record<string, string> = { workin: '워크인', media: '네이버 화면 등', settings: '워크인 설정', status: '네이버 상태' };
 const CONF: Record<string, string> = { high: '확신 높음', mid: '확신 보통', low: '확신 낮음' };
 const show = (k: string, v: unknown) => v === null || v === undefined ? '읽지 못함' : typeof v === 'boolean' ? (v ? '예' : '아니오')
-  : ['dailyBudget', 'bidAmt', 'plan', 'cap'].includes(k) ? (k === 'dailyBudget' && Number(v) === 0 ? '제한 없음' : won(Number(v))) : k === 'trackingMode' ? TRACK[String(v)] ?? String(v) : String(v);
+  : ['dailyBudget', 'bidAmt', 'plan', 'cap'].includes(k) ? (k === 'dailyBudget' && Number(v) === 0 ? '제한 없음' : won(Number(v))) : k === 'trackingMode' ? TRACK[String(v)] ?? String(v) : k === 'campaignTp' ? TYPE[String(v)] ?? String(v) : String(v);
 const diff = (prev: Record<string, unknown> | null, vals: Record<string, unknown>) => Object.keys({ ...(prev ?? {}), ...vals }).filter((k) => (prev?.[k] ?? null) !== (vals[k] ?? null))
   .map((k) => `${KEY[k] ?? k} ${show(k, prev?.[k])} → ${show(k, vals[k])}`).join(' · ');
 const valueOf = (s: Sug, v: number | null) => v == null ? '' : s.target === 'group_bid' ? `입찰가 ${won(v)}` : s.target === 'budget' ? (v === 0 ? '하루 예산 제한 없음' : `하루 예산 ${won(v)}`) : s.target === 'brand_plan' ? `월 계획 ${won(v)}` : won(v);
@@ -70,8 +76,8 @@ export function AdReview() {
       <p className="mt-1 text-xs text-ink-2">{data.schedule}. 광고는 바꾸지 않고 제안만 합니다 — [적용]은 사람이 누르고, 돈이 늘어나는 바꿈은 대표·관리자만 적용합니다.</p>
       <p className="mt-1 text-[11px] text-ink-3" data-testid="review-last">
         {L ? <>마지막 검수 {fmtDateTime(L.at)} · {L.period === 'week' ? '주간' : '월간'}({L.from}~{L.to}) · 제안 {L.count}개(AI {L.ai} · 규칙 {L.rule}{L.dropped ? ` · 확인에서 뺀 AI 제안 ${L.dropped}` : ''})
-          · AI 비용 ${Number(L.costUsd ?? 0).toFixed(4)}{L.aiError ? ` · AI 안 씀: ${L.aiError}` : ''}</> : '아직 검수한 적이 없습니다.'}
-        {' '}· 이번 달 AI 검수 {data.aiMonth.runs}번 ${data.aiMonth.usd.toFixed(4)}{!data.review.aiReview && ' · AI 검수 꺼짐(광고 점검 기준에서 켬)'}
+          · AI 비용 {krwOf(Number(L.costUsd ?? 0), data.usdKrw)}{L.aiError ? ` · AI 안 씀: ${L.aiError}` : ''}</> : '아직 검수한 적이 없습니다.'}
+        {' '}· 이번 달 AI 검수 {data.aiMonth.runs}번 {krwOf(data.aiMonth.usd, data.usdKrw)}{!data.review.aiReview && ' · AI 검수 꺼짐(광고 점검 기준에서 켬)'}
       </p>
       {L?.summary && <div className="mt-2 rounded-input bg-slate-50 p-2 text-xs" data-testid="review-summary"><p>{L.summary}</p>
         {(L.good?.length || L.bad?.length) ? <ul className="mt-1 space-y-0.5">{(L.good ?? []).map((x: string, i: number) => <li key={`g${i}`} className="text-emerald-800">좋은 점: {x}</li>)}{(L.bad ?? []).map((x: string, i: number) => <li key={`b${i}`} className="text-amber-800">볼 점: {x}</li>)}</ul> : null}</div>}
@@ -84,7 +90,7 @@ export function AdReview() {
         <span className="font-medium">문의 추적</span> 광고 키워드를 아는 문의·신청 <b className={cx((T.coverage ?? 0) < 50 && 'text-amber-800')}>{T.coverage == null ? '기록 없음' : `${T.coverage}%`}</b>
         <span className="text-ink-3"> ({T.window.from}~{T.window.to} · 이 기간 기록: 사이트 단추 {T.beacon ? '있음' : '없음'} · 네이버 자동 추적 주소 {T.naverIds ? '있음' : '없음'} · 광고 키워드 적힌 전화 {T.calls ? '있음' : '없음'})</span>
         {T.campaigns.length > 0 && <div className="mt-0.5 text-ink-2">캠페인 자동 추적 설정: {T.campaigns.map((c) => <span key={c.campaignId} className={cx('mr-2', c.mode === 'TRACKING_DISABLED' && 'text-amber-800')}>{c.name} {c.mode ? TRACK[c.mode] ?? c.mode : '읽지 못함'}</span>)}</div>}
-        {!data.settingsOn && data.naverAccounts > 0 && <div className="mt-0.5 text-ink-3">설정값 기록은 다음 광고 성과 읽기(하루 한 번 새벽)부터 쌓입니다 — 그 전 기간은 &lsquo;읽지 못함&rsquo;.</div>}
+        {!data.settingsOn && !data.settingsFrom && data.naverAccounts > 0 && <div className="mt-0.5 text-ink-3">설정값 기록은 다음 광고 성과 읽기(하루 한 번 새벽)부터 쌓입니다 — 그 전 기간 칸은 비워 둡니다.</div>}
       </div>
 
       <div className="mt-3">
@@ -123,25 +129,26 @@ export function AdReview() {
 
       {data.brands.length > 0 && <div className="mt-3 overflow-x-auto"><h3 className="text-xs font-semibold">사업별 {period === 'week' ? '주별' : '월별'} 추적</h3>
         <table className="mt-1 w-full min-w-[640px] text-[11px]" data-testid="review-brands">
-          <thead><tr className="text-left text-ink-3"><th className="py-1 pr-2 font-medium">사업</th>{W.map((w) => <th key={w.key} className="py-1 pr-2 text-right font-medium">{w.label}{w.partial ? '(진행 중)' : ''}</th>)}</tr></thead>
+          <thead><tr className="text-left text-ink-3"><th className="min-w-[7rem] py-1 pr-2 font-medium">사업</th>{W.map((w) => <th key={w.key} className="whitespace-nowrap py-1 pr-2 text-right font-medium">{w.label}{w.partial ? '(진행 중)' : ''}</th>)}</tr></thead>
           <tbody>{data.brands.map((b) => <tr key={b.brandId ?? 'none'} className="border-t border-line align-top">
             <td className="py-1 pr-2"><div className="font-medium">{b.name}</div>{b.plan ? <div className="text-ink-3">월 계획 {won(b.plan)}</div> : null}</td>
-            {b.cells.map((c, i) => <td key={i} className="py-1 pr-2 text-right" title={`전화 ${c.calls} · 문의 ${c.inquiries}${c.signups ? ` · 체험 신청 ${c.signups}` : ''}`}>
+            {b.cells.map((c, i) => <td key={i} className="whitespace-nowrap py-1 pr-2 text-right" title={`전화 ${c.calls} · 문의 ${c.inquiries}${c.signups ? ` · 체험 신청 ${c.signups}` : ''}`}>
               <div>{won(c.cost)}</div><div className="text-ink-3">클릭 {num(c.clicks)} · 문의 {c.leads}</div><div className="text-ink-3">{c.cpa ? `전환당 ${won(c.cpa)}` : '-'}{c.plan ? ` · 계획 ${c.planPct}%` : ''}</div></td>)}
           </tr>)}</tbody></table></div>}
 
       {data.campaigns.length > 0 && <div className="mt-3 overflow-x-auto"><h3 className="text-xs font-semibold">캠페인별 {period === 'week' ? '주별' : '월별'} 비용과 그 기간 끝 설정값</h3>
+        {data.settingsFrom && data.campaigns.some((c) => c.read && c.cells.some((x) => !x.read)) && <p className="mt-0.5 text-[11px] text-ink-3" data-testid="review-settings-from">설정값은 {md(data.settingsFrom)}부터 기록 — 그 전 기간은 비워 둡니다.</p>}
         <table className="mt-1 w-full min-w-[720px] text-[11px]" data-testid="review-campaigns">
-          <thead><tr className="text-left text-ink-3"><th className="py-1 pr-2 font-medium">캠페인</th>{W.map((w) => <th key={w.key} className="py-1 pr-2 text-right font-medium">{w.label}</th>)}</tr></thead>
+          <thead><tr className="text-left text-ink-3"><th className="min-w-[9rem] py-1 pr-2 font-medium">캠페인</th>{W.map((w) => <th key={w.key} className="whitespace-nowrap py-1 pr-2 text-right font-medium">{w.label}</th>)}</tr></thead>
           <tbody>{data.campaigns.map((c) => <tr key={`${c.accountId}:${c.campaignId}`} className="border-t border-line align-top">
             <td className="py-1 pr-2"><div className="font-medium">{c.name || c.campaignId}</div>
-              <div className="text-ink-3">{c.brandName || '사업 미지정'} · {c.provider === 'naver' ? '네이버' : c.provider === 'meta' ? '메타' : c.provider}{c.type ? ` · ${c.type}` : ''}</div>
+              <div className="text-ink-3">{c.brandName || '사업 미지정'} · {PROV[c.provider] ?? c.provider}{c.type ? ` · ${TYPE[c.type] ?? c.type}` : ''}</div>
               <div className={cx(c.linked ? 'text-ink-3' : 'text-amber-800')}>{c.linked ? (c.linked.kind === 'imported' ? '가져온 캠페인' : '워크인 세팅안') : c.provider === 'naver' ? '연결 안 됨' : '설정값 읽지 않음(성과만)'}{c.statusReason === 'CAMPAIGN_LIMITED_BY_BUDGET' ? ' · 예산 소진' : ''}</div></td>
-            {c.cells.map((x, i) => <td key={i} className="py-1 pr-2 text-right">
+            {c.cells.map((x, i) => <td key={i} className="whitespace-nowrap py-1 pr-2 text-right">
               <div>{won(x.cost)} · 클릭 {num(x.clicks)}</div>
               {x.read ? <><div className="text-ink-3">{x.on === false ? '꺼짐 · ' : ''}하루 {x.dailyBudget == null ? '읽지 못함' : x.dailyBudget ? won(x.dailyBudget) : '제한 없음'}</div>
                 <div className="text-ink-3">{x.groups ? `입찰가 ${x.bidMin === x.bidMax ? won(x.bidMin!) : `${won(x.bidMin!)}~${won(x.bidMax!)}`}` : '입찰가 읽지 못함'}</div></>
-                : <div className="text-ink-3">설정 읽지 못함</div>}
+                : null}
               {x.changes > 0 && <div className="text-indigo-800">바뀜 {x.changes}{x.byWorkin ? `(워크인 ${x.byWorkin})` : ''}</div>}</td>)}
           </tr>)}</tbody></table></div>}
 

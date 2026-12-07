@@ -1,5 +1,6 @@
 // #239(대표 12/07) 광고 반복 검수 화면: 수정 제안 카드(AI/규칙·확인 필요·돈 늘어남 배지) · [보류] · [거절](사유 2자 이상) · [확인함](추적 제안) ·
 // [적용](사업 월 계획 — 확인 창) · 연결 안 된 캠페인은 '먼저 가져오기' · 설정값 바뀐 기록(누가 바꿨나) · 주별/월별 · [지금 주간 검수] 보내는 값 · 휴대폰 폭.
+// 보완(데스크톱 12/08 가~라): 종류 한국어(파워링크) · AI 비용 원 · 기록 전 기간은 빈 칸 + '○/○부터 기록' 한 줄 · 휴대폰에서도 칸 글자 한 줄.
 // 시험 서버에는 가짜 네이버·AI 가 없다 → 설정 기록·제안은 DB 에 넣고, [지금 주간 검수]는 가로채 보내는 값만 확인(실제 경로는 tests/api/ad-review-239.test.mjs)
 import assert from 'node:assert/strict';
 
@@ -12,8 +13,8 @@ export async function adReview239({ owner, ctx, sql, BASE, SHOTS }) {
     on conflict (tenant, provider, external_id) do update set label = excluded.label returning id`;
   const camp = { account_id: acc.id, provider: 'naver', level: 'campaign', key: 'e239-c', campaign_id: 'e239-c', campaign_name: 'E2E검수 검색광고' };
   await sql`insert into mkt_ad_setting_log ${sql([
-    { tenant: 'default', day: day(3), ...camp, vals: sql.json({ dailyBudget: 5000, on: true, trackingMode: 'TRACKING_DISABLED' }), prev: null, changed_by: 'first' },
-    { tenant: 'default', day: day(1), ...camp, vals: sql.json({ dailyBudget: 7000, on: true, trackingMode: 'TRACKING_DISABLED' }), prev: sql.json({ dailyBudget: 5000, on: true, trackingMode: 'TRACKING_DISABLED' }), changed_by: 'media' },
+    { tenant: 'default', day: day(3), ...camp, vals: sql.json({ dailyBudget: 5000, on: true, trackingMode: 'TRACKING_DISABLED', campaignTp: 'WEB_SITE' }), prev: null, changed_by: 'first' },
+    { tenant: 'default', day: day(1), ...camp, vals: sql.json({ dailyBudget: 7000, on: true, trackingMode: 'TRACKING_DISABLED', campaignTp: 'WEB_SITE' }), prev: sql.json({ dailyBudget: 5000, on: true, trackingMode: 'TRACKING_DISABLED', campaignTp: 'WEB_SITE' }), changed_by: 'media' },
   ])}`;
   await sql`insert into mkt_ad_stats (account_id, day, campaign_id, campaign_name, impressions, clicks, cost_krw) values (${acc.id}, ${day(2)}::date, 'e239-c', 'E2E검수 검색광고', 800, 40, 30000)`;
   const run = (await sql`select gen_random_uuid() as id`)[0].id;
@@ -44,7 +45,12 @@ export async function adReview239({ owner, ctx, sql, BASE, SHOTS }) {
     assert.match(await sug('E2E 입찰가 올림').innerText(), /돈 늘어남 · 관리자/);
     assert.match(await sug('E2E 자동 추적 켜기').getByTestId('review-apply').innerText(), /확인함/);
     assert.match(await sec.getByTestId('review-changes').innerText(), /캠페인 E2E검수 검색광고 하루 예산 5,000원 → 7,000원 · 네이버 화면 등/);
-    assert.match(await sec.getByTestId('review-campaigns').innerText(), /E2E검수 검색광고[\s\S]*연결 안 됨/);
+    const ct = await sec.getByTestId('review-campaigns').innerText();
+    assert.match(ct, /E2E검수 검색광고[\s\S]*네이버 · 파워링크[\s\S]*연결 안 됨/, '종류는 한국어(WEB_SITE → 파워링크)');
+    assert.ok(!/WEB_SITE|설정 읽지 못함/.test(ct), '영어 종류·기록 전 기간 \'설정 읽지 못함\' 반복 없음');
+    assert.match(await sec.getByTestId('review-settings-from').innerText(), /^설정값은 \d+\/\d+부터 기록 — 그 전 기간은 비워 둡니다\.$/);
+    const last = await sec.getByTestId('review-last').innerText();
+    assert.match(last, /이번 달 AI 검수 \d+번 (0원|1원 미만|약 [\d,]+원)/); assert.ok(!/\$/.test(last), 'AI 비용은 원으로');
     await sec.scrollIntoViewIfNeeded();
     await owner.screenshot({ path: `${SHOTS}/660-ad-review.png` });
 
@@ -100,6 +106,11 @@ export async function adReview239({ owner, ctx, sql, BASE, SHOTS }) {
     await sec.scrollIntoViewIfNeeded();
     const over = await owner.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(over <= 1, `휴대폰 폭 넘침 ${over}px`);
+    // 칸 글자는 한 줄('하루 7,000원'이 '하루 / 7,000원'으로 꺾이지 않음 — 표는 가로로 밀림)
+    await sec.getByTestId('review-period-week').click();
+    const cell = sec.getByTestId('review-campaigns').getByText('하루 7,000원', { exact: true }).first(); await cell.waitFor();
+    const h = await cell.evaluate((el) => { const r = el.getBoundingClientRect(); return { h: r.height, lh: parseFloat(getComputedStyle(el).lineHeight) || 16 }; });
+    assert.ok(h.h <= h.lh * 1.5, `칸 글자가 두 줄 ${JSON.stringify(h)}`);
     await owner.screenshot({ path: `${SHOTS}/662-ad-review-phone.png` });
   } finally {
     owner.off('dialog', onDialog);

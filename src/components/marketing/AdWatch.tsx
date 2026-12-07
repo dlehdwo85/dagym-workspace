@@ -11,15 +11,15 @@ type Check = { at: string; day: string; checkedDay: string; findings: Finding[];
 type WRow = { brandId: string | null; name: string; cost: number; clicks: number; calls: number; inquiries: number; signups: number; leads: number; cpa: number | null; plan: number | null; mtd: number; planPct: number | null };
 type Weekly = { at: string; from: string; to: string; pacePct: number; rows: WRow[]; total: Omit<WRow, 'brandId' | 'name'> };
 type Settings = { enabled: boolean; exists: boolean; kwCost: number; kwDays: number; pauseWeeks: number; dayRatio: number; capPct: number; brandPlans: Record<string, number>;
-  underElapsed: number; underRatio: number; campCost: number; aiReview: boolean };
+  underElapsed: number; underRatio: number; campCost: number; aiReview: boolean; overRatio: number };
 type Data = { canEdit: boolean; settings: Settings; defaults: Omit<Settings, 'enabled' | 'exists' | 'brandPlans'>; live: Check; lastDaily: Check | null; lastWeekly: Weekly | null; dailyOn: string | null; weeklyOn: string | null; schedule: string };
 const KIND: Record<Finding['kind'], { label: string; cls: string }> = {
   kw_pause: { label: '중지 제안', cls: 'bg-red-50 text-red-800' }, kw_bid_down: { label: '입찰가 내림', cls: 'bg-amber-50 text-amber-800' },
   brand_day: { label: '하루 비용', cls: 'bg-amber-50 text-amber-800' }, cap: { label: '월 상한', cls: 'bg-red-50 text-red-800' },
   brand_under: { label: '덜 쓰는 중', cls: 'bg-slate-100 text-ink-2' }, camp_no_lead: { label: '문의 없는 캠페인', cls: 'bg-amber-50 text-amber-800' },
 };
-/** 기준 5개(AD_BUDGET_PLAN 8번) + #239 광고 검수 기준 3개 — 칸 이름·단위·서버 범위 */
-const FIELDS: { key: 'kwCost' | 'kwDays' | 'pauseWeeks' | 'dayRatio' | 'capPct' | 'underElapsed' | 'underRatio' | 'campCost'; label: string; unit: string; min: number; max: number; step?: number }[] = [
+/** 기준 5개(AD_BUDGET_PLAN 8번) + #239 광고 검수 기준 4개 — 칸 이름·단위·서버 범위 */
+const FIELDS: { key: 'kwCost' | 'kwDays' | 'pauseWeeks' | 'dayRatio' | 'capPct' | 'underElapsed' | 'underRatio' | 'campCost' | 'overRatio'; label: string; unit: string; min: number; max: number; step?: number }[] = [
   { key: 'kwCost', label: '키워드 비용 기준', unit: '원 이상 · 문의 0 → 입찰가 내림 제안', min: 1000, max: 10_000_000 },
   { key: 'kwDays', label: '그 기간', unit: '일', min: 3, max: 30 },
   { key: 'pauseWeeks', label: '연속 횟수', unit: '번 연속이면 중지 제안', min: 1, max: 8 },
@@ -28,8 +28,9 @@ const FIELDS: { key: 'kwCost' | 'kwDays' | 'pauseWeeks' | 'dayRatio' | 'capPct' 
   { key: 'underElapsed', label: '덜 쓰는 쪽 점검 시작', unit: '% 지난 뒤부터(그 전엔 보지 않음)', min: 5, max: 95 },
   { key: 'underRatio', label: '덜 쓰는 기준', unit: '배 — 지금까지 계획 몫의 이만큼도 못 쓰면 확인(0.5 = 절반)', min: 0.05, max: 0.95, step: 0.05 },
   { key: 'campCost', label: '문의 없는 캠페인 기준', unit: '원 이상 · 키워드 없는 캠페인 · 그 사업 문의 0', min: 1000, max: 10_000_000 },
+  { key: 'overRatio', label: '하루 예산이 계획보다 큼', unit: '배 — 켜진 캠페인 하루 예산 합 × 그 달 날 수가 월 계획의 이만큼을 넘으면 검수 때 제안', min: 1, max: 10, step: 0.1 },
 ];
-const RATIO = new Set(['dayRatio', 'underRatio']);
+const RATIO = new Set(['dayRatio', 'underRatio', 'overRatio']);
 
 /**
  * 363차 #981(대표 11/05 B4): 서버 광고 점검 — 매일 서울 9시 뒤 이상 알림 + 월요일 주간 보고. 기준 5개·사업별 월 계획을 여기서 고침.
@@ -84,10 +85,10 @@ export function AdWatch() {
             {!live.brands.length && <p className="text-xs text-ink-3">마케팅 브랜드가 없습니다.</p>}
           </div>
           <div className="flex gap-1.5"><Button size="sm" onClick={save} disabled={busy === 'save'} data-testid="ad-watch-save">저장</Button><Button size="sm" variant="ghost" onClick={() => setEdit(null)}>취소</Button>
-            <span className="self-center text-[11px] text-ink-3">처음 값: 키워드 {won(data.defaults.kwCost)} · {data.defaults.kwDays}일 · {data.defaults.pauseWeeks}번 연속 · 하루 {data.defaults.dayRatio}배 · 상한 {data.defaults.capPct}% · 덜 쓰는 쪽 {data.defaults.underElapsed}%·{data.defaults.underRatio}배 · 캠페인 {won(data.defaults.campCost)}</span></div>
+            <span className="self-center text-[11px] text-ink-3">처음 값: 키워드 {won(data.defaults.kwCost)} · {data.defaults.kwDays}일 · {data.defaults.pauseWeeks}번 연속 · 하루 {data.defaults.dayRatio}배 · 상한 {data.defaults.capPct}% · 덜 쓰는 쪽 {data.defaults.underElapsed}%·{data.defaults.underRatio}배 · 캠페인 {won(data.defaults.campCost)} · 예산이 계획보다 큼 {data.defaults.overRatio}배</span></div>
         </div>
       ) : (
-        <p className="mt-2 text-xs" data-testid="ad-watch-rules">기준: 키워드 {s.kwDays}일 비용 <b>{won(s.kwCost)}</b> 이상·문의 0 → 입찰가 내림 제안, {s.pauseWeeks}번 연속 → 중지 제안 · 사업별 하루 비용이 하루 계획의 <b>{s.dayRatio}배</b> 넘으면 확인 · 회사 누적이 월 상한의 <b>{s.capPct}%</b> 넘으면 대표 보고 · 이번 달 {s.underElapsed}% 지난 뒤 계획 몫의 {s.underRatio}배도 못 쓰면 &lsquo;덜 쓰는 중&rsquo; · 키워드 없는 캠페인 비용 {won(s.campCost)} 이상·문의 0 → 확인 · AI 광고 검수 <b>{s.aiReview ? '켜짐' : '꺼짐'}</b></p>
+        <p className="mt-2 text-xs" data-testid="ad-watch-rules">기준: 키워드 {s.kwDays}일 비용 <b>{won(s.kwCost)}</b> 이상·문의 0 → 입찰가 내림 제안, {s.pauseWeeks}번 연속 → 중지 제안 · 사업별 하루 비용이 하루 계획의 <b>{s.dayRatio}배</b> 넘으면 확인 · 회사 누적이 월 상한의 <b>{s.capPct}%</b> 넘으면 대표 보고 · 이번 달 {s.underElapsed}% 지난 뒤 계획 몫의 {s.underRatio}배도 못 쓰면 &lsquo;덜 쓰는 중&rsquo; · 키워드 없는 캠페인 비용 {won(s.campCost)} 이상·문의 0 → 확인 · 켜진 캠페인 하루 예산 합 × 날 수가 월 계획의 {s.overRatio}배 넘으면 내림 제안 · AI 광고 검수 <b>{s.aiReview ? '켜짐' : '꺼짐'}</b></p>
       )}
 
       <div className="mt-3">
