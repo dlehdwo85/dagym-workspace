@@ -627,6 +627,7 @@ export async function actPlan(u: SessionUser, id: string, i: z.infer<typeof plan
     await tx`update mkt_ad_plans set status = ${status}, plan = ${i.action === 'budget' ? tx.json({ ...p.plan, dailyBudget: i.dailyBudget } as never) : tx.json(p.plan as never)}, updated_at = now() where id = ${id}`;
     await tx`insert into mkt_ad_changes (tenant, plan_id, kind, before, after, money_up, actor_id, revert_of) values (${t}, ${id}, ${i.action}, ${tx.json(before)}, ${tx.json(after)}, ${moneyUp}, ${u.id}, ${revertOf})`;
   });
+  await (await import('./adSettingsLog')).recordWorkinChanges(t, { planId: id }).catch(() => {}); // #242 (가) 바꾼 값을 바로 기록(검수가 다음 날 아침까지 옛 값으로 보지 않게)
   await audit(sql, u.id, `mkt_ads.${i.action}`, 'mkt_ad_plan', id, { before, after }).catch(() => {});
   return { ok: true, status };
 }
@@ -710,6 +711,20 @@ async function refreshImported(u: SessionUser, id: string) {
     external = ${sql.json({ ...p.external, campaignName: String(c?.name ?? p.external.campaignName ?? ''), useDailyBudget: c?.useDailyBudget !== false, adgroups: groups, refreshedAt: new Date().toISOString() } as never)}, updated_at = now() where id = ${id}`;
   return { ok: true, status, dailyBudget: campBudget(c), adgroups: groups };
 }
+/** #242 (가) 검수 제안 [적용] 직전 지금 값(네이버에서 읽기만): 캠페인 하루 예산 · 고른 그룹 입찰가 */
+export async function liveNaverValues(t: string, planId: string, groupIds: string[] = []) {
+  const p = await planOf(t, planId);
+  if (p.provider !== 'naver' || !p.external?.campaignId) return null;
+  const a = await naverAcc(t, p.account_id);
+  const c = await naverReq(a, 'GET', `/ncc/campaigns/${encodeURIComponent(String(p.external.campaignId))}`);
+  const bids: Record<string, number> = {};
+  for (const g of groupIds.slice(0, 10)) { const r = groupRow({ ...(await naverReq(a, 'GET', `/ncc/adgroups/${encodeURIComponent(g)}`)), nccAdgroupId: g }); bids[g] = r.bidAmt; }
+  return { dailyBudget: campBudget(c), bids };
+}
+/** #242 검수 제안 [적용]: 그룹마다 다른 입찰가(같은 비율로 내림) — 광고 집행 길 그대로(권한·기록·되돌리기·월 상한) */
+export async function actGroupBids(u: SessionUser, id: string, bids: Record<string, number>) {
+  return actGroups(u, id, { action: 'group_bid', adgroupIds: Object.keys(bids) }, null, bids);
+}
 /** 가져온 캠페인의 광고 그룹 입찰가·끄기·켜기. bids = 되돌리기(그룹마다 전 값). 일부만 바뀌면 바뀐 것은 기록(되돌리기 가능) + 나머지는 실패 기록 */
 async function actGroups(u: SessionUser, id: string, i: z.infer<typeof planAction>, revertOf: string | null, bids?: Record<string, number>): Promise<Record<string, unknown>> {
   await assertSpace(u, 'marketing'); await adsOnly(u);
@@ -746,6 +761,7 @@ async function actGroups(u: SessionUser, id: string, i: z.infer<typeof planActio
     if (err) await tx`insert into mkt_ad_changes (tenant, plan_id, kind, before, after, status, error, actor_id) values (${t}, ${id}, ${kind}, ${tx.json({ adgroupIds: ids } as never)},
       ${tx.json({ done: done.map((g) => g.id) } as never)}, 'failed', ${String(err?.message ?? err).slice(0, 4000)}, ${u.id})`;
   });
+  if (done.length) await (await import('./adSettingsLog')).recordWorkinChanges(t, { planId: id }).catch(() => {}); // #242 (가)
   if (done.length) await audit(sql, u.id, `mkt_ads.${kind}`, 'mkt_ad_plan', id, { before, after }).catch(() => {});
   if (err) throw new HttpError(502, 'naver_partial', `${done.length}/${sel.length}개 그룹만 바꿨습니다 — ${String(err?.message ?? err).slice(0, 600)}`);
   return { ok: true, adgroups: next, ...(mismatch.length ? { mismatch } : {}) };
@@ -771,6 +787,7 @@ export async function adCapGuard() {
         await sql`insert into mkt_ad_changes (tenant, plan_id, kind, status, error) values (${c.tenant}, ${p.id}, 'auto_pause', 'failed', ${String(e?.message ?? e).slice(0, 300)})`;
       }
     }
+    if (active.length) await (await import('./adSettingsLog')).recordWorkinChanges(c.tenant).catch(() => {}); // #242 (가) 자동 중지도 바로 기록
     if (c.stopped_month !== month && active.length) {
       await sql`update mkt_ad_caps set stopped_month = ${month} where tenant = ${c.tenant}`;
       await (await import('./spaceNotify')).notifySpace(sql, { tenant: c.tenant, space: 'marketing', approval: true, type: 'usage_alert', title: `월 광고비 상한 도달 — 워크인 광고 ${active.length}개 중지`, body: `이번 달 ${won(spend)} / 상한 ${won(Number(c.monthly_cap))}`, link: '/s/marketing/ad-ops', dedupeKey: `adcap:${c.tenant}:${month}` });

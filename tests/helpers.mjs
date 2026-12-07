@@ -70,6 +70,7 @@ export function serverEnv() {
     SIGNUP_APPROVAL: '0', // 359차 승인제 가입은 tests/api/signup-approval-359.test.mjs·E2E 가입 여정에서만 켬(다른 가입 시험은 예전처럼 바로 시작)
     PERF_PROBE: 'off', // #948 속도 정기 검침(자기 주소 7곳 호출)·주간 요약은 tests/api/perf-948.test.mjs 만 'any'
     PERF_WEEKLY: 'off',
+    ADS_STATUS: 'off', // #242 ④ 네이버 캠페인 상태 오후·저녁 읽기(실제 시각에 따라 tick 이 가짜 네이버를 더 부르지 않게) — tests/api/ad-review-239.test.mjs 만 'any'
     AD_WATCH: 'off', // 363차 #981 서버 광고 점검(서울 9시 뒤·월요일) — tests/api/ad-watch-363.test.mjs 만 'any'
     MKT_PHOTO_AUDIT: 'off', // 329차: 글마다 AI 사진·글 대조는 시험 서버에서 끔(줄 세운 가짜 답·승인 대기 건수 시험이 안 흔들리게) — tests/api/mkt-photo-audit-329.test.mjs 만 'on'
     MKT_PHOTO_PICK: 'auto', // #223: 운영 기본은 '사람이 [광고에 씀]으로 고른 사진만' — 예전 사진 시험들(태그 없는 시험 사진)이 그대로 돌게 시험 서버는 예전 방식. tests/api/mkt-photo-pick-223.test.mjs 만 'approved'

@@ -31,8 +31,8 @@ export async function adReview239({ owner, ctx, sql, BASE, SHOTS }) {
     if (r.request().method() !== 'POST') return r.continue();
     sent.push(JSON.parse(r.request().postData() || '{}')); await r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"count":0}' });
   });
-  const answers = [];
-  const onDialog = (d) => { const a = answers.shift(); (a === false ? d.dismiss() : d.accept()).catch(() => {}); };
+  const answers = []; const msgs = [];
+  const onDialog = (d) => { msgs.push(d.message()); const a = answers.shift(); (a === false ? d.dismiss() : d.accept()).catch(() => {}); };
   owner.on('dialog', onDialog);
   try {
     await owner.goto(`${BASE}/s/marketing/ad-ops?tab=summary`);
@@ -90,6 +90,30 @@ export async function adReview239({ owner, ctx, sql, BASE, SHOTS }) {
     assert.match(closed, /확인함\s*E2E 자동 추적 켜기/);
     // 월 계획이 사업 표에 반영(250,000원 — 화면에서 고친 값)
     await sec.getByTestId('review-brands').filter({ hasText: /E2E검수가온[\s\S]*월 계획 250,000원/ }).waitFor();
+
+    // #242 ③ 한 카드 여러 고르기(하루 한도 소진): 고른 항목에 따라 [적용]·값 칸이 바뀜 · '돈 늘어남'은 그 항목에만 · 고른 항목(월 계획 올림)이 적용됨
+    await sql`insert into mkt_ad_suggestions ${sql([{ ...S({ rank: 4, target: 'budget', campaign_id: 'e239-c', campaign_name: 'E2E검수 검색광고', brand_id: brand, brand_name: 'E2E검수가온', title: 'E2E 하루 한도 소진', current_value: 7000, proposed_value: 5600 }),
+      evidence: sql.json(['7일 중 3일 하루 예산 90% 넘게 씀']), options: sql.json([
+        { key: 'budget_down', label: '하루 예산 내림(계획 속도)', target: 'budget', targetIds: [], current: 7000, proposed: 5600, moneyUp: false, detail: '7,000원 → 5,600원', note: '노출이 더 일찍 끊길 수 있음' },
+        { key: 'plan_up', label: '월 계획 올림', target: 'brand_plan', targetIds: [], current: 250000, proposed: 400000, moneyUp: true, brandId: brand, detail: '250,000원 → 400,000원' },
+      ]) }])}`;
+    await owner.reload(); await sec.waitFor();
+    const lim = sug('E2E 하루 한도 소진'); await lim.waitFor();
+    const opt = lim.getByTestId('review-option');
+    assert.equal(await opt.count(), 2);
+    assert.match(await lim.getByTestId('review-options').innerText(), /하나를 골라 \[적용\] · 그대로 두려면 \[보류\][\s\S]*하루 예산 내림\(계획 속도\)[\s\S]*워크인에 연결 안 됨 — 먼저 가져오기[\s\S]*월 계획 올림/);
+    assert.equal(await opt.nth(0).getByText('돈 늘어남 · 관리자').count(), 0); assert.equal(await opt.nth(1).getByText('돈 늘어남 · 관리자').count(), 1, '돈 늘어남은 고르는 항목에만');
+    assert.equal(await lim.getByTestId('review-apply').count(), 0, '처음 고른 항목(연결 안 된 캠페인 예산)은 [적용] 없음');
+    await lim.getByText('고른 항목은 여기서 바꿀 수 없음').waitFor();
+    await opt.nth(1).click();
+    await lim.getByTestId('review-apply').waitFor(); await lim.getByLabel('적용할 값(원)').waitFor();
+    answers.push(true);
+    await lim.getByTestId('review-apply').click();
+    await lim.waitFor({ state: 'detached' });
+    assert.match(msgs.at(-1), /^E2E검수 검색광고 — 월 계획 올림\n250,000원 → 400,000원\n\n광고 점검 기준의 사업 월 계획을 바꿉니다\. 적용할까요\?$/);
+    const [ap] = await sql`select status, title, target from mkt_ad_suggestions where tenant = 'default' and run_id = ${run} and rank = 4`;
+    assert.deepEqual([ap.status, ap.title, ap.target], ['applied', 'E2E 하루 한도 소진 — 고름: 월 계획 올림', 'brand_plan']);
+    await sec.getByTestId('review-brands').filter({ hasText: /E2E검수가온[\s\S]*월 계획 400,000원/ }).waitFor();
 
     // [지금 주간 검수]: 확인 창 → 보내는 값 {period:'week'} · 월별 탭
     answers.push(true);
