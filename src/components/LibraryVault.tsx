@@ -274,7 +274,7 @@ function MoveInModal({ vaultId, vaultName, onClose, onMoved }: { vaultId: string
           <ul className="max-h-[50vh] divide-y divide-line overflow-y-auto rounded-input border border-line" data-testid="vault-move-in-list">
             {rows.map((f) => (
               <li key={f.id} className="flex items-center gap-2 px-2.5 py-1.5" data-move-file={f.id}>
-                <div className="min-w-0 flex-1"><p className="truncate text-sm text-ink">{f.title}</p><p className="truncate text-xs text-ink-3">{f.scope === 'mine' ? '내 파일' : f.scope === 'team' ? f.team_name ?? '부서·팀' : '회사 공통'}{f.folder ? ` / ${f.folder}` : ''} · {fmtSize(Number(f.size_bytes))}</p></div>
+                <div className="min-w-0 flex-1"><p className="truncate text-sm text-ink">{f.title}</p><p className="truncate text-xs text-ink-3">{f.scope === 'mine' ? '내 파일' : f.scope === 'team' ? f.team_name ?? '부서·팀' : '회사 전체'}{f.folder ? ` / ${f.folder}` : ''} · {fmtSize(Number(f.size_bytes))}</p></div>
                 <Button size="sm" variant="secondary" onClick={() => move(f)} disabled={!!busy} className="shrink-0" data-testid="vault-move-in-go">{busy === f.id ? <Loader2 className="animate-spin" /> : <FolderInput />}옮기기</Button>
               </li>))}
             {!rows.length && <li className="px-2.5 py-4 text-center text-sm text-ink-3">{query ? '내가 올린 자료 가운데 찾는 것이 없습니다' : "'내 파일'에 자료가 없습니다"}</li>}

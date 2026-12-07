@@ -11,7 +11,7 @@ export async function libraryFolderMove({ owner, staff, ctx, sql, BASE, SHOTS })
   const ins = (title, folder) => sql`insert into library_files (tenant, space, folder, title, file_name, mime_type, size_bytes, created_by, upload_status, source, scope)
     values ('default', 'work', ${folder}, ${title}, ${title + '.txt'}, 'text/plain', 1200, ${ctx.ownerId}, 'ready', 'upload', 'company') returning id`;
   const fresh = (p) => p.locator('[data-testid="library-content"][aria-busy="false"]').waitFor({ timeout: 20_000 });
-  const dest = async (p) => (await p.getByTestId('library-dest').innerText()).replace(/\s+/g, ' ').trim();
+  const dest = async (p) => (await p.getByTestId('library-dest').innerText()).replace(/\s+/g, ' ').trim().replace(/ · 보는 사람: .*$/, ''); // #244 '보는 사람'은 libraryRoots 에서
   const FOLDER = 'E2E옮김폴더';
   try {
     const [a] = await ins('E2E옮김 운영 규정', FOLDER);
@@ -32,7 +32,7 @@ export async function libraryFolderMove({ owner, staff, ctx, sql, BASE, SHOTS })
     await rootBtn('company').click(); await fresh(owner);
     await owner.locator(`[data-testid="library-tree"] [data-folder="${FOLDER}"]`).click();
     await fresh(owner);
-    assert.equal(await dest(owner), `올라갈 곳: 회사 공통 / ${FOLDER}`, '폴더 안 = 나무 이름 / 폴더');
+    assert.equal(await dest(owner), `올라갈 곳: 회사 전체 / ${FOLDER}`, '폴더 안 = 나무 이름 / 폴더');
 
     // ② [부서·팀으로 옮기기] → 옮길 곳 → 미리보기(바꾸지 않음)
     await owner.getByTestId('folder-move-open').click();

@@ -1,7 +1,7 @@
 // #189 대표 12/04 확정 — 주요 자료 보관함(만든 사람만 + 한 명씩 초대):
 // ① PC 조직 폴더 나무 아래 '보관함' 묶음 → [새 보관함] → 보관함 화면 '올라갈 곳: 보관함 ○○' → 올리기 → [사람 관리] 한 명 넣기·내려받기 막기
 // ② 초대받은 직원(휴대폰): 맨 위 고르기 '보관함' → 파일 열기 = 미리보기만(내려받기 단추 없음)
-// ③ 대표: 직원이 만든 보관함은 '내용을 볼 수 없는 보관함' 줄(이름·관리자·사람 수·열람 기록, 파일 이름 없음) · 주소로 직접 열면 회사 공통으로
+// ③ 대표: 직원이 만든 보관함은 '내용을 볼 수 없는 보관함' 줄(이름·관리자·사람 수·열람 기록, 파일 이름 없음) · 주소로 직접 열면 기본 자료실로
 // ④ 자료실 검색에 보관함 파일 없음 ⑤ 1366·390 글자·칸 겹침 0
 import assert from 'node:assert/strict';
 import { findOverlaps, overlapText } from './overlap.mjs';
@@ -113,10 +113,10 @@ export async function vault1204({ owner, staff, ctx, sql, BASE, SHOTS }) {
     await owner.screenshot({ path: `${SHOTS}/189-vault-locked.png` });
     await owner.keyboard.press('Escape');
     await info.waitFor({ state: 'detached' });
-    // 주소로 직접 열면 — 서버 404, 화면은 회사 공통으로
+    // 주소로 직접 열면 — 서버 404, 화면은 기본 자료실로(#244: 기억한 뿌리 없으면 내 부서 · 시험 창은 예전 단계처럼 회사 전체를 기억)
     await owner.goto(`${BASE}/library?vault=${SV}`);
     await owner.getByText('볼 수 없거나 없어진 보관함입니다').first().waitFor({ timeout: 20_000 });
-    await owner.getByTestId('library-roots').locator('[data-root="company"][aria-current="true"]').waitFor();
+    await owner.getByTestId('library-roots').locator('[data-root][aria-current="true"]').waitFor();
     assert.equal(await owner.getByTestId('vault-view').count(), 0);
   } finally {
     for (const pg of [owner, staff]) await pg.evaluate(() => { try { localStorage.removeItem('wos_lib_root'); } catch { /* */ } }).catch(() => {});

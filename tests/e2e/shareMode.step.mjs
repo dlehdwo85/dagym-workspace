@@ -1,4 +1,4 @@
-// #1129(대표 11/23) 자료실 › [공개 방식]: 보기는 누구나 · 대표만 바꿈(영향 건수 미리 보기 → 확인) → 회사 전체 공유면 다른 지점 직원도 업무를 봄
+// #1129(대표 11/23) [공개 방식](#244 부터 사용자 관리 › 부서·팀에서): 보기는 누구나 · 대표만 바꿈(영향 건수 미리 보기 → 확인) → 회사 전체 공유면 다른 지점 직원도 업무를 봄
 // → 업무 상세 '공개 범위' = 이 부서·팀만이면 다시 안 보임 → 부서·팀별로 되돌림(뒤 시험에 영향 없게 늘 되돌림)
 import assert from 'node:assert/strict';
 import { Client } from '../helpers.mjs';
@@ -12,7 +12,11 @@ export async function shareMode({ owner, ctx, sql, BASE, SHOTS }) {
   try {
     assert.equal((await viewer.req('GET', `/api/tasks/${t}`)).status, 404, '기본(부서·팀별): 다른 지점 직원은 못 봄');
     await owner.setViewportSize({ width: 1366, height: 900 });
+    // #244 A 2번: 공개 방식 단추는 자료실 머리에서 빠지고 사용자 관리 › 부서·팀(설정)에만
     await owner.goto(BASE + '/library');
+    await owner.getByTestId('library-root-note').waitFor();
+    assert.equal(await owner.getByTestId('share-mode-open').count(), 0, '자료실 머리에는 공개 방식 단추 없음');
+    await owner.goto(BASE + '/admin/users?tab=teams');
     await owner.getByTestId('share-mode-open').click();
     const dlg = owner.getByTestId('share-mode-dialog'); await dlg.waitFor();
     assert.match(await owner.getByTestId('share-mode-open').innerText(), /공개 방식: 부서·팀별/);

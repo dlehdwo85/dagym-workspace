@@ -49,7 +49,7 @@ export async function libraryHqMove1204({ owner, staff, ctx, sql, BASE, SHOTS })
     await owner.screenshot({ path: `${SHOTS}/197-whole-move-preview-1366.png` });
     await owner.getByTestId('folder-move-apply').click();
     await owner.getByTestId('folder-move-done').waitFor({ timeout: 30_000 });
-    assert.match(await owner.getByTestId('folder-move-done').innerText(), /회사 공통 전체를 .*옮겼습니다 — 자료 2개 · 기밀 후보 표시 2개/);
+    assert.match(await owner.getByTestId('folder-move-done').innerText(), /회사 전체 전체를 .*옮겼습니다 — 자료 2개 · 기밀 후보 표시 2개/);
     await rootBtn(`team:${hq}`).and(owner.locator('[aria-current="true"]')).waitFor();
     await fresh(owner);
     assert.deepEqual(await scopeOf(a.id), { scope: 'team', team_id: hq, security: 'internal', cand: true });

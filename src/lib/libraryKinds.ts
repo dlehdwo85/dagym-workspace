@@ -160,3 +160,6 @@ export function fmtModified(iso: string) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
+
+/** #244(데스크톱 12/08) A 1번: 회사 사람 모두가 보는 뿌리(저장 값은 scope 'company' 그대로)의 화면 이름 — 이름은 대표 결정 D-43 대기, 추천 '회사 전체' */
+export const COMPANY_ROOT_NAME = '회사 전체';

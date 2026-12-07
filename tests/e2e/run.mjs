@@ -299,6 +299,7 @@ async function login(context, email, password) {
 }
 
 const desk = await browser.newContext({ viewport: { width: 1366, height: 900 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
+await desk.addInitScript(() => { try { if (localStorage.getItem('wos_lib_root') === null) localStorage.setItem('wos_lib_root', 'company'); } catch {} }); // #244: 자료실 기본은 내 부서 — 예전 시험들은 회사 전체에서 열던 그대로(기본 뿌리는 libraryRoots 에서 따로 시험)
 const owner = await login(desk, 'ceo@dagym.test', 'owner-pass-1234');
 globalThis.__pages = { owner };
 let taskId;
@@ -374,6 +375,7 @@ await step('② 대표가 + 버튼으로 업무 등록·담당자 배정', async
 });
 
 const mob = await browser.newContext({ ...devices['iPhone 13'], locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
+await mob.addInitScript(() => { try { if (localStorage.getItem('wos_lib_root') === null) localStorage.setItem('wos_lib_root', 'company'); } catch {} }); // #244: 자료실 기본은 내 부서 — 예전 시험들은 회사 전체에서 열던 그대로(기본 뿌리는 libraryRoots 에서 따로 시험)
 const staff = await login(mob, ctx.staffA.email, ctx.staffA.password);
 globalThis.__pages.staff = staff;
 
