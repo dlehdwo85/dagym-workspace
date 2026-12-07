@@ -11,6 +11,7 @@ import { PLAN_KEYWORDS_MAX, combineKeywords } from '@/lib/kwCombine';
 import { NAVER_NAME_MAX, badChars as badList, fixAdText, groupName, naverManageUrl, naverName } from '@/lib/naverText';
 import { MetaAuto } from './MetaAuto';
 import { AdWatch } from './AdWatch';
+import { AdReview } from './AdReview';
 import { BrandBriefs } from './BrandBriefs';
 
 const C = '#7C3AED';
@@ -167,6 +168,7 @@ export function AdOps() {
       </section>}
 
       {show('summary') && <AdWatch />}
+      {show('summary') && <AdReview />}
 
       {show('naver') && <section className="rounded-card border border-line bg-white p-3 shadow-card" data-testid="ad-naver">
         <p className="mb-2 text-xs text-ink-2">[승인하고 시작] → 네이버에 <b>꺼진 상태</b>로 만듦 → [켜기]를 눌러야 광고비가 나갑니다.</p>

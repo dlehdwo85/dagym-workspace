@@ -1,0 +1,517 @@
+import { z } from 'zod';
+import { randomUUID } from 'node:crypto';
+import { db } from './db';
+import { isAdmin } from './access';
+import { assertSpace } from './spaces';
+import { HttpError, badRequest, forbidden, notFound } from './errors';
+import { audit } from './log';
+import { addDays, todaySeoul } from './time';
+import { tenantOf, type SessionUser } from './types';
+import { adCampaignBrands, campBrandExpr, campBrandJoin } from './adBrand';
+import { brandPeriod, watchCheck, watchSettings, type WatchSettings } from './adWatch';
+import { settingsAsOf, settingsChanges } from './adSettingsLog';
+
+/**
+ * #239(대표 12/07 "브랜드들 광고 현황을 반복 검수 — 입찰가·하루 한도·월 한도를 주·월별로 추적해 AI 가 수정을 제안"): 광고 반복 검수.
+ * - 주·월 추적 표: 사업(브랜드)별 비용·클릭·문의/신청·전환당 비용·월 계획 + 캠페인별 비용·클릭과 '그 기간 끝 설정값'(하루 예산·켜짐·그룹 입찰가·바뀐 횟수, adSettingsLog)
+ * - 검수: 주간(월요일, 지난 7일) · 월간(1일, 지난달) · [지금 검수](관리자). 규칙 제안(추적 먼저·키워드·키워드 없는 캠페인·덜 쓰는 쪽) + AI 제안(회사 스위치 'AI 검수')
+ * - AI 가 낸 제안은 서버가 다시 확인: 캠페인·그룹·키워드가 설정값 기록에 있는 것만, 지금 값은 기록에서(AI 가 쓴 값 안 믿음), 범위(입찰가 70~100,000원, 하루 예산 50원 이상, 한 번에 ±50%),
+ *   돈이 늘어나는지는 서버가 셈(money_up → 관리자만 적용·월 상한 검사). 문의 추적이 절반 미만이면 내림·끄기 제안은 '확인 필요'(추적 먼저).
+ * - [적용]은 광고 집행 길(actPlan — 변경 기록·되돌리기·상한 검사) 또는 사업 월 계획(setWatch)으로만. 워크인에 연결 안 된 캠페인은 409 '먼저 가져오기'.
+ *   AI·서버가 광고를 스스로 바꾸지 않는다(대표 원칙: 돈이 드는 일은 사람 승인 뒤).
+ * - 적용 14일 뒤: 적용 전 14일 ↔ 뒤 14일 비용·클릭·문의를 붙임(reviewResults, 매일 점검 때).
+ */
+export type Period = 'week' | 'month';
+type Target = 'group_bid' | 'budget' | 'brand_plan' | 'pause' | 'enable' | 'kw_pause' | 'tracking' | 'hold';
+type Conf = 'high' | 'mid' | 'low';
+const TARGETS: Target[] = ['group_bid', 'budget', 'brand_plan', 'pause', 'enable', 'kw_pause', 'tracking', 'hold'];
+const won = (n: number) => `${Math.round(n).toLocaleString('ko-KR')}원`;
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+const daysIn = (ym: string) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
+const lastDay = (ym: string) => `${ym}-${String(daysIn(ym)).padStart(2, '0')}`;
+const monthShift = (ym: string, k: number) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + k, 1)).toISOString().slice(0, 7); };
+const weekMonday = (day: string) => { const d = new Date(`${day}T00:00:00Z`); return addDays(day, -((d.getUTCDay() + 6) % 7)); };
+const r10 = (n: number) => Math.round(n / 10) * 10;
+const adsOnly = async (u: SessionUser) => (await import('./menuPerms')).requireUse(u, 'mkt_ads');
+const canAds = async (u: SessionUser) => (await import('./menuPerms')).canUse(u, 'mkt_ads');
+/** 가져온 캠페인(imported)·워크인이 만든 세팅안에서 [적용]으로 할 수 있는 것(actPlan 과 같은 규칙) */
+const APPLY: Record<string, Target[]> = { imported: ['enable', 'pause', 'budget', 'group_bid'], other: ['enable', 'pause', 'budget', 'kw_pause'] };
+export const TRACKING_LABEL: Record<string, string> = { TRACKING_DISABLED: '꺼짐', AUTO_TRACKING_MODE: '자동 추적', PASS_THROUGH_SITE_MODE: '사이트 추적' };
+
+// ---------------- 설정·기간 ----------------
+async function reviewRow(t: string) {
+  const [r] = await db()<{ review_week: string | null; review_month: string | null; last_review: any }[]>`select review_week::text, review_month, last_review from mkt_ad_watch where tenant = ${t}`;
+  return r ?? null;
+}
+type Win = { key: string; from: string; to: string; label: string; partial: boolean };
+/** 추적 표 기간(최근 것이 앞): 주 = 어제가 든 주부터 월요일~일요일, 달 = 어제가 든 달부터 — 진행 중인 기간은 어제까지(partial) */
+export function periodWins(today: string, period: Period, n: number): Win[] {
+  const yday = addDays(today, -1); const out: Win[] = [];
+  if (period === 'week') {
+    const mon = weekMonday(yday);
+    for (let i = 0; i < n; i++) { const from = addDays(mon, -7 * i); const end = addDays(from, 6); const to = end < yday ? end : yday; out.push({ key: from, from, to, label: `${md(from)}~${md(end)}`, partial: to !== end }); }
+  } else {
+    const ym = yday.slice(0, 7);
+    for (let i = 0; i < n; i++) { const m = monthShift(ym, -i); const end = lastDay(m); const to = end < yday ? end : yday; out.push({ key: m, from: `${m}-01`, to, label: `${Number(m.slice(5, 7))}월`, partial: to !== end }); }
+  }
+  return out;
+}
+/** 검수 대상 기간: 주간 = 어제까지 7일(월요일 실행이면 지난주 월~일), 월간 = 지난달 전체 · 비교 = 바로 앞 같은 길이 3개(달은 2개) */
+function reviewWins(today: string, period: Period): Win[] {
+  const yday = addDays(today, -1);
+  if (period === 'week') return [0, 1, 2, 3].map((i) => { const to = addDays(yday, -7 * i); const from = addDays(to, -6); return { key: from, from, to, label: `${md(from)}~${md(to)}`, partial: false }; });
+  const last = monthShift(yday.slice(0, 7), today.endsWith('-01') ? 0 : -1); // 1일 실행이면 어제가 든 달 = 지난달
+  return [0, 1, 2].map((i) => { const m = monthShift(last, -i); return { key: m, from: `${m}-01`, to: lastDay(m), label: `${Number(m.slice(5, 7))}월`, partial: false }; });
+}
+
+// ---------------- 재료 ----------------
+type Group = { id: string; name: string; bidAmt: number | null; on: boolean | null };
+type Camp = { accountId: string; provider: string; campaignId: string; name: string; brandId: string | null; brandName: string; type: string | null; on: boolean | null; status: string | null; statusReason: string | null;
+  trackingMode: string | null; dailyBudget: number | null; groups: Group[]; read: boolean; planId: string | null; planKind: string | null; hasKw: boolean;
+  stats: { cost: number; clicks: number; conv: number }[]; cost7: number };
+type Mat = Awaited<ReturnType<typeof material>>;
+
+async function planLinks(t: string) {
+  const rows = await db()<{ id: string; kind: string; campaign_id: string; keyword_ids: string[] | null }[]>`select id, kind, external->>'campaignId' as campaign_id,
+      case when jsonb_typeof(external->'keywordIds') = 'array' then array(select jsonb_array_elements_text(external->'keywordIds')) else null end as keyword_ids
+    from mkt_ad_plans where tenant = ${t} and provider = 'naver' and status in ('created', 'active', 'paused') and external->>'campaignId' is not null`;
+  return new Map(rows.map((r) => [r.campaign_id, r]));
+}
+
+/** 캠페인 목록(설정값 기록 + 최근 성과) — 추적 표·검수가 같이 씀. wins 는 성과를 나눌 기간(최근 것이 앞) */
+async function campaignsFor(t: string, wins: Win[], today: string) {
+  const sql = db(); const yday = addDays(today, -1);
+  const from = wins.reduce((a, w) => (w.from < a ? w.from : a), addDays(yday, -6)); const to = wins.reduce((a, w) => (w.to > a ? w.to : a), yday);
+  const cb = await adCampaignBrands(sql, t);
+  const [stats, kwCamps, latest, links, brands] = await Promise.all([
+    sql<{ account_id: string; provider: string; campaign_id: string; name: string; brand_id: string | null; day: string; cost: number; clicks: number; conv: number }[]>`
+      select s.account_id, a.provider, s.campaign_id, max(s.campaign_name) as name, ${campBrandExpr(sql)} as brand_id, to_char(s.day, 'YYYY-MM-DD') as day, sum(s.cost_krw)::float8 cost, sum(s.clicks)::float8 clicks, sum(s.conversions)::float8 conv
+      from mkt_ad_stats s join mkt_ad_accounts a on a.id = s.account_id ${campBrandJoin(sql, cb)} where a.tenant = ${t} and s.day between ${from}::date and ${to}::date group by s.account_id, a.provider, s.campaign_id, 5, s.day`,
+    sql<{ account_id: string; campaign_id: string }[]>`select distinct i.account_id, i.campaign_id from mkt_ad_items i join mkt_ad_accounts a on a.id = i.account_id where a.tenant = ${t} and i.kind = 'keyword' and i.day >= ${addDays(yday, -29)}::date`,
+    settingsAsOf(t, today, ['campaign', 'adgroup']),
+    planLinks(t),
+    sql<{ id: string; name: string }[]>`select id, name from mkt_brands where tenant = ${t}`,
+  ]);
+  const bname = new Map(brands.map((b) => [b.id, b.name]));
+  const accProv = new Map((await sql<{ id: string; provider: string; brand_id: string | null }[]>`select id, provider, brand_id from mkt_ad_accounts where tenant = ${t} and status <> 'disconnected'`).map((a) => [a.id, a]));
+  const cbOf = new Map(cb.map((x) => [`${x.account_id}:${x.campaign_id}`, x.brand_id]));
+  const m = new Map<string, Camp>();
+  const get = (accountId: string, campaignId: string, name: string, brandId: string | null | undefined, provider?: string) => {
+    const k = `${accountId}:${campaignId}`; let c = m.get(k);
+    if (!c) {
+      const b = brandId !== undefined ? brandId : cbOf.has(k) ? cbOf.get(k)! : accProv.get(accountId)?.brand_id ?? null;
+      c = { accountId, provider: provider ?? accProv.get(accountId)?.provider ?? 'naver', campaignId, name, brandId: b, brandName: b ? bname.get(b) ?? '' : '', type: null, on: null, status: null, statusReason: null, trackingMode: null,
+        dailyBudget: null, groups: [], read: false, planId: null, planKind: null, hasKw: false, stats: wins.map(() => ({ cost: 0, clicks: 0, conv: 0 })), cost7: 0 };
+      m.set(k, c);
+    }
+    if (!c.name && name) c.name = name;
+    return c;
+  };
+  for (const r of latest.filter((x) => x.level === 'campaign' && x.account_id)) {
+    const c = get(r.account_id!, r.campaign_id, r.campaign_name, undefined, 'naver');
+    const v = r.vals; c.read = true; c.name = r.campaign_name || c.name;
+    c.type = (v.campaignTp as string) ?? null; c.on = (v.on as boolean | null) ?? null; c.status = (v.status as string) ?? null; c.statusReason = (v.statusReason as string) ?? null;
+    c.trackingMode = (v.trackingMode as string) ?? null; c.dailyBudget = v.dailyBudget == null ? null : Number(v.dailyBudget);
+  }
+  for (const r of latest.filter((x) => x.level === 'adgroup' && x.account_id)) {
+    const c = m.get(`${r.account_id}:${r.campaign_id}`); if (!c) continue;
+    c.groups.push({ id: r.key, name: r.adgroup_name, bidAmt: r.vals.bidAmt == null ? null : Number(r.vals.bidAmt), on: (r.vals.on as boolean | null) ?? null });
+  }
+  for (const s of stats) {
+    const c = get(s.account_id, s.campaign_id, s.name, s.brand_id, s.provider);
+    wins.forEach((w, i) => { if (s.day >= w.from && s.day <= w.to) { c.stats[i].cost += s.cost; c.stats[i].clicks += s.clicks; c.stats[i].conv += s.conv; } });
+    if (s.day >= addDays(yday, -6) && s.day <= yday) c.cost7 += s.cost;
+  }
+  const kw = new Set(kwCamps.map((x) => `${x.account_id}:${x.campaign_id}`));
+  for (const c of m.values()) {
+    c.hasKw = kw.has(`${c.accountId}:${c.campaignId}`);
+    const l = c.provider === 'naver' ? links.get(c.campaignId) : undefined; if (l) { c.planId = l.id; c.planKind = l.kind; }
+    c.stats = c.stats.map((x) => ({ cost: Math.round(x.cost), clicks: Math.round(x.clicks), conv: Math.round(x.conv) })); c.cost7 = Math.round(c.cost7);
+  }
+  return { camps: [...m.values()].filter((c) => c.read ? c.status !== 'DELETED' : c.stats.some((x) => x.cost || x.clicks)), links };
+}
+
+async function material(t: string, st: WatchSettings, period: Period, now: Date) {
+  const today = todaySeoul(now); const wins = reviewWins(today, period);
+  const [{ camps, links }, check, ...brandWins] = await Promise.all([campaignsFor(t, wins, today), watchCheck(t, now, st), ...wins.map((w) => brandPeriod(t, w.from, w.to))]);
+  const changes = await settingsChanges(t, wins.at(-1)!.from, addDays(today, -1), 60);
+  const past = await db()<{ title: string; target: string; status: string; result: any }[]>`select title, target, status, result from mkt_ad_suggestions where tenant = ${t} and status in ('applied', 'rejected') and decided_at > now() - interval '90 days' order by decided_at desc limit 10`;
+  const kwIds = check.findings.filter((f) => f.kind === 'kw_pause' || f.kind === 'kw_bid_down').map((f) => f.itemId).filter((x): x is string => !!x);
+  const kwRows = kwIds.length ? (await settingsAsOf(t, today, ['keyword'])).filter((r) => kwIds.includes(r.key)) : [];
+  return { today, period, wins, camps, links, check, brandWins, changes, past, kwRows, st };
+}
+
+const unlinkedOf = (camps: Camp[]) => camps.filter((c) => c.provider === 'naver' && !c.planId && (c.on === true || c.cost7 > 0));
+
+/** AI 에 줄 재료(글) — 숫자는 서버가 셈, 이름·id 는 그대로 */
+function materialText(M: Mat) {
+  const W = M.wins; const L: string[] = [];
+  L.push(`[검수] ${M.period === 'week' ? '주간' : '월간'} · 대상 ${W[0].from}~${W[0].to} · 비교 ${W.slice(1).map((w) => `${w.from}~${w.to}`).join(', ')}`);
+  const c = M.check;
+  L.push(`[회사 월 상한] ${c.cap ? `${won(c.cap.cap)} · 이번 달 ${won(c.cap.spend)}(${c.cap.pct}%) · 달 ${c.cap.elapsedPct}% 지남` : '없음'} — 상한을 올리는 제안은 하지 않음`);
+  L.push(`[문의 추적] 광고 키워드를 아는 문의·신청 ${c.tracking.coverage ?? '알 수 없음'}% · 사이트 단추 기록 ${c.tracking.beacon ? '있음' : '없음'} · 네이버 자동 추적 주소 기록 ${c.tracking.naverIds ? '있음' : '없음'} · 광고 키워드 적힌 전화 ${c.tracking.calls ? '있음' : '없음'}`);
+  for (const b of c.brands) {
+    const rows = M.brandWins.map((bw) => bw.rows.find((x) => x.brandId === b.brandId));
+    L.push(`[사업 ${b.name}] 월 계획 ${b.plan ? won(b.plan) : '없음'} · 이번 달 ${won(b.mtd)}${b.planPct != null ? `(${b.planPct}%)` : ''} · 기간별(비용/클릭/문의·신청): ${rows.map((r, i) => `${W[i].label} ${won(r?.cost ?? 0)}/${r?.clicks ?? 0}/${r?.leads ?? 0}`).join(' · ')}`);
+  }
+  for (const x of M.camps) {
+    const g = x.groups.filter((y) => y.bidAmt != null);
+    L.push(`[캠페인 ${x.campaignId}] ${x.name} · 사업 ${x.brandName || '미지정'} · ${x.provider}${x.type ? `·${x.type}` : ''} · ${x.planId ? `워크인 연결(${x.planKind === 'imported' ? '가져온 캠페인' : '워크인 세팅안'})` : '워크인 연결 안 됨(적용 불가)'}`
+      + ` · 켜짐 ${x.on == null ? '읽지 못함' : x.on ? '예' : '아니오'} · 하루 예산 ${x.dailyBudget == null ? '읽지 못함' : x.dailyBudget ? won(x.dailyBudget) : '제한 없음'} · 상태 ${x.status ?? '읽지 못함'}${x.statusReason ? `(${x.statusReason})` : ''}`
+      + ` · 자동 추적 ${x.trackingMode ? TRACKING_LABEL[x.trackingMode] ?? x.trackingMode : '읽지 못함'} · 키워드 성과 ${x.hasKw ? '있음' : '없음'}`
+      + ` · 그룹 입찰가 ${g.length ? g.map((y) => `${y.id}(${y.name}) ${won(y.bidAmt!)}${y.on === false ? ' 꺼짐' : ''}`).join(', ') : '읽지 못함'}`
+      + ` · 기간별(비용/클릭/매체 전환): ${x.stats.map((s, i) => `${W[i].label} ${won(s.cost)}/${s.clicks}/${s.conv}`).join(' · ')}`);
+  }
+  const f = c.findings.filter((y) => y.kind !== 'cap');
+  if (f.length) L.push(`[매일 점검 발견] ${f.map((y) => `${y.title} — ${y.detail}`).join(' / ')}`);
+  if (M.changes.length) L.push(`[최근 설정 변경] ${M.changes.slice(0, 20).map((y) => `${y.day} ${y.level} ${y.campaign_name || y.item_name} ${JSON.stringify(y.prev)}→${JSON.stringify(y.vals)} (${y.changed_by === 'workin' ? '워크인' : y.changed_by === 'settings' ? '워크인 설정' : '네이버 화면 등'})`).join(' / ')}`);
+  if (M.past.length) L.push(`[지난 제안 결과] ${M.past.map((p) => `${p.title}: ${p.status === 'applied' ? '적용' : '거절'}${p.result?.summary ? ` — ${p.result.summary}` : ''}`).join(' / ')}`);
+  return L.join('\n');
+}
+
+// ---------------- 제안 만들기·확인 ----------------
+type Sug = { source: 'ai' | 'rule'; brandId: string | null; brandName: string; accountId: string | null; campaignId: string; campaignName: string; planId: string | null; target: Target; targetIds: string[];
+  current: number | null; proposed: number | null; title: string; reason: string; evidence: string[]; expected: string; confidence: Conf; needCheck: boolean; moneyUp: boolean };
+const trackingWeak = (M: Mat) => M.check.tracking.coverage === null || M.check.tracking.coverage < 50;
+const isDown = (s: Sug) => s.target === 'pause' || s.target === 'kw_pause' || ((s.target === 'group_bid' || s.target === 'budget') && s.proposed != null && s.current != null && s.proposed < s.current);
+
+function ruleSuggestions(M: Mat): Sug[] {
+  const out: Sug[] = []; const c = M.check; const st = M.st;
+  const camp = (id: string) => M.camps.find((x) => x.campaignId === id) ?? null;
+  const base = (x: Camp | null): Pick<Sug, 'source' | 'brandId' | 'brandName' | 'accountId' | 'campaignId' | 'campaignName' | 'planId' | 'needCheck' | 'moneyUp'> =>
+    ({ source: 'rule', brandId: x?.brandId ?? null, brandName: x?.brandName ?? '', accountId: x?.accountId ?? null, campaignId: x?.campaignId ?? '', campaignName: x?.name ?? '', planId: x?.planId ?? null, needCheck: false, moneyUp: false });
+  // ① 추적 먼저(문의 0 판단의 전제)
+  const off = M.camps.filter((x) => x.provider === 'naver' && x.on !== false && x.trackingMode === 'TRACKING_DISABLED');
+  if (trackingWeak(M) || off.length) out.push({ ...base(null), target: 'tracking', targetIds: off.map((x) => x.campaignId), current: c.tracking.coverage, proposed: null,
+    title: '문의 추적 먼저 확인', reason: '광고 키워드를 아는 문의가 적으면 \'문의 0\'이 진짜 0인지 알 수 없어 입찰가 내림·끄기 판단이 틀릴 수 있습니다.',
+    evidence: [`광고 키워드를 아는 문의·신청 ${c.tracking.coverage ?? 0}%`, ...(off.length ? [`자동 추적 꺼진 캠페인: ${off.map((x) => x.name).join(', ')}`] : []),
+      ...[!c.tracking.beacon && '이 기간 사이트 전화·문의 단추 기록 없음', !c.tracking.naverIds && '이 기간 네이버 자동 추적 주소 기록 없음', !c.tracking.calls && '이 기간 광고 키워드 적힌 전화 기록 없음'].filter((y): y is string => !!y)].slice(0, 4),
+    expected: '추적이 켜지면 다음 검수부터 키워드·캠페인별 문의로 판단', confidence: 'high' });
+  // ② 키워드(매일 점검 ①): 워크인 세팅안 키워드 = 끄기, 가져온 캠페인 그룹 입찰가 키워드 = 그 그룹 입찰가 내림, 나머지 = 네이버 화면에서
+  for (const f of c.findings.filter((y) => y.kind === 'kw_pause' || y.kind === 'kw_bid_down')) {
+    const k = M.kwRows.find((r) => r.key === f.itemId); const x = k ? camp(k.campaign_id) : null;
+    const kwName = f.title.replace(/^[^:]+:\s*/, '');
+    if (f.kind === 'kw_pause') {
+      out.push({ ...base(x), planId: f.planId ?? null, target: 'kw_pause', targetIds: f.itemId ? [f.itemId] : [], current: null, proposed: null,
+        title: `키워드 끄기: ${kwName}`, reason: `${st.kwDays}일씩 ${f.weeks}번 연속 비용만 나가고 문의·신청이 없습니다.`, evidence: [f.detail], expected: `이 키워드 ${st.kwDays}일 비용 약 ${won(f.cost ?? 0)} 절약`, confidence: 'mid' });
+      continue;
+    }
+    const g = x && k ? x.groups.find((y) => y.id === k.adgroup_id) : null;
+    if (x?.planKind === 'imported' && k?.vals.useGroupBidAmt === true && g?.bidAmt) {
+      const p = Math.max(70, r10(g.bidAmt * 0.8));
+      if (p < g.bidAmt) out.push({ ...base(x), target: 'group_bid', targetIds: [g.id], current: g.bidAmt, proposed: p,
+        title: `그룹 입찰가 내림: ${g.name} ${won(g.bidAmt)} → ${won(p)}`, reason: `그룹 안 키워드 '${kwName}'이(가) 비용만 나가고 문의·신청이 없습니다(그룹 입찰가를 쓰는 키워드).`, evidence: [f.detail, `그룹 키워드 모두에 같이 적용됩니다`], expected: '클릭 단가·비용 약 20% 감소', confidence: 'mid' });
+    } else out.push({ ...base(x), planId: null, target: 'hold', targetIds: f.itemId ? [f.itemId] : [], current: k?.vals.bidAmt == null ? null : Number(k.vals.bidAmt), proposed: k?.vals.bidAmt == null ? null : Math.max(70, r10(Number(k.vals.bidAmt) * 0.8)),
+      title: `키워드 입찰가 내림(네이버 광고 화면에서): ${kwName}`, reason: '키워드 자체 입찰가는 워크인에서 바꾸지 않습니다 — 네이버 광고 화면에서 약 20% 내려 보세요.', evidence: [f.detail], expected: '클릭 단가 감소', confidence: 'mid' });
+  }
+  // ③ 키워드 없는 캠페인(플레이스 등): 하루 예산 20% 내림(제한 없음이면 그룹 입찰가 20% 내림)
+  for (const f of c.findings.filter((y) => y.kind === 'camp_no_lead')) {
+    const x = camp(f.campaignId ?? ''); if (!x) continue;
+    if (x.dailyBudget) { const p = Math.max(50, r10(x.dailyBudget * 0.8));
+      out.push({ ...base(x), target: 'budget', targetIds: [], current: x.dailyBudget, proposed: p, title: `하루 예산 내림: ${x.name} ${won(x.dailyBudget)} → ${won(p)}`, reason: `${st.kwDays}일 동안 비용이 ${won(f.cost ?? 0)} 나갔는데 이 사업 전화·문의가 없습니다.`, evidence: [f.detail], expected: '하루 최대 비용 20% 감소 — 2주 뒤 문의 변화 확인', confidence: 'mid' });
+    } else { const g = x.groups.filter((y) => y.bidAmt && y.bidAmt > 70 && y.on !== false).sort((a, b) => b.bidAmt! - a.bidAmt!).slice(0, 3);
+      for (const y of g) { const p = Math.max(70, r10(y.bidAmt! * 0.8));
+        out.push({ ...base(x), target: 'group_bid', targetIds: [y.id], current: y.bidAmt, proposed: p,
+          title: `그룹 입찰가 내림: ${x.name} › ${y.name} ${won(y.bidAmt!)} → ${won(p)}`, reason: `${st.kwDays}일 동안 비용이 ${won(f.cost ?? 0)} 나갔는데 이 사업 전화·문의가 없습니다(하루 예산 제한 없음).`, evidence: [f.detail], expected: '클릭 단가·비용 약 20% 감소', confidence: 'mid' }); }
+      if (!g.length) out.push({ ...base(x), planId: null, target: 'hold', targetIds: [], current: null, proposed: null, title: `확인 필요: ${x.name}`, reason: '비용이 나가는데 문의가 없고, 하루 예산·입찰가를 읽지 못했습니다 — 네이버 광고 화면에서 확인하세요.', evidence: [f.detail], expected: '', confidence: 'low' });
+    }
+  }
+  // ④ 덜 쓰는 쪽: 예산에 막힌 캠페인이 있으면 하루 예산 올림(돈 늘어남 — 관리자), 없으면 사업 월 계획을 실제 속도에 맞춤
+  const passed = Number(addDays(M.today, -1).slice(8, 10)) / daysIn(addDays(M.today, -1).slice(0, 7));
+  for (const f of c.findings.filter((y) => y.kind === 'brand_under')) {
+    const b = c.brands.find((y) => y.brandId === f.brandId); if (!b?.plan) continue;
+    const limited = M.camps.filter((x) => x.brandId === b.brandId && x.on !== false && x.statusReason === 'CAMPAIGN_LIMITED_BY_BUDGET' && x.dailyBudget);
+    if (limited.length) for (const x of limited.slice(0, 2)) { const p = r10(x.dailyBudget! * 1.2);
+      out.push({ ...base(x), target: 'budget', targetIds: [], current: x.dailyBudget, proposed: p, title: `하루 예산 올림: ${x.name} ${won(x.dailyBudget!)} → ${won(p)}`, reason: `${b.name}은(는) 계획보다 덜 쓰는데 이 캠페인은 하루 예산에 막혀 노출이 멈춥니다(네이버 상태: 예산 소진).`, evidence: [f.detail], expected: '노출 시간이 늘어 계획 속도에 가까워짐', confidence: 'mid' });
+    } else { const proj = Math.round(b.mtd / Math.max(passed, 0.01)); const p = Math.max(proj > 0 ? 10000 : 0, Math.ceil(proj / 10000) * 10000);
+      if (p < b.plan) out.push({ ...base(null), brandId: b.brandId, brandName: b.name, target: 'brand_plan', targetIds: [], current: b.plan, proposed: p, title: `${b.name} 월 계획 ${won(b.plan)} → ${won(p)}`, reason: '켜진 캠페인·하루 예산으로는 이 계획을 다 쓰지 못합니다 — 계획을 실제 속도에 맞추거나, 캠페인을 늘리려면 [보류]하세요.', evidence: [f.detail, `지금 속도로 이번 달 예상 ${won(proj)}`], expected: '다른 사업에 계획을 나눌 수 있음(회사 월 상한은 그대로)', confidence: 'low' });
+    }
+  }
+  return out;
+}
+
+/** AI 제안 → 서버 확인(없는 캠페인·그룹·키워드·읽지 못한 값·범위 밖은 버림) */
+function checkAi(M: Mat, list: any[]): { ok: Sug[]; dropped: number } {
+  const ok: Sug[] = []; let dropped = 0;
+  for (const a of Array.isArray(list) ? list.slice(0, 10) : []) {
+    const target = TARGETS.includes(a?.target) ? a.target as Target : null;
+    const x = M.camps.find((y) => y.campaignId === String(a?.campaignId ?? '')) ?? null;
+    const conf: Conf = ['high', 'mid', 'low'].includes(a?.confidence) ? a.confidence : 'mid';
+    const ev = (Array.isArray(a?.evidence) ? a.evidence : []).map((e: unknown) => String(e).slice(0, 200)).slice(0, 4);
+    const common = { source: 'ai' as const, title: String(a?.title ?? '').slice(0, 140), reason: String(a?.reason ?? '').slice(0, 400), evidence: ev, expected: String(a?.expected ?? '').slice(0, 200), confidence: conf, needCheck: false, moneyUp: false };
+    const pv = a?.proposedValue == null || a.proposedValue === '' ? null : Number(a.proposedValue);
+    if (!target || !common.title) { dropped++; continue; }
+    const camp = (c: Camp) => ({ brandId: c.brandId, brandName: c.brandName, accountId: c.accountId, campaignId: c.campaignId, campaignName: c.name, planId: c.planId });
+    if (target === 'tracking' || target === 'hold') { ok.push({ ...common, ...(x ? camp(x) : { brandId: null, brandName: '', accountId: null, campaignId: '', campaignName: '', planId: null }), planId: null, target, targetIds: [], current: null, proposed: null }); continue; }
+    if (target === 'brand_plan') {
+      const b = M.check.brands.find((y) => y.brandId === a?.brandId || y.name === String(a?.brandName ?? ''));
+      if (!b || pv == null || !Number.isFinite(pv) || pv < 0) { dropped++; continue; }
+      const p = Math.round(pv / 10000) * 10000; const cur = b.plan ?? 0; if (p === cur) { dropped++; continue; }
+      ok.push({ ...common, brandId: b.brandId, brandName: b.name, accountId: null, campaignId: '', campaignName: '', planId: null, target, targetIds: [], current: cur, proposed: p, moneyUp: p > cur }); continue;
+    }
+    if (!x || x.provider !== 'naver') { dropped++; continue; }
+    if (target === 'pause' || target === 'enable') {
+      if (x.on == null || (target === 'pause') !== x.on) { dropped++; continue; } // 이미 그 상태거나 읽지 못함
+      ok.push({ ...common, ...camp(x), target, targetIds: [], current: null, proposed: null, moneyUp: target === 'enable' }); continue;
+    }
+    if (target === 'budget') {
+      if (x.dailyBudget == null || pv == null || !Number.isFinite(pv)) { dropped++; continue; }
+      const cur = x.dailyBudget; let p = Math.max(50, r10(pv));
+      if (cur) p = Math.min(Math.max(p, r10(cur * 0.5)), r10(cur * 1.5)); // 한 번에 ±50%
+      if (p === cur) { dropped++; continue; }
+      ok.push({ ...common, ...camp(x), target, targetIds: [], current: cur, proposed: p, moneyUp: cur > 0 && p > cur }); continue;
+    }
+    if (target === 'group_bid') {
+      const want = (Array.isArray(a?.adgroupIds) ? a.adgroupIds.map(String) : []).filter((id: string) => x.groups.some((g) => g.id === id && g.bidAmt));
+      const gs = (want.length ? x.groups.filter((g) => want.includes(g.id)) : x.groups.filter((g) => g.bidAmt && g.on !== false)).slice(0, 3);
+      if (!gs.length || pv == null || !Number.isFinite(pv) || pv <= 0) { dropped++; continue; }
+      // 그룹마다 입찰가가 다르면 같은 비율로 그룹마다 한 제안(한 값으로 모두 바꾸지 않음)
+      const avg = gs.reduce((s, g) => s + g.bidAmt!, 0) / gs.length; const ratio = gs.length === 1 ? pv / gs[0].bidAmt! : pv / avg;
+      let any = false;
+      for (const g of gs) {
+        const cur = g.bidAmt!; const p = Math.min(100000, Math.max(70, Math.min(Math.max(r10(cur * ratio), r10(cur * 0.5)), r10(cur * 1.5))));
+        if (p === cur) continue; any = true;
+        ok.push({ ...common, ...camp(x), title: gs.length > 1 ? `${common.title} — ${g.name}` : common.title, target, targetIds: [g.id], current: cur, proposed: p, moneyUp: p > cur });
+      }
+      if (!any) dropped++; continue;
+    }
+    if (target === 'kw_pause') {
+      const ids = (Array.isArray(a?.keywordIds) ? a.keywordIds.map(String) : []).filter((id: string) => M.kwRows.some((r) => r.key === id && r.campaign_id === x.campaignId));
+      if (!ids.length) { dropped++; continue; }
+      ok.push({ ...common, ...camp(x), target, targetIds: ids, current: null, proposed: null }); continue;
+    }
+    dropped++;
+  }
+  return { ok, dropped };
+}
+
+const AI_SCHEMA = { type: 'object', properties: {
+  summary: { type: 'string' }, good: { type: 'array', items: { type: 'string' } }, bad: { type: 'array', items: { type: 'string' } },
+  suggestions: { type: 'array', items: { type: 'object', properties: {
+    target: { type: 'string', enum: TARGETS }, campaignId: { type: 'string' }, brandName: { type: 'string' }, adgroupIds: { type: 'array', items: { type: 'string' } }, keywordIds: { type: 'array', items: { type: 'string' } },
+    proposedValue: { type: ['number', 'null'] }, title: { type: 'string' }, reason: { type: 'string' }, evidence: { type: 'array', items: { type: 'string' } }, expected: { type: 'string' }, confidence: { type: 'string', enum: ['high', 'mid', 'low'] } },
+    required: ['target', 'title', 'reason', 'evidence', 'expected', 'confidence'] } } },
+  required: ['summary', 'good', 'bad', 'suggestions'] };
+const AI_SYSTEM = `당신은 경력 30년의 검색광고 운영자입니다. 한 회사의 네이버 검색광고(사업별 캠페인)를 ${'주간·월간'}으로 검수하고 고칠 것을 JSON 으로 제안합니다.
+규칙:
+- 숫자·이름·id 는 [재료]에 있는 것만 씁니다. 재료에 '읽지 못함'인 값은 추측하지 말고 그 제안을 하지 않습니다.
+- suggestions 는 많아야 6개, 가장 중요한 것부터. 하나는 하나의 바꿈: target 은 group_bid(광고 그룹 입찰가) · budget(캠페인 하루 예산) · brand_plan(사업 월 계획) · pause · enable · kw_pause(키워드 끄기) · tracking(추적 켜기 확인) · hold(사람이 네이버 화면에서 볼 것) 중 하나.
+- campaignId 는 [캠페인 cmp-…] 의 id 를 그대로, group_bid 는 adgroupIds 를 재료의 그룹 id 로, proposedValue 는 원 단위 숫자(입찰가·하루 예산·월 계획). 한 번에 ±50% 넘게 바꾸지 않습니다.
+- '워크인 연결 안 됨' 캠페인은 [적용]이 안 되므로 target 을 hold 로 하고 '먼저 가져오기'를 적습니다.
+- 문의 추적이 50% 미만이면 '문의 0'을 근거로 끄기·내림을 단정하지 말고 tracking 을 먼저, 나머지는 confidence low.
+- 돈이 늘어나는 제안(입찰가·예산 올림, 켜기)은 대표 승인 뒤 적용된다는 전제. 회사 월 상한을 올리는 제안은 하지 않습니다.
+- reason 은 한 문장, evidence 는 재료의 숫자로 된 짧은 근거 2~4개, expected 는 기대 효과 한 줄. summary 는 2문장, good·bad 는 각각 3개 이내 한 문장.
+- 한국어 존댓말, 쉬운 말, 과장·최상급 금지.`;
+
+async function aiSuggest(t: string, actorId: string | null, M: Mat) {
+  const { aiJson } = await import('./mktOps');
+  const out: any = await aiJson(t, actorId, AI_SYSTEM, `[재료]\n${materialText(M)}`, AI_SCHEMA, 'mkt_ads_review');
+  if (!out) return null;
+  return { summary: String(out.summary ?? '').slice(0, 400), good: (Array.isArray(out.good) ? out.good : []).map((x: unknown) => String(x).slice(0, 200)).slice(0, 3),
+    bad: (Array.isArray(out.bad) ? out.bad : []).map((x: unknown) => String(x).slice(0, 200)).slice(0, 3), ...checkAi(M, out.suggestions) };
+}
+
+const sugKey = (s: Sug) => `${s.target}:${s.campaignId}:${s.brandId ?? ''}:${[...s.targetIds].sort().join(',')}`;
+function rankOf(s: Sug) { return (s.target === 'tracking' ? 0 : 10) + ({ high: 0, mid: 1, low: 2 } as const)[s.confidence] + (s.needCheck ? 3 : 0); }
+
+/** 검수 1번: 규칙 + (켜져 있으면) AI → 서버 확인 → 같은 종류(주간/월간)의 이전 열린 제안은 '지난 제안'(stale)으로 → 새 제안 저장. 광고는 바꾸지 않음 */
+export async function runReview(t: string, period: Period, o: { now?: Date; actorId?: string | null } = {}) {
+  const now = o.now ?? new Date(); const sql = db();
+  const [acc] = await sql<{ n: number }[]>`select count(*)::int n from mkt_ad_accounts where tenant = ${t} and status <> 'disconnected'`;
+  if (!acc.n) return { tenant: t, period, skipped: 'no_accounts' };
+  const st = await watchSettings(t);
+  const M = await material(t, st, period, now);
+  const rules = ruleSuggestions(M);
+  let ai: Awaited<ReturnType<typeof aiSuggest>> = null; let aiError: string | null = null; let costUsd = 0;
+  const P = await import('./ai/provider');
+  if (!st.aiReview) aiError = 'AI 검수 꺼짐(광고 점검 설정)';
+  else if (!P.aiEnabled()) aiError = 'AI 를 쓸 수 없는 서버';
+  else {
+    const before = new Date();
+    try { ai = await aiSuggest(t, o.actorId ?? null, M); if (!ai) aiError = 'AI 답 없음'; } catch (e: any) { aiError = String(e?.message ?? e).slice(0, 200); ai = null; }
+    const [c] = await sql<{ usd: number }[]>`select coalesce(sum(cost_usd), 0)::float8 usd from ai_usage where tenant = ${t} and purpose = 'mkt_ads_review' and created_at >= ${before.toISOString()}::timestamptz`;
+    costUsd = Number(c?.usd ?? 0);
+  }
+  // 합치기: AI 먼저(확인 통과한 것), 같은 바꿈의 규칙 제안은 빼고 나머지 규칙 제안을 붙임 · 추적이 약하면 내림·끄기는 '확인 필요'
+  const seen = new Set<string>(); const all: Sug[] = [];
+  for (const s of [...(ai?.ok ?? []), ...rules]) { const k = sugKey(s); if (seen.has(k)) continue; seen.add(k); all.push(s); }
+  const weak = trackingWeak(M);
+  for (const s of all) if (weak && isDown(s)) { s.needCheck = true; s.confidence = 'low'; }
+  if (weak && !all.some((s) => s.target === 'tracking')) all.unshift(rules.find((s) => s.target === 'tracking')!);
+  const list = all.filter(Boolean).sort((a, b) => rankOf(a) - rankOf(b)).slice(0, 8);
+  const W = M.wins[0]; const key = W.key; const runId = randomUUID();
+  await sql.begin(async (tx) => {
+    await tx`update mkt_ad_suggestions set status = 'stale' where tenant = ${t} and period = ${period} and status = 'open'`;
+    for (const [i, s] of list.entries()) await tx`insert into mkt_ad_suggestions (tenant, period, period_key, run_id, source, rank, brand_id, brand_name, account_id, campaign_id, campaign_name, plan_id, target, target_ids, current_value, proposed_value,
+        title, reason, evidence, expected, confidence, need_check, money_up)
+      values (${t}, ${period}, ${key}, ${runId}, ${s.source}, ${i}, ${s.brandId}, ${s.brandName}, ${s.accountId}, ${s.campaignId}, ${s.campaignName}, ${s.planId}, ${s.target}, ${tx.json(s.targetIds as never)}, ${s.current}, ${s.proposed},
+        ${s.title}, ${s.reason}, ${tx.json(s.evidence as never)}, ${s.expected}, ${s.confidence}, ${s.needCheck}, ${s.moneyUp})`;
+  });
+  const summary = ai?.summary || templateSummary(M);
+  const last = { at: now.toISOString(), period, key, from: W.from, to: W.to, runId, count: list.length, ai: list.filter((s) => s.source === 'ai').length, rule: list.filter((s) => s.source === 'rule').length,
+    dropped: ai?.dropped ?? 0, source: ai ? 'ai' : 'rule', aiError, costUsd: Math.round(costUsd * 10000) / 10000, summary, good: ai?.good ?? [], bad: ai?.bad ?? [], by: o.actorId ?? null };
+  await sql`update mkt_ad_watch set last_review = ${sql.json(last as never)} where tenant = ${t}`;
+  if (period === 'month') await monthAnalysis(t, W.key, last, list).catch(() => {});
+  return { tenant: t, period, key, suggestions: list.length, source: last.source, costUsd: last.costUsd, aiError };
+}
+
+function templateSummary(M: Mat) {
+  const b = M.brandWins[0].rows.filter((r) => r.cost || r.leads); const p = M.brandWins[1]?.rows ?? [];
+  const cost = b.reduce((a, r) => a + r.cost, 0), leads = b.reduce((a, r) => a + r.leads, 0); const pc = p.reduce((a, r) => a + r.cost, 0), pl = p.reduce((a, r) => a + r.leads, 0);
+  return `${M.wins[0].label} 광고비 ${won(cost)} · 문의·신청 ${leads}건(앞 기간 ${won(pc)} · ${pl}건). 숫자로 만든 규칙 제안입니다${M.st.aiReview ? '' : '(AI 검수 꺼짐)'}.`;
+}
+
+/** 월간 검수 → 광고 성과 '월간 분석'(mktAdsMonth)에 아직 없으면 같은 자리에 넣음(같은 달 다시 만들지 않게 지문도 같은 방식) */
+async function monthAnalysis(t: string, month: string, last: any, list: Sug[]) {
+  const sql = db(); const key = `mkt_ads_analysis:${t}:${month}`;
+  const [has] = await sql`select 1 from app_settings where key = ${key}`; if (has) return;
+  const [tot] = await sql<{ cost: number; clicks: number; conv: number; imp: number; camps: number }[]>`select coalesce(sum(s.cost_krw), 0)::float8 cost, coalesce(sum(s.clicks), 0)::float8 clicks, coalesce(sum(s.conversions), 0)::float8 conv,
+      coalesce(sum(s.impressions), 0)::float8 imp, count(distinct (s.account_id, s.campaign_id))::int camps
+    from mkt_ad_stats s join mkt_ad_accounts a on a.id = s.account_id where a.tenant = ${t} and s.day between ${`${month}-01`}::date and ${lastDay(month)}::date`;
+  const fingerprint = JSON.stringify([Math.round(tot.cost), Math.round(tot.clicks), Math.round(tot.conv), Math.round(tot.imp), Math.min(200, tot.camps)]);
+  const proposals = list.filter((s) => s.target !== 'tracking').slice(0, 3).map((s) => ({ title: s.title, detail: s.reason, expected: s.expected }));
+  const a = { month, summary: last.summary, good: last.good.length ? last.good : ['숫자로 만든 검수입니다 — 광고 검수 화면에서 제안을 확인하세요'], bad: last.bad.length ? last.bad : list.slice(0, 3).map((s) => s.title),
+    proposals: proposals.length ? proposals : [{ title: '이번 달 수정 제안 없음', detail: '광고 검수 화면에서 기간별 숫자를 확인하세요', expected: '' }], source: last.source === 'ai' ? 'ai' : 'template', generatedAt: new Date().toISOString(), fingerprint, cardId: null, fromReview: true };
+  await sql`insert into app_settings (key, value) values (${key}, ${sql.json(a as never)}) on conflict (key) do nothing`;
+}
+
+/** 주간 보고 메일에 붙일 최근 검수 제안(열린 것) */
+export async function topSuggestions(t: string, period: Period, n: number) {
+  return db()<{ title: string; reason: string }[]>`select title, reason from mkt_ad_suggestions where tenant = ${t} and period = ${period} and status = 'open'
+    and run_id = (select run_id from mkt_ad_suggestions where tenant = ${t} and period = ${period} order by created_at desc limit 1) order by rank limit ${n}`;
+}
+
+// ---------------- 적용 14일 뒤 결과 ----------------
+export async function reviewResults(t: string, now = new Date()) {
+  const sql = db(); const today = todaySeoul(now);
+  const due = await sql<{ id: string; target: string; account_id: string | null; campaign_id: string; brand_id: string | null; day: string }[]>`select id, target, account_id, campaign_id, brand_id, to_char((decided_at at time zone 'Asia/Seoul')::date, 'YYYY-MM-DD') as day
+    from mkt_ad_suggestions where tenant = ${t} and status = 'applied' and result is null and decided_at <= now() - interval '14 days' order by decided_at limit 20`;
+  let done = 0;
+  for (const s of due) {
+    if (s.target === 'tracking' || s.target === 'hold') { await sql`update mkt_ad_suggestions set result = ${sql.json({ skipped: true } as never)}, result_at = now() where id = ${s.id}`; continue; }
+    const bf = addDays(s.day, -14), bt = addDays(s.day, -1), af = s.day, at = addDays(s.day, 13);
+    if (at >= today) continue;
+    const camp = async (f: string, to: string) => { const [r] = await sql<{ cost: number; clicks: number }[]>`select coalesce(sum(s.cost_krw), 0)::float8 cost, coalesce(sum(s.clicks), 0)::float8 clicks from mkt_ad_stats s join mkt_ad_accounts a on a.id = s.account_id
+      where a.tenant = ${t} and s.account_id = ${s.account_id} and s.campaign_id = ${s.campaign_id} and s.day between ${f}::date and ${to}::date`; return { cost: Math.round(r.cost), clicks: Math.round(r.clicks) }; };
+    const brand = async (f: string, to: string) => { const P = await brandPeriod(t, f, to); const r = P.rows.find((x) => x.brandId === s.brand_id); return { cost: r?.cost ?? 0, clicks: r?.clicks ?? 0, leads: r?.leads ?? 0 }; };
+    const [b0, b1] = s.brand_id ? await Promise.all([brand(bf, bt), brand(af, at)]) : [null, null];
+    const [c0, c1] = s.campaign_id && s.account_id ? await Promise.all([camp(bf, bt), camp(af, at)]) : [null, null];
+    const before = { ...(c0 ?? b0 ?? { cost: 0, clicks: 0 }), leads: b0?.leads ?? null }; const after = { ...(c1 ?? b1 ?? { cost: 0, clicks: 0 }), leads: b1?.leads ?? null };
+    const pct = (a: number, b: number) => (b ? `${a >= b ? '+' : ''}${Math.round(((a - b) / b) * 100)}%` : a ? '새로' : '0');
+    const summary = `적용 전 14일 ${won(before.cost)}·클릭 ${before.clicks}${before.leads != null ? `·문의 ${before.leads}` : ''} → 뒤 14일 ${won(after.cost)}·클릭 ${after.clicks}${after.leads != null ? `·문의 ${after.leads}` : ''} (비용 ${pct(after.cost, before.cost)})`;
+    await sql`update mkt_ad_suggestions set result = ${sql.json({ before, after, from: bf, to: at, summary, scope: c0 ? 'campaign' : 'brand' } as never)}, result_at = now() where id = ${s.id}`;
+    done++;
+  }
+  return { tenant: t, results: done };
+}
+
+// ---------------- 화면·API ----------------
+export const reviewQuery = z.object({ period: z.enum(['week', 'month']).catch('week') });
+export const reviewRun = z.object({ period: z.enum(['week', 'month']) });
+export const decideInput = z.object({ action: z.enum(['apply', 'hold', 'reject']), reason: z.string().trim().max(300).optional(), value: z.number().int().min(0).max(1_000_000_000).optional() });
+
+export async function reviewView(u: SessionUser, q: z.infer<typeof reviewQuery>) {
+  await assertSpace(u, 'marketing');
+  const t = tenantOf(u); const sql = db(); const now = new Date(); const today = todaySeoul(now);
+  const period = q.period; const wins = periodWins(today, period, period === 'week' ? 8 : 6);
+  const st = await watchSettings(t);
+  const [{ camps }, brandWins, asOf, row, canDecide] = await Promise.all([campaignsFor(t, wins, today), Promise.all(wins.map((w) => brandPeriod(t, w.from, w.to))),
+    Promise.all(wins.map((w) => settingsAsOf(t, addDays(w.to, 1)))), reviewRow(t), canAds(u)]); // 그 기간 끝 설정값 = 다음 날 아침 읽은 값(매일 성과 읽기 때 그날 날짜로 기록)
+  const changes = await settingsChanges(t, wins.at(-1)!.from, today, 300);
+  const brandList = brandWins[0].brands;
+  const brands = [...brandList.map((b) => ({ id: b.id as string | null, name: b.name })), { id: null, name: '(사업 없음)' }].map((b) => ({ brandId: b.id, name: b.name, plan: b.id ? st.brandPlans[b.id] ?? null : null,
+    cells: wins.map((w, i) => { const r = brandWins[i].rows.find((x) => x.brandId === b.id)!;
+      const planLog = b.id ? asOf[i].find((x) => x.level === 'brand_plan' && x.key === b.id) : null;
+      const plan = period === 'month' && b.id ? (planLog ? Number(planLog.vals.plan) || null : i === 0 ? st.brandPlans[b.id] ?? null : null) : null;
+      return { cost: r.cost, clicks: r.clicks, leads: r.leads, calls: r.calls, inquiries: r.inquiries, signups: r.signups, cpa: r.cpa, plan, planPct: plan ? Math.round((r.cost / plan) * 100) : null }; }) }))
+    .filter((b) => b.plan || b.cells.some((c) => c.cost || c.leads));
+  const campaigns = camps.map((c) => ({ accountId: c.accountId, provider: c.provider, campaignId: c.campaignId, name: c.name, brandId: c.brandId, brandName: c.brandName, type: c.type, read: c.read,
+    linked: c.planId ? { planId: c.planId, kind: c.planKind } : null, trackingMode: c.trackingMode, status: c.status, statusReason: c.statusReason,
+    cells: wins.map((w, i) => {
+      const s = asOf[i].find((x) => x.level === 'campaign' && x.account_id === c.accountId && x.key === c.campaignId);
+      const g = asOf[i].filter((x) => x.level === 'adgroup' && x.account_id === c.accountId && x.campaign_id === c.campaignId && x.vals.bidAmt != null).map((x) => Number(x.vals.bidAmt));
+      const ch = changes.filter((x) => x.account_id === c.accountId && x.campaign_id === c.campaignId && x.day > w.from && x.day <= addDays(w.to, 1) && (x.level === 'campaign' || x.level === 'adgroup' || x.level === 'keyword'));
+      return { ...c.stats[i], dailyBudget: s ? (s.vals.dailyBudget == null ? null : Number(s.vals.dailyBudget)) : null, on: s ? (s.vals.on as boolean | null) ?? null : null, read: !!s,
+        bidMin: g.length ? Math.min(...g) : null, bidMax: g.length ? Math.max(...g) : null, groups: g.length, changes: ch.length, byWorkin: ch.filter((x) => x.changed_by === 'workin').length };
+    }) })).sort((a, b) => (a.brandName || '힣').localeCompare(b.brandName || '힣', 'ko') || b.cells[0].cost - a.cells[0].cost);
+  const sugs = await sql<any[]>`select g.id, g.period, g.period_key, g.source, g.rank, g.brand_id, g.brand_name, g.account_id, g.campaign_id, g.campaign_name, g.plan_id, p.kind as plan_kind, g.target, g.target_ids, g.current_value::float8 as current_value, g.proposed_value::float8 as proposed_value,
+      g.title, g.reason, g.evidence, g.expected, g.confidence, g.need_check, g.money_up, g.status, g.decided_at, g.reject_reason, g.change_id, g.result, g.created_at, u.name as decided_by_name
+    from mkt_ad_suggestions g left join mkt_ad_plans p on p.id = g.plan_id left join users u on u.id = g.decided_by
+    where g.tenant = ${t} and (g.status in ('open', 'held') or (g.status in ('applied', 'rejected') and g.decided_at > now() - interval '60 days')) order by (g.status in ('open', 'held')) desc, g.created_at desc, g.rank limit 80`;
+  const suggestions = sugs.map((s) => ({ ...s, applyable: applyable(s), manual: s.target === 'tracking' || s.target === 'hold' }));
+  const check = await watchCheck(t, now, st);
+  const unlinked = unlinkedOf(camps).map((c) => ({ accountId: c.accountId, campaignId: c.campaignId, name: c.name, on: c.on, cost7: c.cost7, brandName: c.brandName }));
+  const naver = camps.filter((c) => c.provider === 'naver');
+  const [settingsOn] = await sql<{ d: string | null; n: number }[]>`select max(settings_on)::text as d, count(*)::int n from mkt_ad_accounts where tenant = ${t} and provider = 'naver' and status <> 'disconnected'`;
+  const [usage] = await sql<{ usd: number; n: number }[]>`select coalesce(sum(cost_usd), 0)::float8 usd, count(*)::int n from ai_usage where tenant = ${t} and purpose = 'mkt_ads_review' and created_at >= date_trunc('month', now() at time zone 'Asia/Seoul') at time zone 'Asia/Seoul'`;
+  return { period, periods: wins, canDecide, canEdit: isAdmin(u), brands, campaigns, changes: changes.slice(0, 40), suggestions, unlinked,
+    tracking: { coverage: check.tracking.coverage, beacon: check.tracking.beacon, naverIds: check.tracking.naverIds, calls: check.tracking.calls, window: check.tracking.window,
+      campaigns: naver.map((c) => ({ campaignId: c.campaignId, name: c.name, mode: c.trackingMode, on: c.on })) },
+    settingsOn: settingsOn?.d ?? null, naverAccounts: settingsOn?.n ?? 0, lastReview: row?.last_review ?? null, reviewWeek: row?.review_week ?? null, reviewMonth: row?.review_month ?? null,
+    review: { aiReview: st.aiReview, underElapsed: st.underElapsed, underRatio: st.underRatio, campCost: st.campCost }, aiMonth: { usd: Math.round(Number(usage?.usd ?? 0) * 10000) / 10000, runs: usage?.n ?? 0 },
+    schedule: '주간 = 월요일 아침 첫 정기 실행(지난 7일, 주간 보고 메일에 상위 3개) · 월간 = 매달 1일(지난달) · 적용 14일 뒤 결과는 매일 점검 때' };
+}
+
+function applyable(s: { target: Target; plan_id: string | null; plan_kind: string | null; status: string }) {
+  if (!['open', 'held'].includes(s.status)) return false;
+  if (s.target === 'brand_plan') return true;
+  if (s.target === 'tracking' || s.target === 'hold') return true; // [확인함]
+  if (!s.plan_id) return false;
+  return (APPLY[s.plan_kind === 'imported' ? 'imported' : 'other'] ?? []).includes(s.target);
+}
+
+export async function runReviewNow(u: SessionUser, i: z.infer<typeof reviewRun>) {
+  await assertSpace(u, 'marketing'); if (!isAdmin(u)) throw forbidden('지금 검수는 관리자가 합니다');
+  return runReview(tenantOf(u), i.period, { actorId: u.id });
+}
+
+/** [적용]·[보류]·[거절(사유)] — 적용은 광고 집행 길(actPlan) 또는 사업 월 계획(setWatch)으로만 */
+export async function decideSuggestion(u: SessionUser, id: string, i: z.infer<typeof decideInput>) {
+  await assertSpace(u, 'marketing'); await adsOnly(u);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
+  const t = tenantOf(u); const sql = db();
+  const [s] = await sql<any[]>`select g.*, g.current_value::float8 as cur, g.proposed_value::float8 as prop, p.kind as plan_kind, p.status as plan_status from mkt_ad_suggestions g left join mkt_ad_plans p on p.id = g.plan_id where g.id = ${id} and g.tenant = ${t}`;
+  if (!s) throw notFound('제안을 찾을 수 없습니다');
+  if (!['open', 'held'].includes(s.status)) throw new HttpError(409, 'decided', '이미 처리한 제안입니다');
+  if (i.action === 'hold' || i.action === 'reject') {
+    if (i.action === 'reject' && (!i.reason || i.reason.length < 2)) throw badRequest('거절 사유를 적어 주세요(다음 검수에 참고합니다)');
+    await sql`update mkt_ad_suggestions set status = ${i.action === 'hold' ? 'held' : 'rejected'}, decided_by = ${u.id}, decided_at = now(), reject_reason = ${i.reason ?? null} where id = ${id}`;
+    await audit(sql, u.id, `mkt_ads.review_${i.action}`, 'mkt_ad_suggestion', id, { title: s.title, reason: i.reason ?? null }).catch(() => {});
+    return { ok: true, status: i.action === 'hold' ? 'held' : 'rejected' };
+  }
+  // 적용
+  const target = s.target as Target;
+  let value: number | null = s.prop == null ? null : Number(s.prop);
+  if (i.value != null && ['budget', 'group_bid', 'brand_plan'].includes(target)) value = i.value; // 화면에서 값을 고쳐 적용(같은 범위 검사)
+  const cur = s.cur == null ? null : Number(s.cur);
+  const moneyUp = target === 'enable' || (value != null && cur != null && value > cur && !(target === 'budget' && cur === 0));
+  if (moneyUp && !isAdmin(u)) throw forbidden('돈이 늘어나는 제안은 대표·관리자가 적용합니다');
+  let changeId: string | null = null;
+  const since = new Date(Date.now() - 1000).toISOString();
+  if (target === 'tracking' || target === 'hold') { /* 사람이 네이버 화면에서 — [확인함] 기록만 */ }
+  else if (target === 'brand_plan') {
+    if (!isAdmin(u)) throw forbidden('사업 월 계획은 관리자가 정합니다');
+    if (!s.brand_id || value == null) throw badRequest('사업·금액이 없습니다');
+    await (await import('./adWatch')).setWatch(u, { brandPlans: { [s.brand_id]: value } });
+  } else {
+    if (!s.plan_id) throw new HttpError(409, 'not_linked', '워크인에 연결되지 않은 캠페인입니다 — 광고 집행 › 네이버 캠페인 가져오기로 먼저 가져오세요');
+    if (!applyable({ target, plan_id: s.plan_id, plan_kind: s.plan_kind, status: s.status })) throw new HttpError(409, 'not_applyable', '이 캠페인에서는 워크인으로 바꿀 수 없는 제안입니다 — 네이버 광고 화면에서 바꿔 주세요');
+    const { actPlan } = await import('./adOps');
+    const ids: string[] = Array.isArray(s.target_ids) ? s.target_ids : [];
+    if (target === 'budget') { if (value == null || value < 50) throw badRequest('하루 예산은 50원 이상'); if (cur) value = Math.min(Math.max(value, r10(cur * 0.5)), r10(cur * 1.5));
+      await actPlan(u, s.plan_id, { action: 'budget', dailyBudget: r10(value) }); }
+    else if (target === 'group_bid') {
+      if (!ids.length) throw badRequest('광고 그룹이 없습니다');
+      if (value == null) { // 비율 제안(예: 20% 내림): 그룹마다 지금 입찰가에서 같은 비율 — 하나의 값으로 바꾸는 길만 있어 평균 기준 값으로
+        if (cur == null) throw badRequest('입찰가를 정해 주세요'); value = Math.max(70, r10(cur * 0.8));
+      }
+      await actPlan(u, s.plan_id, { action: 'group_bid', adgroupIds: ids, bidAmt: Math.min(100000, Math.max(70, r10(value))) });
+    } else if (target === 'kw_pause') { if (!ids.length) throw badRequest('키워드가 없습니다'); await actPlan(u, s.plan_id, { action: 'kw_pause', keywordIds: ids }); }
+    else if (target === 'pause' || target === 'enable') await actPlan(u, s.plan_id, { action: target });
+    const [c] = await sql<{ id: string }[]>`select id from mkt_ad_changes where tenant = ${t} and plan_id = ${s.plan_id} and actor_id = ${u.id} and created_at >= ${since}::timestamptz order by created_at desc limit 1`;
+    changeId = c?.id ?? null;
+  }
+  await sql`update mkt_ad_suggestions set status = 'applied', decided_by = ${u.id}, decided_at = now(), change_id = ${changeId}, proposed_value = ${value} where id = ${id}`;
+  await audit(sql, u.id, 'mkt_ads.review_apply', 'mkt_ad_suggestion', id, { title: s.title, target, value, changeId }).catch(() => {});
+  return { ok: true, status: 'applied', changeId };
+}

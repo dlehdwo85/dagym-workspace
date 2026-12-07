@@ -1,0 +1,111 @@
+// #239(대표 12/07) 광고 반복 검수 화면: 수정 제안 카드(AI/규칙·확인 필요·돈 늘어남 배지) · [보류] · [거절](사유 2자 이상) · [확인함](추적 제안) ·
+// [적용](사업 월 계획 — 확인 창) · 연결 안 된 캠페인은 '먼저 가져오기' · 설정값 바뀐 기록(누가 바꿨나) · 주별/월별 · [지금 주간 검수] 보내는 값 · 휴대폰 폭.
+// 시험 서버에는 가짜 네이버·AI 가 없다 → 설정 기록·제안은 DB 에 넣고, [지금 주간 검수]는 가로채 보내는 값만 확인(실제 경로는 tests/api/ad-review-239.test.mjs)
+import assert from 'node:assert/strict';
+
+export async function adReview239({ owner, ctx, sql, BASE, SHOTS }) {
+  await ctx.owner.ok('PUT', '/api/admin/spaces', { space: 'marketing', on: true });
+  await owner.setViewportSize({ width: 1366, height: 900 });
+  const day = (n) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(Date.now() - n * 864e5));
+  const brand = (await ctx.owner.ok('POST', '/api/marketing/brands', { name: 'E2E검수가온' })).id;
+  const [acc] = await sql`insert into mkt_ad_accounts (tenant, provider, external_id, label, created_by) values ('default', 'naver', '2390239', 'E2E 검수 네이버', ${ctx.ownerId})
+    on conflict (tenant, provider, external_id) do update set label = excluded.label returning id`;
+  const camp = { account_id: acc.id, provider: 'naver', level: 'campaign', key: 'e239-c', campaign_id: 'e239-c', campaign_name: 'E2E검수 검색광고' };
+  await sql`insert into mkt_ad_setting_log ${sql([
+    { tenant: 'default', day: day(3), ...camp, vals: sql.json({ dailyBudget: 5000, on: true, trackingMode: 'TRACKING_DISABLED' }), prev: null, changed_by: 'first' },
+    { tenant: 'default', day: day(1), ...camp, vals: sql.json({ dailyBudget: 7000, on: true, trackingMode: 'TRACKING_DISABLED' }), prev: sql.json({ dailyBudget: 5000, on: true, trackingMode: 'TRACKING_DISABLED' }), changed_by: 'media' },
+  ])}`;
+  await sql`insert into mkt_ad_stats (account_id, day, campaign_id, campaign_name, impressions, clicks, cost_krw) values (${acc.id}, ${day(2)}::date, 'e239-c', 'E2E검수 검색광고', 800, 40, 30000)`;
+  const run = (await sql`select gen_random_uuid() as id`)[0].id;
+  const S = (o) => ({ tenant: 'default', period: 'week', period_key: day(0), run_id: run, source: 'rule', campaign_id: '', campaign_name: '', brand_name: '', reason: '', expected: '', current_value: null, proposed_value: null, need_check: false, money_up: false, confidence: 'mid', brand_id: null, ...o });
+  const rows = [
+    S({ rank: 0, target: 'tracking', campaign_id: 'e239-c', campaign_name: 'E2E검수 검색광고', title: 'E2E 자동 추적 켜기', reason: '문의가 어느 키워드에서 왔는지 모릅니다', confidence: 'high' }),
+    S({ rank: 1, source: 'ai', target: 'brand_plan', brand_id: brand, brand_name: 'E2E검수가온', title: 'E2E 월 계획 정하기', proposed_value: 300000, money_up: false, reason: '계획이 없어 속도를 못 봅니다' }),
+    S({ rank: 2, source: 'ai', target: 'budget', campaign_id: 'e239-c', campaign_name: 'E2E검수 검색광고', title: 'E2E 하루 예산 내림', current_value: 7000, proposed_value: 5600, need_check: true, confidence: 'low' }),
+    S({ rank: 3, source: 'ai', target: 'group_bid', campaign_id: 'e239-c', campaign_name: 'E2E검수 검색광고', title: 'E2E 입찰가 올림', current_value: 500, proposed_value: 700, money_up: true }),
+  ];
+  await sql`insert into mkt_ad_suggestions ${sql(rows.map((r) => ({ ...r, evidence: sql.json(['클릭 40']) })))}`;
+  const sent = [];
+  await owner.route('**/api/marketing/ad-ops/review', async (r) => {
+    if (r.request().method() !== 'POST') return r.continue();
+    sent.push(JSON.parse(r.request().postData() || '{}')); await r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"count":0}' });
+  });
+  const answers = [];
+  const onDialog = (d) => { const a = answers.shift(); (a === false ? d.dismiss() : d.accept()).catch(() => {}); };
+  owner.on('dialog', onDialog);
+  try {
+    await owner.goto(`${BASE}/s/marketing/ad-ops?tab=summary`);
+    const sec = owner.getByTestId('ad-review'); await sec.waitFor();
+    const sug = (t) => sec.getByTestId('review-sug').filter({ hasText: t });
+    await sug('E2E 자동 추적 켜기').waitFor();
+    assert.equal(await sec.getByTestId('review-sug').filter({ hasText: /^.*E2E / }).count(), 4);
+    assert.match(await sug('E2E 하루 예산 내림').innerText(), /AI[\s\S]*확인 필요\(추적 덜 됨\)[\s\S]*하루 예산 7,000원 → 하루 예산 5,600원[\s\S]*워크인에 연결 안 됨 — 먼저 가져오기/);
+    assert.equal(await sug('E2E 하루 예산 내림').getByTestId('review-apply').count(), 0, '연결 안 된 캠페인은 [적용] 없음');
+    assert.match(await sug('E2E 입찰가 올림').innerText(), /돈 늘어남 · 관리자/);
+    assert.match(await sug('E2E 자동 추적 켜기').getByTestId('review-apply').innerText(), /확인함/);
+    assert.match(await sec.getByTestId('review-changes').innerText(), /캠페인 E2E검수 검색광고 하루 예산 5,000원 → 7,000원 · 네이버 화면 등/);
+    assert.match(await sec.getByTestId('review-campaigns').innerText(), /E2E검수 검색광고[\s\S]*연결 안 됨/);
+    await sec.scrollIntoViewIfNeeded();
+    await owner.screenshot({ path: `${SHOTS}/660-ad-review.png` });
+
+    // [보류] → '보류 중' 배지, [보류] 단추는 사라짐
+    await sug('E2E 입찰가 올림').getByTestId('review-hold').click();
+    await sug('E2E 입찰가 올림').filter({ hasText: '보류 중' }).waitFor();
+    assert.equal(await sug('E2E 입찰가 올림').getByTestId('review-hold').count(), 0);
+    // [거절]: 사유 1자면 단추 막힘 → 2자 이상이면 거절, 처리한 목록에 사유
+    await sug('E2E 하루 예산 내림').getByTestId('review-reject').click();
+    const reason = sug('E2E 하루 예산 내림').getByLabel('거절 사유');
+    await reason.fill('짧'); assert.ok(await sug('E2E 하루 예산 내림').getByTestId('review-reject-ok').isDisabled());
+    await reason.fill('추적부터 켠 뒤에 다시 봅니다');
+    await sug('E2E 하루 예산 내림').getByTestId('review-reject-ok').click();
+    await sug('E2E 하루 예산 내림').waitFor({ state: 'detached' });
+    // [확인함](추적 제안 — 확인 창 없음, 광고는 안 바뀜)
+    const nCh = (await sql`select count(*)::int n from mkt_ad_changes where tenant = 'default'`)[0].n;
+    await sug('E2E 자동 추적 켜기').getByTestId('review-apply').click();
+    await sug('E2E 자동 추적 켜기').waitFor({ state: 'detached' });
+    assert.equal((await sql`select count(*)::int n from mkt_ad_changes where tenant = 'default'`)[0].n, nCh, '[확인함]은 광고를 안 바꿈');
+    // [적용](사업 월 계획): 확인 창 취소하면 그대로 → 값 고쳐 적용
+    answers.push(false);
+    await sug('E2E 월 계획 정하기').getByTestId('review-apply').click();
+    await owner.waitForTimeout(400);
+    assert.equal((await sql`select status from mkt_ad_suggestions where tenant = 'default' and title = 'E2E 월 계획 정하기'`)[0].status, 'open', '취소하면 안 바뀜');
+    await sug('E2E 월 계획 정하기').getByLabel('적용할 값(원)').fill('250,000');
+    answers.push(true);
+    await sug('E2E 월 계획 정하기').getByTestId('review-apply').click();
+    await sug('E2E 월 계획 정하기').waitFor({ state: 'detached' });
+    const st = await sql`select title, status, reject_reason, decided_by from mkt_ad_suggestions where tenant = 'default' and run_id = ${run} order by rank`;
+    assert.deepEqual(st.map((x) => [x.title, x.status, x.reject_reason]), [['E2E 자동 추적 켜기', 'applied', null], ['E2E 월 계획 정하기', 'applied', null], ['E2E 하루 예산 내림', 'rejected', '추적부터 켠 뒤에 다시 봅니다'], ['E2E 입찰가 올림', 'held', null]]);
+    assert.ok(st.every((x) => x.decided_by === ctx.ownerId));
+    // 처리한 제안 보기: 거절 사유 · 적용은 14일 뒤 결과
+    await sec.getByRole('button', { name: /처리한 제안 \d+개 보기/ }).click();
+    const closed = await sec.getByTestId('review-closed').innerText();
+    assert.match(closed, /거절\s*E2E 하루 예산 내림[\s\S]*사유: 추적부터 켠 뒤에 다시 봅니다/);
+    assert.match(closed, /적용\s*E2E 월 계획 정하기[\s\S]*14일 뒤 결과를 붙입니다/);
+    assert.match(closed, /확인함\s*E2E 자동 추적 켜기/);
+    // 월 계획이 사업 표에 반영(250,000원 — 화면에서 고친 값)
+    await sec.getByTestId('review-brands').filter({ hasText: /E2E검수가온[\s\S]*월 계획 250,000원/ }).waitFor();
+
+    // [지금 주간 검수]: 확인 창 → 보내는 값 {period:'week'} · 월별 탭
+    answers.push(true);
+    await sec.getByTestId('review-run-week').click();
+    for (let k = 0; k < 50 && sent.length < 1; k++) await owner.waitForTimeout(100);
+    assert.deepEqual(sent, [{ period: 'week' }]);
+    await sec.getByTestId('review-period-month').click();
+    await sec.getByTestId('review-period-month').and(owner.locator('[aria-selected="true"]')).waitFor();
+    await sec.getByTestId('review-campaigns').locator('thead').filter({ hasText: /\d+월/ }).waitFor(); // 월별 숫자가 온 뒤(주별 표는 '11/30~12/6' 꼴)
+    await owner.screenshot({ path: `${SHOTS}/661-ad-review-month.png` });
+
+    // 휴대폰 폭: 화면 전체가 옆으로 넘치지 않음(표는 자기 칸 안에서 옆으로 밀림)
+    await owner.setViewportSize({ width: 390, height: 844 });
+    await sec.scrollIntoViewIfNeeded();
+    const over = await owner.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(over <= 1, `휴대폰 폭 넘침 ${over}px`);
+    await owner.screenshot({ path: `${SHOTS}/662-ad-review-phone.png` });
+  } finally {
+    owner.off('dialog', onDialog);
+    await owner.unroute('**/api/marketing/ad-ops/review');
+    await owner.setViewportSize({ width: 1366, height: 900 });
+    await sql`delete from mkt_ad_suggestions where tenant = 'default' and run_id = ${run}`;
+    await sql`delete from mkt_ad_accounts where id = ${acc.id}`; // 설정 기록·성과는 함께 지워짐 — 뒤 단계(광고 성과 합계)가 이 숫자를 보지 않게
+  }
+}
