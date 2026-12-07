@@ -305,4 +305,39 @@ describe('#239 광고 반복 검수', () => {
     assert.equal((await sql`select count(*)::int n from notifications where user_id = ${ctx.ownerId} and title ~ '^광고 주간 보고 '`)[0].n, 1, '주 한 번');
     assert.equal((await sql`select count(*)::int n from mkt_ad_suggestions where tenant = 'default' and period = 'month' and run_id is not null`)[0].n > 0, true);
   });
+
+  test('⑥ 데스크톱 12/08: 하루 예산 합 × 그 달 날 수 > 월 계획 × 기준(화면에서) → 계획에 맞춰 내림 제안(추적 약해도 확인 필요 아님) · 설정 기록 시작일 · AI 비용 원', async () => {
+    const wv = await ctx.owner.ok('GET', '/api/marketing/ad-ops/watch');
+    assert.equal(wv.settings.overRatio, 1.5); assert.equal(wv.defaults.overRatio, 1.5);
+    assert.equal((await ctx.owner.req('PUT', '/api/marketing/ad-ops/watch', { overRatio: 0.5 })).status, 400, '1배 미만은 안 됨');
+    assert.equal((await ctx.staffA.client.req('PUT', '/api/marketing/ad-ops/watch', { overRatio: 2 })).status, 403, '기준은 관리자');
+    const [w] = await sql`select vals from mkt_ad_setting_log where tenant = 'default' and level = 'campaign' and key = 'cmp-w' and day <= ${today}::date order by day desc, id desc limit 1`;
+    const D = Number(w.vals.dailyBudget); assert.ok(D > 0, JSON.stringify(w.vals));
+    const days = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate();
+    const plan = Math.floor((D * days) / 2 / 10000) * 10000 || 10000; // 하루 예산 합 × 날 수 의 절반 이하 → 2배 넘음
+    await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { brandPlans: { [H]: plan } });
+    await ctx.owner.ok('POST', '/api/marketing/ad-ops/review', { period: 'week' });
+    let v = await ctx.owner.ok('GET', '/api/marketing/ad-ops/review');
+    const wk = v.suggestions.filter((s) => s.status === 'open' && s.period === 'week'); // 월간 열린 제안(⑤ 정기 실행)은 따로 남아 있음
+    const fit = wk.filter((s) => /^하루 예산이 월 계획보다 큼: /.test(s.title));
+    assert.equal(fit.length, 1, JSON.stringify(wk.map((s) => s.title)));
+    const p = Math.max(50, Math.floor(plan / days / 10) * 10);
+    assert.deepEqual([fit[0].campaign_id, fit[0].target, fit[0].current_value, fit[0].proposed_value, fit[0].need_check, fit[0].confidence, fit[0].money_up, fit[0].applyable], ['cmp-w', 'budget', D, p, false, 'mid', false, true]);
+    assert.match(fit[0].reason, new RegExp(`하루 예산 합 ${D.toLocaleString('ko-KR')}원 × ${days}일`)); assert.match(fit[0].reason, /계획이 틀렸으면 \[보류\]/);
+    assert.ok(fit[0].evidence.some((e) => e === `월 계획 ${plan.toLocaleString('ko-KR')}원 = 하루 약 ${Math.round(plan / days).toLocaleString('ko-KR')}원`), JSON.stringify(fit[0].evidence));
+    assert.ok(!wk.some((s) => s.target === 'brand_plan' && s.brand_name === '가온링크'), '예산이 계획보다 큰 사업은 계획 내림 제안과 엇갈리지 않음');
+    assert.ok(!wk.some((s) => s.campaign_id === 'cmp-w' && s.target === 'budget' && s.id !== fit[0].id), '같은 캠페인 하루 예산 제안은 하나만');
+    // 설정 기록 시작일 · AI 비용 원(서버 환율)
+    const [f] = await sql`select min(day)::text d from mkt_ad_setting_log where tenant = 'default' and level in ('campaign', 'adgroup')`;
+    assert.equal(v.settingsFrom, f.d); assert.ok(v.usdKrw > 0);
+    assert.equal(v.aiMonth.krw, Math.round(v.aiMonth.usd * v.usdKrw));
+    // 기준을 높이면(10배) 제안 없음
+    await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { overRatio: 10 });
+    assert.equal((await ctx.owner.ok('GET', '/api/marketing/ad-ops/watch')).settings.overRatio, 10);
+    await ctx.owner.ok('POST', '/api/marketing/ad-ops/review', { period: 'week' });
+    v = await ctx.owner.ok('GET', '/api/marketing/ad-ops/review');
+    assert.ok(!v.suggestions.some((s) => s.status === 'open' && s.period === 'week' && /^하루 예산이 월 계획보다 큼: /.test(s.title)), '기준 안이면 제안 없음');
+    const other = await ctx.owner.ok('GET', '/api/marketing/ad-ops/watch');
+    assert.equal(other.settings.brandPlans[H], plan, '기준을 고쳐도 월 계획은 그대로');
+  });
 });

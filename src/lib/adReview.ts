@@ -152,7 +152,8 @@ function materialText(M: Mat) {
   L.push(`[문의 추적] 광고 키워드를 아는 문의·신청 ${c.tracking.coverage ?? '알 수 없음'}% · 사이트 단추 기록 ${c.tracking.beacon ? '있음' : '없음'} · 네이버 자동 추적 주소 기록 ${c.tracking.naverIds ? '있음' : '없음'} · 광고 키워드 적힌 전화 ${c.tracking.calls ? '있음' : '없음'}`);
   for (const b of c.brands) {
     const rows = M.brandWins.map((bw) => bw.rows.find((x) => x.brandId === b.brandId));
-    L.push(`[사업 ${b.name}] 월 계획 ${b.plan ? won(b.plan) : '없음'} · 이번 달 ${won(b.mtd)}${b.planPct != null ? `(${b.planPct}%)` : ''} · 기간별(비용/클릭/문의·신청): ${rows.map((r, i) => `${W[i].label} ${won(r?.cost ?? 0)}/${r?.clicks ?? 0}/${r?.leads ?? 0}`).join(' · ')}`);
+    const D = M.camps.filter((x) => x.brandId === b.brandId && x.provider === 'naver' && x.read && x.on !== false && (x.dailyBudget ?? 0) > 0).reduce((a, x) => a + x.dailyBudget!, 0);
+    L.push(`[사업 ${b.name}] 월 계획 ${b.plan ? won(b.plan) : '없음'} · 이번 달 ${won(b.mtd)}${b.planPct != null ? `(${b.planPct}%)` : ''} · 켜진 네이버 캠페인 하루 예산 합 ${D ? `${won(D)}(× 그 달 날 수 = ${won(D * daysIn(M.today.slice(0, 7)))})` : '없음·읽지 못함'} · 기간별(비용/클릭/문의·신청): ${rows.map((r, i) => `${W[i].label} ${won(r?.cost ?? 0)}/${r?.clicks ?? 0}/${r?.leads ?? 0}`).join(' · ')}`);
   }
   for (const x of M.camps) {
     const g = x.groups.filter((y) => y.bidAmt != null);
@@ -171,7 +172,8 @@ function materialText(M: Mat) {
 
 // ---------------- 제안 만들기·확인 ----------------
 type Sug = { source: 'ai' | 'rule'; brandId: string | null; brandName: string; accountId: string | null; campaignId: string; campaignName: string; planId: string | null; target: Target; targetIds: string[];
-  current: number | null; proposed: number | null; title: string; reason: string; evidence: string[]; expected: string; confidence: Conf; needCheck: boolean; moneyUp: boolean };
+  current: number | null; proposed: number | null; title: string; reason: string; evidence: string[]; expected: string; confidence: Conf; needCheck: boolean; moneyUp: boolean;
+  planFit?: boolean }; // planFit: 월 계획에 맞춘 내림(문의 성과 판단이 아님 → 추적이 약해도 '확인 필요'로 내리지 않음, 저장 안 함)
 const trackingWeak = (M: Mat) => M.check.tracking.coverage === null || M.check.tracking.coverage < 50;
 const isDown = (s: Sug) => s.target === 'pause' || s.target === 'kw_pause' || ((s.target === 'group_bid' || s.target === 'budget') && s.proposed != null && s.current != null && s.proposed < s.current);
 
@@ -204,6 +206,25 @@ function ruleSuggestions(M: Mat): Sug[] {
     } else out.push({ ...base(x), planId: null, target: 'hold', targetIds: f.itemId ? [f.itemId] : [], current: k?.vals.bidAmt == null ? null : Number(k.vals.bidAmt), proposed: k?.vals.bidAmt == null ? null : Math.max(70, r10(Number(k.vals.bidAmt) * 0.8)),
       title: `키워드 입찰가 내림(네이버 광고 화면에서): ${kwName}`, reason: '키워드 자체 입찰가는 워크인에서 바꾸지 않습니다 — 네이버 광고 화면에서 약 20% 내려 보세요.', evidence: [f.detail], expected: '클릭 단가 감소', confidence: 'mid' });
   }
+  // ②-1 하루 예산이 월 계획보다 큼(데스크톱 12/08 마): 켜진 네이버 캠페인 하루 예산 합 × 그 달 날 수 > 월 계획 × overRatio → 계획 속도에 맞춰 하루 예산 내림(캠페인별 비율대로)
+  //      월 상한 자동 멈춤은 워크인 세팅안·가져온 캠페인만 — 연결 안 된 캠페인은 상한에 닿아도 멈추지 않으므로 이유에 적음
+  const ym = M.today.slice(0, 7); const days = daysIn(ym); const over = new Set<string>();
+  for (const b of c.brands) {
+    if (!b.plan || !b.brandId) continue;
+    const xs = M.camps.filter((x) => x.brandId === b.brandId && x.provider === 'naver' && x.read && x.on !== false && (x.dailyBudget ?? 0) > 0);
+    const D = xs.reduce((a, x) => a + x.dailyBudget!, 0);
+    if (!xs.length || D * days <= b.plan * st.overRatio) continue;
+    over.add(b.brandId); const perDay = b.plan / days;
+    for (const x of xs.sort((a, y) => y.dailyBudget! - a.dailyBudget!).slice(0, 3)) {
+      const p = Math.max(50, Math.floor((x.dailyBudget! * perDay) / D / 10) * 10); if (p >= x.dailyBudget!) continue;
+      out.push({ ...base(x), target: 'budget', targetIds: [], current: x.dailyBudget, proposed: p, planFit: true,
+        title: `하루 예산이 월 계획보다 큼: ${x.name} ${won(x.dailyBudget!)} → ${won(p)}`,
+        reason: `${b.name} 켜진 캠페인 하루 예산 합 ${won(D)} × ${days}일 = ${won(D * days)}로 월 계획 ${won(b.plan)}의 ${Math.round((D * days / b.plan) * 10) / 10}배입니다. 하루 예산을 계획에 맞춰 내리거나, 계획이 틀렸으면 [보류]하고 광고 점검 기준에서 월 계획을 고치세요.`
+          + (x.planId ? '' : ' 이 캠페인은 워크인에 연결 안 돼 회사 월 상한에 닿아도 자동으로 멈추지 않습니다.'),
+        evidence: [`켜진 캠페인 ${xs.length}개 하루 예산 합 ${won(D)}`, `월 계획 ${won(b.plan)} = 하루 약 ${won(perDay)}`, `이번 달 쓴 돈 ${won(b.mtd)}${b.planPct != null ? `(계획의 ${b.planPct}%)` : ''}`],
+        expected: `하루 최대 비용이 계획 속도(하루 약 ${won(perDay)})에 맞춰짐 — 실제 비용은 클릭에 따라 더 적을 수 있음`, confidence: 'mid' });
+    }
+  }
   // ③ 키워드 없는 캠페인(플레이스 등): 하루 예산 20% 내림(제한 없음이면 그룹 입찰가 20% 내림)
   for (const f of c.findings.filter((y) => y.kind === 'camp_no_lead')) {
     const x = camp(f.campaignId ?? ''); if (!x) continue;
@@ -219,7 +240,7 @@ function ruleSuggestions(M: Mat): Sug[] {
   // ④ 덜 쓰는 쪽: 예산에 막힌 캠페인이 있으면 하루 예산 올림(돈 늘어남 — 관리자), 없으면 사업 월 계획을 실제 속도에 맞춤
   const passed = Number(addDays(M.today, -1).slice(8, 10)) / daysIn(addDays(M.today, -1).slice(0, 7));
   for (const f of c.findings.filter((y) => y.kind === 'brand_under')) {
-    const b = c.brands.find((y) => y.brandId === f.brandId); if (!b?.plan) continue;
+    const b = c.brands.find((y) => y.brandId === f.brandId); if (!b?.plan || over.has(b.brandId!)) continue; // 예산이 계획보다 큰 사업은 ②-1 제안만(계획 내림·예산 올림과 엇갈리지 않게)
     const limited = M.camps.filter((x) => x.brandId === b.brandId && x.on !== false && x.statusReason === 'CAMPAIGN_LIMITED_BY_BUDGET' && x.dailyBudget);
     if (limited.length) for (const x of limited.slice(0, 2)) { const p = r10(x.dailyBudget! * 1.2);
       out.push({ ...base(x), target: 'budget', targetIds: [], current: x.dailyBudget, proposed: p, title: `하루 예산 올림: ${x.name} ${won(x.dailyBudget!)} → ${won(p)}`, reason: `${b.name}은(는) 계획보다 덜 쓰는데 이 캠페인은 하루 예산에 막혀 노출이 멈춥니다(네이버 상태: 예산 소진).`, evidence: [f.detail], expected: '노출 시간이 늘어 계획 속도에 가까워짐', confidence: 'mid' });
@@ -336,7 +357,7 @@ export async function runReview(t: string, period: Period, o: { now?: Date; acto
   const seen = new Set<string>(); const all: Sug[] = [];
   for (const s of [...(ai?.ok ?? []), ...rules]) { const k = sugKey(s); if (seen.has(k)) continue; seen.add(k); all.push(s); }
   const weak = trackingWeak(M);
-  for (const s of all) if (weak && isDown(s)) { s.needCheck = true; s.confidence = 'low'; }
+  for (const s of all) if (weak && isDown(s) && !s.planFit) { s.needCheck = true; s.confidence = 'low'; }
   if (weak && !all.some((s) => s.target === 'tracking')) all.unshift(rules.find((s) => s.target === 'tracking')!);
   const list = all.filter(Boolean).sort((a, b) => rankOf(a) - rankOf(b)).slice(0, 8);
   const W = M.wins[0]; const key = W.key; const runId = randomUUID();
@@ -444,11 +465,14 @@ export async function reviewView(u: SessionUser, q: z.infer<typeof reviewQuery>)
   const naver = camps.filter((c) => c.provider === 'naver');
   const [settingsOn] = await sql<{ d: string | null; n: number }[]>`select max(settings_on)::text as d, count(*)::int n from mkt_ad_accounts where tenant = ${t} and provider = 'naver' and status <> 'disconnected'`;
   const [usage] = await sql<{ usd: number; n: number }[]>`select coalesce(sum(cost_usd), 0)::float8 usd, count(*)::int n from ai_usage where tenant = ${t} and purpose = 'mkt_ads_review' and created_at >= date_trunc('month', now() at time zone 'Asia/Seoul') at time zone 'Asia/Seoul'`;
+  // 설정값 기록을 처음 쌓은 날(캠페인·그룹) — 그 전 기간 칸은 화면에서 비우고 '○/○부터 기록' 한 줄만(데스크톱 12/08 다)
+  const [first] = await sql<{ d: string | null }[]>`select min(day)::text as d from mkt_ad_setting_log where tenant = ${t} and level in ('campaign', 'adgroup')`;
+  const { usdKrwRate } = await import('./aiLimits'); const rate = usdKrwRate();
   return { period, periods: wins, canDecide, canEdit: isAdmin(u), brands, campaigns, changes: changes.slice(0, 40), suggestions, unlinked,
     tracking: { coverage: check.tracking.coverage, beacon: check.tracking.beacon, naverIds: check.tracking.naverIds, calls: check.tracking.calls, window: check.tracking.window,
       campaigns: naver.map((c) => ({ campaignId: c.campaignId, name: c.name, mode: c.trackingMode, on: c.on })) },
-    settingsOn: settingsOn?.d ?? null, naverAccounts: settingsOn?.n ?? 0, lastReview: row?.last_review ?? null, reviewWeek: row?.review_week ?? null, reviewMonth: row?.review_month ?? null,
-    review: { aiReview: st.aiReview, underElapsed: st.underElapsed, underRatio: st.underRatio, campCost: st.campCost }, aiMonth: { usd: Math.round(Number(usage?.usd ?? 0) * 10000) / 10000, runs: usage?.n ?? 0 },
+    settingsOn: settingsOn?.d ?? null, settingsFrom: first?.d ?? null, naverAccounts: settingsOn?.n ?? 0, lastReview: row?.last_review ?? null, usdKrw: rate, reviewWeek: row?.review_week ?? null, reviewMonth: row?.review_month ?? null,
+    review: { aiReview: st.aiReview, underElapsed: st.underElapsed, underRatio: st.underRatio, campCost: st.campCost }, aiMonth: { usd: Math.round(Number(usage?.usd ?? 0) * 10000) / 10000, krw: Math.round(Number(usage?.usd ?? 0) * rate), runs: usage?.n ?? 0 },
     schedule: '주간 = 월요일 아침 첫 정기 실행(지난 7일, 주간 보고 메일에 상위 3개) · 월간 = 매달 1일(지난달) · 적용 14일 뒤 결과는 매일 점검 때' };
 }
 

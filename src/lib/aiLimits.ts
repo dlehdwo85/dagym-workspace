@@ -25,7 +25,7 @@ export async function feelRates(sql: Sql = db()): Promise<Record<string, number>
   return out;
 }
 export type Feel = { label: string; n: number | null; unit: string; per: string };
-const usdKrwRate = () => Number(process.env.USD_KRW) || 1400;
+export const usdKrwRate = () => Number(process.env.USD_KRW) || 1400;
 const krw = (usd: number, rate: number) => `${Math.max(1, Math.round(usd * rate)).toLocaleString('ko-KR')}원`;
 /** 남은 $ → 체감 건수 */
 function feelOf(leftUsd: number | null, items: [string, number, string][], rate: number): Feel[] {
