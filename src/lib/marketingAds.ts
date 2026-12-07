@@ -272,6 +272,35 @@ export async function adsSyncDue() {
   return { synced: out.length, errors: out.filter((x) => 'error' in x).length };
 }
 
+/**
+ * #242 ④ 네이버 캠페인 상태를 오후 3시·저녁 8시(서울) 뒤 한 번씩 더 읽음 — 캠페인 목록 1번 요청(성과·그룹·키워드는 안 읽음), 광고는 바꾸지 않음.
+ * 새벽 성과 읽기 때는 하루 예산이 막 풀린 뒤라 늘 '정상'이어서 '예산 소진'(CAMPAIGN_LIMITED_BY_BUDGET)이 기록되지 않던 것.
+ * ADS_STATUS: 'off' 끔(시험 서버 기본) · 'any' 시각과 상관없이 정기 실행마다(그 시험만)
+ */
+export async function adsStatusDue(now = new Date()) {
+  const gate = process.env.ADS_STATUS ?? 'on';
+  if (gate === 'off') return { skipped: 'off' };
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', hour: 'numeric', hour12: false }).format(now)) % 24;
+  const slot = hour >= 20 ? 20 : hour >= 15 ? 15 : null;
+  if (gate !== 'any' && slot == null) return { skipped: 'hour' };
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(now);
+  const since = gate === 'any' ? now.toISOString() : new Date(`${day}T${String(slot).padStart(2, '0')}:00:00+09:00`).toISOString();
+  const due = await db()<Acc[]>`select id, tenant, provider, external_id, secret_enc from mkt_ad_accounts
+    where provider = 'naver' and status <> 'disconnected' and (status_read_at is null or status_read_at < ${since}::timestamptz) order by status_read_at nulls first limit 5`;
+  let read = 0, errors = 0;
+  for (const a of due) {
+    try {
+      const sec = a.secret_enc ? JSON.parse(decrypt(a.secret_enc)) : {};
+      const camps = ((await naver('/ncc/campaigns', sec, a.external_id)) ?? []) as any[];
+      await (await import('./adSettingsLog')).recordNaverStatus(a, camps, now); read++;
+    } catch (e) {
+      errors++; await logError('ads.status_read', e).catch(() => {});
+      await db()`update mkt_ad_accounts set status_read_at = now() where id = ${a.id}`; // 실패해도 이 시간대에 다시 붙잡지 않음(다음 시간대·새벽 읽기에서)
+    }
+  }
+  return { read, errors };
+}
+
 // ---------------- 화면·API ----------------
 function adminOnly(u: SessionUser) { if (!isAdmin(u)) throw forbidden('광고 계정 연결은 관리자가 합니다'); }
 

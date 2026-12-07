@@ -90,6 +90,14 @@ export async function recordNaverSettings(a: { id: string; tenant: string }, cam
   return { wrote };
 }
 
+/** #242 ④ 오후·저녁 상태 읽기(캠페인 목록 1번 요청): 캠페인 줄만 같은 규칙으로 기록 — 새벽엔 늘 '정상'이라 예산 소진(CAMPAIGN_LIMITED_BY_BUDGET)을 못 보던 것 */
+export async function recordNaverStatus(a: { id: string; tenant: string }, camps: any[], now = new Date()) {
+  const sql = db(); const day = todaySeoul(now);
+  const wrote = await write(sql, a.tenant, a.id, 'naver', naverRows(Array.isArray(camps) ? camps : [], { groups: [], keywords: [] }), day);
+  await sql`update mkt_ad_accounts set status_read_at = now() where id = ${a.id}`;
+  return { wrote };
+}
+
 /** 사업 월 계획·회사 월 상한(워크인 설정) 기록 — 매일 점검·설정 저장 때. 계획을 지운 사업은 plan 0 으로 */
 export async function recordPlanSettings(t: string, o: { actorId?: string | null; now?: Date } = {}) {
   const sql = db(); const day = todaySeoul(o.now ?? new Date());
@@ -102,6 +110,48 @@ export async function recordPlanSettings(t: string, o: { actorId?: string | null
     vals: { plan: Math.round(Number(plans[x.id]) || 0) } }));
   if (cap) rows.push({ level: 'company_cap', key: 'cap', campaign_id: '', campaign_name: '', adgroup_id: '', adgroup_name: '', item_name: '', brand_id: null, vals: { cap: Number(cap.monthly_cap) } });
   return { wrote: await write(sql, t, null, 'workin', rows, day, { by: 'settings', actorId: o.actorId ?? null }) };
+}
+
+/**
+ * #242 (가) 워크인에서 바꾼 값(하루 예산·켜기/끄기·그룹 입찰가·그룹 켜기/끄기)을 다음 네이버 읽기(아침)를 기다리지 않고 바로 기록 —
+ * 검수·제안이 방금 바꾼 값으로 셈. 그 캠페인·그룹의 마지막 기록보다 뒤의 변경만(이미 읽어 온 값이면 건너뜀), 값이 같으면 안 씀.
+ */
+export async function recordWorkinChanges(t: string, o: { planId?: string; now?: Date } = {}) {
+  const sql = db(); const day = todaySeoul(o.now ?? new Date());
+  const chg = await sql<{ id: string; kind: string; after: any; actor_id: string | null; created_at: string; account_id: string; campaign_id: string }[]>`
+    select c.id, c.kind, c.after, c.actor_id, c.created_at, p.account_id::text, p.external->>'campaignId' as campaign_id
+    from mkt_ad_changes c join mkt_ad_plans p on p.id = c.plan_id
+    where c.tenant = ${t} and p.provider = 'naver' and c.status = 'applied' and p.external->>'campaignId' is not null
+      and c.kind in ('budget', 'pause', 'enable', 'auto_pause', 'group_bid', 'group_pause', 'group_resume') and c.created_at > now() - interval '3 days'
+      ${o.planId ? sql`and c.plan_id = ${o.planId}` : sql``}
+    order by c.created_at, c.id`;
+  if (!chg.length) return 0;
+  const keys = [...new Set(chg.flatMap((c) => [c.campaign_id, ...(Array.isArray(c.after?.adgroups) ? c.after.adgroups.map((g: any) => String(g?.id ?? '')) : [])]))].filter(Boolean);
+  const last = await sql<{ level: Level; key: string; account_id: string | null; campaign_id: string; campaign_name: string; adgroup_id: string; adgroup_name: string; vals: Vals; created_at: string }[]>`
+    select distinct on (level, key) level, key, account_id::text, campaign_id, campaign_name, adgroup_id, adgroup_name, vals, created_at from mkt_ad_setting_log
+    where tenant = ${t} and level in ('campaign', 'adgroup') and key = any(${keys}) order by level, key, day desc, id desc`;
+  const prev = new Map(last.map((r) => [`${r.level}:${r.key}`, r]));
+  let wrote = 0;
+  const put = async (level: Level, key: string, patch: Vals, c: (typeof chg)[number]) => {
+    const p = prev.get(`${level}:${key}`); if (!p) return; // 첫 기록 전이면 아침 읽기에 맡김
+    if (new Date(c.created_at).getTime() <= new Date(p.created_at).getTime()) return; // 그 뒤 네이버에서 이미 읽어 옴
+    const vals: Vals = { ...p.vals, ...patch }; if (same(p.vals, vals)) return;
+    const [r] = await sql<{ created_at: string }[]>`insert into mkt_ad_setting_log (tenant, day, account_id, provider, level, key, campaign_id, campaign_name, adgroup_id, adgroup_name, item_name, brand_id, vals, prev, changed_by, change_id, actor_id)
+      values (${t}, ${day}::date, ${p.account_id ?? c.account_id}, 'naver', ${level}, ${key}, ${p.campaign_id}, ${p.campaign_name}, ${p.adgroup_id}, ${p.adgroup_name}, '', null, ${sql.json(vals as never)}, ${sql.json(p.vals as never)}, 'workin', ${c.id}, ${c.actor_id})
+      returning created_at`;
+    prev.set(`${level}:${key}`, { ...p, vals, created_at: r.created_at }); wrote++;
+  };
+  for (const c of chg) {
+    const a = c.after ?? {};
+    if (c.kind === 'budget' && a.dailyBudget != null && Number.isFinite(Number(a.dailyBudget))) await put('campaign', c.campaign_id, { dailyBudget: Number(a.dailyBudget) }, c);
+    else if (c.kind === 'pause' || c.kind === 'auto_pause' || c.kind === 'enable') await put('campaign', c.campaign_id, { on: c.kind === 'enable' }, c);
+    else if (Array.isArray(a.adgroups)) for (const g of a.adgroups) {
+      const id = String(g?.id ?? ''); if (!id) continue;
+      if (c.kind === 'group_bid' && Number.isFinite(Number(g?.bidAmt))) await put('adgroup', id, { bidAmt: Number(g.bidAmt) }, c);
+      else if (c.kind !== 'group_bid' && typeof g?.paused === 'boolean') await put('adgroup', id, { on: !g.paused }, c);
+    }
+  }
+  return wrote;
 }
 
 /** 그날(포함)까지의 마지막 값 — 기간 표의 '그 기간 끝 설정' */
@@ -118,4 +168,49 @@ export async function settingsChanges(t: string, from: string, to: string, limit
     select l.id::text, to_char(l.day, 'YYYY-MM-DD') as day, l.level, l.key, l.account_id, l.campaign_id, l.campaign_name, l.adgroup_name, l.item_name, l.brand_id, l.vals, l.prev, l.changed_by, u.name as actor_name
     from mkt_ad_setting_log l left join users u on u.id = l.actor_id where l.tenant = ${t} and l.prev is not null and l.changed_by <> 'status' and l.day between ${from}::date and ${to}::date
     order by l.day desc, l.id desc limit ${limit}`;
+}
+
+export type SettingChange = Awaited<ReturnType<typeof settingsChanges>>[number] & { pre?: boolean };
+
+/**
+ * #242 ⑤ 설정값 기록을 쌓기 전에 워크인 광고 집행 길로 바꾼 것(mkt_ad_changes) — 같은 모양의 '바뀐 기록'으로(pre: true).
+ * 그 계정의 첫 기록 뒤 변경은 기록 줄('workin')에 이미 있으므로 넣지 않음(두 번 안 셈).
+ */
+export async function workinChangesBeforeLog(t: string, from: string, to: string): Promise<SettingChange[]> {
+  const rows = await db()<{ id: string; day: string; kind: string; before: any; after: any; account_id: string; campaign_id: string; name: string; actor_name: string | null }[]>`
+    select c.id::text, to_char(c.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as day, c.kind, c.before, c.after, p.account_id::text, p.external->>'campaignId' as campaign_id, p.name, u.name as actor_name
+    from mkt_ad_changes c join mkt_ad_plans p on p.id = c.plan_id left join users u on u.id = c.actor_id
+    where c.tenant = ${t} and p.provider = 'naver' and c.status = 'applied' and c.kind in ('budget', 'group_bid', 'enable', 'pause', 'auto_pause', 'group_pause', 'group_resume')
+      and p.external->>'campaignId' is not null and (c.created_at at time zone 'Asia/Seoul')::date between ${from}::date and ${to}::date
+      and c.created_at < coalesce((select min(l.created_at) from mkt_ad_setting_log l where l.tenant = c.tenant and l.account_id = p.account_id and l.level in ('campaign', 'adgroup')), 'infinity'::timestamptz)
+    order by c.created_at desc limit 100`;
+  const out: SettingChange[] = [];
+  for (const r of rows) {
+    const base = { day: r.day, account_id: r.account_id, campaign_id: r.campaign_id, campaign_name: r.name, item_name: '', brand_id: null, changed_by: 'workin', actor_name: r.actor_name, pre: true };
+    if (r.kind === 'budget') out.push({ ...base, id: `chg-${r.id}`, level: 'campaign', key: r.campaign_id, adgroup_name: '', prev: { dailyBudget: n(r.before?.dailyBudget) }, vals: { dailyBudget: n(r.after?.dailyBudget) } });
+    else if (r.kind === 'enable' || r.kind === 'pause' || r.kind === 'auto_pause') out.push({ ...base, id: `chg-${r.id}`, level: 'campaign', key: r.campaign_id, adgroup_name: '', prev: { on: r.kind !== 'enable' }, vals: { on: r.kind === 'enable' } });
+    else {
+      const was = new Map(((r.before?.adgroups ?? []) as any[]).map((g) => [String(g?.id ?? ''), g]));
+      for (const g of (Array.isArray(r.after?.adgroups) ? r.after.adgroups : []) as any[]) {
+        const id = String(g?.id ?? ''); if (!id) continue;
+        const prev: Vals = r.kind === 'group_bid' ? { bidAmt: n(was.get(id)?.bidAmt) } : { on: r.kind === 'group_pause' };
+        const vals: Vals = r.kind === 'group_bid' ? { bidAmt: n(g?.bidAmt) } : { on: r.kind === 'group_resume' };
+        out.push({ ...base, id: `chg-${r.id}-${id}`, level: 'adgroup', key: id, adgroup_name: String(g?.name ?? was.get(id)?.name ?? '').slice(0, 200), prev, vals });
+      }
+    }
+  }
+  return out;
+}
+
+/** 바뀐 기록 + 기록 전 워크인 변경(최근 것부터) */
+export async function changesWithWorkin(t: string, from: string, to: string, limit = 200): Promise<SettingChange[]> {
+  const [a, b] = await Promise.all([settingsChanges(t, from, to, limit), workinChangesBeforeLog(t, from, to)]);
+  return [...a, ...b].sort((x, y) => (x.day < y.day ? 1 : x.day > y.day ? -1 : 0)).slice(0, limit);
+}
+
+/** #242 ③④ 캠페인 줄 날별 기록(상태만 바뀐 줄 포함) — 예산 소진을 본 날 · 하루 예산을 바꾼 날. hour = 기록한 서울 시각(새벽 읽기는 전날 상태) */
+export async function campaignDayLog(t: string, from: string, to: string) {
+  return db()<{ account_id: string; key: string; day: string; hour: number; vals: Vals; prev: Vals | null; changed_by: string }[]>`
+    select account_id::text, key, to_char(day, 'YYYY-MM-DD') as day, extract(hour from created_at at time zone 'Asia/Seoul')::int as hour, vals, prev, changed_by from mkt_ad_setting_log
+    where tenant = ${t} and level = 'campaign' and day between ${from}::date and ${to}::date order by day, id`;
 }
