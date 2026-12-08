@@ -23,6 +23,8 @@ export const GET = handler(async ({ req, user }) => {
   if (u.searchParams.get('kg2b') === 'probe') return { kg2bProbe: await (await import('@/lib/sales/collectors/kg2b')).kg2bProbe() };
   if (u.searchParams.get('kg2b') === 'listpreview') return { kg2bList: await (await import('@/lib/sales/collectors/kg2b')).previewKg2bList({ pages: Number(u.searchParams.get('pages')) || 8, days: Number(u.searchParams.get('days')) || 14 }) };
   if (u.searchParams.get('g2b') === 'nodl') return { g2bNoDeadline: await (await import('@/lib/sales/collectors/g2b')).g2bNoDeadline() }; // 259차: 입찰 마감이 API 에 없는 나라장터 공고 수
+  // B1(설계 2절): g2b=awards — 낙찰 목록(공사 포함)·개찰결과·개찰 완료·예비가격 칸 이름만 지금 물어 응답(저장 안 함 · 글자 값은 길이만) · day=YYYYMMDD(기본 사흘 전) · no=공고번호
+  if (u.searchParams.get('g2b') === 'awards' && (!no || /^[A-Za-z0-9]{6,24}(?:-\d{1,3})?$/.test(no))) return { g2bAwards: await (await import('@/lib/sales/collectors/g2b')).probeG2bAwards(u.searchParams.get('day'), no || null) };
   if (u.searchParams.get('g2b') === 'dates' && /^[A-Za-z0-9]{6,24}(?:-\d{1,3})?$/.test(no)) return { g2bDates: await (await import('@/lib/sales/collectors/g2b')).probeG2bDates(no) };
   // 대표 11/27(로컬 긴급 ④): 판정 규칙을 바꾼 뒤 한 번 돈 다시 판정의 결과 — 새로 관련이 된 공고(단지·마감·마감 전 여부)와 분류 빈 운영 공고 상세 읽기 수
   // 대표 11/27(로컬 9 '하루 몇 건 대상인지'): 공고문 본문 판정 대상 — 최근 14일 날짜별 제목 후보·관련 아님·분류 통과·분류 모름·읽음·올림

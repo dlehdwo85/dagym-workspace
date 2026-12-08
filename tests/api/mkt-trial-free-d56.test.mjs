@@ -21,8 +21,14 @@ before(async () => {
   T = { c, tenant: me.user.tenant, user: me.user.id };
   await sql`update tenants set signup_status = 'approved' where id = ${T.tenant}`;
   await sql`update tenant_subscriptions set status = 'trial', trial_ends_at = now() + interval '14 days' where tenant = ${T.tenant}`;
-  await ctx.owner.ok('PUT', `/api/platform/tenants/${T.tenant}/spaces`, { spaces: ['marketing'] });
-  await sql`update mkt_settings set plan_code = null, monthly_credits = null where tenant = ${T.tenant}`; // 크레딧 없는 새 고객사
+  // 운영자 '체험 시안 3건만(요금제는 체험 뒤)'으로 마케팅 열기 — 요금제 없이 열림(기본 베이직 자동 지정 안 함)
+  assert.equal((await ctx.owner.ok('GET', `/api/platform/tenants/${T.tenant}/detail`)).spaceBilling.trial, true);
+  const o = await ctx.owner.ok('PUT', `/api/platform/tenants/${T.tenant}/spaces`, { spaces: ['marketing'], mktPlan: 'trial' });
+  assert.equal(o.mktPlan, null);
+  assert.equal((await ctx.owner.ok('GET', `/api/platform/tenants/${T.tenant}/detail`)).spaceBilling.mktPlanCode, null);
+  assert.equal((await sql`select detail from audit_logs where action = 'platform.tenant_spaces' order by created_at desc limit 1`)[0].detail.mktPlan, 'trial');
+  assert.equal((await ctx.owner.req('PUT', `/api/platform/tenants/default/spaces`, { spaces: ['sales', 'marketing'], mktPlan: 'trial' })).status, 400, '우리 회사는 체험 열기 없음');
+  await sql`update mkt_settings set plan_code = null, monthly_credits = null where tenant = ${T.tenant}`; // 크레딧 없는 새 고객사(행이 있으면)
   process.env.DATABASE_URL = DB_URL;
   const jiti = jitiF(`${process.cwd()}/x.js`, { alias: { '@': `${process.cwd()}/src` }, esmResolve: true });
   M = jiti('./src/lib/mktAuto.ts'); P = jiti('./src/lib/mktPhotoGen.ts'); D = jiti('./src/lib/db.ts');
@@ -89,7 +95,7 @@ test('동시에 눌러도 3건을 넘지 않음 · 체험 끝·요금제가 생�
   assert.equal(await M.undecidedWhy(T.tenant, ids[0]), M.UNDECIDED_GEN);
   // 다시 체험 중 + 요금제가 생기면 → 요금제 한도(무료 셈 안 함)
   await sql`update tenant_subscriptions set trial_ends_at = now() + interval '3 days' where tenant = ${T.tenant}`;
-  await sql`update mkt_settings set plan_code = 'basic' where tenant = ${T.tenant}`;
+  await sql`insert into mkt_settings (tenant, plan_code) values (${T.tenant}, 'basic') on conflict (tenant) do update set plan_code = 'basic'`; // 체험으로 연 회사는 설정 줄이 없을 수 있음
   assert.equal(await M.trialFreeOf(T.tenant), null);
   assert.equal(await M.trialFreeClaim(T.tenant, ids[5]), null);
   assert.equal(await marks(), 3);

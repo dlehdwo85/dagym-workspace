@@ -20,6 +20,7 @@ export async function landing({ browser, owner, BASE, SHOTS }) {
   assert.equal(await p.locator('header nav a', { hasText: '기능' }).getAttribute('href'), '#features');
   assert.equal(await feats.getByTestId('landing-feature-ai').locator('a').getAttribute('href'), '#ai'); assert.equal(await p.locator('#ai').count(), 1);
   assert.match(await p.getByTestId('pricing').innerText(), /14일 무료 체험[\s\S]*0원/); assert.equal(await p.getByTestId('pricing').getByText(/베이직|스탠다드|프로/).count(), 0, '요금은 14일 체험만');
+  assert.match(await p.getByTestId('pricing-mkt-trial').innerText(), /14일 체험 중 시안 3건 무료 · 이후 요금은 상담 후 안내/); // D-58 숫자 금액 없이
   // 상용화 B3: 체험 뒤 업무 요금표만 공개(고객 결제 화면과 같은 구간 데이터) · 영업·마케팅 금액은 없음(상담 후 견적)
   const wp = p.getByTestId('landing-work-price'); await wp.waitFor();
   assert.match(await wp.innerText(), /부가세 포함/); assert.match(await wp.innerText(), /1~5인[\s\S]*22,000원[\s\S]*18,000원/); assert.match(await wp.innerText(), /51인~[\s\S]*1인 5,000원[\s\S]*1인 4,000원/); // #1161

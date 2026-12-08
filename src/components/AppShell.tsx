@@ -39,7 +39,7 @@ import { PermissionIntro } from './PermissionIntro';
 import { CommandPalette } from './CommandPalette';
 import { VoiceAddTask } from './VoiceAddTask';
 
-type NavItem = { href: string; label: string; icon: LucideIcon; group?: string };
+type NavItem = { href: string; label: string; icon: LucideIcon; group?: string; /** 나1: 새 고객사 마케팅 메뉴 — '더 보기'로 접힌 줄 */ more?: boolean };
 /** 워크인(WORKIN_V2) 사이드바: 홈 · 업무(본사 전체) · 프로젝트 · 캘린더 · 알림 + 관리 묶음. 숨긴 화면(현장 신고 QR·자동화·현장 비교 등)은 코드·주소는 남겨 둔다 */
 /** 대표 10/24 저녁(#567): 업무 공간에만 딸린 화면 — 여기로 갈 때만 업무 공간으로 바뀜('/' 홈 포함). 공통(업무·캘린더·알림·메시지·자료실·연락처·공지·AI)·관리·설정·견적서 등 나머지는 지금 공간 유지 */
 const WORK_PATHS = ['/projects', '/reports', '/branch-reports', '/approvals', '/templates', '/workload', '/automations', '/insights', '/forms', '/teams'];
@@ -157,10 +157,11 @@ export function AppShell({ session, children }: { session: Sess; children: React
     return () => { ro?.disconnect(); window.removeEventListener('resize', fit); root.style.removeProperty('--band'); };
   }, [session.tenant?.trial?.readOnly, session.tenant?.trial?.daysLeft, session.tenant?.billingLock, inApp]);
   const [adminOpen, setAdminOpen] = useState(true);
+  const [mktMore, setMktMore] = useState(false); // 나1: 새 고객사 마케팅 메뉴 '더 보기' 펼침(기기마다 기억)
   const [search, setSearch] = useState('');
   const [pushAsk, setPushAsk] = useState(false);
   useEffect(() => { const h = () => setPushAsk(true); window.addEventListener('wos-push-ask', h); return () => window.removeEventListener('wos-push-ask', h); }, []);
-  useEffect(() => { setCollapsed(readPref('wos_nav_collapsed') === '1'); setAdminOpen(readPref('wos_nav_admin') !== '0'); }, []);
+  useEffect(() => { setCollapsed(readPref('wos_nav_collapsed') === '1'); setAdminOpen(readPref('wos_nav_admin') !== '0'); setMktMore(readPref('wos_nav_mkt_more') === '1'); }, []);
   const pending = useOutboxCount();
   const admin = isAdminRole(session.user.role);
   // V41 공간: 지금 공간(주소로) · 들어갈 수 있는 공간 · 전환(마지막 공간 기억)
@@ -260,7 +261,11 @@ export function AppShell({ session, children }: { session: Sess; children: React
     { href: '/s/marketing/ads', label: '광고 성과', icon: BarChart3, group: '성과' }, { href: '/s/marketing/ad-ops', label: '광고 집행', icon: Rocket, group: '성과' }, { href: '/s/marketing/sites', label: '사이트별 집계', icon: Globe, group: '성과' }, { href: '/s/marketing/calls', label: '전화 문의', icon: Phone, group: '성과' }, ...(admin ? [{ href: '/s/marketing/report', label: '월간 보고', icon: FileBarChart, group: '성과' }] : []),
     ...(session.user.platformAdmin ? [{ href: '/s/marketing/history', label: '이전 요청 기록', icon: History, group: '설정' }] : []) /* 로컬 10/19: 예전 운영실 이관 기록은 플랫폼 관리자만(고객 화면에 없음) */] : [];
   // #185(대표 12/04 메뉴 대/소분류): 영업 메뉴 소분류 — [영업] 홈…지원사업 / [영업 설정] 데이터 설정. 마케팅은 #481 묶음(계획·제작·게시·성과·설정) 그대로
-  const spaceNav: NavItem[] = space === 'sales' ? spaceNav0.map((n) => ({ ...n, group: n.href === '/s/sales/sources' ? '영업 설정' : '영업' })) : spaceNav0;
+  // 나1(MKT_START_BIDPRICE_DESIGN 1절): 새 고객사(다짐·시연 회사 아님) 마케팅 메뉴 — 홈 + 시안(승인함)·캘린더·연결·성과 4개 먼저, 나머지는 '더 보기'로 접음(주소·순서 그대로). 다짐은 그대로
+  const MKT_TOP = ['/s/marketing/approvals', '/s/marketing/calendar', '/s/marketing/connections', '/s/marketing/ads'];
+  const spaceNav: NavItem[] = space === 'sales' ? spaceNav0.map((n) => ({ ...n, group: n.href === '/s/sales/sources' ? '영업 설정' : '영업' }))
+    : space === 'marketing' && session.tenant && !session.tenant.internal ? [spaceNav0[0], ...MKT_TOP.map((h) => spaceNav0.find((n) => n.href === h)).filter((n): n is NavItem => !!n).map((n) => ({ ...n, group: '자주 쓰는 메뉴' })),
+      ...spaceNav0.slice(1).filter((n) => !MKT_TOP.includes(n.href)).map((n) => ({ ...n, more: true }))] : spaceNav0;
 
   const commonNav: NavItem[] = [{ href: '/tasks', label: '업무', icon: CircleCheck }, { href: '/calendar', label: '캘린더', icon: CalendarDays }, { href: '/messages', label: '메시지', icon: MessageCircle }, { href: '/mail/outbox', label: '보낸 메일', icon: Send },
     ...(session.features.library ? [{ href: `/library?space=${space}`, label: '자료실', icon: Library }] : []), ...(session.features.ai ? [{ href: `/assistant?space=${space}`, label: aiName(space), icon: MessageSquareText }] : [])];
@@ -445,6 +450,10 @@ export function AppShell({ session, children }: { session: Sess; children: React
     );
   };
   /** 사이드바 한 줄 — 알림·메시지는 안 읽은 수, 나머지는 그 메뉴 영역 숫자(#1171) */
+  // 나1: '더 보기' 접힘 — 접힌 메뉴의 숫자 합을 머리에 · 지금 연 화면이 접힌 메뉴면 펼쳐 보임
+  const moreItems = spaceNav.filter((n) => n.more);
+  const moreBadge = moreItems.reduce((a, n) => a + menuBadge(n.href), 0);
+  const mktOpen = mktMore || moreItems.some((n) => active(n.href));
   const navRow = (n: NavItem) => (n.href === '/notifications' ? navLink(n, unread) : n.href === '/messages' ? navLink(n, chatUnread) : navLink(n, menuBadge(n.href), true, menuDot(n.href)));
 
   return (
@@ -513,9 +522,14 @@ export function AppShell({ session, children }: { session: Sess; children: React
             {(v3 ? (space === 'work' ? [] : spaceNav) : space === 'work' ? nav : [...spaceNav, ...commonNav]).map((n, k) => (
               <div key={n.href}>
                 {/* 로컬 검수 10/19 → #481(대표 10/23): 마케팅 메뉴 묶음 계획·제작·게시·성과·설정 · #185: 영업 묶음 영업·영업 설정 */}
+                {n.more && !spaceNav[k - 1]?.more && !collapsed && <button type="button" onClick={() => setMktMore((v) => { writePref('wos_nav_mkt_more', v ? '0' : '1'); return !v; })} aria-expanded={mktOpen} data-testid="nav-mkt-more"
+                  className="mt-1 flex h-8 w-full items-center gap-1.5 rounded-input px-2.5 text-[13px] text-ink-2 hover:bg-slate-100 hover:text-ink">
+                  <ChevronDown className={cx('size-3.5 shrink-0 transition-transform', !mktOpen && '-rotate-90')} aria-hidden /><span className="flex-1 text-left">더 보기 <span className="text-slate-400">{moreItems.length}</span></span>
+                  {!mktOpen && moreBadge > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-[11px] font-semibold text-white" data-testid="nav-mkt-more-badge">{moreBadge}</span>}</button>}
+                {n.more && !mktOpen && !collapsed ? null : <>
                 {k < spaceNav.length && n.group && n.group !== spaceNav[k - 1]?.group && <div className={cx(GROUP_HEAD, collapsed && 'sr-only')} data-testid="nav-group">{n.group}</div>}
                 {!v3 && space !== 'work' && k === spaceNav.length && <div className={cx('px-2.5 pb-1 pt-3 text-[11px] font-semibold text-slate-400', collapsed && 'sr-only')} data-testid="nav-common">공통</div>}
-                {navRow(n)}
+                {navRow(n)}</>}
                 {/* 즐겨찾는 프로젝트는 "프로젝트" 바로 아래 */}
                 {n.href === '/projects' && !collapsed && favorites.length > 0 && (
                   <div className="mb-1 ml-4 mt-0.5 space-y-0.5 border-l border-line pl-2">
