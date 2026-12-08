@@ -649,7 +649,7 @@ export type PhotoRecordRow = { where: string; id: string | null; title: string |
 /** #174: 작은 원본이면 긴 변(px) */
 const smallOf = (v: unknown) => { const n = photoLongOf(v); return n !== null && n < SMALL_LONG ? { small: n } : {}; };
 /** #229 viewer = 보는 사람 — 참고 사진 이름·링크는 그 사람이 열 수 있는 자료만(없으면 이름 없이 '볼 권한 없음') */
-export async function photoRecord(tenant: string, q: any, contentId?: string, viewer?: SessionUser | null): Promise<PhotoRecordRow[] | null> {
+export async function photoRecord(tenant: string, q: any, contentId?: string, viewer?: SessionUser | null, version?: number): Promise<PhotoRecordRow[] | null> {
   const vis = q?.visual;
   const scenes = contentId ? await sceneRecord(tenant, contentId).catch(() => []) : [];
   if (!vis || vis.by !== 'server') return scenes.length ? scenes : null;
@@ -702,7 +702,8 @@ export async function photoRecord(tenant: string, q: any, contentId?: string, vi
   bodyIds.forEach((id, k) => { const f = info.get(id); if (f && f.source !== 'ai') out.push(row(`본문 사진 ${k + 1}`, id, id in bodyGen ? genWhy(bodyGen[id], id) : f.source === 'ai_ref' ? '실사가 다 쓰여 전에 생성한 사진(실사 참고)' : '블로그 본문 — 원고가 장면 순서로 고른 실사', [], false, id in bodyGen ? bodyGen[id] : null)); });
   // 329차: AI 사진·글 대조 결과를 칸마다 '까닭' 뒤에 — 맞음/무난함/안 맞음(근거)
   const audit = q?.photoAudit; const VL: Record<string, string> = { ok: '맞음', weak: '무난함', mismatch: '안 맞음' };
-  if (audit && Array.isArray(audit.rows)) { const by = new Map((audit.rows as { where: string; verdict: string; why?: string }[]).map((x) => [x.where, x])); for (const r of out) { const a = by.get(r.where); if (a) r.why = `${r.why} · AI 대조: ${VL[a.verdict] ?? a.verdict}${a.why ? `(${a.why})` : ''}`; } }
+  // #257(데스크톱 12/08: c1d60e88 새 판(v12)인데 대조가 예전 'weak' 7개 그대로): 대조 결과가 지금 판 것이 아니면 칸에 붙이지 않음(정기 실행이 새 판을 다시 대조)
+  if (audit && Array.isArray(audit.rows) && (version == null || audit.version == null || Number(audit.version) === version)) { const by = new Map((audit.rows as { where: string; verdict: string; why?: string }[]).map((x) => [x.where, x])); for (const r of out) { const a = by.get(r.where); if (a) r.why = `${r.why} · AI 대조: ${VL[a.verdict] ?? a.verdict}${a.why ? `(${a.why})` : ''}`; } }
   for (const r of out) if (r.fix.includes(FACE_FIX)) r.face = 'masked';
   return [...out, ...scenes];
 }
@@ -1107,7 +1108,7 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
     const shotBuf = !photo && p.screen ? (await libBytes(c.tenant, p.screen, /^image\//).catch(() => null))?.data ?? null : null;
     if (p.screen && !shotBuf) { delete p.screen; delete p.shot; if (!panel && p.role !== 'cta') p.card = true; }
     const asCard = !panel && !photo && !shotBuf && !back && p.role !== 'cta' && (!!p.card || p.need === 'gen' || p.need === 'capture'); // #235 글 카드(빈 장을 빼지 않음)
-    let png: Buffer;
+    let png: Buffer; let ctaCard = false;
     if (!panel && shotBuf) {
       const wide = p.shot === 'wide';
       png = await F.renderFeed({ t: wide ? 'laptop' : 'phone', kit, brand, H, h: F.hintsOf({ head: p.title, sub: p.body, title: '', body: '', card: null, kit }), photo: null, photos: [], screen: wide ? null : shotBuf, screenWide: wide ? shotBuf : null, logo, font, set: F.EVENT_SETS[F.hash(c.id) % F.EVENT_SETS.length] });
@@ -1119,9 +1120,13 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
       delete p.back;
       png = await F.renderPanelPage({ kind, tone: kind === 'compare' ? 'dark' : kind === 'cta' ? 'light' : k % 2 ? 'dark' : 'light', page: `${pad2(k + 2)} / ${pad2(n)}`, title: p.title, body: p.body,
         photo: photo ? fx?.data ?? photo.data : null, screen: shotBuf, left: pc?.left, right: pc?.right, points: pc?.points ?? [] }, { kit, brand, font, H });
+    } else if (p.role === 'cta' && !photo && !back) {
+      // #257(데스크톱 12/08: 피드 끝 장이 검정 바탕 + 작은 글자뿐 — 대표 '글자뿐 금지'): 깔 사진이 하나도 없는 행동 장은 단색 검정 대신 브랜드 키트 문의 장(포인트 색 큰 제목 + 앞 장 요점 3칸 + 문의 띠)
+      const pts = pages.filter((q, j) => j !== k && q.role !== 'cta' && q.title).map((q) => q.title).slice(0, 3);
+      png = await F.renderPanelPage({ kind: 'cta', tone: 'light', page: `${pad2(k + 2)} / ${pad2(n)}`, title: p.title, body: p.body, photo: null, points: pts }, { kit, brand, font, H }); ctaCard = true;
     } else png = await D.drawSlide({ kind: p.role === 'cta' ? 'cta' : 'body', title: p.title, body: p.body, rows: [], imagePlan: '', imageId: p.photoId ?? null }, k + 1, n, { template: 'bold', color, brand, keyword: '', logo, font, height: H, backdrop: back }, fx?.data ?? null);
     const f = await saveGeneratedFile(actor, { fileName: `${safe}_${story ? '스토리' : '피드'} ${k + 2}of${n}.jpg`, mime: 'image/jpeg', data: await D.toJpeg(png), title: `${safe} — ${story ? '프레임' : '카드'} ${k + 2}/${n}`, folder: '마케팅/자동 시안',
-      tags: ['자동 시안', ...(brand ? [brand] : [])], description: `서버 그리기(크레딧 0) · ${story ? '스토리 프레임' : '카드뉴스'} ${k + 2}/${n}${p.role === 'cta' ? ' · 행동 장' : ''}${p.back ? ' · 흐린 사진 바탕' : ''}${shotBuf ? ' · 화면 캡처' : ''}${asCard ? ' · 글 카드' : ''}${photo ? ` · 사진: ${photo.title}${p.scene ? '(영상 장면)' : ''}${p.gen ? '(AI 생성·실사 참고)' : ''}${p.fix?.length ? `(보정: ${fixText(p.fix)})` : ''}` : ''}`, source: 'ai', space: 'marketing', meta: { contentId: c.id, page: k + 2, of: n, role: p.role, kind: story ? 'story' : 'feed', photoId: p.photoId ?? null, ...(shotBuf ? { screenId: p.screen } : {}), ...(p.fix?.length ? { fix: p.fix } : {}) } });
+      tags: ['자동 시안', ...(brand ? [brand] : [])], description: `서버 그리기(크레딧 0) · ${story ? '스토리 프레임' : '카드뉴스'} ${k + 2}/${n}${p.role === 'cta' ? ' · 행동 장' : ''}${p.back ? ' · 흐린 사진 바탕' : ''}${shotBuf ? ' · 화면 캡처' : ''}${asCard ? ' · 글 카드' : ''}${ctaCard ? ' · 브랜드 문의 카드' : ''}${photo ? ` · 사진: ${photo.title}${p.scene ? '(영상 장면)' : ''}${p.gen ? '(AI 생성·실사 참고)' : ''}${p.fix?.length ? `(보정: ${fixText(p.fix)})` : ''}` : ''}`, source: 'ai', space: 'marketing', meta: { contentId: c.id, page: k + 2, of: n, role: p.role, kind: story ? 'story' : 'feed', photoId: p.photoId ?? null, ...(shotBuf ? { screenId: p.screen } : {}), ...(p.fix?.length ? { fix: p.fix } : {}) } });
     ids.push(f.id);
   }
   return ids;
@@ -1815,7 +1820,9 @@ async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boole
   if (act?.n) after.note += ` · 행동 장 ${act.n}장 흐린 사진 바탕으로`;
   // 321차(로컬 11/02 ①: 보류 글을 [다시 그리기] 하니 글자뿐 '번호 목록형' v7 — 대표 화면에 단색 표지가 또 보임): 다시 그리기에서 쓸 사진이 없어 글자뿐 표지가 되면
   //  새 버전을 붙이지 않고 지금 표지·상태 그대로(그린 파일은 지움) + 자료 요청 — 예전 표지 일괄 다시 그리기(redrawPlainForBrand)와 같은 규칙
-  if (opts.redraw && d.plain && plainCoverOf(c)) {
+  // #257(데스크톱 12/08 b46e6add·1cd10c3b: 표지에 쓸 사진이 없어 '건너뜀' → 장 다시 그리기까지 통째로 빠져 2장 그대로): 장을 다시 그린 피드(rebuilt)는
+  //  글자뿐 표지여도 새 판으로 붙임 — 표지는 단색 표지 사유로 수정 요청에 남고(visual.plain → [지금 만들기]가 표지를 생성 1장 자리로), 장은 3~5장
+  if (opts.redraw && d.plain && plainCoverOf(c) && !rebuilt) {
     await sql`update library_files set deleted_at = now() where id = ${d.fileId} and tenant = ${c.tenant}`.catch(() => {});
     const material = await (await import('./mktMaterials')).needMaterial(c).catch(() => null);
     await audit(sql, u.id, 'mkt.visual_redraw', 'mkt_content', id, { skipped: 'plain' }).catch(() => {});

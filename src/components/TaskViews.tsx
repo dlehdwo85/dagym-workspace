@@ -958,7 +958,7 @@ function ListHeader({ sortBy, onSort, compact, stuck, headRef }: { sortBy: SortK
       data-testid={compact ? 'group-col-header' : 'list-header'} aria-hidden={(!compact && !stuck) || undefined}>
       <span className="w-4 shrink-0" /><span className="w-[22px] shrink-0" />
       <H k="title" className="min-w-0 flex-1">업무 이름</H>
-      <H k="requester" className={cx('hidden shrink-0 min-[1440px]:block', COL.req)}>요청자</H>
+      <H k="requester" className={cx('hidden shrink-0 min-[1600px]:block', COL.req)}>요청자</H>
       <H k="priority" className={cx('shrink-0', COL.pri)}>우선순위</H>
       <H k="status" className={cx('shrink-0', COL.st)}>상태</H>
       <H k="due" className={cx('shrink-0', COL.due)}>마감일</H>
@@ -1462,15 +1462,16 @@ const ListRow = memo(function ListRow({ t, onPatch, onAck, handle, onMove, dragH
         )}
         {/* 점검 2026-10-16 ①: 1024px 미만(태블릿·좁은 창)은 휴대폰처럼 제목 두 줄 + 아래 줄에 상태·정보 — 고정 열에 제목이 눌리지 않게 */}
         {/* 대표 실기기(10/16): 휴대폰은 오른쪽 마감·담당 칸 때문에 제목이 절반 폭에서 줄바꿈 → 제목은 한 줄 전체 폭, 마감·담당은 아래 줄(상태 칩 옆) */}
-        {/* #256(대표 12/08 '노트북 화면에서 업무 이름이 안 보임'): 1024~1439(노트북 1280·1366·배율 125% 1536 미만)는 칩 칸(Meta)을 제목 아래 둘째 줄로 — 제목 줄은 칸 폭 전부.
-            1440 이상은 예전처럼 한 줄(제목 → 칩). 요청자 열도 1440부터 */}
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5 max-lg:contents min-[1440px]:flex-row min-[1440px]:items-center min-[1440px]:gap-3" data-testid="row-main">
-          <span className={cx('flex min-w-0 items-center gap-1.5 max-lg:basis-full lg:overflow-hidden min-[1440px]:min-w-[10rem] min-[1440px]:flex-1', sq && 'flex-wrap')} data-testid="row-title">{/* #255(대표 12/08 '업무 이름이 잘 안 보임'): 제목 칸이 남는 폭을 다 씀(예전 55% 상한 → 제목 잘리고 요청자 앞 빈칸). 오른쪽 칩 칸(Meta)은 제 폭만 쓰고 모자라면 줄바꿈 · 대표 11/26 겹침 금지: 넘치는 건 이 칸 안에서 잘림 — 제목은 최소 8rem */}
+        {/* #256(대표 12/08 '노트북 화면에서 업무 이름이 안 보임'): 1024~1599(노트북 1280·1366·1440·1536)는 칩 칸(Meta)을 제목 아래 둘째 줄로 — 제목 줄은 칸 폭 전부.
+            1600 이상은 예전처럼 한 줄(제목 → 칩). 요청자 열도 1600부터(#258 데스크톱 12/08: 1440 이 한 줄 + 요청자 열이라 20/83 잘림·가장 좁은 제목 128px)
+            #258(1280 입찰 칩이 '현설 …'·'입찰 …' 낱말 하나만 남게 잘림): 1600 미만 제목 줄은 높이 한 줄 고정 + 줄바꿈 — 제목 다음에 다 들어가지 않는 칩은 잘리지 않고 숨은 둘째 줄로(전체는 상세에서) */}
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 max-lg:contents min-[1600px]:flex-row min-[1600px]:items-center min-[1600px]:gap-3" data-testid="row-main">
+          <span className={cx('flex min-w-0 items-center gap-1.5 max-lg:basis-full lg:overflow-hidden min-[1600px]:min-w-[10rem] min-[1600px]:flex-1', sq ? 'flex-wrap' : 'lg:max-[1599px]:h-5 lg:max-[1599px]:flex-wrap lg:max-[1599px]:content-start')} data-testid="row-title">{/* #255(대표 12/08 '업무 이름이 잘 안 보임'): 제목 칸이 남는 폭을 다 씀(예전 55% 상한 → 제목 잘리고 요청자 앞 빈칸). 오른쪽 칩 칸(Meta)은 제 폭만 쓰고 모자라면 줄바꿈 · 대표 11/26 겹침 금지: 넘치는 건 이 칸 안에서 잘림 — 제목은 최소 8rem */}
             {/* 308차 #866: 공동 업무 줄은 우선순위 열 대신 높음·긴급만 제목 앞 깃발(보통·낮음은 안 보임) */}
             {collab && (t.priority === 'urgent' || t.priority === 'high') && <Flag className={cx('size-3.5 shrink-0', t.priority === 'urgent' ? 'fill-red-500 text-red-600' : 'fill-orange-400 text-orange-500')} aria-label={t.priority === 'urgent' ? '긴급' : '높음'} data-testid="row-pri-flag" />}
             <TypeIcon t={t} />
             {/* 대표(10/16): 제목은 한 줄 전체 폭·길면 … (두 줄은 목록이 길어져 눈이 피로) — 전체 제목은 줄을 눌러 상세에서 */}
-            <TaskLink id={t.id} className={cx('min-w-0 text-sm font-medium text-ink hover:text-accent-600 hover:underline lg:min-w-[min(16rem,72%)] min-[1440px]:min-w-[8rem]', sq ? 'line-clamp-2 whitespace-normal break-words' : 'truncate', t.status === 'done' && 'text-ink-3 line-through', myPartDone(t, user.id) && 'text-ink-3')}>{sq ? <Hi text={t.title} q={sq} /> : t.title}</TaskLink>
+            <TaskLink id={t.id} className={cx('min-w-0 text-sm font-medium text-ink hover:text-accent-600 hover:underline lg:min-w-[min(16rem,72%)] min-[1600px]:min-w-[8rem]', sq ? 'line-clamp-2 whitespace-normal break-words' : 'truncate', t.status === 'done' && 'text-ink-3 line-through', myPartDone(t, user.id) && 'text-ink-3')}>{sq ? <Hi text={t.title} q={sq} /> : t.title}</TaskLink>
             <CarriedBadge t={t} />
             <RowMarks t={t} tight={!!(t.sales_ref?.bidInfo || t.sales_ref?.kind === 'bid')} />
             {/* 380차 #1017(대표 11/07 '입찰과 본사 그리고 요청, 웹사이트, 문의, 다짐 표기를 없애고 현설과 입찰 마감'): 출처 칩(입찰·리드) 뺌 — 상세에 있음 */}
@@ -1480,17 +1481,17 @@ const ListRow = memo(function ListRow({ t, onPatch, onAck, handle, onMove, dragH
                 원천 목록에 정보가 없으면 '현설 공고문 확인'(396차 — K-apt 아닌 공고, 노트북 11/13 다올이음터). 예전엔 일시가 있을 때만 보여 '없음'·'공고문 참조' 업무는 칩이 없었음 */}
             {(t.sales_ref?.bidInfo || t.sales_ref?.kind === 'bid') && (() => { const bi = t.sales_ref.bidInfo; const b = bi?.briefing;
               if (b?.at) { const dd = daysTo(String(b.at)); return (
-                <span className={cx('shrink-0 rounded-full px-1.5 text-[10px] font-medium lg:min-w-[2.5rem] lg:shrink-[4] lg:truncate', dd < 0 ? 'bg-slate-100 text-ink-3' : dd <= 3 ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800')} data-testid="row-bid-briefing" data-kind="at" data-past={dd < 0 || undefined}
+                <span className={cx('shrink-0 rounded-full px-1.5 text-[10px] font-medium min-[1600px]:min-w-[2.5rem] min-[1600px]:shrink-[4] min-[1600px]:truncate', dd < 0 ? 'bg-slate-100 text-ink-3' : dd <= 3 ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800')} data-testid="row-bid-briefing" data-kind="at" data-past={dd < 0 || undefined}
                   title={`현장설명회${b.required ? '(필수)' : ''}${b.place ? ` · ${b.place}` : ''}`}>현설 {hourShort(String(b.at))}{b.required ? ' 필수' : ''}</span>); }
               const [label, kind, tone, tip] = bi?.briefingNone ? ['현설 없음', 'none', 'bg-slate-100 text-ink-2', '현장설명회 없음(원천 공고)']
                 : b?.kind === '공고문 참조' ? ['현설 공고문 참조', 'ref', 'bg-amber-50 text-amber-800', '현장설명회 여부·일시는 공고문에 — 공고문을 확인하세요']
                 : b?.kind === '필수' || b?.kind === '임의' ? [`현설 ${b.kind}`, 'kind', 'bg-amber-50 text-amber-800', `현장설명회 ${b.kind} — 일시는 공고문 확인`]
                 : ['현설 공고문 확인', 'unknown', 'bg-white text-ink-2 ring-1 ring-line', '원천 공고 목록에 현장설명회 정보가 없습니다(나라장터 등) — 공고문(첨부)에서 확인하세요. K-apt·KG2B 공고는 정기 실행이 다시 읽으면 바뀝니다'];
-              return <span className={cx('shrink-0 rounded-full px-1.5 text-[10px] font-medium lg:min-w-[2.5rem] lg:shrink-[4] lg:truncate', tone)} data-testid="row-bid-briefing" data-kind={kind} title={tip}>{label}</span>; })()}
+              return <span className={cx('shrink-0 rounded-full px-1.5 text-[10px] font-medium min-[1600px]:min-w-[2.5rem] min-[1600px]:shrink-[4] min-[1600px]:truncate', tone)} data-testid="row-bid-briefing" data-kind={kind} title={tip}>{label}</span>; })()}
             {t.sales_ref?.bidInfo?.deadline && (() => { const dd = daysTo(String(t.sales_ref.bidInfo.deadline)); return (
-              <span className={cx('shrink-0 rounded-full px-1.5 text-[10px] font-medium lg:min-w-[2.5rem] lg:shrink-[4] lg:truncate', dd < 0 ? 'bg-slate-100 text-ink-3' : 'bg-slate-100 text-ink-2')} data-testid="row-bid-close" title="입찰 마감(서류 제출)">입찰 마감 {hourShort(String(t.sales_ref.bidInfo.deadline))}</span>); })()}
-            {t.assigned_by_rule && <span className="shrink-0 rounded-full bg-violet-50 px-1.5 text-[10px] font-medium lg:min-w-[2.5rem] lg:shrink-[4] lg:truncate text-violet-800" title="담당자 지정 규칙으로 배정됨" data-testid="row-rule-badge">규칙 배정</span>}
-            {t.space && SPACE_META[t.space as 'sales' | 'marketing'] && !(collab && t.sales_ref?.kind) && <span className="shrink-0 rounded-full px-1.5 text-[10px] font-medium lg:min-w-[2.5rem] lg:shrink-[4] lg:truncate" style={{ background: SPACE_META[t.space as 'sales' | 'marketing'].soft, color: SPACE_META[t.space as 'sales' | 'marketing'].color }} data-testid="row-space">{SPACE_META[t.space as 'sales' | 'marketing'].short}</span>}
+              <span className={cx('shrink-0 rounded-full px-1.5 text-[10px] font-medium min-[1600px]:min-w-[2.5rem] min-[1600px]:shrink-[4] min-[1600px]:truncate', dd < 0 ? 'bg-slate-100 text-ink-3' : 'bg-slate-100 text-ink-2')} data-testid="row-bid-close" title="입찰 마감(서류 제출)">입찰 마감 {hourShort(String(t.sales_ref.bidInfo.deadline))}</span>); })()}
+            {t.assigned_by_rule && <span className="shrink-0 rounded-full bg-violet-50 px-1.5 text-[10px] font-medium min-[1600px]:min-w-[2.5rem] min-[1600px]:shrink-[4] min-[1600px]:truncate text-violet-800" title="담당자 지정 규칙으로 배정됨" data-testid="row-rule-badge">규칙 배정</span>}
+            {t.space && SPACE_META[t.space as 'sales' | 'marketing'] && !(collab && t.sales_ref?.kind) && <span className="shrink-0 rounded-full px-1.5 text-[10px] font-medium min-[1600px]:min-w-[2.5rem] min-[1600px]:shrink-[4] min-[1600px]:truncate" style={{ background: SPACE_META[t.space as 'sales' | 'marketing'].soft, color: SPACE_META[t.space as 'sales' | 'marketing'].color }} data-testid="row-space">{SPACE_META[t.space as 'sales' | 'marketing'].short}</span>}
             {/* 348차(대표 '아름까지만 검색해도 풀네임 다 보이게'): 어디에 맞았는지 한 줄 — 설명·댓글·체크리스트·첨부·하위 업무, 낱말 전체 */}
             {sq && t.match?.text && <span className="line-clamp-2 basis-full text-xs text-ink-2" data-testid="row-match">{t.match.in}: <Hi text={t.match.text} q={sq} /></span>}
           </span>
@@ -1499,7 +1500,7 @@ const ListRow = memo(function ListRow({ t, onPatch, onAck, handle, onMove, dragH
         {onAck && <Button size="sm" variant="secondary" onClick={() => onAck(t)} aria-label={`${t.title} 확인`}>확인</Button>}
         {/* 308차 #866(대표 '마감일·진행상황 위아래 정렬이 좌우로 깨져 보인다'): 오른쪽 열은 고정 폭·왼쪽 맞춤 — 공동 업무 줄은 요청자·우선순위 열 없이 [상태][마감][함께] */}
         {/* #255(대표 12/08 '요청자에 이름 직함만'): 얼굴·직함 배지 없이 '홍길동 팀장' 글자만, 길면 칸 안에서 … · 누르면 바꾸기 그대로 */}
-        {!collab && <span className={cx('hidden min-w-0 shrink-0 justify-start min-[1440px]:flex', COL.req)} data-testid="requester-cell"><AssigneePicker role="요청자" value={t.requested_by} name={t.requested_by_name} textOnly onChange={(v) => v && onPatch(t, { requestedById: v })} /></span>}
+        {!collab && <span className={cx('hidden min-w-0 shrink-0 justify-start min-[1600px]:flex', COL.req)} data-testid="requester-cell"><AssigneePicker role="요청자" value={t.requested_by} name={t.requested_by_name} textOnly onChange={(v) => v && onPatch(t, { requestedById: v })} /></span>}
         {!collab && <span className={cx('hidden shrink-0 justify-start lg:flex', COL.pri)} data-testid="priority-cell"><PriorityPicker value={t.priority} label={`${t.title} 우선순위`} onChange={(v) => onPatch(t, { priority: v })} /></span>}
         <span className={cx('hidden shrink-0 justify-start overflow-hidden lg:inline-flex', COL.st)} data-testid="status-cell"><StatusChip t={t} onPatch={onPatch} plain={collab} /></span>
         <DueEdit t={t} onPatch={onPatch} />
