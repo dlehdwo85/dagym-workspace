@@ -890,7 +890,7 @@ export async function repickBlogBody(c: Content, body: string, oldIds: string[],
  * 요청 C §3-1(대표 10/25 22:20 #644, 결정 15-11): 피드 = 카드뉴스 3~5장(표지 → 문제 → 해결 → 근거 → 행동) · 스토리 = 3~5프레임(질문 → 답 → 행동).
  * 표지 뒤 장은 원고 AI 의 slides/frames 로, 없으면(예전 글·형식 깨짐) 본문 줄로 만든다. 모두 서버가 브랜드 색 바탕(행동 장은 검정)으로 그림 — 크레딧 0
  */
-export type CardPage = { role: 'problem' | 'solution' | 'proof' | 'cta' | 'frame'; title: string; body: string; photoId?: string | null; rel?: 'weak'; pool?: number; fix?: string[]; scene?: boolean; gen?: boolean; ref?: string | null; back?: string | null;
+export type CardPage = { role: 'problem' | 'solution' | 'proof' | 'cta' | 'frame'; title: string; body: string; photoId?: string | null; rel?: 'weak'; pool?: number; fix?: string[]; scene?: boolean; gen?: boolean; ref?: string | null; back?: string | null; /** #259 사진 없는 행동 장을 브랜드 문의 카드로 그림 */ ctaCard?: boolean;
   /** 12/03 면 배치: hold = 글과 맞지만 다른 업체 이름이 보여 원본을 안 쓴 사진(보정본으로 이 자리에) · need 'gen' = 상황 장인데 맞는 실사가 없음(생성 사진 자리, 표시만) · text = 일부러 글·구조 장(사진 생성으로 채우지 않음) */
   hold?: string | null; holdWhy?: HoldWhy; need?: NeedKind; text?: boolean;
   /** #235 screen = 그 장에 넣은 앱·웹 화면 캡처(자료실 id) · shot = 캡처 모양(tall 휴대폰 · wide 노트북) · card = 맞는 사진이 없어 브랜드 색 글 카드(예전엔 장을 뺌) */
@@ -952,17 +952,20 @@ const safeTitle = (c: Pick<Content, 'title'>) => c.title.replace(/^\s*\[시험\]
  *  188차(대표 #695 '되도록 모든 화면에 실사'): 행동 장(카드뉴스 cta·스토리 마지막 행동 프레임 — 글자만 장)을 뺀 모든 장. 사진이 모자라면 있는 만큼(나머지는 색 바탕) */
 /** 310차 보완(로컬 11/01 운영: [다시 그리기]는 표지만 새로 그려 행동 장 '저장해 두세요'가 검정 단색 그대로): 사진 없는 행동 장(카드뉴스 cta·스토리 마지막 프레임)만
  *  같은 글·같은 사진으로 다시 그려 흐린 사진 바탕을 깖(AI 비용 0). 흐릴 사진이 하나도 없으면(표지·장 모두 사진 없음) 그대로 — 그런 글은 장 수 규칙으로 이미 보류 */
-export async function redrawActionPages(c: Content & { quality?: any }, pages: CardPage[], tail: string[], actor?: SessionUser | null): Promise<{ tail: string[]; pages: CardPage[]; n: number }> {
+export async function redrawActionPages(c: Content & { quality?: any }, pages: CardPage[], tail: string[], actor?: SessionUser | null): Promise<{ tail: string[]; pages: CardPage[]; n: number; cards?: number }> {
   const none = { tail, pages, n: 0 };
   if (!pages.length || pages.length !== tail.length) return none;
   const story = c.kind === 'story';
-  const idx = pages.map((p, k) => (!p.photoId && !p.back && (p.role === 'cta' || (story && k === pages.length - 1)) ? k : -1)).filter((k) => k >= 0);
-  if (!idx.length || !(pages.some((p) => p.photoId) || c.quality?.visual?.photoId)) return none;
+  const idx = pages.map((p, k) => (!p.photoId && !p.back && !p.ctaCard && (p.role === 'cta' || (story && k === pages.length - 1)) ? k : -1)).filter((k) => k >= 0);
+  // #259(데스크톱 12/08 워크인 a1e08f1c: 흐릴 사진이 없는 화면 브랜드는 검정 행동 장 그대로): 사진이 하나도 없어도 cta 장은 브랜드 문의 카드로 다시 그림
+  if (!idx.length || !(pages.some((p) => p.photoId) || c.quality?.visual?.photoId || idx.some((k) => pages[k].role === 'cta'))) return none;
   const copy: CardPage[] = pages.map((p) => ({ ...p }));
   const ids = await drawPages(c, copy, { actor, keep: true, only: new Set(idx) });
-  const done = idx.filter((k) => copy[k].back && ids[k]);
+  const done = idx.filter((k) => (copy[k].back || copy[k].ctaCard) && ids[k]);
+  const fresh = idx.filter((k) => ids[k] && !done.includes(k)); // 다시 그렸지만 여전히 단색이면 그 파일은 지움(예전 파일 그대로)
+  if (fresh.length) { const sql = db(); await sql`update library_files set deleted_at = now() where id in ${sql(fresh.map((k) => ids[k]))} and tenant = ${c.tenant}`.catch(() => {}); }
   if (!done.length) return none;
-  return { tail: tail.map((id, k) => (done.includes(k) ? ids[k] : id)), pages: copy.map((p, k) => (done.includes(k) ? p : pages[k])), n: done.length };
+  return { tail: tail.map((id, k) => (done.includes(k) ? ids[k] : id)), pages: copy.map((p, k) => (done.includes(k) ? p : pages[k])), n: done.length, cards: done.filter((k) => copy[k].ctaCard).length };
 }
 /** 303차 #869: drawPages 가 사진이 없어 뺀 장 수(그 pages 배열 기준) — 판 메모에 '사진 없는 장 n장 뺌' */
 const droppedPages = new WeakMap<CardPage[], number>();
@@ -1108,7 +1111,7 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
     const shotBuf = !photo && p.screen ? (await libBytes(c.tenant, p.screen, /^image\//).catch(() => null))?.data ?? null : null;
     if (p.screen && !shotBuf) { delete p.screen; delete p.shot; if (!panel && p.role !== 'cta') p.card = true; }
     const asCard = !panel && !photo && !shotBuf && !back && p.role !== 'cta' && (!!p.card || p.need === 'gen' || p.need === 'capture'); // #235 글 카드(빈 장을 빼지 않음)
-    let png: Buffer; let ctaCard = false;
+    let png: Buffer; let ctaCard = false; delete p.ctaCard;
     if (!panel && shotBuf) {
       const wide = p.shot === 'wide';
       png = await F.renderFeed({ t: wide ? 'laptop' : 'phone', kit, brand, H, h: F.hintsOf({ head: p.title, sub: p.body, title: '', body: '', card: null, kit }), photo: null, photos: [], screen: wide ? null : shotBuf, screenWide: wide ? shotBuf : null, logo, font, set: F.EVENT_SETS[F.hash(c.id) % F.EVENT_SETS.length] });
@@ -1127,6 +1130,7 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
     } else png = await D.drawSlide({ kind: p.role === 'cta' ? 'cta' : 'body', title: p.title, body: p.body, rows: [], imagePlan: '', imageId: p.photoId ?? null }, k + 1, n, { template: 'bold', color, brand, keyword: '', logo, font, height: H, backdrop: back }, fx?.data ?? null);
     const f = await saveGeneratedFile(actor, { fileName: `${safe}_${story ? '스토리' : '피드'} ${k + 2}of${n}.jpg`, mime: 'image/jpeg', data: await D.toJpeg(png), title: `${safe} — ${story ? '프레임' : '카드'} ${k + 2}/${n}`, folder: '마케팅/자동 시안',
       tags: ['자동 시안', ...(brand ? [brand] : [])], description: `서버 그리기(크레딧 0) · ${story ? '스토리 프레임' : '카드뉴스'} ${k + 2}/${n}${p.role === 'cta' ? ' · 행동 장' : ''}${p.back ? ' · 흐린 사진 바탕' : ''}${shotBuf ? ' · 화면 캡처' : ''}${asCard ? ' · 글 카드' : ''}${ctaCard ? ' · 브랜드 문의 카드' : ''}${photo ? ` · 사진: ${photo.title}${p.scene ? '(영상 장면)' : ''}${p.gen ? '(AI 생성·실사 참고)' : ''}${p.fix?.length ? `(보정: ${fixText(p.fix)})` : ''}` : ''}`, source: 'ai', space: 'marketing', meta: { contentId: c.id, page: k + 2, of: n, role: p.role, kind: story ? 'story' : 'feed', photoId: p.photoId ?? null, ...(shotBuf ? { screenId: p.screen } : {}), ...(p.fix?.length ? { fix: p.fix } : {}) } });
+    if (ctaCard) p.ctaCard = true;
     ids.push(f.id);
   }
   return ids;
@@ -1769,7 +1773,9 @@ export async function feedPreview(u: SessionUser, id: string, i: { feed?: import
 export async function makeVisualNow(u: SessionUser, id: string, opts: { redraw?: boolean; force?: boolean } = {}) {
   const M = await import('./mktManual'); // 대표 11/30 A: 사람이 누른 다시 그리기 — 일시정지여도 사진 생성 설정대로
   const r = await M.manualRun(() => makeVisualOnce(u, id, opts));
-  await M.manualRun(async () => (await import('./mktPhotoGen')).fillAfterManual(id)).catch(() => null);
+  // #259(데스크톱 12/08: [다시 그리기] 3건 뒤 크레딧 +13 = 사진 2장 — 응답은 '크레딧 0'): 다시 그리기(무료)는 생성을 시작하지 않음.
+  //  생성 자리는 [지금 만들기]·[빈 칸 채우기]·정기 실행(사진 생성 켬 + 자동 일시정지 아님)에서만 채움
+  if (!opts.redraw) await M.manualRun(async () => (await import('./mktPhotoGen')).fillAfterManual(id)).catch(() => null);
   return r;
 }
 async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boolean; force?: boolean }) {
@@ -1817,7 +1823,7 @@ async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boole
   const after = full ?? rebuilt ?? (opts.redraw && (v?.media_ids?.length ?? 0) > 1 ? { ids: [] as string[], note: '', pages: null } : await pagesAfterCover(c, v?.body ?? '', opts.redraw ? 1 : 1 + d.bodyIds.length, { actor: u, exclude: coverIds }));
   // 310차 보완: 다시 그리기도 행동 장(사진 없는 마지막 장)은 흐린 사진 바탕으로 — 나머지 장은 그대로
   const act = !full && !rebuilt && opts.redraw && (v?.media_ids?.length ?? 0) > 1 && Array.isArray(c.quality?.pages) ? await redrawActionPages(c, c.quality.pages as CardPage[], (v?.media_ids ?? []).slice(1).map(String), u).catch(() => null) : null;
-  if (act?.n) after.note += ` · 행동 장 ${act.n}장 흐린 사진 바탕으로`;
+  if (act?.n) after.note += act.cards ? ` · 행동 장 ${act.n}장 다시 그림(브랜드 문의 카드 ${act.cards}장${act.n > act.cards ? ` · 흐린 사진 바탕 ${act.n - act.cards}장` : ''})` : ` · 행동 장 ${act.n}장 흐린 사진 바탕으로`;
   // 321차(로컬 11/02 ①: 보류 글을 [다시 그리기] 하니 글자뿐 '번호 목록형' v7 — 대표 화면에 단색 표지가 또 보임): 다시 그리기에서 쓸 사진이 없어 글자뿐 표지가 되면
   //  새 버전을 붙이지 않고 지금 표지·상태 그대로(그린 파일은 지움) + 자료 요청 — 예전 표지 일괄 다시 그리기(redrawPlainForBrand)와 같은 규칙
   // #257(데스크톱 12/08 b46e6add·1cd10c3b: 표지에 쓸 사진이 없어 '건너뜀' → 장 다시 그리기까지 통째로 빠져 2장 그대로): 장을 다시 그린 피드(rebuilt)는

@@ -99,6 +99,30 @@ test('화면 브랜드: 표지 글과 맞는 캡처가 없으면 단색 표지 �
   assert.equal(c.quality.pages[0].screen, P.wCal, '표지에 안 쓴 캘린더 캡처는 장에');
 });
 
+test('#259 화면 브랜드 [다시 그리기]: 장 수가 맞아도 예전 검정 행동 장은 브랜드 문의 카드로 다시 그림(흐릴 사진이 없어도) · 한 번 그린 카드는 다시 안 그림', async () => {
+  const id = await content(P.work, '업무 등록을 한 번에 둘째', [
+    { role: 'problem', title: '아침마다 단톡방에서 지시가 묻혀요', body: '누가 무엇을 맡았는지 다시 물어봐야 합니다.' },
+    { role: 'solution', title: '캘린더로 팀 일정 공유', body: '캘린더에서 이번 주 일정을 함께 봅니다.' },
+    CTA,
+  ]);
+  await ctx.owner.ok('POST', `/api/marketing/contents/${id}/visual`, {});
+  const c0 = await now(id); const k = c0.quality.pages.findIndex((p) => p.role === 'cta');
+  assert.ok(k >= 0 && c0.quality.pages[k].ctaCard, `처음 그릴 때 행동 장 = 브랜드 문의 카드 — ${JSON.stringify(c0.quality.pages[k])}`);
+  // 예전(#258 전) 시안처럼: 행동 장에 카드 표시 없음(검정 단색으로 그려졌던 장)
+  await sql`update mkt_contents set quality = jsonb_set(quality, ${['pages', String(k)]}::text[], (quality->'pages'->${k}::int) - 'ctaCard') where id = ${id}`;
+  await ctx.owner.ok('POST', `/api/marketing/contents/${id}/visual`, { redraw: true });
+  const c1 = await now(id);
+  assert.match(c1.note, /행동 장 1장 다시 그림\(브랜드 문의 카드 1장\)/, c1.note);
+  assert.notEqual(c1.media_ids[k + 1], c0.media_ids[k + 1], '행동 장 파일이 새로');
+  assert.ok(c1.quality.pages[k].ctaCard && !c1.quality.pages[k].back);
+  const [f] = await sql`select description from library_files where id = ${c1.media_ids[k + 1]}`;
+  assert.match(f.description, /행동 장 · 브랜드 문의 카드/);
+  await ctx.owner.ok('POST', `/api/marketing/contents/${id}/visual`, { redraw: true });
+  const c2 = await now(id);
+  assert.doesNotMatch(c2.note, /행동 장 \d장/, '이미 카드인 행동 장은 그대로');
+  assert.equal(c2.media_ids[k + 1], c1.media_ids[k + 1]);
+});
+
 test('장면 브랜드(면 배치): 앱 이야기 표지 = 캡처를 사진 칸에(면 배치 그대로) · 기기 장은 실사 · 생성 꺼짐이면 생성 자리 없음', async () => {
   const id = await content(P.hi, '앱으로 예약 확인', [
     { role: 'problem', title: '예약 확인 전화가 많아요', body: '관리사무소 전화가 하루 종일 울립니다.' },

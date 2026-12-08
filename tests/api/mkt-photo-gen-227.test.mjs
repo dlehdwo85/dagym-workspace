@@ -304,3 +304,19 @@ test('#227 ③ 블로그: 생성 표지·본문 생성 사진을 빼고 표지�
   const again = await ctx.owner.req('POST', `/api/marketing/contents/${none}/fill`, { action: 'redo' });
   assert.equal(again.status, 400); assert.match(again.body.error.message, /뺄 생성 사진이 없습니다/);
 });
+
+// #259(데스크톱 12/08: [다시 그리기] 3건 뒤 크레딧 +13 = 사진 2장 — 응답은 '크레딧 0'): 다시 그리기(무료)는 생성을 시작하지 않음 — 회사 설정 '사진 생성'을 켜 둬도
+test('#259 [다시 그리기]는 사진 생성을 시작하지 않음(사진 생성 켜짐이어도) · 생성은 [빈 칸 채우기]로만', async () => {
+  const id = await slot(P.brand, '편집브랜드 다시 그리기 생성 없음', day(4));
+  const c1 = await produce(id, '다시 그리기 생성 없음', SLIDES('다시 그리기 생성 없음'));
+  assert.equal(c1.quality.visual.by, 'server');
+  await ctx.owner.ok('PUT', '/api/marketing/auto', { photoGen: true });
+  try {
+    await ctl({ hfReset: true, hfPolls: 1, hfMode: null, anthropicReset: true });
+    const led0 = (await sql`select count(*)::int n from mkt_credit_ledger where content_id = ${id} and kind = 'generate_image' and credits > 0`)[0].n;
+    await ctx.owner.ok('POST', `/api/marketing/contents/${id}/visual`, { redraw: true });
+    assert.equal((await st()).hf.length, 0, '생성 요청 없음');
+    assert.notEqual((await fillOf(id))?.status, 'generating', JSON.stringify(await fillOf(id)));
+    assert.equal((await sql`select count(*)::int n from mkt_credit_ledger where content_id = ${id} and kind = 'generate_image' and credits > 0`)[0].n, led0, '생성 비용 원장 줄 없음(서버 그리기 0 크레딧 줄만)');
+  } finally { await ctx.owner.ok('PUT', '/api/marketing/auto', { photoGen: false }); }
+});
