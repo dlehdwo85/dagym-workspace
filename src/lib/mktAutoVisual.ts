@@ -188,7 +188,10 @@ async function genOn(tenant: string) {
 /** #227(데스크톱 12/05 '얼굴 출입 피드 표지·2장이 카페 키오스크 장면 — 참고 실사가 카페 폴더'): fit = 빈 칸 생성의 참고 사진 — 글(장 제목·요지 + 글 제목)과 맞는 사진만.
  *  글에 없는 다른 시설(카페·주차장 …)·다른 수업·다른 장면(출입·상담·청소)이 이름·폴더·태그·한 줄 설명에 있으면 빼고(예전엔 −4점),
  *  글의 시설·장면이 맞거나 글 낱말이 사진 설명에 하나라도 있어야 후보 — 없으면 빈 목록(글 내용으로만 생성) */
-export async function refPhotos(c: Content, text: string, pool?: Pool, o: { fit?: boolean } = {}): Promise<{ id: string; title: string; caption: string }[]> {
+/** #263(데스크톱 12/09 모델 비교 — '밤 11시 상담·등록' 글에 운동실 실사·아이가 있는 실사가 참고로): strict = 편집·비교 생성의 참고 실사 — fit 에 더해
+ *  글에 장면(출입·상담·청소)이 있으면 사진에도 그 장면이 있어야(시설만 맞으면 안 됨), 장면이 없고 시설이 있으면 시설이 맞아야, 사람(특히 아이)이 보이는 사진은 안 씀 */
+export const CHILD_RE = /아이(?!디|콘|템|패드|폰|스|언)|어린이|아동|유아|키즈|초등학생|\b(child|children|kids?|toddlers?|baby|babies|boys?|girls?)\b/i;
+export async function refPhotos(c: Content, text: string, pool?: Pool, o: { fit?: boolean; strict?: boolean } = {}): Promise<{ id: string; title: string; caption: string }[]> {
   const [b] = c.brand_id ? await db()<{ name: string }[]>`select name from mkt_brands where id = ${c.brand_id}` : [];
   const brand = (b?.name ?? '').replace(/^\s*\[시험\]\s*/, '').trim();
   const others = otherBrandNames(await otherBrands(c.tenant, c.brand_id, { site: false })).filter((n) => n !== brand);
@@ -220,13 +223,17 @@ export async function refPhotos(c: Content, text: string, pool?: Pool, o: { fit?
     if (foreign) score -= 4;
     let hit = 0; for (const w of words(`${r.title} ${r.description ?? ''} ${(r.tags ?? []).join(' ')} ${visionText(r.vision)}`)) if (want.has(w)) hit++;
     score += Math.min(6, hit * 2);
-    if (o.fit) {
+    if (o.fit || o.strict) {
       const human = `${r.title} ${r.folder} ${(r.tags ?? []).join(' ')}`;
       if (foreign || F.groupForeign(F.CLASSES, photoStrongText(r), cls) || F.groupForeign(F.SCENES, human, scn)) continue;
       const sceneHit = scn.some((f) => f.re.test(photoText(r)));
       const folderHit = [...words(r.folder ?? '')].some((w) => w !== '마케팅' && want.has(w)); // 자료실 맨 위 '마케팅' 폴더 이름은 셈에서 뺌
       if (!hit && !folderHit && !sceneHit && !(facAll.length && F.facilityMatch(photoText(r), facAll))) continue;
       if (sceneHit) score += 4;
+      if (o.strict) {
+        if ((v.people ?? 0) > 0 || CHILD_RE.test(`${v.caption ?? ''} ${(v as { scene?: string }).scene ?? ''} ${human}`)) continue;
+        if (scn.length ? !sceneHit : facAll.length && !F.facilityMatch(photoText(r), facAll)) continue;
+      }
     }
     if ((v.people ?? 0) > 0) score -= 2;
     if (smallPhoto(r.vision)) score -= 2;
@@ -249,7 +256,8 @@ export const LOOK_TAG = '광고참고';
  * 얼굴이 보이는 사진은 얼굴 자리를 아는 것만(넘기기 전에 모자이크) · 화면 캡처·홍보물·흐린 사진·다른 업체 이름·작업 기록 안내문은 뺌.
  * 순서 = 관리자 '광고참고' 표시 → 사람이 고른 사진 → 같은 브랜드 → 사람 없음 → 큰 원본 → 참고로 덜 쓴 사진
  */
-export async function lookRefs(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>, look: { key: string; re: RegExp }, pool?: Pool): Promise<LookRef[]> {
+/** #263 o.scenes = 글의 장면(출입·상담·청소) — 있으면 사진에도 그 장면이 있어야 · o.noPeople = 사람(특히 아이)이 보이는 사진은 안 씀(편집·비교 생성) */
+export async function lookRefs(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>, look: { key: string; re: RegExp }, pool?: Pool, o: { scenes?: { re: RegExp }[]; noPeople?: boolean } = {}): Promise<LookRef[]> {
   const [b] = c.brand_id ? await db()<{ name: string }[]>`select name from mkt_brands where id = ${c.brand_id}` : [];
   const brand = (b?.name ?? '').replace(/^\s*\[시험\]\s*/, '').trim();
   const others = otherBrandNames(await otherBrands(c.tenant, c.brand_id, { site: false })).filter((n) => n !== brand);
@@ -269,7 +277,10 @@ export async function lookRefs(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>, l
     if (otherBrandsShown(r.vision, ours).length) continue;
     const warn = photoWarn(r, ours);
     if (warn === 'screen' || (warn && !r.approved)) continue;
-    if (!look.re.test(`${r.title} ${r.folder} ${(r.tags ?? []).join(' ')} ${r.description ?? ''} ${v.caption ?? ''} ${v.scene ?? ''}`)) continue;
+    const lt = `${r.title} ${r.folder} ${(r.tags ?? []).join(' ')} ${r.description ?? ''} ${v.caption ?? ''} ${v.scene ?? ''}`;
+    if (!look.re.test(lt)) continue;
+    if (o.scenes?.length && !o.scenes.some((f) => f.re.test(lt))) continue;
+    if (o.noPeople && ((v.people ?? 0) > 0 || v.faces || CHILD_RE.test(`${v.caption ?? ''} ${v.scene ?? ''}`))) continue;
     const faces = v.faces ? facesToHide(r.vision) : [];
     if (v.faces && !faces.length) continue; // 얼굴이 보이는데 자리를 모르면 가릴 수 없어 안 보냄
     let score = 0;

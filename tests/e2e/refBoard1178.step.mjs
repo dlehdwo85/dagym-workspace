@@ -26,11 +26,20 @@ export async function refBoard1178({ browser, ctx, sql, BASE, FAKE, SHOTS, login
     await p.getByRole('link', { name: '레퍼런스 보드' }).first().waitFor({ timeout: 20_000 }); // 마케팅 › 제작 메뉴
     await p.getByTestId('ref-new').click();
     await p.getByTestId('ref-files').setInputFiles(file);
+    // #262 C(채팅 세션 12/05): 다시 고르면 앞 그림 뒤에 더함 · 그림마다 [빼기]
+    await p.getByTestId('ref-files').setInputFiles(file);
+    await p.waitForFunction(() => document.querySelectorAll('[data-testid="ref-preview-remove"]').length === 2, null, { timeout: 10_000 });
+    assert.match(await p.getByTestId('ref-previews').innerText(), /2\/3장/);
+    await p.getByTestId('ref-preview-remove').nth(1).click();
+    assert.equal(await p.getByTestId('ref-preview-remove').count(), 1);
     await p.getByTestId('ref-upload').click();
     await p.getByText("'참고용 · 게시하지 않음'에 체크해 주세요").first().waitFor({ timeout: 10_000 }); // 확인 없으면 안 올라감
     await p.getByTestId('ref-confirm').check();
     await p.getByTestId('ref-upload').click();
     await p.getByTestId('ref-detail').waitFor({ timeout: 20_000 });
+    const [ref] = await sql`select brand_id, cardinality(image_keys)::int n from mkt_references order by created_at desc limit 1`;
+    assert.equal(ref.n, 1, '뺀 그림은 안 올라감');
+    assert.equal(await p.evaluate(() => localStorage.getItem('wos_ref_brand')), ref.brand_id, '#262 C: 마지막에 올린 브랜드를 이 기기에 기억(다음 올리기 기본값)');
     await fetch(`${FAKE}/__ctl`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ anthropicReset: true, anthropicQueue: [{ content: [{ type: 'text', text: JSON.stringify(STYLE) }], stop_reason: 'end_turn' }] }) });
     await p.getByTestId('ref-analyze').click();
     await p.getByTestId('ref-style').waitFor({ timeout: 30_000 });

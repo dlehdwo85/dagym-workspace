@@ -57,6 +57,8 @@ test('보기(역할 7개·기본 켜짐·공간 밖 404) · 켜기/끄기(관리
   assert.equal(v.roles[0].isDefault, true); assert.equal(v.roles[0].next, null, '꺼진 역할은 다음 실행 없음');
   assert.match(v.roles.find((r) => r.key === 'reporter').next, /09:00 이후$/); assert.equal(v.roles.find((r) => r.key === 'budget').next, '매시간');
   assert.deepEqual(v.brands.map((b) => [b.name, b.planned]), [['다짐', true], ['하이링크', true]], '시험 브랜드는 빼고');
+  // #262 A: 디자인 지침·기억 고르기는 시험 모드 브랜드도(제작의뢰실·레퍼런스와 같은 목록) — 시험 브랜드는 뒤에, test 표시
+  assert.deepEqual(v.guideBrands.map((x) => [x.name, x.test]), [['다짐', false], ['하이링크', false], ['시험 브랜드', true]]);
   assert.equal(v.canDecide, false); assert.deepEqual(v.ideas, []);
   assert.ok(v.roles.find((r) => r.key === 'responder').stats[0].includes('리드 광고 신청 없음'));
   assert.equal((await ctx.staffB.client.get('/api/marketing/team')).status, 404, '마케팅 공간 밖');

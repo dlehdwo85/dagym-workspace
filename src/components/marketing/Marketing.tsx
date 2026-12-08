@@ -922,7 +922,7 @@ const SPACE_KO: Record<string, string> = { work: '업무 공간', sales: '영업
 type FillView = { status: string | null; reason: string | null; total: number; made: number; credits: number | null; by: string | null; empty: number; canStart: boolean; detail?: { model: string | null; error: string | null };
   edit?: boolean; flagged?: { where: string; why: string }[]; gens?: number; canRedo?: boolean; removed?: number; skip?: string;
   /** #260 지금 시안의 AI 사진 수·[사진 전부 새로]·워크인(화면 브랜드)·모델 비교 */ ai?: number; screen?: boolean; canRenew?: boolean; canCompare?: boolean; shots?: number; genModel?: string | null;
-  compare?: { status: string; where: string; topic: string; credits: number | null; reason: string | null; refKind: string | null; items: { label: string; status: string; fileId: string | null; check: string | null; ok: boolean | null }[] } | null };
+  compare?: { status: string; where: string; topic: string; credits: number | null; reason: string | null; refKind: string | null; ref?: string | null; items: { label: string; status: string; fileId: string | null; check: string | null; ok: boolean | null }[] } | null };
 const FILL_KO: Record<string, string> = { generating: '만드는 중', done: '채움', failed: '못 만듦', skipped: '건너뜀', stale: '붙이지 않음', none: '빈 칸 없음' };
 function FillBox({ id, f, onDone }: { id: string; f: FillView; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -972,6 +972,7 @@ function CompareStrip({ c }: { c: NonNullable<FillView['compare']> }) {
     <div className="mt-2 rounded-input border border-line p-2" data-testid="mkt-fill-compare-box" data-status={c.status}>
       <p className="text-ink-2"><b>모델 비교</b> · {c.where} · {ST[c.status] ?? c.status}{c.credits ? ` · 크레딧 ${c.credits}` : ''}{c.refKind ? ` · 참고: ${c.refKind === 'look' ? '같은 시설 종류 현장 사진' : '같은 브랜드 실사'}` : ''}</p>
       <p className="mt-0.5 break-words text-ink-3">장면: {c.topic}</p>
+      {c.ref && <p className="mt-0.5 break-words text-ink-3" data-testid="mkt-fill-compare-ref">참고 실사 파일: <a href={`/api/library/${c.ref}/download?inline=1`} target="_blank" rel="noreferrer" className="font-mono underline">{c.ref.slice(0, 8)}</a></p>}
       {c.reason && <p className="mt-0.5 text-ink-3">{c.reason}</p>}
       <ul className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
         {c.items.map((x, k) => (

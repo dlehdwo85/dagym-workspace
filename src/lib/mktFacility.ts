@@ -46,7 +46,7 @@ export const CLASSES: Facility[] = [
 // 장면은 대표가 든 예(출입·상담·청소)만 — 라커·탈의실·결제(키오스크) 같은 공간·물건은 묶지 않음(헬스장 글 어디에나 나와 후보가 너무 줄어듦 — 188차 시험 '후보 3장'). 나머지는 AI 대조가 장마다 봄
 export const SCENES: Facility[] = [
   { key: 'entry', label: '출입', re: /출입|입장|게이트|도어락|체크인|QR\s?(출입|입장|체크)/i },
-  { key: 'consult', label: '상담', re: /상담|카운슬링|안내\s?데스크|프런트|프론트|리셉션/i },
+  { key: 'consult', label: '상담', re: /상담|카운슬링|안내\s?데스크|프런트|프론트|리셉션|카운터|접수\s?(대|창구|데스크)|reception|front desk|counter/i },
   { key: 'clean', label: '청소', re: /청소|소독|방역|위생\s?(점검|관리)/i },
 ];
 export const classesIn = (text: string): Facility[] => CLASSES.filter((f) => f.re.test(text));

@@ -444,7 +444,8 @@ export async function teamView(u: SessionUser) {
     where m.tenant = ${t} order by (m.kind = 'note') desc, m.created_at desc limit 300`;
   const memCount = new Map((await sql<{ role: Role; n: number }[]>`select role, count(*)::int n from mkt_team_memory where tenant = ${t} group by role`).map((r) => [r.role, r.n]));
   const stats = await statsOf(t, today); const derived = await derivedLogs(t);
-  const brands = await sql<{ id: string; name: string }[]>`select id, name from mkt_brands where tenant = ${t} and not test_mode order by coalesce(ad_priority, 999), name`;
+  const allBrands = await sql<{ id: string; name: string; test_mode: boolean }[]>`select id, name, test_mode from mkt_brands where tenant = ${t} order by test_mode, coalesce(ad_priority, 999), name`;
+  const brands = allBrands.filter((b) => !b.test_mode).map(({ id, name }) => ({ id, name }));
   const pick: string[] = byRole.get('planner')?.settings?.brandIds ?? [];
   const roles = await Promise.all(ROLE_KEYS.map(async (k) => {
     const d = ROLES[k]; const r = byRole.get(k); const on = d.mode === 'toggle' ? (r?.enabled ?? d.def) : true;
@@ -458,6 +459,8 @@ export async function teamView(u: SessionUser) {
   const resultLink = (x: any) => (x.result_type === 'brief' ? '/s/marketing/automation?tab=studio' : x.result_type === 'carousel' ? (x.result_status === 'done' ? '/s/marketing/approvals' : '/s/marketing/automation?tab=cards') : null);
   const Q = await import('./mktQuality'); const rules = await Q.qualityRules();
   const hookOf = (h: string | null) => (h ? Q.scoreHook(h, rules, [], 'content') : null); // 지금 채점 규칙으로 다시(규칙을 바꾸면 따라감)
-  return { roles, ideas: ideas.map((x) => { const s = hookOf(x.hook); return { ...x, score: s?.score ?? null, pass: s?.pass ?? false, result_link: resultLink(x) }; }), today, brands: brands.map((b) => ({ ...b, planned: !pick.length || pick.includes(b.id) })), formats: IDEA_FORMATS, basis: BASIS,
+  return { roles, ideas: ideas.map((x) => { const s = hookOf(x.hook); return { ...x, score: s?.score ?? null, pass: s?.pass ?? false, result_link: resultLink(x) }; }), today, brands: brands.map((b) => ({ ...b, planned: !pick.length || pick.includes(b.id) })),
+    // #262 A(채팅 세션 12/05 '디자인 지침 브랜드 목록에 시험 모드 브랜드가 없음'): 지침·기억 고르기는 제작의뢰실·레퍼런스처럼 회사 브랜드 전부(시험 모드 브랜드 포함, 이름 뒤 '시험 모드') — 주제 낼 브랜드(기획)만 시험 브랜드를 뺌
+    guideBrands: allBrands.map((b) => ({ id: b.id, name: b.name, test: b.test_mode })), formats: IDEA_FORMATS, basis: BASIS,
     canDecide: isAdmin(u), aiEnabled: (await import('./ai/provider')).aiEnabled(), guides: (byRole.get('designer')?.settings?.guides ?? {}) as Record<string, string>, guideMax: GUIDE_MAX };
 }

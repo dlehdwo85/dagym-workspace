@@ -161,3 +161,30 @@ test('#260 ④ 화면 브랜드(워크인) 블로그 [본문을 화면 캡처로
   assert.notEqual(v.quality.fill?.status, 'generating');
   assert.equal((await ctx.owner.req('POST', `/api/marketing/contents/${id}/fill`, { action: 'compare' })).status, 400, '화면 브랜드는 비교 생성 안 함');
 });
+
+// #263(데스크톱 12/09 모델 비교 — '밤 11시 상담·등록' 글에 운동실 실사·아이가 든 실사가 참고로, 낮 사진): ① 글 장면과 장소 종류가 맞는 실사만 ③ 사람(특히 아이)이 든 실사는 안 씀
+// ② 지시문 = 참고 사진 속 사람·안내문·글자는 따라 그리지 않음 + 밤이면 창밖 어둡게·실내등 ④ 비교 결과에 참고 실사 파일 id · 맞는 실사가 없으면 생성하지 않고 '맞는 실사 없음'
+test('#263 모델 비교 참고 실사: 상담 장면엔 안내 데스크 실사만 · 아이·사람 든 실사 제외 · 밤 지시문 · 참고 파일 id · 없으면 맞는 실사 없음', async () => {
+  const cover = await lib('맨브랜드 상담 표지.jpg', await img(), { source: 'ai' });
+  const room = await lib('맨브랜드 운동실 전경.jpg', await img(), { vision: V({ caption: '러닝머신과 근력 기구가 있는 운동실', tags: ['운동실'] }) });
+  const kid = await lib('맨브랜드 안내 데스크 앞.jpg', await img(), { vision: V({ caption: '안내 데스크 앞에 서 있는 아이', people: 1, tags: ['안내 데스크'] }) });
+  const desk = await lib('맨브랜드 안내 데스크.jpg', await img(), { vision: V({ caption: '밝은 안내 데스크와 상담 자리', tags: ['안내 데스크', '상담'] }) });
+  const body = ['맨브랜드 밤 상담 안내입니다.', '■ 밤 11시 상담·등록', '퇴근 뒤 밤 11시에도 안내 데스크에서 상담과 등록을 합니다.', '■ 상담 예약', '전화로 상담 시간을 잡아 주세요.'].join('\n');
+  const id = await blogRow(P.bare, '맨브랜드 밤 11시 상담·등록', body, { passed: true, issues: [], visual: { by: 'server', fileId: cover, photoId: null, at: new Date().toISOString(), bodyIds: [] } }, [cover]);
+  await ctl({ hfReset: true, hfPolls: 1, hfMode: null, anthropicReset: true });
+  const r = await act(id, { action: 'compare' });
+  assert.equal(r.compare?.status, 'generating', JSON.stringify(r.compare));
+  const f = await settle(id, (x) => x.compare?.status !== 'generating');
+  assert.equal(f.compare.ref, desk, `안내 데스크 실사(운동실·아이 사진 아님) — room ${room} kid ${kid} desk ${desk} → ${f.compare.ref}`);
+  assert.equal(f.compare.refKind, 'real');
+  const ed = (await st()).hf.filter((x) => x.path === SEED)[0];
+  assert.match(ed.body.prompt, /Leave out every person in it \(adults and children\), and every notice, sign/, '참고 사진 속 사람·안내문은 따라 그리지 않음');
+  assert.match(ed.body.prompt, /It is night: the windows are dark outside/, '밤 글 = 밤 사진');
+  assert.doesNotMatch(ed.body.prompt, /Daylight from windows|during opening hours/);
+  // 안내 데스크 실사를 빼면 맞는 실사가 없음 — 운동실·아이 사진으로 대신하지 않고 생성 안 함
+  await sql`update library_files set tags = array_append(tags, '쓰지않음') where id = ${desk}`;
+  await ctl({ hfReset: true });
+  const none = await ctx.owner.req('POST', `/api/marketing/contents/${id}/fill`, { action: 'compare' });
+  assert.equal(none.status, 400); assert.match(JSON.stringify(none.body), /맞는 실사 없음/);
+  assert.equal((await st()).hf.length, 0, '생성 요청 없음');
+});
