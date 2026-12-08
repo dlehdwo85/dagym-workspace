@@ -402,3 +402,34 @@ export async function previewPublicFacility(days = 14) {
     byCat: Object.fromEntries(['용역', '기타'].map((c) => [c, added.filter((x) => x.cat === c).length])), notAddedWhy: Object.fromEntries(why),
     examples: added.slice(0, 15).map(({ cand, now: _n, ...x }) => ({ ...x, ops: cand.ops, facility: cand.facility })) };
 }
+
+/** B1(MKT_START_BIDPRICE_DESIGN 2절 '먼저 한 건 호출해 칸 확인'): 플랫폼 공고 조회 g2b=awards — 낙찰정보서비스의 낙찰 목록(용역·물품·공사)·개찰결과 목록과
+ *  한 공고의 개찰 완료(업체별 투찰금액·순위)·예비가격 상세를 하루 기간으로 한 번씩 물어 '칸 이름·건수·숫자 칸 보기'만 돌려줌(저장 안 함).
+ *  글자 칸은 값 대신 길이만(대표자명·업체 담당자 같은 개인정보가 섞일 수 있음) — 결과로 낙찰 결과 표(추가형 DB 변경)를 설계함 */
+const AWARD_PROBE_LISTS = [['as/ScsbidInfoService/getScsbidListSttusServcPPSSrch', '낙찰 용역'], ['as/ScsbidInfoService/getScsbidListSttusThngPPSSrch', '낙찰 물품'], ['as/ScsbidInfoService/getScsbidListSttusCnstwkPPSSrch', '낙찰 공사'],
+  ['as/ScsbidInfoService/getOpengResultListInfoServcPPSSrch', '개찰결과 용역'], ['as/ScsbidInfoService/getOpengResultListInfoThngPPSSrch', '개찰결과 물품'], ['as/ScsbidInfoService/getOpengResultListInfoCnstwkPPSSrch', '개찰결과 공사']] as const;
+const AWARD_PROBE_DETAIL = { 용역: 'as/ScsbidInfoService/getOpengResultListInfoServcPreparPcDetail', 물품: 'as/ScsbidInfoService/getOpengResultListInfoThngPreparPcDetail', 공사: 'as/ScsbidInfoService/getOpengResultListInfoCnstwkPreparPcDetail' } as const;
+export const fieldShape = (row: any) => Object.fromEntries(Object.entries(row ?? {}).slice(0, 80).map(([k, v]) => { const s = str(v);
+  return [k, s == null ? '' : /bizno|brno|jurirno|tel|fax|ceo|hp$|phone|mail|ofcl|addr|adrs|nm$/i.test(k) ? `글자 ${s.length}자` : /^-?[\d,]+(\.\d+)?%?$/.test(s) || /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$/.test(s) || /^\d{8,14}$/.test(s) && /Dt|Dtm|No$/.test(k) ? s : `글자 ${s.length}자`]; }));
+export async function probeG2bAwards(dayIn: string | null, noIn: string | null) {
+  const key = dataGoKey(); const at = new Date().toISOString();
+  if (!key) return { at, error: 'DATA_GO_KR_SERVICE_KEY 미설정' };
+  const day = dayIn && /^\d{8}$/.test(dayIn) ? dayIn : fmt(new Date(Date.now() - 3 * 864e5));
+  const mask = (t: string) => noPii(t.split(key).join('***').split(encodeURIComponent(key)).join('***')).replace(/\s+/g, ' ');
+  const ask = async (label: string, op: string, q: Record<string, string>) => {
+    const u = new URL(`${API()}/${op}`); for (const [k, v] of Object.entries({ serviceKey: key, numOfRows: '20', pageNo: '1', type: 'json', ...q })) u.searchParams.set(k, v);
+    const st: DataGoStats = { calls: 0, codes: {}, total: 0, raw: 0 };
+    try { const list = await callDataGo(u, fetch, key, 9000, st); return { label, op: op.split('/').pop(), codes: st.codes, total: st.total, raw: list.length, keys: Object.keys(list[0] ?? {}).slice(0, 80), shape: fieldShape(list[0]), list }; }
+    catch (e) { return { label, op: op.split('/').pop(), error: mask(e instanceof Error ? e.message : String(e)).slice(0, 200), head: st.head ? mask(st.head).slice(0, 200) : undefined, list: [] as any[] }; }
+  };
+  const lists = await Promise.all(AWARD_PROBE_LISTS.map(([op, label]) => ask(label, op, { inqryDiv: '1', inqryBgnDt: `${day}0000`, inqryEndDt: `${day}2359` })));
+  // 한 공고 고르기: 번호를 주면 그 번호, 아니면 개찰결과 목록 중 공사 → 용역 → 물품 순서의 첫 줄
+  const pick = (cat: string) => lists.find((l) => l.label === `개찰결과 ${cat}`)?.list?.[0];
+  const cat = noIn ? null : (['공사', '용역', '물품'] as const).find((c) => pick(c));
+  const [bno, ord] = noIn ? noIn.split('-') : [str(pick(cat!)?.bidNtceNo), str(pick(cat!)?.bidNtceOrd)];
+  const details = !bno ? [] : await Promise.all([
+    ask('개찰 완료(업체별 투찰·순위)', 'as/ScsbidInfoService/getOpengResultListInfoOpengCompt', { bidNtceNo: bno, ...(ord ? { bidNtceOrd: ord } : {}) }),
+    ...(Object.entries(AWARD_PROBE_DETAIL) as [string, string][]).filter(([c]) => !cat || c === cat).map(([c, op]) => ask(`예비가격 ${c}`, op, { inqryDiv: '2', bidNtceNo: bno, ...(ord ? { bidNtceOrd: ord } : {}) }))]);
+  const strip = ({ list, ...r }: Awaited<ReturnType<typeof ask>>) => ({ ...r, ...(list.length > 1 && 'keys' in r ? { more: list.slice(1, 3).map(fieldShape) } : {}) });
+  return { at, day, no: bno ? `${bno}${ord ? `-${ord}` : ''}` : null, picked: noIn ? 'given' : cat ? `개찰결과 ${cat} 첫 줄` : '없음', lists: lists.map(strip), details: details.map(strip) };
+}
