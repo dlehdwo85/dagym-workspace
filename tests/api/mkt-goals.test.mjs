@@ -45,13 +45,14 @@ test('① 자동 제작은 그 주 주제·목표로 근거(왜 이 글인가)�
   // 월말(예: 10/31 저녁)엔 첫 칸이 다음 달 1일 → 이달 목표가 없어 'rule' 이 됨(300차 CI): 예정일을 이달 안(마지막 1분까지)으로
   await sql`update mkt_contents set produce_at = now(), scheduled_at = least(scheduled_at, (date_trunc('month', now() at time zone 'Asia/Seoul') + interval '1 month' - interval '1 minute') at time zone 'Asia/Seoul') where id = ${c.id}`;
   await sql`update mkt_contents set produce_at = now() + interval '30 days' where rule_id = ${rule.id} and id <> ${c.id}`;
-  await ctl({ anthropicReset: true, anthropicQueue: [say({ title: '가을 이벤트 안내', body: '가을 신규 회원 이벤트를 소개합니다.', brief: '실사 사진 + 글자', why: '이달 목표 신규 회원 문의 — 1주 주제 이벤트 안내' })] });
+  await ctl({ anthropicReset: true, anthropicQueue: [say({ title: '가을 이벤트 안내', body: '가을 신규 회원 이벤트를 소개합니다.', brief: '실사 사진 + 글자', why: '이달 목표 신규 회원 문의 — 1주 주제 이벤트 안내', aim: { who: '이사 온 지 한 달 된 입주민', what: '가을 신규 회원 이벤트 기간', act: '프로필 링크로 문의' } })] });
   const sent0 = fake.state.anthropic.length;
   await ctx.owner.ok('POST', '/api/marketing/auto/run', {});
   const [p] = await sql`select rationale, status from mkt_contents where id = ${c.id}`;
   assert.ok(p.rationale, '근거 붙음'); assert.equal(p.rationale.source, 'goal'); assert.equal(p.rationale.goalId, P.goal);
   assert.equal(p.rationale.why, '이달 목표 신규 회원 문의 — 1주 주제 이벤트 안내'); assert.ok(p.rationale.topic && p.rationale.week >= 1, JSON.stringify(p.rationale));
-  assert.match(p.rationale.metric, /게시 12건/);
+  assert.equal(p.rationale.metric, null, 'M2 라1: 회사 게시 건수 목표는 글 근거에 넣지 않음');
+  assert.deepEqual(p.rationale.aim, { who: '이사 온 지 한 달 된 입주민', what: '가을 신규 회원 이벤트 기간', act: '프로필 링크로 문의' }, 'M2: 글마다 누구에게·무엇을·읽고 할 일');
   // 가짜 AI 가 이번 실행에서 받은 요청들(297차: 만든 뒤 사진이 모자라면 '자료 요청' AI 가 한 번 더 불릴 수 있어 마지막 요청만 보지 않음)
   const text = fake.state.anthropic.slice(sent0).map((x) => JSON.stringify(x?.body ?? {})).join('\n');
   assert.ok(text.includes('이달 운영 목표'), '재료에 이달 목표'); P.auto = c.id;

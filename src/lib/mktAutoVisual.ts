@@ -912,6 +912,17 @@ const PAGE_ROLES = ['problem', 'solution', 'proof', 'cta'];
 const oneLine = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const HASHTAG_LINE = /^(?:#[^\s#]+\s*)+$/;
 /** 원고 AI 가 준 slides(피드: role·title·body) / frames(스토리: title·body) → 장 목록. 표지(cover) 역할은 뺌(표지는 첫 줄·제목으로 따로 그림) · 제목 24자 · 본문 3줄×36자 */
+/** M2(데스크톱 12/09 라5: '…'로 잘린 제목이 그림에 그대로): 장 제목이 길면 자르지 않고 낱말 경계에서 나눠 남은 말은 본문 첫 줄로 — '…' 없음 */
+export function splitHead(s: string, n: number): [string, string] {
+  const t = s.replace(/\s+/g, ' ').trim(); if ([...t].length <= n) return [t, ''];
+  const [a, b] = splitNatural(t, n); if (!a.endsWith('…')) return [a, b];
+  const head = [...t].slice(0, n + 1).join(''); const k = head.lastIndexOf(' ');
+  if (k >= n * 0.4) return [t.slice(0, k).trim(), t.slice(k + 1).trim()];
+  return [[...t].slice(0, n).join(''), [...t].slice(n).join('').trim()];
+}
+/** 같은 말인지(앞 12글자·포함) — 잘린 글('…')도 같은 줄로 봄 */
+const norm = (s: string) => s.replace(/…$/, '').replace(/[\s.,!?·~]/g, '');
+export const sameLine = (a: string, b: string) => { const x = norm(a), y = norm(b); if (!x || !y) return false; const n = Math.min(12, x.length, y.length); return x === y || (n >= 6 && x.slice(0, n) === y.slice(0, n)) || (Math.min(x.length, y.length) >= 6 && (x.includes(y) || y.includes(x))); };
 export function pagesFrom(raw: unknown, story: boolean): CardPage[] {
   if (!Array.isArray(raw)) return [];
   const out: CardPage[] = [];
@@ -921,9 +932,12 @@ export function pagesFrom(raw: unknown, story: boolean): CardPage[] {
     const r = oneLine(o.role).toLowerCase();
     if (r === 'cover' || (story && k === 0 && raw.length >= 2)) continue; // 피드는 role cover · 스토리는 첫 프레임이 표지(본문 첫 줄로 따로 그림)
     const lines = String(o.body ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
-    const title = cutAt(oneLine(o.title) || lines.shift() || '', 24);
+    let t0 = oneLine(o.title).replace(/…$/, '').trim(); if (!/[가-힣A-Za-z]/.test(t0)) t0 = ''; // M2 라3: 숫자·기호만 있는 제목('01')은 제목이 아님
+    const [title, more] = splitHead(t0 || lines.shift() || '', 24);
     if (!title) continue;
-    out.push({ role: story ? 'frame' : PAGE_ROLES.includes(r) ? (r as CardPage['role']) : 'solution', title, body: lines.slice(0, 3).map((l) => cutAt(l, 36)).join('\n') });
+    const body = [more, ...lines].filter(Boolean).slice(0, 3).map((l) => cutAt(l, 36));
+    if (out.some((p) => sameLine(p.title, title) && (!body.length || sameLine(p.body, body.join(' '))))) continue; // 앞 장과 같은 말 되풀이는 뺌
+    out.push({ role: story ? 'frame' : PAGE_ROLES.includes(r) ? (r as CardPage['role']) : 'solution', title, body: body.join('\n') });
     if (out.length >= PAGES_MAX - 1) break;
   }
   return out;
@@ -934,14 +948,14 @@ export function pagesOf(kind: string | null | undefined, pages: CardPage[] | nul
   const given = (pages ?? []).slice(0, PAGES_MAX - 1);
   const cta = given.filter((p) => p.role === 'cta').slice(0, 1); const rest = given.filter((p) => p.role !== 'cta');
   if (rest.length + cta.length >= PAGES_MIN - 1) return [...rest, ...cta];
-  const used = new Set(given.flatMap((p) => [p.title, ...p.body.split('\n')]));
-  const lines = body.split('\n').map((l) => l.trim()).filter((l) => l && !HASHTAG_LINE.test(l) && !/^스티커 제안\s*[:：]/.test(l) && !(contact && l.includes(contact)) && !used.has(l)).map((l) => l.replace(/#[^\s#]+/g, '').trim()).filter(Boolean);
+  const used = given.flatMap((p) => [p.title, ...p.body.split('\n')]).filter(Boolean); // M2 라3: 잘린 글('…')도 같은 줄로 보고 다시 쓰지 않음
+  const lines = body.split('\n').map((l) => l.trim()).filter((l) => l && !HASHTAG_LINE.test(l) && !/^스티커 제안\s*[:：]/.test(l) && !(contact && l.includes(contact)) && !used.some((u) => sameLine(u, l))).map((l) => l.replace(/#[^\s#]+/g, '').trim()).filter(Boolean);
   if (!story) lines.shift(); // 피드는 첫 줄(훅)이 표지
   const fill: CardPage[] = [];
-  for (let k = 0; k < lines.length && rest.length + fill.length + cta.length < PAGES_MIN - 1; k += 2) fill.push({ role: story ? 'frame' : 'solution', title: cutAt(lines[k], 24), body: lines[k + 1] ? cutAt(lines[k + 1], 36) : '' });
+  for (let k = 0; k < lines.length && rest.length + fill.length + cta.length < PAGES_MIN - 1; k += 2) { const [t, more] = splitHead(lines[k], 24); fill.push({ role: story ? 'frame' : 'solution', title: t, body: [more, lines[k + 1] ?? ''].filter(Boolean).map((l) => cutAt(l, 36)).join('\n') }); }
   const out = [...rest, ...fill, ...cta];
   if (out.length < PAGES_MIN - 1 && !cta.length) out.push({ role: 'cta', title: story ? '더 알고 싶다면' : '궁금한 점은 편하게 물어보세요', body: contact || '프로필 링크에서 자세히 볼 수 있습니다' });
-  while (out.length < PAGES_MIN - 1) out.push({ role: story ? 'frame' : 'solution', title: cutAt(lines[0] ?? body.split('\n').map((l) => l.trim()).find(Boolean) ?? '자세한 내용은 본문에', 24), body: '' });
+  // M2 라3(피드 3번째 장이 2번째 장의 잘린 문장을 '01' 카드로 되풀이): 남은 말이 없으면 같은 말을 되풀이하는 빈 장을 채우지 않음 — 장 수가 모자라면 수정 요청으로(장 수 규칙)
   return out;
 }
 /** 브랜드 사실 카드의 연락처 줄(행동 장에 씀) */
@@ -1232,11 +1246,14 @@ const SHOT_GENERIC = new Set(['화면', '화면입니다', '캡처', '스크린�
 type ShotRow = { id: string; title: string; description: string | null; folder: string; tags: string[]; vision: unknown };
 type ShotHit = Shot & { hit: number; wide: boolean };
 /** 이 회사 화면 캡처(자료실 '영상 화면 캡처' 폴더 또는 AI 가 화면으로 본 사진) — 사진 후보와 같은 규칙(기밀·격리 팀·AI 그림 빼고)·'쓰지않음' 빼고 */
+export const demoShot = (r: { folder?: string | null; tags?: string[] | null }) => /(^|\/)영상 화면 캡처(\/|$)/.test(r.folder ?? '') || (r.tags ?? []).some((t) => /^(시연|데모|demo)(용)?$/i.test(String(t).trim()));
 async function shotRows(tenant: string): Promise<ShotRow[]> {
   const sql = db(); const { poolCond } = await import('./mktPhotos');
   const rows = await sql<ShotRow[]>`select id::text, coalesce(nullif(title, ''), file_name) as title, description, folder, tags, vision from library_files
     where ${poolCond(sql, tenant)} and (library_files.folder ~ '(^|/)영상 화면 캡처(/|$)' or library_files.vision->>'kind' = 'screen') order by created_at desc limit 300`;
-  return rows.filter((r) => !markedSkip(r.tags));
+  // M2(데스크톱 12/09 가3: 시안 휴대폰 화면에 실제 결재 제목·금액): 시안에 까는 화면은 시연용만 — 자료실 «영상 화면 캡처» 폴더(마케팅용으로 올린 것) 또는 '시연' 꼬리표.
+  //  AI 가 화면으로만 본 일반 자료(실제 업무 화면일 수 있음)는 쓰지 않음
+  return rows.filter((r) => !markedSkip(r.tags) && demoShot(r));
 }
 /** 글(text)과 낱말이 하나라도 맞는 캡처를 맞는 수 순으로 n장 — 이 브랜드 것만(브랜드가 둘 이상이면 이름이 든 것만, 다른 브랜드 이름이 든 것·다른 회사 화면은 뺌) · 세로/가로는 파일을 열어 봄 */
 async function matchShots(tenant: string, rows: ShotRow[], o: { brand: string; others: string[]; rule: PhotoRule; text: string; exclude?: Set<string>; n?: number }): Promise<ShotHit[]> {

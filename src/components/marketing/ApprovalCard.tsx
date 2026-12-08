@@ -71,7 +71,7 @@ export type CardContent = { id: string; title: string; channel: string; kind?: s
   brand_templates?: boolean; // #544 브랜드 키트 피드 틀이 있으면 [다른 틀로 다시 그리기]
   auto?: boolean; produce_at?: string | null; produced_at?: string | null; quality?: { passed?: boolean; issues?: string[]; visual?: { by: string } | null; /** 12/02 보정본 */ retouch?: { status: string; items: { status: string; where?: string; compareId?: string | null }[]; estUsd: number; version?: number; note?: string } | null; postponed?: { from?: string | null; at?: string; restored?: boolean } | null; held?: { at?: string; reason?: string } | null; /** 267차 #795 주 단위 묶음(그 주 월요일·올린 때) */ batch?: { week: string; status?: string; at?: string; released?: string } | null; failed?: { at?: string; reason?: string; n?: number } | null; report?: { v?: number; needsPolish?: boolean; human?: { score: number }; hook?: { score: number; pass: boolean } | null };
     rescheduled?: { from: string; to: string } | null } | null; production?: { id?: string; kind: string; status: string; est?: number | null; reason?: string | null } | null; // 요청 C §3-6: 수정본이 승인 마감을 넘겨 다음 슬롯으로 옮겨진 경우 '원래 m/d → m/d'
-  rationale?: { purpose?: string | null; metric?: string | null; message?: string | null; why?: string | null; topic?: string | null; topicFrom?: string | null; week?: number | null; qa?: { needsHuman?: boolean; issues?: string[]; notes?: string[] } | null } | null;
+  rationale?: { aim?: { who: string; what: string; act: string } | null; purpose?: string | null; metric?: string | null; message?: string | null; why?: string | null; topic?: string | null; topicFrom?: string | null; week?: number | null; qa?: { needsHuman?: boolean; issues?: string[]; notes?: string[] } | null } | null;
   last_decision?: { decision: string; comment: string | null; at: string; version: number; by: string | null } | null };
 
 /** 대표 10/20 18:00 ①: '왜 이 글인가' — 목적·목표 지표·핵심 메시지·근거 한 줄(목표·주차 주제·규칙에서 자동, 사람이 적은 것도) */
@@ -80,12 +80,14 @@ const TOPIC_FROM: Record<string, string> = { answer: '답한 주제', goal: '브
 export function WhyBox({ r, compact }: { r?: CardContent['rationale']; compact?: boolean }) {
   // #454 영상 AI 검수: 걸린 장면이 남았으면 승인 전에 사람이 보도록 빨간 줄
   const qa = r?.qa?.needsHuman ? <div className={cx('rounded-input bg-red-50 px-2.5 py-1.5 text-xs text-red-900', compact ? 'mt-2' : 'mt-1')} data-testid="mkt-qa-review"><b>사람 검수 필요</b> — {(r.qa.issues ?? []).join(' · ') || 'AI 검수를 못 했습니다'}</div> : null;
-  if (!r || !(r.purpose || r.metric || r.message || r.why)) return qa;
+  if (!r || !(r.aim || r.purpose || r.message || r.why)) return qa;
+  // M2(데스크톱 12/09 라1): 이 글의 목적(누구에게·무엇을·읽고 할 일)을 먼저 — 회사 게시 건수 목표(목표 지표)는 글 카드에 안 보임 · 예전 글은 이달 목표·핵심 메시지
+  const rows: [string, string | null | undefined][] = r.aim ? [['누구에게', r.aim.who], ['무엇을', r.aim.what], ['읽고 할 일', r.aim.act]] : [['이달 목표', r.purpose], ['핵심 메시지', r.message]];
   return (<>{qa}
     <div className={cx('rounded-input border border-violet-100 bg-violet-50/40 px-2.5 py-1.5 text-xs', compact ? 'mt-2' : '')} data-testid="mkt-why">
       <div className="font-semibold text-violet-800">왜 이 글인가{r.week ? <span className="ml-1 font-normal text-ink-3">{r.week}주{r.topic ? ` · ${r.topic}` : ''}</span> : r.topic ? <span className="ml-1 font-normal text-ink-3">{r.topic}</span> : null}{r.topic && r.topicFrom && TOPIC_FROM[r.topicFrom] && <span className="ml-1 rounded-full bg-white px-1.5 text-[10px] font-normal text-ink-3" data-testid="mkt-why-topic-from">{TOPIC_FROM[r.topicFrom]}</span>}</div>
       {r.why && <p className="mt-0.5 text-ink">{r.why}</p>}
-      <dl className="mt-0.5 grid grid-cols-[4.5rem_1fr] gap-x-2 gap-y-0 text-[11px] text-ink-2">{([['목적', r.purpose], ['목표 지표', r.metric], ['핵심 메시지', r.message]] as [string, string | null | undefined][]).filter(([, v]) => v).map(([k, v]) => [<dt key={k} className="text-ink-3">{k}</dt>, <dd key={k + 'v'}>{v}</dd>])}</dl>
+      <dl className="mt-0.5 grid grid-cols-[4.5rem_1fr] gap-x-2 gap-y-0 text-[11px] text-ink-2" data-testid={r.aim ? 'mkt-why-aim' : undefined}>{rows.filter(([, v]) => v).map(([k, v]) => [<dt key={k} className="text-ink-3">{k}</dt>, <dd key={k + 'v'}>{v}</dd>])}</dl>
     </div></>
   );
 }

@@ -8,7 +8,7 @@ import { zUuid } from './api';
 import { noPhotoWhy, type PickSum } from './mktPickWhy';
 import { layoutBody, layoutCaption, placePhotos } from './mktText';
 import { VISUAL_ISSUE_IMAGE, textOk } from './mktMediaRules';
-import { JSON_LIKE, avoidOf, voiceInput, factsInput, otherBrands, otherBrandNames, otherBrandLabels, activeNews, newsText, dayAdd, todayKst, factsOf,
+import { JSON_LIKE, avoidOf, voiceInput, factsInput, otherBrands, otherBrandNames, otherBrandIn as otherBrandInSync, otherBrandLabels, activeNews, newsText, dayAdd, todayKst, factsOf,
   exampleInput, examplesOf, exampleKindOf, examplesPrompt, EXAMPLE_KINDS, EXAMPLE_PER_KIND } from './mktQuality';
 import { FEED_STYLES, FEED_TEMPLATES, NEED_LABEL, TEMPLATE_IDS, feedInput, normalizeFeed } from './mktFeedTemplates';
 import { tenantOf, type SessionUser } from './types';
@@ -419,7 +419,7 @@ export async function materialOf(c: any, brand: any, rule: any, o: { keep?: bool
     topic ? (pick.from === 'company' ? `이번 주 회사 공통 테마: ${topic} — 그대로 쓰지 말고 이 브랜드의 고객·상품에 맞는 구체적인 주제 하나로 바꿔 씀(다른 브랜드 글과 같은 주제·같은 제목 금지)` : `이번 글 주제: ${topic}`) : '',
     Q.factsText(facts),
     newsText(activeNews(facts, day)), // #235 ⓐ 이번 달 실제 소식
-    goal && goal.status !== 'pending' ? `이달 운영 목표: ${(goal.goals?.objectives ?? []).join(' / ')}${goal.goals?.message ? ` · 핵심 메시지: ${goal.goals.message}` : ''}` : '',
+    goal && goal.status !== 'pending' ? goalLine(goal, others, brandName(brand)) : '',
     photoMat.length ? `쓸 수 있는 실사 사진(자료실 · AI 사진 설명 — 보이는 장면만 글에 씀):\n${photoMat.join('\n')}` : '',
     blogMat.length ? `[블로그 사진 후보 — 자료실 실사 · AI 사진 설명. 장면이 맞는 사진을 '[사진 P번호]' 한 줄로 넣고, 사진에 보이는 것만 글에 씀]\n${blogPhotos.map((p, k) => `P${k + 1}: ${p.caption}${p.scene ? ` — ${p.scene}` : ''}`).join('\n')}` : '',
     recent.length ? `최근 게시 제목(겹치지 않게):\n${recent.map((r) => `- ${r.title}`).join('\n')}` : '',
@@ -429,6 +429,13 @@ export async function materialOf(c: any, brand: any, rule: any, o: { keep?: bool
   // 주제가 없고 브랜드·회사 소개도 없으면 재료 부족 — 일반론 원고 대신 '주제 필요' 카드로 질문
   return { enough: !!topic || about.length > 0, text: lines.join('\n'), topic, topicFrom: pick.from, page: pick.page ?? null, name: brandName(brand) || co.name, goal: goal && goal.status !== 'pending' ? goal : null, week: gweek, others, facts, blogPhotos };
 }
+/** M2(데스크톱 12/09 라1·라2): 이달 목표 줄 — 게시 건수 같은 회사 숫자 목표는 넣지 않고, 다른 브랜드 이름이 든 목표·핵심 메시지는 뺌(회사 공통 목표가 다른 브랜드 문장일 때) */
+export function goalLine(goal: any, others: string[], own: string) {
+  const ok = (t: string) => !!t && !otherIn(t, others, own);
+  const obj = ((goal?.goals?.objectives ?? []) as string[]).filter(ok); const msg = ok(String(goal?.goals?.message ?? '')) ? String(goal.goals.message) : '';
+  return obj.length || msg ? `이달 운영 목표: ${obj.join(' / ')}${msg ? ` · 핵심 메시지: ${msg}` : ''}` : '';
+}
+const otherIn = (t: string, others: string[], own: string) => !!otherBrandInSync(t, others, own);
 type TopicFrom = 'answer' | 'kept' | 'goal' | 'brand' | 'news' | 'page' | 'pool' | 'rule' | 'company' | '';
 /** 312차 #867(대표 11/01 '페이지별 홍보 목표', PAGE_GOALS_867 §2): 브랜드 '페이지별 주제' — 주마다 한 페이지(소개 페이지 등)를 돌아가며 그 페이지 주제로 쓰고,
  *  글 끝에 그 페이지 링크(+utm: 채널·페이지·글)를 붙임. 인스타그램은 글 안 링크가 눌리지 않아 링크 줄은 안 붙임 */
@@ -503,7 +510,18 @@ const fillName = (t: string, name: string) => (name ? t.replace(/\[(브랜드|�
 
 /** 로컬 QA 10/24 ①: 빈 글(공백·AI 표시 줄만)·JSON 모양 본문(JSON_LIKE, mktQuality)은 글로 저장하지 않음 */
 export const emptyBody = (t: string, aiLabel?: string) => (aiLabel ? t.split(aiLabel).join('') : t).replace(/\s/g, '').length < 5;
-type Draft = { title: string; body: string; brief: string; why: string; hooks: string[]; keyword: string; script: string[]; card?: import('./mktFeedTemplates').FeedCard; // card = #544 시안 그림 칸
+type Aim = { who: string; what: string; act: string };
+/** M2 글 한 편의 목적(누구에게·무엇을·읽고 무엇을 하게) — 세 칸 다 있고 다른 브랜드 이름·숫자 목표가 없을 때만 */
+export function aimOf(x: unknown, name: string, others: string[]): Aim | null {
+  const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+  const t = (v: unknown, n: number) => fillName(String(v ?? ''), name).replace(/\s+/g, ' ').trim().slice(0, n);
+  const a = { who: t(o.who, 40), what: t(o.what, 60), act: t(o.act, 40) };
+  if (!a.who || !a.what || !a.act) return null;
+  const all = `${a.who} ${a.what} ${a.act}`;
+  if (otherIn(all, others, name) || /게시\s*\d+\s*건|\d+\s*건\s*(게시|올리)/.test(all)) return null;
+  return a;
+}
+type Draft = { aim?: Aim; title: string; body: string; brief: string; why: string; hooks: string[]; keyword: string; script: string[]; card?: import('./mktFeedTemplates').FeedCard; // card = #544 시안 그림 칸
   persona?: string; subKeywords?: string[]; photos?: string[]; // #235 ⓑ 블로그: 검색자 한 명·서브 키워드·본문 사진(글에 나온 순서의 자료실 id)
   pages?: import('./mktAutoVisual').CardPage[]; // 요청 C §3-1: 피드 카드뉴스 장(slides) · 스토리 프레임(frames) — 표지 뒤 장
   design?: { memory: number; guide: number } }; // 187차 ④ 지시문에 넣은 디자인 지침(줄)·기억(항목) 개수 — 노트 '반영: …'
@@ -570,7 +588,9 @@ async function writeDraft(c: any, s: MktSettings, brand: any, rule: any, extra?:
 - 아래 [재료]에 있는 사실만 씁니다. 숫자·연혁·실적·가격·날짜는 재료에 있는 값만 — 없으면 그 문장을 빼고, [확인 필요]·[브랜드] 같은 대괄호 자리표시는 절대 쓰지 않습니다. 과장·최상급 금지.
 - 브랜드 이름은 '${m.name || '우리'}' 그대로 씁니다. 제목에 [시험] 같은 표시는 붙이지 않습니다.
 - brief 에는 이미지/영상 제작 지시(실사 사진 + 글자 렌더 우선, 촬영 구도·필요한 사진)를 씁니다.
-- why 에는 '왜 이 글인가'를 한 문장(이달 목표·이번 주 주제와 어떻게 이어지는지)으로 씁니다.
+- why 에는 '왜 이 글인가'를 한 문장(이번 주 주제·이 브랜드 고객과 어떻게 이어지는지)으로 씁니다. 게시 건수·월 목표 숫자는 쓰지 않습니다.
+- aim 에는 이 글 한 편의 목적을 따로 씁니다 — who(누구에게: 대상 한 사람과 그 상황, 20자 안), what(무엇을: 이 글이 전할 한 가지, 30자 안), act(읽고 무엇을 하게: 문의·예약·저장·댓글·방문 가운데 하나를 구체적으로, 20자 안). 회사 게시 건수·월 목표·다른 브랜드 이야기는 쓰지 않습니다.
+- 제목·장 제목은 정해 둔 글자 수 안에서 끝나는 완결된 말로 씁니다(말줄임표 '…'로 끊지 않음). 장 제목에 '01' 같은 번호만 쓰지 않고, 앞 장과 같은 문장을 되풀이하지 않습니다.
 ${Q.hookGuide(hookAt(c.kind), Q.asMode(c.mode))}
 - keyword: ${blog ? '메인 키워드 1개(지역+업종, 2~15자)' : '검색 키워드 1개(재료의 브랜드·지역·상품에서, 2~12자)'}.${blogGuide}${video ? '\n- script: 컷 줄(화면 자막·내레이션) 배열 5~7줄 — 한 컷 2~4초(분당 300음절), 한 줄 30자 안. 숏폼 틀을 지킴: ① 첫 줄(0~3초) = 보는 사람 상황을 짚는 질문·장면(훅) ② 우리 이야기(무엇을 하는 곳인지 한 줄) ③ 반전·몰랐던 사실 ④ 비교(전·후, 따로·한 번에 — 근거 있는 숫자만) ⑤ 마지막 줄 = 행동 권유 하나(문의·상담·신청). 제목 문장을 되풀이하지 말고 줄마다 다른 내용. 전화번호·주소는 넣지 않음(끝 화면에 따로 들어감).' : `\n${F.CARD_GUIDE}${kickerGuide}`}${!paged ? '' : story
     ? '\n- frames: 스토리 3~5프레임 — 배열, 프레임마다 {title: 프레임 글 1줄(16자 안), body: 보조 글 1~2줄(각 24자 안, 줄바꿈으로 — 없으면 빈 문자열)}. 순서 = 질문(첫 프레임, body 첫 줄과 같은 문구) → 답 → 행동(마지막 프레임은 문의·저장·프로필 중 하나). 글자는 그림에 올라가므로 짧게.'
@@ -583,8 +603,8 @@ ${Q.hookGuide(hookAt(c.kind), Q.asMode(c.mode))}
 - 연락처: ${contact ? `[사실 카드]의 '${contact}'를 본문 마지막 줄에 그대로 씁니다(스토리 제외)` : '재료에 없는 전화번호·링크는 지어내지 않습니다'}. '이미지 참조'·'이미지에 안내된 연락처'·'사진 속 번호'처럼 연락처를 그림으로 돌리지 않습니다.
 - 채널 틀: 인스타·페이스북은 첫 줄(약 125자 안)에 핵심·해시태그 5개 이하·행동 권유 1개, 블로그는 검색 키워드를 제목과 첫 문단에, 숏폼·릴스는 첫 3초 질문으로 열고 마지막에 행동 권유 하나.${voice ? `\n${voice}` : ''}${ex ? `\n${ex}` : ''}${mem ? `\n${mem}` : ''}`,
     tools: [], messages: [{ role: 'user', content: `[재료]\n${m.text}\n\n` + (extra ? `[지난 원고]\n${extra.prev}\n\n[수정 요청]\n${extra.comment}\n\n수정 요청을 반영해 다시 써 주세요.` : `채널: ${c.channel}\n게시일: ${ymd(new Date(c.scheduled_at))}\n주제: ${m.topic || '재료의 브랜드·상품 소개에서 이번 주에 알릴 만한 것 하나'}`) }],
-    format: { type: 'object', additionalProperties: false, required: ['title', 'body', 'brief', 'why', 'hooks', 'keyword', ...(video ? ['script'] : ['card']), ...(blog ? ['persona', 'subKeywords'] : []), ...(paged ? [story ? 'frames' : 'slides'] : [])],
-      properties: { title: { type: 'string' }, body: { type: 'string' }, brief: { type: 'string' }, why: { type: 'string' }, hooks: { type: 'array', items: { type: 'string' } }, keyword: { type: 'string' }, ...(video ? { script: { type: 'array', items: { type: 'string' } } } : { card: F.CARD_FORMAT }),
+    format: { type: 'object', additionalProperties: false, required: ['title', 'body', 'brief', 'why', 'aim', 'hooks', 'keyword', ...(video ? ['script'] : ['card']), ...(blog ? ['persona', 'subKeywords'] : []), ...(paged ? [story ? 'frames' : 'slides'] : [])],
+      properties: { title: { type: 'string' }, body: { type: 'string' }, brief: { type: 'string' }, why: { type: 'string' }, aim: { type: 'object', additionalProperties: false, required: ['who', 'what', 'act'], properties: { who: { type: 'string' }, what: { type: 'string' }, act: { type: 'string' } } }, hooks: { type: 'array', items: { type: 'string' } }, keyword: { type: 'string' }, ...(video ? { script: { type: 'array', items: { type: 'string' } } } : { card: F.CARD_FORMAT }),
         ...(blog ? { persona: { type: 'string' }, subKeywords: { type: 'array', items: { type: 'string' } } } : {}),
         ...(paged ? (story ? { frames: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['title', 'body'], properties: { title: { type: 'string' }, body: { type: 'string' } } } } }
           : { slides: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['role', 'title', 'body'], properties: { role: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' } } } } }) : {}) } },
@@ -602,12 +622,20 @@ ${Q.hookGuide(hookAt(c.kind), Q.asMode(c.mode))}
     const laid = blog ? layoutBody('blog', text) : caption ? layoutCaption(text) : layoutBody(c.kind, text);
     // #235 ⓑ 사진 줄: 새 원고 '[사진 P번호]' → '[사진 n] AI 사진 설명'(글에 나온 순서) · 수정본은 지난 원고의 사진 줄을 번호로 되살림
     const ph = blog ? placePhotos(laid, m.blogPhotos ?? [], extra?.prev ?? '', R.maxPhotos) : null;
-    return { title: strip(String(o.title || c.title)).slice(0, 200), body: ph ? ph.body : laid, brief: fillName(String(o.brief ?? ''), m.name), why: fillName(String(o.why ?? ''), m.name).slice(0, 300), hooks: arr(o.hooks).slice(0, 3), keyword: String(o.keyword ?? '').trim().slice(0, 30), script: arr(o.script).slice(0, 12), card: video ? undefined : F.pickKicker(F.cardFrom(o.card, m.text), o.card?.kickerAlts, nearKickers, kitKicker),
+    const aim = aimOf(o.aim, m.name, m.others ?? []);
+    return { title: strip(String(o.title || c.title)).replace(/\s*(…|\.\.\.)$/, '').slice(0, 200), body: ph ? ph.body : laid, brief: fillName(String(o.brief ?? ''), m.name), why: fillName(String(o.why ?? ''), m.name).slice(0, 300), ...(aim ? { aim } : {}), hooks: arr(o.hooks).slice(0, 3), keyword: String(o.keyword ?? '').trim().slice(0, 30), script: arr(o.script).slice(0, 12), card: video ? undefined : F.pickKicker(F.cardFrom(o.card, m.text), o.card?.kickerAlts, nearKickers, kitKicker),
       ...(blog ? { persona: fillName(String(o.persona ?? ''), m.name).trim().slice(0, 120), subKeywords: arr(o.subKeywords).map((x) => x.slice(0, 30)).slice(0, 3), photos: ph?.ids ?? [] } : {}),
       ...(paged ? { pages: V.pagesFrom(story ? o.frames : o.slides, story).map((p) => ({ ...p, title: fillName(p.title, m.name), body: fillName(p.body, m.name) })) } : {}) };
   };
   let d: Draft | null = null;
   for (let k = 0; k < 2 && !d; k++) { const r = await p.chat(req); await logAi(c, p, r, P); d = parse(r); }
+  // M2(데스크톱 12/09 라2): 글·장에 다른 브랜드 이름이 섞이면 그 이름을 빼라고 한 번 다시 씀(그래도 섞이면 그대로 두고 사전 검사가 걸러 수정 요청)
+  const leak = d && m.others?.length ? Q.otherBrandIn([d.title, d.body, ...(d.pages ?? []).flatMap((x) => [x.title, x.body]), d.aim ? Object.values(d.aim).join(' ') : ''].join('\n'), m.others, m.name) : null;
+  if (d && leak && process.env.MKT_PREFLIGHT_RETRY !== '0') { // 시험 서버는 끔(줄 세운 가짜 답이 한 건씩 맞아야 함) — mkt-text-m2 만 켬
+    const again = { ...req, messages: [{ role: 'user' as const, content: `[재료]\n${m.text}\n\n[지난 원고]\n${d.title}\n${d.body}\n\n[수정 요청]\n이 글은 '${m.name}' 브랜드 글인데 다른 브랜드 이름 '${leak}'이(가) 들어갔습니다. 그 이름과 그 브랜드의 상품·소식 문장을 모두 빼고, '${m.name}' 이야기로만 다시 써 주세요.` }] };
+    const r = await p.chat(again); await logAi(c, p, r, P); const d2 = parse(r);
+    if (d2 && !Q.otherBrandIn([d2.title, d2.body, ...(d2.pages ?? []).flatMap((x) => [x.title, x.body])].join('\n'), m.others, m.name)) d = d2;
+  }
   if (!d) { const { HttpError } = await import('./errors'); throw new HttpError(502, 'draft_invalid', '원고 형식이 두 번 다 깨져 본문에 넣지 않았습니다(제작 실패)'); }
   return { ...d, design: { memory: design.memory, guide: design.guide } };
 }
@@ -853,7 +881,10 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
   const batch = batchWeek && !(await sql`select 1 from mkt_batches where tenant = ${c.tenant} and week = ${batchWeek}::date`).length ? batchWeek : null;
   // 대표 10/20 18:00 ①: 근거(목적·목표 지표·핵심 메시지·왜) — 목표·주차 주제·규칙에서, AI 가 쓴 why 가 있으면 그것
   const G = await import('./mktGoals');
-  const rationale = { ...G.rationaleFrom({ goal: m.goal, day: c.scheduled_at ? G.ymd(new Date(c.scheduled_at)) : G.ymd(new Date()), rule, channel: c.channel, kind, why: d.why || null, source: m.goal ? 'goal' : rule ? 'rule' : 'ai', topic: m.topic || null, topicFrom: m.topicFrom || null }), ...(m.page ? { page: m.page } : {}) };
+  const r0 = G.rationaleFrom({ goal: m.goal, day: c.scheduled_at ? G.ymd(new Date(c.scheduled_at)) : G.ymd(new Date()), rule, channel: c.channel, kind, why: d.why || null, source: m.goal ? 'goal' : rule ? 'rule' : 'ai', topic: m.topic || null, topicFrom: m.topicFrom || null });
+  // M2(데스크톱 12/09 라1·라2): 글마다 목적(누구에게·무엇을·행동)을 따로 · 회사 게시 건수 목표는 글 근거에 넣지 않음 · 다른 브랜드 이름이 든 목표·핵심 메시지는 뺌
+  const leakR = (t: string | null | undefined) => !!t && otherIn(t, m.others ?? [], m.name);
+  const rationale = { ...r0, metric: null, ...(leakR(r0.purpose) ? { purpose: null } : {}), ...(leakR(r0.message) ? { message: null } : {}), ...(leakR(r0.why) ? { why: null } : {}), ...(d.aim ? { aim: d.aim } : {}), ...(m.page ? { page: m.page } : {}) };
   const designNote = (await import('./mktTeam')).designNote(d.design); // 187차 ④ '반영: 디자인 지침 n개·디자인 기억 n개'
   const videoMethod = (brand?.video?.method ?? null) as 'photos' | 'screen' | 'ai' | null; // 271차 #811
   // 329차(대표 11/02 결정 ⓑ '글마다 확인하고 최종 검수가 끝나야만 승인 대기실에'): 사진이 붙은 글은 '대조 중'으로 저장하고 바로 AI 사진·글 대조 — 끝날 때까지 승인할 시안에서 빠짐
