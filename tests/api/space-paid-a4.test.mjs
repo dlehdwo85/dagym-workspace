@@ -77,15 +77,8 @@ test('마케팅 요금제(운영자) → 결제 금액에 합침 · 빼면 공�
   const q0 = (await T.c.ok('GET', '/api/billing')).quotes.find((q) => q.cycle === 'monthly');
   assert.equal(q0.marketing, null);
 
-  // #264(대표 12/09): 마케팅 '판매 준비 중' — 외부 고객 회사에는 새로 요금을 붙이지 못함 · 금액 계산은 검수용 시험 회사로 확인
-  const blocked = await ctx.owner.req('PUT', `/api/platform/tenants/${T.tenant}/mkt-billing`, { planCode: 'standard' });
-  assert.equal(blocked.status, 400); assert.match(JSON.stringify(blocked.body), /판매 준비 중/);
-  await sql`update tenants set is_test = true where id = ${T.tenant}`;
   const r = await ctx.owner.ok('PUT', `/api/platform/tenants/${T.tenant}/mkt-billing`, { planCode: 'standard' });
-  await sql`update tenants set is_test = false where id = ${T.tenant}`;
   assert.equal(r.billed.code, 'standard');
-  assert.equal((await ctx.owner.ok('PUT', `/api/platform/tenants/${T.tenant}/mkt-billing`, { planCode: 'pro' })).billed.code, 'pro', '이미 결제 중인 회사는 등급 바꾸기 됨');
-  await ctx.owner.ok('PUT', `/api/platform/tenants/${T.tenant}/mkt-billing`, { planCode: 'standard' });
   const [ms] = await sql`select plan_code from mkt_settings where tenant = ${T.tenant}`;
   assert.equal(ms.plan_code, 'standard');
   assert.equal((await ten()).space_grants.marketing, 'plan');
@@ -105,5 +98,5 @@ test('마케팅 요금제(운영자) → 결제 금액에 합침 · 빼면 공�
   assert.equal(t.space_grants.marketing, 'operator', '결제에서 빼도 공간은 그대로(운영자가 연 것으로)');
   assert.ok(t.spaces.includes('marketing'));
   assert.equal((await T.c.ok('GET', '/api/billing')).quotes.find((q) => q.cycle === 'monthly').marketing, null);
-  assert.equal((await sql`select count(*)::int n from audit_logs where action = 'platform.mkt_billing'`)[0].n, 4);
+  assert.equal((await sql`select count(*)::int n from audit_logs where action = 'platform.mkt_billing'`)[0].n, 2);
 });

@@ -4,8 +4,6 @@
  * 주소(호스트)는 NEXT_PUBLIC_SITE_URL 하나로(canonical·OG·사이트맵·robots 모두). 기본값 www — 서치콘솔 속성·광고 최종 주소가 www.work-in.dev(로컬 10/25 21:00).
  * 도메인 방향(apex → www 301)은 코드가 아니라 Vercel 도메인 설정(10/20 308 루프 롤백).
  */
-import { preparing, type SaleSpace } from './spaceSale';
-
 export const SITE = (process.env.NEXT_PUBLIC_SITE_URL || 'https://www.work-in.dev').replace(/\/+$/, '');
 /** 사이트맵 lastmod(홈) — 홈 글·기능별 링크를 고치면 날짜를 올린다. 소개 페이지는 각자 updated */
 export const LANDING_UPDATED = '2026-11-01';
@@ -23,8 +21,6 @@ export type LandingPage = {
   sections: LandingSection[];
   faq: [string, string][];
   updated: string;
-  /** #264 이 페이지가 소개하는 공간 — 그 공간이 '판매 준비 중'(src/lib/spaceSale.ts)이면 색인 안 함·사이트맵·다른 페이지 링크에서 빠지고 화면에 '판매 준비 중' */
-  space?: SaleSpace;
 };
 
 export const LANDING_PAGES: LandingPage[] = [
@@ -97,7 +93,7 @@ export const LANDING_PAGES: LandingPage[] = [
   // #867(대표 11/01 15:40 '페이지별로 홍보 목표를 정해서', docs/handoff/PAGE_GOALS_867) — 마케팅실·영업실 페이지. 운영에 있는 기능만,
   // '자동 게시'는 인스타그램·페이스북만(네이버 블로그는 올리기 도우미), 남의 서비스 이름·요금 숫자 없음, 못 하는 일(입찰 서류 제출·가격 산출)은 FAQ 에 그대로.
   {
-    slug: 'marketing-automation', keyword: '마케팅 자동화', space: 'marketing',
+    slug: 'marketing-automation', keyword: '마케팅 자동화',
     title: '마케팅 자동화 — 게시물·블로그 글·광고 초안은 AI가, 대표는 승인만 | 워크인',
     description: '브랜드 자료로 인스타그램·페이스북 게시물과 블로그 글 초안을 AI가 매주 만들고 대표는 승인만. 마케팅 자동화 워크인, 14일 무료 체험.',
     h1: '마케터가 따로 없다면, 게시물·블로그·광고 초안은 AI가 만들고 대표는 승인만', // 316차 #886: 단정 표현 대신(메타 광고 문구와 맞춤)
@@ -145,7 +141,3 @@ export const LANDING_PAGES: LandingPage[] = [
 ];
 
 export const landingBySlug = (slug: string) => LANDING_PAGES.find((p) => p.slug === slug);
-/** #264 판매 준비 중인 공간의 소개 페이지 — 주소는 살려 두되(광고·예전 링크) 색인·사이트맵·링크에서 뺌 */
-export const landingSoon = (p: LandingPage) => !!p.space && preparing(p.space);
-/** 사이트맵·소개 화면·다른 페이지 링크에 내는 페이지 */
-export const LISTED_LANDING_PAGES = LANDING_PAGES.filter((p) => !landingSoon(p));

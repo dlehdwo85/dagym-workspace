@@ -9,8 +9,7 @@ before(async () => { await resetDb(); srv = await startServer(); });
 after(() => srv?.proc.kill());
 const get = async (p) => { const r = await fetch(BASE + p, { redirect: 'manual' }); return { status: r.status, text: await r.text() }; };
 const SITE = 'https://www.work-in.dev';
-const SLUGS = ['task-management', 'e-approval', 'collaboration', 'bid-collection']; // #867 마케팅실·영업실 페이지 추가 · #264(대표 12/09) 마케팅 자동화는 '판매 준비 중' → 아래 따로
-const SOON = 'marketing-automation';
+const SLUGS = ['task-management', 'e-approval', 'collaboration', 'marketing-automation', 'bid-collection']; // #867 마케팅실·영업실 페이지 추가
 
 test('robots.txt: 공개 화면 전부 열고 앱 화면만 막음 · $ 패턴 없음 · 사이트맵·호스트 www', async () => {
   const r = await get('/robots.txt');
@@ -27,7 +26,6 @@ test('sitemap.xml: 홈 + 소개 페이지 5개(lastmod·www), noindex 화면(가
   assert.ok(r.text.includes(`<loc>${SITE}/</loc>`), '홈');
   for (const s of SLUGS) assert.ok(r.text.includes(`<loc>${SITE}/landing/${s}</loc>`), s);
   assert.ok(r.text.includes('<lastmod>2026-'), 'lastmod');
-  assert.ok(!r.text.includes(`/landing/${SOON}</loc>`), '#264 판매 준비 중 페이지는 사이트맵에서 뺌');
   for (const no of ['/signup</loc>', '/privacy</loc>', '/terms</loc>', '/account-deletion</loc>', 'https://work-in.dev/']) assert.ok(!r.text.includes(no), `없어야 함: ${no}`);
 });
 
@@ -46,20 +44,6 @@ test('검색어별 소개 페이지 5개: 제목에 검색어 · canonical·og:u
     assert.ok(!/5명까지|베이직|스탠다드|프로 요금|2,200|4,500|8,500/.test(r.text), `${s}: 요금 숫자·옛 문구 없음(대표 승인 전)`);
   }
   assert.equal((await get('/landing/no-such-page')).status, 404);
-});
-
-test('#264(대표 12/09) 마케팅 자동화 = 판매 준비 중: 주소는 살아 있음 · 색인 안 함 · 체험 신청 단추 대신 문의 · 다른 페이지·홈에서 링크 안 함', async () => {
-  const r = await get(`/landing/${SOON}`);
-  assert.equal(r.status, 200);
-  assert.ok(/name="robots" content="noindex/.test(r.text), 'noindex');
-  assert.ok(r.text.includes('data-testid="landing-soon"') && r.text.includes('판매 준비 중'), '판매 준비 중 안내');
-  const desc = r.text.match(/name="description" content="([^"]+)"/)?.[1] ?? '';
-  assert.ok(!desc.includes('14일 무료 체험') && desc.includes('판매 준비 중'), `설명: ${desc}`);
-  assert.ok(!/data-testid="landing-page-start"[^>]*>14일/.test(r.text) && /href="\/#contact"[^>]*data-testid="landing-page-start"|data-testid="landing-page-start"[^>]*href="\/#contact"/.test(r.text), '맨 위 단추 = 문의');
-  for (const path of ['/', ...SLUGS.map((s) => `/landing/${s}`)]) assert.ok(!(await get(path)).text.includes(`href="/landing/${SOON}"`), `${path} 에서 링크 안 함`);
-  const home = (await get('/')).text;
-  assert.ok(home.includes('data-testid="landing-space-soon-marketing"') && home.includes('업무도, 영업도'), '홈: 마케팅 판매 준비 중 표시 · 제목');
-  assert.ok(!/영업·마케팅 공간은 상담 후 사용/.test(home), '예전 문구 없음');
 });
 
 test('#867 마케팅실·영업실 페이지: 자동 게시는 인스타그램·페이스북만(네이버 블로그는 올리기 도우미) · 광고는 일시정지 초안 → 승인 뒤 집행 · 남의 서비스 이름 없음 · 못 하는 일(서류 제출·가격 산출) 밝힘 · 사이트맵 lastmod', async () => {

@@ -134,6 +134,9 @@ html.native-android { --sab: max(var(--safe-area-inset-bottom, env(safe-area-ins
 /* V6 14번: 선택칸 글자 아래 잘림(큰 글씨 설정·안드로이드 글꼴) — 고정 높이 대신 최소 40px, 줄높이 보통 */
 select { min-height: 2.5rem; line-height: 1.5; padding-top: 0.25rem; padding-bottom: 0.25rem; }
 .fc select, table select { min-height: 2rem; }
+/* #264 B1(PC 거르기 칸 글자 잘림): 작은 고르기(h-7·h-8)는 inputCls 의 py-2·text-sm 이 남아 28px 칸 안 글자 칸이 12px → 위아래 여백 0, 줄높이 맞춤, PC 는 32px */
+select.h-7, select.h-8 { padding-top: 0 !important; padding-bottom: 0 !important; line-height: 1.25 !important; }
+@media (min-width: 641px) { select.h-7 { height: 2rem !important; } }
 
 /* V14 30번: 휴대폰 업무 상세(패널·전체 화면)가 열려 있으면 하단 탭·+ 버튼을 숨긴다 — 댓글 입력줄이 맨 아래 */
 @media (max-width: 639px) {
@@ -203,6 +206,8 @@ body.modal-open [data-testid="comment-form"] { display: none; }
    ① 칩 글자는 줄바꿈 금지(두 줄로 꺾이지 않음) ② 넘치면 가로로 밀기(줄 자체는 원래 overflow-x-auto)
    ③ 더 있는 쪽 가장자리를 흐리게 = '옆에 더 있음' 신호. 스크롤 위치로 흐림을 켜고 끔(넘치지 않으면 흐림 없음, 지원 안 하는 브라우저는 흐림만 없음) */
 .chip-row > * { flex-shrink: 0; white-space: nowrap; }
+/* #264 B4: 칩 줄의 가로 스크롤 막대는 숨김(가장자리 흐림이 '옆에 더 있음'을 알려 줌) */
+.chip-row { scrollbar-width: none; } .chip-row::-webkit-scrollbar { display: none; }
 @property --chip-fade-l { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --chip-fade-r { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @keyframes chip-row-fade {

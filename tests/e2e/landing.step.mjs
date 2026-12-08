@@ -7,7 +7,7 @@ export async function landing({ browser, owner, BASE, SHOTS }) {
   const views = []; p.on('request', (r) => { if (r.url().includes('/api/public/landing-view')) views.push(r.postDataJSON()?.page); }); // 311차 #867 페이지별 방문
   await p.goto(`${BASE}/?utm_source=naver&utm_medium=cpc&utm_campaign=launch`);
   assert.equal(new URL(p.url()).pathname, '/', '주소는 / 그대로(rewrite)');
-  assert.equal(await p.getByTestId('landing-title').innerText(), '업무도, 영업도 한 화면에서'); // #264 대표 12/09: 마케팅은 판매 준비 중
+  assert.equal(await p.getByTestId('landing-title').innerText(), '업무도, 영업도, 마케팅도 한 화면에서');
   assert.equal(await p.getByTestId('landing-space-work').count() + await p.getByTestId('landing-space-sales').count() + await p.getByTestId('landing-space-marketing').count(), 3);
   await p.getByTestId('landing-ai').waitFor(); await p.getByTestId('landing-steps').waitFor();
   // 대표 11/19 '주요 기능을 홍보 사이트와 네비게이션에 추가': 자주 쓰는 기능 구역(자료실·결재·메시지·점검 = 실제 화면 그림 · AI 비서·영업·마케팅 공간 = 아래 구역으로) · 머리줄 [기능] = 이 구역
@@ -31,8 +31,7 @@ export async function landing({ browser, owner, BASE, SHOTS }) {
   assert.ok(ld['@graph'].some((x) => x['@type'] === 'SoftwareApplication' && x.offers.price === '0'), 'JSON-LD');
   assert.equal(await p.locator('meta[property="og:image"]').getAttribute('content'), 'https://www.work-in.dev/landing/og.png'); // #627 기본 주소 www
   assert.equal(await p.locator('link[rel="canonical"]').getAttribute('href'), 'https://www.work-in.dev'); // Next 는 루트 canonical 의 끝 / 를 뗀다
-  assert.equal(await p.getByTestId('landing-feature-links').getByRole('link').count(), 4, '기능별 소개 링크 4개(#264 마케팅 자동화는 판매 준비 중이라 뺌)');
-  assert.equal(await p.getByTestId('landing-feature-links').locator('a[href="/landing/marketing-automation"]').count(), 0, '#264 판매 준비 중 페이지 링크 없음');
+  assert.equal(await p.getByTestId('landing-feature-links').getByRole('link').count(), 5, '기능별 소개 링크 5개(#867 마케팅 자동화·입찰 정보 자동 수집)');
   assert.equal(await p.locator('meta[name="robots"]').getAttribute('content'), 'index, follow');
   assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('wos_utm') ?? '{}').source), 'naver', 'UTM 기억');
   // 311차 #867: 처음 들어온 소개 페이지(home)도 기억 · 방문 1번 보냄 · 같은 날 다시 와도 또 안 보냄
