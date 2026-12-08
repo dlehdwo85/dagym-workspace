@@ -418,10 +418,17 @@ export async function probeG2bAwards(dayIn: string | null, noIn: string | null) 
   const weekday = () => { for (let n = 3; n < 10; n++) { const d = new Date(Date.now() - n * 864e5); const w = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', weekday: 'short' }).format(d); if (w !== 'Sat' && w !== 'Sun') return fmt(d); } return fmt(new Date(Date.now() - 3 * 864e5)); };
   const day = dayIn && /^\d{8}$/.test(dayIn) ? dayIn : weekday();
   const mask = (t: string) => noPii(t.split(key).join('***').split(encodeURIComponent(key)).join('***')).replace(/\s+/g, ' ');
+  // 로컬 12/09 2차: 개찰 완료가 20줄에서 끊김(참가 47곳)·후보가 첫 쪽만 봄 — 한 쪽 999줄씩, 전체 건수만큼 쪽을 넘김(한 목록 최대 5쪽)
   const ask = async (label: string, op: string, q: Record<string, string>) => {
-    const u = new URL(`${API()}/${op}`); for (const [k, v] of Object.entries({ serviceKey: key, numOfRows: '20', pageNo: '1', type: 'json', ...q })) u.searchParams.set(k, v);
-    const st: DataGoStats = { calls: 0, codes: {}, total: 0, raw: 0 };
-    try { const list = await callDataGo(u, fetch, key, 9000, st); return { label, op: op.split('/').pop(), codes: st.codes, total: st.total, raw: list.length, keys: Object.keys(list[0] ?? {}).slice(0, 80), shape: fieldShape(list[0]), list }; }
+    const st: DataGoStats = { calls: 0, codes: {}, total: 0, raw: 0 }; const list: any[] = []; let total = 0; let pages = 0;
+    try {
+      for (let pg = 1; pg <= 5; pg++) {
+        const u = new URL(`${API()}/${op}`); for (const [k, v] of Object.entries({ serviceKey: key, numOfRows: '999', pageNo: String(pg), type: 'json', ...q })) u.searchParams.set(k, v);
+        const out: { total?: number } = {}; const got = await callDataGo(u, fetch, key, 9000, st, 'application/json', out); pages = pg;
+        total = Math.max(total, out.total ?? 0); list.push(...got);
+        if (got.length < 999 || list.length >= total) break;
+      }
+      return { label, op: op.split('/').pop(), codes: st.codes, total, raw: list.length, pages, keys: Object.keys(list[0] ?? {}).slice(0, 80), shape: fieldShape(list[0]), list }; }
     catch (e) { return { label, op: op.split('/').pop(), error: mask(e instanceof Error ? e.message : String(e)).slice(0, 200), head: st.head ? mask(st.head).slice(0, 200) : undefined, list: [] as any[] }; }
   };
   const lists = await Promise.all(AWARD_PROBE_LISTS.map(([op, label]) => ask(label, op, { inqryDiv: '1', inqryBgnDt: `${day}0000`, inqryEndDt: `${day}2359` })));

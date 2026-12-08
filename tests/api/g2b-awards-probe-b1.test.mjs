@@ -6,7 +6,8 @@ import http from 'node:http';
 import { bootstrap, resetDb, startServer, testDb } from '../helpers.mjs';
 
 const PORT = 3279;
-const dataGo = (items) => JSON.stringify({ response: { header: { resultCode: '00', resultMsg: 'NORMAL SERVICE' }, body: { items, numOfRows: 20, pageNo: 1, totalCount: items.length } } });
+const dataGo = (items, total = items.length) => JSON.stringify({ response: { header: { resultCode: '00', resultMsg: 'NORMAL SERVICE' }, body: { items, numOfRows: 999, pageNo: 1, totalCount: total } } });
+const BIG = 'R26BK0099199'; // 로컬 12/09 2차: 개찰 완료 1,003줄(2쪽) · 개찰결과 물품 1,001줄 중 2쪽에 참가 60곳
 const ONE = { bidNtceNo: 'R26BK0099100', bidNtceOrd: '000', bidNtceNm: '시험 수의 공사', opengDt: '2026-12-05 10:00:00', prtcptCnum: '1' };
 const OPEN = { bidNtceNo: 'R26BK0099101', bidNtceOrd: '000', bidNtceNm: '시험 체육관 보수 공사', opengDt: '2026-12-05 11:00:00', prtcptCnum: '37', presmptPrce: '123,456,000' };
 const COMPT = [{ bidNtceNo: OPEN.bidNtceNo, opengRank: '1', prcbdrNm: '시험건설(주)', prcbdrCeoNm: '홍길동', prcbdrBizno: '1234567890', bidprcAmt: '118000000', bidprcrt: '87.745' },
@@ -21,6 +22,9 @@ before(async () => {
     if (op === 'getScsbidListSttusThngPPSSrch') return res.end(JSON.stringify({ response: { header: { resultCode: '12', resultMsg: 'NO_OPENAPI_SERVICE_ERROR' } } }));
     if (op === 'getOpengResultListInfoCnstwkPPSSrch') return res.end(dataGo([ONE, OPEN]));
     if (op === 'getOpengResultListInfoServcPPSSrch') return res.end(dataGo([{ ...ONE, bidNtceNo: 'R26BK0099102', prtcptCnum: '5' }]));
+    const pg = Number(u.searchParams.get('pageNo')); const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+    if (op === 'getOpengResultListInfoThngPPSSrch' && u.searchParams.get('inqryBgnDt') === '202612040000') return res.end(pg === 1 ? dataGo(many(999, (i) => ({ bidNtceNo: `R26BK1${String(i).padStart(5, '0')}`, bidNtceOrd: '000', prtcptCnum: '1' })), 1001) : dataGo([{ bidNtceNo: BIG, bidNtceOrd: '000', prtcptCnum: '60' }, { bidNtceNo: 'R26BK0099198', bidNtceOrd: '000', prtcptCnum: '2' }], 1001));
+    if (op === 'getOpengResultListInfoOpengCompt' && u.searchParams.get('bidNtceNo') === BIG) return res.end(dataGo(many(pg === 1 ? 999 : 4, (i) => ({ bidNtceNo: BIG, opengRank: String((pg - 1) * 999 + i + 1), bidprcAmt: '1000' })), 1003));
     if (op === 'getOpengResultListInfoOpengCompt') return res.end(dataGo(u.searchParams.get('bidNtceNo') === OPEN.bidNtceNo ? COMPT : []));
     if (op === 'getOpengResultListInfoCnstwkPreparPcDetail') return res.end(dataGo(PREPAR));
     return res.end(dataGo([]));
@@ -62,4 +66,14 @@ test('g2b=awards&no=: 준 번호로 개찰 완료·예비가격 3종 · 이상�
   assert.ok(calls.filter((c) => /PreparPcDetail$/.test(c[0])).every((c) => c[1] === '2' && c[2] === OPEN.bidNtceNo));
   assert.equal((await ctx.owner.ok('GET', `/api/platform/sales-notices?g2b=awards&no=${encodeURIComponent('../x')}`)).g2bAwards, undefined);
   assert.equal((await ctx.staffA.client.req('GET', '/api/platform/sales-notices?g2b=awards')).status, 404);
+});
+
+test('g2b=awards 쪽 넘김: 목록 전체(2쪽)에서 참가 업체가 가장 많은 공고 · 개찰 완료도 전체 줄(1,003줄 = 2쪽)', async () => {
+  calls.length = 0;
+  const r = (await ctx.owner.ok('GET', '/api/platform/sales-notices?g2b=awards&day=20261204')).g2bAwards;
+  assert.equal(r.no, `${BIG}-000`); assert.equal(r.picked, '개찰결과 물품 참가 60곳(가장 많은 줄)', '2쪽에 있는 줄도 봄');
+  assert.deepEqual(r.candidates.filter((c) => c.kind === '개찰결과 물품').slice(0, 2).map((c) => c.bidders), [60, 2]);
+  const thng = r.lists.find((l) => l.label === '개찰결과 물품'); assert.deepEqual([thng.total, thng.raw, thng.pages], [1001, 1001, 2]);
+  const c = r.details[0]; assert.deepEqual([c.total, c.raw, c.pages], [1003, 1003, 2]);
+  assert.ok(calls.filter((x) => x[0] === 'getOpengResultListInfoOpengCompt').length === 2, '개찰 완료 2쪽');
 });
