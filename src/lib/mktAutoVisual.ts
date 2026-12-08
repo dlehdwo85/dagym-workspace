@@ -1799,9 +1799,19 @@ async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boole
   const full = opts.redraw && c.kind !== 'story' && d.template === 'panel' && Array.isArray(c.quality?.pages) && (c.quality.pages as CardPage[]).length > 0 && (v?.media_ids?.length ?? 0) > 1
     ? await (async () => { const pages = JSON.parse(JSON.stringify(c.quality.pages)) as CardPage[]; const ids = await drawPages(c, pages, { actor: u, exclude: coverIds }); return { ids, note: ` · 장 ${ids.length}장도 다시 그림(글 그대로 · 장마다 그 장 글과 맞는 사진) ${photoNote(pages)}`.trimEnd(), pages }; })()
     : null;
-  const after = full ?? (opts.redraw && (v?.media_ids?.length ?? 0) > 1 ? { ids: [] as string[], note: '', pages: null } : await pagesAfterCover(c, v?.body ?? '', opts.redraw ? 1 : 1 + d.bodyIds.length, { actor: u, exclude: coverIds }));
+  // #257(대표 12/08 '시안 열어 보면 2장밖에 없거나 관련 없는 사진'): 예전 규칙(303차 — 맞는 사진이 없는 장을 뺌)으로 2장이 된 피드나 '관련 약함' 사진이 깔린 피드는
+  //  [다시 그리기]가 표지만이 아니라 장도 지금 규칙으로 다시 그림 — 장 3~5장(글 그대로, 모자라면 본문 줄·행동 장으로 채움), 맞는 실사가 없는 장은 브랜드 색 글 카드(생성을 켰으면 1장 생성 자리)
+  const oldPages = Array.isArray(c.quality?.pages) ? (c.quality.pages as CardPage[]) : [];
+  const thin = !full && opts.redraw && c.kind === 'feed' && d.template !== 'panel' && (v?.media_ids?.length ?? 0) > 1
+    && ((v?.media_ids?.length ?? 0) < PAGES_MIN || oldPages.some((p) => p.rel === 'weak'));
+  const rebuilt = thin ? await (async () => {
+    const pages = oldPages.map(({ role, title, body }) => ({ role, title, body })) as CardPage[];
+    const a = await pagesAfterCover({ ...c, quality: { ...(c.quality ?? {}), pages } }, v?.body ?? '', 1, { actor: u, exclude: coverIds });
+    return a.ids.length ? { ...a, note: ` · 장이 모자라거나 글과 약하게 맞는 사진이 있어 장도 다시 그림${a.note}` } : null;
+  })() : null;
+  const after = full ?? rebuilt ?? (opts.redraw && (v?.media_ids?.length ?? 0) > 1 ? { ids: [] as string[], note: '', pages: null } : await pagesAfterCover(c, v?.body ?? '', opts.redraw ? 1 : 1 + d.bodyIds.length, { actor: u, exclude: coverIds }));
   // 310차 보완: 다시 그리기도 행동 장(사진 없는 마지막 장)은 흐린 사진 바탕으로 — 나머지 장은 그대로
-  const act = !full && opts.redraw && (v?.media_ids?.length ?? 0) > 1 && Array.isArray(c.quality?.pages) ? await redrawActionPages(c, c.quality.pages as CardPage[], (v?.media_ids ?? []).slice(1).map(String), u).catch(() => null) : null;
+  const act = !full && !rebuilt && opts.redraw && (v?.media_ids?.length ?? 0) > 1 && Array.isArray(c.quality?.pages) ? await redrawActionPages(c, c.quality.pages as CardPage[], (v?.media_ids ?? []).slice(1).map(String), u).catch(() => null) : null;
   if (act?.n) after.note += ` · 행동 장 ${act.n}장 흐린 사진 바탕으로`;
   // 321차(로컬 11/02 ①: 보류 글을 [다시 그리기] 하니 글자뿐 '번호 목록형' v7 — 대표 화면에 단색 표지가 또 보임): 다시 그리기에서 쓸 사진이 없어 글자뿐 표지가 되면
   //  새 버전을 붙이지 않고 지금 표지·상태 그대로(그린 파일은 지움) + 자료 요청 — 예전 표지 일괄 다시 그리기(redrawPlainForBrand)와 같은 규칙
@@ -1811,7 +1821,7 @@ async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boole
     await audit(sql, u.id, 'mkt.visual_redraw', 'mkt_content', id, { skipped: 'plain' }).catch(() => {});
     return { skipped: true as const, reason: 'plain' as const, message: '쓸 수 있는 사진이 없어 표지를 다시 그리지 않았습니다(글자뿐 표지는 올리지 않음) — 지금 시안 그대로 두고 자료 요청을 기다립니다', material };
   }
-  const r = await attachVisual(c, d.fileId, `${opts.force ? '자료실 사진으로 새로 그리기' : opts.redraw ? '시안 다시 그리기' : '시안 그리기'}(서버·크레딧 0) — ${u.name}${d.templateLabel ? ` · 틀: ${d.templateLabel}` : ''}${d.photoTitle ? ` · 사진: ${d.photoTitle}` : ' · 브랜드 색 바탕'}${d.bodyTitle && !opts.redraw ? ` · 본문 사진: ${d.bodyTitle}` : ''}${after.note}${coverNote(d)}`, u.id, d.photoId, !!opts.redraw, opts.redraw ? (act?.n ? act.tail : after.ids) : [...d.bodyIds, ...after.ids], { template: d.template, photoIds: d.photoIds, pages: act?.n ? act.pages : after.pages, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, screenId: d.screenId, skipped: d.skipped, ...(act?.n || full ? { tail: true } : {}), ...(opts.force ? { force: true } : {}) });
+  const r = await attachVisual(c, d.fileId, `${opts.force ? '자료실 사진으로 새로 그리기' : opts.redraw ? '시안 다시 그리기' : '시안 그리기'}(서버·크레딧 0) — ${u.name}${d.templateLabel ? ` · 틀: ${d.templateLabel}` : ''}${d.photoTitle ? ` · 사진: ${d.photoTitle}` : ' · 브랜드 색 바탕'}${d.bodyTitle && !opts.redraw ? ` · 본문 사진: ${d.bodyTitle}` : ''}${after.note}${coverNote(d)}`, u.id, d.photoId, !!opts.redraw, opts.redraw ? (act?.n ? act.tail : after.ids) : [...d.bodyIds, ...after.ids], { template: d.template, photoIds: d.photoIds, pages: act?.n ? act.pages : after.pages, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, screenId: d.screenId, skipped: d.skipped, ...(act?.n || full || rebuilt ? { tail: true } : {}), ...(opts.force ? { force: true } : {}) });
   if (!r) throw badRequest('그사이 콘텐츠가 바뀌었습니다 — 새로 고쳐 다시');
   await audit(sql, u.id, opts.redraw ? 'mkt.visual_redraw' : 'mkt.visual_now', 'mkt_content', id, { version: r.version, photoId: d.photoId, ...(opts.force ? { force: true } : {}) }).catch(() => {});
   if (d.plain && plainCoverOf(c)) await (await import('./mktMaterials')).needMaterial(c).catch(() => null); // 315차: 다시 그려도 단색 표지 → 승인함 대신 수정 요청 + 자료 요청
