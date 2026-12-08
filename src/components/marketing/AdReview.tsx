@@ -13,7 +13,7 @@ type Camp = { accountId: string; provider: string; campaignId: string; name: str
   trackingMode: string | null; status: string | null; statusReason: string | null; cells: CCell[] };
 type Sug = { id: string; period: 'week' | 'month'; period_key: string; source: 'ai' | 'rule'; brand_name: string; campaign_id: string; campaign_name: string; plan_id: string | null; target: string; target_ids: string[];
   current_value: number | null; proposed_value: number | null; title: string; reason: string; evidence: string[]; expected: string; confidence: 'high' | 'mid' | 'low'; need_check: boolean; money_up: boolean;
-  status: 'open' | 'held' | 'applied' | 'rejected'; decided_at: string | null; decided_by_name: string | null; reject_reason: string | null; change_id: string | null; result: any; created_at: string; applyable: boolean; manual: boolean;
+  status: 'open' | 'held' | 'applied' | 'rejected'; decided_at: string | null; decided_by_name: string | null; reject_reason: string | null; change_id: string | null; result: any; created_at: string; applyable: boolean; manual: boolean; recalc?: boolean;
   options: Opt[] | null };
 /** #242 ③ 한 카드 여러 고르기(하루 한도 소진) */
 type Opt = { key: string; label: string; target: string; targetIds: string[]; current: number | null; proposed: number | null; moneyUp: boolean; bids?: Record<string, number>; detail: string; note?: string; applyable: boolean };
@@ -114,7 +114,8 @@ export function AdReview() {
             <div className="flex flex-wrap items-center gap-1.5">
               <span className={cx('rounded px-1.5 py-0.5 text-[11px] font-medium', s.source === 'ai' ? 'bg-indigo-50 text-indigo-800' : 'bg-slate-100 text-ink-2')}>{s.source === 'ai' ? 'AI' : '규칙'}</span>
               <span className="text-[11px] text-ink-3">{CONF[s.confidence]}</span>
-              {s.need_check && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">확인 필요(추적 덜 됨)</span>}
+              {s.recalc && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900" data-testid="review-recalc">계획 바뀜 — 다시 계산 필요</span>}
+              {s.need_check && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">{s.evidence?.[0]?.includes('이 제안은 반대 방향') ? '확인 필요(사람이 정한 값과 반대)' : '확인 필요(추적 덜 됨)'}</span>}
               {s.money_up && !s.options && <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-800">돈 늘어남 · 관리자</span>}
               {s.status === 'held' && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-ink-2">보류 중</span>}
               <span className="font-medium">{s.title}</span>
@@ -129,7 +130,7 @@ export function AdReview() {
                   {o.moneyUp && <span className="ml-1 rounded bg-red-50 px-1 py-0.5 text-[11px] font-medium text-red-800">돈 늘어남 · 관리자</span>}
                   <span className="block break-words text-ink-2">{o.detail}</span>
                   {o.note && <span className="block text-ink-3">{o.note}</span>}
-                  {!o.applyable && <span className="block text-[11px] text-ink-3">{s.plan_id ? '이 캠페인에서는 워크인으로 바꿀 수 없음 — 네이버 광고 화면에서' : '워크인에 연결 안 됨 — 먼저 가져오기'}</span>}</span>
+                  {!o.applyable && !s.recalc && <span className="block text-[11px] text-ink-3">{s.plan_id ? '이 캠페인에서는 워크인으로 바꿀 수 없음 — 네이버 광고 화면에서' : '워크인에 연결 안 됨 — 먼저 가져오기'}</span>}</span>
               </label>)}
             </fieldset>
             : s.proposed_value != null && !s.manual && <p className="mt-0.5">{s.current_value != null ? `${valueOf(s, s.current_value)} → ` : ''}<b>{valueOf(s, s.proposed_value)}</b></p>}
@@ -137,6 +138,7 @@ export function AdReview() {
               {(() => { const o = s.options?.[pick[s.id] ?? 0]; const ok = o ? o.applyable && valueEditable(o) : ['budget', 'group_bid', 'brand_plan'].includes(s.target) && s.applyable; const ph = o ? o.proposed : s.proposed_value;
                 return ok && <input className={cx(inputCls, 'h-7 !w-28 text-xs')} inputMode="numeric" placeholder={ph != null ? num(ph) : '금액'} value={edit[s.id] ?? ''} onChange={(e) => setEdit({ ...edit, [s.id]: e.target.value })} aria-label="적용할 값(원)" />; })()}
               {(s.options ? s.options[pick[s.id] ?? 0]?.applyable : s.applyable) ? <Button size="sm" onClick={() => decide(s, 'apply')} disabled={!!busy} data-testid="review-apply">{s.manual ? '확인함' : '적용'}</Button>
+                : s.recalc ? <span className="text-[11px] text-amber-900">월 계획이 바뀌어 적용할 수 없음 — [지금 검수]로 다시 계산</span>
                 : s.options ? <span className="text-[11px] text-ink-3">고른 항목은 여기서 바꿀 수 없음</span> : <span className="text-[11px] text-ink-3">{s.plan_id ? '이 캠페인에서는 워크인으로 바꿀 수 없음 — 네이버 광고 화면에서' : s.campaign_id ? '워크인에 연결 안 됨 — 먼저 가져오기' : ''}</span>}
               {s.status !== 'held' && <Button size="sm" variant="secondary" onClick={() => decide(s, 'hold')} disabled={!!busy} data-testid="review-hold">보류</Button>}
               {reject?.id === s.id ? <span className="flex items-center gap-1"><input className={cx(inputCls, 'h-7 !w-48 max-w-full text-xs')} value={reject.reason} onChange={(e) => setReject({ id: s.id, reason: e.target.value })} placeholder="거절 사유(다음 검수에 참고)" aria-label="거절 사유" autoFocus />

@@ -139,6 +139,8 @@ describe('#239 광고 반복 검수', () => {
     assert.equal((await ctx.staffA.client.req('POST', '/api/marketing/ad-ops/review', { period: 'week' })).status, 403);
     const n0 = (await fakeState()).anthropic.length;
     const c0 = (await sql`select count(*)::int n from mkt_ad_changes where tenant = 'default'`)[0].n; // ①의 가져오기 기록 1건
+    // #248 (가): ①의 네이버 화면 하루 예산 올림(5,000 → 6,000)이 14일 안이면 규칙 '하루 예산 내림'은 안 나옴(⑧에서 확인) — 여기서는 15일 전 일로 옮겨 규칙·AI 검수 자체를 봄
+    await sql`update mkt_ad_setting_log set day = day - (case when prev is null then 16 else 15 end) where tenant = 'default' and level = 'campaign' and key = 'cmp-w'`;
     await queue([aiSays({ summary: '가온링크 검색광고는 비용이 나가는데 문의가 없습니다. 추적부터 켜세요.', good: ['클릭은 꾸준합니다'], bad: ['문의 추적이 없습니다'],
       suggestions: [
         { target: 'group_bid', campaignId: 'cmp-w', adgroupIds: ['grp-1'], proposedValue: 2000, title: '브랜드 그룹 입찰가 올림', reason: '노출을 늘립니다', evidence: ['클릭 20'], expected: '클릭 증가', confidence: 'mid' },
@@ -321,16 +323,33 @@ describe('#239 광고 반복 검수', () => {
     const D = Number(w.vals.dailyBudget); assert.ok(D > 0, JSON.stringify(w.vals));
     const days = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate();
     const plan = Math.floor((D * days) / 2 / 10000) * 10000 || 10000; // 하루 예산 합 × 날 수 의 절반 이하 → 2배 넘음
+    // 데스크톱 12/08 07:10 (A): 실제 쓰는 속도(최근 7일 하루 평균 × 남은 날 + 이번 달 쓴 돈)도 계획을 넘을 때만
+    const [c7] = await sql`select coalesce(sum(cost_krw), 0)::float8 c from mkt_ad_stats where campaign_id = 'cmp-w' and day between ${addDays(yday, -6)}::date and ${yday}::date`;
+    const avg = Math.round(c7.c / 7); const ydDays = new Date(Date.UTC(Number(yday.slice(0, 4)), Number(yday.slice(5, 7)), 0)).getUTCDate(); const left = ydDays - Number(yday.slice(8, 10));
+    const mtdOf = async () => (await ctx.owner.ok('GET', '/api/marketing/ad-ops/watch')).live.brands.find((b) => b.brandId === H).mtd;
+    const mtd = await mtdOf(); const proj = Math.round(mtd + avg * left);
+    // 속도로는 계획 안(기준 1배라 하루 예산 합 × 날 수 는 계획을 넘어도) → 제안 없음
+    const roomy = Math.ceil((proj + 1) / 10000) * 10000;
+    if (D * ydDays > roomy) {
+      await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { brandPlans: { [H]: roomy }, overRatio: 1 });
+      await ctx.owner.ok('POST', '/api/marketing/ad-ops/review', { period: 'week' });
+      const v0 = await ctx.owner.ok('GET', '/api/marketing/ad-ops/review');
+      assert.ok(!v0.suggestions.some((s) => s.status === 'open' && s.period === 'week' && /^하루 예산이 월 계획보다 큼: /.test(s.title)), `하루 예산을 다 못 쓰면 계획 안(예상 ${proj} ≤ 계획 ${roomy})`);
+      await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { overRatio: 1.5 });
+    }
+    assert.ok(proj > plan, `시험 전제: 지금 속도(${proj})가 계획(${plan})을 넘음`);
     await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { brandPlans: { [H]: plan } });
     await ctx.owner.ok('POST', '/api/marketing/ad-ops/review', { period: 'week' });
     let v = await ctx.owner.ok('GET', '/api/marketing/ad-ops/review');
     const wk = v.suggestions.filter((s) => s.status === 'open' && s.period === 'week'); // 월간 열린 제안(⑤ 정기 실행)은 따로 남아 있음
     const fit = wk.filter((s) => /^하루 예산이 월 계획보다 큼: /.test(s.title));
     assert.equal(fit.length, 1, JSON.stringify(wk.map((s) => s.title)));
-    const p = Math.max(50, Math.floor(plan / days / 10) * 10);
+    const need = left > 0 ? Math.max(0, plan - mtd) / left : plan / ydDays;
+    const p = Math.max(50, Math.round(D * 0.5 / 10) * 10, Math.floor(need / 10) * 10);
     assert.deepEqual([fit[0].campaign_id, fit[0].target, fit[0].current_value, fit[0].proposed_value, fit[0].need_check, fit[0].confidence, fit[0].money_up, fit[0].applyable], ['cmp-w', 'budget', D, p, false, 'mid', false, true]);
-    assert.match(fit[0].reason, new RegExp(`하루 예산 합 ${D.toLocaleString('ko-KR')}원 × ${days}일`)); assert.match(fit[0].reason, /계획이 틀렸으면 \[보류\]/);
-    assert.ok(fit[0].evidence.some((e) => e === `월 계획 ${plan.toLocaleString('ko-KR')}원 = 하루 약 ${Math.round(plan / days).toLocaleString('ko-KR')}원`), JSON.stringify(fit[0].evidence));
+    assert.match(fit[0].reason, new RegExp(`최근 7일 하루 평균 ${avg.toLocaleString('ko-KR')}원씩 씁니다 — 이 속도면 이번 달 약 ${proj.toLocaleString('ko-KR')}원로 월 계획 ${plan.toLocaleString('ko-KR')}원을 넘습니다`)); assert.match(fit[0].reason, /계획이 틀렸으면 \[보류\]/);
+    assert.equal(fit[0].evidence[0], `최근 7일 하루 평균 ${avg.toLocaleString('ko-KR')}원 × 남은 ${left}일 + 이번 달 쓴 돈 ${mtd.toLocaleString('ko-KR')}원 = 예상 ${proj.toLocaleString('ko-KR')}원`);
+    assert.ok(fit[0].evidence.some((e) => e === `켜진 캠페인 1개 하루 예산 합 ${D.toLocaleString('ko-KR')}원`), JSON.stringify(fit[0].evidence));
     assert.ok(!wk.some((s) => s.target === 'brand_plan' && s.brand_name === '가온링크'), '예산이 계획보다 큰 사업은 계획 내림 제안과 엇갈리지 않음');
     assert.ok(!wk.some((s) => s.campaign_id === 'cmp-w' && s.target === 'budget' && s.id !== fit[0].id), '같은 캠페인 하루 예산 제안은 하나만');
     // 설정 기록 시작일 · AI 비용 원(서버 환율)
@@ -419,7 +438,11 @@ describe('#239 광고 반복 검수', () => {
     const need = Math.ceil((4800 * days) / 10000) * 10000;
     assert.deepEqual([card.options[0].target, card.options[0].current, card.options[0].proposed, card.options[0].moneyUp], ['brand_plan', plan, need, true]);
     assert.deepEqual(card.options[1].bids, { 'grp-1': 450, 'grp-2': 190 });
-    assert.equal(card.options[2].proposed, Math.max(50, Math.floor((4800 * (plan / days)) / 4800 / 10) * 10));
+    { // #248 (A): 남은 계획 ÷ 남은 날(하루 몫) — 한 번에 절반보다 많이는 안 내림
+      const mtd = (await ctx.owner.ok('GET', '/api/marketing/ad-ops/watch')).live.brands.find((b) => b.brandId === H).mtd;
+      const yDays = new Date(Date.UTC(Number(yday.slice(0, 4)), Number(yday.slice(5, 7)), 0)).getUTCDate(); const left = yDays - Number(yday.slice(8, 10));
+      const need = left > 0 ? Math.max(0, plan - mtd) / left : plan / yDays;
+      assert.equal(card.options[2].proposed, Math.max(50, 2400, Math.floor(need / 10) * 10)); }
     assert.match(card.reason, /월 계획/);
     assert.ok(!wk.some((s) => /^하루 예산이 월 계획보다 큼: 가온링크/.test(s.title)), JSON.stringify(wk.map((s) => s.title)));
     assert.deepEqual(sep(wk, card).map((s) => s.title), []);
@@ -477,8 +500,10 @@ describe('#239 광고 반복 검수', () => {
     const n1 = (await mine()).length; await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
     assert.equal((await mine()).length, n1, '같은 값은 다시 안 씀');
 
-    // 월 계획 기준 1배 → '하루 예산이 월 계획보다 큼' 제안은 지금 값(7,000원) 기준 · 방금 사람이 올린 값의 반대(내림) → 확인 필요
-    await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { overRatio: 1 });
+    // 월 계획 기준 1배 → '하루 예산이 월 계획보다 큼' 규칙 제안은 방금 사람이 올린 값(7,000원)의 반대(내림) → 내지 않음(데스크톱 12/08 07:30 가)
+    // #248 (A): 실제 속도(최근 7일 평균 × 남은 날 + 쓴 돈)가 계획을 넘어야 규칙이 나옴 → 계획을 작게(1만 원) 두고, 그래도 사람이 올린 값의 반대라 안 나오는지 봄
+    const plan0 = (await ctx.owner.ok('GET', '/api/marketing/ad-ops/watch')).settings.brandPlans[H];
+    await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { overRatio: 1, brandPlans: { [H]: 10000 } });
     const call = (kw) => sql`insert into mkt_calls (tenant, phone, called_at, status, ad_keyword, ad_provider) values ('default', '010-0000-0000', now() - interval '2 days', 'new', ${kw}, ${kw ? 'naver' : null})`;
     await call(null); // 키워드 아는 2 · 모르는 2 = 50% → 규칙의 '문의 추적 먼저 확인'
     const n0 = (await fakeState()).anthropic.length;
@@ -494,11 +519,10 @@ describe('#239 광고 반복 검수', () => {
     assert.match(mat, /하루 예산 7,000원/); assert.match(mat, /grp-2\(가온링크 일반\) 꺼짐\(제안 대상 아님\)/); assert.match(mat, /grp-1\(가온링크 브랜드\) 켜짐/);
     const v = await ctx.owner.ok('GET', '/api/marketing/ad-ops/review');
     const wk = v.suggestions.filter((s) => s.status === 'open' && s.period === 'week');
-    const fit = wk.find((s) => /^하루 예산이 월 계획보다 큼: 가온링크/.test(s.title));
-    assert.ok(fit, JSON.stringify(wk.map((s) => s.title)));
-    assert.equal(fit.current_value, 7000, '지금 값(워크인에서 방금 올린 값)');
-    assert.deepEqual([fit.need_check, fit.confidence], [true, 'low']);
-    assert.match(fit.evidence[0], /님\(워크인\)이 [\d,]+원 → 7,000원로 올림 — 이 제안은 반대 방향/);
+    assert.ok(!wk.some((s) => /^하루 예산이 월 계획보다 큼: 가온링크/.test(s.title)), JSON.stringify(wk.map((s) => s.title)));
+    assert.ok(!wk.some((s) => s.source === 'rule' && s.campaign_id === 'cmp-w' && s.target === 'budget'), '사람이 정한 값과 반대인 규칙 제안 없음');
+    assert.ok(v.lastReview.human >= 1, JSON.stringify(v.lastReview));
+    await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { brandPlans: { [H]: plan0 } });
     // (나) 꺼진 그룹을 짚은 AI 제안(확인·입찰가)은 버림 · (다) 추적 확인은 하나(AI 가 짚은 캠페인은 붙임)
     assert.ok(!wk.some((s) => /가온링크 일반/.test(s.title)), JSON.stringify(wk.map((s) => s.title)));
     const trk = wk.filter((s) => s.target === 'tracking');
@@ -506,6 +530,15 @@ describe('#239 광고 반복 검수', () => {
     assert.equal(trk[0].title, '문의 추적 먼저 확인'); assert.ok(trk[0].target_ids.includes('cmp-x'));
     assert.ok(trk[0].evidence.some((e) => e === '추적 확인할 캠페인: 가상짐 한빛점 플레이스'), JSON.stringify(trk[0].evidence));
 
+    // AI 가 낸 반대 방향 제안은 남기되 '확인 필요' + 근거 맨 앞에 사람이 정한 값
+    await queue([aiSays({ summary: '가온링크 예산이 큽니다.', good: [], bad: [], suggestions: [
+      { target: 'budget', campaignId: 'cmp-w', adgroupIds: [], keywordIds: [], brandName: '', proposedValue: 5600, title: '하루 예산 내림: 가온링크 검색광고', reason: '계획보다 많이 씁니다', evidence: ['7일 비용'], expected: '', confidence: 'mid' },
+    ] })]);
+    await ctx.owner.ok('POST', '/api/marketing/ad-ops/review', { period: 'week' });
+    const fit = (await ctx.owner.ok('GET', '/api/marketing/ad-ops/review')).suggestions.find((s) => s.status === 'open' && s.period === 'week' && s.source === 'ai' && s.campaign_id === 'cmp-w' && s.target === 'budget');
+    assert.ok(fit, 'AI 제안');
+    assert.deepEqual([fit.current_value, fit.proposed_value, fit.need_check, fit.confidence], [7000, 5600, true, 'low']);
+    assert.match(fit.evidence[0], /님\(워크인\)이 [\d,]+원 → 7,000원로 올림 — 이 제안은 반대 방향/);
     // (가) [적용] 직전: 그 사이 네이버 화면에서 하루 예산을 바꿨으면(6,500원) 바꾸지 않고 멈춤 · 제안은 '지난 제안'
     camps['cmp-w'].dailyBudget = 6500;
     const c1 = await sql`select count(*)::int n from mkt_ad_changes where plan_id = ${planId}`;
@@ -573,5 +606,59 @@ describe('#239 광고 반복 검수', () => {
     assert.deepEqual([sb.campaign_id, sb.target, sb.current_value, sb.proposed_value, sb.money_up], ['cmp-s', 'budget', 1000, 1500, true]);
     assert.match(sb.reason, /하루 예산 합 1,000원을 거의 다 쓰는데\(최근 7일 하루 평균 700원\)/);
     assert.ok(!wk.some((s) => /검색어·입찰가가 낮아/.test(s.title) && s.brand_name === '한솔공방'));
+  });
+
+  test('⑩ 데스크톱 12/08 07:10·07:30: 계획 바뀜 = 다시 계산 필요(적용 막음) · 캠페인 0개 사업 = 캠페인 없음(홍보 대기) · 시험 브랜드 첫 월 계획', async () => {
+    // 시험 브랜드(계획 없음)도 월 계획 칸에 — 넣으면 점검 사업에
+    const [Y] = (await sql`insert into mkt_brands (tenant, name, test_mode) values ('default', '별빛공방', true) returning id`).map((r) => r.id);
+    let wv = await ctx.owner.ok('GET', '/api/marketing/ad-ops/watch');
+    const yb = wv.planBrands.find((b) => b.brandId === Y);
+    assert.deepEqual([yb?.name, yb?.test, yb?.plan], ['별빛공방', true, null]);
+    assert.ok(!wv.live.brands.some((b) => b.brandId === Y), '계획 없는 시험 브랜드는 점검 목록에 없음');
+    await sql`insert into mkt_brands (tenant, name, test_mode) values ('t_rv239', '남의 브랜드', true)`;
+    assert.ok(!(await ctx.owner.ok('GET', '/api/marketing/ad-ops/watch')).planBrands.some((b) => b.name === '남의 브랜드'), '다른 회사 브랜드는 없음');
+    await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { brandPlans: { [Y]: 300000 } });
+    wv = await ctx.owner.ok('GET', '/api/marketing/ad-ops/watch');
+    assert.equal(wv.live.brands.find((b) => b.brandId === Y)?.plan, 300000);
+
+    // (나) 캠페인 0개 사업: AI 가 '캠페인이 켜져 있는지 확인'이라 해도 '캠페인 없음(홍보 대기)'로 · 재료에도 그렇게
+    const n0 = (await fakeState()).anthropic.length;
+    await queue([aiSays({ summary: '별빛공방 지출이 없습니다.', good: [], bad: [], suggestions: [
+      { target: 'hold', campaignId: '', adgroupIds: [], keywordIds: [], brandName: '별빛공방', proposedValue: null, title: '별빛공방 네이버 캠페인이 켜져 있는지 확인', reason: '이번 달 지출이 0원입니다', evidence: [], expected: '', confidence: 'mid' },
+    ] })]);
+    await ctx.owner.ok('POST', '/api/marketing/ad-ops/review', { period: 'week' });
+    const req = (await fakeState()).anthropic.slice(n0)[0]; const c0 = req.body.messages[0].content; const mat = typeof c0 === 'string' ? c0 : c0.map((x) => x.text ?? '').join('');
+    assert.match(mat, /\[사업 별빛공방\] 캠페인 없음\(홍보 대기\)/);
+    let v = await ctx.owner.ok('GET', '/api/marketing/ad-ops/review');
+    let wk = v.suggestions.filter((s) => s.status === 'open' && s.period === 'week');
+    const none = wk.filter((s) => s.brand_name === '별빛공방');
+    assert.deepEqual(none.map((s) => [s.title, s.target]), [['캠페인 없음(홍보 대기): 별빛공방', 'hold']], JSON.stringify(none.map((s) => s.title)));
+    assert.match(none[0].reason, /광고 캠페인이 0개입니다/);
+    assert.ok(!wk.some((s) => /켜져 있는지/.test(s.title)));
+
+    // (B) 계획을 바꾸면 그 사업의 열린 옛 제안 중 계획으로 셈한 것은 '계획 바뀜 — 다시 계산 필요'(적용 막음) · 다른 사업·계획과 무관한 제안은 그대로
+    const ins = (title, reason, target, cur, prop, brand = Y, name = '별빛공방') => sql`insert into mkt_ad_suggestions (tenant, period, period_key, run_id, source, rank, brand_id, brand_name, account_id, campaign_id, campaign_name, plan_id, target, target_ids, current_value, proposed_value,
+        title, reason, evidence, expected, confidence, need_check, money_up, options)
+      values ('default', 'week', 'x', gen_random_uuid(), 'rule', 9, ${brand}, ${name}, null, '', '', null, ${target}, '[]'::jsonb, ${cur}, ${prop}, ${title}, ${reason}, '[]'::jsonb, '', 'mid', false, false, null) returning id`;
+    const [[a1], [a2], [a3]] = [await ins('별빛공방 월 계획 300,000원 → 200,000원', '계획을 실제 속도에 맞춤', 'brand_plan', 300000, 200000), await ins('별빛공방 홍보 확인', '월 계획 속도보다 덜 씀', 'hold', null, null),
+      await ins('가온링크 확인', '월 계획 속도보다 덜 씀', 'hold', null, null, H, '가온링크')];
+    await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { brandPlans: { [Y]: 250000 } });
+    v = await ctx.owner.ok('GET', '/api/marketing/ad-ops/review');
+    const by = (id) => v.suggestions.find((s) => s.id === id);
+    assert.deepEqual([by(a1.id).recalc, by(a1.id).applyable], [true, false]);
+    assert.deepEqual([by(a2.id).recalc, by(a2.id).applyable], [true, false]);
+    assert.deepEqual([by(a3.id).recalc, by(a3.id).applyable], [false, true], '다른 사업 제안은 그대로');
+    const r = await ctx.owner.req('POST', `/api/marketing/ad-ops/review/${a1.id}`, { action: 'apply' });
+    assert.equal(r.status, 409, JSON.stringify(r.body)); assert.equal(r.body.error.code, 'plan_changed'); assert.match(r.body.error.message, /월 계획이 바뀌어 다시 계산해야 합니다/);
+    assert.equal((await ctx.owner.ok('GET', '/api/marketing/ad-ops/watch')).settings.brandPlans[Y], 250000, '계획은 그대로');
+    assert.equal((await ctx.owner.req('POST', `/api/marketing/ad-ops/review/${a2.id}`, { action: 'hold' })).status, 200, '[보류]는 됨');
+    // 계획 제안을 [적용]하면 그 제안은 적용 · 같은 사업의 다른 계획 제안은 다시 계산 필요
+    const [[b1], [b2]] = [await ins('별빛공방 월 계획 250,000원 → 150,000원', '계획을 실제 속도에 맞춤', 'brand_plan', 250000, 150000), await ins('별빛공방 계획 확인', '계획보다 덜 씀', 'hold', null, null)];
+    const ap = await ctx.owner.req('POST', `/api/marketing/ad-ops/review/${b1.id}`, { action: 'apply' });
+    assert.equal(ap.status, 200, JSON.stringify(ap.body));
+    assert.equal((await ctx.owner.ok('GET', '/api/marketing/ad-ops/watch')).settings.brandPlans[Y], 150000);
+    v = await ctx.owner.ok('GET', '/api/marketing/ad-ops/review');
+    assert.deepEqual([by(b1.id).status, by(b1.id).recalc], ['applied', false]);
+    assert.deepEqual([by(b2.id).status, by(b2.id).recalc], ['open', true]);
   });
 });

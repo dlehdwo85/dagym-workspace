@@ -330,11 +330,14 @@ export async function watchView(u: SessionUser) {
   const s = await watchSettings(t);
   const [row] = await sql<{ last_daily: any; last_weekly: any; daily_on: string | null; weekly_on: string | null }[]>`select last_daily, last_weekly, daily_on::text, weekly_on::text from mkt_ad_watch where tenant = ${t}`;
   const live = await watchCheck(t, new Date(), s);
-  return { canEdit: isAdmin(u), settings: s, defaults: { ...WATCH_DEFAULT, ...REVIEW_DEFAULT }, live, lastDaily: row?.last_daily ?? null, lastWeekly: row?.last_weekly ?? null, dailyOn: row?.daily_on ?? null, weeklyOn: row?.weekly_on ?? null,
+  // 데스크톱 12/08 요청: 시험 브랜드도 첫 월 계획을 화면에서 넣을 수 있게 — 계획 칸은 회사 브랜드 전부(시험 표시)
+  const planBrands = (await sql<{ id: string; name: string; test: boolean }[]>`select id, name, test_mode as test from mkt_brands where tenant = ${t} order by ad_priority nulls last, name`)
+    .map((b) => ({ brandId: b.id, name: b.name, test: b.test, plan: s.brandPlans[b.id] ?? null }));
+  return { canEdit: isAdmin(u), settings: s, planBrands, defaults: { ...WATCH_DEFAULT, ...REVIEW_DEFAULT }, live, lastDaily: row?.last_daily ?? null, lastWeekly: row?.last_weekly ?? null, dailyOn: row?.daily_on ?? null, weeklyOn: row?.weekly_on ?? null,
     schedule: '매일 서울 9시 뒤 첫 정기 실행(어제까지의 숫자) · 월요일 같은 때 지난주 보고 · 받는 사람: 회사 대표' };
 }
 
-export async function setWatch(u: SessionUser, i: z.infer<typeof watchInput>) {
+export async function setWatch(u: SessionUser, i: z.infer<typeof watchInput>, o: { skipSuggestion?: string } = {}) {
   await assertSpace(u, 'marketing'); if (!isAdmin(u)) throw forbidden('광고 점검 기준은 관리자가 정합니다');
   const t = tenantOf(u); const sql = db(); const cur = await watchSettings(t);
   let plans = cur.brandPlans;
@@ -352,6 +355,13 @@ export async function setWatch(u: SessionUser, i: z.infer<typeof watchInput>) {
       updated_by = excluded.updated_by, updated_at = now()`;
   await audit(sql as never, u.id, 'mkt_ads.watch', 'tenant', null, { before: { ...cur, exists: undefined }, after: { ...next, brandPlans: plans } }).catch(() => {});
   await (await import('./adSettingsLog')).recordPlanSettings(t, { actorId: u.id }).catch(() => {}); // #239 사업 월 계획 바뀐 날·바꾼 사람 기록
+  // 데스크톱 12/08 07:10 (B): 월 계획을 바꾸면 그 사업의 열린 옛 제안 중 계획으로 셈한 것은 '계획 바뀜 — 다시 계산 필요'(적용 막음, [지금 검수]로 다시)
+  for (const id of new Set([...Object.keys(cur.brandPlans), ...Object.keys(plans)])) {
+    const from = cur.brandPlans[id] ?? 0, to = plans[id] ?? 0; if (from === to) continue;
+    await sql`update mkt_ad_suggestions set result = ${sql.json({ recalc: 'plan', at: new Date().toISOString(), from, to } as never)}
+      where tenant = ${t} and brand_id = ${id} and status in ('open', 'held') and result is null and id::text <> ${o.skipSuggestion ?? ''}
+        and (target = 'brand_plan' or coalesce(options::text, '') like '%brand_plan%' or reason like '%계획%' or title like '%계획%')`.catch(() => {});
+  }
   return { ok: true, settings: await watchSettings(t) };
 }
 

@@ -197,6 +197,7 @@ function materialText(M: Mat) {
   for (const x of c.tiers) L.push(`[같은 순위 이번 달 지출] ${x.text} — 대표: 같은 순위 사업은 비슷하게 씀`);
   for (const b of c.brands) {
     const rows = M.brandWins.map((bw) => bw.rows.find((x) => x.brandId === b.brandId));
+    if (b.brandId && !M.camps.some((x) => x.brandId === b.brandId)) { L.push(`[사업 ${b.name}] 캠페인 없음(홍보 대기) — 이 사업 광고 캠페인이 0개입니다. '캠페인이 켜져 있는지 확인' 같은 제안을 하지 말고, 이 사업은 '캠페인 없음(홍보 대기)'라고만 쓰세요 · 월 계획 ${b.plan ? won(b.plan) : '없음'}`); continue; }
     const D = M.camps.filter((x) => x.brandId === b.brandId && x.provider === 'naver' && x.read && x.on !== false && (x.dailyBudget ?? 0) > 0).reduce((a, x) => a + x.dailyBudget!, 0);
     L.push(`[사업 ${b.name}] 월 계획 ${b.plan ? won(b.plan) : '없음'} · 이번 달 ${won(b.mtd)}${b.planPct != null ? `(${b.planPct}%)` : ''} · 켜진 네이버 캠페인 하루 예산 합 ${D ? `${won(D)}(× 그 달 날 수 = ${won(D * daysIn(M.today.slice(0, 7)))})` : '없음·읽지 못함'} · 기간별(비용/클릭/문의·신청): ${rows.map((r, i) => `${W[i].label} ${won(r?.cost ?? 0)}/${r?.clicks ?? 0}/${r?.leads ?? 0}`).join(' · ')}`);
   }
@@ -285,26 +286,31 @@ function ruleSuggestions(M: Mat): Sug[] {
     } else out.push({ ...base(x), planId: null, target: 'hold', targetIds: f.itemId ? [f.itemId] : [], current: k?.vals.bidAmt == null ? null : Number(k.vals.bidAmt), proposed: k?.vals.bidAmt == null ? null : Math.max(70, r10(Number(k.vals.bidAmt) * 0.8)),
       title: `키워드 입찰가 내림(네이버 광고 화면에서): ${kwName}`, reason: '키워드 자체 입찰가는 워크인에서 바꾸지 않습니다 — 네이버 광고 화면에서 약 20% 내려 보세요.', evidence: [f.detail], expected: '클릭 단가 감소', confidence: 'mid' });
   }
-  // ②-1 하루 예산이 월 계획보다 큼(데스크톱 12/08 마): 켜진 네이버 캠페인 하루 예산 합 × 그 달 날 수 > 월 계획 × overRatio → 계획 속도에 맞춰 하루 예산 내림(캠페인별 비율대로)
+  // ②-1 하루 예산이 월 계획보다 큼(데스크톱 12/08 마 → 07:10 고침): 하루 예산 합 × 날 수 가 계획 × overRatio 를 넘고, 실제 쓰는 속도(최근 7일 하루 평균 × 남은 날 + 이번 달 쓴 돈)도
+  //      월 계획을 넘을 때만 → 남은 계획(남은 날 하루 몫)에 맞춰 하루 예산 내림(캠페인별 비율대로). 하루 예산을 다 못 쓰는 캠페인은 예산이 커도 계획을 넘지 않으므로 내지 않음
   //      월 상한 자동 멈춤은 워크인 세팅안·가져온 캠페인만 — 연결 안 된 캠페인은 상한에 닿아도 멈추지 않으므로 이유에 적음
-  const ym = M.today.slice(0, 7); const days = daysIn(ym); const over = new Set<string>();
+  const yd = addDays(M.today, -1); const days = daysIn(yd.slice(0, 7)); const left = days - Number(yd.slice(8, 10)); const over = new Set<string>();
   for (const b of c.brands) {
     if (!b.plan || !b.brandId) continue;
     const xs = M.camps.filter((x) => x.brandId === b.brandId && x.provider === 'naver' && x.read && x.on !== false && (x.dailyBudget ?? 0) > 0);
     const D = xs.reduce((a, x) => a + x.dailyBudget!, 0);
     if (!xs.length || D * days <= b.plan * st.overRatio) continue;
-    over.add(b.brandId); const perDay = b.plan / days;
-    // 데스크톱 12/08 ③: 예산을 절반도 못 쓰고 실제 지출이 계획 속도보다 낮은 사업은 예산이 막는 게 아님 — 예산 내림 대신(덜 쓰는 중이면) ④의 '검색어·입찰가가 낮아 못 씀' 카드로
-    { const sc = spendCause(M, b.brandId, b.plan); if (sc.noSpend && sc.avg < perDay) continue; } // 실제로는 계획 속도보다 덜 씀 — 예산을 내려도 바뀌는 것 없음
+    const avg = Math.round(M.camps.filter((x) => x.brandId === b.brandId).reduce((a, x) => a + x.cost7, 0) / 7); // 이 사업 모든 캠페인 최근 7일 하루 평균(이번 달 쓴 돈과 같은 범위)
+    const proj = Math.round(b.mtd + avg * left);
+    if (proj <= b.plan) continue; // 실제 속도로는 계획 안 — 하루 예산이 커도 다 쓰지 못함(데스크톱 12/08 07:10)
+    over.add(b.brandId); const perDay = b.plan / days; const rest = Math.max(0, b.plan - b.mtd); const need = left > 0 ? rest / left : perDay; // 남은 날 하루 몫
     for (const x of xs.sort((a, y) => y.dailyBudget! - a.dailyBudget!).slice(0, 3)) {
-      const p = Math.max(50, Math.floor((x.dailyBudget! * perDay) / D / 10) * 10); if (p >= x.dailyBudget!) continue;
+      const p = Math.max(50, r10(x.dailyBudget! * 0.5), Math.floor((x.dailyBudget! * need) / D / 10) * 10); if (p >= x.dailyBudget!) continue; // 한 번에 절반까지(적용 범위와 같음)
       if (lim.has(x.campaignId)) { fold.set(x.campaignId, { value: p, why: 'plan', D, plan: b.plan, days }); continue; }
       out.push({ ...base(x), target: 'budget', targetIds: [], current: x.dailyBudget, proposed: p, planFit: true,
         title: `하루 예산이 월 계획보다 큼: ${x.name} ${won(x.dailyBudget!)} → ${won(p)}`,
-        reason: `${b.name} 켜진 캠페인 하루 예산 합 ${won(D)} × ${days}일 = ${won(D * days)}로 월 계획 ${won(b.plan)}의 ${Math.round((D * days / b.plan) * 10) / 10}배입니다. 하루 예산을 계획에 맞춰 내리거나, 계획이 틀렸으면 [보류]하고 광고 점검 기준에서 월 계획을 고치세요.`
+        reason: `${b.name}은(는) 최근 7일 하루 평균 ${won(avg)}씩 씁니다 — 이 속도면 이번 달 약 ${won(proj)}로 월 계획 ${won(b.plan)}을 넘습니다`
+          + (rest > 0 ? `(남은 ${left}일 하루 몫 약 ${won(need)}).` : '(이미 계획을 다 씀).')
+          + ' 하루 예산을 남은 계획에 맞춰 내리거나, 계획이 틀렸으면 [보류]하고 광고 점검 기준에서 월 계획을 고치세요.'
           + (x.planId ? '' : ' 이 캠페인은 워크인에 연결 안 돼 회사 월 상한에 닿아도 자동으로 멈추지 않습니다.'),
-        evidence: [`켜진 캠페인 ${xs.length}개 하루 예산 합 ${won(D)}`, `월 계획 ${won(b.plan)} = 하루 약 ${won(perDay)}`, `이번 달 쓴 돈 ${won(b.mtd)}${b.planPct != null ? `(계획의 ${b.planPct}%)` : ''}`],
-        expected: `하루 최대 비용이 계획 속도(하루 약 ${won(perDay)})에 맞춰짐 — 실제 비용은 클릭에 따라 더 적을 수 있음`, confidence: 'mid' });
+        evidence: [`최근 7일 하루 평균 ${won(avg)} × 남은 ${left}일 + 이번 달 쓴 돈 ${won(b.mtd)} = 예상 ${won(proj)}`, `월 계획 ${won(b.plan)}${b.planPct != null ? ` · 지금 ${b.planPct}%` : ''}`,
+          `켜진 캠페인 ${xs.length}개 하루 예산 합 ${won(D)}`],
+        expected: `이번 달 비용이 월 계획(${won(b.plan)}) 안으로 — 실제 비용은 클릭에 따라 더 적을 수 있음`, confidence: 'mid' });
     }
   }
   // ③ 키워드 없는 캠페인(플레이스 등): 하루 예산 20% 내림(제한 없음이면 그룹 입찰가 20% 내림)
@@ -325,6 +331,12 @@ function ruleSuggestions(M: Mat): Sug[] {
   const passed = Number(addDays(M.today, -1).slice(8, 10)) / daysIn(addDays(M.today, -1).slice(0, 7));
   for (const f of c.findings.filter((y) => y.kind === 'brand_under')) {
     const b = c.brands.find((y) => y.brandId === f.brandId); if (!b?.plan) continue;
+    if (!M.camps.some((x) => x.brandId === b.brandId)) { // 데스크톱 12/08 07:30 (나) 캠페인이 0개 — 계획을 0으로 내리거나 '켜져 있는지 확인'이라 하지 않음
+      out.push({ ...base(null), brandId: b.brandId, brandName: b.name, planId: null, target: 'hold', targetIds: [], current: null, proposed: null, title: `캠페인 없음(홍보 대기): ${b.name}`,
+        reason: `${b.name}은(는) 월 계획 ${won(b.plan)}이 있지만 광고 캠페인이 0개입니다. 홍보를 시작해 캠페인을 만들면 다음 검수부터 쓰는 속도를 봅니다 — 지금 할 일은 없습니다.`,
+        evidence: [`이번 달 쓴 돈 ${won(b.mtd)} · 월 계획 ${won(b.plan)}`], expected: '', confidence: 'high' });
+      continue;
+    }
     const sc = spendCause(M, b.brandId!, b.plan);
     if (over.has(b.brandId!) && !sc.noSpend) continue; // 예산이 계획보다 큰 사업은 ②-1 제안만(계획 내림·예산 올림과 엇갈리지 않게)
     if (M.camps.some((x) => x.brandId === b.brandId && lim.has(x.campaignId))) continue; // 한도 소진 카드에서 함께 고름
@@ -422,6 +434,11 @@ function checkAi(M: Mat, list: any[]): { ok: Sug[]; dropped: number } {
     const text = `${common.title} ${common.reason}`;
     if (target !== 'enable' && ((ids.length && ids.every((id) => offG.some((g) => g.id === id))) || (target === 'hold' && !ids.length && offG.some((g) => g.name && text.includes(g.name)) && !(x ? x.groups : M.camps.flatMap((c) => c.groups)).some((g) => g.on !== false && g.name && text.includes(g.name))))) { dropped++; continue; }
     if (target !== 'enable' && target !== 'tracking' && x && x.on === false && target !== 'hold') { dropped++; continue; }
+    const none = !x ? M.check.brands.find((b) => b.brandId && !M.camps.some((y) => y.brandId === b.brandId) && (a?.brandId === b.brandId || (b.name && text.includes(b.name)))) : null;
+    if (none && (target === 'tracking' || target === 'hold' || target === 'enable')) { // (나) 캠페인 0개 사업 — '켜져 있는지 확인' 대신 '캠페인 없음(홍보 대기)'
+      ok.push({ ...common, brandId: none.brandId, brandName: none.name, accountId: null, campaignId: '', campaignName: '', planId: null, target: 'hold', targetIds: [], current: null, proposed: null,
+        title: `캠페인 없음(홍보 대기): ${none.name}`, reason: `${none.name}은(는) 광고 캠페인이 0개입니다 — 홍보를 시작해 캠페인을 만들면 다음 검수부터 봅니다.`, expected: '' }); continue;
+    }
     if (target === 'tracking' || target === 'hold') { ok.push({ ...common, ...(x ? camp(x) : { brandId: null, brandName: '', accountId: null, campaignId: '', campaignName: '', planId: null }), planId: null, target, targetIds: [], current: null, proposed: null }); continue; }
     if (target === 'brand_plan') {
       const b = M.check.brands.find((y) => y.brandId === a?.brandId || y.name === String(a?.brandName ?? ''));
@@ -545,8 +562,8 @@ export async function runReview(t: string, period: Period, o: { now?: Date; acto
   const weak = trackingWeak(M);
   for (const s of kept) if ((weak || untrackedCamp(M.camps.find((x) => x.campaignId === s.campaignId))) && isDown(s) && !s.planFit) { s.needCheck = true; s.confidence = 'low'; }
   if (weak && !kept.some((s) => s.target === 'tracking')) kept.unshift(rules.find((s) => s.target === 'tracking')!);
-  await againstHuman(t, M, kept.filter(Boolean)).catch(() => {});
-  const list = kept.filter(Boolean).sort((a, b) => rankOf(a) - rankOf(b)).slice(0, 8);
+  const drop = await againstHuman(t, M, kept.filter(Boolean)).catch(() => new Set<Sug>()); // 데스크톱 12/08 07:30 (가) 사람이 정한 값과 반대인 규칙 제안은 내지 않음
+  const list = kept.filter(Boolean).filter((s) => !drop.has(s)).sort((a, b) => rankOf(a) - rankOf(b)).slice(0, 8);
   const W = M.wins[0]; const key = W.key; const runId = randomUUID();
   await sql.begin(async (tx) => {
     await tx`update mkt_ad_suggestions set status = 'stale' where tenant = ${t} and period = ${period} and status = 'open'`;
@@ -557,7 +574,7 @@ export async function runReview(t: string, period: Period, o: { now?: Date; acto
   });
   const summary = ai?.summary || templateSummary(M);
   const last = { at: now.toISOString(), period, key, from: W.from, to: W.to, runId, count: list.length, ai: list.filter((s) => s.source === 'ai').length, rule: list.filter((s) => s.source === 'rule').length,
-    dropped: ai?.dropped ?? 0, source: ai ? 'ai' : 'rule', aiError, costUsd: Math.round(costUsd * 10000) / 10000, summary, good: ai?.good ?? [], bad: ai?.bad ?? [], by: o.actorId ?? null };
+    dropped: ai?.dropped ?? 0, human: drop.size, source: ai ? 'ai' : 'rule', aiError, costUsd: Math.round(costUsd * 10000) / 10000, summary, good: ai?.good ?? [], bad: ai?.bad ?? [], by: o.actorId ?? null };
   await sql`update mkt_ad_watch set last_review = ${sql.json(last as never)} where tenant = ${t}`;
   if (period === 'month') await monthAnalysis(t, W.key, last, list).catch(() => {});
   return { tenant: t, period, key, suggestions: list.length, source: last.source, costUsd: last.costUsd, aiError };
@@ -566,24 +583,35 @@ export async function runReview(t: string, period: Period, o: { now?: Date; acto
 /**
  * #242 (가) 사람이 최근 14일 안에 바꾼 값(네이버 화면·워크인에서 사람이 누름·월 계획)을 반대 방향으로 되돌리는 제안은 '확인 필요' —
  * 근거 맨 앞에 그 변경을 적음. 고르기 카드는 그 고르기에 '확인 필요'를 붙임.
+ * 데스크톱 12/08 07:30 (가): 숫자로 만든 규칙 제안(고르기 없음)은 사람이 정한 값과 반대면 아예 내지 않음(돌려주는 묶음) ·
+ * 사람이 사업 월 계획을 올렸으면 그 사업 캠페인의 하루 예산·입찰가 내림도 반대 방향(더 쓰기로 정함)으로 봄 · 둘 다면 더 최근 것을 앞에.
  */
-async function againstHuman(t: string, M: Mat, list: Sug[]) {
+async function againstHuman(t: string, M: Mat, list: Sug[]): Promise<Set<Sug>> {
+  const drop = new Set<Sug>();
   const rows = (await settingsChanges(t, addDays(M.today, -14), M.today, 300))
     .filter((r) => r.changed_by === 'media' || ((r.changed_by === 'workin' || r.changed_by === 'settings') && r.actor_name));
-  if (!rows.length) return;
+  if (!rows.length) return drop;
   const sign = (a: unknown, b: unknown) => { const x = Number(a), y = Number(b); return a == null || b == null || !Number.isFinite(x) || !Number.isFinite(y) || x === y ? 0 : y > x ? 1 : -1; };
   const last = (level: string, key: string, field: string) => rows.find((r) => r.level === level && r.key === key && sign(r.prev?.[field], r.vals?.[field]) !== 0); // 최근 것부터
   const who = (r: SettingChange) => r.changed_by === 'media' ? '네이버 화면 등' : `${r.actor_name}님(워크인)`;
-  const say = (r: SettingChange, field: string) => `${md(r.day)} ${who(r)}이 ${won(Number(r.prev![field]))} → ${won(Number(r.vals[field]))}로 ${sign(r.prev![field], r.vals[field]) > 0 ? '올림' : '내림'} — 이 제안은 반대 방향`;
-  const hit = (o: { target: Target; targetIds: string[]; current: number | null; proposed: number | null; bids?: Record<string, number>; base?: Record<string, number>; brandId?: string | null }, cid: string, bid: string | null) => {
-    if (o.target === 'budget') { const r = last('campaign', cid, 'dailyBudget'); return r && o.current != null && o.proposed != null && sign(o.current, o.proposed) === -sign(r.prev!.dailyBudget, r.vals.dailyBudget) ? say(r, 'dailyBudget') : null; }
+  const say = (r: SettingChange, field: string) => `${md(r.day)} ${who(r)}이 ${r.level === 'brand_plan' && r.item_name ? `${r.item_name} 월 계획 ` : ''}${won(Number(r.prev![field]))} → ${won(Number(r.vals[field]))}로 ${sign(r.prev![field], r.vals[field]) > 0 ? '올림' : '내림'} — 이 제안은 반대 방향`;
+  // 사람이 그 사업 월 계획을 올림(더 쓰기로 정함) → 그 사업 캠페인의 하루 예산·입찰가 내림은 반대 방향
+  const planUp = (cid: string, bid: string | null) => { const b = bid ?? M.camps.find((x) => x.campaignId === cid)?.brandId ?? null; if (!b) return null;
+    const r = last('brand_plan', b, 'plan'); return r && sign(r.prev!.plan, r.vals.plan) > 0 ? r : null; };
+  const pick = (a: { r: SettingChange; text: string } | null, cid: string, bid: string | null, down: boolean) => {
+    const p = down ? planUp(cid, bid) : null; const pt = p ? { r: p, text: say(p, 'plan') } : null;
+    const w = !a ? pt : !pt ? a : pt.r.day > a.r.day ? pt : a; return w?.text ?? null; };
+  const hit = (o: { target: Target; targetIds: string[]; current: number | null; proposed: number | null; bids?: Record<string, number>; base?: Record<string, number>; brandId?: string | null }, cid: string, bid: string | null, keepPlan = false): string | null => {
+    const down = !keepPlan && (o.target === 'budget' || o.target === 'group_bid') && (o.bids && o.base ? Object.entries(o.bids).some(([g, v]) => o.base![g] != null && v < o.base![g]) : o.current != null && o.proposed != null && o.proposed < o.current);
+    if (o.target === 'budget') { const r = last('campaign', cid, 'dailyBudget'); return pick(r && o.current != null && o.proposed != null && sign(o.current, o.proposed) === -sign(r.prev!.dailyBudget, r.vals.dailyBudget) ? { r, text: say(r, 'dailyBudget') } : null, cid, bid, down); }
     if (o.target === 'group_bid') {
+      let a: { r: SettingChange; text: string } | null = null;
       for (const g of o.targetIds) {
         const r = last('adgroup', g, 'bidAmt'); if (!r) continue;
         const cur = o.base?.[g] ?? o.current, to = o.bids?.[g] ?? o.proposed;
-        if (cur != null && to != null && sign(cur, to) === -sign(r.prev!.bidAmt, r.vals.bidAmt)) return `${r.adgroup_name ? `${r.adgroup_name}: ` : ''}${say(r, 'bidAmt')}`;
+        if (cur != null && to != null && sign(cur, to) === -sign(r.prev!.bidAmt, r.vals.bidAmt)) { a = { r, text: `${r.adgroup_name ? `${r.adgroup_name}: ` : ''}${say(r, 'bidAmt')}` }; break; }
       }
-      return null;
+      return pick(a, cid, bid, down);
     }
     if (o.target === 'brand_plan' && (o.brandId ?? bid)) { const r = last('brand_plan', String(o.brandId ?? bid), 'plan'); return r && o.current != null && o.proposed != null && sign(o.current, o.proposed) === -sign(r.prev!.plan, r.vals.plan) ? say(r, 'plan') : null; }
     if (o.target === 'pause' || o.target === 'enable') { const r = rows.find((y) => y.level === 'campaign' && y.key === cid && y.prev && (y.prev.on ?? null) !== (y.vals.on ?? null) && y.vals.on != null);
@@ -592,9 +620,11 @@ async function againstHuman(t: string, M: Mat, list: Sug[]) {
   };
   for (const s of list) {
     if (s.options?.length) { for (const o of s.options) { const w = hit(o, s.campaignId, s.brandId); if (w) o.note = `${o.note ? `${o.note} · ` : ''}확인 필요: ${w}`; } continue; }
-    const w = hit(s, s.campaignId, s.brandId); if (!w) continue;
+    const w = hit(s, s.campaignId, s.brandId, !!s.planFit); if (!w) continue; // 계획에 맞춘 제안(②-1)은 이미 지금 계획으로 셈함
+    if (s.source === 'rule' && s.target !== 'tracking' && s.target !== 'hold') { drop.add(s); continue; } // 규칙은 사람이 정한 값을 거스르지 않음
     s.needCheck = true; s.confidence = 'low'; s.evidence = [w, ...s.evidence].slice(0, 4);
   }
+  return drop;
 }
 
 function templateSummary(M: Mat) {
@@ -682,8 +712,9 @@ export async function reviewView(u: SessionUser, q: z.infer<typeof reviewQuery>)
     from mkt_ad_suggestions g left join mkt_ad_plans p on p.id = g.plan_id left join users u on u.id = g.decided_by
     where g.tenant = ${t} and (g.status in ('open', 'held') or (g.status in ('applied', 'rejected') and g.decided_at > now() - interval '60 days')) order by (g.status in ('open', 'held')) desc, g.created_at desc, g.rank limit 80`;
   const suggestions = sugs.map((s) => {
-    const options = Array.isArray(s.options) ? (s.options as Opt[]).map((o) => ({ ...o, applyable: applyable({ target: o.target, plan_id: s.plan_id, plan_kind: s.plan_kind, status: s.status }) })) : null;
-    return { ...s, options, applyable: options ? options.some((o) => o.applyable) : applyable(s), manual: s.target === 'tracking' || s.target === 'hold' };
+    const recalc = ['open', 'held'].includes(s.status) && !!s.result?.recalc; // 데스크톱 12/08 07:10 (B) 계획 바뀜 — 적용 막음
+    const options = Array.isArray(s.options) ? (s.options as Opt[]).map((o) => ({ ...o, applyable: !recalc && applyable({ target: o.target, plan_id: s.plan_id, plan_kind: s.plan_kind, status: s.status }) })) : null;
+    return { ...s, recalc, options, applyable: !recalc && (options ? options.some((o) => o.applyable) : applyable(s)), manual: s.target === 'tracking' || s.target === 'hold' };
   });
   const check = await watchCheck(t, now, st);
   const unlinked = unlinkedOf(camps).map((c) => ({ accountId: c.accountId, campaignId: c.campaignId, name: c.name, on: c.on, cost7: c.cost7, brandName: c.brandName }));
@@ -747,6 +778,7 @@ export async function decideSuggestion(u: SessionUser, id: string, i: z.infer<ty
     await audit(sql, u.id, `mkt_ads.review_${i.action}`, 'mkt_ad_suggestion', id, { title: s.title, reason: i.reason ?? null }).catch(() => {});
     return { ok: true, status: i.action === 'hold' ? 'held' : 'rejected' };
   }
+  if (s.result?.recalc) throw new HttpError(409, 'plan_changed', '제안을 만든 뒤 월 계획이 바뀌어 다시 계산해야 합니다 — [지금 검수]로 새 계획 기준 제안을 만드세요');
   // 적용 — #242 ③ 여러 고르기 카드면 고른 것(기본 첫 번째)의 바꿈으로
   const opts: Opt[] | null = Array.isArray(s.options) && s.options.length ? s.options : null;
   const pick = opts ? opts[i.option ?? 0] : null;
@@ -771,7 +803,7 @@ export async function decideSuggestion(u: SessionUser, id: string, i: z.infer<ty
   else if (target === 'brand_plan') {
     if (!isAdmin(u)) throw forbidden('사업 월 계획은 관리자가 정합니다');
     if (!s.brand_id || value == null) throw badRequest('사업·금액이 없습니다');
-    await (await import('./adWatch')).setWatch(u, { brandPlans: { [s.brand_id]: value } });
+    await (await import('./adWatch')).setWatch(u, { brandPlans: { [s.brand_id]: value } }, { skipSuggestion: id });
   } else {
     if (!s.plan_id) throw new HttpError(409, 'not_linked', '워크인에 연결되지 않은 캠페인입니다 — 광고 집행 › 네이버 캠페인 가져오기로 먼저 가져오세요');
     if (!applyable({ target, plan_id: s.plan_id, plan_kind: s.plan_kind, status: s.status })) throw new HttpError(409, 'not_applyable', '이 캠페인에서는 워크인으로 바꿀 수 없는 제안입니다 — 네이버 광고 화면에서 바꿔 주세요');

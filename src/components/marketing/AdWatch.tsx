@@ -12,7 +12,7 @@ type WRow = { brandId: string | null; name: string; cost: number; clicks: number
 type Weekly = { at: string; from: string; to: string; pacePct: number; rows: WRow[]; total: Omit<WRow, 'brandId' | 'name'> };
 type Settings = { enabled: boolean; exists: boolean; kwCost: number; kwDays: number; pauseWeeks: number; dayRatio: number; capPct: number; brandPlans: Record<string, number>;
   underElapsed: number; underRatio: number; campCost: number; aiReview: boolean; overRatio: number };
-type Data = { canEdit: boolean; settings: Settings; defaults: Omit<Settings, 'enabled' | 'exists' | 'brandPlans'>; live: Check; lastDaily: Check | null; lastWeekly: Weekly | null; dailyOn: string | null; weeklyOn: string | null; schedule: string };
+type Data = { canEdit: boolean; settings: Settings; defaults: Omit<Settings, 'enabled' | 'exists' | 'brandPlans'>; live: Check; planBrands?: { brandId: string; name: string; test: boolean; plan: number | null }[]; lastDaily: Check | null; lastWeekly: Weekly | null; dailyOn: string | null; weeklyOn: string | null; schedule: string };
 const KIND: Record<Finding['kind'], { label: string; cls: string }> = {
   kw_pause: { label: '중지 제안', cls: 'bg-red-50 text-red-800' }, kw_bid_down: { label: '입찰가 내림', cls: 'bg-amber-50 text-amber-800' },
   brand_day: { label: '하루 비용', cls: 'bg-amber-50 text-amber-800' }, cap: { label: '월 상한', cls: 'bg-red-50 text-red-800' },
@@ -43,14 +43,15 @@ export function AdWatch() {
   if (error) return <ErrorBox error={error} retry={reload} />;
   if (!data) return <Skeleton rows={3} />;
   const s = data.settings; const live = data.live;
-  const start = () => setEdit({ ...Object.fromEntries(FIELDS.map((f) => [f.key, String(s[f.key])])), aiReview: s.aiReview ? '1' : '', ...Object.fromEntries(live.brands.map((b) => [`plan:${b.brandId}`, b.plan ? String(b.plan) : ''])) });
+  const planRows: { brandId: string; name: string; plan: number | null; test?: boolean }[] = data.planBrands ?? live.brands;
+  const start = () => setEdit({ ...Object.fromEntries(FIELDS.map((f) => [f.key, String(s[f.key])])), aiReview: s.aiReview ? '1' : '', ...Object.fromEntries(planRows.map((b) => [`plan:${b.brandId}`, b.plan ? String(b.plan) : ''])) });
   async function go(key: string, fn: () => Promise<unknown>, ok: string) { setBusy(key); try { await fn(); toast.ok(ok); reload(); } catch (e: any) { toast.error(e.message); } finally { setBusy(null); } }
   const save = () => {
     if (!edit) return;
     const body: Record<string, unknown> = {};
     for (const f of FIELDS) { const v = Number(String(edit[f.key] ?? '').replace(/[^\d.]/g, '')); if (!(v >= f.min && v <= f.max)) return toast.error(`${f.label}: ${f.min}~${f.max.toLocaleString('ko-KR')} 사이로 적어 주세요`); body[f.key] = RATIO.has(f.key) ? v : Math.round(v); }
     body.aiReview = edit.aiReview === '1';
-    body.brandPlans = Object.fromEntries(live.brands.map((b) => { const t = String(edit[`plan:${b.brandId}`] ?? '').replace(/\D/g, ''); return [b.brandId, t ? Number(t) : null]; }));
+    body.brandPlans = Object.fromEntries(planRows.map((b) => { const t = String(edit[`plan:${b.brandId}`] ?? '').replace(/\D/g, ''); return [b.brandId, t ? Number(t) : null]; }));
     go('save', () => api('/api/marketing/ad-ops/watch', { method: 'PUT', body }), '광고 점검 기준을 저장했습니다').then(() => setEdit(null));
   };
   const toggle = () => go('toggle', () => api('/api/marketing/ad-ops/watch', { method: 'PUT', body: { enabled: !s.enabled } }), s.enabled ? '광고 점검을 껐습니다' : '광고 점검을 켰습니다');
@@ -80,9 +81,9 @@ export function AdWatch() {
             <span><b>AI 광고 검수</b> — 주간(월요일)·월간(1일)에 AI 가 수정 제안을 만듭니다(AI 비용이 듭니다 · 끄면 규칙 제안만). 광고는 사람이 [적용]을 눌러야 바뀝니다.</span></label>
           <div className="text-xs font-medium">사업별 월 계획(원) — 비우면 하루 비용 점검을 하지 않음</div>
           <div className="grid gap-1.5 sm:grid-cols-2">
-            {live.brands.map((b) => <label key={b.brandId} className="flex items-center gap-2 text-xs"><span className="w-28 truncate">{b.name}</span>
+            {planRows.map((b) => <label key={b.brandId} className="flex items-center gap-2 text-xs"><span className="w-28 truncate" title={b.name}>{b.name}{b.test ? <span className="ml-1 text-ink-3">(시험)</span> : null}</span>
               <input className={cx(inputCls, 'w-32')} inputMode="numeric" value={edit[`plan:${b.brandId}`]} onChange={(e) => setEdit({ ...edit, [`plan:${b.brandId}`]: e.target.value })} placeholder="예: 100000" aria-label={`${b.name} 월 계획`} data-testid={`ad-watch-plan-${b.brandId}`} /></label>)}
-            {!live.brands.length && <p className="text-xs text-ink-3">마케팅 브랜드가 없습니다.</p>}
+            {!planRows.length && <p className="text-xs text-ink-3">마케팅 브랜드가 없습니다.</p>}
           </div>
           <div className="flex gap-1.5"><Button size="sm" onClick={save} disabled={busy === 'save'} data-testid="ad-watch-save">저장</Button><Button size="sm" variant="ghost" onClick={() => setEdit(null)}>취소</Button>
             <span className="self-center text-[11px] text-ink-3">처음 값: 키워드 {won(data.defaults.kwCost)} · {data.defaults.kwDays}일 · {data.defaults.pauseWeeks}번 연속 · 하루 {data.defaults.dayRatio}배 · 상한 {data.defaults.capPct}% · 덜 쓰는 쪽 {data.defaults.underElapsed}%·{data.defaults.underRatio}배 · 캠페인 {won(data.defaults.campCost)} · 예산이 계획보다 큼 {data.defaults.overRatio}배</span></div>

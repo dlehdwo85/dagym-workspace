@@ -23,12 +23,14 @@ export async function adReview239({ owner, ctx, sql, BASE, SHOTS }) {
   ])}`;
   await sql`insert into mkt_ad_stats (account_id, day, campaign_id, campaign_name, impressions, clicks, cost_krw) values (${acc.id}, ${day(2)}::date, 'e239-c', 'E2E검수 검색광고', 800, 40, 30000)`;
   const run = (await sql`select gen_random_uuid() as id`)[0].id;
-  const S = (o) => ({ tenant: 'default', period: 'week', period_key: day(0), run_id: run, source: 'rule', campaign_id: '', campaign_name: '', brand_name: '', reason: '', expected: '', current_value: null, proposed_value: null, need_check: false, money_up: false, confidence: 'mid', brand_id: null, ...o });
+  const S = (o) => ({ tenant: 'default', period: 'week', period_key: day(0), run_id: run, source: 'rule', campaign_id: '', campaign_name: '', brand_name: '', reason: '', expected: '', current_value: null, proposed_value: null, need_check: false, money_up: false, confidence: 'mid', brand_id: null, result: null, ...o });
   const rows = [
     S({ rank: 0, target: 'tracking', campaign_id: 'e239-c', campaign_name: 'E2E검수 검색광고', title: 'E2E 자동 추적 켜기', reason: '문의가 어느 키워드에서 왔는지 모릅니다', confidence: 'high' }),
     S({ rank: 1, source: 'ai', target: 'brand_plan', brand_id: brand, brand_name: 'E2E검수가온', title: 'E2E 월 계획 정하기', proposed_value: 300000, money_up: false, reason: '계획이 없어 속도를 못 봅니다' }),
     S({ rank: 2, source: 'ai', target: 'budget', campaign_id: 'e239-c', campaign_name: 'E2E검수 검색광고', title: 'E2E 하루 예산 내림', current_value: 7000, proposed_value: 5600, need_check: true, confidence: 'low' }),
     S({ rank: 3, source: 'ai', target: 'group_bid', campaign_id: 'e239-c', campaign_name: 'E2E검수 검색광고', title: 'E2E 입찰가 올림', current_value: 500, proposed_value: 700, money_up: true }),
+    // 데스크톱 12/08 07:10 (B) 제안을 만든 뒤 월 계획이 바뀜 → '계획 바뀜 — 다시 계산 필요' · [적용] 없음
+    S({ rank: 4, target: 'brand_plan', brand_id: brand, brand_name: 'E2E검수가온', title: 'E2E 계획 다시 계산', current_value: 300000, proposed_value: 200000, reason: '월 계획 속도보다 덜 씀', result: sql.json({ recalc: 'plan', from: 300000, to: 250000 }) }),
   ];
   await sql`insert into mkt_ad_suggestions ${sql(rows.map((r) => ({ ...r, evidence: sql.json(['클릭 40']) })))}`;
   const sent = [];
@@ -44,7 +46,9 @@ export async function adReview239({ owner, ctx, sql, BASE, SHOTS }) {
     const sec = owner.getByTestId('ad-review'); await sec.waitFor();
     const sug = (t) => sec.getByTestId('review-sug').filter({ hasText: t });
     await sug('E2E 자동 추적 켜기').waitFor();
-    assert.equal(await sec.getByTestId('review-sug').filter({ hasText: /^.*E2E / }).count(), 4);
+    assert.equal(await sec.getByTestId('review-sug').filter({ hasText: /^.*E2E / }).count(), 5);
+    assert.match(await sug('E2E 계획 다시 계산').innerText(), /계획 바뀜 — 다시 계산 필요[\s\S]*월 계획이 바뀌어 적용할 수 없음 — \[지금 검수\]로 다시 계산/);
+    assert.equal(await sug('E2E 계획 다시 계산').getByTestId('review-apply').count(), 0, '계획 바뀐 제안은 [적용] 없음');
     assert.match(await sug('E2E 하루 예산 내림').innerText(), /AI[\s\S]*확인 필요\(추적 덜 됨\)[\s\S]*하루 예산 7,000원 → 하루 예산 5,600원[\s\S]*워크인에 연결 안 됨 — 먼저 가져오기/);
     assert.equal(await sug('E2E 하루 예산 내림').getByTestId('review-apply').count(), 0, '연결 안 된 캠페인은 [적용] 없음');
     assert.match(await sug('E2E 입찰가 올림').innerText(), /돈 늘어남 · 관리자/);
@@ -86,8 +90,8 @@ export async function adReview239({ owner, ctx, sql, BASE, SHOTS }) {
     await sug('E2E 월 계획 정하기').getByTestId('review-apply').click();
     await sug('E2E 월 계획 정하기').waitFor({ state: 'detached' });
     const st = await sql`select title, status, reject_reason, decided_by from mkt_ad_suggestions where tenant = 'default' and run_id = ${run} order by rank`;
-    assert.deepEqual(st.map((x) => [x.title, x.status, x.reject_reason]), [['E2E 자동 추적 켜기', 'applied', null], ['E2E 월 계획 정하기', 'applied', null], ['E2E 하루 예산 내림', 'rejected', '추적부터 켠 뒤에 다시 봅니다'], ['E2E 입찰가 올림', 'held', null]]);
-    assert.ok(st.every((x) => x.decided_by === ctx.ownerId));
+    assert.deepEqual(st.map((x) => [x.title, x.status, x.reject_reason]), [['E2E 자동 추적 켜기', 'applied', null], ['E2E 월 계획 정하기', 'applied', null], ['E2E 하루 예산 내림', 'rejected', '추적부터 켠 뒤에 다시 봅니다'], ['E2E 입찰가 올림', 'held', null], ['E2E 계획 다시 계산', 'open', null]]);
+    assert.ok(st.filter((x) => x.status !== 'open').every((x) => x.decided_by === ctx.ownerId));
     // 처리한 제안 보기: 거절 사유 · 적용은 14일 뒤 결과
     await sec.getByRole('button', { name: /처리한 제안 \d+개 보기/ }).click();
     const closed = await sec.getByTestId('review-closed').innerText();
