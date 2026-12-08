@@ -1383,14 +1383,14 @@ export const VISUAL_ISSUE = /^(시안 이미지 없음|영상 시안 제작 중)
 /** 시안 붙여 새 버전(같은 글). 시안이 없어서만 막혀 있던 글(수정 요청 상태)은 승인 대기로, 열린 이미지 제작 요청은 '서버 그리기로 대체'
  *  replace = 서버가 그린 시안만 붙어 있을 때 새로 그린 것으로 바꿈(다시 그리기). rv 2 = 글자 든 그래픽을 빼는 규칙으로 그림 · tried = 이 글에 써 본 바탕 사진 */
 /** 287차: tail = 다시 그리기에서도 뒤쪽(블로그 본문 사진·장)을 extra 로 바꿈 · keep = 표지는 그대로(표지 기록 유지, 뒤쪽만 바꾼 새 버전) · body = 바뀐 원고('[사진 n]' 줄) */
-export async function attachVisual(c: Content, fileId: string, note: string, actorId: string | null, photoId: string | null = null, replace = false, extra: string[] = [], more: { template?: string | null; photoIds?: string[]; pages?: CardPage[] | null; photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: HoldWhy | null; need?: NeedKind | null; screenId?: string | null; tail?: boolean; keep?: boolean; body?: string; coverText?: { head?: string; sub?: string; kicker?: string }; skipped?: PickSum | null } = {}) {
+export async function attachVisual(c: Content, fileId: string, note: string, actorId: string | null, photoId: string | null = null, replace = false, extra: string[] = [], more: { template?: string | null; photoIds?: string[]; pages?: CardPage[] | null; photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: HoldWhy | null; need?: NeedKind | null; screenId?: string | null; tail?: boolean; keep?: boolean; /** #250 서버가 그리지 않은 표지도 바꿈 */ force?: boolean; body?: string; coverText?: { head?: string; sub?: string; kicker?: string }; skipped?: PickSum | null } = {}) {
   const sql = db(); const M = await import('./marketing');
   return sql.begin(async (tx) => {
     const [cur] = await tx<any[]>`select id, current_version, status, quality from mkt_contents where id = ${c.id} for update`;
     if (!cur || cur.current_version !== c.current_version || ['published', 'canceled', 'approved'].includes(cur.status)) return null; // 그사이 바뀐 콘텐츠는 건너뜀
     const [prev] = await tx<{ body: string; media_ids: string[] }[]>`select body, media_ids from mkt_versions where content_id = ${c.id} and version = ${cur.current_version}`;
     const q = cur.quality ?? {};
-    if (replace ? !(prev?.media_ids?.length && q.visual?.by === 'server' && String(prev.media_ids[0]) === q.visual.fileId) : prev?.media_ids?.length) return null;
+    if (replace ? !(prev?.media_ids?.length && ((q.visual?.by === 'server' && String(prev.media_ids[0]) === q.visual.fileId) || more.force)) : prev?.media_ids?.length) return null;
     const v = cur.current_version + 1;
     const tried = [...new Set([...(replace ? ((q.visual?.tried ?? []) as string[]) : []), ...(replace && q.visual?.photoId ? [q.visual.photoId as string] : []), ...(photoId ? [photoId] : [])])].slice(-20);
     const prevTail = (prev?.media_ids ?? []).slice(1).map(String);
@@ -1761,13 +1761,13 @@ export async function feedPreview(u: SessionUser, id: string, i: { feed?: import
 
 /** 승인함 [지금 만들기]: 마케팅 공간 사람 — 그 자리에서 그려 붙이고 재승인 대기
  *  redraw = [다시 그리기(무료)]: 서버가 그린 시안만 붙어 있을 때 이 글에 써 본 사진을 빼고 다시 그려 새 버전(쓸 사진이 없으면 브랜드 색 바탕) */
-export async function makeVisualNow(u: SessionUser, id: string, opts: { redraw?: boolean } = {}) {
+export async function makeVisualNow(u: SessionUser, id: string, opts: { redraw?: boolean; force?: boolean } = {}) {
   const M = await import('./mktManual'); // 대표 11/30 A: 사람이 누른 다시 그리기 — 일시정지여도 사진 생성 설정대로
   const r = await M.manualRun(() => makeVisualOnce(u, id, opts));
   await M.manualRun(async () => (await import('./mktPhotoGen')).fillAfterManual(id)).catch(() => null);
   return r;
 }
-async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boolean }) {
+async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boolean; force?: boolean }) {
   await assertSpace(u, 'marketing');
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound('콘텐츠를 찾을 수 없습니다');
   const sql = db();
@@ -1779,10 +1779,12 @@ async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boole
   const vis = c.quality?.visual;
   if (opts.redraw) {
     if (c.status === 'approved') throw badRequest('승인한 콘텐츠입니다 — [게시 전 수정 요청]으로 고쳐 주세요');
-    if (!(v?.media_ids?.length && vis?.by === 'server' && String(v.media_ids[0]) === vis.fileId)) throw badRequest('서버가 그린 시안만 다시 그릴 수 있습니다 — 직접 붙인 시안은 수정본으로 바꿔 주세요');
+    // #250(데스크톱 12/08 15:50 '수정 요청 시안 24건에 [다시 그리기]가 없음'): 서버가 그리지 않은 표지(AI 생성·직접 붙인 것)도
+    //   force 면 자료실 사진으로 새 표지를 그려 새 판으로(지금 판은 이전 판으로 남음) — 승인한 글은 그대로 막음
+    if (!(v?.media_ids?.length && vis?.by === 'server' && String(v.media_ids[0]) === vis.fileId) && !opts.force) throw badRequest('서버가 그린 시안만 다시 그릴 수 있습니다 — 직접 붙인 시안은 수정본으로 바꾸거나 [자료실 사진으로 새로 그리기]를 눌러 주세요');
   } else if (v?.media_ids?.length) throw badRequest('이미 시안이 있습니다');
   let exclude = new Set<string>();
-  if (opts.redraw) { // 이 글에 써 본 바탕 사진은 빼고(예전 그림은 자료실 meta 에 사진 id)
+  if (opts.redraw && vis?.fileId) { // 이 글에 써 본 바탕 사진은 빼고(예전 그림은 자료실 meta 에 사진 id)
     const [f] = vis?.photoId ? [{ photo: vis.photoId as string }] : await sql<{ photo: string | null }[]>`select meta->>'photoId' as photo from library_files where id = ${vis.fileId}`;
     exclude = new Set([...((vis.tried ?? []) as string[]), ...(f?.photo ? [f.photo] : [])]);
     if (f?.photo && !vis.photoId) await sql`update mkt_contents set quality = jsonb_set(quality, '{visual}', (quality->'visual') || ${sql.json({ photoId: f.photo } as never)}::jsonb) where id = ${id}`;
@@ -1809,9 +1811,9 @@ async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boole
     await audit(sql, u.id, 'mkt.visual_redraw', 'mkt_content', id, { skipped: 'plain' }).catch(() => {});
     return { skipped: true as const, reason: 'plain' as const, message: '쓸 수 있는 사진이 없어 표지를 다시 그리지 않았습니다(글자뿐 표지는 올리지 않음) — 지금 시안 그대로 두고 자료 요청을 기다립니다', material };
   }
-  const r = await attachVisual(c, d.fileId, `${opts.redraw ? '시안 다시 그리기' : '시안 그리기'}(서버·크레딧 0) — ${u.name}${d.templateLabel ? ` · 틀: ${d.templateLabel}` : ''}${d.photoTitle ? ` · 사진: ${d.photoTitle}` : ' · 브랜드 색 바탕'}${d.bodyTitle && !opts.redraw ? ` · 본문 사진: ${d.bodyTitle}` : ''}${after.note}${coverNote(d)}`, u.id, d.photoId, !!opts.redraw, opts.redraw ? (act?.n ? act.tail : after.ids) : [...d.bodyIds, ...after.ids], { template: d.template, photoIds: d.photoIds, pages: act?.n ? act.pages : after.pages, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, screenId: d.screenId, skipped: d.skipped, ...(act?.n || full ? { tail: true } : {}) });
+  const r = await attachVisual(c, d.fileId, `${opts.force ? '자료실 사진으로 새로 그리기' : opts.redraw ? '시안 다시 그리기' : '시안 그리기'}(서버·크레딧 0) — ${u.name}${d.templateLabel ? ` · 틀: ${d.templateLabel}` : ''}${d.photoTitle ? ` · 사진: ${d.photoTitle}` : ' · 브랜드 색 바탕'}${d.bodyTitle && !opts.redraw ? ` · 본문 사진: ${d.bodyTitle}` : ''}${after.note}${coverNote(d)}`, u.id, d.photoId, !!opts.redraw, opts.redraw ? (act?.n ? act.tail : after.ids) : [...d.bodyIds, ...after.ids], { template: d.template, photoIds: d.photoIds, pages: act?.n ? act.pages : after.pages, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, screenId: d.screenId, skipped: d.skipped, ...(act?.n || full ? { tail: true } : {}), ...(opts.force ? { force: true } : {}) });
   if (!r) throw badRequest('그사이 콘텐츠가 바뀌었습니다 — 새로 고쳐 다시');
-  await audit(sql, u.id, opts.redraw ? 'mkt.visual_redraw' : 'mkt.visual_now', 'mkt_content', id, { version: r.version, photoId: d.photoId }).catch(() => {});
+  await audit(sql, u.id, opts.redraw ? 'mkt.visual_redraw' : 'mkt.visual_now', 'mkt_content', id, { version: r.version, photoId: d.photoId, ...(opts.force ? { force: true } : {}) }).catch(() => {});
   if (d.plain && plainCoverOf(c)) await (await import('./mktMaterials')).needMaterial(c).catch(() => null); // 315차: 다시 그려도 단색 표지 → 승인함 대신 수정 요청 + 자료 요청
   return { version: r.version, status: r.status, fileId: d.fileId, photo: d.photoTitle, template: d.templateLabel };
 }

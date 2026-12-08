@@ -66,6 +66,7 @@ import { refBoard1178 } from './refBoard1178.step.mjs';
 import { refBoard236 } from './refBoard236.step.mjs';
 import { mktReq1130 } from './mktReq1130.step.mjs';
 import { libFilter1201 } from './libFilter1201.step.mjs';
+import { libSearch249 } from './libSearch249.step.mjs';
 import { hqRequest } from './hqRequest.step.mjs';
 import { dirRefresh1205 } from './dirRefresh.step.mjs';
 import { orgTree } from './orgTree.step.mjs';
@@ -2796,6 +2797,7 @@ await step('#1178 레퍼런스 보드(대표 11/29 1단계): 올리기(참고용
 await step('#236 레퍼런스 보드 정리(대표 12/05): 브랜드 칩·묶음·주소 유지 · 업체 거르기 · 그림 크게(두 장 넘기기) · [출처 열기] 새 창 · 업체·출처 고치기 · 375/412/1024/1880 겹침 0', () => refBoard236({ browser, ctx, sql, BASE, SHOTS, login }));
 await step('대표 11/30 D·E: 실제 영상 생성 요청 카드(대본·참고 사진·제작 승인) · 운영실 이전 요청 모두 닫기·되돌리기 · 1440/390 겹침 0', () => mktReq1130({ browser, ctx, sql, BASE, SHOTS, login }));
 await step('대표 12/01 자료실 필터·정렬(컴퓨터처럼): 열 머리 이름·수정한 날짜·유형·크기·올린 사람 정렬 · 유형·날짜·올린 사람·크기 필터 · 하위 폴더 포함 · 1440/390 겹침 0', () => libFilter1201({ browser, ctx, sql, BASE, SHOTS, login }));
+await step('#249 자료실 검색 관련도(데스크톱 12/08): 제목 > 태그 > 설명 · 줄마다 어디서 찾음 · 본문만 자료는 접힌 묶음 · 검색어 지우면 원래 정렬 · 1440/390 겹침 0', () => libSearch249({ browser, ctx, sql, BASE, SHOTS, login }));
 await step('대표 10/20 ① 플랫폼 운영 [고객사 추가]: 회사명·업종 여러 개·규모·체험 기간·시작 공간·대표 → 초대 링크 → 회사 관리 초대 대기·공간·메모·감사 기록', () => platformAdd({ owner, BASE, SHOTS, sql }));
 await step('대표 10/20 15:15 부서·팀 재정비: 트리(들여쓰기·경로 "영업부 › 영업1팀")·상위 부서·장 1명 → 초대 \'소속\' 하나(주 소속 + 겸직, 고급 접힘) → 목록 경로·접근 조직 자동', () => orgTree({ owner, ctx, BASE, SHOTS }));
 await step('#175 부서·팀 삭제(대표 12/04): 빈 팀 바로 삭제(확인 칸) · 걸린 팀은 건수 → 옮길 곳 골라 합치고 삭제 · 보관한 부서·팀 목록 되살리기 · 1366/390 겹침 0', () => teamDelete({ owner, ctx, sql, BASE, SHOTS }));

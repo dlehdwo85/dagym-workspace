@@ -81,13 +81,14 @@ export function LibFilterBar({ facets, f, set, inFolder, shown }: { facets: LibF
 }
 
 /** 목록 열 머리(1280px 이상, 올린 사람은 1440px 이상) — 누르면 그 열로 정렬, 한 번 더 누르면 반대로. 열 폭은 FileRow 의 열과 같게 */
-export function LibSortHeader({ sort, onSort, allSel, someSel, onSelAll }: { sort: Sort; onSort: (s: Sort) => void; allSel: boolean; someSel: boolean; onSelAll: (on: boolean) => void }) {
+/** sort = null 은 #249 검색 중 '관련도' 순서(어느 열도 고르지 않음) — 열 머리를 누르면 그 정렬 */
+export function LibSortHeader({ sort, onSort, allSel, someSel, onSelAll }: { sort: Sort | null; onSort: (s: Sort) => void; allSel: boolean; someSel: boolean; onSelAll: (on: boolean) => void }) {
   const col = (key: SortKey, label: string, cls: string) => {
-    const on = sort.key === key;
+    const on = !!sort && sort.key === key;
     return (
-      <button type="button" onClick={() => onSort(on ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: SORT_FIRST[key] })} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+      <button type="button" onClick={() => onSort(on ? { key, dir: sort!.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: SORT_FIRST[key] })} aria-sort={on ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
         className={cx('inline-flex items-center gap-0.5 rounded px-1 text-left hover:bg-slate-100', on ? 'font-semibold text-ink' : 'text-ink-3', cls)} data-testid={`lib-sort-${key}`}>
-        {label}{on && (sort.dir === 'asc' ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />)}
+        {label}{on && (sort!.dir === 'asc' ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />)}
       </button>
     );
   };

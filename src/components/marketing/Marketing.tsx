@@ -631,16 +631,19 @@ function DetailDraw({ c, mediaIds, onDone }: { c: { id: string; status: string; 
   if (['approved', 'published', 'canceled'].includes(c.status) || !canDrawVisual(c)) return null;
   const vis = c.quality?.visual;
   const redraw = mediaIds.length > 0 && vis?.by === 'server' && String(mediaIds[0]) === vis?.fileId;
-  if (mediaIds.length > 0 && !redraw) return null; // 직접 붙인 시안은 [수정본 올리기]로
-  return <Button size="sm" variant="secondary" disabled={busy} data-testid={redraw ? 'mkt-detail-redraw' : 'mkt-detail-draw'} onClick={async () => {
+  // #250(데스크톱 12/08 15:50): 서버가 그리지 않은 표지(AI 생성·직접 붙인 것)도 승인 전이면 [자료실 사진으로 새로 그리기] — 지금 판은 이전 판으로 남음
+  const force = mediaIds.length > 0 && !redraw;
+  if (force && c.status === 'approved') return null;
+  return <Button size="sm" variant="secondary" disabled={busy} data-testid={force ? 'mkt-detail-force' : redraw ? 'mkt-detail-redraw' : 'mkt-detail-draw'} onClick={async () => {
+    if (force && !window.confirm('지금 붙은 시안 대신 자료실 사진으로 표지를 새로 그립니다(크레딧 0). 지금 시안은 이전 판으로 남습니다. 그릴까요?')) return;
     setBusy(true);
     try {
-      const r = await api<{ version?: number; status?: string; template?: string | null; skipped?: boolean; message?: string }>(`/api/marketing/contents/${c.id}/visual`, { body: redraw ? { redraw: true } : {} });
+      const r = await api<{ version?: number; status?: string; template?: string | null; skipped?: boolean; message?: string }>(`/api/marketing/contents/${c.id}/visual`, { body: force ? { force: true } : redraw ? { redraw: true } : {} });
       if (r.skipped) toast.info(r.message ?? '쓸 수 있는 사진이 없어 다시 그리지 않았습니다');
-      else toast.ok(`${redraw ? '다시 그렸습니다' : '시안을 그렸습니다'}(v${r.version})${r.template ? ` — 틀: ${r.template}` : ''}${r.status === 'pending' ? ' — 승인 대기로 올라갔습니다' : r.status === 'changes' ? ' — 아직 사진이 더 필요합니다' : ''}`);
+      else toast.ok(`${redraw || force ? '다시 그렸습니다' : '시안을 그렸습니다'}(v${r.version})${r.template ? ` — 틀: ${r.template}` : ''}${r.status === 'pending' ? ' — 승인 대기로 올라갔습니다' : r.status === 'changes' ? ' — 아직 사진이 더 필요합니다' : ''}`);
       onDone();
     } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
-  }}>{busy ? '그리는 중…' : redraw ? (c.brand_templates ? '다른 틀로 다시 그리기' : '브랜드 색으로 다시 그리기') : '지금 만들기(시안 그리기)'}</Button>;
+  }}>{busy ? '그리는 중…' : force ? '자료실 사진으로 새로 그리기' : redraw ? (c.brand_templates ? '다른 틀로 다시 그리기' : '브랜드 색으로 다시 그리기') : '지금 만들기(시안 그리기)'}</Button>;
 }
 function HeldRedraw({ id, onDone }: { id: string; onDone: () => void }) {
   const [busy, setBusy] = useState(false);

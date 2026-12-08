@@ -189,7 +189,7 @@ async function requireFolder(u: SessionUser, folder: string, need: 'view' | 'edi
 /** 대표 지시(10/18): 공간별 자료실 — 볼 수 있는 공간(업무 + 배정된 영업·마케팅)의 자료만, space 를 고르면 그 공간만 */
 export async function librarySpaces(u: SessionUser) { return (await (await import('./spaces')).userSpaces(u)) as string[]; }
 /** 12/01 '500개 넘어도': 자료실 목록 화면이 넘기는 값 — 지금 폴더(dir, null = 폴더 거르지 않음)·필터·정렬·방금 올린 파일(extra, 폴더가 달라도 보임) */
-export type LibraryListQuery = { f: LibFilter; s: Sort; dir: string | null; extra: string[] };
+export type LibraryListQuery = { f: LibFilter; s: Sort; dir: string | null; extra: string[]; /** #249 검색 중 '관련도' 정렬(열 머리를 누르기 전 기본) */ rel?: boolean };
 const LIST_SCAN_MAX = 50000; // 한 폴더(하위 포함)에서 거르고 정렬할 최대 자료 수 — 넘으면 최근 바뀐 것부터 이만큼
 /** #179(대표 12/04 확정 A '자료실은 폴더 자체로 구분 — 공통·부서·팀별로만 조회'): 자료실 맨 위 뿌리 = 회사 공통 · 볼 수 있는 부서·팀(조직도 순서) · 내 파일 */
 export type LibRoot = { key: string; kind: Scope; id?: string; name: string; unit?: string; parentKey: string | null; depth: number; path: string; n: number; write: boolean; /** 회사 공개 방식(#1129)으로 회사 전체가 보는 팀 자료인지 — 안내 문구용 */ shared?: boolean;
@@ -285,19 +285,36 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
       ${dirCond}
       ${terms.length ? sql`and ${terms.map((t) => sql`(f.title ilike ${like(t)} or f.file_name ilike ${like(t)} or f.folder ilike ${like(t)} or array_to_string(f.tags, ' ') ilike ${like(t)}
           or coalesce(f.description, '') ilike ${like(t)} or coalesce(f.text_content, '') ilike ${like(t)})`).reduce((a, b) => sql`${a} and ${b}`)}` : sql``}`;
-  const snippet = terms.length ? sql`substring(f.text_content from greatest(1, strpos(lower(f.text_content), lower(${terms[0]})) - 60) for 200)` : sql`null`;
+  const snippet = terms.length ? sql`(case when strpos(lower(f.text_content), lower(${terms[0]})) > 0 then substring(f.text_content from greatest(1, strpos(lower(f.text_content), lower(${terms[0]})) - 60) for 200) end)` : sql`null`; // #249: 본문에 없으면 빈 칸(첫 200자를 보이지 않음)
+  // #249(데스크톱 12/08 15:20 '검색하면 관련 없는 게 앞에'): 관련도 = 낱말마다 가장 앞선 칸(제목·파일명 5 > 태그 4 > 폴더 3 > 설명 2 > 본문 1).
+  //   순서 = 본문 밖(제목·태그·폴더·설명)에 하나라도 있음 → 모든 낱말 중 가장 약한 칸 → 칸 합 → 최근 수정 · 줄마다 '어디서 찾았는지'(match_in)
+  const fieldHit = {
+    title: (t: string) => sql`(f.title ilike ${like(t)} or f.file_name ilike ${like(t)})`, tag: (t: string) => sql`array_to_string(f.tags, ' ') ilike ${like(t)}`,
+    folder: (t: string) => sql`f.folder ilike ${like(t)}`, desc: (t: string) => sql`coalesce(f.description, '') ilike ${like(t)}`, body: (t: string) => sql`coalesce(f.text_content, '') ilike ${like(t)}`,
+  };
+  const anyTerm = (k: keyof typeof fieldHit) => terms.map((t) => fieldHit[k](t)).reduce((a, b) => sql`${a} or ${b}`);
+  const levelOf = (t: string) => sql`(case when ${fieldHit.title(t)} then 5 when ${fieldHit.tag(t)} then 4 when ${fieldHit.folder(t)} then 3 when ${fieldHit.desc(t)} then 2 else 1 end)`;
+  const relCols = terms.length ? sql`, least(${terms.map(levelOf).reduce((a, b) => sql`${a}, ${b}`)}) as rel_min, (${terms.map(levelOf).reduce((a, b) => sql`${a} + ${b}`)}) as rel_sum,
+      (${anyTerm('title')} or ${anyTerm('tag')} or ${anyTerm('folder')} or ${anyTerm('desc')}) as rel_meta,
+      array_remove(array[case when ${anyTerm('title')} then 'title' end, case when ${anyTerm('tag')} then 'tag' end, case when ${anyTerm('folder')} then 'folder' end,
+        case when ${anyTerm('desc')} then 'desc' end, case when ${anyTerm('body')} then 'body' end], null) as match_in` : sql``;
+  const relOrder = sql`rel_meta desc, rel_min desc, rel_sum desc, f.updated_at desc, f.id`;
   let rows: any[];
   let listInfo: { total: number; facets: LibFacets; capped: boolean } | null = null;
+  let bodyOnly: number | undefined;
   if (L) {
     // 가벼운 칸만 폴더 전체를 받아 → 필터 칸 개수(facets) → 필터 → 정렬(화면과 같은 함수: 이름은 숫자 크기대로) → 이번 쪽 id 만 전체 칸으로 다시 받음
     const light = (await sql<{ id: string; title: string; file_name: string; mime_type: string; size_bytes: string; updated_at: Date; created_by: string; folder: string; created_by_name: string }[]>`
-      select f.id, f.title, f.file_name, f.mime_type, f.size_bytes, f.updated_at, f.created_by, f.folder, u.name as created_by_name
-      from library_files f left join users u on u.id = f.created_by where ${where} order by f.updated_at desc limit ${LIST_SCAN_MAX}`)
+      select f.id, f.title, f.file_name, f.mime_type, f.size_bytes, f.updated_at, f.created_by, f.folder, u.name as created_by_name ${relCols}
+      from library_files f left join users u on u.id = f.created_by where ${where} order by ${terms.length && L.rel ? relOrder : sql`f.updated_at desc`} limit ${LIST_SCAN_MAX}`)
       .map((r) => ({ ...r, size_bytes: Number(r.size_bytes), updated_at: new Date(r.updated_at).toISOString() }));
-    const hit = sortFiles(applyFilter(light, L.f), L.s);
+    // #249: 검색어가 있고 정렬을 '관련도'로 두면 서버가 고른 관련도 순서 그대로(열 머리를 누르면 그 정렬)
+    const filtered = applyFilter(light, L.f);
+    const hit = terms.length && L.rel ? filtered : sortFiles(filtered, L.s);
+    if (terms.length && L.rel) bodyOnly = hit.filter((r: any) => !r.rel_meta).length;
     const ids = hit.slice(0, Math.min(Math.max(q.limit ?? 200, 1), 5000)).map((r) => r.id);
     const full = ids.length ? await sql`
-      select ${sql.unsafe(COLS)}, u.name as created_by_name, tm.name as team_name, ${snippet} as snippet
+      select ${sql.unsafe(COLS)}, u.name as created_by_name, tm.name as team_name, ${snippet} as snippet ${relCols}
       from library_files f left join users u on u.id = f.created_by left join teams tm on tm.id = f.team_id
       where f.tenant = ${tenantOf(u)} and f.id = any(${ids}::uuid[])` : [];
     const at = new Map(ids.map((id, i) => [id, i]));
@@ -305,10 +322,10 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
     listInfo = { total: hit.length, facets: facetsOf(light), capped: light.length >= LIST_SCAN_MAX };
   } else {
     rows = await sql`
-    select ${sql.unsafe(COLS)}, u.name as created_by_name, tm.name as team_name, ${snippet} as snippet
+    select ${sql.unsafe(COLS)}, u.name as created_by_name, tm.name as team_name, ${snippet} as snippet ${relCols}
     from library_files f left join users u on u.id = f.created_by left join teams tm on tm.id = f.team_id
     where ${where}
-    order by ${terms.length ? sql`(f.title ilike ${like(terms[0])}) desc,` : sql``} f.updated_at desc
+    order by ${terms.length ? relOrder : sql`f.updated_at desc`}
     limit ${Math.min(q.limit ?? 200, 500)}`;
   }
   const [{ review }] = await sql<{ review: number }[]>`select count(*)::int review from library_files f where f.tenant = ${tenantOf(u)} and f.deleted_at is null
@@ -367,7 +384,7 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
   const candOf = (r: any) => canMark && !!r.conf_cand && r.scope === 'team' && r.security !== 'confidential';
   const cand = canMark && scope === 'team' && teamId ? await sql<{ folder: string; n: number }[]>`select f.folder, count(*)::int n from library_files f
       where f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.scope = 'team' and f.team_id = ${teamId} and f.conf_candidate is not null and f.security <> 'confidential' group by f.folder` : [];
-  return { secLevels: secs, confEdit: sc.confEdit, files: rows.map((r: any) => ({ ...r, conf_cand: candOf(r), effective_security: effSec(sc, r), level: scopeLevel(r) })), ...(listInfo ?? {}),
+  return { secLevels: secs, confEdit: sc.confEdit, files: rows.map((r: any) => ({ ...r, conf_cand: candOf(r), effective_security: effSec(sc, r), level: scopeLevel(r) })), ...(listInfo ?? {}), ...(bodyOnly !== undefined ? { bodyOnly } : {}),
     ...(cand.length ? { cand: { total: cand.reduce((a, c) => a + c.n, 0), folders: cand } } : {}),
     ...(roots ? { roots, root: scope === 'team' ? (teamId ? `team:${teamId}` : null) : scope } : {}),
     folders: scopeFolders ?? visible, scope: scope ?? 'all', myTeams: mine, review, level: base, manage: !u.isDemo && RANK[base] >= RANK.edit && (await canManageLibrary(u)), spaces: mySpaces, spaceCounts: Object.fromEntries((await sql<{ space: string; n: number }[]>`select space, count(*)::int n from library_files f

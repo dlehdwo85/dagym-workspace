@@ -372,8 +372,17 @@ test('#516 후속(로컬 10/24 07:35 글자 겹침): 글자 든 그래픽(썸네
   await ctx.owner.ok('POST', `/api/marketing/contents/${fine.id}/versions`, { body: '사람이 사진을 붙인 본문', mediaIds: [real] });
   const no = await ctx.owner.req('POST', `/api/marketing/contents/${fine.id}/visual`, { redraw: true });
   assert.equal(no.status, 400); assert.match(no.body.error.message, /서버가 그린 시안만 다시 그릴 수 있습니다/);
+  // #250(데스크톱 12/08 15:50): 서버가 그리지 않은 표지(직접 붙인 것·AI 생성)도 force 면 자료실 사진으로 새 판 — 지금 판은 이전 판으로 남음
+  const vf0 = (await cur(fine.id)).current_version;
+  const f2 = await ctx.owner.ok('POST', `/api/marketing/contents/${fine.id}/visual`, { force: true });
+  assert.ok(!f2.skipped, JSON.stringify(f2)); assert.equal(f2.version, vf0 + 1);
+  const rf = await cur(fine.id);
+  assert.match(rf.note, /^자료실 사진으로 새로 그리기\(서버·크레딧 0\)/); assert.equal(rf.quality.visual.by, 'server'); assert.notEqual(String(rf.media_ids[0]), String(real));
+  assert.deepEqual((await sql`select media_ids from mkt_versions where content_id = ${fine.id} and version = ${vf0}`)[0].media_ids.map(String), [String(real)], '이전 판 그대로');
+  assert.ok((await sql`select 1 from audit_logs where action = 'mkt.visual_redraw' and target_id = ${fine.id} and detail->>'force' = 'true'`).length);
   await ctx.owner.ok('POST', `/api/marketing/contents/${sentence.id}/decide`, { version: 3, decision: 'approve' });
   assert.match((await ctx.owner.req('POST', `/api/marketing/contents/${sentence.id}/visual`, { redraw: true })).body.error.message, /승인한 콘텐츠입니다/);
+  assert.match((await ctx.owner.req('POST', `/api/marketing/contents/${sentence.id}/visual`, { force: true })).body.error.message, /승인한 콘텐츠입니다/, '#250 force 도 승인한 글은 막음');
 });
 
 test('#516 후속 (c) 블로그 자동 글: 대표 이미지(1080×1080, 브랜드 색) + 본문 실사 1장 → 승인 대기 · 본문에 쓸 실사가 없으면 표지만 붙이고 수정 요청에서 기다림 · [브랜드 색으로 다시 그리기]는 대표 이미지만', async () => {

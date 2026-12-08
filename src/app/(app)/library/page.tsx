@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { MediaFull, MediaThumb } from '@/components/MediaView';
 import { useBackClose } from '@/components/backClose';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, BookmarkMinus, BookmarkPlus, Building2, Check, ChevronRight, Download, ExternalLink, FilePenLine, FileSpreadsheet, FileText, Folder, FolderCheck, FolderInput, FolderPlus, FolderSymlink, FolderTree, Image as ImageIcon, LayoutGrid, Library, List, Loader2, Lock, MoreHorizontal, Pencil, Search, ShieldAlert, Trash2, Undo2, Upload, User, Users, X } from 'lucide-react';
+import { ArrowLeft, BookmarkMinus, BookmarkPlus, Building2, Check, ChevronDown, ChevronRight, Download, ExternalLink, FilePenLine, FileSpreadsheet, FileText, Folder, FolderCheck, FolderInput, FolderPlus, FolderSymlink, FolderTree, Image as ImageIcon, LayoutGrid, Library, List, Loader2, Lock, MoreHorizontal, Pencil, Search, ShieldAlert, Trash2, Undo2, Upload, User, Users, X } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { useSession, useTerms } from '@/components/session';
 import { DropZone, PICK_MAX, UploadProgress, fileHash, putFile } from '@/components/upload';
@@ -16,8 +16,22 @@ import { Popover } from '@/components/TaskQuick';
 import { LibFilterBar, LibSortHeader, NO_FILTER, SORT_OPTIONS, filterOn, filterQuery, fmtModified, kindLabel, parseSort, type LibFacets, type LibFilter, type Sort } from '@/components/libraryFilters';
 
 type Sec = 'public' | 'internal' | 'confidential';
+type MatchIn = 'title' | 'tag' | 'folder' | 'desc' | 'body';
+const MATCH_LABEL: Record<MatchIn, string> = { title: '제목', tag: '태그', folder: '폴더', desc: '설명', body: '본문' };
+/** #249 C 본문에만 검색어가 있는 자료 묶음 줄 */
+function BodyBar({ n, open, toggle, li }: { n: number; open: boolean; toggle: () => void; li?: boolean }) {
+  const btn = <button type="button" onClick={toggle} aria-expanded={open} className="flex w-full items-center gap-1 px-3 py-2 text-left text-xs font-semibold text-ink-2 hover:bg-slate-50" data-testid="lib-body-group">
+    {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}본문에서 찾은 자료 {n.toLocaleString('ko-KR')}건<span className="font-normal text-ink-3">· 제목·태그·폴더·설명에는 검색어가 없음</span></button>;
+  return li ? <li className="bg-slate-50/60">{btn}</li> : <li className="col-span-full rounded-card border border-line bg-white">{btn}</li>;
+}
+/** #249 '왜 나왔는지' — 제목·태그·폴더·설명·본문 중 검색어가 있는 곳 */
+function MatchNote({ m }: { m?: MatchIn[] | null }) {
+  if (!m?.length) return null;
+  return <span className="shrink-0 text-[11px] text-ink-3" data-testid="lib-match-in">{m.map((x) => MATCH_LABEL[x]).join('·')}에서 찾음</span>;
+}
 type F = { id: string; folder: string; title: string; file_name: string; mime_type: string; size_bytes: number; tags: string[]; description: string | null;
   created_at: string; updated_at: string; created_by: string; created_by_name: string; has_text: boolean; text_error: string | null; text_tried_at: string | null; snippet: string | null;
+  /** #249 검색에서 찾은 곳(title·tag·folder·desc·body) · 본문 밖에서도 찾았는지 */ match_in?: MatchIn[] | null; rel_meta?: boolean;
   organized_by: 'ai' | 'rule' | null; ai_confidence: number | null; needs_review: boolean; can_undo: boolean; level: string; organize_status: string | null; organize_error: string | null;
   /** #166 옮기지 않은 AI 제안 폴더·확인 필요 이유 · 정리 전 폴더 */ suggest_folder?: string | null; suggest_confidence?: number | null; organize_note?: string | null; prev_folder?: string | null;
   security: Sec; security_suggested: Sec | null; security_confirmed: boolean; effective_security: Sec;
@@ -33,7 +47,7 @@ type Root = { key: string; kind: Scope; id?: string; name: string; unit?: string
   /** #244 A: 보는 사람(본문 크기 한 줄) · 짧은 표시('전 직원이 봄'·부서 이름·'나만') · 아래 부서·팀도 보기 켬 · 위 부서 자료를 보기만 */ who?: string; tag?: string; downView?: boolean; viewOnly?: boolean };
 const ROOT_RE = /^(company|mine|team:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const rootIcon = (kind?: Scope) => (kind === 'mine' ? User : kind === 'team' ? Users : Building2);
-type Data = { files: F[]; folders: Fo[]; review: number; level: string; aiOrganize: boolean; confEdit: boolean; /** #221 자료 정리(폴더 만들기·옮기기·이름 바꾸기·새 문서) */ manage?: boolean; spaces?: string[]; spaceCounts?: Record<string, number>; myTeams?: { id: string; name: string }[];
+type Data = { files: F[]; /** #249 본문에만 검색어가 있는 자료 수 */ bodyOnly?: number; folders: Fo[]; review: number; level: string; aiOrganize: boolean; confEdit: boolean; /** #221 자료 정리(폴더 만들기·옮기기·이름 바꾸기·새 문서) */ manage?: boolean; spaces?: string[]; spaceCounts?: Record<string, number>; myTeams?: { id: string; name: string }[];
   roots?: Root[]; root?: string | null;
   /** 12/01 '500개 넘어도': 필터에 맞는 전체 수 · 필터 칸 개수 · 폴더가 너무 커서 최근 50,000개 안에서만 거름 */ total?: number; facets?: LibFacets; capped?: boolean;
   /** #197 이 부서·팀 뿌리의 '기밀 후보' 수(폴더별) */ cand?: { total: number; folders: { folder: string; n: number }[] } };
@@ -108,6 +122,9 @@ export default function LibraryPage() {
   const [sort, setSortState] = useState<Sort>({ key: 'name', dir: 'asc' });
   const setSort = (s: Sort) => { setSortState(s); setPref('wos_lib_sort', `${s.key}:${s.dir}`); };
   const [flt, setFlt] = useState<LibFilter>(NO_FILTER);
+  // #249(데스크톱 12/08 15:20): 검색 중 기본은 '관련도'(qSort = null) — 검색 중에 열 머리·정렬을 고르면 그 정렬, 검색어를 지우면 원래 정렬(저장값)로
+  const [qSort, setQSort] = useState<Sort | null>(null);
+  const [bodyOpen, setBodyOpen] = useState(false);
   const [ready, setReady] = useState(false); // 저장된 정렬을 읽은 뒤에 한 번만 불러오기
   useEffect(() => {
     setView(pref('wos_lib_view', 'list') as 'list' | 'grid'); setSortState(parseSort(pref('wos_lib_sort', 'name')));
@@ -123,13 +140,16 @@ export default function LibraryPage() {
   const subOn = withSub && rootsOn && !!root?.startsWith('team:') && !query;
   const keyOf = (r: string | null) => JSON.stringify([libSpace, r, query, review, cur, subOn]);
   const baseKey = keyOf(reqRoot);
-  const listKey = JSON.stringify([baseKey, flt, sort]);
+  useEffect(() => { if (!query) { setQSort(null); setBodyOpen(false); } }, [query]);
+  const rel = !!query && !qSort;
+  const listSort = query ? qSort : sort; // null = 관련도
+  const listKey = JSON.stringify([baseKey, flt, sort, qSort]);
   const [more, setMore] = useState({ key: '', n: 1 });
   const pages = more.key === listKey ? more.n : 1; // 폴더·필터·정렬을 바꾸면 처음 200개부터
   // 검색은 볼 수 있는 뿌리 전체에서(all=1 — 줄에 어느 뿌리 자료인지 표시), 그 밖에는 지금 뿌리만
   const url = ready ? `/api/library?${new URLSearchParams({ limit: String(PAGE * pages), space: libSpace, roots: '1',
     ...(!reqRoot ? (hi ? { file: hi } : {}) : reqRoot.startsWith('team:') ? { scope: 'team', teamId: reqRoot.slice(5) } : { scope: reqRoot }),
-    ...(query ? { q: query, ...(rootsOn ? { all: '1' } : {}) } : {}), ...(review ? { review: '1' } : {}), ...(subOn ? { sub: '1' } : {}), ...filterQuery(flt, sort), ...(!query && !review ? { dir: cur } : {}), ...(recent.size ? { extra: [...recent].slice(-50).join(',') } : {}) })}` : null;
+    ...(query ? { q: query, ...(rootsOn ? { all: '1' } : {}) } : {}), ...(review ? { review: '1' } : {}), ...(subOn ? { sub: '1' } : {}), ...filterQuery(flt, listSort ?? sort), ...(rel ? { sort: 'rel' } : {}), ...(!query && !review ? { dir: cur } : {}), ...(recent.size ? { extra: [...recent].slice(-50).join(',') } : {}) })}` : null;
   const { data, error, loading, reload } = useApi<Data>(url);
   // 새 조건의 결과가 오기 전: 폴더가 바뀌었으면 빈 칸(이전 폴더 자료를 보이지 않게), 필터·정렬·더 보기만 바뀌었으면 흐리게
   const [shown, setShown] = useState({ url: '', base: '' });
@@ -196,6 +216,25 @@ export default function LibraryPage() {
   const candUnder = (p: string) => (data?.cand?.folders ?? []).filter((f) => f.folder === p || f.folder.startsWith(p + '/')).reduce((a, f) => a + f.n, 0);
   // 지금 폴더의 자료(하위 폴더 포함이면 그 아래까지) → 필터 → 정렬 = 서버가 해서 보낸 순서 그대로
   const files = staleBase ? [] : data?.files ?? [];
+  // #249 C: 검색 '관련도' 순서에서 본문에만 검색어가 있는 자료는 아래 '본문에서 찾은 자료 N건'으로 묶음(접힘 기본 — 위에 자료가 없으면 펼침)
+  const mainFiles = rel ? files.filter((f) => f.rel_meta !== false) : files;
+  const bodyFiles = rel ? files.filter((f) => f.rel_meta === false) : [];
+  const bodyShown = bodyOpen || !mainFiles.length;
+  const bodyN = Math.max(data?.bodyOnly ?? 0, bodyFiles.length);
+  const rowOf = (f: F) => <FileRow key={f.id} f={f} hi={hi === f.id} sel={sel.has(f.id)} onSel={() => toggle(f.id)} onDrag={dragFile(f)} user={user.id} admin={admin} manage={manage} canDelete={canDel(f)} confEdit={!!data?.confEdit} onView={isImg(f) || isVid(f) ? () => setViewer(f) : undefined}
+                      showFolder={!!(query || review) || f.folder !== cur} showRoot={rootsOn} onEdit={() => setEdit({ ...f, tags: f.tags.join(', ') as never })} onRemove={() => remove([f.id])} onOrganize={(a) => organize(f, a)} onSec={(s) => patchSec(f, s)} onOpenFolder={() => { setQ(''); setCur(f.folder); }} onCandClear={admin && f.team_id ? () => clearCand(f.team_id!, [f.id]) : undefined} onRetext={async () => { try { const r = await api<{ hasText: boolean; chars: number; error: string | null }>(`/api/library/${f.id}/retext`, { method: 'POST', body: {} }); toast[r.hasText ? 'ok' : 'error'](r.hasText ? `본문 ${r.chars.toLocaleString('ko-KR')}자 추출` : `추출 못 함 — ${r.error ?? '이유 모름'}`); reload(); } catch (e: any) { toast.error(e.message); } }} />;
+  const cardOf = (f: F) => (
+                      <li key={f.id} draggable={tidy} onDragStart={dragFile(f)} className={cx('group relative overflow-hidden rounded-card border bg-white shadow-card', sel.has(f.id) ? 'border-brand-600 ring-1 ring-brand-600' : 'border-line', hi === f.id && 'ring-2 ring-amber-400')}>
+                        <input type="checkbox" checked={sel.has(f.id)} onChange={() => toggle(f.id)} className="absolute left-2 top-2 z-10" aria-label={`${f.title} 선택`} />
+                        <a href={openHref(f)} target={isDoc(f) ? undefined : '_blank'} rel="noreferrer" className="flex aspect-[4/3] items-center justify-center bg-slate-50" onClick={(e) => { if (isImg(f) || isVid(f)) { e.preventDefault(); setViewer(f); } }} data-testid="library-grid-open">
+                          {isImg(f) ? <img src={`/api/library/${f.id}/download?inline=1`} alt="" className="size-full object-contain" loading="lazy" /> : isVid(f) ? <MediaThumb src={`/api/library/${f.id}/download?inline=1`} mime={f.mime_type} className="size-full" /> : <FileIcon f={f} big />}
+                        </a>
+                        <div className="p-2"><div className="flex items-center gap-1 text-sm font-medium"><span className="min-w-0 flex-1 truncate">{f.title}</span>{rootsOn && <ScopeChip f={f} />}{f.conf_cand && <CandBadge />}{f.effective_security !== 'internal' && <SecBadge s={f.effective_security} />}</div>
+                          {query && <div className="truncate"><MatchNote m={f.match_in} /></div>}
+                          <div className="truncate text-[11px] text-ink-3">{kindLabel(f)} · {fmtSize(Number(f.size_bytes))} · {f.created_by_name}</div>
+                          <div className="truncate text-[11px] tabular-nums text-ink-3" data-testid="lib-grid-date">{fmtModified(f.updated_at)}</div></div>
+                      </li>
+  );
   const sub = query || review ? [] : children(cur);
   const crumbs = cur ? cur.split('/').map((_, i, a) => a.slice(0, i + 1).join('/')) : [];
 
@@ -545,7 +584,8 @@ export default function LibraryPage() {
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
               <input className={cx(inputCls, 'h-9 pl-9')} placeholder="자료 검색" title="제목·태그·본문에서 찾습니다" value={q} onChange={(e) => setQ(e.target.value)} aria-label="자료 검색" />
             </label>
-            <select className={cx(inputCls, 'h-9 !w-auto')} value={`${sort.key}:${sort.dir}`} onChange={(e) => setSort(parseSort(e.target.value))} aria-label="정렬" data-testid="lib-sort">
+            <select className={cx(inputCls, 'h-9 !w-auto')} value={listSort ? `${listSort.key}:${listSort.dir}` : 'rel'} onChange={(e) => (query ? setQSort(e.target.value === 'rel' ? null : parseSort(e.target.value)) : setSort(parseSort(e.target.value)))} aria-label="정렬" data-testid="lib-sort">
+              {query && <option value="rel">관련도 (검색)</option>}
               {SORT_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
             </select>
             <div className="flex rounded-input border border-line" role="group" aria-label="보기">
@@ -664,26 +704,19 @@ export default function LibraryPage() {
                   </div>
                 ) : view === 'list' ? (
                   <div className="overflow-hidden rounded-card border border-line bg-white shadow-card" data-testid="library-list">
-                  <LibSortHeader sort={sort} onSort={setSort} allSel={files.length > 0 && files.every((f) => sel.has(f.id))} someSel={files.some((f) => sel.has(f.id))}
+                  <LibSortHeader sort={listSort} onSort={query ? setQSort : setSort} allSel={files.length > 0 && files.every((f) => sel.has(f.id))} someSel={files.some((f) => sel.has(f.id))}
                     onSelAll={(on) => setSel(on ? new Set(files.map((f) => f.id)) : new Set())} />
                   <ul className="divide-y divide-line">
-                    {files.map((f) => <FileRow key={f.id} f={f} hi={hi === f.id} sel={sel.has(f.id)} onSel={() => toggle(f.id)} onDrag={dragFile(f)} user={user.id} admin={admin} manage={manage} canDelete={canDel(f)} confEdit={!!data?.confEdit} onView={isImg(f) || isVid(f) ? () => setViewer(f) : undefined}
-                      showFolder={!!(query || review) || f.folder !== cur} showRoot={rootsOn} onEdit={() => setEdit({ ...f, tags: f.tags.join(', ') as never })} onRemove={() => remove([f.id])} onOrganize={(a) => organize(f, a)} onSec={(s) => patchSec(f, s)} onOpenFolder={() => { setQ(''); setCur(f.folder); }} onCandClear={admin && f.team_id ? () => clearCand(f.team_id!, [f.id]) : undefined} onRetext={async () => { try { const r = await api<{ hasText: boolean; chars: number; error: string | null }>(`/api/library/${f.id}/retext`, { method: 'POST', body: {} }); toast[r.hasText ? 'ok' : 'error'](r.hasText ? `본문 ${r.chars.toLocaleString('ko-KR')}자 추출` : `추출 못 함 — ${r.error ?? '이유 모름'}`); reload(); } catch (e: any) { toast.error(e.message); } }} />)}
+                    {mainFiles.map((f) => rowOf(f))}
+                    {bodyFiles.length > 0 && <BodyBar n={bodyN} open={bodyShown} toggle={() => setBodyOpen((v) => !v)} li />}
+                    {bodyShown && bodyFiles.map((f) => rowOf(f))}
                   </ul>
                   </div>
                 ) : (
                   <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" data-testid="library-list">
-                    {files.map((f) => (
-                      <li key={f.id} draggable={tidy} onDragStart={dragFile(f)} className={cx('group relative overflow-hidden rounded-card border bg-white shadow-card', sel.has(f.id) ? 'border-brand-600 ring-1 ring-brand-600' : 'border-line', hi === f.id && 'ring-2 ring-amber-400')}>
-                        <input type="checkbox" checked={sel.has(f.id)} onChange={() => toggle(f.id)} className="absolute left-2 top-2 z-10" aria-label={`${f.title} 선택`} />
-                        <a href={openHref(f)} target={isDoc(f) ? undefined : '_blank'} rel="noreferrer" className="flex aspect-[4/3] items-center justify-center bg-slate-50" onClick={(e) => { if (isImg(f) || isVid(f)) { e.preventDefault(); setViewer(f); } }} data-testid="library-grid-open">
-                          {isImg(f) ? <img src={`/api/library/${f.id}/download?inline=1`} alt="" className="size-full object-contain" loading="lazy" /> : isVid(f) ? <MediaThumb src={`/api/library/${f.id}/download?inline=1`} mime={f.mime_type} className="size-full" /> : <FileIcon f={f} big />}
-                        </a>
-                        <div className="p-2"><div className="flex items-center gap-1 text-sm font-medium"><span className="min-w-0 flex-1 truncate">{f.title}</span>{rootsOn && <ScopeChip f={f} />}{f.conf_cand && <CandBadge />}{f.effective_security !== 'internal' && <SecBadge s={f.effective_security} />}</div>
-                          <div className="truncate text-[11px] text-ink-3">{kindLabel(f)} · {fmtSize(Number(f.size_bytes))} · {f.created_by_name}</div>
-                          <div className="truncate text-[11px] tabular-nums text-ink-3" data-testid="lib-grid-date">{fmtModified(f.updated_at)}</div></div>
-                      </li>
-                    ))}
+                    {mainFiles.map((f) => cardOf(f))}
+                    {bodyFiles.length > 0 && <BodyBar n={bodyN} open={bodyShown} toggle={() => setBodyOpen((v) => !v)} />}
+                    {bodyShown && bodyFiles.map((f) => cardOf(f))}
                   </ul>
                 )}
                 {!staleBase && (data.total ?? 0) > files.length && (
@@ -837,7 +870,8 @@ function FileRow({ f, hi, sel, onSel, onDrag, user, admin, manage, canDelete, co
           {f.tags.map((t) => <span key={t} className="mr-1 text-brand-600">#{t}</span>)}
           <span className="xl:hidden">{fmtSize(Number(f.size_bytes))} · {f.created_by_name} · 수정 {fmtModified(f.updated_at).slice(0, 10)}</span>
         </div>
-        {f.snippet && <div className="mt-0.5 line-clamp-1 text-xs text-ink-2">…{f.snippet}…</div>}
+        {f.match_in && <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs"><MatchNote m={f.match_in} />{f.snippet && f.match_in.includes('body') && <span className="min-w-0 truncate text-ink-2" data-testid="lib-snippet">…{f.snippet}…</span>}</div>}
+        {!f.match_in && f.snippet && <div className="mt-0.5 line-clamp-1 text-xs text-ink-2">…{f.snippet}…</div>}
         {f.vision?.caption && <div className="mt-0.5 truncate text-xs text-ink-2" title={f.vision.scene} data-testid="photo-vision">AI 사진 설명: {f.vision.caption}{f.vision.promo || (f.vision.kind && f.vision.kind !== 'photo') ? ' · 글자 든 그래픽(시안·블로그에 안 씀)' : f.vision.text === 'much' ? ' · 글자 많은 실사(블로그 본문에만 씀)' : f.vision.text === 'none' ? ' · 글자 없는 실사' : ''}</div>}
         {f.organize_status === 'pending' && <div className="mt-0.5 flex items-center gap-1 text-xs text-ink-2" data-testid="organize-pending"><Loader2 className="size-3 animate-spin" />AI 정리 중…</div>}
         {f.needs_review && (f.organize_note || (f.suggest_folder != null && f.suggest_folder !== f.folder)) && ( // #166: 옮기지 않은 이유·AI 제안
