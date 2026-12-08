@@ -1397,6 +1397,7 @@ export function Hub({ initialSub }: { initialTab?: string; initialDay?: string; 
   const [dayQ, setDay] = useUrlState('day', ''); const day = dayQ === 'today' ? 'today' : /^\d{4}-\d{2}-\d{2}$/.test(dayQ) ? dayQ : ''; // 영업 현황 '오늘 새 영업 DB' · 338차: 날짜(YYYY-MM-DD)도
   const [boxQ, setBox] = useUrlState('box', ''); const box = boxQ === 'archive' ? 'archive' : ''; // #605 보관함(대상 아님·완료)
   const [sort, setSort] = useUrlState('sort', ''); const [region, setRegion] = useUrlState('region', ''); const [hh, setHh] = useUrlState('hh', ''); const [period, setPeriod] = useUrlState('period', ''); // #606
+  const [hfOpen, setHfOpen] = useState(false); // #264 B(데스크톱 12/09 390폭): 휴대폰에서 정렬·지역 등 거르기 칸 4개는 [거르기]로 접음
   const [st, setSt] = useUrlState('st', ''); // #459(대표 10/23): 상태 필터 칩(주소 ?st=)
   const [my, setMy] = useUrlState('my', ''); // 242차 #759: 입주(없으면 준공) 연도·달 — 영업기회 '2026년 입주'에서 넘어옴
   const sub = ['bids', 'contracts', 'prospects', 'regions'].includes(tab);
@@ -1442,10 +1443,13 @@ export function Hub({ initialSub }: { initialTab?: string; initialDay?: string; 
         <button type="button" onClick={() => setBox('')} aria-pressed={!box} className={chipCls(!box)} data-testid="hub-box-open">기본 목록</button>
         <button type="button" onClick={() => setBox('archive')} aria-pressed={box === 'archive'} className={chipCls(box === 'archive')} data-testid="hub-box-archive">대상 아님·완료{data ? ` ${data.archiveCount ?? 0}건` : ''}</button>
         <span className="mx-1 hidden h-4 w-px bg-line sm:block" />
+        <button type="button" onClick={() => setHfOpen(!hfOpen)} className={cx('rounded-full border px-2.5 py-0.5 sm:hidden', hfOpen || [sort, region, hh, period].filter(Boolean).length ? 'border-blue-300 bg-blue-50 font-semibold text-blue-800' : 'border-line bg-white text-ink-2')} aria-expanded={hfOpen} data-testid="hub-filter-toggle">거르기{[sort, region, hh, period].filter(Boolean).length ? ` ${[sort, region, hh, period].filter(Boolean).length}` : ''}</button>
+        <div className={cx(hfOpen ? 'flex' : 'hidden', 'w-full flex-wrap items-center gap-1.5 sm:contents')} data-testid="hub-filters">
         <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={sort} onChange={(e) => setSort(e.target.value)} aria-label="정렬" data-testid="hub-sort">{(HUB_SORTS[tab] ?? HUB_SORTS.buildings).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         {tab !== 'vendors' && <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={region} onChange={(e) => setRegion(e.target.value)} aria-label="지역 필터" data-testid="hub-f-region"><option value="">지역 전체</option>{(data?.sidos?.length ? data.sidos.filter((r: { key: string }) => r.key !== '지역 미정').map((r: { key: string; n: number }) => [r.key, `${r.key} ${r.n}`]) : regions.map((r) => [r, r])).map(([k, l]: string[]) => <option key={k} value={k}>{l}</option>)}{region && !(data?.sidos?.some((r: { key: string }) => r.key === region) || regions.includes(region)) && <option value={region}>{region}</option>}</select>} {/* 339차: 시·도 + 건수 */}
         {tab !== 'vendors' && <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={hh} onChange={(e) => setHh(e.target.value)} aria-label="세대수 필터" data-testid="hub-f-hh"><option value="">세대수 전체</option>{[['300', '300세대 이상'], ['500', '500세대 이상'], ['1000', '1,000세대 이상']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
         <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="기간 필터" data-testid="hub-f-period"><option value="">기간 전체</option><option value="1">1개월 안</option><option value="3">3개월 안</option><option value="6">6개월 안</option></select>
+        </div>
         {data && <span className="ml-auto text-ink-3" data-testid="hub-count">{(data.total ?? data.items.length).toLocaleString('ko-KR')}건{(data.total ?? 0) > data.items.length ? ` (앞 ${data.items.length}건 표시)` : ''}</span>}
       </div>
       {/* #459(대표 10/23): 상태 필터 칩 — 기본 목록은 미검토·검토중·연락중·신청·보류, 보관함은 대상 아님·완료. 0건 묶음은 숨기고 건수를 같이 보여 줌(주소 ?st=) */}

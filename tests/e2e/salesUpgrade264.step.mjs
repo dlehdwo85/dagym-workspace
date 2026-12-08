@@ -39,6 +39,14 @@ export async function salesUpgrade264({ owner, sql, BASE, SHOTS }) {
   await owner.getByTestId('leads-sort').waitFor({ state: 'visible' });
   assert.ok(await owner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '390 가로 넘침 없음');
   await owner.screenshot({ path: `${SHOTS}/264-leads-390.png` });
+  // ④-2 (데스크톱 12/09) 영업기회 허브도 휴대폰에서 거르기 칸 4개를 [거르기]로 접음
+  await owner.goto(BASE + '/s/sales/hub');
+  const htg = owner.getByTestId('hub-filter-toggle'); await htg.waitFor();
+  assert.equal(await owner.getByTestId('hub-sort').isVisible(), false, '허브 휴대폰: 거르기 칸은 접혀 있음');
+  await htg.click();
+  await owner.getByTestId('hub-sort').waitFor({ state: 'visible' });
+  assert.ok(await owner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '허브 390 가로 넘침 없음');
+  await owner.screenshot({ path: `${SHOTS}/264-hub-390.png` });
   // ⑦ 새 회사 첫 화면 3단계 — 기본 회사 자료를 잠시 비우고(끝나면 되돌림)
   const src0 = await sql`select source_code, enabled, keywords, regions, excludes from tenant_data_sources where tenant = 'default'`;
   const [ss0] = await sql`select setup_done_at, industry, region, last_suggestion from sales_settings where tenant = 'default'`;

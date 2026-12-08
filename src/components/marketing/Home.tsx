@@ -14,6 +14,7 @@ import { AssignDialog } from '@/components/AssigneePicker';
 import { BrandBriefs } from './BrandBriefs';
 import { ApproveRow, CH_DOT, CH_STATE, ChannelSetup, ConnectButton, type HomeCh } from './Marketing';
 import { channelLabel, whenLabel, type CardContent } from './ApprovalCard';
+import { MktStart, MktStartNext, type StartRes } from './MktStart';
 
 const C = '#7C3AED';
 /** 대표(10/20 오후): 홈 맨 위 입력창 문구는 'AI 비서' — 이름을 붙이는 안은 검토 중이라 라벨 하나만 바꾸면 되게 */
@@ -25,6 +26,7 @@ const wd = (d: string) => '일월화수목금토'[new Date(`${d}T00:00:00+09:00`
 const hm = (at: string) => dtf('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(at));
 
 type Home = {
+  start?: { show: boolean; brandName?: string };
   canEdit: boolean; canApprove?: boolean; cards: { cards: string[]; mine: boolean; company: string[] | null }; cardLabels: Record<string, string>;
   kpi: { approvals: number; approvalsDetail: { contents: number; adPlans: number }; today: { id: string; channel: string; kind: string | null; at: string; status: string }[]; week: { done: number; planned: number }; ads: { cost7: number; clicks7: number; today: number } | null; calls7: number };
   approve: (CardContent & { media: string | null })[]; approvalHour: number;
@@ -122,6 +124,7 @@ export function MarketingHome() {
   const inApp = useInApp(); // 298차 #861: 앱 안에서는 추가 구매 금액·'요금제를 올려 주세요' 없이 관리자 문의만
   const [naver, setNaver] = useState(false); const [cfg, setCfg] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set()); const [busy, setBusy] = useState<string | null>(null); const [assignOpen, setAssignOpen] = useState(false);
+  const [started, setStarted] = useState<StartRes | null>(null); // #264-2 M1 시작 3칸 뒤 다음 할 일
   if (error) return <div className="mx-auto max-w-4xl text-sm text-red-700" data-testid="space-home-marketing">{error.message}</div>;
   if (!data) return <div className="mx-auto max-w-4xl" data-testid="space-home-marketing"><Skeleton className="h-40" /></div>;
   const chs = data.channels;
@@ -253,6 +256,8 @@ export function MarketingHome() {
           <span className="min-w-0 flex-1"><b>{c.label}</b> 연결이 끊겼습니다{c.account ? ` (${c.account})` : ''}</span>
           {data.canEdit && <ConnectButton ch={c} onNaver={() => setNaver(true)} label="다시 연결" />}
         </div>))}
+      {started ? <MktStartNext r={started} onClose={() => setStarted(null)} />
+        : data.start?.show && <MktStart brandName={data.start.brandName ?? ''} onDone={(r) => { setStarted(r); reload(); }} />}
       {linked === 0 && data.canEdit && <ChannelSetup channels={chs} onNaver={() => setNaver(true)} />}
       {data.cards.cards.filter(on).map((k) => sections[k])}
       {naver && <NaverForm onClose={() => setNaver(false)} onDone={() => { setNaver(false); reload(); }} />}

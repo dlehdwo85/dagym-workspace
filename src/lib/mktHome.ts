@@ -143,7 +143,8 @@ export async function homeView(u: SessionUser) {
   const { aiSettings } = await import('./ai/threads');
   const nightScope = (await aiSettings(t)).night_scope ?? {};
   const production = await (await import('./mktAuto')).productionLeft(t).catch(() => null); // #103 이번 달 남은 제작
-  return { production, canEdit: admin, canApprove: await (await import('./menuPerms')).canUse(u, 'mkt_approve') /* #216 세부 줄 */, cards: await cardsOf(u), kpi, goal, approve, approvalHour: now.approvalHour, queue, night, nightScope, week, perf, ads, recent, suggestions: suggestions.slice(0, 5), channels, cardLabels: HOME_CARD_LABEL };
+  const start = await (await import('./mktStart')).startState(u).catch(() => ({ show: false as const })); // #264-2 M1 브랜드 0개면 시작 화면
+  return { start, production, canEdit: admin, canApprove: await (await import('./menuPerms')).canUse(u, 'mkt_approve') /* #216 세부 줄 */, cards: await cardsOf(u), kpi, goal, approve, approvalHour: now.approvalHour, queue, night, nightScope, week, perf, ads, recent, suggestions: suggestions.slice(0, 5), channels, cardLabels: HOME_CARD_LABEL };
 }
 
 export const homeAction = z.discriminatedUnion('action', [

@@ -238,6 +238,7 @@ export async function guessBrandId(tenant: string, label: string, provider?: str
   const brands = await db()<{ id: string; name: string }[]>`select id, name from mkt_brands where tenant = ${tenant}`;
   const l = label.toLowerCase();
   const hit = brands.find((b) => l.includes(b.name.toLowerCase()) || (BRAND_HINTS[b.name] ?? []).some((h) => l.includes(h)));
+  if (!hit && brands.length === 1) return brands[0].id; // #264-2 M1: 브랜드가 하나뿐인 회사는 연결한 계정을 그 브랜드로(연결 화면에서 따로 고르지 않게)
   if (hit || provider !== 'meta_threads') return hit?.id ?? null;
   // #445(대표 10/21 '스레드는 워크인만'): 이름으로 못 맞히면, 자동 제작 규칙에서 스레드를 쓰는 브랜드가 하나뿐일 때 그 브랜드로(둘 이상이면 미지정 → 사람이 지정)
   const th = await db()<{ brand_id: string }[]>`select distinct brand_id from mkt_rules where tenant = ${tenant} and active and brand_id is not null and (channel = 'threads' or 'threads' = any(cross_channels))`;
