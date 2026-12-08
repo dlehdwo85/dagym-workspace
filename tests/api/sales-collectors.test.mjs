@@ -62,7 +62,7 @@ before(async () => {
       if (big && pg === 43) item[n - 1] = { bfSpecRgstNo: 'PRE-P43', prdctClsfcNoNm: '체육센터 시설관리 용역 사전규격(43쪽)', orderInsttNm: '시설공단', rcptDt: `${today} 09:00:00`, opninRgstClseDt: `${plus(3)} 18:00:00` };
       return send(200, JSON.stringify({ response: { header: { resultCode: '00' }, body: { items: item, numOfRows: 100, pageNo: pg, totalCount: big ? 4250 : 250 } } }), 'application/json');
     }
-    if (u.pathname.startsWith('/g2b/ao/HrcspSsstndrdInfoService/')) return send(200, dataGo([{ bfSpecRgstNo: 'PRE-1', prdctClsfcNoNm: '커뮤니티센터 운영 위탁 용역 사전규격', orderInsttNm: 'LH', rcptDt: `${today} 08:00:00`, opninRgstClseDt: `${plus(4)} 18:00:00`, asignBdgtAmt: '90000000' }, { bfSpecRgstNo: 'PRE-2', prdctClsfcNoNm: '도로 포장 공사 사전규격', orderInsttNm: '도로공사' }]), 'application/json');
+    if (u.pathname.startsWith('/g2b/ao/HrcspSsstndrdInfoService/')) return send(200, dataGo([{ bfSpecRgstNo: 'PRE-1', prdctClsfcNoNm: '커뮤니티센터 운영 위탁 용역 사전규격', orderInsttNm: 'LH', rcptDt: `${today} 08:00:00`, opninRgstClseDt: `${plus(4)} 18:00:00`, asignBdgtAmt: '90000000', specDocFileUrl1: 'https://www.g2b.go.kr/fs/spec/PRE-1-a.hwp', specDocFileUrl2: 'https://www.g2b.go.kr/fs/spec/PRE-1-b.pdf', specDocFileUrl3: '' }, { bfSpecRgstNo: 'PRE-2', prdctClsfcNoNm: '도로 포장 공사 사전규격', orderInsttNm: '도로공사' }]), 'application/json');
     if (u.pathname.startsWith('/g2b/as/ScsbidInfoService/')) return send(200, dataGo(u.searchParams.get('bidNtceNm') === '피트니스' ? [{ bidNtceNo: '20261021001', bidNtceOrd: '00', bidNtceNm: '국민체육센터 피트니스 위탁운영 용역', bidwinnrNm: '하이링크', bidwinnrBizno: '1234567890', sucsfbidAmt: '240000000', sucsfbidRate: '87.745', prtcptCnum: '12', opengDt: `${today} 11:00:00` }] : []), 'application/json');
     if (agencyV2 && u.pathname.startsWith('/agency/')) return agency522(u, send);
     if (u.pathname === '/agency/lh_bid') return send(200, dataGo([{ bidNum: 'LH-1', bidNm: '행복주택 커뮤니티시설 운영 위탁', ognzNm: 'LH', clseDt: `${plus(6)} 17:00`, bidAmt: '50000000' }]), 'application/json');
@@ -127,6 +127,7 @@ test('나라장터(검색어 × 4대상) + 누리장터 활용신청 필요 → 
   assert.ok(p.inserted >= 1, JSON.stringify(p));
   const pre = await sql`select row from sales_src_rows where tbl = 'procurement_notices' and row->>'source_type' = 'g2b_prespec'`;
   assert.equal(pre.length, 1, '도로 포장 공사는 걸러짐'); assert.equal(pre[0].row.current_status, '예정');
+  assert.deepEqual(pre[0].row.attachment_urls, ['https://www.g2b.go.kr/fs/spec/PRE-1-a.hwp', 'https://www.g2b.go.kr/fs/spec/PRE-1-b.pdf'], '#261 사전규격 API 첨부 칸 specDocFileUrl1~5');
   const [g2] = await sql`select row from sales_src_rows where tbl = 'procurement_notices' and row->>'source_type' = 'g2b_bid'`;
   assert.equal(g2.row.winner_name, '하이링크'); assert.equal(g2.row.current_status, '낙찰'); assert.equal(g2.row.winner_amount, 240000000);
   // 215차: 낙찰자 사업자번호(196차 '우리 회사 낙찰' 판정 근거)가 저장 단계에서 빠지던 것 · #530 낙찰률·참가 업체 수 · 결과를 처음 안 때(당일 메일 결과 구역 기준)
@@ -493,7 +494,7 @@ function agency522(u, send) {
   if (u.pathname === '/agency/d2b_fclty') return json(ok([], true));
   if (u.pathname === '/agency/onbid_lease') {
     if (q.resultType !== 'json' || q.cltrTypeCd !== '0001' || q.prptDivCd !== '0002,0010,0005' || !/^\d{8}$/.test(q.opbdDtStart ?? '')) return json({ header: { resultCode: '10', resultMsg: '필수 입력 누락' }, body: {} });
-    return json(ok(q.onbidPbancNm === '스포츠' ? [{ onbidPbancNo: '202610-36613-00', pbancMngNo: 'M-1', pbctNo: 'P-1', onbidPbancNm: '진영스포츠센터 내 용품점 및 자판기 사용·수익허가(3차)', orgNm: '김해시도시개발공사', rspbSbrNm: '시설운영팀', pbancYmd: ymd8(0), cltrBidBgngDt: `${ymd8(1)}1000`, cltrBidEndDt: `${ymd8(3)}1700`, cltrOpbdDt: `${ymd8(4)}1000`, dspsMthodNm: '임대', prptDivNm: '공유재산', pbancKindNm: '일반공고', bidDivNm: '인터넷', pbctNsq: '3' }]
+    return json(ok(q.onbidPbancNm === '스포츠' ? [{ onbidPbancNo: '917760', pbancMngNo: '202610-36613-00', pbctNo: '10127936', onbidPbancNm: '진영스포츠센터 내 용품점 및 자판기 사용·수익허가(3차)', orgNm: '김해시도시개발공사', rspbSbrNm: '시설운영팀', pbancYmd: ymd8(0), cltrBidBgngDt: `${ymd8(1)}1000`, cltrBidEndDt: `${ymd8(3)}1700`, cltrOpbdDt: `${ymd8(4)}1000`, dspsMthodNm: '임대', prptDivNm: '공유재산', pbancKindNm: '일반공고', bidDivNm: '인터넷', pbctNsq: '3' }]
       : q.onbidPbancNm === '골프' ? [{ onbidPbancNo: '202610-90589-00', onbidPbancNm: '골프장 27홀 매각 수의계약 공고', orgNm: '시험 레스포타운', pbancYmd: ymd8(0), cltrBidBgngDt: `${ymd8(1)}1000`, cltrBidEndDt: `${ymd8(5)}1700`, cltrOpbdDt: `${ymd8(6)}1000`, dspsMthodNm: '매각', prptDivNm: '기타일반재산', pbancKindNm: '수의계약공고' }] : [], true)); // #537 후속2: 매각은 영업 대상 아님
   }
   if (u.pathname.startsWith('/agency/kwater_')) return json(ok([], true)); // 384차 #1005 수자원공사·마사회(빈 응답 — 자세한 시험은 sales-agency-1005)
@@ -523,9 +524,11 @@ test('#522 LH·국방·온비드 새 주소·칸: LH(body.item·날짜 형식 �
   assert.deepEqual([d2b.issuer, d2b.base_amount, d2b.bid_category, d2b.participation_deadline_at.slice(0, 16)], ['국군재정관리단', 120000000, '용역', `${plus(5)}T18:00`]);
   assert.deepEqual([d2b.notice_no, d2b.source_url], ['2026-D-77', 'https://www.d2b.go.kr'], '#543 원천 사이트에서 검색할 공고번호(차수 뺌)');
   assert.equal(await row('d2b_bid', '2026-D-78-1'), undefined, '나라장터(20261021001)에 이미 있는 국방 공고는 따로 안 만듦');
-  const on = await row('onbid_lease', '202610-36613-00');
+  const on = await row('onbid_lease', '917760');
   assert.deepEqual([on.title, on.issuer, on.fit_business, on.related, on.notice_type, on.deadline_at.slice(0, 16)], ['진영스포츠센터 내 용품점 및 자판기 사용·수익허가(3차)', '김해시도시개발공사', '다짐', true, '공유재산 임대', `${plus(3)}T17:00`]);
-  assert.equal(on.notice_no, '202610-36613-00');
+  assert.equal(on.notice_no, '202610-36613-00', '#261 화면의 공고번호 = 공고관리번호(pbancMngNo)');
+  assert.equal(on.source_url, 'https://www.onbid.co.kr/op/cltrpbancinf/pbanc/pbancdtlinf/PbancDtlInqController/mvmnPbancDtl.do?onbidPbancNo=917760&pbctNo=10127936', '#261 온비드공고번호·공매번호로 공고 상세 바로가기');
+  assert.deepEqual([on.onbid_ids.onbidPbancNo, on.onbid_ids.pbctNo, on.onbid_ids.pbancMngNo], ['917760', '10127936', '202610-36613-00']);
   assert.equal(await row('onbid_lease', '202610-90589-00'), undefined, '#537 후속2(로컬 10/24 12:58): 온비드 매각(재산 팔기)은 저장 안 함 — 임대·사용허가만');
   const oq = hits.find((h) => h.path === '/agency/onbid_lease' && h.q.onbidPbancNm === '스포츠').q;
   assert.deepEqual([oq.resultType, oq.cltrTypeCd, oq.prptDivCd, oq.opbdDtStart, oq.opbdDtEnd], ['json', '0001', '0002,0010,0005', ymd8(0), ymd8(60)]);

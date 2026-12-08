@@ -63,11 +63,14 @@ function ContactRow({ phone, links, className }: { phone?: unknown; links?: [unk
 }
 /** #543 바로 가는 공고 주소가 없는 원천(온비드·국방·LH 첫 화면, 옛 사전규격 주소) — [원문] 대신 '○○에서 공고번호 ○○ 검색' + [번호 복사] */
 function SearchHintChip({ h }: { h: SearchHint }) {
-  const copy = () => navigator.clipboard?.writeText(h.no).then(() => toast.ok(`${h.label}를 복사했습니다 — ${h.site}에서 붙여 넣어 검색하세요`), () => toast.error('복사하지 못했습니다'));
+  // #261: 온비드는 '공고번호' 칸이 없어 공고명 앞부분으로, 나라장터 사전규격은 [통합상세] → 사업번호 칸으로(h.how)
+  const copy = () => navigator.clipboard?.writeText(h.no).then(() => toast.ok(`${h.label}${/명$/.test(h.label) ? '을' : '를'} 복사했습니다 — ${h.how ? `${h.site} → ${h.how}` : `${h.site}에서`} 붙여 넣어 검색하세요`), () => toast.error('복사하지 못했습니다'));
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-ink-2" data-testid="bid-search-hint">
-      <span><a href={h.home} target="_blank" rel="noopener noreferrer" className="underline">{h.site}</a>에서 {h.label} <b className="select-all text-ink">{h.no}</b> 검색</span>
-      <button type="button" onClick={copy} className={cx(linkCls, 'text-ink-2')} data-testid="bid-search-copy"><Copy className="size-3.5" aria-hidden />번호 복사</button>
+      {h.how
+        ? <span><a href={h.home} target="_blank" rel="noopener noreferrer" className="underline">{h.site}</a> → {h.how} <b className="select-all text-ink">{h.no}</b></span>
+        : <span><a href={h.home} target="_blank" rel="noopener noreferrer" className="underline">{h.site}</a>에서 {h.label} <b className="select-all text-ink">{h.no}</b> 검색</span>}
+      <button type="button" onClick={copy} className={cx(linkCls, 'text-ink-2')} data-testid="bid-search-copy"><Copy className="size-3.5" aria-hidden />{h.label === '공고명' ? '공고명 복사' : '번호 복사'}</button>
     </span>
   );
 }

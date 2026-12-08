@@ -8,7 +8,7 @@ import { vendorDateOk } from './collectors/vendorRules';
 import { aptContext, initialClassification, isAwardResult, matchFit, onbidSale, partnerNeed, zonedKst } from './collectors/procurement';
 import { aiOf, aiRank, preJudge } from './prespecJudge';
 import { groupNotices, isCancel, oneCardPerNotice, plainTitle, prespecMains, renoticeKey, settledWork, skipLinks } from './noticeGroups';
-import { fixG2bUrl, searchHint } from './sourceLink';
+import { noticeUrl, searchHint } from './sourceLink';
 import { BASE_ONLY_TBLS, hubTabsOn, ownsMoved } from './hubTabs';
 import { LEAD_STAGES, stageName } from './terms';
 import { sourceAsOf } from './collectors/store';
@@ -153,9 +153,9 @@ const notice = (r: any, cats: BizCat[] = []) => { const m = matchBiz(r, cats); r
   region: pick(r, 'region'), posted: firstSeen(r), noticeDate: vendorUnchecked(r) ? null : day(pick(r, 'posted_date', 'posted_at', 'notice_date', 'published_at', 'bid_notice_date')), deadline: pick(r, 'deadline_at', 'close_at', 'deadline', 'bid_close_at', 'closing_date', 'end_date'),
   close: day(pick(r, 'deadline_at', 'close_at', 'deadline', 'bid_close_at', 'closing_date', 'end_date')),
   // 259차: 마감이 API 입찰 마감이 아닐 때 — 'agreement' 공동수급협정 마감(임시) · 'doc' 공고문에서 읽은 제출 마감(그 글줄) · 개찰
-  deadlineSrc: pick(r, 'deadline_src'), deadlineLabel: pick(r, 'doc_deadline_label'), agreementClose: pick(r, 'agreement_close_at'), opening: pick(r, 'opening_at'), source: pick(r, 'source_type', 'source', 'source_code'), url: fixG2bUrl(pick(r, 'source_url', 'url', 'detail_url', 'link')),
+  deadlineSrc: pick(r, 'deadline_src'), deadlineLabel: pick(r, 'doc_deadline_label'), agreementClose: pick(r, 'agreement_close_at'), opening: pick(r, 'opening_at'), source: pick(r, 'source_type', 'source', 'source_code'), url: noticeUrl({ source: pick(r, 'source_type', 'source', 'source_code'), url: pick(r, 'source_url', 'url', 'detail_url', 'link'), externalId: pick(r, 'source_external_id'), onbidIds: r.onbid_ids }),
   // #543 옛 나라장터 주소는 새 형식으로, 바로 가는 주소가 없는 원천은 번호 검색 안내
-  search: searchHint({ source: pick(r, 'source_type', 'source', 'source_code'), url: pick(r, 'source_url', 'url', 'detail_url', 'link'), externalId: pick(r, 'source_external_id'), noticeNo: pick(r, 'notice_no') }),
+  search: searchHint({ source: pick(r, 'source_type', 'source', 'source_code'), url: pick(r, 'source_url', 'url', 'detail_url', 'link'), externalId: pick(r, 'source_external_id'), noticeNo: pick(r, 'notice_no'), title: pick(r, 'title', 'notice_title', 'bid_name'), onbidIds: r.onbid_ids }),
   attachments: attachmentsOf(r),
   fit: pick(r, 'fit_score'), status: pick(r, 'current_status', 'status'), amount: pick(r, 'amount', 'budget', 'estimated_price', 'base_amount', 'presumed_price', 'budget_amount', 'estimated_amount'), related: r.related === true || r.related === 'true',
   // 영업관리 입찰 카드 칸(SALES_SCREEN_INVENTORY 2-5): 사업·분류·출처·단지·세대·업종·낙찰·키워드·전화·DB 등록·오늘 등록
