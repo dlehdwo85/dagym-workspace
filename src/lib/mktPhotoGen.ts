@@ -180,6 +180,8 @@ const ATTEMPT = (n?: number) => ((n ?? 1) >= 2 ? 'Third' : 'Second');
 /** #260 C 시설 낱말을 못 찾았을 때의 장소 줄 — 집(거실·침실)이 아니라 운영 시설 */
 const NO_HOME = 'Place: an indoor facility or office in South Korea that fits the scene (for example a community center, fitness center, front desk or management office) — never a private home, living room or bedroom.';
 /** #229 mode 'look' = 맞는 실사가 없는 칸을 글 내용으로 새로 그리되 같은 시설 종류의 현장 사진을 '이런 곳'으로 함께 넘김 · masked = 참고 사진 얼굴을 모자이크함 */
+/** #263 ② 글에 밤·저녁·새벽 시간이 있으면 밤 사진(창밖 어둡게·실내등) */
+export const NIGHT_RE = /밤|야간|저녁|새벽|심야|퇴근\s?(후|길)|늦은\s?시간|(오후|저녁|밤)\s?([7-9]|1[0-2])\s?시/;
 export function genPrompt(o: { topic: string; refCaption: string; people: boolean; mode: 'fill' | 'regen' | 'text' | 'edit' | 'look' | 'scene'; post?: string; retry?: string; tries?: number; own?: string[]; masked?: boolean; /** #257 이 브랜드 레퍼런스 보드 느낌(brandRefStyle) */ style?: string;
   /** #260 C 브랜드 소개·상품 — 장면·제목에 시설 낱말이 없으면 여기서 장소 종류를 찾음(다짐 '점검 맡김' 장면이 빈 거실로 나옴) */ place?: string[] }) {
   // #227(데스크톱 12/05 운영 시험 — 대표 '실제 사진처럼'): 편집 모델은 새 구도로 그리지 않고 같은 사진에서 고칠 것만(빈 칸 채우기·다시 만들기 모두) — '새 구도'·'깨끗하고 밝고 선명하게' 문구 없음
@@ -187,9 +189,11 @@ export function genPrompt(o: { topic: string; refCaption: string; people: boolea
     const ed = ['Edit the reference photo and keep it the same real photo: the same place, camera position, angle, framing, objects, materials, colors and light. Change only these:',
       '- Fix darkness, blur and noise, like a well-exposed photo from a good phone camera.',
       '- Remove all text, letters, numbers, notices, posters, stickers, logos, brand names, QR codes and barcodes from walls, doors, glass, papers, signs, machines and screens, leaving those surfaces plain. Screens are turned off or show one plain color.',
-      '- Remove people. Where a person cannot be removed cleanly, keep only their back or hands — never a visible face.',
+      '- Remove people (adults and children). Where a person cannot be removed cleanly, keep only their back or hands — never a visible face.',
       '- Do not add any new object, person, sign, plant or decoration, and do not move anything.',
       '- Do not make it overly smooth, glossy, perfect or render-like: keep the natural texture, small imperfections and ordinary look of a real phone photo.'];
+    // #263 ② 시간대 — 글이 밤이면 창밖을 어둡게·실내등만
+    if (NIGHT_RE.test(`${o.topic} ${o.post ?? ''}`)) ed.splice(ed.length - 2, 0, '- It is night: make the view outside the windows dark and light the room only with its own ceiling lights.');
     if (o.retry) ed.push(`${ATTEMPT(o.tries)} attempt — the previous result was rejected because (Korean): ${o.retry}. Fix that completely and keep everything else the same.`);
     return ed.join('\n').slice(0, 1800);
   }
@@ -223,8 +227,14 @@ export function genPrompt(o: { topic: string; refCaption: string; people: boolea
     const post = (o.post ?? '').trim();
     if (o.topic) lines.push(`Scene to show (Korean — card page title and gist; depict exactly this, nothing unrelated): ${o.topic}`);
     if (post && !o.topic.includes(post)) lines.push(`Post title (Korean, context only): ${post}`);
-    lines.push(...[retry, ref, people, noText, o.style ?? '', pl.line].filter(Boolean),
-      'Camera: 24mm lens, eye-level, handheld, level horizon. Daylight from windows mixed with cool white ceiling LED lights, neutral colors, no brand color accents, no color grading, windows slightly overexposed, slight reflections on the floor, everything in focus — no shallow depth of field, no studio or cinematic lighting.',
+    // #263 ②(데스크톱 12/09 모델 비교 — 참고 실사 속 아이·'CCTV 녹화중' 안내문이 결과에 그대로): 참고 사진은 장소만 — 사람·안내문·글자는 따라 그리지 않음
+    const keepPlace = o.mode === 'scene' || o.mode === 'look' ? 'From the reference photo keep only the place itself. Leave out every person in it (adults and children), and every notice, sign, sticker, paper, poster and printed word on its walls, doors and glass — do not copy them into the new photo.' : '';
+    // #263 ② 시간대: 글에 밤·저녁·새벽이 있으면 창밖은 어둡고 실내등만(예전엔 늘 낮 햇빛 — '밤 11시 상담' 글이 낮 사진)
+    const night = NIGHT_RE.test(`${o.topic} ${post}`);
+    if (night) lines[0] = lines[0].replace(/during opening hours/g, 'at night while it is still open');
+    lines.push(...[retry, ref, keepPlace, people, noText, o.style ?? '', pl.line].filter(Boolean),
+      night ? 'Camera: 24mm lens, eye-level, handheld, level horizon. It is night: the windows are dark outside and the room is lit only by its own warm-neutral and cool white ceiling LED lights, neutral colors, no brand color accents, no color grading, no daylight, slight reflections on the floor, everything in focus — no shallow depth of field, no studio or cinematic lighting.'
+      : 'Camera: 24mm lens, eye-level, handheld, level horizon. Daylight from windows mixed with cool white ceiling LED lights, neutral colors, no brand color accents, no color grading, windows slightly overexposed, slight reflections on the floor, everything in focus — no shallow depth of field, no studio or cinematic lighting.',
       'Clean and well kept but real: not old, worn, dirty or cluttered, and not a showroom or architectural visualization. A few ordinary props in neutral colors, never several items of one accent color. Nothing and nobody in the foreground (no hands, arms or objects poking in). Everything physically plausible for this kind of place — nothing melted, duplicated or floating.');
   }
   return lines.join('\n').slice(0, 2600); // #227 정정 2: 보통 1,600~2,000자 · #257 레퍼런스 느낌 한 줄(450자까지) 더함
@@ -392,20 +402,18 @@ export async function startFill(c: Row, by: 'auto' | 'manual', o: { model?: Edit
   const lookFor = async (topic: string) => {
     const L = lookOk ? lookIn([topic, title, ...place]) : null; if (!L) return null;
     lpool ??= await V.lookPool(c);
-    let ls = looksBy.get(L.key); if (!ls) { ls = await V.lookRefs(c, L, lpool); looksBy.set(L.key, ls); }
+    const scn = gm ? (await import('./mktFacility')).scenesIn(`${topic} ${title}`) : []; const lk = `${L.key}:${scn.map((f) => f.key).join(',')}`;
+    let ls = looksBy.get(lk); if (!ls) { ls = await V.lookRefs(c, L, lpool, gm ? { scenes: scn, noPeople: true } : {}); looksBy.set(lk, ls); }
     return ls.find((x) => !cand.some((p) => p.look?.id === x.id)) ?? ls[0] ?? null; // 한 글 안에서는 돌려 씀
   };
   for (const slot of slots) {
     if (cand.filter((p) => p.ref || p.slot === 'cover').length >= want) break; // 실사 칸만으로 다 찼으면 더 볼 필요 없음
     const topic = slotTopic(c, slot, title, String(ver?.body ?? ''), pages);
-    const refs = (await V.refPhotos(c, `${topic} ${c.title}`, pool, { fit: true })).filter((x) => !(r.edit || gm) || !inDraft.has(x.id));
+    const refs = (await V.refPhotos(c, `${topic} ${c.title}`, pool, { fit: true, strict: !!gm })).filter((x) => !(r.edit || gm) || !inDraft.has(x.id));
     // 한 글 안에서는 참고 실사를 돌려 씀(장마다 다른 그림) — 편집 모델은 같은 실사를 두 칸에 쓰지 않음
     const ref = refs.find((x) => !cand.some((p) => p.ref?.id === x.id)) ?? (r.edit || gm ? null : refs[0] ?? null);
     let look = ref ? null : await lookFor(topic).catch(() => null);
-    if (gm && !ref && !look) { // #260 같은 시설 종류 사진도 없으면 이 브랜드 실사(얼굴 없는 사진) 중 글과 가장 가까운 것 — 그 브랜드 시설 안에서 장면을 새로
-      const any = (await V.refPhotos(c, `${topic} ${c.title}`, pool)).find((x) => !cand.some((p) => p.ref?.id === x.id || p.look?.id === x.id));
-      if (any) look = { id: any.id, title: any.title, caption: any.caption, scene: '', team: false, faces: [] };
-    }
+    // #263: 편집 모델(gm)은 장면·장소가 맞고 사람이 없는 사진만 — 예전 '이 브랜드 실사 중 가장 가까운 것'은 없앰(운동실 실사로 상담 장면을 그림). 없으면 이 칸은 비움
     if (gm && (ref || look)) { cand.push({ slot, topic, ref, look, gm: true }); continue; }
     if (!ref && !r.t) continue; // 글로 새로 그릴 모델이 없음(운영사 설정)
     cand.push({ slot, topic, ref: gm ? null : ref, look: gm ? null : look });
@@ -669,19 +677,19 @@ async function startCompare(u: SessionUser, c: Row, o: { models?: unknown; slot?
   const allowed = new Set<string>([...(r.t ? [r.t.id] : []), ...EDIT_MODEL_IDS]);
   const asked = Array.isArray(o.models) ? [...new Set(o.models.filter((x): x is string => typeof x === 'string'))] : null;
   if (asked && asked.some((x) => !allowed.has(x))) throw badRequest('비교할 수 없는 모델이 있습니다');
-  let models = (asked?.length ? asked : [...(r.t ? [r.t.id] : []), ...CMP_DEFAULT]).slice(0, CMP_MAX);
+  const models = (asked?.length ? asked : [...(r.t ? [r.t.id] : []), ...CMP_DEFAULT]).slice(0, CMP_MAX);
   const [ver] = await sql<{ body: string }[]>`select body from mkt_versions where content_id = ${c.id} and version = ${c.current_version}`;
   const title = c.title.replace(/^\s*\[시험\]\s*/, '');
   const topic = slotTopic(c, slot, title, String(ver?.body ?? ''), pages);
   const place = await placeOf(c.brand_id);
-  // 참고 사진 하나를 모든 모델에 같이: 글과 맞는 같은 브랜드 실사 → 같은 시설 종류 현장 사진 → 이 브랜드 실사 중 글과 가장 가까운 것
+  // 참고 사진 하나를 모든 모델에 같이: 글과 맞는 같은 브랜드 실사 → 같은 시설 종류 현장 사진
+  //  #263(데스크톱 12/09 '밤 11시 상담·등록 글에 운동실 실사·아이가 든 실사'): 글 장면(상담·출입·청소)과 장소 종류가 맞고 사람이 없는 사진만 — 예전 '가장 가까운 아무 실사'는 없앰, 없으면 생성하지 않음
   const pool = await V.photoPool(c);
-  const fit = (await V.refPhotos(c, `${topic} ${c.title}`, pool, { fit: true }))[0];
+  const scn = (await import('./mktFacility')).scenesIn(`${topic} ${title}`);
+  const fit = (await V.refPhotos(c, `${topic} ${c.title}`, pool, { fit: true, strict: true }))[0];
   let src: { id: string; caption: string; faces: import('./mktPhotos').FaceBox[]; kind: 'real' | 'look' } | null = fit ? { id: fit.id, caption: fit.caption, faces: [], kind: 'real' } : null;
-  if (!src) { const L = lookIn([topic, title, ...place]); if (L) { const lk = (await V.lookRefs(c, L, await V.lookPool(c)))[0]; if (lk) src = { id: lk.id, caption: lookCaption(lk), faces: lk.faces, kind: 'look' }; } }
-  if (!src) { const any = (await V.refPhotos(c, `${topic} ${c.title}`, pool))[0]; if (any) src = { id: any.id, caption: any.caption, faces: [], kind: 'real' }; }
-  if (!src) models = models.filter((m) => !asGenModel(m));
-  if (!models.length) throw badRequest('참고할 실제 시설 사진이 없어 비교하지 못했습니다 — 자료실에 이 브랜드 시설 사진을 올려 주세요');
+  if (!src) { const L = lookIn([topic, title, ...place]); if (L) { const lk = (await V.lookRefs(c, L, await V.lookPool(c), { scenes: scn, noPeople: true }))[0]; if (lk) src = { id: lk.id, caption: lookCaption(lk), faces: lk.faces, kind: 'look' }; } }
+  if (!src) throw badRequest(`맞는 실사 없음 — 이 칸 장면(${topic.slice(0, 40)}${scn.length ? ` · ${scn.map((f) => f.label).join('·')} 장면` : ''})과 장소 종류가 맞고 사람이 없는 실사가 없어 비교하지 않았습니다. 자료실에 그 장면 사진을 올려 주세요`);
   const perOf = async (m: string) => { const e = asGenModel(m); return e ? editPer(r, e) : Number(r.t?.credits) || 0; };
   const pers = await Promise.all(models.map(perOf));
   const n = await budgetFor(c.tenant, Math.max(...pers), models.length);
@@ -927,7 +935,7 @@ export async function fillView(u: SessionUser, c: { id: string; tenant: string; 
     canRedo: isAdmin(u) && !busy && gens > 0 && vis.by === 'server' && ['pending', 'changes'].includes(c.status),
     ai, screen, canRenew: isAdmin(u) && !busy && open && (ai > 0 || (screen && c.channel === 'blog' && empty > 0)),
     canCompare: isAdmin(u) && open && !screen && g?.status !== 'generating' && !!(await ready()),
-    compare: g ? { status: g.status, where: where(g.slot), topic: g.topic, credits: g.credits ?? null, reason: g.reason ?? null, refKind: g.refKind,
+    compare: g ? { status: g.status, where: where(g.slot), topic: g.topic, credits: g.credits ?? null, reason: g.reason ?? null, refKind: g.refKind, ref: g.ref ?? null, /* #263 ④ 어떤 참고 실사를 썼는지 */
       items: g.jobs.map((j, k) => ({ label: internals ? (EDIT_MODELS[j.model as EditModel]?.label ?? j.model) : `후보 ${k + 1}`, status: j.status, fileId: j.fileId ?? null, check: j.check ?? null, ok: j.ok ?? null })) } : null,
     // #602 모델·요청 오류 원문은 슈퍼관리자·우리 회사만
     ...(internals && b?.feed?.genModel ? { genModel: EDIT_MODELS[b.feed.genModel as EditModel]?.label ?? null } : {}),

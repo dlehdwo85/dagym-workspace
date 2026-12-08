@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, ImagePlus, Images, Loader2, OctagonX, Pencil, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, ImagePlus, Images, Loader2, OctagonX, Pencil, Trash2, X } from 'lucide-react';
 import { ApiError, api, useApi } from '@/components/client';
 import { shrinkImage } from '@/components/Attachments';
 import { AiMark, Button, Card, Empty, ErrorBox, Field, Modal, PageHeader, Skeleton, btnCls, cx, inputCls, toast } from '@/components/ui';
@@ -206,9 +206,15 @@ function Zoom({ item, n, onN, onClose, onDetail }: { item: Item; n: number; onN:
   );
 }
 
+const LAST_BRAND_KEY = 'wos_ref_brand';
+function lastRefBrand(brands: { id: string }[]): string | null {
+  try { const v = localStorage.getItem(LAST_BRAND_KEY); return v && brands.some((b) => b.id === v) ? v : null; } catch { return null; }
+}
+
 function AddModal({ brands, defBrand, onClose, onDone }: { brands: Board['brands']; defBrand?: string; onClose: () => void; onDone: (id: string) => void }) {
   const [files, setFiles] = useState<File[]>([]);
-  const [brandId, setBrandId] = useState(defBrand ?? brands[0]?.id ?? '');
+  // #262 C(채팅 세션 12/05): 브랜드 기본값 = 보던 브랜드 칩 → 이 기기에서 마지막에 올린 브랜드 → 첫 브랜드(예전엔 늘 첫 브랜드라 시험 브랜드가 먼저 골라짐)
+  const [brandId, setBrandId] = useState(() => defBrand ?? lastRefBrand(brands) ?? brands[0]?.id ?? '');
   const [company, setCompany] = useState('');
   const [url, setUrl] = useState('');
   const [note, setNote] = useState('');
@@ -223,6 +229,7 @@ function AddModal({ brands, defBrand, onClose, onDone }: { brands: Board['brands
     setBusy(true);
     try {
       const images = await Promise.all(files.map(async (f) => toDataUrl(await shrinkImage(f))));
+      if (brandId) try { localStorage.setItem(LAST_BRAND_KEY, brandId); } catch { /* 저장 못 해도 올리기는 그대로 */ }
       const r = await api<{ id: string }>('/api/marketing/references', { body: { brandId: brandId || null, company: company.trim() || undefined, sourceUrl: url.trim() || undefined, sourceNote: note.trim() || undefined, confirm: true, images } });
       toast.ok('올렸습니다 — [분석]을 누르면 스타일 카드를 만듭니다');
       onDone(r.id);
@@ -233,9 +240,17 @@ function AddModal({ brands, defBrand, onClose, onDone }: { brands: Board['brands
       <div className="space-y-3">
         <Field label="그림(최대 3장)" hint="마음에 드는 게시물 화면을 캡처해 올리세요. JPG·PNG·WEBP.">
           <input type="file" accept="image/jpeg,image/png,image/webp" multiple data-testid="ref-files" className="block w-full text-sm"
-            onChange={(e) => { const fs = Array.from(e.target.files ?? []).slice(0, 3); if ((e.target.files?.length ?? 0) > 3) toast.error('3장까지만 올립니다'); setFiles(fs); }} />
+            onChange={(e) => {
+              // #262 C: 다시 고르면 앞 그림 뒤에 더함(예전엔 바꿔 버림) — 한 회사 화면 여러 장을 나눠 골라도 한 레퍼런스로, 3장까지
+              const picked = Array.from(e.target.files ?? []); e.target.value = '';
+              setFiles((prev) => { const all = [...prev, ...picked]; if (all.length > 3) toast.error('3장까지만 올립니다 — 앞에서부터 3장만 남겼습니다'); return all.slice(0, 3); });
+            }} />
         </Field>
-        {previews.length > 0 && <div className="flex gap-2">{previews.map((u) => <img key={u} src={u} alt="" className="h-24 w-20 rounded-input border border-line object-cover" />)}</div>}
+        {previews.length > 0 && <div className="flex gap-2" data-testid="ref-previews">{previews.map((u, n) => (
+          <div key={u} className="relative"><img src={u} alt="" className="h-24 w-20 rounded-input border border-line object-cover" />
+            <button type="button" aria-label={`${n + 1}번째 그림 빼기`} data-testid="ref-preview-remove" className="absolute right-0.5 top-0.5 grid size-5 place-items-center rounded-full bg-surface/90 text-ink-2 ring-1 ring-line hover:text-ink"
+              onClick={() => setFiles((prev) => prev.filter((_, i) => i !== n))}><X className="size-3" aria-hidden /></button></div>))}
+          <span className="self-end text-[11px] text-ink-3">{files.length}/3장 · 더 고르면 뒤에 붙습니다</span></div>}
         {brands.length > 1 && (
           <Field label="어느 브랜드용인가요">
             <select className={inputCls} value={brandId} onChange={(e) => setBrandId(e.target.value)} data-testid="ref-brand">
