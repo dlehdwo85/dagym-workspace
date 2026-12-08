@@ -25,6 +25,7 @@ export const GET = handler(async ({ req, user }) => {
   if (u.searchParams.get('g2b') === 'nodl') return { g2bNoDeadline: await (await import('@/lib/sales/collectors/g2b')).g2bNoDeadline() }; // 259차: 입찰 마감이 API 에 없는 나라장터 공고 수
   // B1(설계 2절): g2b=awards — 낙찰 목록(공사 포함)·개찰결과·개찰 완료·예비가격 칸 이름만 지금 물어 응답(저장 안 함 · 글자 값은 길이만) · day=YYYYMMDD(기본 사흘 전) · no=공고번호
   if (u.searchParams.get('g2b') === 'awards' && (!no || /^[A-Za-z0-9]{6,24}(?:-\d{1,3})?$/.test(no))) return { g2bAwards: await (await import('@/lib/sales/collectors/g2b')).probeG2bAwards(u.searchParams.get('day'), no || null) };
+  if (u.searchParams.get('g2b') === 'results') return { bidResults: await (await import('@/lib/sales/bidResults')).bidResultsCounts() }; // B1 2부: 낙찰 결과 표에 담긴 양
   if (u.searchParams.get('g2b') === 'dates' && /^[A-Za-z0-9]{6,24}(?:-\d{1,3})?$/.test(no)) return { g2bDates: await (await import('@/lib/sales/collectors/g2b')).probeG2bDates(no) };
   // 대표 11/27(로컬 긴급 ④): 판정 규칙을 바꾼 뒤 한 번 돈 다시 판정의 결과 — 새로 관련이 된 공고(단지·마감·마감 전 여부)와 분류 빈 운영 공고 상세 읽기 수
   // 대표 11/27(로컬 9 '하루 몇 건 대상인지'): 공고문 본문 판정 대상 — 최근 14일 날짜별 제목 후보·관련 아님·분류 통과·분류 모름·읽음·올림
@@ -38,9 +39,16 @@ export const GET = handler(async ({ req, user }) => {
 /** 지금 규칙으로 다시 판정 — 수집기 실행 때도 자동으로 돎. days = 처음 본 때 기준 최근 n일(기본 120).
  *  185차 '관련 아님' 줄 올리기 + 191차(대표 10/27 정정) 지금 규칙이 뺀 사업 내리기·다시 판정이 올린 줄 되돌리기 */
 const input = z.object({ refit: z.literal(true), days: z.number().int().min(1).max(1100).optional(), rules: z.literal(true).optional(), body: z.literal(true).optional() });
+// B1 2부: 낙찰 결과 표에 하루치 개찰 결과 담기 — dryRun 기본(받아 세기만). 저장은 dryRun: false 일 때만, 상세(투찰·예비가격)는 참가 2곳 이상 maxDetail 건
+const awardsInput = z.object({ awards: z.object({ day: z.string().regex(/^\d{8}$/), dryRun: z.boolean().optional(), maxDetail: z.number().int().min(0).max(200).optional() }) });
 export const POST = handler(async ({ req, user }) => {
   if (!user.platformAdmin) throw notFound();
-  const i = await body(req, input);
+  const i = await body(req, z.union([input, awardsInput]));
+  if ('awards' in i) {
+    const r = await (await import('@/lib/sales/bidResults')).saveBidResultsDay({ day: i.awards.day, dryRun: i.awards.dryRun, maxDetail: i.awards.maxDetail });
+    if (!r.dryRun) await audit(db(), user.id, 'platform.sales_notices.bid_results', 'sales_bid_results', null, { day: r.day, ...('rows' in r ? { rows: r.rows, multi: r.multi, detail: (r as any).detail } : { error: (r as any).error }) }).catch(() => {});
+    return { bidResults: r };
+  }
   // 대표 11/27: rules = 판정 규칙을 바꾼 뒤의 다시 판정(분류 빈 K-apt 운영 공고 상세 읽기 + 최근 60일 다시 판정)을 지금 한 번 — 정기 실행을 기다리지 않을 때
   // 대표 11/27(로컬 6): body = 공고문 본문 판정을 지금 한 번(정기 실행과 같은 대상·규칙, 한 번에 10건·40초)
   if (i.body) {

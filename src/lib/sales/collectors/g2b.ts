@@ -411,6 +411,19 @@ const AWARD_PROBE_LISTS = [['as/ScsbidInfoService/getScsbidListSttusServcPPSSrch
 const AWARD_PROBE_DETAIL = { 용역: 'as/ScsbidInfoService/getOpengResultListInfoServcPreparPcDetail', 물품: 'as/ScsbidInfoService/getOpengResultListInfoThngPreparPcDetail', 공사: 'as/ScsbidInfoService/getOpengResultListInfoCnstwkPreparPcDetail' } as const;
 export const fieldShape = (row: any) => Object.fromEntries(Object.entries(row ?? {}).slice(0, 80).map(([k, v]) => { const s = str(v);
   return [k, s == null ? '' : /^(bidNtceNo|bidNtceOrd|bidClsfcNo|rbidNo)$/.test(k) ? s : /bizno|brno|jurirno|tel|fax|ceo|hp$|phone|mail|ofcl|addr|adrs|nm$/i.test(k) ? `글자 ${s.length}자` : /^-?[\d,]+(\.\d+)?%?$/.test(s) || /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$/.test(s) || /^\d{8,14}$/.test(s) && /Dt|Dtm|No$/.test(k) ? s : `글자 ${s.length}자`]; }));
+/** 낙찰정보서비스 한 기능을 한 쪽 999줄씩, 전체 건수만큼 쪽을 넘겨 받음(최대 5쪽) — 조회(probe)·낙찰 결과 표 저장(bidResults)이 함께 씀 */
+export async function pagedList(key: string, op: string, q: Record<string, string>, st: DataGoStats, maxPages = 5) {
+  const list: any[] = []; let total = 0; let pages = 0;
+  for (let pg = 1; pg <= maxPages; pg++) {
+    const u = new URL(`${API()}/${op}`); for (const [k, v] of Object.entries({ serviceKey: key, numOfRows: '999', pageNo: String(pg), type: 'json', ...q })) u.searchParams.set(k, v);
+    const out: { total?: number } = {}; const got = await callDataGo(u, fetch, key, 9000, st, 'application/json', out); pages = pg;
+    total = Math.max(total, out.total ?? 0); list.push(...got);
+    if (got.length < 999 || list.length >= total) break;
+  }
+  return { list, total, pages };
+}
+export const AWARD_RESULT_LISTS = AWARD_PROBE_LISTS.filter(([, l]) => l.startsWith('개찰결과')).map(([op, l]) => [op, l.slice(5)] as const);
+export const AWARD_PRICE_DETAIL = AWARD_PROBE_DETAIL;
 export async function probeG2bAwards(dayIn: string | null, noIn: string | null) {
   const key = dataGoKey(); const at = new Date().toISOString();
   if (!key) return { at, error: 'DATA_GO_KR_SERVICE_KEY 미설정' };
@@ -420,14 +433,9 @@ export async function probeG2bAwards(dayIn: string | null, noIn: string | null) 
   const mask = (t: string) => noPii(t.split(key).join('***').split(encodeURIComponent(key)).join('***')).replace(/\s+/g, ' ');
   // 로컬 12/09 2차: 개찰 완료가 20줄에서 끊김(참가 47곳)·후보가 첫 쪽만 봄 — 한 쪽 999줄씩, 전체 건수만큼 쪽을 넘김(한 목록 최대 5쪽)
   const ask = async (label: string, op: string, q: Record<string, string>) => {
-    const st: DataGoStats = { calls: 0, codes: {}, total: 0, raw: 0 }; const list: any[] = []; let total = 0; let pages = 0;
+    const st: DataGoStats = { calls: 0, codes: {}, total: 0, raw: 0 };
     try {
-      for (let pg = 1; pg <= 5; pg++) {
-        const u = new URL(`${API()}/${op}`); for (const [k, v] of Object.entries({ serviceKey: key, numOfRows: '999', pageNo: String(pg), type: 'json', ...q })) u.searchParams.set(k, v);
-        const out: { total?: number } = {}; const got = await callDataGo(u, fetch, key, 9000, st, 'application/json', out); pages = pg;
-        total = Math.max(total, out.total ?? 0); list.push(...got);
-        if (got.length < 999 || list.length >= total) break;
-      }
+      const { list, total, pages } = await pagedList(key, op, q, st);
       return { label, op: op.split('/').pop(), codes: st.codes, total, raw: list.length, pages, keys: Object.keys(list[0] ?? {}).slice(0, 80), shape: fieldShape(list[0]), list }; }
     catch (e) { return { label, op: op.split('/').pop(), error: mask(e instanceof Error ? e.message : String(e)).slice(0, 200), head: st.head ? mask(st.head).slice(0, 200) : undefined, list: [] as any[] }; }
   };
