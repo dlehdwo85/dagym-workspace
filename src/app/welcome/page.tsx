@@ -145,12 +145,12 @@ export default async function Welcome() {
         <div className="mx-auto max-w-6xl px-4"><h2 className="text-center text-2xl font-bold">도입 3단계</h2>
           <ol className="mt-6 grid gap-3 sm:grid-cols-3" data-testid="landing-steps">{STEPS.map(([t, d], i) => <li key={t} className="rounded-card border border-line bg-white p-4"><span className="flex size-8 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white">{i + 1}</span><div className="mt-2 font-semibold">{t}</div><div className="text-sm text-ink-2">{d}</div></li>)}</ol></div>
       </section>
-      {/* 요금: 14일 무료 체험(#466 — 5명 무료 폐지, 카드 등록 문구는 대표 결정 전이라 넣지 않음) · 상용화 B3: 체험 뒤 업무 요금표만 공개(영업·마케팅은 상담 후 견적) */}
+      {/* 요금: 14일 무료 체험(#466 — 5명 무료 폐지, 카드 등록 문구는 대표 결정 전이라 넣지 않음) · 상용화 B3: 체험 뒤 업무 요금표만 공개(영업·마케팅은 상담 후 견적) · D-58(12/09 승인): 마케팅 체험 시안 한 줄(숫자 금액 없이) */}
       <section id="pricing" className="mx-auto max-w-6xl px-4 py-12 text-center">
         <h2 className="text-2xl font-bold">요금</h2>
         <div className="mx-auto mt-6 max-w-md rounded-card border border-brand-600 p-6 ring-1 ring-brand-600" data-testid="pricing">
           <div className="text-sm font-semibold text-brand-700">14일 무료 체험</div><div className="mt-1 text-4xl font-bold">0원</div><div className="text-sm text-ink-3">14일 동안 모든 기능 · 체험이 끝나면 요금제를 고릅니다</div>
-          <ul className="mt-4 space-y-1.5 text-left text-sm">{['업무·일정·캘린더·메신저·결재·자료실 전부', '영업·마케팅 공간은 상담 후 사용', 'ai'].map((x) => <li key={x} className="flex gap-1.5"><Check className="mt-0.5 size-4 text-green-600" />{x === 'ai' ? <LandingAiLine /> : x}</li>)}</ul>
+          <ul className="mt-4 space-y-1.5 text-left text-sm">{['업무·일정·캘린더·메신저·결재·자료실 전부', '영업·마케팅 공간은 상담 후 사용', '마케팅 — 14일 체험 중 시안 3건 무료 · 이후 요금은 상담 후 안내', 'ai'].map((x) => <li key={x} className="flex gap-1.5" data-testid={x.startsWith('마케팅 —') ? 'pricing-mkt-trial' : undefined}><Check className="mt-0.5 size-4 text-green-600" />{x === 'ai' ? <LandingAiLine /> : x}</li>)}</ul>
           <Link href="/signup" className="mt-5 inline-flex items-center gap-1.5 rounded-input bg-brand-600 px-5 py-3 font-semibold text-white hover:bg-brand-700" data-track="start-pricing">14일 무료 체험 신청<ArrowRight className="size-4" /></Link>
         </div>
         <LandingWorkPrice />
