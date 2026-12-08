@@ -6,10 +6,15 @@ import { api, useApi } from '@/components/client';
 import { useUrlState } from '@/components/urlState';
 import { useSalesTerms } from '@/components/session';
 import { ErrorBox, Skeleton, cx, inputCls, toast } from '@/components/ui';
+import { HandoffButton, RevertButton } from '@/components/sales/SalesSrc';
 
-const ST = { new: '새로', contacting: '연락 중', lead: '리드로', skip: '제외' } as const;
+// #252: '리드로'는 고르기로 바꾸지 않음 — [넘기기]로 리드를 만들 때만 '영업 중'(lead). 예전에 고르기로만 바꾼 카드는 '리드로(표시만)'
+const ST = { new: '새로', contacting: '연락 중', lead: '리드로(표시만)', skip: '제외' } as const;
+type Same = { kind: 'lead' | 'facility' | 'building' | 'prospect'; id: string; name: string; status?: string | null; href: string };
+const SAME_KIND: Record<string, string> = { lead: '리드', facility: '준공·입주 시설', building: '건설 예정/계획', prospect: '공공데이터' };
 type P = { id: number; name: string; address: string | null; sido: string | null; biz_status: string | null; opened_on: string | null; closed_on: string | null; category: string | null; base_date: string; detail?: { households?: number | null; developer?: string | null; builder?: string | null; moveIn?: string | null; receipt?: string | null; announce?: string | null; contract?: string | null; inquiry?: string | null; url?: string | null } | null;
-  source_code: string; source_name: string; attribution: string; status: keyof typeof ST; memo: string | null };
+  source_code: string; source_name: string; attribution: string; status: keyof typeof ST; memo: string | null;
+  lead_id?: string | null; handoff_at?: string | null; same?: Same[] };
 
 /** V41 단계 3 영업기회(공공데이터): 회사가 켠 원천의 새로 연 곳·영업 중·폐업 — 카드마다 출처·데이터 기준일, 진행 상태·메모는 회사별 */
 /** 186차(로컬 10/26 19:20 B2): 입주 예정월(YYYY-MM-01)까지 남은 달 — 서울 기준 이번 달과 비교 */
@@ -34,13 +39,15 @@ export function Prospects() {
   // 414차 G-43: 입주 시기·세대수 거르기 줄은 주택 자료(청약홈·K-apt)용 — 시설 운영·위탁/건설 묶음 회사에만 보임(다른 묶음은 주소에 ?mi= 가 있을 때만)
   const housing = ['facility', 'construction'].includes(useSalesTerms().template);
   const [status, setStatus] = useState('');
-  const [q, setQ] = useState(''); const [query, setQuery] = useState('');
+  // #252 D: 허브 [전체] 검색 줄에서 넘어오면 ?pq=이름 으로 그 카드만 — 검색어는 주소에 남음
+  const [query, setQuery] = useUrlState('pq', ''); const [q, setQ] = useState(query);
+  useEffect(() => setQ(query), [query]);
   // 242차 #759(대표 10/28 '26년도 입주 아파트 리스트'): 입주 고르기(?mi=) · 아파트만(기본 켬, ?mapt=0 끔) · 세대수 이상(?mhh=) — 주소에 남음
   const [mi, setMi] = useUrlState('mi', ''); const [aptQ, setApt] = useUrlState('mapt', ''); const [hh, setHh] = useUrlState('mhh', '');
   const move = !!mi; const apt = move && aptQ !== '0';
   const y = thisYear(); const year = /^\d{4}/.test(mi) ? mi.slice(0, 4) : '';
   const qs = `status=${status}&q=${encodeURIComponent(query)}${move ? `&moveIn=${mi}${apt ? '&apt=1' : ''}${Number(hh) > 0 ? `&minHh=${hh}` : ''}` : ''}`;
-  const { data, error, reload } = useApi<{ prospects: P[]; total: number; moveIn?: MoveInfo }>(`/api/sales/prospects?${qs}`, [qs]);
+  const { data, error, reload } = useApi<{ prospects: P[]; total: number; moveIn?: MoveInfo; leadOnly?: number }>(`/api/sales/prospects?${qs}`, [qs]);
   const [more, setMore] = useState<P[]>([]); const [busy, setBusy] = useState(false);
   useEffect(() => setMore([]), [qs, data]);
   const list = [...(data?.prospects ?? []), ...more];
@@ -62,7 +69,7 @@ export function Prospects() {
     <div className="space-y-3" data-testid="prospects">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-xl font-bold text-[#2563EB]">영업기회</h1>
-        <div className="flex gap-1">{[['', '전체'], ['new', '새로'], ['contacting', '연락 중'], ['lead', '리드로'], ['skip', '제외']].map(([k, l]) => (
+        <div className="flex gap-1">{[['', '전체'], ['new', '새로'], ['contacting', '연락 중'], ['lead', '영업 중'], ['skip', '제외']].map(([k, l]) => (
           <button key={k} type="button" onClick={() => setStatus(k)} aria-pressed={status === k} className={chip(status === k)}>{l}</button>))}</div>
         <form onSubmit={(e) => { e.preventDefault(); setQuery(q.trim()); }} className="ml-auto w-full sm:w-64"><input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} placeholder="이름·주소 검색" aria-label="영업기회 검색" /></form>
       </div>
@@ -86,6 +93,9 @@ export function Prospects() {
         {data.moveIn.months.map((m) => <button key={m.ym} type="button" onClick={() => setMi(m.ym)} className={chip(mi === m.ym)} data-testid="prospects-month">{data.moveIn!.months.some((x) => x.ym.slice(0, 4) !== m.ym.slice(0, 4)) ? `${m.ym.slice(2, 4)}.` : ''}{Number(m.ym.slice(5, 7))}월 {m.n}</button>)}
       </div>}
       {move && data && <p className="text-xs text-ink-2" data-testid="prospects-movein-count">{mi === 'window' ? `입주 시기에 맞는 단지 ${data.total}곳` : `${miLabel(mi)} ${data.total}곳`} · 입주가 가까운 순{apt ? ' · 아파트만' : ''}{Number(hh) > 0 ? ` · ${Number(hh).toLocaleString('ko-KR')}세대 이상` : ''}</p>}
+      {!!data?.leadOnly && <p className="rounded-input border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="prospects-lead-only">
+        예전에 진행 고르기로 ‘리드로’만 바꾼 카드 {data.leadOnly.toLocaleString('ko-KR')}건은 리드가 만들어지지 않았습니다. 카드의 [넘기기]로 담당자를 정하면 리드·업무가 생깁니다.
+        <button type="button" onClick={() => setStatus('lead')} className="ml-1 underline">그 카드 보기</button></p>}
       {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Skeleton rows={5} /> : !list.length ? (
         <p className="rounded-card border border-dashed border-line bg-white p-6 text-center text-sm text-ink-3">{move ? `${miLabel(mi)} 청약홈 단지가 아직 없습니다${apt ? '(아파트만)' : ''}. 청약홈 분양정보 원천을 켜면 입주 예정월로 골라 보여 줍니다.` : '아직 영업기회가 없습니다. 데이터 설정에서 원천을 켜면 매일 아침 새로 들어옵니다.'}</p>
       ) : (
@@ -101,10 +111,21 @@ export function Prospects() {
                   {p.opened_on && <span className="text-ink-2">{p.detail ? '모집공고' : '개업'} {p.opened_on}</span>}{p.closed_on && <span className="text-ink-2">폐업 {p.closed_on}</span>}
                 </div>
               </div>
-              <select className="h-8 rounded-input border border-line bg-white px-1.5 text-xs" value={p.status} onChange={(e) => set(p, { status: e.target.value })} aria-label={`${p.name} 진행`}>
-                {Object.entries(ST).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
+              {p.lead_id ? <div className="flex shrink-0 flex-col items-end gap-1">
+                <Link prefetch={false} href={`/s/sales/leads?id=${p.lead_id}`} className="inline-flex min-h-[32px] items-center rounded-input border border-line bg-white px-2.5 text-xs font-medium text-emerald-800" data-testid="sales-handoff-lead">영업 중 → 리드</Link>
+                <RevertButton leadId={p.lead_id} onDone={reload} />
+              </div> : <div className="flex shrink-0 flex-col items-end gap-1">
+                <select className="h-8 rounded-input border border-line bg-white px-1.5 text-xs" value={p.status} onChange={(e) => set(p, { status: e.target.value })} aria-label={`${p.name} 진행`}>
+                  {Object.entries(ST).filter(([k]) => k !== 'lead' || p.status === 'lead').map(([k, l]) => <option key={k} value={k} disabled={k === 'lead'}>{l}</option>)}
+                </select>
+                <HandoffButton kind="prospect" id={String(p.id)} name={p.name} onDone={reload} compact />
+              </div>}
             </div>
+            {!p.lead_id && !!p.same?.length && <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-input bg-amber-50 px-2 py-1 text-[11px] text-amber-900" data-testid="prospect-same">
+              <span className="font-semibold">같은 곳 있음</span>
+              {p.same.slice(0, 3).map((x) => <Link key={`${x.kind}:${x.id}`} prefetch={false} href={x.href} className="min-w-0 truncate underline">{SAME_KIND[x.kind] ?? x.kind} {x.name}{x.status ? ` · ${x.status}` : ''} → 그 카드로</Link>)}
+              {p.same.length > 3 && <span>외 {p.same.length - 3}건</span>}
+            </div>}
             {p.detail && (
               <dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] text-ink-2" data-testid="prospect-detail">
                 {p.category && <><dt className="text-ink-3">유형</dt><dd>{p.category}</dd></>}

@@ -105,6 +105,10 @@ export async function revertHandoff(u: SessionUser, i: z.infer<typeof revertInpu
     const recs = await tx<{ src_tbl: string; src_id: string; data: any }[]>`select src_tbl, src_id, data from sales_work_records where tenant = ${t} and lead_id = ${l.id}`;
     for (const w of recs) {
       const prev = w.data?.handoff_prev_status ?? null; const d = { ...w.data }; delete d.lead_id; delete d.handoff_by; delete d.handoff_at; delete d.assignees; delete d.handoff_prev_status;
+      if (w.src_tbl === 'prospects') { // #252 공공데이터: 카드 진행 상태를 넘기기 전으로, 진행 기록은 지움
+        await tx`update tenant_prospects set status = ${['new', 'contacting', 'skip'].includes(String(prev)) ? prev : 'new'}, updated_by = ${u.id}, updated_at = now() where tenant = ${t} and prospect_id::text = ${w.src_id}`;
+        await tx`delete from sales_work_records where tenant = ${t} and src_tbl = ${w.src_tbl} and src_id = ${w.src_id}`; continue;
+      }
       if (w.src_tbl === 'operating_facility_prospects__progress') d.contact_status = prev; else d.status = prev;
       d.reverted_at = new Date().toISOString(); d.reverted_by = u.id;
       if (prev) await tx`update sales_work_records set status = ${prev}, lead_id = null, data = ${tx.json(d)}, updated_at = now() where tenant = ${t} and src_tbl = ${w.src_tbl} and src_id = ${w.src_id}`;

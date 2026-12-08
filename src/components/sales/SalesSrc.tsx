@@ -117,26 +117,31 @@ function SkipButton({ kind, id, onDone }: { kind: 'bid' | 'building' | 'facility
   return <button type="button" onClick={go} disabled={busy} className={cx(linkCls, 'text-ink-3 hover:text-ink')} data-testid="sales-skip">대상 아님</button>;
 }
 /** 대표 10/21 12:00 영업 재편 1): 행마다 [영업 진행으로 넘기기] — 담당자 선택 → 리드·'영업 중'·담당 업무·일정·알림 (전화·문자 옆, 체크 선택과 별개) */
-function HandoffButton({ kind, id, name, onDone, compact }: { kind: 'bid' | 'building' | 'facility' | 'vendor'; id: string; name: string; onDone?: () => void; compact?: boolean }) {
+export function HandoffButton({ kind, id, name, onDone, compact }: { kind: 'bid' | 'building' | 'facility' | 'vendor' | 'prospect'; id: string; name: string; onDone?: () => void; compact?: boolean }) {
   const bid = kind === 'bid'; // 결정 15-35: 입찰은 업무로(리드 없음), 현장 영업은 영업 진행(리드)
+  const pro = kind === 'prospect'; // #252 공공데이터 카드 — 같은 단지가 있으면 먼저 알려 주고 [그래도 넘기기]
   const [open, setOpen] = useState(false); const [sel, setSel] = useState<string[]>([]); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
+  const [same, setSame] = useState<{ kind: string; id: string; name: string; status?: string | null; href: string }[] | null>(null);
   const people = useApi<{ people: { id: string; name: string; role: string; title: string | null }[]; me: string; suggested?: string | null; schedule?: { key: string; label: string; when: string }[] }>(open ? `/api/sales/work/handoff?kind=${kind}${bid ? `&id=${encodeURIComponent(id)}` : ''}` : (null as unknown as string), [open, kind, id]);
   useEffect(() => { if (people.data && !sel.length) setSel([people.data.suggested ?? people.data.me]); }, [people.data, sel.length]); // #100 원천별 담당 규칙이 있으면 그 사람이 기본
   const canHand = (useSession().menus?.sales_handoff ?? 'use') !== 'none'; // #216 세부 줄 '입찰·영업 넘기기'
-  async function go() {
+  async function go(force = false) {
     setBusy(true);
-    try { const r = await api<{ leadId: string | null; taskIds: string[]; eventIds: string[]; eventErrors: string[]; due: string; dueText?: string }>('/api/sales/work/handoff', { body: { kind, id, assigneeIds: sel, note: note || undefined } });
+    try { const r = await api<{ leadId: string | null; taskIds: string[]; eventIds: string[]; eventErrors: string[]; due: string; dueText?: string; same?: typeof same }>(pro ? `/api/sales/prospects/${encodeURIComponent(id)}/handoff` : '/api/sales/work/handoff', { body: pro ? { assigneeIds: sel, note: note || undefined, force: force || undefined } : { kind, id, assigneeIds: sel, note: note || undefined } });
+      if (r.same) { setSame(r.same); return; }
       const tail = `${r.eventIds.length ? ` · 일정 ${r.eventIds.length}건` : ''}${r.eventErrors.length ? ` · 일정 못 만듦 ${r.eventErrors.length}` : ''}`;
       toast.ok(bid ? `입찰 업무로 넘겼습니다 — 업무 1건(마감 ${r.dueText ?? r.due}${sel.length > 1 ? ` · 공동 담당 ${sel.length}명` : ''})${tail}` : `영업 진행으로 넘겼습니다 — 업무 ${r.taskIds.length}건(마감 ${r.due})${tail}`);
-      setOpen(false); onDone?.(); }
+      setOpen(false); setSame(null); onDone?.(); }
     catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
+  const SAME_KIND: Record<string, string> = { lead: '리드', facility: '준공·입주 시설', building: '건설 예정/계획' };
   if (!canHand) return null;
   return (<>
     <button type="button" onClick={() => setOpen(true)} className={cx(linkCls, 'border-brand-600 text-brand-700')} data-testid="sales-handoff"><ArrowRight className="size-3.5" aria-hidden />{compact ? '넘기기' : bid ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'}</button>
-    {open && <Modal open onClose={() => setOpen(false)} title={bid ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'}>
+    {open && <Modal open onClose={() => { setOpen(false); setSame(null); }} title={bid ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'}>
       <div className="space-y-3 text-sm" data-testid="sales-handoff-dialog">
         {bid ? <p className="text-xs text-ink-2" data-testid="sales-handoff-bid-note"><b>{name}</b> — 담당자를 고르면 입찰 업무 1건을 만듭니다(처음 고른 사람이 주 담당, 나머지는 공동 담당). 업무 마감은 입찰 마감 일시(마감일 당일·마감 시각)에 맞춰 자동으로 바뀌고, 공고가 취소되면 업무도 함께 취소됩니다. 입찰 마감 일정과 현장설명회 일정(일시가 있을 때만)은 회사 캘린더에 넣고 알립니다. 리드는 만들지 않습니다.</p>
+        : pro ? <p className="text-xs text-ink-2" data-testid="sales-handoff-prospect-note"><b>{name}</b> — 담당자를 고르면 리드를 만들고 이 카드는 ‘영업 중’이 됩니다. 담당자에게 ‘검토·첫 연락’ 업무(마감 3일 뒤)를 만들고 알립니다. 리드에는 출처·데이터 기준일·시행·시공·규모·입주 예정·분양 문의·공고 주소를 옮깁니다.</p>
         : <p className="text-xs text-ink-2"><b>{name}</b> — 담당자를 고르면 리드를 만들고 이 건은 ‘영업 중’이 됩니다. 담당자마다 ‘검토·첫 연락’ 업무(마감 = 참가신청/입찰 마감 전날)를 만들고, 공고에 현장설명회·참가신청·개찰·마감 일정이 있으면 회사 캘린더에 넣고 알립니다.</p>}
         {/* 242차 #761(대표 '현설 있으면 현설 일정도 함께 생성 — 현설 불참하면 참석 불가한 공고들도 많습니다'): 만들 일정 미리 보기 */}
         {bid && people.data && <p className="rounded-input bg-slate-50 px-2.5 py-1.5 text-xs text-ink-2" data-testid="sales-handoff-schedule">{people.data.schedule?.length
@@ -145,7 +150,13 @@ function HandoffButton({ kind, id, name, onDone, compact }: { kind: 'bid' | 'bui
         {!people.data ? <Skeleton rows={2} /> : <div className="flex flex-wrap gap-1.5" data-testid="sales-handoff-people">{people.data.people.map((p) => <label key={p.id} className={cx('inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs', sel.includes(p.id) ? 'border-brand-600 bg-brand-50 font-semibold text-brand-800' : 'border-line bg-white')}>
           <input type="checkbox" className="sr-only" checked={sel.includes(p.id)} onChange={(e) => setSel(e.target.checked ? [...sel, p.id] : sel.filter((x) => x !== p.id))} />{p.name}{p.id === people.data!.me ? ' (나)' : ''}{p.title ? <span className="text-ink-3"> {p.title}</span> : null}</label>)}</div>}
         <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder={bid ? '메모(선택) — 입찰 업무에 남습니다' : '메모(선택) — 담당자 업무·리드에 남습니다'} aria-label="메모" maxLength={500} />
-        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setOpen(false)}>취소</Button><Button disabled={busy || !sel.length} onClick={go} data-testid="sales-handoff-go">{busy ? '넘기는 중…' : `담당 ${sel.length}명에게 넘기기`}</Button></div>
+        {same && <div className="rounded-input border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900" data-testid="sales-handoff-same">
+          <p className="font-semibold">같은 이름의 곳이 이미 있습니다 — 중복 리드가 생기지 않게 먼저 확인해 주세요</p>
+          <ul className="mt-1 space-y-0.5">{same.map((x) => <li key={`${x.kind}:${x.id}`} className="flex min-w-0 gap-1.5"><span className="shrink-0 text-amber-800">{SAME_KIND[x.kind] ?? x.kind}</span><Link prefetch={false} href={x.href} className="min-w-0 truncate underline">{x.name}</Link>{x.status && <span className="shrink-0 text-amber-800">· {x.status}</span>}</li>)}</ul>
+        </div>}
+        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => { setOpen(false); setSame(null); }}>취소</Button>
+          {same ? <Button disabled={busy || !sel.length} onClick={() => go(true)} data-testid="sales-handoff-force">{busy ? '넘기는 중…' : '그래도 넘기기'}</Button>
+            : <Button disabled={busy || !sel.length} onClick={() => go()} data-testid="sales-handoff-go">{busy ? '넘기는 중…' : `담당 ${sel.length}명에게 넘기기`}</Button>}</div>
       </div>
     </Modal>}
   </>);
@@ -1797,7 +1808,7 @@ function HubAll({ term: t0, tabs }: { term: string; tabs: [string, string][] }) 
     { key: 'facilities', label: tabs.find(([k]) => k === 'facilities')?.[1] ?? '시설', api: fac, total: (d) => d?.total ?? d?.items?.length ?? 0, rows: hub('facilities') },
     { key: 'vendors', label: tabs.find(([k]) => k === 'vendors')?.[1] ?? '협력사', api: ven, total: (d) => d?.total ?? d?.items?.length ?? 0, rows: hub('vendors') },
     { key: 'prospects', label: '공공데이터', api: pro, total: (d) => d?.total ?? d?.prospects?.length ?? 0,
-      rows: (d) => (d?.prospects ?? []).slice(0, 8).map((p: any) => ({ id: String(p.id), name: String(p.name), meta: [p.source_name, p.detail?.moveIn && `입주 ${String(p.detail.moveIn).slice(0, 7)}`, p.address].filter(Boolean).join(' · '), href: '/s/sales/hub?tab=prospects' })) },
+      rows: (d) => (d?.prospects ?? []).slice(0, 8).map((p: any) => ({ id: String(p.id), name: String(p.name), meta: [p.source_name, p.detail?.moveIn && `입주 ${String(p.detail.moveIn).slice(0, 7)}`, p.address].filter(Boolean).join(' · '), href: `/s/sales/hub?tab=prospects&pq=${encodeURIComponent(String(p.name))}` })) },
   ];
   const groups = all.filter((g) => has(g.key));
   return (
@@ -1805,7 +1816,7 @@ function HubAll({ term: t0, tabs }: { term: string; tabs: [string, string][] }) 
       {groups.map((g) => { const d = g.api.data; const n = d ? g.total(d) : null; return (
         <section key={g.key} className="rounded-card border border-line bg-white p-3" data-testid={`hub-all-${g.key}`}>
           <div className="flex items-center gap-2 text-sm"><b>{g.label}</b><span className="text-xs text-ink-3" data-testid="hub-all-count">{g.api.error ? '불러오지 못함' : n === null ? '찾는 중…' : `${n.toLocaleString('ko-KR')}건`}</span>
-            {!!n && <Link prefetch={false} href={g.key === 'prospects' ? '/s/sales/hub?tab=prospects' : g.key === 'bids' ? `/s/sales/hub?tab=bids&bt=all&bq=${e}` : `/s/sales/hub?tab=${g.key}&q=${e}`} className="ml-auto text-xs text-[#2563EB] hover:underline">{g.label}에서 모두 보기</Link>}</div>
+            {!!n && <Link prefetch={false} href={g.key === 'prospects' ? `/s/sales/hub?tab=prospects&pq=${e}` : g.key === 'bids' ? `/s/sales/hub?tab=bids&bt=all&bq=${e}` : `/s/sales/hub?tab=${g.key}&q=${e}`} className="ml-auto text-xs text-[#2563EB] hover:underline">{g.label}에서 모두 보기</Link>}</div>
           {!!n && <ul className="mt-1 divide-y divide-line text-sm">{g.rows(d).map((r) => (
             <li key={r.id} className="flex min-w-0 items-baseline gap-2 py-1.5"><Link prefetch={false} href={r.href} className="min-w-0 flex-1 truncate hover:underline" data-testid="hub-all-row">{r.name}</Link><span className="hidden shrink-0 text-xs text-ink-3 sm:inline">{r.meta}</span></li>))}</ul>}
         </section>); })}
@@ -1954,7 +1965,7 @@ function BidLeadsBanner({ onDone }: { onDone?: () => void }) {
   );
 }
 /** #610 ⓐ(대표 10/25 ⑥): [넘기기] 뒤 카드에서 바로 [되돌리기] — 리드는 보관함('되돌림'), 원천 행은 넘기기 전 상태, 업무·일정 취소(누가·언제 기록). 리드 상세의 [배정 이전으로 되돌리기]와 같은 API */
-function RevertButton({ leadId, bidId, onDone }: { leadId?: string; bidId?: string; onDone?: () => void }) {
+export function RevertButton({ leadId, bidId, onDone }: { leadId?: string; bidId?: string; onDone?: () => void }) {
   const [ask, setAsk] = useState(false); const [why, setWhy] = useState(''); const [busy, setBusy] = useState(false);
   async function go() {
     setBusy(true);

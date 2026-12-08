@@ -212,20 +212,28 @@ export async function listProspects(u: SessionUser, q: { status?: string; source
       and ${q.apt ? sql`coalesce(p.detail->>'kind', '아파트') = '아파트'` : sql`true`} and ${minHh ? sql`${hhOf} >= ${minHh}` : sql`true`}`;
   const from = sql`from prospects p join data_sources s on s.code = p.source_code
     join tenant_data_sources ts on ts.source_code = p.source_code and ts.tenant = ${t} and ts.enabled
-    left join tenant_prospects tp on tp.prospect_id = p.id and tp.tenant = ${t}`;
+    left join tenant_prospects tp on tp.prospect_id = p.id and tp.tenant = ${t}
+    left join sales_work_records w on w.tenant = ${t} and w.src_tbl = 'prospects' and w.src_id = p.id::text`;
   const inMove = mi ? sql`and p.detail->>'moveIn' >= ${mi.from} and p.detail->>'moveIn' <= ${mi.to}` : sql``;
   // 입주가 오늘(서울 이번 달)에 가까운 순 → 같은 거리면 이른 달·세대수 많은 순
   const dist = sql`abs((substr(p.detail->>'moveIn', 1, 4)::int * 12 + substr(p.detail->>'moveIn', 6, 2)::int) - ${ny * 12 + nm})`;
   const rows = await sql<any[]>`select p.id, p.name, p.address, p.sido, p.status as biz_status, to_char(p.opened_on, 'YYYY-MM-DD') as opened_on, to_char(p.closed_on, 'YYYY-MM-DD') as closed_on,
       p.category, p.detail, to_char(coalesce(p.base_date, p.fetched_at::date), 'YYYY-MM-DD') as base_date, s.code as source_code, s.name as source_name, s.provider, s.license,
-      coalesce(tp.status, 'new') as status, tp.memo, count(*) over() as total
+      coalesce(tp.status, 'new') as status, tp.memo, w.lead_id, w.data->>'handoff_at' as handoff_at, count(*) over() as total
     ${from}
     where ${cond} ${inMove}
     order by ${mi ? sql`${dist}, p.detail->>'moveIn', ${hhOf} desc,` : sql``} p.opened_on desc nulls last, p.id desc limit ${lim} offset ${off}`;
   // 여러 달을 고른 때: 달마다 건수(칩) — 같은 거르기 그대로
   const months = mi && mi.from !== mi.to ? (await sql<{ ym: string; n: number }[]>`select substr(p.detail->>'moveIn', 1, 7) as ym, count(*)::int as n ${from} where ${cond} ${inMove} group by 1 order by 1`) : [];
   const total = rows.length ? Number(rows[0].total) : off ? Number((await sql<{ n: number }[]>`select count(*)::int as n ${from} where ${cond} ${inMove}`)[0].n) : 0;
-  return { total, offset: off, limit: lim, ...(mi ? { moveIn: { ...mi, months } } : {}), prospects: rows.map(({ total: _t, ...r }) => ({ ...r, attribution: attribution(r) })) };
+  // #252: 같은 단지(준공·입주 시설·건설 예정/계획·리드)가 있으면 카드에 '같은 단지 있음 → 그 카드로' — 넘긴 카드는 빼고
+  const { sameComplexes, complexKey } = await import('./prospectHandoff');
+  const same = await sameComplexes(sql, t, rows.filter((r) => !r.lead_id).map((r) => r.name));
+  // #252 B: '리드로'로 표시만 되고 리드가 없는 건수(예전 고르기) — 탭 위 안내
+  const [{ n: leadOnly }] = off ? [{ n: undefined }] : await sql<{ n: number }[]>`select count(*)::int as n from tenant_prospects tp
+    where tp.tenant = ${t} and tp.status = 'lead' and not exists (select 1 from sales_work_records w where w.tenant = ${t} and w.src_tbl = 'prospects' and w.src_id = tp.prospect_id::text and w.lead_id is not null)`;
+  return { total, offset: off, limit: lim, ...(leadOnly !== undefined ? { leadOnly } : {}), ...(mi ? { moveIn: { ...mi, months } } : {}),
+    prospects: rows.map(({ total: _t, ...r }) => ({ ...r, attribution: attribution(r), same: r.lead_id ? [] : same.get(complexKey(r.name)) ?? [] })) };
 }
 export const prospectInput = z.object({ status: z.enum(['new', 'contacting', 'lead', 'skip']).optional(), memo: z.string().max(2000).optional() });
 export async function setProspect(u: SessionUser, id: number, i: z.infer<typeof prospectInput>) {
@@ -234,6 +242,9 @@ export async function setProspect(u: SessionUser, id: number, i: z.infer<typeof 
   // 회사가 켠 원천의 영업기회만(다른 원천 id 를 넣어도 404)
   const [ok] = await sql`select 1 from prospects p join tenant_data_sources ts on ts.source_code = p.source_code and ts.tenant = ${t} and ts.enabled where p.id = ${id}`;
   if (!ok) throw notFound('영업기회를 찾을 수 없습니다');
+  // #252 B: '리드로'는 [넘기기](리드·업무·알림)로만 — 넘긴 카드의 진행 상태는 리드에서(되돌리기로 풀기)
+  if (i.status === 'lead') throw badRequest("'리드로'는 카드의 [넘기기]로 바꿉니다 — 담당을 고르면 리드·업무가 함께 생깁니다");
+  if (i.status !== undefined && (await (await import('./prospectHandoff')).prospectWork(sql, t, id))?.lead_id) throw badRequest('영업 진행으로 넘긴 건입니다 — 리드에서 진행하고, 풀려면 [되돌리기]를 쓰세요');
   await sql`insert into tenant_prospects (tenant, prospect_id, status, memo, updated_by) values (${t}, ${id}, ${i.status ?? 'new'}, ${i.memo ?? null}, ${u.id})
     on conflict (tenant, prospect_id) do update set status = coalesce(${i.status ?? null}, tenant_prospects.status), memo = coalesce(${i.memo ?? null}, tenant_prospects.memo), updated_by = excluded.updated_by, updated_at = now()`;
   return { ok: true };
