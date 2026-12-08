@@ -8,6 +8,7 @@ import { useSession } from './session';
 import { kakaoEnabled, shareKakao } from './kakao';
 import { SignupSteps } from './SignupSteps';
 import { useInApp } from './inApp';
+import { useStartHold } from './startHold';
 import { APP_GET_URL } from '@/lib/storeLinks';
 import { Button, Field, Modal, cx, inputCls, toast } from './ui';
 
@@ -23,6 +24,7 @@ export function Onboarding() {
   const router = useRouter();
   const st = useApi<Status>('/api/onboarding');
   const [open, setOpen] = useState(true);
+  const held = useStartHold(); // #264-2 M1c: 마케팅 시작 카드가 보이는 동안은 미룸
   const steps = s.tenant?.personal ? (['channels', 'push'] as const) : (['channels', 'invite', 'push'] as const);
   const [i, setI] = useState(0);
   const step = steps[i];
@@ -63,7 +65,7 @@ export function Onboarding() {
   const d = st.data;
   const titles = { channels: '연락 채널 연결', invite: '동료 초대', push: '알림 켜기' };
   return (
-    <Modal open={open} onClose={finish} title={titles[step]}>
+    <Modal open={open && !held} onClose={finish} title={titles[step]}>
       <div className="space-y-4" data-testid="onboarding">
         {step !== 'push' && <SignupSteps at={step === 'channels' ? 3 : 4} />}
         {step === 'channels' && d && <>

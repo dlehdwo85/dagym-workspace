@@ -26,7 +26,7 @@ const wd = (d: string) => '일월화수목금토'[new Date(`${d}T00:00:00+09:00`
 const hm = (at: string) => dtf('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(at));
 
 type Home = {
-  start?: { show: boolean; brandName?: string };
+  start?: { show: boolean; brandName?: string; next?: StartRes }; // next: 시작 뒤 첫 시안 전까지 다음 할 일(#264-2 M1c)
   canEdit: boolean; canApprove?: boolean; cards: { cards: string[]; mine: boolean; company: string[] | null }; cardLabels: Record<string, string>;
   kpi: { approvals: number; approvalsDetail: { contents: number; adPlans: number }; today: { id: string; channel: string; kind: string | null; at: string; status: string }[]; week: { done: number; planned: number }; ads: { cost7: number; clicks7: number; today: number } | null; calls7: number };
   approve: (CardContent & { media: string | null })[]; approvalHour: number;
@@ -125,6 +125,7 @@ export function MarketingHome() {
   const [naver, setNaver] = useState(false); const [cfg, setCfg] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set()); const [busy, setBusy] = useState<string | null>(null); const [assignOpen, setAssignOpen] = useState(false);
   const [started, setStarted] = useState<StartRes | null>(null); // #264-2 M1 시작 3칸 뒤 다음 할 일
+  const [nextClosed, setNextClosed] = useState(false); // [닫기]는 이 화면에서만 — 첫 시안 전이면 다시 들어올 때 또 보임
   if (error) return <div className="mx-auto max-w-4xl text-sm text-red-700" data-testid="space-home-marketing">{error.message}</div>;
   if (!data) return <div className="mx-auto max-w-4xl" data-testid="space-home-marketing"><Skeleton className="h-40" /></div>;
   const chs = data.channels;
@@ -256,8 +257,9 @@ export function MarketingHome() {
           <span className="min-w-0 flex-1"><b>{c.label}</b> 연결이 끊겼습니다{c.account ? ` (${c.account})` : ''}</span>
           {data.canEdit && <ConnectButton ch={c} onNaver={() => setNaver(true)} label="다시 연결" />}
         </div>))}
-      {started ? <MktStartNext r={started} onClose={() => setStarted(null)} />
-        : data.start?.show && <MktStart brandName={data.start.brandName ?? ''} onDone={(r) => { setStarted(r); reload(); }} />}
+      {started ? <MktStartNext r={started} onClose={() => { setStarted(null); setNextClosed(true); }} />
+        : data.start?.show ? <MktStart brandName={data.start.brandName ?? ''} onDone={(r) => { setStarted(r); reload(); }} />
+        : data.start?.next && !nextClosed && <MktStartNext r={data.start.next} onClose={() => setNextClosed(true)} />}
       {linked === 0 && data.canEdit && <ChannelSetup channels={chs} onNaver={() => setNaver(true)} />}
       {data.cards.cards.filter(on).map((k) => sections[k])}
       {naver && <NaverForm onClose={() => setNaver(false)} onDone={() => { setNaver(false); reload(); }} />}

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api, useApi } from './client';
 import { isIosApp } from './inApp';
+import { onMarketingHome, startHeld } from './startHold';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { Button, Modal, fmtDateTime, toast } from './ui';
 import { AI_CONSENT_COPY as C, aiRecipients } from '@/lib/ai/consentCopy';
@@ -93,11 +94,14 @@ export function AiConsentGate({ off }: { off?: boolean }) {
       const must = aiConsentRequired();
       if (!alive || !r || r.state === 'agreed' || (!must && r.state !== 'none')) return;
       if (!must) { try { if (localStorage.getItem(laterKey(r.version))) return; } catch {} }
-      let tries = 0;
+      let tries = 0; let waited = false; const t0 = Date.now();
       const tryOpen = () => {
         if (!alive) return;
-        if (document.querySelector('[data-modal-root], [data-tour-root]') && tries++ < 60) { t = setTimeout(tryOpen, 2000); return; }
-        setFromBlock(false); setOpen(must ? 'required' : 'full');
+        // #264-2 M1c: 마케팅 시작 카드가 보이는 동안(카드 안에서 동의를 받음)은 횟수 없이 미룸 — 카드가 늦게 그려지는 첫 3초도 기다림
+        if (startHeld() || (onMarketingHome() && Date.now() - t0 < 3000)) { waited = true; t = setTimeout(tryOpen, 2000); return; }
+        if (document.querySelector('[data-modal-root], [data-tour-root]') && tries++ < 60) { waited = true; t = setTimeout(tryOpen, 2000); return; }
+        if (!waited) { setFromBlock(false); setOpen(must ? 'required' : 'full'); return; }
+        load().then((r2) => { if (alive && r2 && r2.state !== 'agreed' && (must || r2.state === 'none')) { setFromBlock(false); setOpen(must ? 'required' : 'full'); } }); // 기다리는 사이 카드에서 동의했으면 안 띄움
       };
       t = setTimeout(tryOpen, 1200);
     });

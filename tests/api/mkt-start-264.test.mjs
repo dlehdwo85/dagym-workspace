@@ -47,7 +47,20 @@ test('#264-2 M1 마케팅 시작 3칸', async () => {
   assert.equal((await sql`select brand_id from mkt_publish_accounts where id = ${acc.id}`)[0].brand_id, r.brandId);
   assert.equal((await sql`select brand_id from mkt_publish_accounts where id = ${sh.id}`)[0].brand_id, null, '공용 계정은 그대로');
   assert.equal((await sql`select count(*)::int n from audit_logs where action = 'mkt.start'`)[0].n, 1);
-  // 시작 뒤에는 안 보이고, 다시 [시작]은 400
-  assert.equal((await ctx.owner.ok('GET', '/api/marketing/start')).show, false);
+  // 시작 뒤에는 시작 카드는 안 보이고, 첫 시안 전까지 '다음 할 일'(next)이 남음 — 새로 고침·다시 로그인해도(M1c ③)
+  const st1 = await ctx.owner.ok('GET', '/api/marketing/start');
+  assert.equal(st1.show, false);
+  assert.equal(st1.next?.brandId, r.brandId); assert.equal(st1.next.rules, 2); assert.deepEqual(st1.next.kinds, ['feed', 'blog']);
+  assert.equal(st1.next.ai, r.ai, '시작 때 AI 결과를 같이 남김'); assert.equal(st1.next.drafts, 0); assert.equal(st1.next.videoPaused, true, '영상 자동 제작은 기본 멈춤');
+  assert.equal((await ctx.owner.ok('GET', '/api/marketing/home')).start.next?.brandId, r.brandId);
+  assert.equal((await ctx.staffA.client.ok('GET', '/api/marketing/start')).next, undefined, '직원에게는 안 보임');
+  // 게시 일정 칸(rule_id)은 drafts 로 세지 않음 · [첫 시안 만들기] 칸만 생김(아직 못 만듦) → 남고 drafts 1 · 만들어지면(current_version > 0) 사라짐 · 지운 시안(canceled)은 셈하지 않음
+  const [c1] = await sql`insert into mkt_contents (tenant, brand_id, title, status, current_version) values ('default', ${r.brandId}, '시안 칸', 'draft', 0) returning id`;
+  assert.equal((await ctx.owner.ok('GET', '/api/marketing/start')).next?.drafts, 1);
+  await sql`update mkt_contents set status = 'canceled' where id = ${c1.id}`;
+  assert.equal((await ctx.owner.ok('GET', '/api/marketing/start')).next?.drafts, 0);
+  await sql`update mkt_contents set status = 'pending', current_version = 1 where id = ${c1.id}`;
+  assert.equal((await ctx.owner.ok('GET', '/api/marketing/start')).next, undefined, '첫 시안이 만들어지면 사라짐');
+  // 다시 [시작]은 400
   assert.equal((await ctx.owner.post('/api/marketing/start', { kinds: ['feed'], purpose: 'inquiry', line: '동네 운동 학원입니다' })).status, 400);
 });
