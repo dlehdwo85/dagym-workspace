@@ -635,6 +635,15 @@ describe('#239 광고 반복 검수', () => {
     assert.deepEqual(none.map((s) => [s.title, s.target]), [['캠페인 없음(홍보 대기): 별빛공방', 'hold']], JSON.stringify(none.map((s) => s.title)));
     assert.match(none[0].reason, /광고 캠페인이 0개입니다/);
     assert.ok(!wk.some((s) => /켜져 있는지/.test(s.title)));
+    // 데스크톱 12/08 14:40 ④: '덜 씀' 판정 전(그 달 초)이고 AI 가 아무 말 안 해도 카드는 한 장(규칙)
+    const ue = (await ctx.owner.ok('GET', '/api/marketing/ad-ops/watch')).settings.underElapsed;
+    await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { underElapsed: 95 });
+    await queue([aiSays({ summary: '이번 주는 조용합니다.', good: [], bad: [], suggestions: [] })]);
+    await ctx.owner.ok('POST', '/api/marketing/ad-ops/review', { period: 'week' });
+    const early = (await ctx.owner.ok('GET', '/api/marketing/ad-ops/review')).suggestions.filter((s) => s.status === 'open' && s.period === 'week' && s.brand_name === '별빛공방');
+    assert.deepEqual(early.map((s) => [s.title, s.source, s.target]), [['캠페인 없음(홍보 대기): 별빛공방', 'rule', 'hold']], JSON.stringify(early.map((s) => s.title)));
+    assert.match(early[0].evidence[0], /월 계획 300,000원/);
+    await ctx.owner.ok('PUT', '/api/marketing/ad-ops/watch', { underElapsed: ue });
 
     // (B) 계획을 바꾸면 그 사업의 열린 옛 제안 중 계획으로 셈한 것은 '계획 바뀜 — 다시 계산 필요'(적용 막음) · 다른 사업·계획과 무관한 제안은 그대로
     const ins = (title, reason, target, cur, prop, brand = Y, name = '별빛공방') => sql`insert into mkt_ad_suggestions (tenant, period, period_key, run_id, source, rank, brand_id, brand_name, account_id, campaign_id, campaign_name, plan_id, target, target_ids, current_value, proposed_value,

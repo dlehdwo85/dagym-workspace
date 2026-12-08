@@ -328,15 +328,18 @@ function ruleSuggestions(M: Mat): Sug[] {
   }
   // ④ 덜 쓰는 쪽: 예산에 막힌 캠페인이 있으면 하루 예산 올림(돈 늘어남 — 관리자) · 예산이 남는데 못 쓰면 검색어·입찰가(데스크톱 12/08 ③) ·
   //    예산을 다 써도 계획에 못 미치면 하루 예산 올림 · 켜진 캠페인이 없으면 사업 월 계획을 실제 속도에 맞춤. 늘리는 [적용]은 대표·관리자만
+  // 데스크톱 12/08 07:30 (나) 캠페인이 0개인 사업 — 계획을 0으로 내리거나 '켜져 있는지 확인'이라 하지 않음.
+  //   '덜 씀' 판정(그 달 일정 비율이 지난 뒤)과 상관없이 월 계획만 있으면 늘 한 장(데스크톱 12/08 14:40 ④)
+  for (const b of c.brands) {
+    if (!b.plan || !b.brandId || M.camps.some((x) => x.brandId === b.brandId)) continue;
+    out.push({ ...base(null), brandId: b.brandId, brandName: b.name, planId: null, target: 'hold', targetIds: [], current: null, proposed: null, title: `캠페인 없음(홍보 대기): ${b.name}`,
+      reason: `${b.name}은(는) 월 계획 ${won(b.plan)}이 있지만 광고 캠페인이 0개입니다. 홍보를 시작해 캠페인을 만들면 다음 검수부터 쓰는 속도를 봅니다 — 지금 할 일은 없습니다.`,
+      evidence: [`이번 달 쓴 돈 ${won(b.mtd)} · 월 계획 ${won(b.plan)}`], expected: '', confidence: 'high' });
+  }
   const passed = Number(addDays(M.today, -1).slice(8, 10)) / daysIn(addDays(M.today, -1).slice(0, 7));
   for (const f of c.findings.filter((y) => y.kind === 'brand_under')) {
     const b = c.brands.find((y) => y.brandId === f.brandId); if (!b?.plan) continue;
-    if (!M.camps.some((x) => x.brandId === b.brandId)) { // 데스크톱 12/08 07:30 (나) 캠페인이 0개 — 계획을 0으로 내리거나 '켜져 있는지 확인'이라 하지 않음
-      out.push({ ...base(null), brandId: b.brandId, brandName: b.name, planId: null, target: 'hold', targetIds: [], current: null, proposed: null, title: `캠페인 없음(홍보 대기): ${b.name}`,
-        reason: `${b.name}은(는) 월 계획 ${won(b.plan)}이 있지만 광고 캠페인이 0개입니다. 홍보를 시작해 캠페인을 만들면 다음 검수부터 쓰는 속도를 봅니다 — 지금 할 일은 없습니다.`,
-        evidence: [`이번 달 쓴 돈 ${won(b.mtd)} · 월 계획 ${won(b.plan)}`], expected: '', confidence: 'high' });
-      continue;
-    }
+    if (!M.camps.some((x) => x.brandId === b.brandId)) continue; // 캠페인 0개 사업은 위 '캠페인 없음(홍보 대기)' 카드 하나만
     const sc = spendCause(M, b.brandId!, b.plan);
     if (over.has(b.brandId!) && !sc.noSpend) continue; // 예산이 계획보다 큰 사업은 ②-1 제안만(계획 내림·예산 올림과 엇갈리지 않게)
     if (M.camps.some((x) => x.brandId === b.brandId && lim.has(x.campaignId))) continue; // 한도 소진 카드에서 함께 고름
