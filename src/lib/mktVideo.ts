@@ -400,7 +400,8 @@ async function renderVariant(b: any, r: any, v: V2Variant, dir: string, o: { dea
       const img = await libBytes(b.tenant, s.screen.mediaId, /^image\//);
       if (img) { screenPng = `dev${v.n}-${s.k}.png`; await writeFile(join(dir, screenPng), await C.deviceMock(img.data, s.screen.device, d)); screens++; } else notes.push(`장면 ${s.k + 1} 화면 캡처를 찾지 못해 합성하지 않았습니다`);
     }
-    scenes.push({ file, seconds: s.seconds, line: s.line, screenPng, start: s.start ?? 0, mode: s.mode, big: !!s.big && !screenPng });
+    // #254('배경만 있는 빈 장면'): 화면 캡처를 못 찾은 그래픽 카드 장면은 바탕만 남지 않게 큰 글자 장면으로
+    scenes.push({ file, seconds: s.seconds, line: s.line, screenPng, start: s.start ?? 0, mode: s.mode, big: (!!s.big || s.mode === 'card') && !screenPng });
   }
   await mkdir(join(dir, 'fonts'), { recursive: true }); let family = 'Noto Sans KR';
   const font = await libBytes(b.tenant, kit.fontFileId, /font|\.(otf|ttf)$/i);

@@ -57,20 +57,20 @@ test('기본 다시 채우기: 앞 영상에 안 쓴 캡처로 바뀜 → 목록
   const a = await ctx.owner.ok('POST', '/api/marketing/studio/slideshow', { contentId: id });
   const [b1] = await sql`select result from mkt_briefs where id = ${a.briefId}`;
   const first = screensOf(b1.result);
-  assert.deepEqual(first, [P.cap[3], P.cap[2]], '처음엔 새것 2장');
-  assert.equal(a.screens, 2);
+  assert.deepEqual(first, [P.cap[3], P.cap[2], P.cap[1]], '처음엔 새것부터 가운데 장면 수(3)만큼 — #254 2장 제한 없앰');
+  assert.equal(a.screens, 3);
   await settle(id);
   const b = await ctx.owner.ok('POST', '/api/marketing/studio/slideshow', { contentId: id });
   const [b2] = await sql`select result from mkt_briefs where id = ${b.briefId}`;
-  assert.deepEqual(screensOf(b2.result), [P.cap[1], P.cap[0]], '두 번째는 안 쓴 화면으로');
+  assert.deepEqual(screensOf(b2.result), [P.cap[0], P.cap[3], P.cap[2]], '두 번째는 안 쓴 화면 먼저');
   await settle(id);
   const l = await ctx.owner.ok('GET', `/api/marketing/studio/slideshow?contentId=${id}`);
-  assert.deepEqual([...l.now].sort(), [P.cap[1], P.cap[0]].sort(), '지금 영상 = 마지막 의뢰');
+  assert.deepEqual([...l.now].sort(), [P.cap[0], P.cap[3], P.cap[2]].sort(), '지금 영상 = 마지막 의뢰');
   assert.ok(l.screens.filter((x) => P.cap.includes(x.id)).every((x) => x.used), '네 장 모두 쓴 적 있음');
   // 다 썼으면 다시 새것부터
   const c = await ctx.owner.ok('POST', '/api/marketing/studio/slideshow', { contentId: id });
   const [b3] = await sql`select result from mkt_briefs where id = ${c.briefId}`;
-  assert.deepEqual(screensOf(b3.result), [P.cap[3], P.cap[2]]);
+  assert.deepEqual(screensOf(b3.result), [P.cap[3], P.cap[2], P.cap[1]]);
   await settle(id);
 });
 
