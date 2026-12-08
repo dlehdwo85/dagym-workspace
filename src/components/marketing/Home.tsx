@@ -14,7 +14,7 @@ import { AssignDialog } from '@/components/AssigneePicker';
 import { BrandBriefs } from './BrandBriefs';
 import { ApproveRow, CH_DOT, CH_STATE, ChannelSetup, ConnectButton, type HomeCh } from './Marketing';
 import { channelLabel, whenLabel, type CardContent } from './ApprovalCard';
-import { MktStart, MktStartNext, type StartRes } from './MktStart';
+import { MktStart, MktStartNext, type StartRes, type StartTrial } from './MktStart';
 
 const C = '#7C3AED';
 /** 대표(10/20 오후): 홈 맨 위 입력창 문구는 'AI 비서' — 이름을 붙이는 안은 검토 중이라 라벨 하나만 바꾸면 되게 */
@@ -26,7 +26,7 @@ const wd = (d: string) => '일월화수목금토'[new Date(`${d}T00:00:00+09:00`
 const hm = (at: string) => dtf('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(at));
 
 type Home = {
-  start?: { show: boolean; brandName?: string; next?: StartRes }; // next: 시작 뒤 첫 시안 전까지 다음 할 일(#264-2 M1c)
+  start?: { show: boolean; brandName?: string; next?: StartRes; trial?: StartTrial }; // next: 시작 뒤 첫 시안 전까지 다음 할 일(#264-2 M1c)
   canEdit: boolean; canApprove?: boolean; cards: { cards: string[]; mine: boolean; company: string[] | null }; cardLabels: Record<string, string>;
   kpi: { approvals: number; approvalsDetail: { contents: number; adPlans: number }; today: { id: string; channel: string; kind: string | null; at: string; status: string }[]; week: { done: number; planned: number }; ads: { cost7: number; clicks7: number; today: number } | null; calls7: number };
   approve: (CardContent & { media: string | null })[]; approvalHour: number;
@@ -258,7 +258,7 @@ export function MarketingHome() {
           {data.canEdit && <ConnectButton ch={c} onNaver={() => setNaver(true)} label="다시 연결" />}
         </div>))}
       {started ? <MktStartNext r={started} onClose={() => { setStarted(null); setNextClosed(true); }} />
-        : data.start?.show ? <MktStart brandName={data.start.brandName ?? ''} onDone={(r) => { setStarted(r); reload(); }} />
+        : data.start?.show ? <MktStart brandName={data.start.brandName ?? ''} trial={data.start.trial} onDone={(r) => { setStarted(r); reload(); }} />
         : data.start?.next && !nextClosed && <MktStartNext r={data.start.next} onClose={() => setNextClosed(true)} />}
       {linked === 0 && data.canEdit && <ChannelSetup channels={chs} onNaver={() => setNaver(true)} />}
       {data.cards.cards.filter(on).map((k) => sections[k])}

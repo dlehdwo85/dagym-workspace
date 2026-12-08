@@ -9,7 +9,10 @@ import { Button, cx, inputCls, toast } from '@/components/ui';
 const KINDS = [['feed', '인스타 카드뉴스'], ['reels', '릴스(짧은 영상)'], ['blog', '블로그 글']] as const;
 const PURPOSES = [['inquiry', '문의·예약 늘리기'], ['awareness', '우리를 알리기'], ['event', '행사·혜택 알리기']] as const;
 const TONES = [['friendly', '친근하게'], ['expert', '전문적으로'], ['calm', '차분하게'], ['lively', '활기차게']] as const;
-export type StartRes = { brandId: string; brandName: string; ai: 'filled' | 'skipped'; aiWhy?: string | null; rules: number; linked?: number; kinds: string[]; drafts?: number; videoPaused?: boolean };
+export type StartRes = { brandId: string; brandName: string; ai: 'filled' | 'skipped'; aiWhy?: string | null; rules: number; linked?: number; kinds: string[]; drafts?: number; videoPaused?: boolean; trial?: StartTrial };
+/** D-56 14일 체험 중·요금제 미정 회사의 무료 시안 남은 수 */
+export type StartTrial = { total: number; used: number; left: number } | null;
+const trialLine = (t: StartTrial | undefined) => (t ? (t.left > 0 ? `14일 체험 중 시안 ${t.total}건 무료(사진 생성 포함) — 남은 ${t.left}건` : `체험 무료 시안 ${t.total}건을 다 썼습니다 — 사진 생성은 요금제를 정한 뒤`) : null);
 
 /** AI 동의 상태 — 시작 카드 안에서 받고(데스크톱 12/09 ②), 동의 창에서 바꾸면 다시 읽음 */
 function useAiAgreed() {
@@ -24,7 +27,7 @@ function useAiAgreed() {
 
 const chip = (on: boolean) => cx('min-h-[36px] rounded-full border px-3 text-sm', on ? 'border-violet-500 bg-violet-50 font-semibold text-violet-800' : 'border-line bg-white text-ink-2 hover:border-violet-300');
 
-export function MktStart({ brandName, onDone }: { brandName: string; onDone: (r: StartRes) => void }) {
+export function MktStart({ brandName, trial, onDone }: { brandName: string; trial?: StartTrial; onDone: (r: StartRes) => void }) {
   const [refs, setRefs] = useState(['', '', '']);
   const [kinds, setKinds] = useState<string[]>(['feed']);
   const [purpose, setPurpose] = useState<string>('inquiry');
@@ -47,6 +50,7 @@ export function MktStart({ brandName, onDone }: { brandName: string; onDone: (r:
     <section className="rounded-card border-2 border-violet-300 bg-white p-4 shadow-card" data-testid="mkt-start" data-mkt-start="form">
       <h2 className="text-base font-bold">마케팅 시작하기</h2>
       <p className="text-xs text-ink-2">세 가지만 넣으면 브랜드 설정과 게시 일정(주 2회)을 만들어 둡니다. 나머지는 나중에 고칠 수 있습니다.</p>
+      {trialLine(trial) && <p className="mt-1 text-xs font-medium text-violet-700" data-testid="mkt-start-trial">{trialLine(trial)}</p>}
       <ol className="mt-3 space-y-4">
         <li>
           <div className="text-sm font-semibold">1. 참고할 업체 <span className="font-normal text-ink-3">(선택, 3곳까지)</span></div>
@@ -111,7 +115,7 @@ export function MktStartNext({ r, onClose }: { r: StartRes; onClose: () => void 
         <li className="flex flex-wrap items-center gap-2" data-testid="mkt-start-step-draft"><b>1.</b> 첫 시안 보기
           {made ? <><Link href="/s/marketing/approvals" className="text-sm font-medium underline">승인함 열기</Link><span className="text-xs text-ink-3">만드는 중 — 몇 분 뒤 승인함에 올라옵니다</span></>
             : <><Button size="sm" onClick={drafts} disabled={busy || needAi} data-testid="mkt-start-drafts">{busy ? '만드는 중…' : '첫 시안 만들기'}</Button>
-              <span className="text-xs text-ink-3">{needAi ? '0번을 먼저 해 주세요' : '제작 크레딧을 씁니다'}</span></>}</li>
+              <span className="text-xs text-ink-3" data-testid="mkt-start-drafts-note">{needAi ? '0번을 먼저 해 주세요' : trialLine(r.trial) ?? '제작 크레딧을 씁니다'}</span></>}</li>
         <li data-testid="mkt-start-step-connect"><b>2.</b> SNS 연결 — 아래 &lsquo;채널 연결&rsquo;에서. 연결 전에는 [올리기 도우미]로 글 복사·사진 받기 후 직접 올립니다.</li>
         <li><b>3.</b> 승인함에서 [승인] → [게시]</li>
       </ol>

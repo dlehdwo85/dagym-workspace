@@ -93,6 +93,60 @@ export const costMode = (s: Pick<MktSettings, 'internal' | 'cost_cap_krw'>) => !
  *  글(원고·캡션)은 회사 월 AI 예산 안에서 그대로 · 사진·영상 생성은 요금제를 정한 뒤(자동 생성 0장, 제작 요청 카드는 관리자 승인 뒤) */
 export const planUndecided = (s: Pick<MktSettings, 'internal' | 'plan_code' | 'monthly_credits' | 'cost_cap_krw'>) => !s.internal && !s.plan_code && s.monthly_credits === null && !costMode(s);
 export const UNDECIDED_GEN = '마케팅 요금제가 아직 정해지지 않아 사진·영상을 생성하지 않습니다 — 운영자에게 요금제를 요청해 주세요';
+/** D-56(대표 12/09 승인): 14일 체험 중이고 마케팅 요금제가 아직 없는 고객 회사 = 시안 3건까지 사진 생성 무료(영상은 아님) — 그 뒤·체험 끝 = 요금제.
+ *  한 건이 무료 시안이 되면 크레딧 원장에 0크레딧 '체험 시안 무료' 줄을 남겨 셈(지워도 다시 늘지 않음) · 한 건당 생성은 TRIAL_CONTENT_CREDITS 까지 */
+export const TRIAL_FREE_DRAFTS = 3;
+export const TRIAL_CONTENT_CREDITS = 80;
+const TRIAL_NOTE = 'trial_free';
+export const TRIAL_USED_GEN = `체험 기간 무료 시안 ${TRIAL_FREE_DRAFTS}건을 다 썼습니다 — 사진 생성은 마케팅 요금제를 정한 뒤에 됩니다(운영자에게 요청)`;
+export const TRIAL_CAP_GEN = `체험 무료 시안 한 건에 쓸 수 있는 사진 생성(${TRIAL_CONTENT_CREDITS}크레딧)을 다 썼습니다`;
+async function trialOn(tenant: string, s?: MktSettings) {
+  if (!planUndecided(s ?? (await settingsOf(tenant)))) return false;
+  return (await import('./capturePolicy')).onTrial(tenant);
+}
+/** 체험 무료 시안 현황 — 체험 중·요금제 미정 회사가 아니면 null */
+export async function trialFreeOf(tenant: string, s?: MktSettings): Promise<{ total: number; used: number; left: number } | null> {
+  if (!(await trialOn(tenant, s))) return null;
+  const [r] = await db()<{ n: number }[]>`select count(*)::int as n from mkt_credit_ledger where tenant = ${tenant} and kind = 'adjust' and note = ${TRIAL_NOTE}`;
+  const used = Math.min(TRIAL_FREE_DRAFTS, r?.n ?? 0);
+  return { total: TRIAL_FREE_DRAFTS, used, left: TRIAL_FREE_DRAFTS - used };
+}
+/** 이 글이 체험 무료 시안인지 — 처음이면 남은 수 안에서 한 칸 차지. 무료면 이 글에 더 쓸 수 있는 크레딧(한 건 한도 − 이미 쓴 것), 아니면 null */
+export async function trialFreeClaim(tenant: string, contentId: string | null | undefined): Promise<number | null> {
+  if (!contentId || !(await trialOn(tenant))) return null;
+  return db().begin(async (tx: any) => {
+    await tx`select pg_advisory_xact_lock(hashtext(${`mkt_trial_free:${tenant}`}))`;
+    const [c] = await tx`select title, current_version from mkt_contents where id = ${contentId} and tenant = ${tenant}`;
+    if (!c) return null;
+    const [had] = await tx`select 1 from mkt_credit_ledger where tenant = ${tenant} and content_id = ${contentId} and kind = 'adjust' and note = ${TRIAL_NOTE} limit 1`;
+    if (!had) {
+      const [r] = await tx`select count(*)::int as n from mkt_credit_ledger where tenant = ${tenant} and kind = 'adjust' and note = ${TRIAL_NOTE}`;
+      if (Number(r?.n ?? 0) >= TRIAL_FREE_DRAFTS) return null;
+      await tx`insert into mkt_credit_ledger (tenant, content_id, version, kind, credits, note, title)
+        values (${tenant}, ${contentId}, ${c.current_version ?? null}, 'adjust', 0, ${TRIAL_NOTE}, ${`체험 시안 무료 ${Number(r?.n ?? 0) + 1}/${TRIAL_FREE_DRAFTS} — ${String(c.title ?? '').slice(0, 80)}`})`;
+    }
+    const [u] = await tx`select coalesce(sum(credits), 0)::float8 as cr from mkt_credit_ledger where tenant = ${tenant} and content_id = ${contentId} and kind in ('generate_image', 'regen_image')`;
+    return Math.max(0, TRIAL_CONTENT_CREDITS - Number(u?.cr ?? 0));
+  });
+}
+/** 사람이 누른 제작 뒤 빈 칸 채우기를 photo_gen 없이도 할지 — 체험 무료 시안이 남았거나 이 글이 이미 무료 시안 */
+export async function trialFreeMayFill(tenant: string, contentId: string) {
+  const tf = await trialFreeOf(tenant);
+  if (!tf) return false;
+  if (tf.left > 0) return true;
+  const [had] = await db()`select 1 from mkt_credit_ledger where tenant = ${tenant} and content_id = ${contentId} and kind = 'adjust' and note = ${TRIAL_NOTE} limit 1`;
+  return !!had;
+}
+/** 요금제 미정 회사가 사진을 못 만든 까닭 — 체험 무료를 다 썼으면 그 말, 아니면 요금제 미정 */
+export async function undecidedWhy(tenant: string, contentId?: string | null) {
+  const tf = await trialFreeOf(tenant);
+  if (!tf) return UNDECIDED_GEN;
+  if (contentId) {
+    const [had] = await db()`select 1 from mkt_credit_ledger where tenant = ${tenant} and content_id = ${contentId} and kind = 'adjust' and note = ${TRIAL_NOTE} limit 1`;
+    if (had) return TRIAL_CAP_GEN;
+  }
+  return tf.left ? UNDECIDED_GEN : TRIAL_USED_GEN;
+}
 /** 이번 달 이미지·영상 생성에 쓴 돈(원, 어림) = 쓴 크레딧 × 1크레딧 최고 단가 — 한도 비교는 넉넉하게(높게) 잡음 */
 export async function monthGenKrw(tenant: string) {
   const [use, cc] = await Promise.all([usageOf(tenant), creditCost()]);

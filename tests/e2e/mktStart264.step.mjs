@@ -55,6 +55,8 @@ export async function mktStart264({ owner, sql, BASE, SHOTS }) {
       await go.click();
       await owner.getByTestId('mkt-start-next').waitFor();
       assert.equal(consent?.agreed ?? null, w === 1440 ? true : null, '체크했을 때만 동의 저장');
+      if (w !== 1440) await owner.getByTestId('mkt-start-step-ai').waitFor({ timeout: 8000 }).catch(() => {}); // 동의 상태는 카드가 뜬 뒤 불러옴
+      else await owner.waitForTimeout(800);
       assert.equal(await owner.getByTestId('mkt-start-step-ai').isVisible(), w !== 1440, '동의 안 했으면 0번 AI 동의 켜기');
       assert.equal(await owner.getByTestId('mkt-start-drafts').isDisabled(), w !== 1440, '동의 전에는 [첫 시안 만들기] 잠김');
       assert.deepEqual(posted.kinds, ['feed', 'blog'], '고른 종류가 순서대로 감');
