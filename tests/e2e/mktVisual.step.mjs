@@ -89,7 +89,7 @@ export async function mktVisual({ owner, ctx, sql, BASE, SHOTS }) {
   await owner.reload();
   const held = owner.getByTestId('mkt-held');
   await held.waitFor();
-  assert.match(await held.locator(':scope > summary').innerText(), /^초안 보관 — 브랜드 템플릿 준비 전 자동 시안 1건\(승인함에 올리지 않음\)$/);
+  assert.match(await held.locator(':scope > summary').innerText(), /^초안 보관 — 자동 시안 1건\(승인함에 올리지 않음\)$/);
   assert.equal(await owner.getByTestId('mkt-draft').filter({ hasText: 'E2E 초안 보관 자동 글' }).count(), 0, '예정(초안) 묶음과 따로');
   await held.locator(':scope > summary').click();
   const hrow = held.getByTestId('mkt-held-row').filter({ hasText: 'E2E 초안 보관 자동 글' });

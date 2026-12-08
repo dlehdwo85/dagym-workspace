@@ -72,7 +72,17 @@ export function NaverForm({ onClose, onDone }: { onClose: () => void; onDone: ()
   );
 }
 
-const connectMsg = (sp: URLSearchParams) => (sp.get('published') ? `인스타그램 ${sp.get('ig') ?? 0}개·페이스북 페이지 ${sp.get('pages') ?? 0}개를 연결했습니다${sp.get('leads') !== null ? ` · 리드 광고 받기 ${sp.get('leads')}개 페이지` : ''}${Number(sp.get('warn')) ? ' — 아래 확인할 항목을 봐 주세요' : ''}` : sp.get('connected') ? `${sp.get('connected') === 'meta' ? 'Meta' : 'Google Ads'} 광고 계정 ${sp.get('count') ?? ''}개를 연결했습니다` : sp.get('error') ? `연결 실패: ${sp.get('error')}` : null);
+// #264-2 M1b(데스크톱 다3): Meta·Google 이 돌려준 영어 오류 원문 대신 쉬운 말 + 할 일 — 원문은 마우스를 올리면(title) 보임
+export function plainConnErr(raw: string | null | undefined): string {
+  const t = String(raw ?? '');
+  if (/access_denied|denied|cancel|not granted|permissions? (were )?not/i.test(t)) return '연결을 취소했거나 권한을 허락하지 않았습니다 — 다시 연결하면서 권한을 모두 허락해 주세요';
+  if (/expired|validating access token|session|OAuthException|\b190\b|invalid.?token|revoked/i.test(t)) return '연결이 만료됐습니다 — [다시 연결]을 눌러 주세요';
+  if (/\(#(10|200|3)\)|permission|not authorized|requires|manage_pages|pages_/i.test(t)) return '권한이 모자랍니다 — 페이지 관리자 계정으로 [다시 연결]해 주세요';
+  if (/limit|too many|throttl|rate/i.test(t)) return '잠시 요청이 많습니다 — 몇 분 뒤 다시 해 주세요';
+  if (/[가-힣]/.test(t) && t.length <= 80) return t; // 우리 서버가 쓴 한국어 안내는 그대로
+  return '연결하지 못했습니다 — [다시 연결]을 눌러 주세요';
+}
+const connectMsg = (sp: URLSearchParams) => (sp.get('published') ? `인스타그램 ${sp.get('ig') ?? 0}개·페이스북 페이지 ${sp.get('pages') ?? 0}개를 연결했습니다${sp.get('leads') !== null ? ` · 리드 광고 받기 ${sp.get('leads')}개 페이지` : ''}${Number(sp.get('warn')) ? ' — 아래 확인할 항목을 봐 주세요' : ''}` : sp.get('connected') ? `${sp.get('connected') === 'meta' ? 'Meta' : 'Google Ads'} 광고 계정 ${sp.get('count') ?? ''}개를 연결했습니다` : sp.get('error') ? `연결 실패: ${plainConnErr(sp.get('error'))}` : null);
 
 type Sum = { impressions: number; clicks: number; cost: number; conversions: number };
 type Analysis = { month: string; summary: string; good: string[]; bad: string[]; proposals: { title: string; detail: string; expected: string }[]; source: 'ai' | 'template'; generatedAt: string; cardId?: string | null };
@@ -342,7 +352,7 @@ export function Connections() {
           <li key={a.id} className="flex flex-wrap items-center gap-2 py-2" data-testid="ads-account"><span className="size-2 rounded-full" style={{ background: P_COLOR[a.provider] }} /><span className="font-medium">{a.label}</span>
             <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', a.status === 'error' ? 'bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-800')}>{a.status === 'error' ? '읽기 실패' : '연결됨'}</span>
             <span className="text-xs text-ink-2">{data.providers.find((p) => p.key === a.provider)?.label} · {a.external_id}{a.brand ? ` · ${a.brand}` : ''} · {a.last_sync_at ? `읽은 시각 ${fmtDateTime(a.last_sync_at)}` : '아직 안 읽음'}</span>
-            {a.status === 'error' && <span className="w-full break-words text-xs text-red-700" data-testid="ads-account-error">{a.last_error}</span>}
+            {a.status === 'error' && <span className="w-full break-words text-xs text-red-700" title={a.last_error ?? undefined} data-testid="ads-account-error">{plainConnErr(a.last_error)}</span>}
             {data.canEdit && <Button size="sm" variant="secondary" className="ml-auto" onClick={() => remove(a)}>끊기</Button>}</li>))}
           {!data.accounts.length && <li className="py-2 text-xs text-ink-3">연결된 광고 계정이 없습니다</li>}</ul>
         {data.canEdit ? (
@@ -424,7 +434,7 @@ function PublishChannels() {
           <p className="mt-0.5 text-xs text-ink-3">{c.note}</p>
           {c.accounts.map((a) => (
             <div key={a.id} className="mt-1 rounded-input bg-slate-50 px-2 py-1 text-xs" data-testid="publish-account">
-              <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{a.label}</span>{a.status === 'error' && <span className="text-red-700">{a.lastError}</span>}
+              <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{a.label}</span>{a.status === 'error' && <span className="text-red-700" title={a.lastError ?? undefined} data-testid="publish-account-error">{plainConnErr(a.lastError)}</span>}
                 <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800">연결됨</span>
                 {data.canEdit ? <label className="inline-flex items-center gap-1 text-[11px] text-ink-2">브랜드
                   <select className={cx(inputCls, 'h-7 w-auto py-0 text-[11px]', !a.shared && !a.brandId && 'border-amber-400 bg-amber-50')} value={a.shared ? 'shared' : (a.brandId ?? '')} onChange={(e) => setBrand(a.id, e.target.value)} aria-label={`${a.label} 브랜드`} data-testid="publish-account-brand">
