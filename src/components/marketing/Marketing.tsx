@@ -244,7 +244,7 @@ function ContentDetail({ id, onClose, onChange }: { id: string; onClose: () => v
           <div className="mt-2 flex flex-wrap gap-1.5">{v.media_ids.length ? v.media_ids.map((m: string) => <a key={m} href={`/api/library/${m}/download?inline=1`} target="_blank" rel="noopener" className="rounded-full bg-violet-50 px-2 py-0.5 text-xs text-violet-800 underline">{titleOf(m)}</a>) : <span className="text-xs text-amber-700">{textOk(c.channel) ? `사진 없음 — ${c.channel === 'threads' ? '스레드' : '기타(광고 문구 등)'}는 글만으로도 승인됩니다` : c.channel === 'blog' ? '사진 없음 — 블로그는 표지·본문 사진을 붙여야 승인됩니다' : '시안 없음 — 승인 불가'}</span>}</div>
           {(data.media ?? []).some((m: any) => m.faces && v.media_ids.includes(m.id)) && <p className="mt-2 rounded-input border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="content-face-warning">얼굴이 나온 실사 사진이 있습니다 — 촬영·게시 동의를 받은 사진인지 확인한 뒤 승인해 주세요.</p>}</div>
         {!!data.photoRecord?.length && <PhotoRecord rows={data.photoRecord} />}
-        {data.fill && (data.fill.status || data.fill.empty > 0 || (data.fill as FillView).canRedo) && <FillBox id={id} f={data.fill as FillView} onDone={() => { reload(); onChange(); }} />}
+        {data.fill && (data.fill.status || data.fill.empty > 0 || (data.fill as FillView).canRedo || (data.fill as FillView).canRenew || (data.fill as FillView).compare) && <FillBox id={id} f={data.fill as FillView} onDone={() => { reload(); onChange(); }} />}
         {/* 로컬 QA 10/24 ⑥: 릴스·쇼츠 컷 대본 — 영상 만들 때만 쓰고 게시 글(캡션)에는 안 들어감 */}
         {!!c.quality?.script?.length && <div className="rounded-input border border-line p-3 text-xs" data-testid="mkt-script"><p className="font-medium text-ink-2">대본(컷) <span className="font-normal text-ink-3">영상 제작용 — 게시 글에는 안 들어감</span></p>
           <ol className="mt-1 list-decimal space-y-0.5 pl-5">{(c.quality.script as string[]).map((l, k) => <li key={k}>{l}</li>)}</ol></div>}
@@ -920,18 +920,26 @@ type PhotoRow = { where: string; id: string | null; title: string | null; folder
 const SPACE_KO: Record<string, string> = { work: '업무 공간', sales: '영업 공간', marketing: '마케팅 공간' };
 /** 189차 빈 사진 칸 · 실사 참고 생성 상태(고객사엔 상태·까닭·장 수만, 우리 회사·슈퍼관리자는 detail) */
 type FillView = { status: string | null; reason: string | null; total: number; made: number; credits: number | null; by: string | null; empty: number; canStart: boolean; detail?: { model: string | null; error: string | null };
-  edit?: boolean; flagged?: { where: string; why: string }[]; gens?: number; canRedo?: boolean; removed?: number; skip?: string };
+  edit?: boolean; flagged?: { where: string; why: string }[]; gens?: number; canRedo?: boolean; removed?: number; skip?: string;
+  /** #260 지금 시안의 AI 사진 수·[사진 전부 새로]·워크인(화면 브랜드)·모델 비교 */ ai?: number; screen?: boolean; canRenew?: boolean; canCompare?: boolean; shots?: number; genModel?: string | null;
+  compare?: { status: string; where: string; topic: string; credits: number | null; reason: string | null; refKind: string | null; items: { label: string; status: string; fileId: string | null; check: string | null; ok: boolean | null }[] } | null };
 const FILL_KO: Record<string, string> = { generating: '만드는 중', done: '채움', failed: '못 만듦', skipped: '건너뜀', stale: '붙이지 않음', none: '빈 칸 없음' };
 function FillBox({ id, f, onDone }: { id: string; f: FillView; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
-  async function go(action: 'start' | 'check' | 'redo') {
+  async function go(action: 'start' | 'check' | 'redo' | 'renew' | 'compare') {
     // #227 예전 방식 생성 사진은 자료실에 남고(쓰지 않음) 시안에서만 빠짐 — 새 사진은 크레딧이 듦
     if (action === 'redo' && !confirm(`이 시안에 붙은 생성 사진 ${f.gens ?? 0}장을 빼고 새 방식으로 다시 채웁니다.\n· 뺀 사진은 자료실에 '쓰지않음'으로 남습니다(다시 고르지 않음)\n· 새 방식: 글과 맞는 같은 브랜드 실사가 있으면 그대로 고쳐 씀(어둠·흐림·글자·사람만) — 없으면 글 내용으로 '영업시간에 찍은 깨끗한 실제 시설 사진'처럼 새로 그림\n· 붙이기 전 자동 검사(글자·얼굴·이상한 물체·앞에 끼어든 것·AI 티·낡고 지저분함·3D 조감도 같음·같은 색 소품 반복)에 걸리면 2번까지 다시 만듦\n· 마케팅 크레딧 한도 안에서 장당 크레딧이 듭니다\n진행할까요?`)) return;
+    // #260 사진 전부 새로 — 예전 AI 사진(빈 칸 생성·예전 생성·AI 보정)은 자료실에 남고 시안에서만 빠짐
+    if (action === 'renew' && !confirm(f.screen ? `이 시안의 AI 사진 ${f.ai ?? 0}장을 빼고, 빈 본문 자리는 글(소제목 단락)과 낱말이 맞는 앱·웹 화면 캡처로 채웁니다.\n· 뺀 사진은 자료실에 '쓰지않음'으로 남습니다\n· 맞는 캡처가 없는 자리는 비워 둡니다(아무 캡처나 넣지 않음) · 생성 없음(크레딧 0)\n진행할까요?`
+      : `이 시안의 AI 사진 ${f.ai ?? 0}장을 모두 빼고 새로 만듭니다.\n· 뺀 사진은 자료실에 '쓰지않음'으로 남습니다(다시 고르지 않음)\n· 새 사진: 글 장면 + 그 브랜드 실제 시설 사진을 참고 이미지로 넣어 만듦(글자·간판·로고 없이, 얼굴 안 보이게, 깨끗한 실제 시설)\n· 이 시안은 먼저 1장 — 결과를 보고 [빈 칸 생성으로 채우기]로 나머지\n· 마케팅 크레딧 한도 안에서 장당 크레딧이 듭니다\n진행할까요?`)) return;
+    if (action === 'compare' && !confirm(`첫 빈 칸(없으면 표지) 하나를 같은 지시문·같은 참고 사진으로 모델마다 1장씩(최대 3장) 만들어 나란히 보여 줍니다.\n· 시안에는 붙이지 않습니다(자료실 «마케팅/AI 생성 비교»에 '쓰지않음'으로 남음)\n· 장당 크레딧이 듭니다(한도 안)\n진행할까요?`)) return;
     setBusy(true);
     try {
       const r = await api<FillView>(`/api/marketing/contents/${id}/fill`, { body: { action } });
       const kind = r.edit ? '실사 편집' : '실사 참고 생성';
-      const head = r.removed ? `생성 사진 ${r.removed}장을 뺐습니다 · ` : '';
+      if (action === 'compare') { toast.ok('모델 비교 사진을 만들기 시작했습니다 — 1~3분 뒤 [지금 확인]'); onDone(); return; }
+      const head = r.removed ? `AI 사진 ${r.removed}장을 뺐습니다 · ` : '';
+      if (action === 'renew' && r.screen) { toast.ok(`${head}${r.shots ? `화면 캡처 ${r.shots}장으로 본문을 채웠습니다` : '글과 맞는 화면 캡처가 없어 본문 자리는 비워 뒀습니다'}`); onDone(); return; }
       toast.ok(r.removed && r.skip ? `${head}${r.skip}` : r.status === 'generating' ? `${head}${kind}을 시작했습니다(${r.total}장) — 다 되면 그 칸만 다시 그려 새 버전으로 올립니다` : r.status === 'done' ? `생성 사진 ${r.made}장으로 빈 칸을 채웠습니다 — 다시 승인 대기` : `${head}${r.reason ?? '확인했습니다'}`);
       onDone();
     } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
@@ -944,12 +952,37 @@ function FillBox({ id, f, onDone }: { id: string; f: FillView; onDone: () => voi
         <li className="font-semibold">다시 만들기 필요 {f.flagged.length}장 — 예전 방식으로 검사에 걸린 사진을 붙였습니다(확인 뒤 바꾸거나 다시 채우기)</li>
         {f.flagged.map((x, k) => <li key={k} className="break-words"><b>{x.where}</b> · {x.why}</li>)}</ul>}
       {f.detail?.error && <p className="mt-0.5 break-all text-ink-3">자세히(운영): {f.detail.model ?? ''} {f.detail.error}</p>}
-      {(f.canStart || f.canRedo || f.status === 'generating') && <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+      {f.compare && <CompareStrip c={f.compare} />}
+      {(f.canStart || f.canRedo || f.canRenew || f.canCompare || f.status === 'generating' || f.compare?.status === 'generating') && <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         {f.canStart && <Button size="sm" variant="secondary" disabled={busy} onClick={() => go('start')} data-testid="mkt-fill-start">{busy ? '요청하는 중…' : '빈 칸 생성으로 채우기'}</Button>}
         {f.canRedo && <Button size="sm" variant="secondary" disabled={busy} onClick={() => go('redo')} data-testid="mkt-fill-redo">{busy ? '요청하는 중…' : `생성 사진 ${f.gens}장 빼고 다시 채우기`}</Button>}
-        {f.status === 'generating' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => go('check')} data-testid="mkt-fill-check">지금 확인</Button>}
+        {f.canRenew && <Button size="sm" variant="secondary" disabled={busy} onClick={() => go('renew')} data-testid="mkt-fill-renew">{busy ? '요청하는 중…' : f.screen ? '본문을 화면 캡처로' : '사진 전부 새로 만들기'}</Button>}
+        {f.canCompare && <Button size="sm" variant="secondary" disabled={busy} onClick={() => go('compare')} data-testid="mkt-fill-compare">{busy ? '요청하는 중…' : '모델 비교 3장'}</Button>}
+        {(f.status === 'generating' || f.compare?.status === 'generating') && <Button size="sm" variant="secondary" disabled={busy} onClick={() => go('check')} data-testid="mkt-fill-check">지금 확인</Button>}
+        {f.genModel && <span className="text-ink-3">빈 칸 생성 모델: {f.genModel}(브랜드 키트)</span>}
         {(f.canStart || f.canRedo) && <span className="text-ink-3">글과 맞는 같은 브랜드 실사(얼굴 안 보이는 사진){f.edit ? '를 그대로 고쳐 씁니다(같은 장소·구도에서 어둠·흐림·글자·사람만)' : '를 참고로 실사풍 사진을 만들어 그 칸만 다시 그립니다'} — 맞는 실사가 없는 칸은 글 내용으로 영업시간에 찍은 깨끗한 실제 시설 사진처럼 새로 그립니다(얼굴은 보이지 않게, 회사 실사가 있으면 그 시설 마감·기구를 따름) · 한 번에 4장까지(블로그는 대표 이미지·본문 사진 3장까지) · 마케팅 크레딧 한도 안 · 글자·얼굴·이상한 물체·AI 티·낡고 지저분함·3D 조감도 같음·같은 색 소품 반복이 보이면 2번까지 다시 만들고, 그래도 걸리면 &apos;다시 만들기 필요&apos;로 표시 · 생성 사진은 자료실 «마케팅/AI 생성(실사 참고)»에 남습니다.</span>}
       </div>}
+    </div>
+  );
+}
+/** #260 모델 비교 — 같은 장면·같은 참고 사진으로 만든 후보를 나란히(시안에는 안 붙음) */
+function CompareStrip({ c }: { c: NonNullable<FillView['compare']> }) {
+  const ST: Record<string, string> = { generating: '만드는 중', done: '끝', failed: '못 만듦' };
+  return (
+    <div className="mt-2 rounded-input border border-line p-2" data-testid="mkt-fill-compare-box" data-status={c.status}>
+      <p className="text-ink-2"><b>모델 비교</b> · {c.where} · {ST[c.status] ?? c.status}{c.credits ? ` · 크레딧 ${c.credits}` : ''}{c.refKind ? ` · 참고: ${c.refKind === 'look' ? '같은 시설 종류 현장 사진' : '같은 브랜드 실사'}` : ''}</p>
+      <p className="mt-0.5 break-words text-ink-3">장면: {c.topic}</p>
+      {c.reason && <p className="mt-0.5 text-ink-3">{c.reason}</p>}
+      <ul className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {c.items.map((x, k) => (
+          <li key={k} className="min-w-0 rounded-input border border-line p-1.5" data-testid="mkt-fill-compare-item">
+            {x.fileId ? <a href={`/api/library/${x.fileId}/download?inline=1`} target="_blank" rel="noreferrer"><img src={`/api/library/${x.fileId}/download?inline=1`} alt={x.label} className="aspect-square w-full rounded-input object-cover" loading="lazy" /></a>
+              : <div className="flex aspect-square w-full items-center justify-center rounded-input bg-canvas text-ink-3">{x.status === 'failed' || x.status === 'timeout' ? '못 만듦' : '만드는 중'}</div>}
+            <p className="mt-1 break-words font-medium text-ink-2">{x.label}</p>
+            {x.check && <p className={`break-words ${x.ok === false ? 'text-amber-800' : 'text-ink-3'}`}>{x.check}</p>}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

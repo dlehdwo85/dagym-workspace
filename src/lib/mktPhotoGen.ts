@@ -9,6 +9,7 @@ import { finishLine, lookIn, ownFinishes, peopleWords, placeLine } from './mktFa
 import { tenantOf, type SessionUser } from './types';
 import { seesInternals } from './customerScope';
 import type { CardPage, VisualContent } from './mktAutoVisual';
+import { EDIT_MODELS, EDIT_MODEL_IDS, editBody, type EditModel } from './mktEditModels';
 
 /**
  * 189차(대표 #685 "모든 장 실사 — 모자라면 실사를 참고해 실사풍으로 생성(크레딧 한도)" · #621 "품질 검수 → 보정/AI 재생성"):
@@ -42,10 +43,12 @@ type Slot = 'cover' | number;
 export type FillJob = { slot: Slot; requestId: string; statusUrl: string; status: string; ref?: string | null; fileId?: string; error?: string; topic?: string; tries?: number; rejected?: string[]; check?: string; at?: string;
   model?: string; per?: number; flag?: string; own?: string[]; // own = #227 회사 자체 실사 설명(다시 만들 때도 같은 기준)
   /** #229 look = 맞는 실사가 없어 글로 새로 그린 칸이 '이런 곳'으로 참고한 현장 사진 id(부서·팀 자료 포함) · lookTeam = 부서·팀 자료 · lookMask = 얼굴을 모자이크해 넘김 · lookErr = 참고 사진을 못 넘겨 글로만 그린 까닭 */
-  look?: string | null; lookTeam?: boolean; lookMask?: boolean; lookErr?: string };
+  look?: string | null; lookTeam?: boolean; lookMask?: boolean; lookErr?: string;
+  /** #260 gm = 고른 편집 모델로 '그 브랜드 실제 시설 사진(ref 또는 look)을 참고 이미지로 넣어 글 장면을 새로' 만든 칸 */
+  gm?: boolean };
 /** #227 edit = 실사를 고쳐 쓰는 편집 모델로 만든 판 */
 export type Fill = { v: number; checked?: number; status: 'generating' | 'done' | 'skipped' | 'failed' | 'stale' | 'none'; reason?: string; model?: string; per?: number; credits?: number; jobs?: FillJob[]; at: string; by: 'auto' | 'manual'; error?: string;
-  edit?: boolean; /** #257 지시문에 느낌을 넣은 레퍼런스 보드 게시물 id */ refBoard?: string[] };
+  edit?: boolean; /** #257 지시문에 느낌을 넣은 레퍼런스 보드 게시물 id */ refBoard?: string[]; /** #260 고른 생성 모델(브랜드 키트 '빈 칸 생성 모델' 또는 이번 요청) */ gm?: string };
 type Row = VisualContent & { status: string; quality: any; scheduled_at: Date | null };
 const COLS = 'c.id, c.tenant, c.brand_id, c.title, c.channel, c.kind, c.created_by, c.is_test, c.current_version, c.status, c.quality, c.scheduled_at, c.auto';
 
@@ -107,7 +110,7 @@ async function ready() {
   const edit = H.isEditModel(m.id);
   // #227 정정: 글과 맞는 실사가 없는 칸은 Ideogram 4 로 새로(모델 표에 켜져 있을 때 — 데스크톱 12/05 운영 비교에서 가장 사진 같음) · 없으면 참고 사진 모델이 편집 모델이 아닐 때 그 모델로 글만으로
   const t = H.textModel(hf.models) ?? (edit ? null : m);
-  return { H, m: m as typeof m & { ref: string }, edit, t };
+  return { H, hf, m: m as typeof m & { ref: string }, edit, t };
 }
 
 /** 사진 AI 설명 화면 [AI로 다시 만들기]: 준비됨(운영사 설정) · 장당 크레딧(고객사에도 크레딧은 보임 — 모델 이름은 안 보냄) */
@@ -126,7 +129,9 @@ export function customerMeta(m: any) {
 async function inflight(tenant: string) {
   const [r] = await db()<{ n: number }[]>`select ((select coalesce(sum((select count(*) from jsonb_array_elements(case when jsonb_typeof(c.quality->'fill'->'jobs') = 'array' then c.quality->'fill'->'jobs' else '[]'::jsonb end) j
         where coalesce(j->>'status', '') not in ('completed', 'failed', 'nsfw', 'canceled', 'timeout'))), 0) from mkt_contents c where c.tenant = ${tenant} and c.quality->'fill'->>'status' = 'generating')
-      + (select count(*) from library_files where tenant = ${tenant} and meta->'regen'->>'status' = 'generating'))::int as n`;
+      + (select count(*) from library_files where tenant = ${tenant} and meta->'regen'->>'status' = 'generating')
+      + (select coalesce(sum((select count(*) from jsonb_array_elements(case when jsonb_typeof(c.quality->'genCompare'->'jobs') = 'array' then c.quality->'genCompare'->'jobs' else '[]'::jsonb end) j
+        where coalesce(j->>'status', '') not in ('completed', 'failed', 'nsfw', 'canceled', 'timeout'))), 0) from mkt_contents c where c.tenant = ${tenant} and c.quality->'genCompare'->>'status' = 'generating'))::int as n`; // #260 모델 비교 진행 중도
   return Number(r?.n ?? 0);
 }
 /** 크레딧 한도(이번 주·이번 달, 비우면 요금제) 안에서 만들 수 있는 장 수 — 장당 원가가 0이면 한도와 상관없음 */
@@ -172,8 +177,11 @@ export const LOOK_WEIGHT = 35;
  *  #227(데스크톱 12/05 검수 a~c): 장 제목·요지를 '보여 줄 장면'으로 맨 앞에 · 참고 실사는 재질·빛만(다른 종류의 곳이면 장면을 따름) ·
  *  간판·벽·종이·화면에 글자·숫자·QR·로고·깨진 글자 모양 없음, 화면은 꺼져 있거나 한 가지 색 · 다시 만들 때는 앞 결과가 걸린 까닭을 덧붙임 */
 const ATTEMPT = (n?: number) => ((n ?? 1) >= 2 ? 'Third' : 'Second');
+/** #260 C 시설 낱말을 못 찾았을 때의 장소 줄 — 집(거실·침실)이 아니라 운영 시설 */
+const NO_HOME = 'Place: an indoor facility or office in South Korea that fits the scene (for example a community center, fitness center, front desk or management office) — never a private home, living room or bedroom.';
 /** #229 mode 'look' = 맞는 실사가 없는 칸을 글 내용으로 새로 그리되 같은 시설 종류의 현장 사진을 '이런 곳'으로 함께 넘김 · masked = 참고 사진 얼굴을 모자이크함 */
-export function genPrompt(o: { topic: string; refCaption: string; people: boolean; mode: 'fill' | 'regen' | 'text' | 'edit' | 'look'; post?: string; retry?: string; tries?: number; own?: string[]; masked?: boolean; /** #257 이 브랜드 레퍼런스 보드 느낌(brandRefStyle) */ style?: string }) {
+export function genPrompt(o: { topic: string; refCaption: string; people: boolean; mode: 'fill' | 'regen' | 'text' | 'edit' | 'look' | 'scene'; post?: string; retry?: string; tries?: number; own?: string[]; masked?: boolean; /** #257 이 브랜드 레퍼런스 보드 느낌(brandRefStyle) */ style?: string;
+  /** #260 C 브랜드 소개·상품 — 장면·제목에 시설 낱말이 없으면 여기서 장소 종류를 찾음(다짐 '점검 맡김' 장면이 빈 거실로 나옴) */ place?: string[] }) {
   // #227(데스크톱 12/05 운영 시험 — 대표 '실제 사진처럼'): 편집 모델은 새 구도로 그리지 않고 같은 사진에서 고칠 것만(빈 칸 채우기·다시 만들기 모두) — '새 구도'·'깨끗하고 밝고 선명하게' 문구 없음
   if (o.mode === 'edit') {
     const ed = ['Edit the reference photo and keep it the same real photo: the same place, camera position, angle, framing, objects, materials, colors and light. Change only these:',
@@ -188,11 +196,15 @@ export function genPrompt(o: { topic: string; refCaption: string; people: boolea
   // #227 정정 2(데스크톱 12/05 4차 시험 — 대표 '시설 사진이 낙후돼 보인다'): 기본 문체 = 깨끗하고 잘 관리된, 몇 년 된 실제 시설을 영업시간에 휴대폰으로 찍은 사진.
   //  낡음·때·잡동사니 말 없음, '신축 고급·spotless' 도 없음(조감도처럼 나옴) — 실제감은 빛(창 살짝 과다 노출·섞인 조명·바닥 반사)과 시설별 실제 마감·기구(mktFacilityLook)로.
   //  사진 속 소품에 브랜드 색을 넣지 않음(같은 색 소품 반복은 AI 티) — 브랜드 색은 카드 글자·면에서
-  const pl = o.mode === 'regen' ? { line: '', look: null } : placeLine([o.topic, o.post ?? '', o.refCaption], o.own);
+  const pl0 = o.mode === 'regen' ? { line: '', look: null } : placeLine([o.topic, o.post ?? '', o.refCaption, ...(o.place ?? [])], o.own);
+  // #260 C(데스크톱 12/09 '점검·맡김 장면 아닌 빈 거실'): 장면·제목·브랜드 소개 어디에도 시설 낱말이 없으면 집 안이 나오지 않게 장소 종류를 못박음
+  const pl = o.mode !== 'regen' && !pl0.line ? { ...pl0, line: NO_HOME } : pl0;
   const lines = [o.mode === 'regen'
     ? 'Recreate the reference photo as a clean, well-lit, sharp photorealistic photograph of the same place and scene: keep the layout, objects, materials and color mood, and fix darkness, blur and noise.'
     : o.mode === 'text' // 글과 맞는 같은 브랜드 실사가 없을 때 — 글 내용만으로, 영업시간에 휴대폰으로 찍은 실제 시설 사진처럼
     ? 'Photo taken on a phone during opening hours at a real place in South Korea that fits the scene below — a modern, clean, well-kept place built a few years ago, photographed as it is. Not a stock photo, not an advertisement, not an interior design visualization.'
+    : o.mode === 'scene' // #260(대표 12/09 '레퍼런스를 넣어 새로 — 실사랑 거리가 너무 멂'): 그 브랜드 실제 시설 사진을 참고 이미지로 — 같은 시설 안에서 글 장면을 새 구도로
+    ? `Create a new photo taken inside the same real facility as the reference photo — a real phone photo of this brand's own place. Keep its real floor, walls, ceiling, lighting, equipment, materials and colors, and show the scene below in that space from a natural new eye-level angle, like an ordinary phone photo taken during opening hours in South Korea, clean and well kept. Not a stock photo, not an advertisement, not a render. Do not copy the reference's exact composition, people, papers, signs or screens.${o.masked ? ' Pixelated blocks in the reference only hide faces — never draw pixelated blocks.' : ''}`
     : o.mode === 'look' // #229 같은 시설 종류의 현장 사진을 '이런 곳'으로 — 바닥·천장·벽·조명·기구는 따르고 구도·사람·종이·간판·화면은 따르지 않음
     ? `Photo taken on a phone during opening hours at a real place in South Korea that fits the scene below — clean and well kept, photographed as it is. Not a stock photo, not an advertisement, not an interior design visualization. The reference photo is a real photo of this kind of place: follow its floor, ceiling, walls, lighting and equipment, but show the scene below from a new ordinary eye-level angle — do not copy its exact composition, people, papers, signs or screens.${o.masked ? ' Pixelated blocks in the reference only hide faces — never draw pixelated blocks.' : ''}`
     : 'Photo taken on a phone during opening hours at a real place in South Korea — clean and well kept, photographed as it is. Not a stock photo, not an advertisement. Use the reference photo only for the interior materials, equipment and light of the place, from a new ordinary eye-level angle. The place and what happens in it must follow the scene below — if the reference shows a different kind of place (for example a cafe counter when the scene is a gym entrance), do not copy that place.'];
@@ -202,7 +214,7 @@ export function genPrompt(o: { topic: string; refCaption: string; people: boolea
     : 'No people.';
   const noText = `No text, letters, numbers, QR codes, barcodes, logos, brand names, watermarks, frames or collage anywhere — not even garbled letter-like shapes. Signs, posters, papers, labels and stickers are blank or absent. Every screen (kiosk, monitor, phone, TV) is off or one plain color with no interface. ${o.mode === 'regen' ? 'Natural light, realistic textures, n' : 'Not overly smooth or glossy, n'}ot an illustration, not a 3D render.`;
   const retry = o.retry ? `${ATTEMPT(o.tries)} attempt — the previous result was rejected because (Korean): ${o.retry}. Avoid that completely.` : '';
-  const ref = o.refCaption ? `Reference photo (Korean description${o.mode === 'fill' ? ', for materials and light only' : o.mode === 'look' ? ', for the look of the place only' : ''}): ${o.refCaption}` : '';
+  const ref = o.refCaption ? `Reference photo (Korean description${o.mode === 'fill' ? ', for materials and light only' : o.mode === 'look' ? ', for the look of the place only' : o.mode === 'scene' ? ', the facility to stay in' : ''}): ${o.refCaption}` : '';
   if (o.mode === 'regen') {
     lines.push(people, noText);
     if (o.topic) lines.push(`Card topic (Korean): ${o.topic}`);
@@ -219,7 +231,7 @@ export function genPrompt(o: { topic: string; refCaption: string; people: boolea
 }
 
 /** 생성 결과 → 자료실(마케팅/AI 생성(실사 참고)) JPEG — 깨진 파일은 여기서 걸림 */
-async function saveGen(actor: SessionUser, url: string, o: { title: string; tags: string[]; meta: Record<string, unknown>; description: string; aspect?: string }) {
+async function saveGen(actor: SessionUser, url: string, o: { title: string; tags: string[]; meta: Record<string, unknown>; description: string; aspect?: string; folder?: string }) {
   const res = await fetch(url, { signal: AbortSignal.timeout(60000) });
   if (!res.ok) throw new Error(`결과 내려받기 실패 ${res.status}`);
   const raw = Buffer.from(await res.arrayBuffer());
@@ -236,7 +248,7 @@ async function saveGen(actor: SessionUser, url: string, o: { title: string; tags
   const data = await img.jpeg({ quality: 90 }).toBuffer();
   const { saveGeneratedFile } = await import('./library');
   const safe = o.title.replace(/[\\/:*?"<>|\n]+/g, ' ').trim().slice(0, 70) || 'AI 생성 사진';
-  const f = await saveGeneratedFile(actor, { fileName: `${safe}.jpg`, mime: 'image/jpeg', data, title: o.title, folder: GEN_FOLDER, tags: o.tags, description: o.description, source: 'ai_ref', space: 'marketing', meta: o.meta });
+  const f = await saveGeneratedFile(actor, { fileName: `${safe}.jpg`, mime: 'image/jpeg', data, title: o.title, folder: o.folder ?? GEN_FOLDER, tags: o.tags, description: o.description, source: 'ai_ref', space: 'marketing', meta: o.meta });
   return { id: f.id, data };
 }
 
@@ -303,8 +315,37 @@ const ownOf = (rows: { vision: unknown }[], texts: string[], look?: { caption: s
   return ownFinishes(f, [...(look ? [{ ...look, sure: true }] : []), ...items]);
 };
 
-/** 빈 칸 채우기 시작 — 생성 준비 안 됨·한도는 기록하지 않고 돌려줌(다음 정기 실행이 다시 봄), 빈 칸 없음·참고 실사 없음·요청 실패는 이 버전에 기록 */
-export async function startFill(c: Row, by: 'auto' | 'manual'): Promise<Fill> {
+/** #260 편집 모델 칸 비율 — 모델에 없는 비율은 가장 가까운 값으로 받고 저장할 때 칸 비율로 자름(saveGen) */
+const nearestAspect = (want: string, list: readonly string[]) => { const r = (a: string) => { const [w, h] = a.split(':').map(Number); return w > 0 && h > 0 ? w / h : 1; };
+  return list.includes(want) ? want : list.reduce((b, a) => (Math.abs(Math.log(r(a) / r(want))) < Math.abs(Math.log(r(b) / r(want))) ? a : b)); };
+/** #260 예상 금액을 못 읽을 때 장당 달러(재변환 시험과 같은 보수적 값) */
+const EDIT_FALLBACK_USD = 0.15;
+type Ready = NonNullable<Awaited<ReturnType<typeof ready>>>;
+/** #260 편집 모델 장당 크레딧 — 운영자 모델 표에 그 모델 크레딧이 있으면 그것, 없으면 예상 달러(과금 없음) × 환율 ÷ 1크레딧 최고 단가(원) — 월 비용 한도(원) 셈과 같은 단위 */
+async function editPer(r: Ready, model: EditModel): Promise<number> {
+  const row = r.hf.models.find((m) => m.id === model && Number(m.credits) > 0); if (row) return Number(row.credits);
+  const est = await r.H.hfEstimateUsd(model, editBody(model, 'estimate', 'https://example.com/ref.jpg', '1:1')).catch(() => null);
+  const usd = est && est.ok ? est.usd : EDIT_FALLBACK_USD;
+  const cc = await (await import('./mktAuto')).creditCost();
+  return Math.max(0.1, Math.ceil(((usd * (r.hf.usdKrw || 1400)) / (cc.krwPerCreditMax || 70)) * 10) / 10);
+}
+export const asGenModel = (x: unknown): EditModel | null => (typeof x === 'string' && (EDIT_MODEL_IDS as readonly string[]).includes(x) ? (x as EditModel) : null);
+/** #260 칸 하나의 장면(장 제목·요지 · 블로그 본문 자리는 소제목 단락 · 표지는 글 제목 + 첫 줄) */
+function slotTopic(c: { channel: string }, slot: Slot, title: string, body: string, pages: CardPage[]) {
+  const page = slot === 'cover' || c.channel === 'blog' ? null : pages[slot];
+  const first = body.split('\n').find((x) => x.trim()) ?? '';
+  return (page ? `${page.title} — ${page.body}` : c.channel === 'blog' && slot !== 'cover' ? blogTopic(title, body, slot) : `${title} — ${first}`).replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+/** #260 C 브랜드 소개·상품(장소 종류를 못 찾을 때 씀) */
+async function placeOf(brandId: string | null) {
+  if (!brandId) return [];
+  const [b] = await db()<{ intro: string | null; products: string | null }[]>`select intro, products from mkt_brands where id = ${brandId}`;
+  return [b?.intro, b?.products].filter((x): x is string => !!x && !!x.trim()).map((x) => x.slice(0, 300));
+}
+
+/** 빈 칸 채우기 시작 — 생성 준비 안 됨·한도는 기록하지 않고 돌려줌(다음 정기 실행이 다시 봄), 빈 칸 없음·참고 실사 없음·요청 실패는 이 버전에 기록
+ *  #260 o.model = 이번에 쓸 편집 모델(비면 브랜드 키트 '빈 칸 생성 모델') · o.all = 한 시안에 1장 먼저 규칙 없이 빈 칸 모두(4장까지) */
+export async function startFill(c: Row, by: 'auto' | 'manual', o: { model?: EditModel | null; all?: boolean } = {}): Promise<Fill> {
   const sql = db(); const at = new Date().toISOString(); const v = c.current_version; const q = c.quality ?? {};
   const [b] = c.brand_id ? await sql<{ feed: any }[]>`select feed from mkt_brands where id = ${c.brand_id}` : [];
   const V = await import('./mktAutoVisual');
@@ -323,12 +364,16 @@ export async function startFill(c: Row, by: 'auto' | 'manual'): Promise<Fill> {
   if (!r) return { v, status: 'skipped', reason: NOT_READY, at, by };
   // 이미 절반 — 앞 판의 '채움 완료' 기록(장 수·크레딧)은 그대로 두고 이 판을 확인했다는 표시(checked)만
   if (need <= 0) return saveFill(c.id, q.fill?.status === 'done' ? { ...q.fill, checked: v } : { v, status: 'none', at, by }, v);
-  const per = Math.max(Number(r.m.credits) || 0, Number(r.t?.credits) || 0); // 한도 셈은 비싼 모델 값으로(칸마다 편집·새로 그리기가 섞임)
+  // #260(대표 12/09 '레퍼런스를 넣어 새로'): 고른 편집 모델 — 모든 칸을 '그 브랜드 실제 시설 사진을 참고 이미지로 넣어 글 장면을 새로'
+  const gm = o.model ?? asGenModel(b?.feed?.genModel);
+  const gper = gm ? await editPer(r, gm) : 0;
+  const per = gm ? Math.max(gper, Number(r.t?.credits) || 0) : Math.max(Number(r.m.credits) || 0, Number(r.t?.credits) || 0); // 한도 셈은 비싼 모델 값으로(칸마다 편집·새로 그리기가 섞임)
   const [ver] = await sql<{ body: string }[]>`select body from mkt_versions where content_id = ${c.id} and version = ${v}`;
   const pages: CardPage[] = Array.isArray(q.pages) ? q.pages : [];
   const pool = await V.photoPool(c);
   const s = await (await import('./mktAuto')).settingsOf(c.tenant);
   const title = c.title.replace(/^\s*\[시험\]\s*/, '');
+  const place = await placeOf(c.brand_id);
   const rstyle = await (await import('./mktReference')).brandRefStyle(c.tenant, c.brand_id).catch(() => null); // #257 레퍼런스 보드 느낌(편집 모드는 같은 사진이라 안 씀)
   // #227(데스크톱 12/05 — 대표 '생성 인물도 시설도 AI 티가 너무 난다, 실제 사진처럼'): 칸마다 글(장 제목·요지 + 글 제목)과 맞는 같은 브랜드 실사를 먼저 찾음(다른 시설·장면 사진은 뺌)
   //  · 편집 모델은 그 실사를 고쳐 씀(같은 장소·구도) — 이 시안에 이미 쓴 사진·다른 칸에 쓴 실사는 다시 안 씀(같은 그림 두 장 방지)
@@ -336,32 +381,37 @@ export async function startFill(c: Row, by: 'auto' | 'manual'): Promise<Fill> {
   //  · #235(#234-4 같은 그림 두 장): 두 번째 누름(한 시안에 1장 먼저 → 나머지)도 이 시안의 생성 사진이 참고한 실사는 다시 참고하지 않음
   const inDraft = new Set<string>([...pages.map((p) => p.photoId), vis.photoId, ...(Array.isArray(vis.photoIds) ? vis.photoIds : []), ...(blog ? await blogReal(c) : []),
     ...pages.map((p) => (p.gen ? p.ref : null)), vis.gen ? vis.ref : null, ...(vis.bodyGen && typeof vis.bodyGen === 'object' ? Object.entries(vis.bodyGen as Record<string, unknown>).filter(([k]) => Array.isArray(vis.bodyIds) && vis.bodyIds.map(String).includes(k)).map(([, x]) => x) : [])].filter((x): x is string => typeof x === 'string'));
-  // #235(대표 12/05 '켜더라도 한 시안에 1장 먼저'): 정기 실행은 1장 · 사람이 누른 채우기도 이 시안에 생성 사진이 아직 없으면 1장(대표가 보고 괜찮으면 다시 눌러 나머지)
+  // #235(대표 12/05 '켜더라도 한 시안에 1장 먼저'): 정기 실행은 1장 · 사람이 누른 채우기도 이 시안에 생성 사진이 아직 없으면 1장(대표가 보고 괜찮으면 다시 눌러 나머지) · #260 all = 대표가 보고 '전부' 고른 뒤
   const genHas = pg.some((p) => p.photoId && p.gen) || !!vis.gen || (!!vis.bodyGen && typeof vis.bodyGen === 'object' && Object.keys(vis.bodyGen).length > 0);
-  const want = Math.min(FILL_MAX, slots.length, need, by === 'auto' || !genHas ? 1 : FILL_MAX);
-  const cand: { slot: Slot; topic: string; ref: { id: string; caption: string } | null; look?: import('./mktAutoVisual').LookRef | null }[] = [];
+  const want = Math.min(FILL_MAX, slots.length, need, by === 'auto' || (!genHas && !o.all) ? 1 : FILL_MAX);
+  const cand: { slot: Slot; topic: string; ref: { id: string; caption: string } | null; look?: import('./mktAutoVisual').LookRef | null; gm?: boolean }[] = [];
   // #229(데스크톱 12/05 ①③): 맞는 실사가 없는 칸은 같은 시설 종류(헬스장·골프연습장·독서실·로비 …)의 현장 사진(부서·팀 자료 포함)을 '이런 곳'으로 함께 넘김 — 새로 그릴 모델에 참고 사진 칸이 있을 때만
-  const lookOk = !!(r.t && r.H.lookField(r.t.id));
+  //  #260: 고른 편집 모델은 참고 사진이 꼭 있어야 해서 늘 찾음 · 장면·제목에 시설 낱말이 없으면 브랜드 소개·상품에서
+  const lookOk = !!gm || !!(r.t && r.H.lookField(r.t.id));
   let lpool: Awaited<ReturnType<typeof V.lookPool>> | null = null; const looksBy = new Map<string, import('./mktAutoVisual').LookRef[]>();
   const lookFor = async (topic: string) => {
-    const L = lookOk ? lookIn([topic, title]) : null; if (!L) return null;
+    const L = lookOk ? lookIn([topic, title, ...place]) : null; if (!L) return null;
     lpool ??= await V.lookPool(c);
     let ls = looksBy.get(L.key); if (!ls) { ls = await V.lookRefs(c, L, lpool); looksBy.set(L.key, ls); }
     return ls.find((x) => !cand.some((p) => p.look?.id === x.id)) ?? ls[0] ?? null; // 한 글 안에서는 돌려 씀
   };
   for (const slot of slots) {
     if (cand.filter((p) => p.ref || p.slot === 'cover').length >= want) break; // 실사 칸만으로 다 찼으면 더 볼 필요 없음
-    const page = slot === 'cover' || blog ? null : pages[slot];
-    const first = String(ver?.body ?? '').split('\n').find((x) => x.trim()) ?? '';
-    const topic = (page ? `${page.title} — ${page.body}` : blog && slot !== 'cover' ? blogTopic(title, String(ver?.body ?? ''), slot) : `${title} — ${first}`).replace(/\s+/g, ' ').trim().slice(0, 200);
-    const refs = (await V.refPhotos(c, `${topic} ${c.title}`, pool, { fit: true })).filter((x) => !r.edit || !inDraft.has(x.id));
+    const topic = slotTopic(c, slot, title, String(ver?.body ?? ''), pages);
+    const refs = (await V.refPhotos(c, `${topic} ${c.title}`, pool, { fit: true })).filter((x) => !(r.edit || gm) || !inDraft.has(x.id));
     // 한 글 안에서는 참고 실사를 돌려 씀(장마다 다른 그림) — 편집 모델은 같은 실사를 두 칸에 쓰지 않음
-    const ref = refs.find((x) => !cand.some((p) => p.ref?.id === x.id)) ?? (r.edit ? null : refs[0] ?? null);
+    const ref = refs.find((x) => !cand.some((p) => p.ref?.id === x.id)) ?? (r.edit || gm ? null : refs[0] ?? null);
+    let look = ref ? null : await lookFor(topic).catch(() => null);
+    if (gm && !ref && !look) { // #260 같은 시설 종류 사진도 없으면 이 브랜드 실사(얼굴 없는 사진) 중 글과 가장 가까운 것 — 그 브랜드 시설 안에서 장면을 새로
+      const any = (await V.refPhotos(c, `${topic} ${c.title}`, pool)).find((x) => !cand.some((p) => p.ref?.id === x.id || p.look?.id === x.id));
+      if (any) look = { id: any.id, title: any.title, caption: any.caption, scene: '', team: false, faces: [] };
+    }
+    if (gm && (ref || look)) { cand.push({ slot, topic, ref, look, gm: true }); continue; }
     if (!ref && !r.t) continue; // 글로 새로 그릴 모델이 없음(운영사 설정)
-    cand.push({ slot, topic, ref, look: ref ? null : await lookFor(topic).catch(() => null) });
+    cand.push({ slot, topic, ref: gm ? null : ref, look: gm ? null : look });
   }
   // #227 상업화(자체 사진 우선): 표지(단색이면 꼭 채움) → 글과 맞는 실사가 있는 칸 → 글 내용으로 새로 그리는 칸 순으로 고르고, 칸 순서대로 요청
-  const plan = [...cand.filter((p) => p.slot === 'cover'), ...cand.filter((p) => p.slot !== 'cover' && p.ref), ...cand.filter((p) => p.slot !== 'cover' && !p.ref)].slice(0, want)
+  const plan = [...cand.filter((p) => p.slot === 'cover'), ...cand.filter((p) => p.slot !== 'cover' && (p.ref || p.gm)), ...cand.filter((p) => p.slot !== 'cover' && !p.ref && !p.gm)].slice(0, want)
     .sort((x, y) => slots.indexOf(x.slot) - slots.indexOf(y.slot));
   if (!plan.length) return saveFill(c.id, { v, status: 'failed', reason: NO_TEXT_MODEL, at, by, model: r.m.id, edit: r.edit }, v);
   const n = await budgetFor(c.tenant, per, plan.length);
@@ -369,14 +419,25 @@ export async function startFill(c: Row, by: 'auto' | 'manual'): Promise<Fill> {
   const cache = new Map<string, string>(); const jobs: FillJob[] = []; const errors: string[] = [];
   for (const p of plan.slice(0, n)) {
     try {
+      if (p.gm && gm) { // #260 고른 편집 모델 — 참고 사진(맞는 실사 또는 같은 시설 사진, 얼굴은 모자이크)을 넣어 글 장면을 새로
+        const src = p.ref ? { id: p.ref.id, caption: p.ref.caption, faces: [] as import('./mktPhotos').FaceBox[] } : { id: p.look!.id, caption: lookCaption(p.look!), faces: p.look!.faces };
+        const url = await refUrl(r.H, c.tenant, src.id, cache, src.faces);
+        const own = ownOf((lpool as Awaited<ReturnType<typeof V.lookPool>> | null)?.rows ?? pool.rows, [p.topic, title, ...place], p.look ?? null);
+        const prompt = genPrompt({ topic: p.topic, post: title, refCaption: src.caption, people: !!s.allow_generated_people, mode: 'scene', own, masked: !!src.faces.length, style: rstyle?.line, place });
+        const sub = await r.H.hfSubmitRaw(gm, editBody(gm, prompt, url, nearestAspect(aspectOf(c, p.slot), EDIT_MODELS[gm].aspects)), uuidOf(`fill:${c.id}:v${v}:${p.slot}:${gm}`));
+        if (sub.ok) jobs.push({ slot: p.slot, requestId: sub.requestId, statusUrl: sub.statusUrl, status: 'queued', ref: p.ref?.id ?? null, topic: p.topic, at, model: gm, per: gper, gm: true, ...(own.length ? { own } : {}),
+          ...(p.look ? { look: p.look.id, ...(p.look.team ? { lookTeam: true } : {}), ...(p.look.faces.length ? { lookMask: true } : {}) } : {}) });
+        else errors.push(sub.error);
+        continue;
+      }
       const mdl = p.ref ? r.m : r.t!;
       let look = p.ref ? null : p.look ?? null; let lookErr: string | undefined;
       let url = p.ref ? await refUrl(r.H, c.tenant, p.ref.id, cache) : null;
       if (look) { try { url = await refUrl(r.H, c.tenant, look.id, cache, look.faces); } catch (e: any) { lookErr = String(e?.message ?? e).slice(0, 120); look = null; } }
       // 다시 만들 때 참고 실사를 빼고 글로 그릴 수도 있어 칸마다 둠 · #229 부서·팀 현장 사진 설명까지(바닥·천장·조명·기구)
-      const own = ownOf((lpool as Awaited<ReturnType<typeof V.lookPool>> | null)?.rows ?? pool.rows, [p.topic, title], look);
+      const own = ownOf((lpool as Awaited<ReturnType<typeof V.lookPool>> | null)?.rows ?? pool.rows, [p.topic, title, ...place], look);
       const send = (lk: typeof look, key: string) => r.H.hfSubmit({ kind: 'image', model: mdl.id, negative: NEGATIVE, aspect: aspectOf(c, p.slot), idempotencyKey: uuidOf(key),
-        prompt: genPrompt({ topic: p.topic, post: title, refCaption: p.ref?.caption ?? (lk ? lookCaption(lk) : ''), people: !!s.allow_generated_people, mode: p.ref ? (r.edit ? 'edit' : 'fill') : lk ? 'look' : 'text', own, masked: !!lk?.faces.length, style: rstyle?.line }),
+        prompt: genPrompt({ topic: p.topic, post: title, refCaption: p.ref?.caption ?? (lk ? lookCaption(lk) : ''), people: !!s.allow_generated_people, mode: p.ref ? (r.edit ? 'edit' : 'fill') : lk ? 'look' : 'text', own, masked: !!lk?.faces.length, style: rstyle?.line, place }),
         ...(p.ref && url ? { ref: { field: r.m.ref, url } } : lk && url ? { ref: { field: r.H.lookField(mdl.id)!, url, weight: LOOK_WEIGHT } } : {}) });
       let sub = await send(look, `fill:${c.id}:v${v}:${p.slot}`);
       if (!sub.ok && look) { lookErr = sub.error.slice(0, 120); look = null; sub = await send(null, `fill:${c.id}:v${v}:${p.slot}:t`); } // #229 참고 사진을 받지 않으면 글로만
@@ -386,9 +447,9 @@ export async function startFill(c: Row, by: 'auto' | 'manual'): Promise<Fill> {
     } catch (e: any) { errors.push(String(e?.message ?? e).slice(0, 200)); }
   }
   const error = errors.length ? errors.join(' / ').slice(0, 300) : undefined;
-  const more = { edit: r.edit };
-  if (!jobs.length) return saveFill(c.id, { v, status: 'failed', reason: '사진 생성 요청이 실패했습니다 — 잠시 뒤 다시 눌러 주세요', error, at, by, per, model: r.m.id, ...more }, v);
-  return saveFill(c.id, { v, status: 'generating', jobs, at, by, per, model: r.m.id, ...more, ...(error ? { error } : {}), ...(rstyle?.ids.length ? { refBoard: rstyle.ids } : {}) }, v);
+  const more = { edit: gm ? false : r.edit, ...(gm ? { gm } : {}) };
+  if (!jobs.length) return saveFill(c.id, { v, status: 'failed', reason: '사진 생성 요청이 실패했습니다 — 잠시 뒤 다시 눌러 주세요', error, at, by, per, model: gm ?? r.m.id, ...more }, v);
+  return saveFill(c.id, { v, status: 'generating', jobs, at, by, per, model: gm ?? r.m.id, ...more, ...(error ? { error } : {}), ...(rstyle?.ids.length ? { refBoard: rstyle.ids } : {}) }, v);
 }
 
 /** 생성된 사진으로 그 칸만 다시 그려 새 버전 — 그사이 버전·상태가 바뀌었으면 붙이지 않음(사진은 자료실에 남음) */
@@ -445,13 +506,14 @@ async function applyFill(c: Row, f: Fill, actor: SessionUser): Promise<Fill> {
   const spent = (f.jobs ?? []).reduce((n, j) => n + (j.per ?? f.per ?? 0) * ((j.fileId ? 1 : 0) + (j.rejected?.length ?? 0)), 0); // #227 칸마다 모델(장당 크레딧)이 다를 수 있음
   const done: Fill = { ...f, status: 'done', credits: Math.round(spent * 10) / 10 };
   const noRef = got.filter((j) => !j.ref).length; const withRef = got.length - noRef; const flagged = got.filter((j) => j.flag).length;
-  const lookN = got.filter((j) => !j.ref && j.look).length; // #229 그중 현장 사진을 참고한 장
+  const lookN = got.filter((j) => !j.ref && j.look && !j.gm).length; // #229 그중 현장 사진을 참고한 장
+  const sceneN = got.filter((j) => j.gm).length; // #260 실제 시설 사진 참고 새 장면
   const v = f.v + 1;
   const ok = await sql.begin(async (tx) => {
     const [x] = await tx<{ current_version: number }[]>`select current_version from mkt_contents where id = ${c.id} for update`;
     if (!x || x.current_version !== f.v) return false;
     await tx`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${c.id}, ${v}, ${ver?.body ?? ''}, ${media},
-      ${`${noRef ? `사진 생성 ${got.length}장(글과 맞는 같은 브랜드 실사가 없어 글 내용으로 ${noRef}장${lookN ? `(그중 현장 사진 참고 ${lookN}장)` : ''}${withRef ? ` · ${f.edit ? '실사 편집' : '실사 참고'} ${withRef}장` : ''})` : `${f.edit ? '실사 편집' : '실사 참고 생성'} ${got.length}장`}으로 빈 사진 칸을 채웠습니다(서버 그리기)${bodyJobs.length ? ` · 블로그 본문 사진 ${bodyJobs.length}장` : ''}${pageJobs.length ? ` ${V.photoNote(pages)}` : ''}${redo ? ` · 글자·얼굴·장면·AI 티 검사에 걸려 다시 만든 사진 ${redo}장(걸린 사진은 자료실에 '쓰지않음'으로 남김)` : ''}${flagged ? ` · ${REDO_MARK} ${flagged}장(다시 만들어도 검사에 걸림)` : ''}`}, ${actor.id})`;
+      ${`${sceneN ? `실제 시설 사진을 참고해 글 장면을 새로 만든 사진 ${sceneN}장${got.length > sceneN ? ` · 글 내용으로 ${got.length - sceneN}장` : ''}으로 빈 사진 칸을 채웠습니다(서버 그리기)` : noRef ? `사진 생성 ${got.length}장(글과 맞는 같은 브랜드 실사가 없어 글 내용으로 ${noRef}장${lookN ? `(그중 현장 사진 참고 ${lookN}장)` : ''}${withRef ? ` · ${f.edit ? '실사 편집' : '실사 참고'} ${withRef}장` : ''})` : `${f.edit ? '실사 편집' : '실사 참고 생성'} ${got.length}장`}으로 빈 사진 칸을 채웠습니다(서버 그리기)${bodyJobs.length ? ` · 블로그 본문 사진 ${bodyJobs.length}장` : ''}${pageJobs.length ? ` ${V.photoNote(pages)}` : ''}${redo ? ` · 글자·얼굴·장면·AI 티 검사에 걸려 다시 만든 사진 ${redo}장(걸린 사진은 자료실에 '쓰지않음'으로 남김)` : ''}${flagged ? ` · ${REDO_MARK} ${flagged}장(다시 만들어도 검사에 걸림)` : ''}`}, ${actor.id})`;
     const quality = { ...q, ...(pageJobs.length ? { pages } : {}), visual, fill: done, issues: ps.issues, passed: ps.passed, ...(q.report ? { report: { ...q.report, v } } : {}) };
     await tx`update mkt_contents set current_version = ${v}, status = ${ps.status}, quality = ${tx.json(quality as never)}, reminded_at = null, updated_at = now() where id = ${c.id}`;
     return true;
@@ -469,6 +531,29 @@ async function applyFill(c: Row, f: Fill, actor: SessionUser): Promise<Fill> {
 async function retryJob(c: Row, f: Fill, j: FillJob, ck: FillCheck): Promise<true | string> {
   const r = await ready();
   if (!r) return NOT_READY;
+  if (j.gm) { // #260 고른 편집 모델 칸 — 같은 참고 사진으로, 걸린 까닭을 덧붙여 다시
+    const gm = asGenModel(j.model); const src = j.ref ?? j.look ?? null;
+    if (!gm || !src) return '다시 만들 모델·참고 사진을 찾지 못했습니다';
+    const per = j.per ?? (await editPer(r, gm));
+    if (!(await budgetFor(c.tenant, per, 1))) return limitReason(c.tenant);
+    try {
+      const [lf] = await db()<{ vision: any }[]>`select vision from library_files where id = ${src} and tenant = ${c.tenant} and deleted_at is null`;
+      if (!lf) return '참고 사진이 지워져 다시 만들지 않음';
+      const { facesToHide } = await import('./mktPhotos');
+      const mask = lf.vision?.faces ? facesToHide(lf.vision) : [];
+      if (lf.vision?.faces && !mask.length) return '참고 사진 얼굴 자리를 몰라 다시 만들지 않음';
+      const cap = j.ref ? String(lf.vision?.caption ?? '') : lookCaption({ caption: String(lf.vision?.caption ?? ''), scene: String(lf.vision?.scene ?? '') });
+      const url = await refUrl(r.H, c.tenant, src, new Map(), mask);
+      const s = await (await import('./mktAuto')).settingsOf(c.tenant);
+      const prompt = genPrompt({ topic: j.topic ?? '', post: c.title.replace(/^\s*\[시험\]\s*/, ''), refCaption: cap, people: !!s.allow_generated_people, mode: 'scene', retry: ck.why, tries: (j.tries ?? 0) + 1, own: j.own, masked: !!mask.length,
+        style: (await (await import('./mktReference')).brandRefStyle(c.tenant, c.brand_id).catch(() => null))?.line, place: await placeOf(c.brand_id) });
+      const sub = await r.H.hfSubmitRaw(gm, editBody(gm, prompt, url, nearestAspect(aspectOf(c, j.slot), EDIT_MODELS[gm].aspects)), uuidOf(`fill:${c.id}:v${f.v}:${j.slot}:${gm}:r${(j.tries ?? 0) + 1}`));
+      if (!sub.ok) return sub.error.slice(0, 120);
+      Object.assign(j, { requestId: sub.requestId, statusUrl: sub.statusUrl, status: 'queued', tries: (j.tries ?? 0) + 1, at: new Date().toISOString(), per });
+      delete j.error;
+      return true;
+    } catch (e: any) { return String(e?.message ?? e).slice(0, 120); }
+  }
   let ref = j.ref ?? null; if (!ck.scene && ref && r.t) ref = null;
   if (!ref && !r.t) return NO_TEXT_MODEL;
   // #229 현장 참고 사진: 장면이 글과 달랐거나, 얼굴을 가려 넘겼는데 얼굴이 나왔으면 다시 만들 때는 참고 사진 없이 글로만
@@ -485,7 +570,7 @@ async function retryJob(c: Row, f: Fill, j: FillJob, ck: FillCheck): Promise<tru
     const url = ref ? await refUrl(r.H, c.tenant, ref, new Map()) : look ? await refUrl(r.H, c.tenant, look, new Map(), mask) : null;
     const lk = look && lf ? { caption: String(lf.vision?.caption ?? ''), scene: String(lf.vision?.scene ?? '') } : null;
     const sub = await r.H.hfSubmit({ kind: 'image', model: mdl.id, negative: NEGATIVE, aspect: aspectOf(c, j.slot), idempotencyKey: uuidOf(`fill:${c.id}:v${f.v}:${j.slot}:r${(j.tries ?? 0) + 1}`),
-      prompt: genPrompt({ topic: j.topic ?? '', post: c.title.replace(/^\s*\[시험\]\s*/, ''), refCaption: rf?.caption ?? (lk ? lookCaption(lk) : ''), people: !!s.allow_generated_people, mode: ref ? (r.edit ? 'edit' : 'fill') : lk ? 'look' : 'text', retry: ck.why, tries: (j.tries ?? 0) + 1, own: j.own, masked: !!mask.length, style: ref && r.edit ? undefined : (await (await import('./mktReference')).brandRefStyle(c.tenant, c.brand_id).catch(() => null))?.line }),
+      prompt: genPrompt({ topic: j.topic ?? '', post: c.title.replace(/^\s*\[시험\]\s*/, ''), refCaption: rf?.caption ?? (lk ? lookCaption(lk) : ''), people: !!s.allow_generated_people, mode: ref ? (r.edit ? 'edit' : 'fill') : lk ? 'look' : 'text', retry: ck.why, tries: (j.tries ?? 0) + 1, own: j.own, masked: !!mask.length, style: ref && r.edit ? undefined : (await (await import('./mktReference')).brandRefStyle(c.tenant, c.brand_id).catch(() => null))?.line, place: await placeOf(c.brand_id) }),
       ...(ref && url ? { ref: { field: r.m.ref, url } } : lk && url ? { ref: { field: r.H.lookField(mdl.id)!, url, weight: LOOK_WEIGHT } } : {}) });
     if (!sub.ok) return sub.error.slice(0, 120);
     Object.assign(j, { requestId: sub.requestId, statusUrl: sub.statusUrl, status: 'queued', ref, look: lk ? look : null, lookMask: !!(lk && mask.length), tries: (j.tries ?? 0) + 1, at: new Date().toISOString(), model: mdl.id, per });
@@ -517,17 +602,19 @@ async function pollFill(c: Row): Promise<Fill> {
         const lookOn = !j.ref && !!j.look;
         const [lf] = lookOn ? await sql<{ title: string }[]>`select coalesce(nullif(title, ''), file_name) as title from library_files where id = ${j.look!}` : [];
         const where = j.slot === 'cover' ? '표지' : c.channel === 'blog' ? `본문 사진 ${(j.slot as number) + 1}` : `${(j.slot as number) + 2}장`;
-        const edit = !!(f.edit && j.ref); // #227 실사를 고쳐 쓴 사진
-        const desc = edit ? `실사 편집 — 원본: ${rf?.title ?? '같은 브랜드 실사'}` : j.ref ? `실사 참고 생성 — 참고: ${rf?.title ?? '같은 브랜드 실사'}`
+        const edit = !!(f.edit && j.ref && !j.gm); // #227 실사를 고쳐 쓴 사진
+        const scene = !!j.gm; // #260 그 브랜드 실제 시설 사진을 참고 이미지로 넣어 글 장면을 새로
+        const desc = scene ? `실제 시설 사진 참고 새 장면 — 참고: ${j.ref ? rf?.title ?? '같은 브랜드 실사' : j.lookTeam ? '부서·팀 자료 현장 사진' : lf?.title ?? '같은 브랜드 실사'}${j.lookMask ? '(얼굴 가려 넘김)' : ''}`
+          : edit ? `실사 편집 — 원본: ${rf?.title ?? '같은 브랜드 실사'}` : j.ref ? `실사 참고 생성 — 참고: ${rf?.title ?? '같은 브랜드 실사'}`
           : lookOn ? `현장 사진 참고 생성 — 글과 맞는 같은 브랜드 실사가 없어 글 내용으로, 참고: ${j.lookTeam ? '부서·팀 자료 현장 사진' : lf?.title ?? '현장 사진'}${j.lookMask ? '(얼굴 가려 넘김)' : ''}`
           : '실사풍 생성 — 글과 맞는 같은 브랜드 실사가 없어 글 내용으로'; // #225 · #227
         const model = j.model ?? f.model ?? null; const per = j.per ?? f.per ?? 0;
-        const g = await saveGen(actor, st.urls[0], { title: `${brand ? `${brand} ` : ''}${c.title.replace(/^\s*\[시험\]\s*/, '').slice(0, 30)} ${where} — AI ${edit ? '편집(실사)' : `생성(${j.ref ? '실사 참고' : lookOn ? '현장 참고' : '글 내용'})`}`,
-          tags: ['AI 생성', ...(edit ? ['실사 편집'] : []), j.ref ? '실사 참고' : '글로 생성', ...(lookOn ? ['현장 참고'] : []), '글자없음', ...(brand ? [brand] : [])], description: desc, aspect: aspectOf(c, j.slot),
-          meta: { gen: { kind: 'fill', ref: j.ref, contentId: c.id, slot: j.slot, model, ...(edit ? { edit: true } : {}), ...(j.tries ? { tries: j.tries } : {}),
+        const g = await saveGen(actor, st.urls[0], { title: `${brand ? `${brand} ` : ''}${c.title.replace(/^\s*\[시험\]\s*/, '').slice(0, 30)} ${where} — AI ${edit ? '편집(실사)' : scene ? '생성(실제 시설 참고 새 장면)' : `생성(${j.ref ? '실사 참고' : lookOn ? '현장 참고' : '글 내용'})`}`,
+          tags: ['AI 생성', ...(edit ? ['실사 편집'] : []), j.ref || scene ? '실사 참고' : '글로 생성', ...(scene ? ['새 장면'] : []), ...(lookOn ? ['현장 참고'] : []), '글자없음', ...(brand ? [brand] : [])], description: desc, aspect: aspectOf(c, j.slot),
+          meta: { gen: { kind: 'fill', ref: j.ref, contentId: c.id, slot: j.slot, model, ...(edit ? { edit: true } : {}), ...(scene ? { scene: true } : {}), ...(j.tries ? { tries: j.tries } : {}),
             ...(lookOn ? { look: j.look, ...(j.lookTeam ? { lookTeam: true } : {}), ...(j.lookMask ? { lookMask: true } : {}) } : {}) } } });
         await sql`insert into mkt_credit_ledger (tenant, content_id, version, kind, credits, note, created_by, title) values (${c.tenant}, ${c.id}, ${f.v}, 'generate_image', ${per},
-          ${`${edit ? '실사 편집' : j.ref ? '실사 참고 생성' : lookOn ? '현장 사진 참고 생성' : '실사풍 생성'}(${where})${j.tries ? ' — 다시 만듦' : ''}`}, ${actor.id}, ${c.title})`;
+          ${`${scene ? '실제 시설 사진 참고 새 장면' : edit ? '실사 편집' : j.ref ? '실사 참고 생성' : lookOn ? '현장 사진 참고 생성' : '실사풍 생성'}(${where})${j.tries ? ' — 다시 만듦' : ''}`}, ${actor.id}, ${c.title})`;
         // #227(대표 12/05 정정): 붙이기 전 자동 검사 — 글자·QR·로고 모양, 얼굴, 말이 안 되는 물체·구조, 앞쪽에 낀 손·물체, AI 티(매끈함·색 보정), 장면 다름
         //  #235: 걸리면 MAX_RETRY(1)번만 다시 만들고(걸린 사진은 자료실에 '쓰지않음'), 장면이 글과 다르면 다시 만들지 않음 ·
         //  끝까지 걸리면 붙이지 않고 칸을 비워 둠(작업 상태 failed · 까닭은 error)
@@ -557,6 +644,161 @@ async function pollFill(c: Row): Promise<Fill> {
   if (!actor) return saveFill(c.id, { ...f, status: 'failed', reason: '저장할 계정이 없습니다' });
   const out = await applyFill(c, f, actor);
   return out.status === 'done' ? out : saveFill(c.id, out);
+}
+
+/** #260 ① 모델 비교(데스크톱 12/09 '같은 지시문으로 2~3개 모델 1장씩 나란히'): 한 칸(기본 첫 빈 칸)·같은 장면·같은 참고 사진으로 모델마다 1장 — 시안에는 붙이지 않고
+ *  자료실 «마케팅/AI 생성 비교»에 '쓰지않음'으로(사진 고르기에 안 들어감) · 결과는 quality.genCompare(상세 창에 나란히) · 한도·원장은 빈 칸 채우기와 같음 */
+export const CMP_FOLDER = '마케팅/AI 생성 비교';
+export const CMP_MAX = 3;
+type CmpJob = { model: string; requestId: string; statusUrl: string; status: string; per: number; fileId?: string; error?: string; check?: string; ok?: boolean; at?: string };
+export type GenCompare = { v: number; slot: Slot; topic: string; ref: string | null; refKind: 'real' | 'look' | null; at: string; by: string; status: 'generating' | 'done' | 'failed'; jobs: CmpJob[]; credits?: number; reason?: string };
+const saveCmp = (id: string, g: GenCompare) => db()`update mkt_contents set quality = jsonb_set(coalesce(quality, '{}'::jsonb), '{genCompare}', ${db().json(g as never)}::jsonb), updated_at = now() where id = ${id}`;
+const slotName = (c: { channel: string }, x: Slot) => (x === 'cover' ? '표지' : c.channel === 'blog' ? `본문 사진 ${x + 1}` : `${x + 2}장`);
+const CMP_DEFAULT: EditModel[] = ['bytedance/seedream/v5.0/pro/edit', 'kling-image/v4.0/edit'];
+
+async function startCompare(u: SessionUser, c: Row, o: { models?: unknown; slot?: unknown }): Promise<GenCompare> {
+  const r = await ready(); if (!r) throw badRequest(NOT_READY);
+  const sql = db(); const V = await import('./mktAutoVisual'); const q = c.quality ?? {};
+  if ((await V.photoRule(c.tenant, c.brand_id)).src === 'screen') throw badRequest(SCREEN_NO_GEN);
+  const [b] = c.brand_id ? await sql<{ feed: any }[]>`select feed from mkt_brands where id = ${c.brand_id}` : [];
+  const pages: CardPage[] = Array.isArray(q.pages) ? q.pages : [];
+  const slots = await slotsOf(c, q, V.templateReady(b));
+  const okSlot = (x: unknown): x is Slot => x === 'cover' || (typeof x === 'number' && Number.isInteger(x) && x >= 0 && (c.channel === 'blog' ? x < BLOG_BODY : x < pages.length));
+  const slot: Slot = okSlot(o.slot) ? o.slot : slots[0] ?? 'cover';
+  // 모델: 운영자 모델 표의 '글로 새로 그리는' 모델(지금 기본) + 실사 편집 모델 2개 — 최대 3개
+  const allowed = new Set<string>([...(r.t ? [r.t.id] : []), ...EDIT_MODEL_IDS]);
+  const asked = Array.isArray(o.models) ? [...new Set(o.models.filter((x): x is string => typeof x === 'string'))] : null;
+  if (asked && asked.some((x) => !allowed.has(x))) throw badRequest('비교할 수 없는 모델이 있습니다');
+  let models = (asked?.length ? asked : [...(r.t ? [r.t.id] : []), ...CMP_DEFAULT]).slice(0, CMP_MAX);
+  const [ver] = await sql<{ body: string }[]>`select body from mkt_versions where content_id = ${c.id} and version = ${c.current_version}`;
+  const title = c.title.replace(/^\s*\[시험\]\s*/, '');
+  const topic = slotTopic(c, slot, title, String(ver?.body ?? ''), pages);
+  const place = await placeOf(c.brand_id);
+  // 참고 사진 하나를 모든 모델에 같이: 글과 맞는 같은 브랜드 실사 → 같은 시설 종류 현장 사진 → 이 브랜드 실사 중 글과 가장 가까운 것
+  const pool = await V.photoPool(c);
+  const fit = (await V.refPhotos(c, `${topic} ${c.title}`, pool, { fit: true }))[0];
+  let src: { id: string; caption: string; faces: import('./mktPhotos').FaceBox[]; kind: 'real' | 'look' } | null = fit ? { id: fit.id, caption: fit.caption, faces: [], kind: 'real' } : null;
+  if (!src) { const L = lookIn([topic, title, ...place]); if (L) { const lk = (await V.lookRefs(c, L, await V.lookPool(c)))[0]; if (lk) src = { id: lk.id, caption: lookCaption(lk), faces: lk.faces, kind: 'look' }; } }
+  if (!src) { const any = (await V.refPhotos(c, `${topic} ${c.title}`, pool))[0]; if (any) src = { id: any.id, caption: any.caption, faces: [], kind: 'real' }; }
+  if (!src) models = models.filter((m) => !asGenModel(m));
+  if (!models.length) throw badRequest('참고할 실제 시설 사진이 없어 비교하지 못했습니다 — 자료실에 이 브랜드 시설 사진을 올려 주세요');
+  const perOf = async (m: string) => { const e = asGenModel(m); return e ? editPer(r, e) : Number(r.t?.credits) || 0; };
+  const pers = await Promise.all(models.map(perOf));
+  const n = await budgetFor(c.tenant, Math.max(...pers), models.length);
+  if (!n) throw badRequest(await limitReason(c.tenant));
+  const s = await (await import('./mktAuto')).settingsOf(c.tenant);
+  const rstyle = await (await import('./mktReference')).brandRefStyle(c.tenant, c.brand_id).catch(() => null);
+  const own = ownOf(pool.rows, [topic, title, ...place], null);
+  const at = new Date().toISOString(); const cache = new Map<string, string>(); const jobs: CmpJob[] = []; const errors: string[] = [];
+  const url = src ? await refUrl(r.H, c.tenant, src.id, cache, src.faces) : null;
+  for (const [k, m] of models.slice(0, n).entries()) {
+    try {
+      const e = asGenModel(m); const key = uuidOf(`cmp:${c.id}:v${c.current_version}:${slot}:${m}:${at}`);
+      const sub = e
+        ? await r.H.hfSubmitRaw(e, editBody(e, genPrompt({ topic, post: title, refCaption: src!.caption, people: !!s.allow_generated_people, mode: 'scene', own, masked: !!src!.faces.length, style: rstyle?.line, place }), url!, nearestAspect(aspectOf(c, slot), EDIT_MODELS[e].aspects)), key)
+        : await r.H.hfSubmit({ kind: 'image', model: m, negative: NEGATIVE, aspect: aspectOf(c, slot), idempotencyKey: key,
+          prompt: genPrompt({ topic, post: title, refCaption: src?.caption ?? '', people: !!s.allow_generated_people, mode: src && url && r.H.lookField(m) ? 'look' : 'text', own, masked: !!src?.faces.length, style: rstyle?.line, place }),
+          ...(src && url && r.H.lookField(m) ? { ref: { field: r.H.lookField(m)!, url, weight: LOOK_WEIGHT } } : {}) });
+      if (sub.ok) jobs.push({ model: m, requestId: sub.requestId, statusUrl: sub.statusUrl, status: 'queued', per: pers[k], at });
+      else errors.push(sub.error.slice(0, 120));
+    } catch (err: any) { errors.push(String(err?.message ?? err).slice(0, 120)); }
+  }
+  const g: GenCompare = { v: c.current_version, slot, topic, ref: src?.id ?? null, refKind: src?.kind ?? null, at, by: u.id, status: jobs.length ? 'generating' : 'failed', jobs,
+    ...(jobs.length ? {} : { reason: `요청이 실패했습니다 — ${errors.join(' / ').slice(0, 200)}` }) };
+  await saveCmp(c.id, g);
+  await audit(sql, u.id, 'mkt.photo_compare', 'mkt_content', c.id, { slot, models: jobs.map((j) => j.model), ref: g.ref }).catch(() => {});
+  return g;
+}
+
+async function pollCompare(c: Row): Promise<GenCompare | null> {
+  const cur = c.quality?.genCompare as GenCompare | undefined; if (!cur || cur.status !== 'generating') return cur ?? null;
+  const g: GenCompare = JSON.parse(JSON.stringify(cur)); const sql = db();
+  const H = await import('./higgsfield'); const V = await import('./mktAutoVisual');
+  const [b] = c.brand_id ? await sql<{ name: string }[]>`select name from mkt_brands where id = ${c.brand_id}` : [];
+  const brand = String(b?.name ?? '').replace(/^\s*\[시험\]\s*/, '').trim();
+  const where = slotName(c, g.slot); let actor: SessionUser | null = null;
+  for (const [k, j] of g.jobs.entries()) {
+    if (TERMINAL.has(j.status)) continue;
+    const old = Date.now() - new Date(j.at ?? g.at).getTime() > TIMEOUT_MIN * 60000;
+    const st = await H.hfStatus(j.requestId, j.statusUrl);
+    if (!st.ok) { if (!st.retry || old) { j.status = st.retry ? 'timeout' : 'failed'; j.error = st.error; } continue; }
+    if (st.status === 'completed') {
+      try {
+        if (!st.urls[0]) throw new Error('완료됐지만 결과 주소가 없음');
+        actor ??= await V.actorOf(c); if (!actor) throw new Error('저장할 계정이 없습니다');
+        const f = await saveGen(actor, st.urls[0], { title: `${brand ? `${brand} ` : ''}${c.title.replace(/^\s*\[시험\]\s*/, '').slice(0, 30)} ${where} — 비교 후보 ${k + 1}`, folder: CMP_FOLDER,
+          tags: ['AI 생성', '모델 비교', '쓰지않음', ...(brand ? [brand] : [])], description: `사진 모델 비교 후보 ${k + 1} — 같은 장면·같은 참고 사진(시안에는 붙이지 않음)`, aspect: aspectOf(c, g.slot),
+          meta: { gen: { kind: 'compare', model: j.model, contentId: c.id, slot: g.slot, ref: g.ref } } });
+        await sql`insert into mkt_credit_ledger (tenant, content_id, version, kind, credits, note, created_by, title) values (${c.tenant}, ${c.id}, ${g.v}, 'generate_image', ${j.per}, ${`사진 모델 비교 생성(${where})`}, ${actor.id}, ${c.title})`;
+        const ck = await fillCheck(c.tenant, actor.id, f.data, g.topic);
+        if (ck) { await sql`update library_files set meta = jsonb_set(coalesce(meta, '{}'::jsonb), '{gen,check}', ${sql.json(ck as never)}::jsonb) where id = ${f.id}`; j.ok = ck.ok; j.check = ck.ok ? '검사 통과' : ck.why.slice(0, 160); }
+        j.fileId = f.id; j.status = 'completed';
+      } catch (e: any) { j.status = 'failed'; j.error = String(e?.message ?? e).slice(0, 200); }
+    } else if (H.HF_TERMINAL.has(st.status)) { j.status = st.status; j.error = st.error ?? `생성 ${st.status}`; }
+    else if (old) { j.status = 'timeout'; j.error = `${TIMEOUT_MIN}분 안에 끝나지 않음`; }
+    else j.status = st.status;
+  }
+  if (g.jobs.every((j) => TERMINAL.has(j.status))) {
+    g.status = g.jobs.some((j) => j.fileId) ? 'done' : 'failed';
+    g.credits = Math.round(g.jobs.reduce((n, j) => n + (j.fileId ? j.per : 0), 0) * 10) / 10;
+    if (g.status === 'failed') g.reason = '비교 사진을 만들지 못했습니다 — 잠시 뒤 다시 눌러 주세요';
+  }
+  await saveCmp(c.id, g);
+  return g;
+}
+
+/** #260 ③④(데스크톱 12/09 '본문 사진 전부 새로 생성 — 예전 사진은 쓰지않음으로' · '워크인은 본문도 화면 캡처로'): 이 시안에 붙은 AI 사진(빈 칸 생성·예전 생성·AI 보정·제작의뢰실)을
+ *  모두 시안에서 빼고 자료실에 '쓰지않음' → 새 버전(글은 그대로, 표지였으면 표지만 다시 그림). 화면 브랜드(워크인) 블로그는 빈 본문 자리를 글과 낱말이 맞는 화면 캡처로(생성 없음)
+ *  뺄 것도 넣을 것도 없으면 새 버전을 만들지 않음 */
+async function renewFill(u: SessionUser, c: Row): Promise<{ removed: number; shots: number; screen: boolean }> {
+  const sql = db(); const V = await import('./mktAutoVisual');
+  const q = c.quality ?? {}; const vis = q.visual ?? {};
+  const [ver] = await sql<{ body: string; media_ids: string[] }[]>`select body, media_ids from mkt_versions where content_id = ${c.id} and version = ${c.current_version}`;
+  const media = (ver?.media_ids ?? []).map(String);
+  if (!media.length || media[0] !== vis.fileId) throw badRequest('서버가 그린 시안만 다시 채울 수 있습니다');
+  const screen = (await V.photoRule(c.tenant, c.brand_id)).src === 'screen';
+  const blog = c.channel === 'blog';
+  const pages: CardPage[] = Array.isArray(q.pages) ? JSON.parse(JSON.stringify(q.pages)) : [];
+  const coverIds: string[] = [vis.photoId, ...(Array.isArray(vis.photoIds) ? vis.photoIds : [])].filter((x): x is string => typeof x === 'string');
+  const cand = [...new Set([...pages.map((p) => p.photoId), ...coverIds, ...media.slice(1), ...Object.keys(vis.bodyGen ?? {})].filter((x): x is string => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)))];
+  const info = cand.length ? await sql<{ id: string; source: string | null; ai: boolean }[]>`select id::text, source, (source in ('ai_ref', 'ai_retouch') or coalesce(tags, '{}') && array['AI 생성', 'AI 보정', '제작의뢰실']::text[]) as ai
+    from library_files where tenant = ${c.tenant} and id = any(${cand}::uuid[])` : [];
+  const ai = new Set(info.filter((r) => r.ai && r.source !== 'ai').map((r) => r.id)); // source 'ai' = 서버가 그린 시안·도표형 카드(생성 사진 아님)
+  const card = new Set(info.filter((r) => r.source === 'ai').map((r) => r.id));
+  const only = new Set<number>();
+  pages.forEach((p, k) => { if (p.photoId && ai.has(p.photoId)) { delete p.photoId; delete p.gen; delete p.ref; delete p.rel; delete p.fix; delete p.scene; p.need = screen ? 'capture' : 'gen'; only.add(k); } });
+  if (only.size && media.length !== 1 + pages.length) throw badRequest('장 수가 맞지 않아 다시 채우지 못했습니다 — [다시 그리기]로 시안을 새로 그려 주세요');
+  let tail = media.slice(1);
+  if (blog) tail = tail.filter((x) => !ai.has(x));
+  let shots: { id: string; title: string }[] = [];
+  if (blog && screen) { // 워크인 블로그: 빈 본문 자리 = 소제목 단락과 맞는 화면 캡처(없으면 비워 둠 — 아무 캡처나 안 넣음)
+    const real = tail.filter((x) => !card.has(x)); const title = c.title.replace(/^\s*\[시험\]\s*/, '');
+    const topics = Array.from({ length: Math.max(0, BLOG_BODY - real.length) }, (_, k) => blogTopic(title, String(ver?.body ?? ''), real.length + k));
+    shots = await V.blogShots(c, topics, { exclude: new Set([...cand, ...tail]), text: `${title} ${String(ver?.body ?? '').slice(0, 800)}` });
+    tail = [...real, ...shots.map((x) => x.id), ...tail.filter((x) => card.has(x))];
+  }
+  if (!ai.size && !shots.length) return { removed: 0, shots: 0, screen };
+  if (ai.size) await sql`update library_files set tags = array_append(array_remove(coalesce(tags, '{}'), '쓰지않음'), '쓰지않음'),
+    description = left(concat_ws(' · ', nullif(description, ''), '사진 전부 새로 만들며 시안에서 뺌'), 300) where tenant = ${c.tenant} and id = any(${[...ai]}::uuid[])`;
+  if (only.size) { const ids = await V.drawPages(c, pages, { keep: true, actor: u, only }); tail = tail.map((x, k) => (blog ? x : ids[k] || x)); }
+  const coverGen = coverIds.some((x) => ai.has(x));
+  let fileId = media[0]; let photoId: string | null = vis.photoId ?? null;
+  let more: NonNullable<Parameters<typeof V.attachVisual>[7]> = { keep: true };
+  let plain = false;
+  if (coverGen) {
+    const d = await V.drawAutoVisual(c, ver?.body ?? '', { actor: u, template: (vis.template as string | undefined) ?? null, exclude: new Set([...ai, ...pages.map((p) => p.photoId).filter((x): x is string => !!x)]), ...(blog && tail.length ? { bodyIds: tail } : {}) });
+    fileId = d.fileId; photoId = d.photoId; plain = d.plain;
+    if (blog && d.bodyIds.length) tail = d.bodyIds;
+    more = { template: d.template, photoIds: d.photoIds, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, screenId: d.screenId, skipped: d.skipped };
+  }
+  const note = `사진 전부 새로 — ${u.name} · AI 사진 ${ai.size}장을 시안에서 뺌(자료실에 '쓰지않음'으로 남김)${coverGen ? ' · 표지 다시 그림' : ''}${only.size ? ` · 장 ${only.size}장 비움` : ''}${shots.length ? ` · 화면 캡처 ${shots.length}장으로 본문 채움(글과 낱말이 맞는 것만·크레딧 0)` : blog && screen ? ' · 글과 맞는 화면 캡처가 없어 본문 자리는 비워 둠' : ''}`;
+  const r = await V.attachVisual(c, fileId, note, u.id, photoId, true, tail, { ...more, tail: true, ...(only.size ? { pages } : {}) });
+  if (!r) throw badRequest('그사이 콘텐츠가 바뀌었습니다 — 새로 고쳐 다시');
+  if (more.keep && vis.bodyGen && typeof vis.bodyGen === 'object')
+    await sql`update mkt_contents set quality = jsonb_set(quality, '{visual,bodyGen}', ${sql.json(Object.fromEntries(Object.entries(vis.bodyGen).filter(([k]) => !ai.has(k))) as never)}::jsonb) where id = ${c.id}`;
+  if (plain && V.plainCoverOf(c)) await (await import('./mktMaterials')).needMaterial(c).catch(() => null);
+  await audit(sql, u.id, 'mkt.photo_fill_renew', 'mkt_content', c.id, { removed: [...ai], shots: shots.map((x) => x.id), version: r.version }).catch(() => {});
+  return { removed: ai.size, shots: shots.length, screen };
 }
 
 /** #621 [AI로 다시 만들기]: 관리자 · 자료실 사진 후보 안의 사진 · AI 설명이 있고 얼굴이 안 보이는 사진만(바깥 서비스로 보내므로) · 한도 안 */
@@ -627,6 +869,8 @@ export async function photoFillTick(o: { tenant?: string; limit?: number; budget
   const gen = await sql<Row[]>`select ${sql.unsafe(COLS)} from mkt_contents c where c.quality->'fill'->>'status' = 'generating' ${tf} order by c.updated_at limit 10`;
   let polled = 0;
   for (const c of gen) { if (Date.now() - t0 > budget) break; await L.withLock(`mktFill:${c.id}`, () => pollFill(c)); polled++; }
+  const cmps = await sql<Row[]>`select ${sql.unsafe(COLS)} from mkt_contents c where c.quality->'genCompare'->>'status' = 'generating' ${tf} order by c.updated_at limit 5`; // #260 모델 비교
+  for (const c of cmps) { if (Date.now() - t0 > budget) break; await L.withLock(`mktCmp:${c.id}`, () => pollCompare(c)); }
   const regens = await sql<any[]>`select id, tenant, coalesce(nullif(title, ''), file_name) as title, tags, meta from library_files where meta->'regen'->>'status' = 'generating' ${o.tenant ? sql`and tenant = ${o.tenant}` : sql``} order by created_at limit 5`;
   for (const f of regens) { if (Date.now() - t0 > budget) break; await L.withLock(`mktRegen:${f.id}`, () => pollRegen(f)); }
   let started = 0; const skipped: Record<string, number> = {};
@@ -665,14 +909,29 @@ export async function fillView(u: SessionUser, c: { id: string; tenant: string; 
   const vis = c.quality?.visual ?? {}; const pages: CardPage[] = Array.isArray(c.quality?.pages) ? c.quality.pages : [];
   const bodyGen = vis.bodyGen && typeof vis.bodyGen === 'object' ? Object.keys(vis.bodyGen).filter((k) => Array.isArray(vis.bodyIds) && vis.bodyIds.map(String).includes(k)).length : 0;
   const gens = (vis.by === 'server' && vis.gen && vis.photoId ? 1 : 0) + pages.filter((p) => p.gen && p.photoId).length + bodyGen; // #227 지금 시안에 붙은 생성 사진 수
-  const where = (x: Slot) => (x === 'cover' ? '표지' : c.channel === 'blog' ? `본문 사진 ${x + 1}` : `${x + 2}장`);
+  const where = (x: Slot) => slotName(c, x);
+  // #260 ③④ 지금 시안에 붙은 AI 사진 전부(빈 칸 생성 표시가 없는 예전 생성·AI 보정·제작의뢰실 사진까지) — [사진 전부 새로]
+  const V = await import('./mktAutoVisual');
+  const screen = vis.by === 'server' ? (await V.photoRule(c.tenant, c.brand_id)).src === 'screen' : false;
+  const [mv] = vis.by === 'server' ? await db()<{ media_ids: string[] }[]>`select media_ids from mkt_versions where content_id = ${c.id} and version = ${c.current_version ?? 0}` : [];
+  const inDraft = [...new Set([...(mv?.media_ids ?? []).slice(1).map(String), ...pages.map((p) => p.photoId), vis.photoId, ...(Array.isArray(vis.photoIds) ? vis.photoIds : [])].filter((x): x is string => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)))];
+  const [aiRow] = inDraft.length ? await db()<{ n: number }[]>`select count(*)::int as n from library_files where tenant = ${c.tenant} and id = any(${inDraft}::uuid[]) and coalesce(source, '') <> 'ai'
+    and (source in ('ai_ref', 'ai_retouch') or coalesce(tags, '{}') && array['AI 생성', 'AI 보정', '제작의뢰실']::text[])` : [];
+  const ai = Number(aiRow?.n ?? 0);
+  const g = c.quality?.genCompare as GenCompare | undefined; const internals = seesInternals(u);
+  const open = vis.by === 'server' && ['pending', 'changes'].includes(c.status);
   return { status: f?.status ?? null, reason: f?.reason ?? null, total: f?.jobs?.length ?? 0, made: (f?.jobs ?? []).filter((j) => j.fileId).length, credits: f?.credits ?? null, by: f?.by ?? null,
     empty, canStart: isAdmin(u) && !busy && empty > 0 && ['pending', 'changes'].includes(c.status),
     // #227 예전에 '다시 만들기 필요'로 붙은 칸(#235 부터는 새로 생기지 않음) · [생성 사진 빼고 다시 채우기]
     edit: f ? !!f.edit : !!(await ready())?.edit, flagged: (f?.jobs ?? []).filter((j) => j.flag && j.fileId).map((j) => ({ where: where(j.slot), why: j.flag! })), gens,
     canRedo: isAdmin(u) && !busy && gens > 0 && vis.by === 'server' && ['pending', 'changes'].includes(c.status),
+    ai, screen, canRenew: isAdmin(u) && !busy && open && (ai > 0 || (screen && c.channel === 'blog' && empty > 0)),
+    canCompare: isAdmin(u) && open && !screen && g?.status !== 'generating' && !!(await ready()),
+    compare: g ? { status: g.status, where: where(g.slot), topic: g.topic, credits: g.credits ?? null, reason: g.reason ?? null, refKind: g.refKind,
+      items: g.jobs.map((j, k) => ({ label: internals ? (EDIT_MODELS[j.model as EditModel]?.label ?? j.model) : `후보 ${k + 1}`, status: j.status, fileId: j.fileId ?? null, check: j.check ?? null, ok: j.ok ?? null })) } : null,
     // #602 모델·요청 오류 원문은 슈퍼관리자·우리 회사만
-    ...(seesInternals(u) && f ? { detail: { model: [...new Set((f.jobs ?? []).map((j) => j.model).filter(Boolean))].join(' · ') || (f.model ?? null), /* #234-2 칸마다 실제로 쓴 모델 */ error: f.error ?? null, jobs: (f.jobs ?? []).map((j) => ({ slot: j.slot, status: j.status, model: j.model ?? null, error: j.error ?? null })) } } : {}) };
+    ...(internals && b?.feed?.genModel ? { genModel: EDIT_MODELS[b.feed.genModel as EditModel]?.label ?? null } : {}),
+    ...(internals && f ? { detail: { model: [...new Set((f.jobs ?? []).map((j) => j.model).filter(Boolean))].join(' · ') || (f.model ?? null), /* #234-2 칸마다 실제로 쓴 모델 */ error: f.error ?? null, jobs: (f.jobs ?? []).map((j) => ({ slot: j.slot, status: j.status, model: j.model ?? null, error: j.error ?? null })) } } : {}) };
 }
 
 /**
@@ -732,15 +991,45 @@ async function redoFill(u: SessionUser, c: Row): Promise<number> {
 }
 
 /** 관리자 [빈 칸 생성으로 채우기]·[다시 확인] — 회사 설정과 상관없이 이 글만(한도는 그대로) · #227 [생성 사진 빼고 다시 채우기](redo) */
-export async function fillAction(u: SessionUser, id: string, action: 'start' | 'check' | 'redo') {
+export type FillOpts = { model?: unknown; all?: unknown; models?: unknown; slot?: unknown };
+export async function fillAction(u: SessionUser, id: string, action: 'start' | 'check' | 'redo' | 'renew' | 'compare', o: FillOpts = {}) {
   await assertSpace(u, 'marketing');
   if (!isAdmin(u)) throw forbidden('빈 칸 생성은 관리자만 할 수 있습니다');
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound('콘텐츠를 찾을 수 없습니다');
   const sql = db(); const L = await import('./later');
   const [c] = await sql<Row[]>`select ${sql.unsafe(COLS)} from mkt_contents c where c.id = ${id} and c.tenant = ${tenantOf(u)}`;
   if (!c) throw notFound('콘텐츠를 찾을 수 없습니다');
-  let removed: number | null = null; let skip: string | null = null;
-  if (action === 'check') { if (c.quality?.fill?.status === 'generating') await L.withLock(`mktFill:${c.id}`, () => pollFill(c)); }
+  let removed: number | null = null; let skip: string | null = null; let shots: number | null = null;
+  if (o.model != null && o.model !== '' && !asGenModel(o.model)) throw badRequest('쓸 수 없는 생성 모델입니다');
+  const model = asGenModel(o.model); const all = o.all === true;
+  const open = () => {
+    if (!['pending', 'changes'].includes(c.status)) throw badRequest('승인 대기·수정 요청 글만 채울 수 있습니다');
+    if (c.quality?.visual?.by !== 'server') throw badRequest('서버가 그린 시안만 채울 수 있습니다');
+  };
+  if (action === 'check') {
+    if (c.quality?.fill?.status === 'generating') await L.withLock(`mktFill:${c.id}`, () => pollFill(c));
+    if (c.quality?.genCompare?.status === 'generating') { const [x] = await sql<Row[]>`select ${sql.unsafe(COLS)} from mkt_contents c where c.id = ${id}`; await L.withLock(`mktCmp:${c.id}`, () => pollCompare(x)); }
+  } else if (action === 'compare') { // #260 ① 같은 지시문·같은 참고 사진으로 모델마다 1장(시안에는 안 붙임)
+    open();
+    if (c.quality?.genCompare?.status === 'generating') throw badRequest('이미 비교 사진을 만드는 중입니다');
+    const out = await L.withLock(`mktCmp:${c.id}`, () => startCompare(u, c, { models: o.models, slot: o.slot }));
+    if ('busy' in out) throw badRequest('이미 비교 사진을 만드는 중입니다');
+    if (out.status === 'failed') throw badRequest(out.reason ?? '비교 사진 요청이 실패했습니다');
+  } else if (action === 'renew') { // #260 ③④ 사진 전부 새로(예전 AI 사진은 '쓰지않음') — 워크인 블로그는 화면 캡처로
+    open();
+    if (c.quality?.fill?.status === 'generating') throw badRequest('이미 생성 중입니다');
+    const out = await L.withLock(`mktFill:${c.id}`, async () => {
+      const r = await renewFill(u, c);
+      if (r.screen) return { n: r.removed, shots: r.shots, skip: null };
+      const [x] = await sql<Row[]>`select ${sql.unsafe(COLS)} from mkt_contents c where c.id = ${id}`;
+      const f = await startFill({ ...x, quality: { ...(x.quality ?? {}), fill: undefined } }, 'manual', { model, all });
+      if (f.status === 'generating') await audit(sql, u.id, 'mkt.photo_fill', 'mkt_content', c.id, { slots: (f.jobs ?? []).map((j) => j.slot), renew: true, ...(model ? { model } : {}) }).catch(() => {});
+      if (f.status === 'skipped') await sql`update mkt_contents set quality = quality - 'fill' where id = ${c.id}`;
+      return { n: r.removed, shots: r.shots, skip: f.status === 'generating' ? null : f.reason ?? (f.status === 'none' ? '채울 빈 칸이 없습니다' : null) };
+    });
+    if ('busy' in out) throw badRequest('이미 생성 중입니다');
+    removed = out.n; shots = out.shots; skip = out.skip;
+  }
   else if (action === 'redo') {
     if (!['pending', 'changes'].includes(c.status)) throw badRequest('승인 대기·수정 요청 글만 다시 채울 수 있습니다');
     if (c.quality?.visual?.by !== 'server') throw badRequest('서버가 그린 시안만 다시 채울 수 있습니다');
@@ -748,7 +1037,7 @@ export async function fillAction(u: SessionUser, id: string, action: 'start' | '
     const out = await L.withLock(`mktFill:${c.id}`, async () => {
       const n = await redoFill(u, c);
       const [x] = await sql<Row[]>`select ${sql.unsafe(COLS)} from mkt_contents c where c.id = ${id}`;
-      const f = await startFill({ ...x, quality: { ...(x.quality ?? {}), fill: undefined } }, 'manual');
+      const f = await startFill({ ...x, quality: { ...(x.quality ?? {}), fill: undefined } }, 'manual', { model, all });
       if (f.status === 'generating') await audit(sql, u.id, 'mkt.photo_fill', 'mkt_content', c.id, { slots: (f.jobs ?? []).map((j) => j.slot), redo: true }).catch(() => {});
       // 준비 안 됨·한도는 기록되지 않음 — 예전 '채움 완료' 기록을 지워 정기 실행이 다시 보게 하고 까닭은 화면에
       if (f.status === 'skipped') await sql`update mkt_contents set quality = quality - 'fill' where id = ${c.id}`;
@@ -760,11 +1049,11 @@ export async function fillAction(u: SessionUser, id: string, action: 'start' | '
     if (!['pending', 'changes'].includes(c.status)) throw badRequest('승인 대기·수정 요청 글만 채울 수 있습니다');
     if (c.quality?.visual?.by !== 'server') throw badRequest('서버가 그린 시안만 채울 수 있습니다');
     if (c.quality?.fill?.status === 'generating') throw badRequest('이미 생성 중입니다');
-    const r = await L.withLock(`mktFill:${c.id}`, () => startFill({ ...c, quality: { ...(c.quality ?? {}), fill: undefined } }, 'manual'));
+    const r = await L.withLock(`mktFill:${c.id}`, () => startFill({ ...c, quality: { ...(c.quality ?? {}), fill: undefined } }, 'manual', { model, all }));
     if ('busy' in r) throw badRequest('이미 생성 중입니다');
     if (r.status === 'skipped' && r.reason) throw badRequest(r.reason);
     if (r.status === 'generating') await audit(sql, u.id, 'mkt.photo_fill', 'mkt_content', c.id, { slots: (r.jobs ?? []).map((j) => j.slot) }).catch(() => {});
   }
   const [n] = await sql<Row[]>`select ${sql.unsafe(COLS)} from mkt_contents c where c.id = ${id}`;
-  return { ...(await fillView(u, n)), ...(removed !== null ? { removed, ...(skip ? { skip } : {}) } : {}) };
+  return { ...(await fillView(u, n)), ...(removed !== null ? { removed, ...(shots ? { shots } : {}), ...(skip ? { skip } : {}) } : {}) };
 }

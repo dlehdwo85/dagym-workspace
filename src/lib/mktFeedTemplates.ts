@@ -64,6 +64,9 @@ export const feedInput = z.object({
   /** 12/03 17:30 데스크톱 (가)(나): [보정본으로 다시 만들기] '브랜드 키트대로'의 보정 모델(비면 Qwen) · 강하게 보정을 2단계(지울 것 먼저 지운 뒤 광고 리뉴얼(강))로 */
   retouchModel: z.enum(EDIT_MODEL_IDS).nullable().optional(),
   retouchTwoStep: z.boolean().nullable().optional(),
+  /** #260(대표 12/09 '지금 생성된 사진들 실사랑 거리가 너무 멉니다' · '레퍼런스를 넣어 새로'): 빈 칸 생성 모델 — 비면 예전 그대로(맞는 실사 편집 · 없으면 Ideogram 4 글로 새로),
+   *  고르면 모든 칸을 그 편집 모델로 '그 브랜드 실제 시설 사진을 참고 이미지로 넣어 글 장면을 새로'(Seedream·Kling·Qwen·Grok) */
+  genModel: z.enum(EDIT_MODEL_IDS).nullable().optional(),
   /** #223 C(데스크톱 12/04 '광고에 쓸 사진은 사람이 고른 것만이 기본값'): approved = [광고에 씀]으로 고른 사진·[쓸 만함] 보정본·실사 참고 생성 사진만(기본) · auto = 예전처럼 자료실 전체에서 AI 가 고름 */
   photoPick: z.enum(['approved', 'auto']).nullable().optional(),
 });
@@ -73,7 +76,7 @@ export function normalizeFeed(i: FeedStored): FeedStored {
   const templates = TEMPLATE_IDS.filter((t) => (i.templates ?? []).includes(t));
   const palette = Object.fromEntries(Object.entries(i.palette ?? {}).filter(([, v]) => !!v).map(([k, v]) => [k, String(v).toUpperCase()]));
   return { style: i.style ?? null, templates, palette, header: i.header || null, contact: i.contact || null, kicker: i.kicker || null, ...(i.hideBrands ? { hideBrands: true } : {}), ...(i.photoUse && i.photoUse !== 'original' ? { photoUse: i.photoUse } : {}),
-    ...(i.retouchModel ? { retouchModel: i.retouchModel } : {}), ...(i.retouchTwoStep ? { retouchTwoStep: true } : {}), ...(i.photoPick ? { photoPick: i.photoPick } : {}) };
+    ...(i.retouchModel ? { retouchModel: i.retouchModel } : {}), ...(i.retouchTwoStep ? { retouchTwoStep: true } : {}), ...(i.genModel ? { genModel: i.genModel } : {}), ...(i.photoPick ? { photoPick: i.photoPick } : {}) };
 }
 
 export type Kit = { style: StyleId | null; templates: TemplateId[]; bg: string; bg2: string; accent: string; text: string; header: string; contact: string; kicker: string; from: D.ColorFrom | null; hideBrands?: boolean };

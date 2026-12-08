@@ -4,7 +4,7 @@ import { api } from '@/components/client';
 import { Button, cx, inputCls, toast } from '@/components/ui';
 import { EDIT_MODELS } from '@/lib/mktEditModels';
 
-export type Feed = { style?: string | null; templates?: string[]; palette?: { bg?: string | null; bg2?: string | null; accent?: string | null; text?: string | null } | null; header?: string | null; contact?: string | null; kicker?: string | null; hideBrands?: boolean | null; photoUse?: 'original' | 'retouch' | 'new' | null; retouchModel?: string | null; retouchTwoStep?: boolean | null; photoPick?: 'approved' | 'auto' | null };
+export type Feed = { style?: string | null; templates?: string[]; palette?: { bg?: string | null; bg2?: string | null; accent?: string | null; text?: string | null } | null; header?: string | null; contact?: string | null; kicker?: string | null; hideBrands?: boolean | null; photoUse?: 'original' | 'retouch' | 'new' | null; retouchModel?: string | null; retouchTwoStep?: boolean | null; genModel?: string | null; photoPick?: 'approved' | 'auto' | null };
 export type FeedCatalog = { templates: { id: string; label: string; desc: string; need: string | null }[]; styles: { id: string; label: string; templates: string[] }[] };
 type Draw = { color: string | null; from: 'feed' | 'video' | 'brand' | 'company' | null };
 type Shot = { template: string; label: string; desc: string; note: string | null; src: string };
@@ -15,7 +15,7 @@ const PALETTE = [['bg', '바탕'], ['bg2', '보조'], ['accent', '포인트'], [
  *  틀을 하나 이상 고르고 저장하면 이 브랜드의 정기 자동 시안은 초안 보관 없이 승인함으로 감. 바탕 색은 시안 그림·제작 프롬프트·카드뉴스가 모두 먼저 읽는 한 곳 */
 export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string; name: string; feed?: Feed | null; draw?: Draw | null }; catalog: FeedCatalog; onSaved: () => void }) {
   const init = brand.feed ?? {};
-  const [f, setF] = useState<Feed>({ style: init.style ?? null, templates: init.templates ?? [], palette: { ...(init.palette ?? {}) }, header: init.header ?? '', contact: init.contact ?? '', kicker: init.kicker ?? '', hideBrands: !!init.hideBrands, photoUse: init.photoUse ?? 'original', retouchModel: init.retouchModel ?? '', retouchTwoStep: !!init.retouchTwoStep, photoPick: init.photoPick === 'auto' ? 'auto' : 'approved' });
+  const [f, setF] = useState<Feed>({ style: init.style ?? null, templates: init.templates ?? [], palette: { ...(init.palette ?? {}) }, header: init.header ?? '', contact: init.contact ?? '', kicker: init.kicker ?? '', hideBrands: !!init.hideBrands, photoUse: init.photoUse ?? 'original', retouchModel: init.retouchModel ?? '', retouchTwoStep: !!init.retouchTwoStep, genModel: init.genModel ?? '', photoPick: init.photoPick === 'auto' ? 'auto' : 'approved' });
   const [shots, setShots] = useState<Shot[] | null>(null); const [busy, setBusy] = useState<'' | 'preview' | 'save'>('');
   const pal = f.palette ?? {}; const chosen = new Set(f.templates ?? []);
   const draw = brand.draw ?? { color: null, from: null };
@@ -23,7 +23,7 @@ export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string;
   const pickStyle = (id: string) => { const st = catalog.styles.find((x) => x.id === id); setF({ ...f, style: id || null, templates: st ? st.templates : f.templates }); setShots(null); };
   const toggle = (id: string) => { const n = new Set(chosen); if (n.has(id)) n.delete(id); else n.add(id); setF({ ...f, templates: catalog.templates.map((t) => t.id).filter((x) => n.has(x)) }); setShots(null); };
   const setPal = (k: string, v: string | null) => { setF({ ...f, palette: { ...pal, [k]: v } }); setShots(null); };
-  const payload = () => ({ style: f.style || null, templates: f.templates ?? [], palette: Object.fromEntries(Object.entries(pal).filter(([, v]) => !!v)), header: f.header || null, contact: f.contact || null, kicker: f.kicker || null, hideBrands: !!f.hideBrands, photoUse: f.photoUse && f.photoUse !== 'original' ? f.photoUse : null, retouchModel: f.retouchModel || null, retouchTwoStep: !!f.retouchTwoStep, photoPick: f.photoPick === 'auto' ? 'auto' : null });
+  const payload = () => ({ style: f.style || null, templates: f.templates ?? [], palette: Object.fromEntries(Object.entries(pal).filter(([, v]) => !!v)), header: f.header || null, contact: f.contact || null, kicker: f.kicker || null, hideBrands: !!f.hideBrands, photoUse: f.photoUse && f.photoUse !== 'original' ? f.photoUse : null, retouchModel: f.retouchModel || null, retouchTwoStep: !!f.retouchTwoStep, genModel: f.genModel || null, photoPick: f.photoPick === 'auto' ? 'auto' : null });
   async function preview() {
     setBusy('preview');
     try { const r = await api<{ images: Shot[] }>(`/api/marketing/auto/brands/${brand.id}/feed-preview`, { body: { feed: payload(), all: !(f.templates ?? []).length } }); setShots(r.images); }
@@ -92,6 +92,12 @@ export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string;
           <label className="flex items-center gap-2">
             <input type="checkbox" className="size-4 accent-violet-600" checked={!!f.retouchTwoStep} onChange={(e) => setF({ ...f, retouchTwoStep: e.target.checked })} data-testid="brand-feed-retouch-two-step" />
             <span>강하게 보정은 2단계로(지울 것을 먼저 지운 뒤 광고 리뉴얼(강))</span></label>
+          {/* #260(대표 12/09 '실사랑 거리가 너무 멉니다'): 빈 사진 칸 생성 모델 — 고르면 그 브랜드 실제 시설 사진을 참고 이미지로 넣어 글 장면을 새로 */}
+          <label className="flex flex-wrap items-center gap-2"><span>빈 칸 생성 모델</span>
+            <select className={cx(sm, '!w-auto')} value={f.genModel ?? ''} onChange={(e) => setF({ ...f, genModel: e.target.value })} aria-label={`${brand.name} 빈 칸 생성 모델`} data-testid="brand-feed-gen-model">
+              <option value="">기본(맞는 실사 편집 · 없으면 글로 새로)</option>
+              {Object.entries(EDIT_MODELS).map(([k, v]) => <option key={k} value={k}>{v.label} — 실제 시설 사진 참고</option>)}
+            </select></label>
           <span className="w-full text-ink-3">[보정본으로 다시 만들기]에서 &lsquo;브랜드 키트대로&rsquo;를 고르면 이 모델로 보정합니다. 2단계의 지우기는 Qwen 으로 하고, 소화기를 지운 사진은 &lsquo;연출 컷&rsquo;으로 기록합니다.</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">

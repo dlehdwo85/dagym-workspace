@@ -1257,6 +1257,23 @@ async function matchShots(tenant: string, rows: ShotRow[], o: { brand: string; o
   }
   return out;
 }
+/** #260(데스크톱 12/09 ④ '워크인은 본문도 화면 캡처로'): 블로그 본문 자리(topics — 소제목 단락)마다 그 단락과 낱말이 맞는 화면 캡처 1장 → 남은 자리는 글 전체(text)와 맞는 캡처.
+ *  낱말이 하나도 안 맞으면 넣지 않음(D-29 '내용과 관련 없는 사진은 절대 사용 금지' — 예전처럼 최근 캡처 아무거나 안 씀) · 생성 없음(0크레딧) */
+export async function blogShots(c: Content, topics: string[], o: { exclude?: Set<string>; text?: string } = {}): Promise<{ id: string; title: string }[]> {
+  if (!topics.length) return [];
+  const [b] = c.brand_id ? await db()<{ name: string }[]>`select name from mkt_brands where id = ${c.brand_id}` : [];
+  const brand = (b?.name ?? '').replace(/^\s*\[시험\]\s*/, '').trim();
+  const others = otherBrandNames(await otherBrands(c.tenant, c.brand_id, { site: false })).filter((n) => n !== brand);
+  const rule = await photoRule(c.tenant, c.brand_id);
+  const rows = await shotRows(c.tenant); if (!rows.length) return [];
+  const used = new Set(o.exclude ?? []); const out: { id: string; title: string }[] = [];
+  for (const t of topics) {
+    const [m] = await matchShots(c.tenant, rows, { brand, others, rule, text: t, exclude: used, n: 1 });
+    if (m) { out.push({ id: m.id, title: m.title }); used.add(m.id); }
+  }
+  if (out.length < topics.length && o.text) for (const m of await matchShots(c.tenant, rows, { brand, others, rule, text: o.text, exclude: used, n: topics.length - out.length })) { out.push({ id: m.id, title: m.title }); used.add(m.id); }
+  return out;
+}
 /** #235(대표 12/05 '레퍼런스 보드에 레퍼런스할 업체들 정보 … 참고'): 이 브랜드 분석된 참고 게시물이 가까웠던 우리 틀(많이 나온 순) — 표지 틀 고를 때 같은 쓴 횟수면 먼저 */
 export async function refLayouts(tenant: string, brandId: string | null | undefined): Promise<string[]> {
   if (!brandId) return [];
