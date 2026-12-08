@@ -53,6 +53,23 @@ test('새 회사: 영업·마케팅 잠김 · 서버 막힘 · 관리자 직접 
   assert.deepEqual(au.detail.spaces, ['sales']);
 });
 
+test('#264(대표 12/09) 마케팅 판매 준비 중: 상담 신청은 막고 [열리면 알려 주세요]만 · 운영자에게 출시 알림 신청 · 화면 값', async () => {
+  const v = await T.c.ok('GET', '/api/spaces/consult');
+  assert.deepEqual(v.preparing, ['marketing']);
+  const no = await T.c.req('POST', '/api/spaces/consult', { spaces: ['marketing'], name: '최대표', email: 'ceo@consult-1139.test' });
+  assert.equal(no.status, 400); assert.match(JSON.stringify(no.body), /판매 준비 중/);
+  const n = await T.c.ok('POST', '/api/spaces/consult', { spaces: ['marketing'], name: '최대표', email: 'ceo@consult-1139.test', notify: true });
+  assert.equal(n.already, false);
+  const [row] = await sql`select memo, status from space_consults where id = ${n.id}`;
+  assert.match(row.memo, /^\[출시 알림 신청\]/); assert.equal(row.status, 'requested');
+  assert.equal((await sql`select count(*)::int n from notifications where user_id = ${ctx.ownerId} and title like '출시 알림 신청:%'`)[0].n, 1, '운영자 알림');
+  const again = await T.c.ok('POST', '/api/spaces/consult', { spaces: ['marketing'], name: '최대표', email: 'ceo@consult-1139.test', notify: true });
+  assert.equal(again.already, true, '두 번 눌러도 하나');
+  const v2 = await T.c.ok('GET', '/api/spaces/consult');
+  assert.deepEqual(v2.requested.filter((r) => r.notify).map((r) => r.spaces), [['marketing']]);
+  await sql`delete from space_consults where id = ${n.id}`;
+});
+
 test('우리 회사(default)·검수용 시험 회사는 관리자가 직접 켬 · 직원은 상담 신청 못 함', async () => {
   const v = await ctx.owner.ok('GET', '/api/spaces/consult');
   assert.equal(v.free, true);

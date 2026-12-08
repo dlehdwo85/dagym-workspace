@@ -11,10 +11,12 @@ import { audit } from './log';
 import { notify } from './notifications';
 import { tenantSpaces, type Space } from './spaces';
 import { tenantOf, type SessionUser } from './types';
+import { SALE_LABEL, preparing } from './spaceSale';
 
 export const LOCKABLE = ['sales', 'marketing'] as const;
 export type Lockable = (typeof LOCKABLE)[number];
 const LABEL: Record<Lockable, string> = { sales: '영업', marketing: '마케팅' };
+const NOTIFY_MEMO = '[출시 알림 신청]';
 
 /** 관리자가 직접 공간을 켜도 되는 회사(상담 없이) */
 export async function consultFree(tenant: string, sql: Sql = db()) {
@@ -34,12 +36,14 @@ export async function lockedSpaces(tenant: string, sql: Sql = db()): Promise<Loc
 export async function consultView(u: SessionUser) {
   const sql = db(); const t = tenantOf(u);
   const locked = await lockedSpaces(t, sql);
-  const open = await sql<{ id: string; spaces: string[]; created_at: Date; name: string | null }[]>`
-    select c.id, c.spaces, c.created_at, us.name from space_consults c left join users us on us.id = c.user_id where c.tenant = ${t} and c.status = 'requested' order by c.created_at desc limit 5`;
+  const open = await sql<{ id: string; spaces: string[]; created_at: Date; name: string | null; memo: string | null }[]>`
+    select c.id, c.spaces, c.created_at, us.name, c.memo from space_consults c left join users us on us.id = c.user_id where c.tenant = ${t} and c.status = 'requested' order by c.created_at desc limit 5`;
   const [me] = await sql<{ name: string; email: string; phone: string | null }[]>`select name, email, phone from users where id = ${u.id}`;
   return {
     locked, canRequest: isAdmin(u) && !u.isDemo, free: await consultFree(t, sql),
-    requested: open.map((r) => ({ id: r.id, spaces: r.spaces, at: r.created_at.toISOString(), by: r.name })),
+    // #264 판매 준비 중인 공간(마케팅) — 상담 신청 대신 [열리면 알려 주세요]만
+    preparing: LOCKABLE.filter((s) => preparing(s)),
+    requested: open.map((r) => ({ id: r.id, spaces: r.spaces, at: r.created_at.toISOString(), by: r.name, notify: (r.memo ?? '').startsWith(NOTIFY_MEMO) })),
     contact: isAdmin(u) ? { name: me?.name ?? u.name, email: me?.email ?? u.email, phone: me?.phone ?? '' } : null,
   };
 }
@@ -50,14 +54,22 @@ export const consultInput = z.object({
   phone: z.string().trim().max(30).optional().default(''),
   email: z.string().trim().email('이메일 형식이 아닙니다').max(200),
   memo: z.string().trim().max(1000).optional().default(''),
+  /** #264 판매 준비 중 공간의 '열리면 알려 주세요'(상담 신청이 아님) */
+  notify: z.boolean().optional().default(false),
 });
 /** [상담 신청] — 회사 관리자. 이미 열린 신청에 같은 공간이 있으면 새로 만들지 않고 그 신청을 돌려줌 */
 export async function requestConsult(u: SessionUser, i: z.infer<typeof consultInput>, ip: string | null) {
   if (!isAdmin(u) || u.isDemo) throw forbidden('회사 관리자만 상담을 신청할 수 있습니다');
   const sql = db(); const t = tenantOf(u);
   const locked = await lockedSpaces(t, sql);
-  const want = [...new Set(i.spaces)].filter((s) => locked.includes(s));
-  if (!want.length) throw badRequest('이미 사용 중인 공간입니다');
+  const want0 = [...new Set(i.spaces)].filter((s) => locked.includes(s));
+  if (!want0.length) throw badRequest('이미 사용 중인 공간입니다');
+  // #264 판매 준비 중(마케팅): 상담 신청은 받지 않고 '열리면 알려 주세요'만 — 그 신청은 메모 앞에 [출시 알림 신청]
+  const prep = want0.filter((s) => preparing(s));
+  if (prep.length && !i.notify) throw badRequest(`${prep.map((s) => LABEL[s]).join('·')} 공간은 ${SALE_LABEL.preparing}입니다 — 열리면 알려 드릴게요([열리면 알려 주세요])`);
+  if (i.notify && prep.length !== want0.length) throw badRequest('알림 신청은 판매 준비 중인 공간만 됩니다');
+  const want = want0;
+  if (i.notify) i = { ...i, memo: `${NOTIFY_MEMO}${i.memo ? ` ${i.memo}` : ''}` };
   const [dup] = await sql<{ id: string; created_at: Date; spaces: string[] }[]>`select id, created_at, spaces from space_consults where tenant = ${t} and status = 'requested' and spaces && ${want}::text[] order by created_at desc limit 1`;
   if (dup) return { id: dup.id, already: true, at: dup.created_at.toISOString(), spaces: dup.spaces };
   const [c] = await sql<{ id: string; created_at: Date }[]>`insert into space_consults (tenant, user_id, spaces, name, phone, email, memo)
@@ -68,12 +80,12 @@ export async function requestConsult(u: SessionUser, i: z.infer<typeof consultIn
   const { platformAdminIds } = await import('./superAdmin');
   const ops = await platformAdminIds(sql);
   if (ops.length) {
-    await notify(sql, { userIds: ops, type: 'signup_request', title: `상담 신청: ${tn?.name ?? t} — ${what}`, body: `${i.name}${i.phone ? ` · ${i.phone}` : ''} · ${i.email}${i.memo ? `\n${i.memo.slice(0, 200)}` : ''}`,
+    await notify(sql, { userIds: ops, type: 'signup_request', title: `${i.notify ? '출시 알림 신청' : '상담 신청'}: ${tn?.name ?? t} — ${what}`, body: `${i.name}${i.phone ? ` · ${i.phone}` : ''} · ${i.email}${i.memo ? `\n${i.memo.slice(0, 200)}` : ''}`,
       link: `/platform?tenant=${encodeURIComponent(t)}`, entityType: 'tenant', entityId: null, actorId: u.id, dedupeKey: `space-consult:${c.id}` } as never).catch(() => {});
     // 메일도(운영자가 앱을 안 보고 있어도) — 신청한 사람의 연락처는 운영자에게만
     const { sendMail } = await import('./mail');
     const to = await sql<{ email: string }[]>`select email from users where id = any(${ops}::uuid[])`;
-    for (const r of to) await sendMail(r.email, `[워크인] 상담 신청 — ${tn?.name ?? t} (${what})`,
+    for (const r of to) await sendMail(r.email, `[워크인] ${i.notify ? '출시 알림 신청' : '상담 신청'} — ${tn?.name ?? t} (${what})`,
       `${tn?.name ?? t} 에서 ${what} 상담을 신청했습니다.\n\n이름: ${i.name}\n연락처: ${i.phone || '-'}\n이메일: ${i.email}\n메모: ${i.memo || '-'}\n\n플랫폼 운영 › 고객사 › 회사 상세에서 상담 뒤 [${what} 열기]를 누르면 바로 쓸 수 있습니다.`).catch(() => {});
   }
   return { id: c.id, already: false, at: c.created_at.toISOString(), spaces: want };
@@ -139,8 +151,10 @@ export const mktBillInput = z.object({ planCode: z.enum(['basic', 'standard', 'p
 export async function setMarketingBilling(u: SessionUser, tenant: string, i: z.infer<typeof mktBillInput>, ip: string | null) {
   if (!u.platformAdmin || u.support) throw notFound(); // 다른 운영 화면처럼 운영자가 아니면 없는 화면
   const sql = db();
-  const [t] = await sql<{ id: string }[]>`select id from tenants where id = ${tenant}`;
+  const [t] = await sql<{ id: string; g: string | null }[]>`select id, space_grants->>'marketing' as g from tenants where id = ${tenant}`;
   if (!t) throw badRequest('없는 회사입니다');
+  // #264 판매 준비 중: 외부 고객 회사에 새로 마케팅 요금을 붙이지 않음(빼기·이미 결제 중인 회사의 등급 바꾸기는 됨) — 우리 회사·심사·검수용 시험 회사는 그대로
+  if (i.planCode && t.g !== 'plan' && preparing('marketing') && !(await consultFree(tenant, sql))) throw badRequest(`마케팅은 ${SALE_LABEL.preparing}이라 고객 회사에 요금을 붙이지 않습니다 — spaceSale.ts 값을 'sale' 로 바꾼 뒤에 붙여 주세요`);
   if (i.planCode) {
     await sql`insert into mkt_settings (tenant, plan_code, updated_by) values (${tenant}, ${i.planCode}, ${u.id}) on conflict (tenant) do update set plan_code = excluded.plan_code, updated_by = excluded.updated_by, updated_at = now()`;
     await sql`update tenants set spaces = case when 'marketing' = any(coalesce(spaces, '{}')) then spaces else array_append(coalesce(spaces, '{}'::text[]), 'marketing') end, space_grants = space_grants || '{"marketing":"plan"}'::jsonb where id = ${tenant}`;
