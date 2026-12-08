@@ -410,11 +410,13 @@ const AWARD_PROBE_LISTS = [['as/ScsbidInfoService/getScsbidListSttusServcPPSSrch
   ['as/ScsbidInfoService/getOpengResultListInfoServcPPSSrch', '개찰결과 용역'], ['as/ScsbidInfoService/getOpengResultListInfoThngPPSSrch', '개찰결과 물품'], ['as/ScsbidInfoService/getOpengResultListInfoCnstwkPPSSrch', '개찰결과 공사']] as const;
 const AWARD_PROBE_DETAIL = { 용역: 'as/ScsbidInfoService/getOpengResultListInfoServcPreparPcDetail', 물품: 'as/ScsbidInfoService/getOpengResultListInfoThngPreparPcDetail', 공사: 'as/ScsbidInfoService/getOpengResultListInfoCnstwkPreparPcDetail' } as const;
 export const fieldShape = (row: any) => Object.fromEntries(Object.entries(row ?? {}).slice(0, 80).map(([k, v]) => { const s = str(v);
-  return [k, s == null ? '' : /bizno|brno|jurirno|tel|fax|ceo|hp$|phone|mail|ofcl|addr|adrs|nm$/i.test(k) ? `글자 ${s.length}자` : /^-?[\d,]+(\.\d+)?%?$/.test(s) || /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$/.test(s) || /^\d{8,14}$/.test(s) && /Dt|Dtm|No$/.test(k) ? s : `글자 ${s.length}자`]; }));
+  return [k, s == null ? '' : /^(bidNtceNo|bidNtceOrd|bidClsfcNo|rbidNo)$/.test(k) ? s : /bizno|brno|jurirno|tel|fax|ceo|hp$|phone|mail|ofcl|addr|adrs|nm$/i.test(k) ? `글자 ${s.length}자` : /^-?[\d,]+(\.\d+)?%?$/.test(s) || /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$/.test(s) || /^\d{8,14}$/.test(s) && /Dt|Dtm|No$/.test(k) ? s : `글자 ${s.length}자`]; }));
 export async function probeG2bAwards(dayIn: string | null, noIn: string | null) {
   const key = dataGoKey(); const at = new Date().toISOString();
   if (!key) return { at, error: 'DATA_GO_KR_SERVICE_KEY 미설정' };
-  const day = dayIn && /^\d{8}$/.test(dayIn) ? dayIn : fmt(new Date(Date.now() - 3 * 864e5));
+  // 로컬 12/09: 사흘 전이 주말이면 건수가 적음 — 기본은 사흘 전부터 거슬러 첫 평일
+  const weekday = () => { for (let n = 3; n < 10; n++) { const d = new Date(Date.now() - n * 864e5); const w = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', weekday: 'short' }).format(d); if (w !== 'Sat' && w !== 'Sun') return fmt(d); } return fmt(new Date(Date.now() - 3 * 864e5)); };
+  const day = dayIn && /^\d{8}$/.test(dayIn) ? dayIn : weekday();
   const mask = (t: string) => noPii(t.split(key).join('***').split(encodeURIComponent(key)).join('***')).replace(/\s+/g, ' ');
   const ask = async (label: string, op: string, q: Record<string, string>) => {
     const u = new URL(`${API()}/${op}`); for (const [k, v] of Object.entries({ serviceKey: key, numOfRows: '20', pageNo: '1', type: 'json', ...q })) u.searchParams.set(k, v);
@@ -423,13 +425,17 @@ export async function probeG2bAwards(dayIn: string | null, noIn: string | null) 
     catch (e) { return { label, op: op.split('/').pop(), error: mask(e instanceof Error ? e.message : String(e)).slice(0, 200), head: st.head ? mask(st.head).slice(0, 200) : undefined, list: [] as any[] }; }
   };
   const lists = await Promise.all(AWARD_PROBE_LISTS.map(([op, label]) => ask(label, op, { inqryDiv: '1', inqryBgnDt: `${day}0000`, inqryEndDt: `${day}2359` })));
-  // 한 공고 고르기: 번호를 주면 그 번호, 아니면 개찰결과 목록 중 공사 → 용역 → 물품 순서의 첫 줄
-  const pick = (cat: string) => lists.find((l) => l.label === `개찰결과 ${cat}`)?.list?.[0];
-  const cat = noIn ? null : (['공사', '용역', '물품'] as const).find((c) => pick(c));
+  // 한 공고 고르기: 번호를 주면 그 번호, 아니면 개찰결과 목록 중 참가 업체가 가장 많은 줄(로컬 12/09: 첫 줄이 참가 1곳이라 예비가격 칸이 빔) — 같으면 공사 → 용역 → 물품
+  const cnt = (x: any) => Number(String(x?.prtcptCnum ?? '').replace(/,/g, '')) || 0;
+  const best = (cat: string) => [...(lists.find((l) => l.label === `개찰결과 ${cat}`)?.list ?? [])].sort((a, b) => cnt(b) - cnt(a))[0];
+  const pick = best;
+  const cat = noIn ? null : (['공사', '용역', '물품'] as const).filter((c) => pick(c)).sort((a, b) => cnt(pick(b)) - cnt(pick(a)))[0];
   const [bno, ord] = noIn ? noIn.split('-') : [str(pick(cat!)?.bidNtceNo), str(pick(cat!)?.bidNtceOrd)];
   const details = !bno ? [] : await Promise.all([
     ask('개찰 완료(업체별 투찰·순위)', 'as/ScsbidInfoService/getOpengResultListInfoOpengCompt', { bidNtceNo: bno, ...(ord ? { bidNtceOrd: ord } : {}) }),
     ...(Object.entries(AWARD_PROBE_DETAIL) as [string, string][]).filter(([c]) => !cat || c === cat).map(([c, op]) => ask(`예비가격 ${c}`, op, { inqryDiv: '2', bidNtceNo: bno, ...(ord ? { bidNtceOrd: ord } : {}) }))]);
   const strip = ({ list, ...r }: Awaited<ReturnType<typeof ask>>) => ({ ...r, ...(list.length > 1 && 'keys' in r ? { more: list.slice(1, 3).map(fieldShape) } : {}) });
-  return { at, day, no: bno ? `${bno}${ord ? `-${ord}` : ''}` : null, picked: noIn ? 'given' : cat ? `개찰결과 ${cat} 첫 줄` : '없음', lists: lists.map(strip), details: details.map(strip) };
+  // 다시 물을 때 no= 로 고를 수 있게 개찰결과 목록마다 참가 업체가 많은 공고 5건(번호·참가 수만)
+  const candidates = lists.filter((l) => l.label.startsWith('개찰결과')).flatMap((l) => [...l.list].sort((a, b) => cnt(b) - cnt(a)).slice(0, 5).map((x) => ({ kind: l.label, no: `${str(x?.bidNtceNo) ?? ''}${str(x?.bidNtceOrd) ? `-${str(x.bidNtceOrd)}` : ''}`, bidders: cnt(x) })));
+  return { at, day, no: bno ? `${bno}${ord ? `-${ord}` : ''}` : null, picked: noIn ? 'given' : cat ? `개찰결과 ${cat} 참가 ${cnt(pick(cat))}곳(가장 많은 줄)` : '없음', lists: lists.map(strip), details: details.map(strip), candidates };
 }
