@@ -940,24 +940,29 @@ function sortTasks(ts: Task[], k: SortKey) {
   return [...ts].sort(cmp[k]);
 }
 
+/** #255(대표 12/08 '필터랑 이름이랑 위치가 안 맞음'): 오른쪽 열 폭 — 열 제목(ListHeader)과 줄(ListRow)이 같은 값을 쓰고 둘 다 왼쪽 맞춤.
+ *  예전엔 제목은 오른쪽 맞춤·상태 136·마감 176·담당 48, 줄은 왼쪽 맞춤·상태 132·마감 136·담당 72/148 이라 줄 칸이 제목보다 57px 왼쪽에서 시작 */
+const COL = { req: 'w-[104px]', pri: 'w-[60px]', st: 'w-[132px]', due: 'w-[136px]' } as const;
+const peopleW = (siteCo: boolean) => (siteCo ? 'w-[148px]' : 'w-[72px]'); // #212 담당 현장을 쓰는 회사는 현장 표시만큼 넓게
 /** PC 열 머리: 누르면 그 기준으로 정렬 */
 function ListHeader({ sortBy, onSort, compact, stuck, headRef }: { sortBy: SortKey; onSort: (k: SortKey) => void; compact?: boolean; stuck?: boolean; headRef?: React.Ref<HTMLDivElement> }) {
   // V14 48: 맨 위 줄은 스크롤해도 붙어 있음(정렬 버튼). 로컬 검수 10/19: 모든 묶음이 같은 자리(묶음 이름 아래)에 열 제목 — 맨 위 줄은 스크롤해 묶음 제목이 가려질 때만 보임.
-  // 열 폭은 줄(TaskRow)과 같은 값: 요청자 104·우선순위 60·상태 112/xl 136(오른쪽 정렬, #427)·마감일 132/xl 176(기한 지남 표기, lg~xl 은 'n일 지남' 글자 숨김 #427)·담당 48
+  // 열 폭은 줄(ListRow)과 같은 COL 값. 줄은 테두리(1px) 있는 상자 안이라 머리도 같은 1px 를 띄움(묶음 머리 border-x 투명 · 맨 위 줄 -mx-1+px-[17px])
+  const siteCo = (useSession().dir.sites?.length ?? 0) > 0;
   const H = ({ k, children, className }: { k: SortKey; children: React.ReactNode; className?: string }) => (
-    <button type="button" onClick={() => onSort(sortBy === k ? 'due' : k)} aria-pressed={sortBy === k}
+    <button type="button" onClick={() => onSort(sortBy === k ? 'due' : k)} aria-pressed={sortBy === k} data-col={k}
       className={cx('truncate text-left hover:text-ink', sortBy === k ? 'font-semibold text-accent-600' : '', className)}>{children}{sortBy === k ? ' ↓' : ''}</button>
   );
   return (
-    <div ref={headRef} className={cx('hidden items-center gap-3 px-3 lg:flex', compact ? 'pb-0.5 text-[11px] text-ink-3' : cx('sticky top-14 z-20 -mx-1 -mb-[29px] h-[29px] border-b border-line bg-canvas px-4 py-1.5 text-xs text-ink-3 transition-opacity', stuck ? 'opacity-100' : 'pointer-events-none opacity-0'))}
+    <div ref={headRef} className={cx('hidden items-center gap-3 lg:flex', compact ? 'border-x border-transparent px-3 pb-0.5 text-[11px] text-ink-3' : cx('sticky top-14 z-20 -mx-1 -mb-[29px] h-[29px] border-b border-line bg-canvas px-[17px] py-1.5 text-xs text-ink-3 transition-opacity', stuck ? 'opacity-100' : 'pointer-events-none opacity-0'))}
       data-testid={compact ? 'group-col-header' : 'list-header'} aria-hidden={(!compact && !stuck) || undefined}>
-      <span className="w-4" /><span className="w-[22px]" />
-      <H k="title" className="flex-1">업무 이름</H>
-      <H k="requester" className="hidden w-[104px] shrink-0 text-right xl:block">요청자</H>
-      <H k="priority" className="w-[60px] shrink-0 text-right">우선순위</H>
-      <H k="status" className="w-[112px] shrink-0 text-right xl:w-[136px]">상태</H>
-      <H k="due" className="w-[132px] shrink-0 text-right xl:w-[176px]">마감일</H>
-      <H k="assignee" className="w-12 shrink-0 text-right">담당자</H>
+      <span className="w-4 shrink-0" /><span className="w-[22px] shrink-0" />
+      <H k="title" className="min-w-0 flex-1">업무 이름</H>
+      <H k="requester" className={cx('hidden shrink-0 xl:block', COL.req)}>요청자</H>
+      <H k="priority" className={cx('shrink-0', COL.pri)}>우선순위</H>
+      <H k="status" className={cx('shrink-0', COL.st)}>상태</H>
+      <H k="due" className={cx('shrink-0', COL.due)}>마감일</H>
+      <H k="assignee" className={cx('shrink-0', peopleW(siteCo))}>담당자</H>
     </div>
   );
 }
@@ -1458,7 +1463,7 @@ const ListRow = memo(function ListRow({ t, onPatch, onAck, handle, onMove, dragH
         {/* 점검 2026-10-16 ①: 1024px 미만(태블릿·좁은 창)은 휴대폰처럼 제목 두 줄 + 아래 줄에 상태·정보 — 고정 열에 제목이 눌리지 않게 */}
         {/* 대표 실기기(10/16): 휴대폰은 오른쪽 마감·담당 칸 때문에 제목이 절반 폭에서 줄바꿈 → 제목은 한 줄 전체 폭, 마감·담당은 아래 줄(상태 칩 옆) */}
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 max-lg:contents lg:flex-row lg:items-center lg:gap-3">
-          <span className={cx('flex min-w-0 items-center gap-1.5 max-lg:basis-full lg:max-w-[55%] lg:shrink-0 lg:overflow-hidden', sq && 'flex-wrap')} data-testid="row-title">{/* 대표 11/26 겹침 금지: 칩이 많아 55%를 넘으면 옆 칸('일정 없음' 등) 위로 넘치지 않게 이 칸 안에서 잘림 — 제목은 최소 8rem */}
+          <span className={cx('flex min-w-0 items-center gap-1.5 max-lg:basis-full lg:min-w-[10rem] lg:flex-1 lg:overflow-hidden', sq && 'flex-wrap')} data-testid="row-title">{/* #255(대표 12/08 '업무 이름이 잘 안 보임'): 제목 칸이 남는 폭을 다 씀(예전 55% 상한 → 제목 잘리고 요청자 앞 빈칸). 오른쪽 칩 칸(Meta)은 제 폭만 쓰고 모자라면 줄바꿈 · 대표 11/26 겹침 금지: 넘치는 건 이 칸 안에서 잘림 — 제목은 최소 8rem */}
             {/* 308차 #866: 공동 업무 줄은 우선순위 열 대신 높음·긴급만 제목 앞 깃발(보통·낮음은 안 보임) */}
             {collab && (t.priority === 'urgent' || t.priority === 'high') && <Flag className={cx('size-3.5 shrink-0', t.priority === 'urgent' ? 'fill-red-500 text-red-600' : 'fill-orange-400 text-orange-500')} aria-label={t.priority === 'urgent' ? '긴급' : '높음'} data-testid="row-pri-flag" />}
             <TypeIcon t={t} />
@@ -1491,13 +1496,14 @@ const ListRow = memo(function ListRow({ t, onPatch, onAck, handle, onMove, dragH
         </div>
         {onAck && <Button size="sm" variant="secondary" onClick={() => onAck(t)} aria-label={`${t.title} 확인`}>확인</Button>}
         {/* 308차 #866(대표 '마감일·진행상황 위아래 정렬이 좌우로 깨져 보인다'): 오른쪽 열은 고정 폭·왼쪽 맞춤 — 공동 업무 줄은 요청자·우선순위 열 없이 [상태][마감][함께] */}
-        {!collab && <span className="hidden w-[104px] min-w-0 justify-end xl:flex" data-testid="requester-cell"><AssigneePicker role="요청자" value={t.requested_by} name={t.requested_by_name} size={18} withName onChange={(v) => v && onPatch(t, { requestedById: v })} /></span>}
-        {!collab && <span className="hidden w-[60px] justify-end lg:flex"><PriorityPicker value={t.priority} label={`${t.title} 우선순위`} onChange={(v) => onPatch(t, { priority: v })} /></span>}
-        <span className="hidden w-[132px] shrink-0 justify-start overflow-hidden lg:inline-flex" data-testid="status-cell"><StatusChip t={t} onPatch={onPatch} plain={collab} /></span>
+        {/* #255(대표 12/08 '요청자에 이름 직함만'): 얼굴·직함 배지 없이 '홍길동 팀장' 글자만, 길면 칸 안에서 … · 누르면 바꾸기 그대로 */}
+        {!collab && <span className={cx('hidden min-w-0 shrink-0 justify-start xl:flex', COL.req)} data-testid="requester-cell"><AssigneePicker role="요청자" value={t.requested_by} name={t.requested_by_name} textOnly onChange={(v) => v && onPatch(t, { requestedById: v })} /></span>}
+        {!collab && <span className={cx('hidden shrink-0 justify-start lg:flex', COL.pri)} data-testid="priority-cell"><PriorityPicker value={t.priority} label={`${t.title} 우선순위`} onChange={(v) => onPatch(t, { priority: v })} /></span>}
+        <span className={cx('hidden shrink-0 justify-start overflow-hidden lg:inline-flex', COL.st)} data-testid="status-cell"><StatusChip t={t} onPatch={onPatch} plain={collab} /></span>
         <DueEdit t={t} onPatch={onPatch} />
         {collab
           ? <span className="inline-flex shrink-0 items-center lg:w-[132px] lg:justify-start" data-testid="people-cell" data-batch={t.batch && t.batch.total > 1 ? `${t.batch.done}/${t.batch.total}` : undefined} title={t.batch && t.batch.total > 1 ? `담당자별로 같이 만든 업무 — 완료 ${t.batch.done}/${t.batch.total}` : undefined}><CollabFaces t={t} uid={user.id} /></span>
-          : <span className={cx('inline-flex shrink-0 items-center lg:justify-start', siteCo ? 'lg:w-[148px]' : 'lg:w-[72px]')} data-testid="people-cell"><AssigneePicker value={t.assignee_id} name={t.assignee_name} onChange={(v) => onPatch(t, { assigneeId: v })} /><CoBadge t={t} /></span>}
+          : <span className={cx('inline-flex shrink-0 items-center lg:justify-start', siteCo ? 'lg:w-[148px]' : 'lg:w-[72px]')} data-testid="people-cell">{/* 폭은 열 제목 peopleW 와 같음 */}<AssigneePicker value={t.assignee_id} name={t.assignee_name} onChange={(v) => onPatch(t, { assigneeId: v })} /><CoBadge t={t} /></span>}
         {onMove && <OrderMenu title={t.title} onMove={(to) => onMove(t, to)} />}
       </div>
     </div>

@@ -180,7 +180,7 @@ export function HqTag({ p }: { p: TaskPerson }) {
   return p.ask ? <span className="shrink-0 rounded bg-slate-100 px-1 text-[10.5px] font-medium text-ink-2" data-testid="hq-tag" title="본사 직원 — 업무를 요청할 수 있어요(이 사람의 다른 업무는 보이지 않습니다)">본사</span> : null;
 }
 /** 담당자 칩: 아바타를 누르면 사람 선택. role="요청자"면 요청자(업무를 부여한 사람) 선택 — 이름이 함께 보이는 작은 칩 */
-export function AssigneePicker({ value, name, onChange, size = 24, role = '담당자', withName }: { value: string | null | undefined; name?: string | null; onChange: (id: string | null) => void; size?: number; role?: '담당자' | '요청자'; withName?: boolean }) {
+export function AssigneePicker({ value, name, onChange, size = 24, role = '담당자', withName, textOnly }: { value: string | null | undefined; name?: string | null; onChange: (id: string | null) => void; size?: number; role?: '담당자' | '요청자'; withName?: boolean; textOnly?: boolean }) {
   const { dir, user } = useSession();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -191,11 +191,15 @@ export function AssigneePicker({ value, name, onChange, size = 24, role = '담�
   const cur = all.find((u) => u.id === value);
   const ref = useRef<HTMLButtonElement>(null);
   return (
-    <span className="relative inline-flex">
+    <span className={textOnly ? 'relative inline-flex min-w-0 max-w-full' : 'relative inline-flex'}>
+      {textOnly ? (() => { const who = cur ?? dir.users.find((u) => u.id === value); const txt = `${who?.name ?? name ?? '없음'}${who?.title ? ` ${who.title}` : ''}`; return (
+        // #255 업무 목록 요청자 칸: '이름 직함' 글자만(얼굴·배지 없음) — 칸보다 길면 …, 전체는 마우스 올림 글
+        <button ref={ref} type="button" onClick={(e) => { e.stopPropagation(); setOpen(!open); setQ(''); }} onPointerDown={(e) => e.stopPropagation()} aria-label={`${role}: ${txt}`} aria-haspopup="dialog" aria-expanded={open} title={txt}
+          className="hit block min-w-0 max-w-full truncate rounded py-0.5 text-left text-xs text-ink-2 hover:bg-slate-100 hover:text-ink" data-testid={role === '요청자' ? 'requester-picker' : 'assignee-picker'}>{txt}</button>); })() :
       <button ref={ref} type="button" onClick={(e) => { e.stopPropagation(); setOpen(!open); setQ(''); }} onPointerDown={(e) => e.stopPropagation()} aria-label={`${role}: ${cur?.name ?? name ?? '없음'}`} aria-haspopup="dialog" aria-expanded={open}
         className={withName ? 'hit inline-flex max-w-full items-center gap-1 rounded-full py-0.5 pl-0.5 pr-2 text-xs text-ink-2 hover:bg-slate-100' : 'hit rounded-full hover:ring-2 hover:ring-accent-500/30'} data-testid={role === '요청자' ? 'requester-picker' : 'assignee-picker'}>
         <Avatar id={value} name={cur?.name ?? name ?? null} size={size} />{withName && <span className="truncate">{cur?.name ?? name ?? '없음'}{cur?.title && <span className="hidden text-ink-3 sm:inline"> · {cur.title}</span>}</span>}
-      </button>
+      </button>}
       <Popover open={open} onClose={() => setOpen(false)} anchor={ref} title={`${role} 선택`}>
         {role === '담당자' && ss.el}
         <input autoFocus={typeof window !== 'undefined' && window.innerWidth >= 640} className="mb-1 w-full rounded-input border border-line px-2 py-1 text-sm" placeholder="이름·직책 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="담당자 검색" />
