@@ -335,9 +335,9 @@ export function DueChip({ due, status, time, className }: { due: string | null |
   //   → 시간 → D-n(오늘은 D-day) · 지남은 '· n일 지남'(빨강) 그대로 · 완료는 날짜만(회색) · 색 규칙은 그대로
   const dday = done ? null : days === 0 ? 'D-day' : days > 0 ? `D-${days}` : null;
   return (
-    <span className={clsx('inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums', tone, className)}
+    <span className={clsx('inline-flex min-w-0 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums', tone, className)}
       title={`마감 ${fmtDate(due)}${dday ? ` · ${dday}` : !done && days < 0 ? ` · ${-days}일 지남` : ''}`} data-days={done ? undefined : days}>
-      <CalendarDays className="size-3.5 opacity-70" aria-hidden />{fmtNum(due)}{time ? ` ${hourLabel(time)}` : ''}{dday && <span className="font-semibold" data-testid="due-dday">{dday}</span>}{!done && days < 0 && <span className="font-semibold lg:max-xl:hidden"> · {-days}일 지남</span>}
+      <CalendarDays className="size-3.5 shrink-0 opacity-70" aria-hidden /><span className="shrink-0">{fmtNum(due)}{time ? ` ${hourLabel(time)}` : ''}</span>{dday && <span className="shrink-0 font-semibold" data-testid="due-dday">{dday}</span>}{!done && days < 0 && <span className="min-w-0 truncate font-semibold lg:max-xl:hidden" data-testid="due-over">· {-days}일 지남</span>}{/* #256(데스크톱 12/08 1280 공동 업무 '11/27 18시 · 11일 지남'이 옆 얼굴과 겹침): 칩은 칸 폭을 넘지 않고 '지남'이 먼저 … — 전체는 title */}
     </span>
   );
 }

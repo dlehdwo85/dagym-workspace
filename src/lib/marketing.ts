@@ -278,9 +278,10 @@ export async function addVersion(u: SessionUser, id: string, i: z.infer<typeof v
     // 로컬 QA 10/24 ②: 올리기 전 자동 검사 결과는 이전 본문 것 — 지움(사람이 올린 본문은 상세에서 다시 검사해 보여 주기만)
     if (quality?.preflight) { const { preflight: old, ...q } = quality; const left = ((q.issues ?? []) as string[]).filter((x) => !(old as string[]).includes(x)); quality = { ...q, issues: left, ...(q.passed === false && !left.length ? { passed: true } : {}) }; }
     if (quality && i.mediaIds.length) {
-      const { VISUAL_ISSUE } = await import('./mktAutoVisual');
+      const { VISUAL_ISSUE, PHOTO_SHORT } = await import('./mktAutoVisual');
       const { visual, ...q } = quality;
-      const left = ((q.issues ?? []) as string[]).filter((x) => x !== BLOG_PHOTO_RULE && !VISUAL_ISSUE.test(x));
+      // #257: 사람이 사진을 붙여 올리면 만들 때 붙은 장 수 줄(자동 블로그 '표지 1 + 본문 3장'·사진 모자람)도 지움 — 승인 대기에서 사람이 봄
+      const left = ((q.issues ?? []) as string[]).filter((x) => x !== BLOG_PHOTO_RULE && x !== BLOG_AUTO_RULE && !x.startsWith(PHOTO_SHORT) && !VISUAL_ISSUE.test(x));
       quality = q.passed === false && (q.issues ?? []).length && !left.length ? (q.script ? { script: q.script } : null) : { ...q, issues: left, ...(visual && i.mediaIds.length === 1 && i.mediaIds[0] === visual.fileId ? { visual } : {}) }; // 대본(컷) 칸은 영상을 붙여도 남김
     }
     const hold = !!opt.keepHold && c.status === 'hold';

@@ -250,6 +250,11 @@ test('#227 ③ 블로그: 생성 표지·본문 생성 사진을 빼고 표지�
     await sql`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${c.id}, 1, ${body}, ${media}, '시험', ${ctx.ownerId})`;
     return c.id;
   };
+  // #257(대표 12/08 '레퍼런스를 안 하는 건지'): 이 브랜드 레퍼런스(분석 끝)의 느낌·구도를 생성 지시문에 넣고 visual.refBoard 에 기록 — 레퍼런스의 업체 이름은 지시문에 안 넣음
+  const [rf] = await sql`insert into mkt_references (tenant, brand_id, style, status, analyzed_at, created_by) values ('default', ${P.bare},
+    ${sql.json({ summary: '창가 햇빛이 드는 매트 공간을 넓게 찍은 장면 가나다짐', mood: 'light', photoSubject: '스트레칭 매트 공간', brandNames: ['가나다짐'], visibleText: '' })}, 'analyzed', now(), ${ctx.ownerId}) returning id::text`;
+  // #257 블로그 규칙 꼬리표: 채우기로 본문이 3장이 되면 '표지 1 + 본문 3장' 사유·'사진 모자람' 줄이 남지 않음(예전엔 채운 뒤에도 남아 수정 요청에 머묾)
+  const RULE = '블로그는 표지 1장 + 본문 사진 3장 이상(실사 또는 도표형 카드)이 붙어야 승인 요청됩니다';
   const id = await blogRow('맨브랜드 겨울 운동 안내', { passed: true, issues: [], visual: { by: 'server', fileId: cover, photoId: genCover, gen: true, at: new Date().toISOString(), bodyIds: [gen1, real, regen], bodyGen: { [gen1]: null } } }, [cover, gen1, real, regen]);
   const d0 = await ctx.owner.ok('GET', `/api/marketing/contents/${id}`);
   assert.deepEqual([d0.fill.gens, d0.fill.canRedo], [2, true], JSON.stringify(d0.fill));
@@ -259,7 +264,8 @@ test('#227 ③ 블로그: 생성 표지·본문 생성 사진을 빼고 표지�
   assert.equal(r.status, 'generating', `맞는 실사가 없어도 만들지 않고 끝내지 않음 — ${JSON.stringify(r)}`);
   const s = await st();
   assert.ok(s.hf.length >= 1 && s.hfUploads.length === 0, '본문에 이미 쓴 실사는 참고로 올리지 않음');
-  for (const h of s.hf) { assert.equal(h.path, IDEO); assert.match(h.body.prompt, /^Photo taken on a phone during opening hours at a real place in South Korea that fits the scene below/); }
+  for (const h of s.hf) { assert.equal(h.path, IDEO); assert.match(h.body.prompt, /^Photo taken on a phone during opening hours at a real place in South Korea that fits the scene below/);
+    assert.match(h.body.prompt, /Match the overall feel of this brand's chosen reference posts/, '레퍼런스 느낌 줄'); assert.ok(!h.body.prompt.includes('가나다짐'), '레퍼런스 업체 이름은 지시문에 없음'); }
   assert.equal(s.hf[0].body.aspect_ratio, '1:1', '블로그 대표 이미지 정사각');
   const v = await cur(id);
   assert.equal(v.current_version, 2);
@@ -277,6 +283,20 @@ test('#227 ③ 블로그: 생성 표지·본문 생성 사진을 빼고 표지�
   const v2 = await cur(id);
   assert.match(v2.note, /^사진 생성 \d장\(글과 맞는 같은 브랜드 실사가 없어 글 내용으로 \d장\)으로 빈 사진 칸을 채웠습니다/, v2.note);
   assert.ok(v2.quality.visual.gen && v2.quality.visual.photoId, '대표 이미지 = 새로 그린 사진');
+  assert.deepEqual(v2.quality.visual.refBoard, [rf.id], '쓴 레퍼런스 기록');
+  await sql`delete from mkt_references where id = ${rf.id}`;
+  // #257 블로그 규칙 꼬리표: 표지 + 본문 2장(규칙 줄·'사진 모자람' 줄로 수정 요청) → 빈 본문 칸을 채워 4장이 되면 두 줄이 지워지고 승인 대기로(예전엔 줄이 남아 '사진 필요')
+  const desk = await lib('맨브랜드 상담 데스크.jpg', await sharp({ create: { width: 1200, height: 1500, channels: 3, background: { r: 120, g: 90, b: 60 } } }).jpeg({ quality: 95 }).toBuffer(), { vision: V({ caption: '상담 데스크', tags: ['상담'] }) });
+  const short = await blogRow('맨브랜드 스트레칭 공간 안내', { passed: false, issues: [RULE, '사진 모자람 — 본문 실사 2장'], visual: { by: 'server', fileId: cover, photoId: desk, at: new Date().toISOString(), bodyIds: [real, regen] } }, [cover, real, regen]);
+  await sql`update mkt_contents set status = 'changes' where id = ${short}`;
+  await ctl({ hfReset: true, hfPolls: 1, anthropicReset: true });
+  const r2 = await act(short, {});
+  assert.equal(r2.status, 'generating', JSON.stringify(r2));
+  await settle(short);
+  const v3 = await cur(short);
+  assert.equal(v3.media_ids.length, 4, JSON.stringify(v3.media_ids));
+  assert.ok(!(v3.quality.issues ?? []).some((x) => x === RULE || x.startsWith('사진 모자람')), `채운 뒤 블로그 규칙 줄 없음 — ${JSON.stringify(v3.quality.issues)}`);
+  assert.equal(v3.status, 'pending', `규칙 줄만 있던 시안은 승인 대기로 — ${JSON.stringify({ i: v3.quality.issues, p: v3.quality.passed })}`);
   assert.ok((await ctx.owner.ok('GET', `/api/marketing/contents/${id}`)).fill.gens >= 1);
   // 생성 사진이 하나도 없는 시안 — [다시 채우기] 400
   const none = await blogRow('맨브랜드 실사만 쓴 글', { passed: true, issues: [], visual: { by: 'server', fileId: cover, photoId: real, at: new Date().toISOString(), bodyIds: [regen] } }, [cover, regen]);

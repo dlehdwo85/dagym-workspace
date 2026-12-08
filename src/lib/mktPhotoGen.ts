@@ -45,7 +45,7 @@ export type FillJob = { slot: Slot; requestId: string; statusUrl: string; status
   look?: string | null; lookTeam?: boolean; lookMask?: boolean; lookErr?: string };
 /** #227 edit = 실사를 고쳐 쓰는 편집 모델로 만든 판 */
 export type Fill = { v: number; checked?: number; status: 'generating' | 'done' | 'skipped' | 'failed' | 'stale' | 'none'; reason?: string; model?: string; per?: number; credits?: number; jobs?: FillJob[]; at: string; by: 'auto' | 'manual'; error?: string;
-  edit?: boolean };
+  edit?: boolean; /** #257 지시문에 느낌을 넣은 레퍼런스 보드 게시물 id */ refBoard?: string[] };
 type Row = VisualContent & { status: string; quality: any; scheduled_at: Date | null };
 const COLS = 'c.id, c.tenant, c.brand_id, c.title, c.channel, c.kind, c.created_by, c.is_test, c.current_version, c.status, c.quality, c.scheduled_at, c.auto';
 
@@ -173,7 +173,7 @@ export const LOOK_WEIGHT = 35;
  *  간판·벽·종이·화면에 글자·숫자·QR·로고·깨진 글자 모양 없음, 화면은 꺼져 있거나 한 가지 색 · 다시 만들 때는 앞 결과가 걸린 까닭을 덧붙임 */
 const ATTEMPT = (n?: number) => ((n ?? 1) >= 2 ? 'Third' : 'Second');
 /** #229 mode 'look' = 맞는 실사가 없는 칸을 글 내용으로 새로 그리되 같은 시설 종류의 현장 사진을 '이런 곳'으로 함께 넘김 · masked = 참고 사진 얼굴을 모자이크함 */
-export function genPrompt(o: { topic: string; refCaption: string; people: boolean; mode: 'fill' | 'regen' | 'text' | 'edit' | 'look'; post?: string; retry?: string; tries?: number; own?: string[]; masked?: boolean }) {
+export function genPrompt(o: { topic: string; refCaption: string; people: boolean; mode: 'fill' | 'regen' | 'text' | 'edit' | 'look'; post?: string; retry?: string; tries?: number; own?: string[]; masked?: boolean; /** #257 이 브랜드 레퍼런스 보드 느낌(brandRefStyle) */ style?: string }) {
   // #227(데스크톱 12/05 운영 시험 — 대표 '실제 사진처럼'): 편집 모델은 새 구도로 그리지 않고 같은 사진에서 고칠 것만(빈 칸 채우기·다시 만들기 모두) — '새 구도'·'깨끗하고 밝고 선명하게' 문구 없음
   if (o.mode === 'edit') {
     const ed = ['Edit the reference photo and keep it the same real photo: the same place, camera position, angle, framing, objects, materials, colors and light. Change only these:',
@@ -211,11 +211,11 @@ export function genPrompt(o: { topic: string; refCaption: string; people: boolea
     const post = (o.post ?? '').trim();
     if (o.topic) lines.push(`Scene to show (Korean — card page title and gist; depict exactly this, nothing unrelated): ${o.topic}`);
     if (post && !o.topic.includes(post)) lines.push(`Post title (Korean, context only): ${post}`);
-    lines.push(...[retry, ref, people, noText, pl.line].filter(Boolean),
+    lines.push(...[retry, ref, people, noText, o.style ?? '', pl.line].filter(Boolean),
       'Camera: 24mm lens, eye-level, handheld, level horizon. Daylight from windows mixed with cool white ceiling LED lights, neutral colors, no brand color accents, no color grading, windows slightly overexposed, slight reflections on the floor, everything in focus — no shallow depth of field, no studio or cinematic lighting.',
       'Clean and well kept but real: not old, worn, dirty or cluttered, and not a showroom or architectural visualization. A few ordinary props in neutral colors, never several items of one accent color. Nothing and nobody in the foreground (no hands, arms or objects poking in). Everything physically plausible for this kind of place — nothing melted, duplicated or floating.');
   }
-  return lines.join('\n').slice(0, 2400); // #227 정정 2: 보통 1,600~2,000자
+  return lines.join('\n').slice(0, 2600); // #227 정정 2: 보통 1,600~2,000자 · #257 레퍼런스 느낌 한 줄(450자까지) 더함
 }
 
 /** 생성 결과 → 자료실(마케팅/AI 생성(실사 참고)) JPEG — 깨진 파일은 여기서 걸림 */
@@ -329,6 +329,7 @@ export async function startFill(c: Row, by: 'auto' | 'manual'): Promise<Fill> {
   const pool = await V.photoPool(c);
   const s = await (await import('./mktAuto')).settingsOf(c.tenant);
   const title = c.title.replace(/^\s*\[시험\]\s*/, '');
+  const rstyle = await (await import('./mktReference')).brandRefStyle(c.tenant, c.brand_id).catch(() => null); // #257 레퍼런스 보드 느낌(편집 모드는 같은 사진이라 안 씀)
   // #227(데스크톱 12/05 — 대표 '생성 인물도 시설도 AI 티가 너무 난다, 실제 사진처럼'): 칸마다 글(장 제목·요지 + 글 제목)과 맞는 같은 브랜드 실사를 먼저 찾음(다른 시설·장면 사진은 뺌)
   //  · 편집 모델은 그 실사를 고쳐 씀(같은 장소·구도) — 이 시안에 이미 쓴 사진·다른 칸에 쓴 실사는 다시 안 씀(같은 그림 두 장 방지)
   //  · #227 정정(대표 12/05 '실사가 없으면 반드시 새로 만든다 — 단 AI 느낌 없이'): 맞는 실사가 없는 칸은 Ideogram 4 로 글 내용만으로 새로 그림(만들지 않고 끝내지 않음) — 정정 2: 영업시간에 찍은 깨끗한 실제 시설 사진 문체 + 시설별 실제 마감·기구(회사 실사 설명 먼저)
@@ -375,7 +376,7 @@ export async function startFill(c: Row, by: 'auto' | 'manual'): Promise<Fill> {
       // 다시 만들 때 참고 실사를 빼고 글로 그릴 수도 있어 칸마다 둠 · #229 부서·팀 현장 사진 설명까지(바닥·천장·조명·기구)
       const own = ownOf((lpool as Awaited<ReturnType<typeof V.lookPool>> | null)?.rows ?? pool.rows, [p.topic, title], look);
       const send = (lk: typeof look, key: string) => r.H.hfSubmit({ kind: 'image', model: mdl.id, negative: NEGATIVE, aspect: aspectOf(c, p.slot), idempotencyKey: uuidOf(key),
-        prompt: genPrompt({ topic: p.topic, post: title, refCaption: p.ref?.caption ?? (lk ? lookCaption(lk) : ''), people: !!s.allow_generated_people, mode: p.ref ? (r.edit ? 'edit' : 'fill') : lk ? 'look' : 'text', own, masked: !!lk?.faces.length }),
+        prompt: genPrompt({ topic: p.topic, post: title, refCaption: p.ref?.caption ?? (lk ? lookCaption(lk) : ''), people: !!s.allow_generated_people, mode: p.ref ? (r.edit ? 'edit' : 'fill') : lk ? 'look' : 'text', own, masked: !!lk?.faces.length, style: rstyle?.line }),
         ...(p.ref && url ? { ref: { field: r.m.ref, url } } : lk && url ? { ref: { field: r.H.lookField(mdl.id)!, url, weight: LOOK_WEIGHT } } : {}) });
       let sub = await send(look, `fill:${c.id}:v${v}:${p.slot}`);
       if (!sub.ok && look) { lookErr = sub.error.slice(0, 120); look = null; sub = await send(null, `fill:${c.id}:v${v}:${p.slot}:t`); } // #229 참고 사진을 받지 않으면 글로만
@@ -387,7 +388,7 @@ export async function startFill(c: Row, by: 'auto' | 'manual'): Promise<Fill> {
   const error = errors.length ? errors.join(' / ').slice(0, 300) : undefined;
   const more = { edit: r.edit };
   if (!jobs.length) return saveFill(c.id, { v, status: 'failed', reason: '사진 생성 요청이 실패했습니다 — 잠시 뒤 다시 눌러 주세요', error, at, by, per, model: r.m.id, ...more }, v);
-  return saveFill(c.id, { v, status: 'generating', jobs, at, by, per, model: r.m.id, ...more, ...(error ? { error } : {}) }, v);
+  return saveFill(c.id, { v, status: 'generating', jobs, at, by, per, model: r.m.id, ...more, ...(error ? { error } : {}), ...(rstyle?.ids.length ? { refBoard: rstyle.ids } : {}) }, v);
 }
 
 /** 생성된 사진으로 그 칸만 다시 그려 새 버전 — 그사이 버전·상태가 바뀌었으면 붙이지 않음(사진은 자료실에 남음) */
@@ -428,8 +429,17 @@ async function applyFill(c: Row, f: Fill, actor: SessionUser): Promise<Fill> {
     if (d.coverText?.head) visual.coverText = d.coverText; else delete visual.coverText;
   }
   if (media.length > 1) visual.bodyIds = media.slice(1);
+  if (f.refBoard?.length) visual.refBoard = f.refBoard; // #257 어떤 참고 게시물 느낌으로 만들었는지 시안 기록에
   // 295차 #835: 단색 표지 때문에만 수정 요청에 있던 글은 표지 사진이 붙으면 승인 대기로 · #223 F: 사진 검사도 다시(빈 칸이 채워지면 풀림, 다른 문제가 남으면 수정 요청)
-  const p0 = V.plainStatus(c, q, !!visual.plain, cur.status);
+  // #257(데스크톱 12/08: 블로그 4장인데 '표지 1 + 본문 3장' 줄이 남아 '사진 필요'): 채운 뒤 사진 수 규칙을 다시 셈 — 예전엔 단색 표지·사진 검사 줄만 다시 봐서
+  //  만들 때 붙은 장 수 줄(BLOG_AUTO_RULE·PHOTO_SHORT)이 남아 수정 요청에 머묾 · attachVisual 과 같은 규칙
+  const MK = await import('./marketing');
+  const rule = MK.mediaRule(c.channel, c.kind, media.length, !!c.auto);
+  const hadRule = ((q.issues ?? []) as string[]).some((x) => MK.MEDIA_RULES.includes(x) || x.startsWith(V.PHOTO_SHORT));
+  const rest0 = ((q.issues ?? []) as string[]).filter((x) => !MK.MEDIA_RULES.includes(x) && !x.startsWith(V.PHOTO_SHORT));
+  const q0 = { ...q, issues: rule ? [...rest0, rule] : rest0, passed: rule ? false : hadRule && !rest0.length ? true : q.passed };
+  const st0 = rule && cur.status === 'pending' ? 'changes' : !rule && hadRule && cur.status === 'changes' && q0.passed !== false ? 'pending' : cur.status;
+  const p0 = V.plainStatus(c, q0, !!visual.plain, st0);
   const ps = V.withGate(p0, await V.photoGate(c, media, visual, pages.length ? pages : null).catch(() => null), p0.status);
   const redo = (f.jobs ?? []).reduce((n, j) => n + (j.rejected?.length ?? 0), 0); // #227 검사에 걸려 다시 만든 장(크레딧은 들었음)
   const spent = (f.jobs ?? []).reduce((n, j) => n + (j.per ?? f.per ?? 0) * ((j.fileId ? 1 : 0) + (j.rejected?.length ?? 0)), 0); // #227 칸마다 모델(장당 크레딧)이 다를 수 있음
@@ -475,7 +485,7 @@ async function retryJob(c: Row, f: Fill, j: FillJob, ck: FillCheck): Promise<tru
     const url = ref ? await refUrl(r.H, c.tenant, ref, new Map()) : look ? await refUrl(r.H, c.tenant, look, new Map(), mask) : null;
     const lk = look && lf ? { caption: String(lf.vision?.caption ?? ''), scene: String(lf.vision?.scene ?? '') } : null;
     const sub = await r.H.hfSubmit({ kind: 'image', model: mdl.id, negative: NEGATIVE, aspect: aspectOf(c, j.slot), idempotencyKey: uuidOf(`fill:${c.id}:v${f.v}:${j.slot}:r${(j.tries ?? 0) + 1}`),
-      prompt: genPrompt({ topic: j.topic ?? '', post: c.title.replace(/^\s*\[시험\]\s*/, ''), refCaption: rf?.caption ?? (lk ? lookCaption(lk) : ''), people: !!s.allow_generated_people, mode: ref ? (r.edit ? 'edit' : 'fill') : lk ? 'look' : 'text', retry: ck.why, tries: (j.tries ?? 0) + 1, own: j.own, masked: !!mask.length }),
+      prompt: genPrompt({ topic: j.topic ?? '', post: c.title.replace(/^\s*\[시험\]\s*/, ''), refCaption: rf?.caption ?? (lk ? lookCaption(lk) : ''), people: !!s.allow_generated_people, mode: ref ? (r.edit ? 'edit' : 'fill') : lk ? 'look' : 'text', retry: ck.why, tries: (j.tries ?? 0) + 1, own: j.own, masked: !!mask.length, style: ref && r.edit ? undefined : (await (await import('./mktReference')).brandRefStyle(c.tenant, c.brand_id).catch(() => null))?.line }),
       ...(ref && url ? { ref: { field: r.m.ref, url } } : lk && url ? { ref: { field: r.H.lookField(mdl.id)!, url, weight: LOOK_WEIGHT } } : {}) });
     if (!sub.ok) return sub.error.slice(0, 120);
     Object.assign(j, { requestId: sub.requestId, statusUrl: sub.statusUrl, status: 'queued', ref, look: lk ? look : null, lookMask: !!(lk && mask.length), tries: (j.tries ?? 0) + 1, at: new Date().toISOString(), model: mdl.id, per });

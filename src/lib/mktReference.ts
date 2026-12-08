@@ -217,6 +217,27 @@ export async function analyzeReference(u: SessionUser, id: string, ip: string | 
 }
 
 // ---------- 베끼기 검사 ----------
+/**
+ * #257(대표 12/08 '레퍼런스를 안 하는 건지?'): 이 브랜드의 분석 끝난 참고 게시물(최근 3건) → 생성 사진 지시문에 넣을 '느낌' 한 줄 + 쓴 참고 id(시안 기록 visual.refBoard).
+ * 분위기·사진 대상·구도 요약만 — 참고 게시물의 그림은 생성 AI 로 보내지 않고(293), 남의 로고·글자·상호·사람·상품은 따르지 않게 지시문에 못 박음. 요약 속 남의 상호는 지움.
+ */
+export async function brandRefStyle(tenant: string, brandId: string | null | undefined): Promise<{ ids: string[]; line: string } | null> {
+  if (!brandId) return null;
+  const rows = await db()<{ id: string; style: StyleCard }[]>`select id, style from mkt_references
+    where tenant = ${tenant} and brand_id = ${brandId} and status = 'analyzed' and style is not null order by coalesce(analyzed_at, created_at) desc limit 3`.catch(() => []);
+  const MOOD: Record<string, string> = { dark: 'dark and moody', light: 'bright and airy', vivid: 'vivid and lively', pastel: 'soft pastel' };
+  const parts: string[] = [];
+  for (const r of rows) {
+    const st = r.style; if (!st) continue;
+    let sum = clip(st.summary, 160);
+    for (const n of [...(st.brandNames ?? []), st.visibleText ?? ''].map((x) => String(x).trim()).filter((x) => x.length >= 2)) sum = sum.split(n).join('');
+    const bits = [MOOD[st.mood] ? `${MOOD[st.mood]} feel` : '', st.photoSubject ? `subject (Korean): ${clip(st.photoSubject, 60)}` : '', sum ? `composition (Korean): ${sum}` : ''].filter(Boolean);
+    if (bits.length) parts.push(bits.join('; '));
+  }
+  if (!parts.length) return null;
+  return { ids: rows.map((r) => r.id), line: `Match the overall feel of this brand's chosen reference posts (feel, light and composition only — never copy their logos, text, shop names, people, products or exact photos): ${parts.map((x, k) => `(${k + 1}) ${x}`).join(' ')}`.slice(0, 450) };
+}
+
 export type Check = { kind: 'image' | 'text' | 'name' | 'color'; level: 'block' | 'warn' | 'ok'; text: string };
 const plain = (s: string) => s.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
 const grams = (s: string) => { const g = new Set<string>(); for (let i = 0; i + 3 <= s.length; i++) g.add(s.slice(i, i + 3)); return g; };
