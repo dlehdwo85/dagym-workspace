@@ -524,7 +524,7 @@ export default function LibraryPage() {
           {rootsOn && vaults.list.canCreate && <button type="button" onClick={() => setVaultNew(true)} className="inline-flex h-9 shrink-0 items-center gap-1 rounded-input border border-line bg-white px-2.5 text-xs font-medium text-ink-2 hover:bg-slate-50 md:hidden" data-testid="vault-new-phone"><Lock className="size-3.5 shrink-0" />새 보관함</button>}
           <p className="min-w-0 basis-full text-sm text-ink-2" data-testid="library-root-note">
             {vaultOn ? '보관함 — 초대받은 사람만 봅니다(대표·관리자도 초대되어야 내용을 봄). 자료실 검색·AI 비서에는 나오지 않습니다' : query ? '검색은 볼 수 있는 조직 폴더 전체에서 찾습니다 — 줄마다 어느 곳 자료인지 표시합니다'
-              : <><b className="font-semibold text-ink">{rootName}</b> 자료 · 보는 사람: {rootInfo?.who ?? (curRoot === 'mine' ? '나만' : '전 직원')}{rootInfo?.viewOnly ? ' · 위 부서가 열어 둔 자료라 보기만 됩니다' : rootInfo && !rootInfo.write ? ' · 올리기는 이 부서·팀 구성원만' : ''}{subOn ? ' · 아래 부서·팀 자료 함께 보는 중' : ''}</>}
+              : <><b className="font-semibold text-ink">{rootName}</b> 자료 · 보는 사람: {rootInfo?.who ?? (curRoot === 'mine' ? '나만' : '전 직원')}{rootInfo?.viewOnly ? ' · 위 부서가 열어 둔 자료라 보기만 됩니다' : rootInfo && !rootInfo.write ? (rootInfo.kind === 'company' ? ' · 올리기는 대표·관리자만(새 자료는 본사·내 부서에)' : ' · 올리기는 이 부서·팀 구성원만') : ''}{subOn ? ' · 아래 부서·팀 자료 함께 보는 중' : ''}</>}
           </p>
           {/* #244 B 5번: 아래 부서가 있는 부서·팀 뿌리에서 함께 보기 · C 8번: 대표·관리자가 '아래 부서·팀도 이 자료 보기' 켜고 끄기(변경 기록 남음) */}
           {!vaultOn && !query && curRoot.startsWith('team:') && roots.some((r) => r.parentKey === curRoot) && (

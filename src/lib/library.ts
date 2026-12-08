@@ -84,6 +84,23 @@ async function teamFor(u: SessionUser, teamId: string | undefined, sql = db()) {
   if (!mine.some((t) => t.id === id) && !(isAdmin(u) && (await visibleTeamIds(u, sql)).includes(id))) throw badRequest('그 팀 구성원만 팀 자료로 둘 수 있습니다');
   return id;
 }
+/** #251(대표 12/08 "지금 직원전체 파일은 비워둡니다 모든파일은 본사에만 보관합니다"): 업무 공간에서 저절로 '회사 전체'에 두던 자료의 새 기본 자리 = 본사 단위(회사에 하나).
+ *  본사 단위가 없는 회사는 null — 지금처럼 회사 전체 */
+export async function hqUnitId(tenant: string, sql = db()) {
+  const [r] = await sql<{ id: string }[]>`select id from teams where tenant = ${tenant} and kind = 'hq' and not archived limit 1`;
+  return r?.id ?? null;
+}
+/** #251: 업무에서 온 파일의 자리 — 그 업무의 부서·팀(#244 D 11번), 없으면 본사, 본사도 없으면 회사 전체 */
+export async function taskFileHome(tenant: string, taskId: string | null, sql = db()): Promise<{ scope: Scope; teamId: string | null }> {
+  const [t] = taskId ? await sql<{ team_id: string | null }[]>`select (select tm.id from teams tm where tm.id = t.team_id and tm.tenant = ${tenant} and not tm.archived) as team_id
+    from tasks t where t.id = ${taskId}` : [];
+  const teamId = t?.team_id ?? (await hqUnitId(tenant, sql));
+  return teamId ? { scope: 'team', teamId } : { scope: 'company', teamId: null };
+}
+/** #251 C: 본사 단위가 있는 회사의 업무 공간 '회사 전체'에는 대표·관리자만 새로 올림 */
+export async function companyRootLocked(u: SessionUser, space: string, sql = db()) {
+  return space === 'work' && !isAdmin(u) && !!(await hqUnitId(tenantOf(u), sql));
+}
 
 /** #615 ①: 맨 위 폴더 이름이 공간 이름이면 그 공간 — '마케팅/…' → marketing, '영업/…' → sales (자동 제작 사진 고르기·영업 자료는 space 칸으로 봄) */
 export const spaceForFolder = (folder: string): 'sales' | 'marketing' | null => { const top = folder.split('/')[0]?.trim(); return top === '마케팅' ? 'marketing' : top === '영업' ? 'sales' : null; };
@@ -347,7 +364,7 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
     const cnt = await sql<{ scope: Scope; team_id: string | null; n: number }[]>`select f.scope, f.team_id, count(*)::int n from library_files f where ${live} and ${allOk} group by f.scope, f.team_id`;
     const nOf = (sc0: Scope) => cnt.filter((c) => c.scope === sc0).reduce((a, c) => a + c.n, 0);
     // #244 A 1번: 전 직원이 보는 뿌리는 부서 목록 맨 아래(내 파일 바로 위)로, 이름 '회사 전체'·'전 직원이 봄'
-    const companyRoot: LibRoot = { key: 'company', kind: 'company', name: COMPANY_ROOT_NAME, parentKey: null, depth: 0, path: COMPANY_ROOT_NAME, n: nOf('company'), write: canWrite,
+    const companyRoot: LibRoot = { key: 'company', kind: 'company', name: COMPANY_ROOT_NAME, parentKey: null, depth: 0, path: COMPANY_ROOT_NAME, n: nOf('company'), write: canWrite && !(workSpace && !isAdmin(u) && (await hqUnitId(tenantOf(u), sql))),
       who: '전 직원(폴더 권한·보안 등급대로, 업무 첨부는 그 업무를 볼 수 있는 사람만)', tag: '전 직원이 봄' };
     roots = [];
     if (workSpace) {
@@ -398,9 +415,15 @@ export async function createLibraryFile(u: SessionUser, i: z.infer<typeof librar
   const folder = revenue ? '매출 근거' : cleanFolder(i.folder);
   const space = i.space ?? 'work';
   // 292차: 우리 팀·내 파일은 업무 공간 자료실에 사람이 직접 올리는 파일만(매출 근거·AI 첨부는 회사 전체 그대로) — 폴더 권한 대신 팀 구성원 여부
-  const scope: Scope = !revenue && i.purpose !== 'ai_attach' && i.scope && i.scope !== 'company' ? i.scope : 'company';
+  let scope: Scope = !revenue && i.purpose !== 'ai_attach' && i.scope && i.scope !== 'company' ? i.scope : 'company';
   if (scope !== 'company' && space !== 'work') throw badRequest('우리 팀·내 파일은 업무 공간 자료실에서만 쓸 수 있습니다');
-  const teamId = scope === 'team' ? await teamFor(u, i.teamId) : null;
+  // #251 C: 본사 단위가 있는 회사 — 업무 공간 '회사 전체'에 새로 올리기는 대표·관리자만, 올릴 곳을 안 정한 파일은 본사로(매출 근거·AI 첨부는 그대로)
+  let hqHome: string | null = null;
+  if (scope === 'company' && space === 'work' && !revenue && i.purpose !== 'ai_attach') {
+    if (i.scope === 'company' && await companyRootLocked(u, space)) throw forbidden('회사 전체에는 대표·관리자만 올릴 수 있습니다 — 본사나 내 부서·팀에 올려 주세요');
+    if (!i.scope && (hqHome = await hqUnitId(tenantOf(u)))) scope = 'team';
+  }
+  const teamId = scope === 'team' ? hqHome ?? await teamFor(u, i.teamId) : null;
   if (!revenue) { await requireMenu(u, 'library', 'edit'); if (scope === 'company') await requireFolder(u, folder, 'edit'); }
   if (space !== 'work' && !(await librarySpaces(u)).includes(space)) throw notFound();
   const mime = i.mimeType || 'application/octet-stream';
@@ -431,9 +454,10 @@ export async function createLibraryFile(u: SessionUser, i: z.infer<typeof librar
 export async function saveGeneratedFile(u: SessionUser, p: { fileName: string; mime: string; data: Buffer; title: string; folder: string; tags?: string[]; description?: string; source?: string; security?: Security; space?: 'work' | 'sales' | 'marketing'; extRef?: string; meta?: unknown }) {
   await (await import('./plans')).assertStorage(u, p.data.length);
   const sql = db();
-  const [f] = await sql<{ id: string }[]>`insert into library_files (tenant, space, ext_ref, meta, folder, title, file_name, mime_type, size_bytes, tags, description, source, created_by, upload_status, security, security_confirmed)
+  const hq = (p.space ?? 'work') === 'work' && !spaceForFolder(cleanFolder(p.folder)) ? await hqUnitId(tenantOf(u), sql) : null; // #251: 업무 공간에 서버가 만든 파일도 본사로(본사 단위가 없으면 회사 전체)
+  const [f] = await sql<{ id: string }[]>`insert into library_files (tenant, space, ext_ref, meta, folder, title, file_name, mime_type, size_bytes, tags, description, source, created_by, upload_status, security, security_confirmed, scope, team_id)
     values (${tenantOf(u)}, ${p.space ?? 'work'}, ${p.extRef ?? null}, ${p.meta ? sql.json(p.meta as never) : null}, ${cleanFolder(p.folder)}, ${p.title}, ${p.fileName}, ${p.mime}, ${p.data.length}, ${p.tags ?? []}, ${p.description ?? null}, ${p.source ?? 'ai'}, ${u.id}, 'pending',
-      ${p.security ?? 'internal'}, ${p.security === 'confidential'}) returning id`;
+      ${p.security ?? 'internal'}, ${p.security === 'confidential'}, ${hq ? 'team' : 'company'}, ${hq}) returning id`;
   const key = `lib/${tenantOf(u)}/${f.id}/${p.fileName.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120)}`;
   await putObject(key, p.data, p.mime);
   const tx = await extractTextResult(p.data, p.fileName, p.mime); // V19 견적서 PDF 도 본문 검색
@@ -461,7 +485,9 @@ export async function loadLibraryFile(u: SessionUser, id: string, purpose: 'open
     // #244 C 8번: 위 단위가 '아래 부서·팀도 이 자료 보기'를 켰으면 아래 구성원도 봄 — 기밀(파일·폴더 등급)은 빠짐
     const down = !!f.team_id && f.effective_security !== 'confidential' && (await downViewTeamIds(u)).includes(f.team_id);
     const member = !!f.team_id && ((await visibleTeamIds(u)).includes(f.team_id) || (await fileCompanyShared(u, f)));
-    if (!f.team_id || (!member && !down)) throw notFound('자료가 없습니다');
+    // #251 B: 본사 등 부서·팀 자료실에 둔 업무 첨부 — 그 업무를 볼 수 있는 사람은 자리와 상관없이 열기·내려받기(보기만, 등급 검사는 아래 그대로). 자료실 목록에는 안 나옴
+    const viaTask = !member && !down && !!f.task_id && (await (await import('./access')).loadTaskForUser(u, f.task_id).then(() => true, () => false));
+    if (!f.team_id || (!member && !down && !viaTask)) throw notFound('자료가 없습니다');
     if (!member) f.view_only = true; // 아래 부서 보기만 — 고치기·지우기·정리는 viewOnlyGuard 에서 403
     await requireMenu(u, 'library', 'view');
     if (!canSeeSec(sc, u, f)) throw notFound('자료가 없습니다');
@@ -593,7 +619,9 @@ export async function updateLibraryFile(u: SessionUser, id: string, i: z.infer<t
   // 292차 [옮기기: 회사 전체 / 팀 / 내 파일] — 업무 첨부·업무 공간 밖 파일은 회사 전체 그대로, 내 파일로는 올린 사람만
   let scope: Scope = f.scope ?? 'company'; let teamId: string | null = f.team_id ?? null;
   if (i.scope && (i.scope !== scope || (i.scope === 'team' && i.teamId && i.teamId !== teamId))) {
-    if (i.scope !== 'company' && f.task_id) throw badRequest('업무 첨부 파일은 회사 전체로 둡니다(그 업무를 볼 수 있는 사람이 봄)');
+    // #251: 업무 첨부도 부서·팀(본사 등)으로 옮길 수 있음 — 어디에 두든 그 업무를 볼 수 있는 사람만 봄(목록 taskOk·상세 loadTaskForUser). 내 파일로는 안 옮김
+    if (i.scope === 'mine' && f.task_id) throw badRequest('업무 첨부 파일은 내 파일로 옮길 수 없습니다(그 업무를 볼 수 있는 사람이 봄)');
+    if (i.scope === 'company' && f.scope !== 'company' && await companyRootLocked(u, i.space ?? f.space ?? 'work')) throw forbidden('회사 전체로는 대표·관리자만 옮길 수 있습니다');
     if (i.scope !== 'company' && (i.space ?? f.space ?? 'work') !== 'work') throw badRequest('우리 팀·내 파일은 업무 공간 자료만 옮길 수 있습니다');
     if (i.scope === 'mine' && f.created_by !== u.id) throw forbidden('내 파일로는 올린 사람만 옮길 수 있습니다');
     teamId = i.scope === 'team' ? await teamFor(u, i.teamId) : null;
@@ -1295,10 +1323,9 @@ export async function registerTaskAttachment(u: SessionUser, a: { id: string; ta
   if (ten && !ten.on && !opt.force) return null; // 332차 [자료실로]: 사람이 고른 것은 자동 등록이 꺼져 있어도 등록
   const [dup] = await sql`select 1 from library_files where tenant = ${t} and storage_key = ${a.storage_key} limit 1`;
   if (dup) return null;
-  const [task] = await sql<{ title: string; project: string | null; team_id: string | null }[]>`select t.title, p.name as project,
-      (select tm.id from teams tm where tm.id = t.team_id and tm.tenant = ${t} and not tm.archived) as team_id
-    from tasks t left join projects p on p.id = t.project_id where t.id = ${a.task_id}`;
+  const [task] = await sql<{ title: string; project: string | null }[]>`select t.title, p.name as project from tasks t left join projects p on p.id = t.project_id where t.id = ${a.task_id}`;
   if (!task) return null;
+  const home = await taskFileHome(t, a.task_id, sql); // #251: 업무의 부서·팀 → 없으면 본사 → 본사도 없으면 회사 전체
   const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' }).format(new Date());
   const folder = cleanFolder(task.project ? `업무 첨부/${task.project}` : `업무 첨부/${month}`);
   const title = a.file_name.replace(/\.[^.]+$/, '').slice(0, 200) || a.file_name;
@@ -1310,7 +1337,7 @@ export async function registerTaskAttachment(u: SessionUser, a: { id: string; ta
   //   어느 쪽이든 그 업무를 볼 수 있는 사람만 봄(목록 taskOk·상세 loadTaskForUser)
   const [f] = await sql<{ id: string }[]>`insert into library_files (tenant, folder, title, file_name, mime_type, size_bytes, storage_key, upload_status, tags, description, source, created_by, task_id, security, security_suggested, scope, team_id)
     values (${t}, ${folder}, ${title}, ${a.file_name}, ${a.mime_type}, ${size}, ${a.storage_key}, 'ready', ${['업무 첨부']}, ${`업무: ${task.title}`}, 'task_attach', ${u.id}, ${a.task_id}, ${security}, ${suggested},
-      ${task.team_id ? 'team' : 'company'}, ${task.team_id})
+      ${home.scope}, ${home.teamId})
     returning id`;
   return f.id;
 }
@@ -1382,4 +1409,64 @@ export async function attachMovePlan(u: SessionUser) {
   const others = byFolder.filter((r) => r.top !== '').map((r) => ({ folder: r.top, n: r.n }));
   return { total: teams.reduce((a, r) => a + r.n, 0) + stay + gone, move: teams, moveTotal: teams.reduce((a, r) => a + r.n, 0), stay, gone,
     inFolder, others, othersTotal: others.reduce((a, r) => a + r.n, 0) };
+}
+
+/**
+ * #251(대표 12/08 "지금 직원전체 파일은 비워둡니다 모든파일은 본사에만 보관합니다"): 업무 공간 '회사 전체' 자료를 본사로 한 번에 옮김 — 대표·관리자만.
+ * 폴더 이름은 그대로, 등급은 #191 규칙(회사 폴더 등급을 파일 등급에 남김 — 내리지 않음). 지운 자료(휴지통)도 함께 옮겨 되살려도 회사 전체로 돌아오지 않음.
+ * 파일마다 감사 기록 library.scope_set(batch 번호·예전 등급) — 같은 batch 를 undo 로 넘기면 그대로 되돌림(그 사이 사람이 다시 옮긴 파일은 건드리지 않음).
+ * dryRun = 숫자만(아무것도 안 바꿈).
+ */
+export const companyToHqInput = z.object({ dryRun: z.boolean().optional(), undo: z.string().uuid().optional() });
+export async function moveCompanyToHq(u: SessionUser, i: z.infer<typeof companyToHqInput>, ip: string | null) {
+  denyDemo(u);
+  if (!isAdmin(u)) throw forbidden('대표·관리자만 옮길 수 있습니다');
+  const sql = db();
+  const t = tenantOf(u);
+  const hq = await hqUnitId(t, sql);
+  if (!hq) throw badRequest('본사 단위가 없습니다 — 조직도에서 본사를 먼저 정해 주세요');
+  const count = async () => {
+    const [r] = await sql<{ company: number; companyTrash: number; hq: number }[]>`select
+      count(*) filter (where scope = 'company' and deleted_at is null)::int company, count(*) filter (where scope = 'company' and deleted_at is not null)::int "companyTrash",
+      count(*) filter (where scope = 'team' and team_id = ${hq} and deleted_at is null)::int hq
+      from library_files where tenant = ${t} and space = 'work' and upload_status = 'ready'`;
+    return r;
+  };
+  const before = await count();
+  if (i.undo) {
+    const logs = await sql<{ id: string; prev: Security }[]>`select a.target_id as id, a.detail->>'prevSecurity' as prev from audit_logs a
+      where a.action = 'library.scope_set' and a.detail->>'batch' = ${i.undo} and a.detail->>'to' = 'team' and a.tenant = ${t}`;
+    if (!logs.length) throw notFound('되돌릴 옮기기 기록이 없습니다');
+    if (i.dryRun) return { ok: true, dryRun: true, undo: true, n: logs.length, before };
+    const batch = crypto.randomUUID();
+    const done = await sql.begin(async (tx) => {
+      const rows = await tx<{ id: string }[]>`update library_files f set scope = 'company', team_id = null, security = x.prev, updated_at = now()
+        from unnest(${logs.map((l) => l.id)}::uuid[], ${logs.map((l) => l.prev ?? 'internal')}::text[]) as x(id, prev)
+        where f.id = x.id and f.tenant = ${t} and f.scope = 'team' and f.team_id = ${hq} returning f.id`;
+      if (rows.length) await tx`insert into audit_logs (actor_id, action, target_type, target_id, detail, ip, tenant)
+        select ${u.id}, 'library.scope_set', 'library_file', x.id::text, jsonb_build_object('from', 'team', 'to', 'company', 'teamId', ${hq}::text, 'batch', ${batch}::text, 'undoOf', ${i.undo ?? null}::text), ${ip}, ${t}
+        from unnest(${rows.map((r) => r.id)}::uuid[]) as x(id)`;
+      return rows.length;
+    });
+    return { ok: true, undo: true, n: done, skipped: logs.length - done, batch, before, after: await count() };
+  }
+  const rows = await sql<{ id: string; folder: string; security: Security }[]>`select id, folder, security from library_files
+    where tenant = ${t} and space = 'work' and scope = 'company'`;
+  if (i.dryRun) return { ok: true, dryRun: true, n: rows.length, before, hqTeamId: hq };
+  if (!rows.length) return { ok: true, n: 0, before, after: before };
+  const sc = await secCtx(u);
+  const next = rows.map((r) => maxSec(r.security, folderSec(sc, r.folder)));
+  const batch = crypto.randomUUID();
+  const n = await sql.begin(async (tx) => {
+    const moved = await tx<{ id: string }[]>`update library_files f set scope = 'team', team_id = ${hq}, security = x.sec, updated_at = now()
+      from unnest(${rows.map((r) => r.id)}::uuid[], ${next}::text[]) as x(id, sec)
+      where f.id = x.id and f.tenant = ${t} and f.scope = 'company' returning f.id`;
+    await tx`insert into audit_logs (actor_id, action, target_type, target_id, detail, ip, tenant)
+      select ${u.id}, 'library.scope_set', 'library_file', x.id::text,
+        jsonb_build_object('from', 'company', 'to', 'team', 'teamId', ${hq}::text, 'batch', ${batch}::text, 'prevSecurity', x.prev, 'security', x.sec, 'bulk', 'company_to_hq'), ${ip}, ${t}
+      from unnest(${rows.map((r) => r.id)}::uuid[], ${rows.map((r) => r.security)}::text[], ${next}::text[]) as x(id, prev, sec)
+      where x.id = any(${moved.map((m) => m.id)}::uuid[])`;
+    return moved.length;
+  });
+  return { ok: true, n, batch, raised: rows.filter((r, k) => next[k] !== r.security).length, before, after: await count() };
 }

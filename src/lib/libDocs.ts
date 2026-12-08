@@ -39,12 +39,15 @@ export async function createDoc(u: SessionUser, i: z.infer<typeof docCreateInput
   if ((i.scope ?? 'company') !== 'mine') await (await import('./library')).requireLibraryManage(u); // #221 새 문서 만들기 = 자료 정리(올리기만 가진 사람은 403) — 내 파일은 자기 정리
   const folder = cleanFolder(i.folder);
   const space = i.space ?? 'work';
-  const scope = i.scope ?? 'company';
-  if (scope !== 'company' && space !== 'work') throw badRequest('우리 팀·내 파일은 업무 공간 자료실에서만 쓸 수 있습니다');
-  if (scope === 'company' && RANK[await folderLevel(u, folder)] < RANK.edit) throw forbidden(`"${folder || '자료실'}" 폴더에 만들 권한이 없습니다`);
   const L = await import('./library');
-  const teamId = scope === 'team' ? (i.teamId ?? (await L.myTeams(u))[0]?.id) : null;
-  if (scope === 'team' && (!teamId || !((await L.myTeams(u)).some((t) => t.id === teamId) || (isAdmin(u) && (await L.visibleTeamIds(u)).includes(teamId))))) throw badRequest('그 팀 구성원만 팀 문서를 만들 수 있습니다');
+  // #251 C: 본사 단위가 있는 회사 — 업무 공간 '회사 전체'에 새 문서는 대표·관리자만, 자리를 안 정한 문서는 본사로
+  const hqHome = !i.scope && space === 'work' ? await L.hqUnitId(tenantOf(u)) : null;
+  const scope = i.scope ?? (hqHome ? 'team' : 'company');
+  if (scope !== 'company' && space !== 'work') throw badRequest('우리 팀·내 파일은 업무 공간 자료실에서만 쓸 수 있습니다');
+  if (i.scope === 'company' && await L.companyRootLocked(u, space)) throw forbidden('회사 전체에는 대표·관리자만 만들 수 있습니다 — 본사나 내 부서·팀에 만들어 주세요');
+  if (scope === 'company' && RANK[await folderLevel(u, folder)] < RANK.edit) throw forbidden(`"${folder || '자료실'}" 폴더에 만들 권한이 없습니다`);
+  const teamId = hqHome ?? (scope === 'team' ? (i.teamId ?? (await L.myTeams(u))[0]?.id) : null);
+  if (scope === 'team' && !hqHome && (!teamId || !((await L.myTeams(u)).some((t) => t.id === teamId) || (isAdmin(u) && (await L.visibleTeamIds(u)).includes(teamId))))) throw badRequest('그 팀 구성원만 팀 문서를 만들 수 있습니다');
   if (space !== 'work' && !(await L.librarySpaces(u)).includes(space)) throw notFound();
   const sql = db();
   const t = tenantOf(u);

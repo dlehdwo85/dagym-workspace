@@ -249,8 +249,9 @@ export async function openAsDoc(u: SessionUser, id: string) {
   const ydoc = blocksToYDoc(blocks);
   const title = String(a.file_name).replace(/\.docx$/i, '').slice(0, 200);
   const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' }).format(new Date());
-  const [f] = await sql<{ id: string }[]>`insert into library_files (tenant, space, folder, title, file_name, mime_type, size_bytes, tags, created_by, source, upload_status, security, task_id)
-    values (${t}, 'work', ${`업무 첨부/${month}`}, ${title}, ${`${title}.wdoc`}, ${DOC_MIME}, 0, ${['문서', '업무 첨부']}, ${u.id}, 'doc', 'ready', 'internal', ${a.task_id}) returning id`;
+  const home = await (await import('./library')).taskFileHome(t, a.task_id ?? null, sql); // #251: 업무의 부서·팀 → 본사 → 회사 전체
+  const [f] = await sql<{ id: string }[]>`insert into library_files (tenant, space, folder, title, file_name, mime_type, size_bytes, tags, created_by, source, upload_status, security, task_id, scope, team_id)
+    values (${t}, 'work', ${`업무 첨부/${month}`}, ${title}, ${`${title}.wdoc`}, ${DOC_MIME}, 0, ${['문서', '업무 첨부']}, ${u.id}, 'doc', 'ready', 'internal', ${a.task_id}, ${home.scope}, ${home.teamId}) returning id`;
   await sql`insert into lib_docs (library_file_id, tenant, snapshot) values (${f.id}, ${t}, ${Buffer.from(Y.encodeStateAsUpdate(ydoc))})`;
   await sql`update attachments set doc_id = ${f.id} where id = ${a.id}`;
   await shareToParticipants(f.id, a.task_id);

@@ -9,7 +9,7 @@ import { BASE, Client, bootstrap, resetDb, startServer, testDb } from '../helper
 let srv, ctx, sql, other, tenant; const T = {}; const F = {};
 const team = (b) => ctx.owner.ok('POST', '/api/teams', { members: [], ...b }).then((r) => r.id);
 async function up(c, name, extra = {}) {
-  const r = await c.ok('POST', '/api/library', { fileName: name, mimeType: 'text/plain', size: 4, folder: extra.folder ?? '', ...extra });
+  const r = await c.ok('POST', '/api/library', { fileName: name, mimeType: 'text/plain', size: 4, folder: extra.folder ?? '', scope: 'company', ...extra }); // #251: 본사가 있으면 자리를 안 정한 파일은 본사로 — 이 시험은 회사 전체에 올려 둠
   await fetch(BASE + r.upload.url, { method: 'PUT', headers: r.upload.headers, body: Buffer.from('abcd') });
   await c.ok('POST', `/api/library/${r.id}/complete`);
   return r.id;

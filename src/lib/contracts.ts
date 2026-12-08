@@ -545,8 +545,9 @@ async function complete(sql: Sql, c: ContractRow, signers: SignerRow[]) {
       fields: await sql<any[]>`select signer_id, type, page, x, y, w, h, value, label from contract_fields where contract_id = ${c.id}`, events: evs, completedAt: now })
     : await renderContractPdf({ title: c.title, docNo: c.doc_no, company: company.name, body: c.body, signers, events: evs, completedAt: now });
   const fileName = `${c.doc_no ?? '계약'}_${c.title.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 60)}.pdf`;
-  const [f] = await sql<{ id: string }[]>`insert into library_files (tenant, space, folder, title, file_name, mime_type, size_bytes, tags, description, source, created_by, upload_status, security, security_confirmed, text_content)
-    values (${c.tenant}, 'work', '인사/전자계약서', ${c.title}, ${fileName}, 'application/pdf', ${pdf.length}, ${['전자계약서', c.source_key ? '올린 계약서' : KIND_LABEL[c.kind] ?? c.kind]}, ${`${c.doc_no ?? ''} 완료 ${now.toISOString()}`}, 'contract', ${c.created_by}, 'pending', 'confidential', true, ${c.body || c.title}) returning id`;
+  const hq = await (await import('./library')).hqUnitId(c.tenant); // #251: 본사 단위가 있으면 본사 자료실로(없으면 회사 전체)
+  const [f] = await sql<{ id: string }[]>`insert into library_files (tenant, scope, team_id, space, folder, title, file_name, mime_type, size_bytes, tags, description, source, created_by, upload_status, security, security_confirmed, text_content)
+    values (${c.tenant}, ${hq ? 'team' : 'company'}, ${hq}, 'work', '인사/전자계약서', ${c.title}, ${fileName}, 'application/pdf', ${pdf.length}, ${['전자계약서', c.source_key ? '올린 계약서' : KIND_LABEL[c.kind] ?? c.kind]}, ${`${c.doc_no ?? ''} 완료 ${now.toISOString()}`}, 'contract', ${c.created_by}, 'pending', 'confidential', true, ${c.body || c.title}) returning id`;
   const key = `lib/${c.tenant}/${f.id}/${fileName.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120)}`;
   await putObject(key, pdf, 'application/pdf');
   await sql`update library_files set storage_key = ${key}, upload_status = 'ready' where id = ${f.id}`;
