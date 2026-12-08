@@ -12,7 +12,8 @@ import type { V2Scene } from './mktVideo';
  * 271차 #811(대표 10/29 '마케팅 AI 영상 제작 비용 최소화'): 실제 사진 슬라이드쇼 영상 — 이 글에 맞는 자료실 실사(글자 든 그래픽·다른 브랜드 빼고)
  * 또는 고른 사진 3~8장을 장면마다 천천히 움직여(compose isStill) 자막·끝 화면·배경음으로 합성. 생성 비용 0(크레딧 원장 없음). 릴스 = 쇼츠 같은 영상으로 씀
  */
-export const slideshowInput = z.object({ contentId: zUuid, photoIds: z.array(zUuid).min(3).max(8).optional() });
+/** #253 screenIds = 사람이 고른 장면 화면 캡처(자료실 '영상 화면 캡처', 고른 차례대로 가운데 장면에) */
+export const slideshowInput = z.object({ contentId: zUuid, photoIds: z.array(zUuid).min(3).max(8).optional(), screenIds: z.array(zUuid).min(1).max(6).optional() });
 const SCENE_SEC = 2.6;
 const MAX = 6;
 const VIDEO_KINDS = ['reels', 'shorts', 'video'];
@@ -76,7 +77,7 @@ async function insertBrief(c: any, body: string, result: Record<string, unknown>
  *  장면 그림: 첫 장면(훅)·마지막 장면(권유) = 브랜드 색 그래픽 카드 + 가운데 큰 글자 / 가운데 장면 = 이 브랜드 '영상 화면 캡처'(휴대폰 틀) → 품질을 통과한 실사 → 모자라면 그래픽 카드.
  *  실사는 gatePhoto(저해상·흔들림·하얗게 날아감·너무 어두움)를 통과한 것만 — 뺀 사진과 이유는 의뢰 기록(reuse.gated)에.
  */
-export async function planSlides(c: any, body: string, script: string[], photos: { id: string; storage_key: string }[]) {
+export async function planSlides(c: any, body: string, script: string[], photos: { id: string; storage_key: string }[], o: { screenIds?: string[] } = {}) {
   const P = await import('./video/slidePlan'); const sql = db();
   const [brand] = c.brand_id ? await sql<{ name: string; video: any; facts: any }[]>`select name, video, facts from mkt_brands where id = ${c.brand_id}` : [];
   const sc = P.slideScript({ title: String(c.title ?? ''), body, script, phone: String(brand?.facts?.phone ?? ''), cta: String(brand?.video?.cta ?? '') });
@@ -97,10 +98,13 @@ export async function planSlides(c: any, body: string, script: string[], photos:
   }
   // 이 브랜드의 깨끗한 화면 캡처(자료실 '영상 화면 캡처' — 폴더·태그에 브랜드 이름) 2장까지
   const name = String(brand?.name ?? '').replace(/^\s*\[시험\]\s*/, '').trim();
-  const caps = name ? (await (await import('./mktVideo')).videoAssets(c.tenant, '영상 화면 캡처').catch(() => [])).filter((x) => x.folder.includes(name) || (x.tags ?? []).includes(name) || String(x.title ?? '').includes(name)).slice(0, 2) : [];
+  // #253(데스크톱 12/08 '영상은 새 화면 캡처로 장면을 다시 채우는 단추'): 사람이 고른 캡처가 있으면 그것을 고른 차례대로(모두),
+  //   아니면 이 글의 앞 영상에 안 쓴 캡처 먼저(같은 줄에서는 새것 먼저) — 다시 만들 때마다 새로 올린 화면으로 바뀜
+  const caps = o.screenIds?.length ? await screensOf(c.tenant, o.screenIds)
+    : name ? freshCaps((await (await import('./mktVideo')).videoAssets(c.tenant, '영상 화면 캡처').catch(() => [])).filter((x) => mineCap(x, name)), await usedScreens(c.id)).slice(0, 2) : [];
   const N = lines.length; const mid: ({ cap: string } | { photo: (typeof good)[number] })[] = [];
   { let ci = 0, pi = 0; for (let k = 0; k < N - 2; k++) { // 가운데 장면: 캡처·실사를 번갈아(캡처 먼저)
-      const wantCap = k % 2 === 0;
+      const wantCap = o.screenIds?.length ? true : k % 2 === 0; // #253 고른 화면은 모두 먼저(남는 장면만 실사)
       if (wantCap && ci < caps.length) mid.push({ cap: caps[ci++].id }); else if (pi < good.length) mid.push({ photo: good[pi++] }); else if (ci < caps.length) mid.push({ cap: caps[ci++].id }); else break; } }
   const scenes: V2Scene[] = lines.map((line, k) => {
     const base = { k, seconds: P.sceneSeconds(line, k), line, visualEn: '', status: 'completed' as const, tries: 0, still: true };
@@ -111,13 +115,44 @@ export async function planSlides(c: any, body: string, script: string[], photos:
   });
   return { scenes, lines, notes, gated, photos: scenes.filter((x) => x.key).map((x) => good.find((g) => g.key === x.key)!.id), skipped: null as string | null };
 }
-async function startBrief(c: any, body: string, photos: { id: string; storage_key: string }[], by: string | null, extra: Record<string, unknown> = {}, script: string[] = []) {
-  const plan = await planSlides(c, body, script, photos);
-  if (plan.skipped) return { briefId: undefined as string | undefined, photos: 0, seconds: 0, skipped: plan.skipped };
+/** 이 브랜드 화면 캡처인지(폴더·태그·제목에 브랜드 이름) */
+const mineCap = (x: { folder: string; tags: string[] | null; title: string | null }, name: string) => !!name && (x.folder.includes(name) || (x.tags ?? []).includes(name) || String(x.title ?? '').includes(name));
+/** #253 이 글의 앞 영상(실패 빼고)이 장면에 쓴 화면 캡처 */
+async function usedScreens(contentId: string | null | undefined): Promise<string[]> {
+  if (!contentId) return [];
+  const rows = await db()<{ id: string }[]>`select distinct s->'screen'->>'mediaId' as id from mkt_briefs b, jsonb_array_elements(coalesce(b.result->'variants', '[]'::jsonb)) v, jsonb_array_elements(coalesce(v->'scenes', '[]'::jsonb)) s
+    where b.content_id = ${contentId} and b.status <> 'failed' and s->'screen'->>'mediaId' is not null`;
+  return rows.map((r) => r.id);
+}
+/** 안 쓴 것 먼저(원래 차례 = 새것 먼저는 그대로) */
+const freshCaps = <T extends { id: string }>(list: T[], used: string[]) => [...list.filter((x) => !used.includes(x.id)), ...list.filter((x) => used.includes(x.id))];
+/** 고른 캡처 확인: 이 회사·준비된·기밀 아닌 이미지 + 자료실 '영상 화면 캡처' 폴더(하위 포함) — 아니면 400 */
+async function screensOf(tenant: string, ids: string[]) {
+  const want = [...new Set(ids)];
+  const rows = await db()<{ id: string }[]>`select id::text from library_files where tenant = ${tenant} and id = any(${want}::uuid[]) and deleted_at is null and upload_status = 'ready'
+    and mime_type like 'image/%' and coalesce(security, 'internal') <> 'confidential' and (folder = '영상 화면 캡처' or folder like '영상 화면 캡처/%' or folder like '%/영상 화면 캡처' or folder like '%/영상 화면 캡처/%')`;
+  if (rows.length !== want.length) throw badRequest("자료실 '영상 화면 캡처' 폴더의 화면만 고를 수 있습니다");
+  return want.map((id) => ({ id }));
+}
+/** #253 영상 상세 [장면 화면 고르기]: 고를 화면 캡처 목록(이 브랜드 것 먼저) + 지금 영상에 쓴 화면 */
+export async function screenChoices(u: SessionUser, contentId: string) {
+  const c = await videoContent(u, contentId);
+  const [b] = c.brand_id ? await db()<{ name: string }[]>`select name from mkt_brands where id = ${c.brand_id}` : [];
+  const name = String(b?.name ?? '').replace(/^\s*\[시험\]\s*/, '').trim();
+  const used = await usedScreens(c.id);
+  const [last] = await db()<{ r: any }[]>`select result as r from mkt_briefs where content_id = ${c.id} and status <> 'failed' order by created_at desc limit 1`;
+  const now = ((last?.r?.variants?.[0]?.scenes ?? []) as V2Scene[]).map((x) => x.screen?.mediaId).filter((x): x is string => !!x);
+  const all = await (await import('./mktVideo')).videoAssets(c.tenant, '영상 화면 캡처');
+  const list = all.map((x) => ({ id: x.id, title: x.title, mine: mineCap(x, name), used: used.includes(x.id), now: now.includes(x.id) }));
+  return { screens: [...list.filter((x) => x.mine), ...list.filter((x) => !x.mine)], now, credits: 0 };
+}
+async function startBrief(c: any, body: string, photos: { id: string; storage_key: string }[], by: string | null, extra: Record<string, unknown> = {}, script: string[] = [], screenIds?: string[]) {
+  const plan = await planSlides(c, body, script, photos, { screenIds });
+  if (plan.skipped) return { briefId: undefined as string | undefined, photos: 0, screens: 0, seconds: 0, skipped: plan.skipped };
   const { SLIDE_GEN } = await import('./video/slidePlan');
   const result = { provider: 'slideshow', pipeline: 'v2', model: null, stage: 'render', variants: [{ n: 0, scenes: plan.scenes }], errors: [], notes: plan.notes, mediaIds: [],
     reuse: { slideshow: true, gen: SLIDE_GEN, photos: plan.photos, ...(plan.gated.length ? { gated: plan.gated.slice(0, 8) } : {}), ...extra } };
-  return { briefId: await insertBrief(c, body, result, by, 'slideshow'), photos: plan.photos.length, seconds: Math.round(plan.scenes.reduce((a, x) => a + x.seconds, 0)), skipped: undefined as string | undefined };
+  return { briefId: await insertBrief(c, body, result, by, 'slideshow'), photos: plan.photos.length, screens: plan.scenes.filter((x) => x.screen).length, seconds: Math.round(plan.scenes.reduce((a, x) => a + x.seconds, 0)), skipped: undefined as string | undefined };
 }
 /** 273차 #811 1) 앱 화면 녹화: 녹화 영상 한 편 → 길이를 재서 장면(자막 한 줄씩)으로 나눠 끝 화면·배경음과 합성(187차 ⑦ 한 편 나눠 쓰기 길). 자막 = 파일 설명 줄(녹화 실행기가 대본 lines 를 넣음), 없으면 글 문장 */
 async function startRecording(c: any, body: string, f: { id: string; storage_key: string; description: string | null }, by: string | null, extra: Record<string, unknown> = {}) {
@@ -192,9 +227,9 @@ export async function slideshowStart(u: SessionUser, i: z.infer<typeof slideshow
   // 398차 #1024: 실사가 없어도 만듦(그래픽 카드·화면 캡처) — 자막은 영상 대본 줄, 실사는 품질을 통과한 것만
   const [cq] = await sql<{ quality: any }[]>`select quality from mkt_contents where id = ${c.id}`;
   const sc0: string[] = Array.isArray(cq?.quality?.script) ? cq.quality.script.map(String) : (await import('./mktQuality')).scriptLines(body);
-  const out = await startBrief(c, body, photos, u.id, dropped.length ? { faceDropped: dropped } : {}, sc0);
+  const out = await startBrief(c, body, photos, u.id, { ...(dropped.length ? { faceDropped: dropped } : {}), ...(i.screenIds?.length ? { screens: i.screenIds } : {}) }, sc0, i.screenIds);
   if (!out.briefId) throw badRequest(out.skipped ?? '영상을 만들 수 없습니다');
-  await (await import('./log')).audit(sql, u.id, 'mkt.video_slideshow', 'mkt_content', c.id, { brief: out.briefId, photos: photos.length }).catch(() => {});
+  await (await import('./log')).audit(sql, u.id, 'mkt.video_slideshow', 'mkt_content', c.id, { brief: out.briefId, photos: photos.length, ...(i.screenIds?.length ? { screens: i.screenIds.length } : {}) }).catch(() => {});
   return out;
 }
 

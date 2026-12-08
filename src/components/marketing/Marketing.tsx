@@ -264,6 +264,7 @@ function ContentDetail({ id, onClose, onChange }: { id: string; onClose: () => v
             {c.quality?.failed && c.status === 'draft' && <p className="basis-full text-red-700" data-testid="mkt-failed-note">제작 실패: {c.quality.failed.reason ?? '원고 형식 오류'} — 본문에 넣지 않았습니다{(c.quality.failed.n ?? 1) >= 2 ? '. 자동으로는 다시 만들지 않으니 [AI 다시 만들기]를 눌러 주세요' : '. 2시간 뒤 자동으로 한 번 더 만듭니다'}</p>}
             {photoNeeded(c) && <p className="basis-full text-amber-900" data-testid="mkt-detail-photo-need">사진 필요: {photoNeedLabel(c)} — {canDrawVisual(c) ? '[다시 그리기]·[지금 만들기]는 자료실 사진으로 서버가 다시 그립니다(크레딧 0). 쓸 사진이 없으면 ' : ''}아래 [수정본 올리기]에서 사진을 직접 붙이면 승인 대기로 올라갑니다.</p>}
             <DetailDraw c={c} mediaIds={v?.media_ids ?? []} onDone={() => { reload(); onChange(); }} />
+            {VIDEO_KINDS.includes(c.kind ?? '') && !['approved', 'published', 'canceled'].includes(c.status) && <VideoRefill id={id} onDone={() => { reload(); onChange(); }} />}
             {c.auto && c.status !== 'approved' && <Button size="sm" variant="secondary" onClick={() => auto('regen')} data-testid="mkt-regen">AI 다시 만들기</Button>}
             <Button size="sm" variant="secondary" onClick={() => auto('archive')} data-testid="mkt-archive">보관(숨기기)</Button>
             <Button size="sm" variant="ghost" className="text-red-700" onClick={trashOne} data-testid="mkt-trash-one">휴지통으로</Button>
@@ -644,6 +645,45 @@ function DetailDraw({ c, mediaIds, onDone }: { c: { id: string; status: string; 
       onDone();
     } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }}>{busy ? '그리는 중…' : force ? '자료실 사진으로 새로 그리기' : redraw ? (c.brand_templates ? '다른 틀로 다시 그리기' : '브랜드 색으로 다시 그리기') : '지금 만들기(시안 그리기)'}</Button>;
+}
+const VIDEO_KINDS = ['reels', 'shorts', 'video'];
+type ScreenPick = { id: string; title: string; mine: boolean; used: boolean; now: boolean };
+/** #253(데스크톱 12/08 '영상(쇼츠·릴스)은 [AI 다시 만들기]만 — 새 화면 캡처로 장면을 다시 채우는 단추(또는 장면 사진 바꾸기)'):
+ *  영상 상세 창 — 글·대본은 그대로, 장면 그림만 다시(서버 합성, 크레딧 0): [새 화면 캡처로 장면 다시 채우기] = 이 글 앞 영상에 안 쓴 캡처 먼저 ·
+ *  [장면 화면 고르기] = 자료실 '영상 화면 캡처'에서 골라 고른 차례대로 가운데 장면에. 다 되면 새 버전으로 붙음 */
+function VideoRefill({ id, onDone }: { id: string; onDone: () => void }) {
+  const [busy, setBusy] = useState(false); const [list, setList] = useState<ScreenPick[] | null>(null); const [pick, setPick] = useState<string[]>([]);
+  async function go(screenIds?: string[]) {
+    setBusy(true);
+    try {
+      const r = await api<{ photos: number; screens: number; seconds: number }>('/api/marketing/studio/slideshow', { body: { contentId: id, ...(screenIds?.length ? { screenIds } : {}) } });
+      toast.ok(`화면 캡처 ${r.screens}장${r.photos ? `·사진 ${r.photos}장` : ''}으로 ${r.seconds}초 영상을 다시 만드는 중입니다(0크레딧). 다 되면 새 버전으로 올라옵니다`);
+      setList(null); onDone();
+    } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+  }
+  async function open() {
+    if (list) { setList(null); return; }
+    try { const r = await api<{ screens: ScreenPick[]; now: string[] }>(`/api/marketing/studio/slideshow?contentId=${id}`); setList(r.screens); setPick(r.now.filter((x) => r.screens.some((s) => s.id === x)).slice(0, 6)); }
+    catch (e: any) { toast.error(e.message); }
+  }
+  const toggle = (sid: string) => setPick((p) => p.includes(sid) ? p.filter((x) => x !== sid) : p.length >= 6 ? p : [...p, sid]);
+  return <>
+    <Button size="sm" variant="secondary" disabled={busy} onClick={() => go()} data-testid="mkt-video-refill" title="글·대본은 그대로 두고, 이 글 앞 영상에 안 쓴 화면 캡처를 먼저 넣어 장면을 다시 합성합니다(서버 합성 — AI 생성 없음)">{busy ? '만드는 중…' : '새 화면 캡처로 장면 다시 채우기 · 0크레딧'}</Button>
+    <Button size="sm" variant="secondary" disabled={busy} onClick={open} aria-expanded={!!list} data-testid="mkt-video-screens">장면 화면 고르기</Button>
+    {list && <div className="basis-full space-y-2 rounded-input border border-line p-2" data-testid="mkt-video-screen-list">
+      <p className="text-[11px] text-ink-3">자료실 &apos;영상 화면 캡처&apos;에서 장면에 넣을 화면을 고르세요(최대 6장, 고른 차례대로 가운데 장면에 들어갑니다 · 남는 장면은 실사·그래픽 카드)</p>
+      {list.length ? <ul className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-6">{list.map((f) => { const k = pick.indexOf(f.id); return <li key={f.id}>
+        <button type="button" onClick={() => toggle(f.id)} aria-pressed={k >= 0} className={cx('relative block w-full overflow-hidden rounded-input border text-left', k >= 0 ? 'border-violet-500 ring-2 ring-violet-300' : 'border-line')} data-testid="mkt-video-screen-pick">
+          <img src={`/api/library/${f.id}/download?inline=1`} alt="" loading="lazy" className="aspect-[9/16] w-full bg-slate-50 object-cover" />
+          {k >= 0 && <span className="absolute left-1 top-1 rounded-full bg-violet-600 px-1.5 text-[10px] font-semibold text-white">{k + 1}</span>}
+          <span className="block truncate px-1 py-0.5 text-[10px] text-ink-2" title={f.title}>{f.title}</span>
+          <span className="flex flex-wrap gap-1 px-1 pb-1 text-[10px]">{f.mine && <span className="text-violet-700">이 브랜드</span>}{f.now ? <span className="text-ink-3">지금 영상</span> : f.used ? <span className="text-ink-3">쓴 적 있음</span> : null}</span>
+        </button></li>; })}</ul>
+        : <p className="text-[11px] text-amber-800" data-testid="mkt-video-screen-empty">자료실 &apos;영상 화면 캡처&apos; 폴더에 화면이 없습니다 — 화면을 올린 뒤 다시 열어 주세요</p>}
+      <div className="flex flex-wrap gap-2"><Button size="sm" disabled={busy || !pick.length} onClick={() => go(pick)} data-testid="mkt-video-screens-go">{busy ? '만드는 중…' : `고른 화면 ${pick.length}장으로 다시 만들기 · 0크레딧`}</Button>
+        <Button size="sm" variant="ghost" onClick={() => setList(null)}>닫기</Button></div>
+    </div>}
+  </>;
 }
 function HeldRedraw({ id, onDone }: { id: string; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
