@@ -259,6 +259,38 @@ test('⑦ 표지: 사람 없는 사진 먼저 · 쓸 사진이 없으면 목록�
   assert.equal((await sql`select count(*)::int n from library_files where folder like '마케팅/자동 시안%' and deleted_at is null and meta->>'contentId' = ${a}`)[0].n, (await sql`select count(*)::int n from library_files where folder like '마케팅/자동 시안%' and meta->>'contentId' = ${a}`)[0].n - 1, '안 붙인 그림은 지움');
 });
 
+// #258(데스크톱 12/08 b46e6add·1cd10c3b): 예전 규칙으로 2장(표지 + 검정 행동 장)이 된 피드 — 표지에 쓸 사진이 없어도 [다시 그리기]가 '건너뜀'으로 끝나지 않고
+//  장을 3~5장으로 다시 그림 · 표지는 단색 표지 사유로 수정 요청(생성 1장 자리) · 깔 사진이 없는 행동 장은 검정 글자뿐 대신 브랜드 문의 카드
+test('⑦-2 글자뿐 표지 + 2장 피드: [다시 그리기]가 장은 3장 이상으로 다시 · 표지는 수정 요청에 남음 · 사진 없는 행동 장 = 브랜드 문의 카드', async () => {
+  const [tb] = await sql`select id from mkt_brands where name = '틀짐' and tenant = 'default'`;
+  const [c0] = await sql`select c.id, c.current_version, c.quality, v.media_ids from mkt_contents c join mkt_versions v on v.content_id = c.id and v.version = c.current_version
+    where c.brand_id = ${tb.id} and c.title = '틀짐 입구 안내 둘째'`;
+  assert.ok(c0.quality.visual.plain, '⑦ 에서 글자뿐 표지');
+  // 예전 규칙(303차 — 맞는 사진이 없는 장을 뺌)으로 2장이 된 것처럼: 표지 + 행동 장 하나, 장에 사진 없음
+  await sql`update library_files set tags = array['쓰지않음'] where tenant = 'default' and title like '틀짐 입구%'`;
+  const pages = [{ role: 'problem', title: '입구가 헷갈리죠', body: '처음 오시면 입구를 찾기 어렵습니다.' }, { role: 'cta', title: '상담은 전화로', body: '편하게 물어보세요.' }];
+  await sql`update mkt_contents set quality = jsonb_set(quality, '{pages}', ${sql.json(pages)}::jsonb) where id = ${c0.id}`;
+  await sql`update mkt_versions set media_ids = ${[c0.media_ids[0], c0.media_ids[c0.media_ids.length - 1]]} where content_id = ${c0.id} and version = ${c0.current_version}`;
+  const rd = await ctx.owner.ok('POST', `/api/marketing/contents/${c0.id}/visual`, { redraw: true });
+  assert.ok(!rd.skipped, `건너뛰지 않음: ${JSON.stringify(rd)}`);
+  const c = await cur(c0.id);
+  assert.equal(c.current_version, c0.current_version + 1, '새 판');
+  assert.ok(c.media_ids.length >= 3, `표지 포함 3장 이상(PAGES_MIN · 본문이 두 줄뿐인 글): ${c.media_ids.length}`);
+  assert.ok(!c.media_ids.slice(1).includes(c0.media_ids[c0.media_ids.length - 1]), '장도 새로 그림');
+  assert.match(c.note, /장도 다시 그림/);
+  assert.ok(c.quality.visual.plain, '표지는 여전히 글자뿐 → 단색 표지 사유(생성 자리)');
+  assert.notEqual(c.status, 'pending', '승인함에 안 올림(수정 요청)');
+  const k = c.quality.pages.findIndex((p) => p.role === 'cta');
+  assert.ok(k >= 0, JSON.stringify(c.quality.pages.map((p) => p.role)));
+  const [f] = await sql`select description, storage_key from library_files where id = ${c.media_ids[k + 1]}`;
+  if (!c.quality.pages[k].back) {
+    assert.match(f.description, /행동 장 · 브랜드 문의 카드/, '깔 사진 없는 행동 장 = 브랜드 문의 카드');
+    const img = await readFile(path.join(tmpdir(), 'workos-test', 'uploads', f.storage_key));
+    const px = await sharp(img).extract({ left: 8, top: 600, width: 24, height: 24 }).stats();
+    assert.ok(px.channels.slice(0, 3).every((ch) => ch.mean > 200), `바탕이 검정이 아닌 밝은 면: ${px.channels.map((ch) => Math.round(ch.mean))}`);
+  } else assert.match(f.description, /흐린 사진 바탕/);
+});
+
 // 317차(로컬 11/01 315차 확인: 다짐 표지 4분할 중 2칸이 같은 사진): 같은 그림을 두 번 올린 파일(내용 해시 같음)은 4분할에 한 장만
 test('⑧ 표지 4분할: 같은 그림(내용 해시)을 두 번 올린 사진은 한 칸만', async () => {
   const FEED = { style: 'trust', templates: ['grid4', 'title'], palette: { bg: '#152037', accent: '#f0b038' }, header: '사분짐 소식', contact: '상담 1234-5678', kicker: '운영 기록' };

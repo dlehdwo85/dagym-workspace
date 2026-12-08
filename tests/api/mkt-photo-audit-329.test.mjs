@@ -76,6 +76,13 @@ test('① 자동 제작 → 바로 AI 대조(모두 맞음) → 승인 대기·�
   assert.ok(input.slots.length === a.rows.length && input.slots.every((s) => s.photo.includes('이름 ') && s.text.length > 0));
   const rec = await ctx.owner.ok('GET', `/api/marketing/contents/${P.c1}`);
   assert.ok((rec.photoRecord ?? rec.photos ?? []).length === 0 || JSON.stringify(rec).includes('AI 대조: 맞음'), '시안 기록에 AI 대조 결과');
+  // #258(데스크톱 12/08 c1d60e88: 새 판인데 예전 대조 'weak' 그대로 보임): 대조가 지금 판 것이 아니면 칸에 붙이지 않음(정기 실행이 새 판을 다시 대조)
+  if (JSON.stringify(rec).includes('AI 대조: 맞음')) {
+    await sql`update mkt_contents set quality = jsonb_set(quality, '{photoAudit,version}', '0'::jsonb) where id = ${P.c1}`;
+    const old = await ctx.owner.ok('GET', `/api/marketing/contents/${P.c1}`);
+    assert.ok(!JSON.stringify(old.photoRecord ?? []).includes('AI 대조:'), '예전 판 대조는 사진 기록에 안 붙임');
+    await sql`update mkt_contents set quality = jsonb_set(quality, '{photoAudit,version}', ${sql.json(a.version)}::jsonb) where id = ${P.c1}`;
+  }
 });
 
 test('② 안 맞음이 있으면 승인 대기 대신 수정 요청(사유 줄) + 자료 요청 · 승인할 시안 수 그대로', async () => {
