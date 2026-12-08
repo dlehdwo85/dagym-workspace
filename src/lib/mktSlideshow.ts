@@ -96,12 +96,12 @@ export async function planSlides(c: any, body: string, script: string[], photos:
     try { const g = await P.gatePhoto(await getObject(p.storage_key), d); if (g.ok) good.push({ id: p.id, key: p.storage_key, mode: g.mode }); else gated.push({ id: p.id, why: g.why ?? '품질 미달' }); }
     catch (e: any) { gated.push({ id: p.id, why: `사진 읽기 실패: ${String(e?.message ?? e).slice(0, 60)}` }); }
   }
-  // 이 브랜드의 깨끗한 화면 캡처(자료실 '영상 화면 캡처' — 폴더·태그에 브랜드 이름) 2장까지
+  // 이 브랜드의 깨끗한 화면 캡처(자료실 '영상 화면 캡처' — 폴더·태그에 브랜드 이름) — #254(데스크톱 12/08 '8장면 중 2~3장면만 화면'): 2장까지 → 가운데 장면 수만큼
   const name = String(brand?.name ?? '').replace(/^\s*\[시험\]\s*/, '').trim();
   // #253(데스크톱 12/08 '영상은 새 화면 캡처로 장면을 다시 채우는 단추'): 사람이 고른 캡처가 있으면 그것을 고른 차례대로(모두),
   //   아니면 이 글의 앞 영상에 안 쓴 캡처 먼저(같은 줄에서는 새것 먼저) — 다시 만들 때마다 새로 올린 화면으로 바뀜
   const caps = o.screenIds?.length ? await screensOf(c.tenant, o.screenIds)
-    : name ? freshCaps((await (await import('./mktVideo')).videoAssets(c.tenant, '영상 화면 캡처').catch(() => [])).filter((x) => mineCap(x, name)), await usedScreens(c.id)).slice(0, 2) : [];
+    : name ? freshCaps((await (await import('./mktVideo')).videoAssets(c.tenant, '영상 화면 캡처').catch(() => [])).filter((x) => mineCap(x, name)), await usedScreens(c.id)).slice(0, Math.max(2, lines.length - 2)) : [];
   const N = lines.length; const mid: ({ cap: string } | { photo: (typeof good)[number] })[] = [];
   { let ci = 0, pi = 0; for (let k = 0; k < N - 2; k++) { // 가운데 장면: 캡처·실사를 번갈아(캡처 먼저)
       const wantCap = o.screenIds?.length ? true : k % 2 === 0; // #253 고른 화면은 모두 먼저(남는 장면만 실사)

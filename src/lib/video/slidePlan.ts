@@ -18,8 +18,14 @@ export const END_PCT_MIN = 8; // 끝 카드 큰 글자(짧은 변의 %)
 
 const ACTION = /신청|문의|상담|예약|받아|받기|받으세요|전화|방문|확인해\s?보세요|시작하세요|알아보세요|물어보세요|연락|들러/;
 const PHONE = /\d{2,4}[-\s]\d{3,4}[-\s]?\d{0,4}/;
-const clean = (s: string) => s.replace(/#[^\s#]+/g, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/[\p{Extended_Pictographic}\u{FE0F}]/gu, '').replace(/\[[^\]]*\]/g, ' ')
-  .replace(/[“”"'‘’「」『』]/g, '').replace(/^\s*(?:자막|내레이션|나레이션|대사|화면|컷\s*\d+|장면\s*\d+|#\s?\d+|\d+\s?[.)])\s*[:：.)-]?\s*/i, '').replace(/\s+/g, ' ').trim();
+// #254(데스크톱 12/08 '후: 브랜드 키트에서…' — 전/후 대본 틀의 꼬리표가 자막에 그대로): 줄 앞 꼬리표(전:·후:·문제:·해결:·훅:…)는 뺌 — 꼭 쌍점이 붙은 것만
+const LABEL = /^\s*(?:자막|내레이션|나레이션|대사|화면|컷\s*\d+|장면\s*\d+|#\s?\d+|\d+\s?[.)]|(?:전|후|before|after|문제|해결|결과|효과|훅|hook|cta|반전|비교|질문|상황|공감|정보|권유|행동\s?권유|마무리|도입|본론|결론|요약|장점\s*\d*|포인트\s*\d*|단계\s*\d+|step\s*\d+)\s*[:：])\s*[:：.)-]?\s*/i;
+/** #254 '한 화면에 듭니다' 처럼 어색한 끝말 바로잡기 */
+const WORD_FIX: [RegExp, string][] = [[/(화면|곳|앱|하나|한\s?번)에\s?듭니다/g, '$1에 담습니다'], [/(화면|곳|앱|하나)에\s?들어갑니다/g, '$1에 담깁니다']];
+const clean = (s: string) => { let t = s.replace(/#[^\s#]+/g, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/[\p{Extended_Pictographic}\u{FE0F}]/gu, '').replace(/\[[^\]]*\]/g, ' ').replace(/[“”"'‘’「」『』]/g, '');
+  for (let i = 0; i < 3; i++) { const n = t.replace(LABEL, ''); if (n === t) break; t = n; } // '장면 3: 후: …' 처럼 겹친 꼬리표
+  for (const [re, to] of WORD_FIX) t = t.replace(re, to);
+  return t.replace(/\s+/g, ' ').trim(); };
 /** 비교용: 글자만(띄어쓰기·부호·숫자 빼고) */
 const norm = (s: string) => s.replace(/[^가-힣A-Za-z]/g, '').toLowerCase();
 /** 두 줄이 사실상 같은 말인가 — 한쪽이 다른 쪽을 품거나, 두 글자 묶음이 70% 넘게 겹침 */

@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ffmpegOk, mediaInfo } from './ffmpeg';
+import type { mediaInfo as MediaInfo } from './ffmpeg'; // #254: ffmpeg 도구는 합성할 때만 불러옴(자막·기기 배치 함수만 따로 시험할 수 있게)
 
 /**
  * #454 장면 클립 → 한 편의 광고 영상(서버 ffmpeg).
@@ -25,28 +25,63 @@ function subBox(d: Dim) {
   if (d.w > d.h) return { size: Math.round(d.h * 0.052), perLine: 26, marginV: Math.round(d.h * 0.08), marginH: Math.round(d.w * 0.1) };
   return { size: Math.round(d.w * 0.054), perLine: 16, marginV: Math.round(d.h * 0.1), marginH: Math.round(d.w * 0.09) };
 }
+/** #254(데스크톱 12/08 '휴대폰 아래 자막이 휴대폰 끝과 겹침'): 화면 캡처 기기를 둘 세로 구간 — 위 6% 부터 자막(세 줄까지) 윗변 - 틈 - 올라오는 움직임까지.
+ *  libass 글자 크기 = 한 줄 높이라 자막 덩어리 높이 = 줄 수 × 크기(+외곽선). 기기 그림은 이 높이 안으로 만들고(deviceMock), 이 구간 가운데에 둔다(composeVideo) */
+export function deviceArea(d: Dim) {
+  const b = subBox(d); const block = Math.round(Math.max(2 * b.size, 3 * Math.round(b.size * 0.85)) + b.size * 0.25);
+  const drift = Math.round(d.h * 0.025), gap = Math.round(d.h * 0.025);
+  const top = Math.round(d.h * 0.06); const bottom = d.h - b.marginV - block - gap - drift;
+  return { top, bottom, height: bottom - top, drift };
+}
 const PUNCT = /[?!.,…·~:;)\]}」』>%？！。，、]/;
-/** 한국어 줄바꿈: 두 줄에 들어가면 두 줄 길이가 비슷한 띄어쓰기에서 나누고, 아니면 띄어쓰기 단위로 채운다(한 단어가 줄보다 길면 자름) */
-export function wrapKo(text: string, max: number): string[] {
-  const t = text.replace(/\s+/g, ' ').trim(); const words = t.split(' ').filter(Boolean);
-  if (t.length <= max) return t ? [t] : [];
-  let best: { lines: string[]; score: number } | null = null;
-  for (let i = 1; i < words.length; i++) { // 한 글자 낱말('할 일')에서 끊지 않게 — 그 대신 한 글자 넘치는 줄은 허용
-    const a = words.slice(0, i).join(' '); const b = words.slice(i).join(' '); const long = Math.max(a.length, b.length);
-    const score = long + Math.max(0, long - max) + (words[i - 1].length === 1 ? 4 : 0);
-    if (long <= max + 1 && (!best || score < best.score)) best = { lines: [a, b], score }; }
-  if (best) return best.lines;
-  const lines: string[] = []; let cur = '';
-  for (let w of words) {
-    while (w.length > max) { // 줄보다 긴 낱말은 자르되 문장부호('?'·'!'…)는 앞 글자에 붙인다(로컬 10/24 08:40 — 부호만 혼자 다음 줄로 가지 않게)
-      if (cur) { lines.push(cur); cur = ''; }
-      let cut = max; while (cut < w.length && PUNCT.test(w[cut])) cut++;
-      lines.push(w.slice(0, cut)); w = w.slice(cut);
-    }
-    if (!cur) cur = w; else if ((cur + ' ' + w).length <= max) cur += ' ' + w; else { lines.push(cur); cur = w; }
+/** 화면에서 차지하는 폭(글자 크기 = 1): 한글·한자 1 · 영문·숫자 0.56 · 띄어쓰기 0.3 · 부호 0.35 */
+export const wid = (s: string) => { let n = 0; for (const ch of s) n += /\s/.test(ch) ? 0.3 : /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af\u4e00-\u9fff]/.test(ch) ? 1 : /[A-Za-z0-9]/.test(ch) ? 0.56 : 0.35; return n; };
+/** 줄 앞뒤로 떼면 어색한 자리(앞 낱말 기준): 한 글자 낱말('끝 화면'·'할 일')·숫자만('14 일') = 크게, 나열 쉼표 사이('시안, / 승인함, 게시') = 크게,
+ *  절을 끝내는 쉼표·문장부호 뒤 = 좋은 자리(점수 깎음) */
+function breakCost(words: string[], i: number): number {
+  const a = words[i - 1], b = words[i] ?? ''; const bare = a.replace(/[,，、]$/, '');
+  if (/^[가-힣A-Za-z]$/.test(a)) return 14;
+  if (/^\d+$/.test(a)) return 10;
+  if (/[.!?。？！…]$/.test(a)) return -6;
+  if (/[,，、]$/.test(a)) {
+    // 나열: 앞 낱말도 쉼표로 끝나거나 뒤 낱말이 쉼표로 끝나면(짧은 낱말 나열 'A, B, C') — 그 사이에서 끊지 않음
+    const list = (i >= 2 && /[,，、]$/.test(words[i - 2])) || /[,，、]$/.test(b);
+    return list ? 12 : bare.length <= 2 ? 3 : -4;
   }
-  if (cur) lines.push(cur);
-  return lines;
+  if (/[·\-–—~]$/.test(a)) return 6;
+  return 0;
+}
+/** 한국어 줄바꿈: 띄어쓰기 자리 중에서 ① 줄 수가 가장 적고 ② 떼면 어색한 자리를 피하고 ③ 줄 길이가 비슷하게(화면 폭 기준). 한 낱말이 줄보다 길면 자름 */
+export function wrapKo(text: string, max: number): string[] {
+  const t = text.replace(/\s+/g, ' ').trim();
+  if (!t) return [];
+  if (wid(t) <= max + 0.3) return [t];
+  // 줄보다 긴 낱말은 먼저 자르되 문장부호('?'·'!'…)는 앞 글자에 붙인다(로컬 10/24 08:40 — 부호만 혼자 다음 줄로 가지 않게)
+  const words: string[] = [];
+  for (let w of t.split(' ')) {
+    while (wid(w) > max + 0.3) {
+      let cut = 1; while (cut < w.length && wid(w.slice(0, cut + 1)) <= max) cut++;
+      const dot = Math.max(w.lastIndexOf('·', cut - 1), w.lastIndexOf('/', cut - 1)); if (dot >= 2) cut = dot + 1; // '업무·결재·마케팅을' 은 가운뎃점 뒤에서
+      while (cut < w.length && PUNCT.test(w[cut])) cut++; words.push(w.slice(0, cut)); w = w.slice(cut); }
+    if (w) words.push(w);
+  }
+  const n = words.length; const lw = (i: number, j: number) => wid(words.slice(i, j).join(' '));
+  const total = wid(t);
+  for (let k = Math.max(2, Math.ceil(total / (max + 0.3))); k <= n; k++) { // 줄 수 k 로 나눌 수 있으면 그중 가장 나은 자리
+    const T = total / k; const INF = 1e9;
+    const dp: number[][] = Array.from({ length: k + 1 }, () => new Array(n + 1).fill(INF)); const from: number[][] = Array.from({ length: k + 1 }, () => new Array(n + 1).fill(-1));
+    dp[0][0] = 0;
+    for (let l = 1; l <= k; l++) for (let j = l; j <= n; j++) for (let i = l - 1; i < j; i++) {
+      if (dp[l - 1][i] >= INF) continue; const L = lw(i, j); if (L > max + 0.3) continue;
+      const c = dp[l - 1][i] + (L - T) * (L - T) * 0.8 + (j < n ? breakCost(words, j) : 0);
+      if (c < dp[l][j]) { dp[l][j] = c; from[l][j] = i; }
+    }
+    if (dp[k][n] >= INF) continue;
+    const lines: string[] = []; let j = n;
+    for (let l = k; l > 0; l--) { const i = from[l][j]; lines.unshift(words.slice(i, j).join(' ')); j = i; }
+    return lines;
+  }
+  return words;
 }
 /** 두 줄이 넘으면 글자를 줄여 세 줄까지(그 이상은 장면 대사를 줄여야 함 — notes 에 남김) */
 function fitLines(text: string, perLine: number, size: number): { lines: string[]; size: number; over: boolean } {
@@ -91,13 +126,15 @@ export function buildAss(o: { dim: Dim; font: string; subs: { start: number; end
       if (bl.length > 4) { size = Math.round(big * 0.84); bl = wrapKo(assText(s.text), Math.max(4, Math.floor(avail / size))).slice(0, 5); }
       minSize = minSize ? Math.min(minSize, size) : size;
       const cx = Math.round(o.dim.w / 2), cy = Math.round(o.dim.h * 0.45), up = Math.round(o.dim.h * 0.018);
-      lines.push(`Dialogue: 0,${assTime(s.start)},${assTime(s.end)},Big,,0,0,0,,{\\move(${cx},${cy + up},${cx},${cy},0,320)\\fad(200,140)${size !== big ? `\\fs${size}` : ''}}${bl.join('\\N')}`);
+      // #254('배경만 있는 빈 장면 — 쇼츠 첫 장면'): 첫 장면 글자는 첫 화면(미리보기)부터 — 올라오는 움직임·나타남 없이
+      const intro = s.start < 0.05 ? `\\pos(${cx},${cy})\\fad(0,140)` : `\\move(${cx},${cy + up},${cx},${cy},0,320)\\fad(200,140)`;
+      lines.push(`Dialogue: 0,${assTime(s.start)},${assTime(s.end)},Big,,0,0,0,,{${intro}${size !== big ? `\\fs${size}` : ''}}${bl.join('\\N')}`);
       return;
     }
     const f = fitLines(assText(s.text), b.perLine, b.size);
     if (f.over) notes.push(`장면 ${k + 1} 자막이 길어 세 줄까지만 넣었습니다`);
     minSize = minSize ? Math.min(minSize, f.size) : f.size;
-    lines.push(`Dialogue: 0,${assTime(s.start)},${assTime(s.end)},Sub,,0,0,0,,{\\fad(120,120)${f.size !== b.size ? `\\fs${f.size}` : ''}}${f.lines.join('\\N')}`);
+    lines.push(`Dialogue: 0,${assTime(s.start)},${assTime(s.end)},Sub,,0,0,0,,{\\fad(${s.start < 0.05 ? 0 : 120},120)${f.size !== b.size ? `\\fs${f.size}` : ''}}${f.lines.join('\\N')}`);
   });
   if (o.end) {
     const cx = Math.round(o.dim.w / 2); const y0 = Math.round(o.dim.h * (o.end.logo ? 0.6 : 0.47));
@@ -112,14 +149,20 @@ async function sharp() { sharpMod ??= (await import('sharp')).default; return sh
 const roundRect = (w: number, h: number, r: number, fill: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" rx="${r}" ry="${r}" fill="${fill}"/></svg>`);
 /** 실제 화면 캡처를 휴대폰·노트북 틀에 넣은 투명 PNG(그림자 포함) — 생성 영상 위에 얹는다(AI 가 화면 글자를 그리지 않게) */
 export async function deviceMock(capture: Buffer, device: 'phone' | 'laptop', d: Dim): Promise<Buffer> {
-  const S = await sharp(); const vertical = d.h > d.w;
+  const S = await sharp(); const vertical = d.h > d.w; const room = deviceArea(d).height;
   if (device === 'phone') {
-    const w = Math.round(d.w * (vertical ? 0.46 : 0.26)); const h = Math.round(w * 2.04); const bz = Math.round(w * 0.035); const r = Math.round(w * 0.13);
+    // #254(데스크톱 12/08 '휴대폰 캡처가 화면 폭의 약 40%라 글자를 못 읽음'): 세로 영상 휴대폰 폭 46% → 64%. 다 넣으면 자막 자리를 넘으므로
+    //   휴대폰 위쪽(화면 윗부분 = 핵심)만 자막 위까지 보이고 아래는 부드럽게 사라지게(겹침 금지)
+    const w = Math.round(d.w * (vertical ? 0.64 : 0.3)); const h = Math.round(w * 2.04); const bz = Math.round(w * 0.035); const r = Math.round(w * 0.13);
     const sw = w - bz * 2; const sh = h - bz * 2; const sr = r - bz;
     const screen = await S(await S(capture).resize(sw, sh, { fit: 'cover', position: 'top' }).png().toBuffer()).composite([{ input: roundRect(sw, sh, sr, '#fff'), blend: 'dest-in' }]).png().toBuffer();
-    const pad = Math.round(w * 0.12);
+    const pad = Math.round(w * 0.12); const cw = w + pad * 2, full = h + pad * 2;
     const shadow = await S(roundRect(w, h, r, 'rgba(0,0,0,0.45)')).extend({ top: pad, bottom: pad, left: pad, right: pad, background: { r: 0, g: 0, b: 0, alpha: 0 } }).blur(Math.max(1, pad / 3)).png().toBuffer();
-    return S(shadow).composite([{ input: roundRect(w, h, r, '#0d0d0f'), top: pad - Math.round(pad * 0.25), left: pad }, { input: screen, top: pad - Math.round(pad * 0.25) + bz, left: pad + bz }]).png().toBuffer();
+    const mock = await S(shadow).composite([{ input: roundRect(w, h, r, '#0d0d0f'), top: pad - Math.round(pad * 0.25), left: pad }, { input: screen, top: pad - Math.round(pad * 0.25) + bz, left: pad + bz }]).png().toBuffer();
+    if (full <= room) return mock;
+    const ch = Math.max(Math.round(room), 2); const fade = Math.round(ch * 0.16);
+    const mask = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}"><defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="${((ch - fade) / ch).toFixed(3)}" stop-color="#fff" stop-opacity="1"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs><rect width="${cw}" height="${ch}" fill="url(#f)"/></svg>`);
+    return S(await S(mock).extract({ left: 0, top: 0, width: cw, height: ch }).png().toBuffer()).composite([{ input: mask, blend: 'dest-in' }]).png().toBuffer();
   }
   const w = Math.round(d.w * (vertical ? 0.88 : 0.62)); const lidH = Math.round(w * 0.64); const bz = Math.round(w * 0.022); const r = Math.round(w * 0.025);
   const sw = w - bz * 2; const sh = lidH - bz * 2 - Math.round(w * 0.012);
@@ -129,8 +172,9 @@ export async function deviceMock(capture: Buffer, device: 'phone' | 'laptop', d:
     <path d="M0 0 H${baseW} V${baseH * 0.55} Q${baseW} ${baseH} ${baseW - baseH} ${baseH} H${baseH} Q0 ${baseH} 0 ${baseH * 0.55} Z" fill="url(#g)"/><rect x="${baseW / 2 - baseW * 0.08}" y="0" width="${baseW * 0.16}" height="${baseH * 0.35}" rx="${baseH * 0.2}" fill="#8d9199"/></svg>`);
   const cw = baseW + pad * 2; const ch = lidH + baseH + pad * 2; const left = pad + Math.round((baseW - w) / 2);
   const shadow = await S(roundRect(baseW, lidH + baseH, r, 'rgba(0,0,0,0.4)')).extend({ top: pad, bottom: pad, left: pad, right: pad, background: { r: 0, g: 0, b: 0, alpha: 0 } }).blur(Math.max(1, pad / 3)).png().toBuffer();
-  return S({ create: { width: cw, height: ch, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+  const out = await S({ create: { width: cw, height: ch, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
     .composite([{ input: shadow, top: Math.round(pad * 0.2), left: 0 }, { input: roundRect(w, lidH, r, '#1c1c1f'), top: pad, left }, { input: screen, top: pad + bz, left: left + bz }, { input: base, top: pad + lidH, left: pad }]).png().toBuffer();
+  return ch <= room ? out : S(out).resize({ height: Math.max(2, Math.floor(room)) }).png().toBuffer(); // #254 노트북도 자막 위 구간 안으로(줄여서)
 }
 /** 끝 화면 로고: 가로 38% 안에 맞춘 PNG */
 export async function logoPng(logo: Buffer, d: Dim): Promise<Buffer> {
@@ -148,8 +192,9 @@ export type ComposeInput = { dir: string; aspect: string; scenes: ComposeScene[]
 /** 한 편 합성 → { 파일, 길이, 알림 } */
 export async function composeVideo(o: ComposeInput): Promise<{ file: string; duration: number; notes: string[]; subPct: number | null; endPct: number | null; cover: number | null; maxGap: number | null; ffmpegMs: number; speed: number | null }> {
   const d = dimOf(o.aspect); const notes: string[] = []; const args: string[] = []; const f: string[] = []; let idx = 0;
+  const { ffmpegOk, mediaInfo } = await import('./ffmpeg');
   const durs: number[] = [];
-  const infos = new Map<string, Awaited<ReturnType<typeof mediaInfo>>>(); // 같은 원본을 여러 장면이 나눠 쓰면 한 번만 읽음
+  const infos = new Map<string, Awaited<ReturnType<typeof MediaInfo>>>(); // 같은 원본을 여러 장면이 나눠 쓰면 한 번만 읽음
   for (const s of o.scenes) {
     if (isStill(s.file)) { durs.push(Math.max(1.2, s.seconds)); continue; }
     let info = infos.get(s.file); if (!info) { info = await mediaInfo(join(o.dir, s.file)); infos.set(s.file, info); }
@@ -169,6 +214,7 @@ export async function composeVideo(o: ComposeInput): Promise<{ file: string; dur
   const devIn = o.scenes.map((s) => { if (!s.screenPng) return -1; args.push('-i', s.screenPng); return idx++; });
   const E = o.end.seconds; const endSrc = `color=c=0x${(/^#?([0-9a-f]{6})$/i.exec(o.end.color)?.[1] ?? '111111')}:s=${d.w}x${d.h}:r=30:d=${E + 0.5}`;
   const logoIn = o.end.logoPng ? (args.push('-i', o.end.logoPng), idx++) : -1;
+  const area = deviceArea(d);
   const fit = `scale=${d.w}:${d.h}:force_original_aspect_ratio=increase,crop=${d.w}:${d.h},fps=30,setsar=1`;
   const even = (n: number) => Math.round(n / 2) * 2;
   const PW = even(d.w * PAN), PH = even(d.h * PAN);
@@ -193,7 +239,8 @@ export async function composeVideo(o: ComposeInput): Promise<{ file: string; dur
     if (devIn[k] < 0) { f.push(`${base},format=yuv420p,fps=30[s${k}]`); return; }
     f.push(still && s.mode === 'card' ? `${base},format=yuv420p[bg${k}]` : `${base},gblur=sigma=26,eq=brightness=-0.07:saturation=0.85,format=yuv420p[bg${k}]`);
     f.push(`[${devIn[k]}:v]${STILL},format=rgba,fade=t=in:st=0:d=0.35:alpha=1[dv${k}]`);
-    f.push(`[bg${k}][dv${k}]overlay=x=(W-w)/2:y=(H-h)/2-${d.h > d.w ? Math.round(d.h * 0.07) : 0}+${Math.round(d.h * 0.025)}*(1-min(t/0.55\\,1)):shortest=1,format=yuv420p,fps=30[s${k}]`);
+    // #254: 기기는 자막 위 구간(deviceArea) 가운데 — 아래에서 살짝 올라와 멈춰도 자막 윗변까지 틈이 남음
+    f.push(`[bg${k}][dv${k}]overlay=x=(W-w)/2:y=${area.top}+(${area.height}-h)/2+${area.drift}*(1-min(t/0.55\\,1)):shortest=1,format=yuv420p,fps=30[s${k}]`);
   });
   f.push(logoIn >= 0 ? `${endSrc},format=yuv420p,setsar=1[eb];[${logoIn}:v]${STILL}[lg];[eb][lg]overlay=x=(W-w)/2:y=H*0.4-h/2:shortest=1,format=yuv420p,fps=30,trim=duration=${(E + 0.2).toFixed(2)}[end]`
     : `${endSrc},format=yuv420p,setsar=1,fps=30,trim=duration=${(E + 0.2).toFixed(2)}[end]`);
@@ -204,7 +251,7 @@ export async function composeVideo(o: ComposeInput): Promise<{ file: string; dur
   f.push(`[${cur}][end]xfade=transition=fade:duration=${END_XFADE}:offset=${endStart.toFixed(3)},trim=duration=${total.toFixed(3)}[xv]`);
   // 자막 + 끝 화면 글자(ASS)
   // 398차 #1024(로컬 11/13 '장면 전환 도중 두 장이 겹쳐 글자가 흐립니다'): 겹쳐 넘기는 구간(0.4초)에는 자막을 두지 않음 — 앞 장면 자막은 겹침이 시작되기 전에 끝나고, 다음 자막은 겹침이 끝난 뒤 시작
-  const subs = o.scenes.map((s, k) => ({ start: starts[k] + (k ? XFADE : 0.15), end: (k < durs.length - 1 ? starts[k + 1] : endStart) - 0.04, text: s.line, big: !!s.big }));
+  const subs = o.scenes.map((s, k) => ({ start: starts[k] + (k ? XFADE : 0), end: (k < durs.length - 1 ? starts[k + 1] : endStart) - 0.04, text: s.line, big: !!s.big }));
   // 자막이 덮는 비율·자막 없는 가장 긴 구간(끝 화면 전까지) — 렌더 뒤 검사에 씀
   const shown = subs.filter((x) => x.text.trim() && x.end - x.start >= 0.4);
   let maxGap = 0, at = 0; for (const x of shown) { maxGap = Math.max(maxGap, x.start - at); at = x.end; } maxGap = Math.max(maxGap, endStart - at);
