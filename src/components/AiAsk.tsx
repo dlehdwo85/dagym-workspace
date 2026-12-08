@@ -25,7 +25,7 @@ export function AiAsk({ space, examples, subject, compact, testId = 'ai-ask' }: 
   const [q, setQ] = useState(''); const [open, setOpen] = useState(!compact);
   if (!features.ai) return null;
   const go = (text: string) => { const t = text.trim(); if (!t) return; router.push(`/assistant?space=${space}&q=${encodeURIComponent(subject ? `[${subject}] ${t}` : t)}`); };
-  if (compact && !open) return <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1 rounded-input border border-line bg-white px-2.5 py-1 text-xs font-medium text-ink-2 hover:bg-slate-50" data-testid={testId}><MessageSquareText className="size-3.5" aria-hidden />AI에게 요청</button>;
+  if (compact && !open) return <button type="button" onClick={() => setOpen(true)} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-input border border-line bg-white px-2.5 py-1 text-xs font-medium text-ink-2 hover:bg-slate-50" data-testid={testId}><MessageSquareText className="size-3.5" aria-hidden />AI에게 요청</button>;
   return (
     <form onSubmit={(e) => { e.preventDefault(); go(q); }} className={cx('rounded-card border border-line bg-white px-3 py-2 shadow-card', compact && 'w-full')} data-testid={testId}>
       <div className="flex items-center gap-2">

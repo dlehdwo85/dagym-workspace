@@ -31,14 +31,15 @@ export function RevenueGoal({ color = '#7C3AED', canEdit, month }: { color?: str
         {canEdit && !edit && <span className="ml-auto flex items-center gap-2"><button type="button" className="text-xs underline" onClick={recommend} disabled={busy} data-testid="revenue-recommend">AI 추천 받기</button><button type="button" className="text-xs underline" onClick={() => { setV(String(data.target ?? '')); setEdit(true); }} data-testid="revenue-edit">{data.target ? '목표 고치기' : '목표 적기'}</button></span>}
         {edit && <span className="ml-auto flex items-center gap-1"><input className={cx(inputCls, 'h-8 w-36 py-0 text-sm')} value={v} onChange={(e) => setV(e.target.value)} inputMode="numeric" placeholder="원" aria-label="월 매출 목표(원)" data-testid="revenue-target" />
           <Button size="sm" onClick={save} disabled={busy} data-testid="revenue-save">저장</Button><Button size="sm" variant="secondary" onClick={() => setEdit(false)}>취소</Button></span>}
-        {!canEdit && !data.target && <Link href="/s/marketing/ops" className="ml-auto text-[11px] text-ink-3">목표 없음</Link>}
+        {!canEdit && !data.target && <span className="ml-auto text-[11px] text-ink-3">관리자가 목표를 정하면 보입니다</span>}
       </div>
       {canEdit && data.suggest?.options?.length && (showSuggest || !data.target) ? <div className="mt-2 rounded-input border border-violet-200 bg-violet-50/40 p-2 text-xs" data-testid="revenue-suggest">
         <div className="flex flex-wrap items-center gap-1.5"><b className="text-violet-800">AI 추천</b>{data.suggest.options.map((o) => <button key={o.key} type="button" title={o.rationale} onClick={() => { setV(String(o.target)); setEdit(true); setShowSuggest(false); }} className="rounded-full border border-violet-300 bg-white px-2.5 py-0.5 tabular-nums hover:bg-violet-100" data-testid={`revenue-option-${o.key}`}>{o.label} {won(o.target)}</button>)}
           <span className="text-[11px] text-ink-3">고르면 입력칸에 채워집니다 — 확인·수정 후 [저장]</span></div>
         <p className="mt-1 text-[11px] text-ink-2">{data.suggest.summary}</p>
         <ul className="mt-0.5 text-[11px] text-ink-3">{data.suggest.options.map((o) => <li key={o.key}>{o.label}: {o.rationale}</li>)}</ul></div> : null}
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: `${pct}%`, background: color }} /></div>
+      {/* #264 B5: 목표가 없으면 빈 막대 대신 무엇이 채우는지 + [매출 목표 정하기] */}
+      {!data.target && !edit ? <p className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-ink-2" data-testid="revenue-empty">이 달 목표를 정하면 계약 등록 금액이 막대에 쌓여 달성률이 보입니다{canEdit && <Button size="sm" variant="secondary" onClick={() => { setV(''); setEdit(true); }} data-testid="revenue-empty-go">매출 목표 정하기</Button>}</p> : <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: `${pct}%`, background: color }} /></div>}
     </section>
   );
 }

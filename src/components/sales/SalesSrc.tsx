@@ -16,6 +16,7 @@ import { api, useApi } from '@/components/client';
 import { useSalesTerms, useSession, useTerms } from '@/components/session';
 import { Prospects } from '@/components/sales/Prospects';
 import { CollectorAlerts } from '@/components/sales/Collectors';
+import { SalesSetupWizard } from '@/components/sales/SetupWizard';
 import { AwardStats } from '@/components/sales/AwardStats';
 import { BulkLeadDialog, LeadQuickDialog, StageMoveDialog, type BulkResult } from '@/components/sales/LeadFollowUp';
 import { LeadImportDialog, type ImportRows } from '@/components/sales/LeadImport';
@@ -33,8 +34,10 @@ const dayLabel = (d: string, td?: string) => `${Number(d.slice(5, 7))}/${Number(
 function Head({ title, meta, children }: { title: string; meta?: { syncedAt: string | null; imported: boolean; readOnly?: boolean }; children?: React.ReactNode }) {
   return (
     <div className="space-y-1">
-      <div className="flex flex-wrap items-center gap-2"><h1 className="text-xl font-bold" style={{ color: C }}>{title}</h1><span className="ml-auto flex flex-wrap gap-2">{children}</span></div>
-      {meta && meta.readOnly === false ? (meta.imported ? <p className="text-[11px] text-ink-3" data-testid="sales-live">영업관리에서 옮긴 자료 · 이제 워크인에서 고칩니다(영업관리는 보기 전용)</p> : null) : meta && <p className="text-[11px] text-ink-3" data-testid="sales-readonly">{meta.imported ? `영업관리에서 옮긴 자료 · ${meta.syncedAt ? fmtDateTime(meta.syncedAt) : ''} 기준 · 전환일까지 읽기 전용(고치는 것은 영업관리에서, 매일 다시 가져옴)` : '아직 영업관리 자료를 옮기지 않았습니다(플랫폼 운영 › 영업관리 이전).'}</p>}
+      {/* #264 B4: PC(넓은 화면)는 제목 왼쪽·단추 오른쪽 한 줄 */}
+      <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap"><h1 className="shrink-0 whitespace-nowrap text-xl font-bold" style={{ color: C }}>{title}</h1><span className="ml-auto flex flex-wrap items-center justify-end gap-2 lg:flex-nowrap">{children}</span></div>
+      {/* #264 B2: 옮긴 자료 안내는 옮긴 회사(다짐)에만, 접어서 — 다른 회사에는 안 보임 */}
+      {meta && meta.readOnly === false ? (meta.imported ? <details className="text-[11px] text-ink-3" data-testid="sales-live"><summary className="w-fit cursor-pointer select-none">자료 출처</summary><p>예전 영업관리에서 옮긴 자료입니다. 지금은 워크인에서 고치고, 예전 영업관리는 보기만 합니다.</p></details> : null) : meta && <p className="text-[11px] text-ink-3" data-testid="sales-readonly">{meta.imported ? `영업관리에서 옮긴 자료 · ${meta.syncedAt ? fmtDateTime(meta.syncedAt) : ''} 기준 · 전환일까지 읽기 전용(고치는 것은 영업관리에서, 매일 다시 가져옴)` : '아직 영업관리 자료를 옮기지 않았습니다(플랫폼 운영 › 영업관리 이전).'}</p>}
     </div>
   );
 }
@@ -175,6 +178,7 @@ const fileHref = (url: string, name?: string, c: AttCtx & { i?: number } = {}) =
 const attHref = (a: any, i: number, c: AttCtx = {}) => fileHref(attUrl(a), typeof a === 'object' && a?.name ? String(a.name) : undefined, { ...c, i }) || attUrl(a);
 /** 공고 행 → 첨부 링크 맥락(공고명·원문·K-apt 공고번호) */
 const bidCtx = (n: any): AttCtx => ({ title: `${n.complex ? `${n.complex} ` : ''}${n.title ?? ''}`.trim() || null, origin: n.url ?? null, bid: String(n.source ?? '') === 'kapt_bid' ? String(n.noticeNo ?? '') || null : null });
+const HH_KEY = '세대수'; // 원천 자료(dates)의 칸 이름 — 화면 글이 아니라 값 비교용
 const UNK2 = '후속조사 필요';
 /** 한국어 칸 표(값 없는 칸은 숨김) */
 function KoDl({ rows, testId }: { rows: [string, React.ReactNode][]; testId?: string }) {
@@ -267,7 +271,7 @@ function RecordForm({ kind, leads, onSaved, leadId }: { kind: 'proposals' | 'con
         <input className={inputCls} value={f.title} onChange={set('title')} placeholder={P ? '제안·견적 제목' : '계약 제목'} maxLength={300} required aria-label="제목" data-testid="record-title" />
         <input className={inputCls} value={f.amount} onChange={set('amount')} placeholder={P ? '제안 금액(원)' : '계약 금액(원)'} inputMode="numeric" aria-label="금액" data-testid="record-amount" />
         <input type="date" className={inputCls} value={f.date} onChange={set('date')} aria-label={P ? '제안일' : '계약일'} />
-        <div className="flex gap-1"><Button size="sm" disabled={busy || !f.leadId || !f.title.trim()} data-testid="record-save">{P ? '제안 등록' : '계약 등록'}</Button><Button type="button" size="sm" variant="secondary" onClick={() => setMore(!more)} data-testid="record-more">{more ? '간단히' : '칸 더'}</Button></div>
+        <div className="flex gap-1"><Button size="sm" disabled={busy || !f.leadId || !f.title.trim()} data-testid="record-save">{P ? '제안 등록' : '계약 등록'}</Button><Button type="button" size="sm" variant="secondary" onClick={() => setMore(!more)} data-testid="record-more">{more ? '간단히' : '항목 더 보기'}</Button></div>
       </div>
       {more && <div className="grid gap-2 sm:grid-cols-4" data-testid="record-more-fields">
         {P ? <>
@@ -335,18 +339,12 @@ export function SalesHome() {
     ...(bids ? [['진행 중 입찰', k.bidsOpen ?? k.bidsWorking, '/s/sales/hub?tab=bids&bt=open'], ['작업 중 입찰', k.bidsWorking, '/s/sales/hub?tab=bids&bt=working'], ['관련 공고', k.relatedNotices, '/s/sales/hub?tab=bids&bt=all'], ['최근 7일 공고(공고일)', k.newNotices7d, '/s/sales/hub?tab=bids&bt=all']] as [string, number, string][] : []),
     ...(data.support ? [['마감 임박 지원사업', data.support.closing, '/s/sales/support?tab=closing']] as [string, number, string][] : [])]; // #450 7일 안 마감(관심·준비 + 맞춤)
   return (
-    <div className="mx-auto max-w-5xl space-y-4" data-testid="space-home-sales">
+    <div className="space-y-4" data-testid="space-home-sales">{/* #264 B6: 다른 화면과 같은 폭(바깥 max-w-7xl) */}
       <Head title="워크인 · 영업" meta={data} />
       {/* #522 영업 DB 누락 점검: 원천이 24시간 넘게 성공 없음·2회 연속 실패 */}
       {!!data.collectorAlerts?.length && <CollectorAlerts alerts={data.collectorAlerts} link />}
-      {data.setupNeeded && (
-        <section className="rounded-card border-2 border-[#93C5FD] bg-[#EFF6FF] p-4" data-testid="sales-setup-prompt">
-          <h2 className="text-base font-bold text-[#1D4ED8]">영업 출처부터 고르세요</h2>
-          <p className="mt-1 text-sm text-ink-2">회사 업종, 지역, 주력 상품을 보고 AI 가 맞는 출처(공공데이터·입찰 등)를 근거와 함께 추천합니다. 체크로 고르고, 목록 밖 사이트, 키워드, 엑셀도 직접 넣을 수 있어요.</p>
-          <Link href="/s/sales/sources" className="mt-2 inline-block rounded-input bg-[#2563EB] px-4 py-2 text-sm font-medium text-white" data-testid="sales-setup-go">출처 추천받기</Link>
-          {/* #408 온보딩 업종 템플릿: 업종을 고르면 영업 화면 용어가 따라옴 — 데이터 설정에서 바꿀 수 있음 */}
-          <p className="mt-2 text-xs text-ink-2" data-testid="sales-setup-template">업종 템플릿: <b>{T.label}</b> — 화면 용어({T.kind.building}·{T.kind.facility}·{T.kind.vendor})를 업종에 맞춥니다. <Link href="/s/sales/sources#template" className={linkCls}>바꾸기</Link></p>
-        </section>)}
+      {/* #264 B7: 새 회사 첫 화면 = 3단계 준비(업종 → 지역 → 관심 사업 → 수집 시작) */}
+      {data.setupNeeded && <SalesSetupWizard onDone={reload} />}
       {/* #647(대표 10/25 22:20): 앱에서 지원사업이 잘 안 보여서 — 홈 상단 고정 카드 '이번 주 맞는 지원사업 n건'(7일 안 마감 맞춤) + 허브 '지원사업' 탭 */}
       {data.support && <Link href="/s/sales/support?tab=fit" className="flex items-center gap-3 rounded-card border-2 border-[#BFDBFE] bg-[#EFF6FF] px-4 py-3 shadow-card hover:border-blue-400" data-testid="sales-support-pin">
         <div className="min-w-0 flex-1"><div className="text-sm font-semibold text-[#1D4ED8]">이번 주 맞는 지원사업 <span className="text-lg tabular-nums" data-testid="sales-support-pin-n">{data.support.fit}</span>건</div>
@@ -376,10 +374,11 @@ export function SalesHome() {
       <div className="grid gap-3 lg:grid-cols-2">
         <section className="rounded-card border border-line bg-white p-3 shadow-card"><h2 className="mb-2 text-sm font-semibold">다가오는 연락</h2>
           <ul className="divide-y divide-line text-sm">{data.due.map((l: any) => <li key={l.id} className="flex items-center gap-2 py-1.5"><Link href={`/s/sales/leads?id=${encodeURIComponent(l.id)}`} className="min-w-0 flex-1 truncate hover:underline">{l.name}</Link>{chip(l.status)}<span className={cx('text-xs tabular-nums', l.next < today() ? 'font-semibold text-red-600' : 'text-ink-2')}>{kd(l.next)}</span></li>)}
-            {!data.due.length && <li className="py-2 text-xs text-ink-3">오늘부터 7일 안에 연락할 리드가 없습니다</li>}</ul></section>
+            {!data.due.length && <li className="flex flex-wrap items-center gap-2 py-2 text-xs text-ink-3" data-testid="sales-due-empty">리드에 다음 연락일을 넣으면 7일 안의 연락이 여기 모입니다<Link href="/s/sales/leads" className="font-medium underline" style={{ color: C }}>영업 진행 열기 ›</Link></li>}</ul></section>
         {!!data.overdueList?.length && <section className="rounded-card border border-red-200 bg-white p-3 shadow-card" data-testid="sales-overdue"><h2 className="mb-2 text-sm font-semibold text-red-700">연락 지남 <span className="font-normal text-ink-3">{data.kpi.overdue}</span></h2>
           <ul className="divide-y divide-line text-sm">{data.overdueList.map((l: any) => <li key={l.id} className="flex items-center gap-2 py-1.5"><Link href={`/s/sales/leads?id=${encodeURIComponent(l.id)}`} className="min-w-0 flex-1 truncate hover:underline">{l.name}</Link>{chip(l.status)}<span className="text-xs tabular-nums text-red-600">{kd(l.next)}</span></li>)}</ul></section>}
         <section className="rounded-card border border-line bg-white p-3 shadow-card"><h2 className="mb-2 text-sm font-semibold">단계 분포</h2>
+          {!data.statuses.length && <p className="flex flex-wrap items-center gap-2 text-xs text-ink-3" data-testid="sales-stage-empty">거래처(리드)를 등록하면 단계별 숫자가 보입니다<Link href="/s/sales/leads" className="font-medium underline" style={{ color: C }}>첫 리드 만들기 ›</Link></p>}
           <ul className="space-y-1 text-sm">{data.statuses.map(([s, n]: [string, number]) => <li key={s} className="flex items-center gap-2"><span className="w-24 truncate text-xs">{s}</span><span className="h-2 rounded-full" style={{ width: `${Math.max(4, (n / Math.max(1, data.kpi.leads)) * 100)}%`, background: C }} /><span className="text-xs tabular-nums">{n}</span></li>)}</ul></section>
       </div>
     </div>
@@ -793,7 +792,7 @@ export function Leads({ initialId, initialView }: { initialId?: string; initialD
   const [view, setView] = useState(initialView && LEAD_VIEWS.some(([k]) => k === initialView) ? initialView : 'table');
   const [sort, setSort] = useUrlState('sort', ''); const [rev, setRev] = useUrlState('rev', ''); // 197차: 정렬 '' = 보기 기본 순서 · rev=1 거꾸로(열 머리 두 번)
   const [sort2, setSort2] = useUrlState('sort2', ''); const [rev2, setRev2] = useUrlState('rev2', ''); // 204차: 2차 정렬(열 머리 Shift+클릭)
-  const [fPri, setFPri] = useUrlState('pri', ''); const [fOwner, setFOwner] = useUrlState('owner', ''); const [fRegion, setFRegion] = useUrlState('region', ''); const [fSrc, setFSrc] = useUrlState('src', '');
+  const [fPri, setFPri] = useUrlState('pri', ''); const [fOwner, setFOwner] = useUrlState('owner', ''); const [fRegion, setFRegion] = useUrlState('region', ''); const [fSrc, setFSrc] = useUrlState('src', ''); const [fOpen, setFOpen] = useState(false); // #264 B4 휴대폰 거르기 접기
   const [mv, setMv] = useState<{ id: string; name: string; q: Record<string, string> }[] | null>(null); const [cols, setCols] = useState<string[] | null>(null); const [saving, setSaving] = useState<string | null>(null); // 197차: 내 보기·열(저장 뒤 화면에 바로)
   const [imp, setImp] = useState<ImportRows | null>(null); // 205차: 파일을 읽으면 미리보기(겹침 표시) 창
   const ST = useStages(); // 207차: 단계 이름·숨김은 회사 설정
@@ -964,11 +963,14 @@ export function Leads({ initialId, initialView }: { initialId?: string; initialD
         <div className="flex flex-wrap items-center gap-1.5 text-xs" data-testid="leads-toolbar">
           {LEAD_CHIPS.map(([k, l]) => { const on = chips.includes(k); return <button key={k} type="button" onClick={() => setChips(on ? chips.filter((x) => x !== k) : [...chips, k])} className={cx('rounded-full border px-2.5 py-0.5', on ? 'border-blue-300 bg-blue-50 font-semibold text-blue-800' : 'border-line bg-white text-ink-2')} aria-pressed={on} data-testid={`leads-chip-${k}`}>{l}</button>; })}
           <span className="mx-1 hidden h-4 w-px bg-line sm:block" />
+          {/* #264 B4: 휴대폰은 정렬·거르기 칸 4~5개를 [거르기] 하나로 접음(PC 는 그대로 한 줄) */}
+          <button type="button" onClick={() => setFOpen(!fOpen)} className={cx('rounded-full border px-2.5 py-0.5 sm:hidden', fOpen || fPri || fOwner || fRegion || fSrc ? 'border-blue-300 bg-blue-50 font-semibold text-blue-800' : 'border-line bg-white text-ink-2')} aria-expanded={fOpen} data-testid="leads-filter-toggle">거르기{[fPri, fOwner, fRegion, fSrc].filter(Boolean).length ? ` ${[fPri, fOwner, fRegion, fSrc].filter(Boolean).length}` : ''}</button>
+          <span className={cx(fOpen ? 'flex w-full flex-wrap gap-1.5' : 'hidden', 'sm:contents')} data-testid="leads-filters">
           <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={sort} onChange={(e) => { setSort(e.target.value); setRev(''); }} aria-label="정렬" data-testid="leads-sort">{LEAD_SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={fPri} onChange={(e) => setFPri(e.target.value)} aria-label="우선순위 필터" data-testid="leads-f-priority"><option value="">우선 전체</option>{Object.entries(PRI_KO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
           {owners.length > 0 && <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={fOwner} onChange={(e) => setFOwner(e.target.value)} aria-label="담당 필터" data-testid="leads-f-owner"><option value="">담당 전체</option>{owners.map(([id, n]) => <option key={id} value={id}>{n}</option>)}<option value="-">담당 없음</option></select>}
           {regions.length > 0 && <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={fRegion} onChange={(e) => setFRegion(e.target.value)} aria-label="지역 필터" data-testid="leads-f-region"><option value="">지역 전체</option>{regions.map((r) => <option key={r}>{r}</option>)}</select>}
-          {sources.length > 1 && <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={fSrc} onChange={(e) => setFSrc(e.target.value)} aria-label="출처 필터" data-testid="leads-f-source"><option value="">출처 전체</option>{sources.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>}
+          {sources.length > 1 && <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={fSrc} onChange={(e) => setFSrc(e.target.value)} aria-label="출처 필터" data-testid="leads-f-source"><option value="">출처 전체</option>{sources.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>}</span>
           <span className="hidden gap-0.5 rounded-input border border-line bg-white p-0.5 md:inline-flex" role="group" aria-label="보기">{LEAD_VIEWS.map(([k, l]) => <button key={k} type="button" onClick={() => pickView(k)} className={cx('rounded px-2 py-0.5', view === k ? 'text-white' : 'text-ink-2')} style={view === k ? { background: C } : undefined} aria-pressed={view === k} data-testid={`leads-view-${k}`}>{l}</button>)}</span>
           {v === 'table' && <details className="relative hidden md:block" data-testid="leads-cols"><summary className={cx(linkCls, 'cursor-pointer list-none')}>열</summary>
             <div className="absolute left-0 z-20 mt-1 w-44 space-y-1 rounded-card border border-line bg-white p-2 shadow-pop">{LEAD_COLS.map(([k, l]) => <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={col(k)} onChange={() => toggleCol(k)} data-testid={`leads-col-${k}`} />{l}</label>)}
@@ -1135,11 +1137,18 @@ function Deals() {
   async function del(id: string) { try { await api(`/api/sales/records/${id}`, { method: 'DELETE' }); toast.ok('지웠습니다'); reload(); } catch (e: any) { toast.error(e.message); } }
   if (error) return <ErrorBox error={error} retry={reload} />;
   const ed = data?.readOnly === false; const roi = data?.roi; const kpi = data?.kpi;
+    // #264 B5: 빈 표 = 무엇이 쌓이는지 + 첫 등록 단추(리드가 없으면 리드부터)
+  const focusForm = (kind: string) => { const el = document.querySelector<HTMLElement>(`[data-testid="record-form-${kind}"] [data-testid="record-lead"], [data-testid="record-form-${kind}"] [data-testid="record-title"]`); el?.scrollIntoView({ block: 'center' }); el?.focus(); };
+  const emptyOf = (kind: 'proposals' | 'contracts') => <span className="flex flex-col items-center gap-1.5" data-testid={`deals-empty-${kind}`}>
+    <span>{kind === 'proposals' ? '보낸 제안·견적이 여기 쌓이고, 채택되면 계약으로 이어 갑니다' : '맺은 계약이 여기 쌓이고, 금액이 이 달 매출 목표 막대에 더해집니다'}</span>
+    {ed && ((data?.leads ?? []).length ? <Button size="sm" variant="secondary" onClick={() => focusForm(kind)} data-testid={`deals-empty-go-${kind}`}>{kind === 'proposals' ? '첫 제안 등록' : '첫 계약 등록'}</Button>
+      : <Link href="/s/sales/leads" className="text-xs font-medium underline" style={{ color: C }} data-testid={`deals-empty-lead-${kind}`}>먼저 거래처(리드) 만들기 ›</Link>)}</span>;
   const Tbl = ({ kind, cols, rows }: { kind: 'proposals' | 'contracts'; cols: [string, (r: any) => React.ReactNode][]; rows: any[] }) => (
     <>
       <div className="hidden overflow-x-auto md:block"><table className="w-full min-w-[800px] text-sm" data-testid={`deals-table-${kind}`}><thead className="bg-slate-50 text-left text-xs text-ink-2"><tr>{cols.map(([h]) => <th key={h} className="whitespace-nowrap p-2">{h}</th>)}{ed && <th className="p-2" />}</tr></thead>
         <tbody>{rows.map((r) => <tr key={r.__id} className="border-t border-line" data-testid={`deals-row-${kind}`}>{cols.map(([h, f]) => <td key={h} className="p-2 text-xs">{f(r)}</td>)}{ed && <td className="p-2 text-right">{/^[0-9a-f-]{36}$/i.test(String(r.__id)) && <button type="button" onClick={() => del(r.__id)} className="text-[11px] text-ink-3 underline" aria-label={`${g(r, 'title')} 삭제`} data-testid="deals-del">삭제</button>}</td>}</tr>)}
-          {!rows.length && <tr><td colSpan={cols.length + 1} className="p-4 text-center text-xs text-ink-3">아직 없습니다</td></tr>}</tbody></table></div>
+          {!rows.length && <tr><td colSpan={cols.length + 1} className="p-4 text-center text-xs text-ink-3">{emptyOf(kind)}</td></tr>}</tbody></table></div>
+      {!rows.length && <p className="rounded-input border border-dashed border-line p-3 text-center text-xs text-ink-3 md:hidden">{emptyOf(kind)}</p>}
       <ul className="space-y-2 md:hidden">{rows.map((r) => <li key={r.__id} className="rounded-input border border-line p-2 text-sm"><b>{g(r, 'title')}</b> <span className="text-xs text-ink-2">{g(r, 'lead_name')}</span><div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-ink-2">{cols.slice(2, 6).map(([h, f]) => { const v = f(r); return v ? <span key={h}>{h} {v}</span> : null; })}</div></li>)}{!rows.length && <li className="text-xs text-ink-3">아직 없습니다</li>}</ul>
     </>);
   const money = (v: unknown) => won(v) || '-';
@@ -1159,6 +1168,7 @@ function Deals() {
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6 text-sm">{([['계약 금액', money(roi.contractAmount)], ['영업비용', money(roi.cost)], ['ROI', pct(roi.roi)], ['새 리드', `${roi.newLeads}건`], ['계약한 거래처', `${roi.wonLeads}곳`], ['전환율', pct(roi.conversion)]] as [string, string][]).map(([l, v]) => <div key={l} className="rounded-input border border-line p-2"><div className="text-[11px] text-ink-2">{l}</div><div className="font-semibold tabular-nums" data-testid={`roi-${l}`}>{v}</div></div>)}</div>
           {!!Object.keys(roi.bySource ?? {}).length && <table className="mt-2 w-full text-xs" data-testid="roi-sources"><thead className="text-left text-ink-2"><tr><th className="p-1">출처</th><th className="p-1">리드</th><th className="p-1">계약</th><th className="p-1">전환율</th></tr></thead><tbody>{Object.entries(roi.bySource as Record<string, { leads: number; won: number }>).map(([k, v]) => <tr key={k} className="border-t border-line"><td className="p-1">{k}</td><td className="p-1 tabular-nums">{v.leads}</td><td className="p-1 tabular-nums">{v.won}</td><td className="p-1 tabular-nums">{v.leads ? Math.round((v.won / v.leads) * 1000) / 10 : 0}%</td></tr>)}</tbody></table>}
           <p className="mt-1 text-[11px] text-ink-3">ROI = (계약 금액 − 영업비용) ÷ 영업비용. 비용이 없으면 계산하지 않습니다.</p>
+          {!roi.costs?.length && <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-2" data-testid="roi-cost-empty">광고·출장·인건비 같은 영업비용을 넣으면 ROI 가 계산됩니다{ed && data.canAssign ? <Button size="sm" variant="secondary" onClick={() => { const el = document.querySelector<HTMLElement>('[data-testid="cost-item"]'); el?.scrollIntoView({ block: 'center' }); el?.focus(); }} data-testid="roi-cost-go">영업비용 넣기</Button> : <span className="text-ink-3">(관리자가 넣습니다)</span>}</p>}
           {ed && data.canAssign && <form onSubmit={addCost} className="mt-2 grid gap-2 rounded-input border border-blue-200 bg-blue-50/40 p-2 text-sm sm:grid-cols-[8rem_8rem_1fr_8rem_1fr_auto]" data-testid="cost-form">
             <input type="month" className={cx(inputCls, 'h-8 py-1 text-xs')} value={cost.month} onChange={(e) => setCost({ ...cost, month: e.target.value })} aria-label="월" />
             <input className={cx(inputCls, 'h-8 py-1 text-xs')} value={cost.business} onChange={(e) => setCost({ ...cost, business: e.target.value })} placeholder="사업" maxLength={60} aria-label="사업" />
@@ -1461,7 +1471,7 @@ function HubDetail({ tab, r, admin, canWrite, onChange, onClose }: { tab: string
   useBackClose(true, onClose, ['id', String(r.id)]); // #242 2단계: 뒤로가기 = 상세만 닫힘(허브 그대로), 주소 ?id= 로 새로 고침·뒤로가기에도 같은 상세
   const T = useSalesTerms(); // #408 칸 이름은 회사 업종 템플릿
   const rows: [string, React.ReactNode][] = tab === 'buildings'
-    ? [[T.unitName, r.name], ['상태', r.status], ['유형', r.kind], ['우선순위', r.priority], ['지역', r.region], ['주소', r.address], ...(r.dates ?? []).map(([k, v]: [string, unknown]) => [k, k === '세대수' ? (D(v) ? `${D(v)}세대` : UNK) : (D(v) ? kd(D(v)) : UNK)] as [string, React.ReactNode]), ['DB 등록', r.firstSeen && kd(r.firstSeen)], ['비고', r.estimated && '날짜는 시점 추정치'],
+    ? [[T.unitName, r.name], ['상태', r.status], ['유형', r.kind], ['우선순위', r.priority && priKo(r.priority)], ['지역', r.region], ['주소', r.address], ...(r.dates ?? []).map(([k, v]: [string, unknown]) => [k, k === HH_KEY ? (D(v) ? `${D(v)}세대` : UNK) : (D(v) ? kd(D(v)) : UNK)] as [string, React.ReactNode]), ['DB 등록', r.firstSeen && kd(r.firstSeen)], ['비고', r.estimated && '날짜는 시점 추정치'],
         ['문서', (r.url || r.attachments?.length) && <ContactRow key="d" links={[[r.url, '공식 승인 원문'], ...((r.attachments ?? []) as any[]).map((a, i) => [attHref(a, i, { title: r.name, origin: r.url }), attName(a, i)] as [string, string])]} />]]
     : tab === 'facilities'
       ? [[T.facilityName, r.name], ['판정', r.verdict], ['연락 상태', r.contact], ['유형', r.lane], ['지역', r.region], ['세대수', r.households && `${r.households}세대`], ['규모', r.scale], [T.operator, r.operator], ['관리회사(주택관리업자)', r.mgmt], ['계약만료일', r.contractEnd && kd(r.contractEnd)], ['후속조사', r.research && <ResearchChip key="rs" r={r} />], ['주소', r.address], [T.office, r.phone ? <ContactRow phone={r.phone} /> : UNK],
@@ -1714,6 +1724,8 @@ function BidSkip({ n, onChange, canWrite }: { n: any; onChange?: () => void; can
   return <div className="mt-1.5"><button type="button" className={cx(linkCls, 'text-ink-2')} disabled={busy} onClick={() => go({ status: '대상아님' }, '취소로 옮겼습니다 — [취소] 탭에서 볼 수 있습니다')} data-testid="bid-skip-open">발주처 취소 확인 · 취소로 치우기</button></div>;
 }
 // 212차 #612: 원천에서 다시 읽어 채우는 칸은 '미확인'만 — 전화로 조사하는 시설 값은 카드의 '미확인 · 조사 예정 날짜(담당)'(ResearchChip)
+/** #264 B3: 원천 우선순위 코드(high 등)는 한국어로 */
+const priKo = (p: unknown) => { const k = PRI_KO[String(p).toLowerCase()]; return k ? `우선 ${k}` : String(p); };
 const UNK = <span className="text-ink-3" title="원천에서 값이 들어오면 자동으로 채워집니다">미확인</span>;
 const seoulYmd = (iso: string) => dtf('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(iso));
 const mdd = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
@@ -1790,7 +1802,7 @@ function ResearchBar({ onDone }: { onDone?: () => void }) {
 const openLabel = (v: unknown) => (v === null || v === undefined || v === '' ? null : v === true || v === 'true' ? '공개' : v === false || v === 'false' ? '비공개' : String(v));
 const keyDates = (dates?: [string, unknown][]) => { const has = (dates ?? []).filter(([, v]) => D(v));
   const pick3 = [...has.filter(([k]) => /준공|세대|입주/.test(k)), ...has.filter(([k]) => !/준공|세대|입주/.test(k))].slice(0, 3);
-  return pick3.map(([k, v]) => (k === '세대수' ? `${D(v)}세대` : `${k.replace('(예정)', '')} ${D(v)}`)).join(' · '); };
+  return pick3.map(([k, v]) => (k === HH_KEY ? `${D(v)}세대` : `${k.replace('(예정)', '')} ${D(v)}`)).join(' · '); };
 /** 243차 #764(대표 10/28 '단지 검색이나 업체 검색할 때 카테고리별 하나씩 들어가서 검색해야 하는 상황'): 허브 [전체] — 입찰·신규 단지·준공·입주 시설·협력사·공공데이터를 한 번에 찾아
  *  갈래마다 건수와 앞 8건(누르면 그 갈래의 상세) · 검색어가 없으면 안내만(전부 불러오지 않음) */
 function HubAll({ term: t0, tabs }: { term: string; tabs: [string, string][] }) {
@@ -1836,12 +1848,13 @@ function HubCard({ tab, r, onRaw, onChange, canWrite }: { tab: string; r: any; o
   return (
     <div className="flex h-full flex-col rounded-card border border-line bg-white p-3 text-sm" data-testid="sales-hub-item">
       {tab === 'buildings' ? (<>
-        <div className="flex flex-wrap items-center gap-1.5">{r.status && chip(r.status)}{r.kind && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px]">{r.kind}</span>}{r.priority && !/보통|medium/i.test(r.priority) && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800">{r.priority}</span>}{r.estimated && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-ink-3" data-testid="hub-estimated">시점 추정치</span>}</div>
+        <div className="flex flex-wrap items-center gap-1.5">{r.status && chip(r.status)}{r.kind && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px]">{r.kind}</span>}{r.priority && !/보통|medium/i.test(r.priority) && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800" data-testid="hub-priority">{priKo(r.priority)}</span>}{r.estimated && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-ink-3" data-testid="hub-estimated">시점 추정치</span>}</div>
         <button type="button" onClick={onRaw} className="mt-1 block text-left font-semibold hover:underline">{r.name}</button>
         <p className="text-xs text-ink-2">{(r.address && r.region && String(r.address).startsWith(String(r.region)) ? [r.address] : [r.region, r.address]).filter(Boolean).join(' · ')}</p>
         {/* 대표(10/19 앱): 휴대폰 카드는 값이 있는 핵심 2~3개만(준공·세대수·입주 먼저), 빈 값('미확인')은 숨김 — 전체 10칸은 PC·상세 */}
         <p className="mt-0.5 text-xs text-ink-2 md:hidden" data-testid="hub-key">{keyDates(r.dates)}</p>
-        <dl className="mt-1 hidden grid-cols-2 gap-x-3 gap-y-0.5 text-xs md:grid md:grid-cols-5">{(r.dates ?? []).map(([k, v]: [string, unknown]) => <div key={k}><dt className="text-ink-3">{k}</dt><dd>{D(v) ?? UNK}</dd></div>)}</dl>
+        {/* #264 B3: PC 도 값 있는 칸만, 빈 칸은 '미확인 n칸'(누르면 상세) */}
+        {(() => { const all = (r.dates ?? []) as [string, unknown][]; const has = all.filter(([, v]) => D(v)); const miss = all.length - has.length; return (has.length > 0 || miss > 0) && <dl className="mt-1 hidden grid-cols-2 gap-x-3 gap-y-0.5 text-xs md:grid md:grid-cols-5" data-testid="hub-dates">{has.map(([k, v]) => <div key={k}><dt className="text-ink-3">{k}</dt><dd>{k === HH_KEY ? `${D(v)}세대` : D(v)}</dd></div>)}{miss > 0 && <div><dt className="text-ink-3">&nbsp;</dt><dd><button type="button" onClick={onRaw} className="text-ink-3 hover:underline" title={all.filter(([, v]) => !D(v)).map(([k]) => k).join(' · ')} data-testid="hub-unknown">미확인 {miss}칸</button></dd></div>}</dl>; })()}
         <div className="mt-auto flex flex-wrap items-end gap-1.5 pt-1.5">{(r.url || r.attachments?.length) ? <ContactRow links={[[r.url, '공식 승인 원문'], ...((r.attachments ?? []) as any[]).map((a: any, i: number) => [attHref(a, i, { title: r.name, origin: r.url }), attName(a, i)] as [string, string])]} /> : null}{handoff}</div>
       </>) : tab === 'facilities' ? (<>
         <div className="flex flex-wrap items-center gap-1.5"><button type="button" onClick={onRaw} className="text-left font-semibold hover:underline">{r.name}</button>{r.verdict && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] text-violet-800">{r.verdict}</span>}{r.contact && chip(r.contact)}</div>

@@ -274,7 +274,8 @@ export function AppShell({ session, children }: { session: Sess; children: React
   // #1171·#1173: 공간 첫 화면 맨 위 한 줄 — 공간 전환 숫자 = 이 공간 메뉴 숫자들의 합(어느 메뉴에서 왔는지 · 점은 합계 밖)
   const homeParts = atSpaceHome ? spaceMenuV3.filter((n, i, all) => menuBadge(n.href) > 0 && all.findIndex((m) => menuArea(areaOf(m.href)) === menuArea(areaOf(n.href))) === i).map((n) => ({ href: n.href, label: n.label, n: menuBadge(n.href), why: menuWhy(n.href) })) : [];
   const homeSum = homeParts.reduce((a, b) => a + b.n, 0);
-  const homeDots = atSpaceHome ? spaceMenuV3.filter((n) => menuDot(n.href)).map((n) => n.label) : [];
+  const homeDotItems = atSpaceHome ? spaceMenuV3.filter((n) => menuDot(n.href)) : [];
+  const homeDots = homeDotItems.map((n) => n.label);
   const commonV3: NavItem[] = [...(space !== 'work' ? [byHref('/tasks')] : []), byHref('/calendar'), byHref('/notifications'), byHref('/messages'), ...(session.features.meetings ? [byHref('/meetings')] : []), byHref('/mail/outbox'),
     ...(session.features.library ? [{ href: `/library${sp_}`, label: '자료실', icon: Library }] : []), byHref('/contacts'), ...((menus.memos ?? 'use') !== 'none' ? [{ href: '/memos', label: '메모', icon: NotebookPen }] : []) /* #1135 */, byHref('/notices'), ...(session.features.check !== false ? [byHref('/check')] : []) /* #1181 회사별 기능 켜기 */, ...(session.features.ai ? [{ href: `/assistant${sp_}`, label: aiName(space), icon: MessageSquareText }] : [])];
   // #185(대표 12/04 메뉴 대/소분류): 사이드바와 휴대폰 더보기가 함께 쓰는 소분류 — 내 일 · 소통 · 자료 · 현장·결재.
@@ -440,7 +441,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
         <n.icon className={cx('size-[18px] shrink-0', on ? 'text-white' : 'text-slate-400 group-hover:text-slate-600')} aria-hidden />
         {!collapsed && <span className="flex-1 truncate">{n.label}</span>}
         {!!badge && <span aria-hidden={quiet || undefined} data-nav-badge={quiet ? 'area' : undefined} className={cx('rounded-full bg-red-500 text-[10px] font-semibold leading-4 text-white tabular-nums', collapsed ? 'absolute ml-5 -mt-5 px-1' : 'px-1.5')}>{badge > 99 ? '99+' : badge}</span>}
-        {!badge && dot && <span role="img" aria-label="확인할 설정 경고" title="확인할 설정 경고(공간 전환 숫자에는 넣지 않음)" data-nav-dot className={cx('size-2 rounded-full bg-red-500', collapsed && 'absolute ml-5 -mt-5')} />}
+        {!badge && dot && <span role="img" aria-label="확인할 것 있음" title="확인할 것이 있습니다" data-nav-dot className={cx('size-2 rounded-full bg-red-500', collapsed && 'absolute ml-5 -mt-5')} />}
       </Link>
     );
   };
@@ -669,7 +670,8 @@ export function AppShell({ session, children }: { session: Sess; children: React
             className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border px-3 py-2 text-xs text-ink-2" style={{ borderColor: sm.border, background: sm.soft }}>
             {homeSum > 0 && <SpaceBadge sp={space} n={homeSum} label={`${sm.short} 메뉴 숫자 합`} className="min-w-[22px] px-1.5 text-xs leading-[22px]" />}
             <span className="min-w-0 flex-1">{homeSum > 0 && <><b className="text-ink">공간 전환 칸의 {sm.short} 숫자 {homeSum}</b> = {homeParts.map((p, k) => <span key={p.href}>{k > 0 && ' + '}<Link href={p.href} prefetch={false} title={p.why} className="font-medium underline-offset-2 hover:underline" data-testid="space-badge-part">{p.label} {p.n}</Link></span>)}</>}
-              {homeDots.length > 0 && <span data-testid="space-badge-dots">{homeSum > 0 ? ' · ' : ''}<span className="mr-1 inline-block size-2 rounded-full bg-red-500 align-middle" aria-hidden />{homeDots.join('·')}: 설정 경고·정보라 숫자에 넣지 않음</span>}</span></div>}
+              {/* #264 B2: 고객 화면에 내부 설명('숫자에 넣지 않음') 대신 한 문장 + 바로 가기 */}
+              {homeDots.length > 0 && <span data-testid="space-badge-dots">{homeSum > 0 ? ' · ' : ''}<span className="mr-1 inline-block size-2 rounded-full bg-red-500 align-middle" aria-hidden />{homeDots.join('·')}에서 확인할 것이 있습니다 <Link href={homeDotItems[0].href} prefetch={false} className="font-medium text-accent underline-offset-2 hover:underline" data-testid="space-badge-dots-go">확인하기 ›</Link></span>}</span></div>}
             {pageAlarms > 0 && pageArea && <PageAlarms area={pageArea} n={pageAlarms} onRead={(u) => { setUnread(u); setAreas((a) => ({ ...a, [pageArea]: 0 })); pollRef.current(); }} />}
             {children}</main>{/* 점검 ⑧: PC 오른쪽 아래 떠 있는 메신저·AI 버튼이 마지막 줄을 가리지 않게 */}
         </div>
