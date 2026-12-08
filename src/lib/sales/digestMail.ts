@@ -111,7 +111,7 @@ function itemHtml(i: DigestItem, n: number, base: string, day: string, hq: strin
   const schedHtml = sched.map((x) => (/^(입찰|의견)마감 /.test(x) ? `${esc(x)}${dl}` : esc(x))).join(' · ');
   const l4html = [i.progress ? `<b style="color:#047857" data-digest-progress="1">${esc(i.progress)}</b>` : '', ...l4.map(esc)].filter(Boolean).join(' · ');
   // #543 바로 가는 공고 주소가 없는 원천(온비드·국방·LH 첫 화면, 옛 사전규격 주소) — [원문] 대신 '○○에서 공고번호 ○○ 검색'
-  const orig = i.search ? `${l4html ? ' · ' : ''}<a href="${esc(i.search.home)}" style="color:${C.brand};text-decoration:underline">${esc(i.search.site)}</a>에서 ${esc(i.search.label)} <b>${esc(i.search.no)}</b> 검색`
+  const orig = i.search ? `${l4html ? ' · ' : ''}<a href="${esc(i.search.home)}" style="color:${C.brand};text-decoration:underline">${esc(i.search.site)}</a>${i.search.how ? ` → ${esc(i.search.how)} <b>${esc(i.search.no)}</b>` : `에서 ${esc(i.search.label)} <b>${esc(i.search.no)}</b> 검색`}`
     : http(i.url) ? `${l4html ? ' · ' : ''}<a href="${esc(i.url)}" style="color:${C.brand};text-decoration:underline">원문</a>` : '';
   return `<tr><td style="padding:12px 16px;border-top:1px solid ${C.line}" data-digest-item="${esc(i.section)}">
 <div style="font-size:15px;line-height:22px;font-weight:700;color:${C.ink}"><span style="color:${C.ink3};font-weight:600;margin-right:4px">${n}.</span>${badges}<a href="${esc(link)}" style="color:${C.ink};text-decoration:${i.kind === 'cancel' ? 'line-through' : 'none'}">${esc(i.title)}</a>${biz}</div>

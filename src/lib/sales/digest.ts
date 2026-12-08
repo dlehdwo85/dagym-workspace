@@ -20,7 +20,7 @@ import { regionLimit, sidoIn, type RegionLimit } from './region';
 import { digestMail } from './digestMail';
 import { eligSay, eligView, type CompanyQuals } from './eligibilityText';
 import { SKIP_ONLY, isCancel, isPrespec, noKey, noticeKeys, projectSkipOf, settledWork, titleKey } from './noticeGroups';
-import { fixG2bUrl, searchHint, type SearchHint } from './sourceLink';
+import { noticeUrl, searchHint, type SearchHint } from './sourceLink';
 import { judgeWords, ownsJudge, plainNotice } from './tenantJudge';
 
 const SIDO = ['서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종', '경기', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주'];
@@ -309,7 +309,7 @@ export async function buildDigest(tenant: string, day = kstDay()) {
     const amounts = amountsOf(r); const wk = work.get(c.id);
     const progress = wk && (wk.status || wk.who) ? [wk.status ? `진행 ${wk.status}` : '진행 기록 있음', wk.who ? `담당 ${wk.who}` : null].filter(Boolean).join(' · ') : null;
     const biz = matchBiz(r, cats).map((b) => ({ name: b.name, color: b.color }));
-    items.push({ id: c.id, title: String(r.title ?? ''), issuer: r.issuer ?? r.demand_agency ?? null, region: regionOf(r), source: SRC[st] ?? st, url: fixG2bUrl(r.source_url) ?? '', search: searchHint({ source: st, url: r.source_url, externalId: r.source_external_id, noticeNo: r.notice_no }), kind: c.kind,
+    items.push({ id: c.id, title: String(r.title ?? ''), issuer: r.issuer ?? r.demand_agency ?? null, region: regionOf(r), source: SRC[st] ?? st, url: noticeUrl({ source: st, url: r.source_url, externalId: r.source_external_id, onbidIds: r.onbid_ids }) ?? '', search: searchHint({ source: st, url: r.source_url, externalId: r.source_external_id, noticeNo: r.notice_no, title: r.title, onbidIds: r.onbid_ids }), kind: c.kind,
       fit: c.fit, keywords: !base ? c.words ?? [] : Array.isArray(r.matched_keywords) ? r.matched_keywords : [], estimated: num(r.estimated_amount) ?? num(r.budget_amount), deadline: dl?.d ?? null, dday,
       participation: dayOf(r.participation_deadline_at), opening: dayOf(r.opening_at), attachments: Array.isArray(r.attachment_urls) ? r.attachment_urls.length : 0, why: c.why, seenAt: r.first_seen_at ?? null, late: c.late, refound: !!c.refound, posted: dayOf(r.posted_date),
       section, noticeNo: st === 'vendor_recruit' ? null : String(r.source_external_id ?? '').trim() || null, badges, biz: biz.length ? biz : c.fit ? [{ name: c.fit, color: '#2563EB' }] : [], tags: tagsOf(r), amount: amounts.join(' · ') || null, amounts,

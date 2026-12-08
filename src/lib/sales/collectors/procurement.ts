@@ -194,7 +194,7 @@ export const PROCUREMENT_ETL_FIELDS = ['source_url', 'notice_file_url', 'issuer'
   'base_amount', 'notice_no', 'winner_biz_no', 'winner_rate', 'bidders',
   // 239차(#743·#744): 참가 조건·현장설명(K-apt 상세 칸)
   'site_briefing_kind', 'bid_docs', 'credit_rating_cert', 'performance_cert', 'bid_bond', 'docs_deadline_at', 'bid_method', 'urgent_bid', 'payment_terms', 'terms_read_at',
-  'result_note', 'kapt_cancel_at', 'cancel_at', 'cancel_date', 'license_limit', 'limits_read_at', 'detail_seen_at', 'deadline_src', 'agreement_close_at'] as const; // #522 기초금액(LH fdmtlAmt·국방 기초예비가격) — 추정가격·배정예산과 따로 · #543 공고번호(바로 가는 주소가 없는 원천의 '번호 검색' 안내)
+  'result_note', 'kapt_cancel_at', 'cancel_at', 'cancel_date', 'license_limit', 'limits_read_at', 'detail_seen_at', 'deadline_src', 'agreement_close_at', 'onbid_ids'] as const; // #522 기초금액(LH fdmtlAmt·국방 기초예비가격) — 추정가격·배정예산과 따로 · #543 공고번호(바로 가는 주소가 없는 원천의 '번호 검색' 안내)
 const TERMS_FIELDS = ['site_briefing_kind', 'site_briefing_at', 'site_briefing_place', 'bid_docs', 'credit_rating_cert', 'performance_cert', 'bid_bond', 'docs_deadline_at', 'bid_method', 'urgent_bid', 'payment_terms'];
 export const AWARD_FIELDS = ['winner_name', 'winner_biz_no', 'winner_amount', 'award_date', 'current_status', 'winner_rate', 'bidders', 'participants', 'result_note', 'kapt_detail_at', 'kapt_detail_v'] as const; // 196차: 낙찰자 사업자번호 — 입찰 업무 '우리 회사 낙찰' 판정 · #530 낙찰률·참가 업체 수(당일 메일 결과 구역) · 231차 K-apt 상세 참여업체(대표자·전화 없음)·사유·읽은 때
 export type NoticeRow = Record<string, unknown> & { source_type: string; source_external_id: string; title: string; source_url: string };
@@ -294,6 +294,8 @@ export function validateNoticePayload(p: Record<string, unknown>, now: Date): No
     // 259차: 마감이 API 입찰 마감이 아닐 때 — 'agreement' 공동수급협정 마감(임시) · 'doc' 공고문에서 읽은 제출 마감 / 공동수급협정 마감(따로 보임)
     deadline_src: p.deadline_src === 'agreement' || p.deadline_src === 'doc' ? p.deadline_src : null, agreement_close_at: ts(p.agreement_close_at),
     ...(txt(p.prespec_no) ? { prespec_no: txt(p.prespec_no) } : {}), ...(txt(p.bid_notice_nos) ? { bid_notice_nos: txt(p.bid_notice_nos)!.slice(0, 300) } : {}), // #228 사전규격 등록번호(본 공고 쪽)·입찰공고번호 목록(사전규격 쪽) — 같은 사업 카드 잇기
+    // #261(로컬 12/09): 온비드 번호들(온비드공고번호·공매번호·공고관리번호 등) — 공고 상세 바로가기·첨부 목록에 씀. 예전에는 여기서 빠져 저장되지 않았음
+    ...(onbidIdsOf(p.onbid_ids) ? { onbid_ids: onbidIdsOf(p.onbid_ids) } : {}),
     notice_no: txt(p.notice_no), // #543 차수·구분 없는 공고번호(온비드·국방·LH — 원천 사이트에서 검색할 번호)
     // 231차 K-apt 상세: 참여업체(이름·사업자번호·응찰금액·낙찰 여부·무효만 — 대표자·전화 칸은 받지 않음)·낙찰/유찰/취소 사유·상세 읽은 때
     ...(Array.isArray(p.participants) ? { participants: (p.participants as any[]).slice(0, 60).map((b) => ({ name: txt(b?.name)?.slice(0, 100) ?? '', bizNo: txt(b?.bizNo), amount: num(b?.amount), won: b?.won === true, invalid: b?.invalid === true,
@@ -302,6 +304,13 @@ export function validateNoticePayload(p: Record<string, unknown>, now: Date): No
     ...(txt(p.result_note) ? { result_note: txt(p.result_note)!.slice(0, 200) } : {}), ...(txt(p.kapt_detail_at) ? { kapt_detail_at: txt(p.kapt_detail_at) } : {}), ...(num(p.kapt_detail_v) != null ? { kapt_detail_v: num(p.kapt_detail_v) } : {}),
   };
   return { ok: true, row };
+}
+/** #261 온비드 번호 묶음 — 글자·숫자·'-'만, 칸 12개·값 40자까지 */
+function onbidIdsOf(v: unknown): Record<string, string> | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o: Record<string, string> = {};
+  for (const [k, x] of Object.entries(v as Record<string, unknown>).slice(0, 12)) { const t = String(x ?? '').trim(); if (/^[A-Za-z]\w{0,30}$/.test(k) && /^[\w-]{1,40}$/.test(t)) o[k] = t; }
+  return Object.keys(o).length ? o : null;
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** #476 d: K-apt 입찰분류에 '주민운동시설의 위탁'·커뮤니티(공사 제외)가 있으면 즉시 검토 */
@@ -379,7 +388,8 @@ export function planNoticeBatch(items: Record<string, unknown>[], prev: Map<stri
     // 230차(로컬 10/28 14:40 남원시): 이미 결과였던 줄에 낙찰률·참가 수가 뒤늦게 채워진 때 — 다음 당일 메일 결과 구역에 '보완' 한 줄로 다시 냄
     else if (isAwardResult(p) && ((patch.winner_rate != null && !filled(p.winner_rate)) || (patch.bidders != null && !filled(p.bidders)))) { patch.result_filled_at = now.toISOString(); changed.push('result_filled_at'); }
     // 239차: 참가 조건 칸만 처음 채워지거나 바뀐 줄은 updated_at 을 그대로(배포 뒤 첫 수집에 예전 정정·취소 공고가 메일 '변경'에 한꺼번에 다시 오르지 않게)
-    if (changed.length) plan.updates.push({ id: String(p.id), key, patch, summary: `변경: ${changed.join(', ')}`, ...(changed.every((f) => f === 'terms_read_at' || f === 'limits_read_at' || f === 'license_limit' || f === 'detail_seen_at' || TERMS_FIELDS.includes(f)) ? { quiet: true } : {}),
+    if (changed.length) plan.updates.push({ id: String(p.id), key, patch, summary: `변경: ${changed.join(', ')}`, ...(changed.every((f) => f === 'terms_read_at' || f === 'limits_read_at' || f === 'license_limit' || f === 'detail_seen_at' || TERMS_FIELDS.includes(f)
+      || f === 'onbid_ids' || (v.row.source_type === 'onbid_lease' && (f === 'source_url' || f === 'notice_no'))) ? { quiet: true } : {}), // #261 온비드 번호·상세 주소만 채워진 줄도 조용히(메일 '변경'에 다시 안 오름)
       ...(changed.every((f) => f === 'detail_seen_at') ? { touchOnly: true } : {}) });
     else plan.unchangedIds.push(String(p.id));
   }

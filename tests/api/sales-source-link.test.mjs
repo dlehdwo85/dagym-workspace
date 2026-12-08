@@ -27,6 +27,7 @@ before(async () => {
   await ins(2, { source_type: 'onbid_lease', source_external_id: '202610-36613-00', notice_no: '202610-36613-00', source_url: 'https://www.onbid.co.kr', title: '시험 스포츠센터 내 매점 사용허가', issuer: '시험구' });
   await ins(3, { source_type: 'd2b_bid', source_external_id: 'F-2026-D-77-1', source_url: 'https://www.d2b.go.kr', title: '부대 체력단련장 위탁 운영', issuer: '국군재정관리단' });
   await ins(4, { source_type: 'g2b_prespec', source_external_id: 'R26BD00543004', source_url: 'https://www.g2b.go.kr/ep/preparation/prestd/preStdDtl.do?preStdRegNo=R26BD00543004', title: '시험 커뮤니티센터 운영 위탁 사전규격', issuer: 'LH' });
+  await ins(6, { source_type: 'onbid_lease', source_external_id: '917760', notice_no: '202612-44147-00', source_url: 'https://www.onbid.co.kr/op/cltrpbancinf/pbanc/pbancsrch/PbancClgInqController/mvmnSrchPbancClg.do', onbid_ids: { pbctNo: '10127936' }, title: '시험2동 헬스장 사용·수익허가', issuer: '시험구' });
   await ins(5, { source_type: 'kapt_bid', source_external_id: 'K543-5', source_url: 'https://www.k-apt.go.kr/bid/bidDetail.do?bidNum=K543-5', title: '[시험] 단지 피트니스 위탁운영', issuer: '시험 단지' });
 });
 after(async () => { srv?.proc.kill(); await sql?.end(); });
@@ -36,19 +37,25 @@ test('목록: 옛 나라장터 주소 → 새 형식 · 온비드·국방·옛 �
   const by = (t) => { const x = items.find((i) => i.title === t); assert.ok(x, `${t} 없음: ${items.map((i) => i.title).join(' / ')}`); return x; };
   const g = by('시험시 체육센터 헬스장 위탁운영 용역');
   assert.deepEqual([g.url, g.search], [NEW, null]);
-  assert.deepEqual(by('시험 스포츠센터 내 매점 사용허가').search, { site: '온비드', home: 'https://www.onbid.co.kr', label: '공고번호', no: '202610-36613-00' });
+  // #261(로컬 12/09): 온비드 공고검색에는 공고번호 칸이 없음 → 상세 번호를 모르는 줄은 공고명 앞부분으로 검색 안내
+  const ONBID_SEARCH = 'https://www.onbid.co.kr/op/cltrpbancinf/pbanc/pbancsrch/PbancClgInqController/mvmnSrchPbancClg.do';
+  assert.deepEqual(by('시험 스포츠센터 내 매점 사용허가').search, { site: '온비드 공고검색', home: ONBID_SEARCH, label: '공고명', no: '시험 스포츠센터 내', how: '공고명 칸에' });
+  // #261: 온비드공고번호(숫자 ext)·공매번호(onbid_ids)가 있으면 공고 상세로 바로 — 검색 안내 없음
+  const o = by('시험2동 헬스장 사용·수익허가');
+  assert.deepEqual([o.url, o.search], ['https://www.onbid.co.kr/op/cltrpbancinf/pbanc/pbancdtlinf/PbancDtlInqController/mvmnPbancDtl.do?onbidPbancNo=917760&pbctNo=10127936', null]);
   assert.deepEqual(by('부대 체력단련장 위탁 운영').search, { site: '국방전자조달', home: 'https://www.d2b.go.kr', label: '공고번호', no: '2026-D-77' }, '시설 F-·차수 -1 을 뗀 공고번호');
-  assert.deepEqual(by('시험 커뮤니티센터 운영 위탁 사전규격').search, { site: '나라장터', home: 'https://www.g2b.go.kr', label: '사전규격 등록번호', no: 'R26BD00543004' });
+  assert.deepEqual(by('시험 커뮤니티센터 운영 위탁 사전규격').search, { site: '나라장터', home: 'https://www.g2b.go.kr', label: '사전규격 번호', no: 'R26BD00543004', how: '첫 화면 검색칸에서 [통합상세] 선택 → 사업번호 칸에' }, '#261 나라장터 첫 화면 [통합상세] → 사업번호');
   const k = by('[시험] 단지 피트니스 위탁운영');
   assert.deepEqual([k.url, k.search], ['https://www.k-apt.go.kr/bid/bidDetail.do?bidNum=K543-5', null]);
 });
 
-test('당일 메일: 나라장터 [원문] = 새 주소 · 온비드는 [원문] 대신 "온비드에서 공고번호 … 검색"', async () => {
+test('당일 메일: 나라장터 [원문] = 새 주소 · 온비드는 상세 주소 또는 "온비드 공고검색 → 공고명 칸에 …"', async () => {
   const html = (await ctx.owner.req('GET', '/api/sales/digest?preview=html')).body;
   assert.ok(html.includes(`href="${NEW.replace(/&/g, '&amp;')}"`), '새 형식 원문 주소');
   assert.ok(!html.includes('bidInfoDtl.do'), '옛 주소 없음');
-  assert.match(html, /<a href="https:\/\/www\.onbid\.co\.kr"[^>]*>온비드<\/a>에서 공고번호 <b>202610-36613-00<\/b> 검색/);
+  assert.match(html, /<a href="https:\/\/www\.onbid\.co\.kr\/op\/[^"]*mvmnSrchPbancClg\.do"[^>]*>온비드 공고검색<\/a> → 공고명 칸에 <b>시험 스포츠센터 내<\/b>/);
   assert.doesNotMatch(html, /href="https:\/\/www\.onbid\.co\.kr"[^>]*>원문</, '첫 화면 주소를 [원문]으로 걸지 않음');
+  assert.ok(html.includes('PbancDtlInqController/mvmnPbancDtl.do?onbidPbancNo=917760&amp;pbctNo=10127936'), '#261 번호가 있는 온비드 줄은 [원문] = 공고 상세');
 });
 
 test('185 마이그레이션: 저장된 옛 나라장터 입찰공고 주소만 새 형식으로(차수 순서·포트 무관, 다른 주소는 그대로)', async () => {

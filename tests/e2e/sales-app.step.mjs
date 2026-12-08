@@ -128,20 +128,20 @@ export async function salesAppFlow({ browser, desk, ctx, sql, BASE, SHOTS }) {
     assert.equal(await d.getByTestId('bid-raw').evaluate((el) => el.open), false);
     await p.screenshot({ path: `${SHOTS}/140-sales-app-bid-detail.png` });
     await p.getByRole('dialog').getByLabel('닫기').tap().catch(() => p.keyboard.press('Escape'));
-    // #543: 온비드 첫 화면 주소 → 카드에 [원문] 없이 '온비드에서 공고번호 … 검색' + [번호 복사](상세도 같은 안내)
+    // #543 → #261: 온비드 번호를 모르는 줄 → 카드에 [원문] 없이 '온비드 공고검색 → 공고명 칸에 (제목 앞부분)' + [공고명 복사](상세도 같은 안내) — 온비드 공고검색에는 공고번호 칸이 없음
     const ob = p.getByTestId('sales-bid').filter({ hasText: 'E2E 앱 스포츠센터 매점' });
     await ob.waitFor();
     assert.equal(await ob.getByTestId('contact-link').count(), 0, '첫 화면 주소는 [원문]으로 걸지 않음');
-    assert.match(await ob.getByTestId('bid-search-hint').innerText(), /^온비드에서 공고번호 202610-E2E-00 검색\s*번호 복사$/);
-    assert.equal(await ob.getByTestId('bid-search-hint').getByRole('link', { name: '온비드' }).getAttribute('href'), 'https://www.onbid.co.kr');
+    assert.match(await ob.getByTestId('bid-search-hint').innerText(), /^온비드 공고검색 → 공고명 칸에 E2E 앱 스포츠센터\s*공고명 복사$/);
+    assert.equal(await ob.getByTestId('bid-search-hint').getByRole('link', { name: '온비드 공고검색' }).getAttribute('href'), 'https://www.onbid.co.kr/op/cltrpbancinf/pbanc/pbancsrch/PbancClgInqController/mvmnSrchPbancClg.do');
     await ob.getByTestId('bid-search-copy').tap();
-    await p.getByText('공고번호를 복사했습니다 — 온비드에서 붙여 넣어 검색하세요').waitFor();
-    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), '202610-E2E-00');
+    await p.getByText('공고명을 복사했습니다 — 온비드 공고검색 → 공고명 칸에 붙여 넣어 검색하세요').waitFor();
+    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'E2E 앱 스포츠센터');
     await p.getByTestId('toast').getByLabel('알림 닫기').tap();
     await ob.getByTestId('bid-open').tap();
     const od = p.getByTestId('bid-detail'); await od.waitFor();
     assert.equal(await od.getByTestId('bid-doc-url').count(), 0);
-    assert.match(await od.getByTestId('bid-search-hint').innerText(), /^온비드에서 공고번호 202610-E2E-00 검색/);
+    assert.match(await od.getByTestId('bid-search-hint').innerText(), /^온비드 공고검색 → 공고명 칸에 E2E 앱 스포츠센터/);
     await od.getByTestId('bid-search-hint').scrollIntoViewIfNeeded();
     await p.waitForTimeout(400); // 상세 창이 다 열린 뒤 화면 저장
     const over = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

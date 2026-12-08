@@ -92,6 +92,33 @@ export async function kaptFileList(bid: string, opt: { fetchImpl?: typeof fetch;
   return parseKaptFileList(text);
 }
 
+// ---- 온비드 ----
+/** #261(로컬 12/09): 온비드 공고 상세 화면 HTML 안 fn_setPbancAttachFileList([...]) 에 첨부 목록(묶음 번호·순번·확인 값·이름)이 들어 있고,
+ *  받기 주소 dnldFile.do?atchFileLstNo&atchSn&hashCrpsNo 는 쿠키 없이 바로 파일을 준다(로컬·클라우드 확인: 입찰공고문.hwpx). 시험: SALES_COLLECT_TEST_BASE/onbid */
+export const onbidBase = () => { const t = process.env.SALES_COLLECT_TEST_BASE?.replace(/\/$/, ''); return t ? `${t}/onbid` : 'https://www.onbid.co.kr'; };
+export const onbidFileUrl = (lst: string, sn: string, hash: string) =>
+  `${onbidBase()}/op/cm/syc/filemng/filemngprcs/FileMngPrcsController/dnldFile.do?atchFileLstNo=${encodeURIComponent(lst)}&atchSn=${encodeURIComponent(sn)}&hashCrpsNo=${encodeURIComponent(hash)}`;
+export function parseOnbidFiles(html: string): { name: string; url: string }[] {
+  const at = html.indexOf('fn_setPbancAttachFileList(['); if (at < 0) return [];
+  const end = html.indexOf('])', at); const seg = html.slice(at, end < 0 ? at + 20_000 : end);
+  const out: { name: string; url: string }[] = [];
+  for (const m of seg.matchAll(/\{[^{}]*\}/g)) {
+    const v = (k: string) => new RegExp(`"${k}"\\s*:\\s*"([^"]*)"`).exec(m[0])?.[1]?.trim() ?? '';
+    const lst = v('atchFileLstNo'), sn = v('atchSn'), hash = v('hashCrpsNo');
+    if (/^\d+$/.test(lst) && /^\d+$/.test(sn) && /^[A-Za-z0-9]+$/.test(hash)) out.push({ name: v('btbdAtchFileNm') || `온비드 첨부 ${sn}`, url: onbidFileUrl(lst, sn, hash) });
+  }
+  return out;
+}
+/** 온비드 상세 화면에서 첨부 목록 — 상세 주소는 onbidDetailUrl(시험에서는 바탕만 바꿈) */
+export async function onbidFileList(detailUrl: string, opt: { fetchImpl?: typeof fetch; timeoutMs?: number } = {}): Promise<{ name: string; url: string }[]> {
+  const u = new URL(detailUrl); const base = new URL(onbidBase());
+  const url = `${base.origin}${base.pathname.replace(/\/$/, '')}${u.pathname}${u.search}`;
+  const r = await (opt.fetchImpl ?? fetch)(url, { redirect: 'manual', signal: AbortSignal.timeout(opt.timeoutMs ?? 12_000), headers: { 'user-agent': UA, accept: 'text/html' } });
+  const text = await r.text().catch(() => '');
+  if (!r.ok) throw new HttpError(502, 'onbid_list', `온비드 공고 화면을 읽지 못했습니다(${r.status})`);
+  return parseOnbidFiles(text);
+}
+
 // ---- 받기 ----
 type Opened = { u: URL; r: Response; len: number; head: Uint8Array; body: ReadableStream<Uint8Array>; page: boolean; nameHint?: string | null };
 /** 앞 몇 바이트를 먼저 읽고(웹페이지인지·확장자 판별) 나머지는 그대로 이어지는 흐름 */

@@ -61,7 +61,7 @@ describe('AI 세일즈 공고문(#650)', () => {
     assert.match(sysOf(reqs[0]), /Results are JSON strings; parse\./, '안내 문장을 옮겨 적지 말라는 지시');
     const s = JSON.parse(toolResult(reqs[1], 's1'));
     assert.equal(s.items.length, 1); assert.equal(s.items[0].id, ID); assert.equal(s.items[0].source, '온비드 임대'); assert.equal(s.items[0].attachments, 1);
-    assert.equal(s.items[0].url, null); assert.match(s.items[0].search, /온비드 공고 검색에서 공고번호 'ONB-650' 검색 \(https:\/\/www\.onbid\.co\.kr\/op\//, '온비드는 바로 가는 주소 대신 공고 검색 안내');
+    assert.equal(s.items[0].url, null); assert.match(s.items[0].search, /^온비드 공고검색 → 공고명 칸에 '구민체육센터 헬스장 운영' \(https:\/\/www\.onbid\.co\.kr\/op\//, '#261 온비드 공고검색에는 공고번호 칸이 없음 — 상세 번호를 모르면 공고명 앞부분으로 검색 안내');
     const d = JSON.parse(toolResult(reqs[2], 'r1'));
     assert.equal(d.title, '구민체육센터 헬스장 운영 위탁(임대)'); assert.equal(d.issuer, '○○구시설관리공단'); assert.equal(d.estimated, '12,000,000'); assert.deepEqual(d.onbidIds, { cltrNo: '1', pbctNo: '2' });
     assert.equal(d.files.length, 1); assert.equal(d.files[0].name, '공고문.txt', '공고 줄에 적힌 첨부 이름'); assert.match(d.files[0].text, /참가 자격: 체육시설업 등록 업체/); assert.ok(d.files[0].libraryId); assert.equal(d.moreFiles, 0);

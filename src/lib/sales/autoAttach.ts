@@ -6,7 +6,8 @@ import { sha256 } from '../crypto';
 import { db } from '../db';
 import { HttpError, badRequest } from '../errors';
 import { tenantOf, type SessionUser } from '../types';
-import { fetchFile, isKaptUrl, kaptFileList, kaptFileRef, kaptFileUrl, sourceFiles, type SrcFile } from './files';
+import { fetchFile, isKaptUrl, kaptFileList, kaptFileRef, kaptFileUrl, onbidFileList, sourceFiles, type SrcFile } from './files';
+import { onbidDetailOf } from './sourceLink';
 
 export { sourceFiles, type SrcFile };
 export type SourceKind = 'bid' | 'support';
@@ -35,6 +36,18 @@ async function sourceOf(tenant: string, kind: SourceKind, id: string): Promise<{
         if (files.some((f) => !own.has(f.url))) await sql`update sales_src_rows set row = row || ${sql.json({ attachment_urls: files.map((f) => (f.name ? { name: f.name, url: f.url } : f.url)), files_checked_at: new Date().toISOString() } as never)}::jsonb, synced_at = now()
           where scope = 'global' and tbl = 'procurement_notices' and src_id = ${id}`; // 목록 화면 '공고문 내려받기'도 생김
       } catch (e) { if (!files.length) listError = String((e as Error)?.message ?? e).slice(0, 120); }
+    }
+    // #261(로컬 12/09): 온비드는 API 에 첨부 칸이 없음 — 상세 주소를 만들 수 있으면 상세 화면의 첨부 목록을 읽어 합치고 줄에도 저장(목록 '공고문 내려받기'·참가자격 읽기)
+    const ob = !files.length ? onbidDetailOf({ source: st, url: row.source_url, externalId: ext, onbidIds: row.onbid_ids }) : null;
+    if (ob) {
+      try {
+        const live = await onbidFileList(ob);
+        if (live.length) {
+          files = sourceFiles(live, files);
+          await sql`update sales_src_rows set row = row || ${sql.json({ attachment_urls: live, files_checked_at: new Date().toISOString() } as never)}::jsonb, synced_at = now()
+            where scope = 'global' and tbl = 'procurement_notices' and src_id = ${id}`;
+        }
+      } catch (e) { listError = String((e as Error)?.message ?? e).slice(0, 120); }
     }
     return { name, files, bid, listError, link: `/s/sales/hub?tab=bids&bt=working&bq=${encodeURIComponent(id)}` };
   }

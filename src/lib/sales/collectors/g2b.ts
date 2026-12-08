@@ -78,7 +78,8 @@ export async function callDataGo(url: URL, fetchImpl: typeof fetch, key: string,
   if (stats) { delete stats.head; stats.calls++; stats.codes[code ?? '없음'] = (stats.codes[code ?? '없음'] ?? 0) + 1; stats.total += out?.noTotal ? 0 : Number(b?.totalCount) || 0; stats.raw += list.length; if (list[0] && typeof list[0] === 'object' && !stats.keys) stats.keys = Object.keys(list[0]).slice(0, 60); }
   return list;
 }
-const attachments = (it: any) => { const out: string[] = []; for (let i = 1; i <= 10; i++) { const u = str(it[`ntceSpecDocUrl${i}`] ?? it[`atchFileUrl${i}`]); if (u && /^https?:\/\//.test(u)) out.push(u); } return out; };
+// #261(로컬 12/09): 사전규격 API(HrcspSsstndrdInfoService) 첨부 칸은 specDocFileUrl1~5(공공데이터포털 명세 확인) — 입찰공고 칸(ntceSpecDocUrl·atchFileUrl)만 봐서 사전규격 첨부가 0개였음
+const attachments = (it: any) => { const out: string[] = []; for (let i = 1; i <= 10; i++) for (const u of [str(it[`ntceSpecDocUrl${i}`] ?? it[`atchFileUrl${i}`]), str(it[`specDocFileUrl${i}`])]) if (u && /^https?:\/\//.test(u) && !out.includes(u)) out.push(u); return out; };
 export function g2bPayload(it: any, sourceType: 'g2b_bid' | 'nuri_bid', cat: string): Record<string, unknown> | null {
   const no = str(it.bidNtceNo), ord = str(it.bidNtceOrd) ?? '00', title = str(it.bidNtceNm); if (!no || !title) return null;
   // #543 API 가 주는 상세 주소도 옛 형식(ep/invitation/publish/bidInfoDtl.do, 차세대 나라장터에서 '찾을 수 없음') → 새 형식으로
