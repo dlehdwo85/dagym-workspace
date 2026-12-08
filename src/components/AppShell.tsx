@@ -38,6 +38,7 @@ import { DailyWelcome } from './DailyWelcome';
 import { PermissionIntro } from './PermissionIntro';
 import { CommandPalette } from './CommandPalette';
 import { VoiceAddTask } from './VoiceAddTask';
+import { saleLabel } from '@/lib/spaceSale';
 
 type NavItem = { href: string; label: string; icon: LucideIcon; group?: string };
 /** 워크인(WORKIN_V2) 사이드바: 홈 · 업무(본사 전체) · 프로젝트 · 캘린더 · 알림 + 관리 묶음. 숨긴 화면(현장 신고 QR·자동화·현장 비교 등)은 코드·주소는 남겨 둔다 */
@@ -498,10 +499,10 @@ export function AppShell({ session, children }: { session: Sess; children: React
           {locked.length > 0 && ( // #1139(대표 11/24 '영업·마케팅 페이지가 잠겨 보이게, 잠금 표시는 사이드바에서'): 회사가 켜지 않은 공간 = 자물쇠 + 상담 후 사용
             <div className={cx('space-y-0.5 px-2 pb-1 pt-1.5', collapsed && 'px-1')} data-testid="space-locked">
               {locked.map((sp) => (
-                <Link key={sp} href={`/spaces/locked?space=${sp}`} prefetch={false} data-testid={`space-locked-${sp}`} title={`${SPACE_META[sp].label} — 상담 후 사용`}
+                <Link key={sp} href={`/spaces/locked?space=${sp}`} prefetch={false} data-testid={`space-locked-${sp}`} title={`${SPACE_META[sp].label} — ${saleLabel(sp)}`}
                   className={cx('flex items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-[13px] text-slate-500 hover:bg-slate-50 hover:text-ink', collapsed && 'justify-center px-0')}>
                   <span className="relative flex shrink-0 opacity-60"><SpaceIcon s={sp} />{collapsed && <Lock className="absolute -bottom-1 -right-1.5 size-3 rounded-full bg-white" aria-hidden />}</span>
-                  {!collapsed && <><span className="min-w-0 flex-1 truncate">{SPACE_META[sp].short}</span><span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-slate-400"><Lock className="size-3" aria-hidden />상담 후 사용</span></>}
+                  {!collapsed && <><span className="min-w-0 flex-1 truncate">{SPACE_META[sp].short}</span><span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-slate-400"><Lock className="size-3" aria-hidden />{saleLabel(sp)}</span></>}
                 </Link>
               ))}
             </div>
@@ -779,7 +780,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
                     <Link key={sp} href={`/spaces/locked?space=${sp}`} prefetch={false} onClick={() => setMore(false)} data-testid={`mobile-space-locked-${sp}`}
                       className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-ink-2 hover:bg-slate-50">
                       <span className="opacity-60"><SpaceIcon s={sp} /></span><span className="min-w-0 flex-1 text-[15px]">{SPACE_META[sp].label}</span>
-                      <span className="inline-flex items-center gap-1 text-xs text-ink-3"><Lock className="size-3.5" aria-hidden />상담 후 사용</span>
+                      <span className="inline-flex items-center gap-1 text-xs text-ink-3"><Lock className="size-3.5" aria-hidden />{saleLabel(sp)}</span>
                     </Link>
                   ))}
                 </div>
