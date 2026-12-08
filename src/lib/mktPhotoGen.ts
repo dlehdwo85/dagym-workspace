@@ -35,7 +35,7 @@ export const REDO_MARK = '다시 만들기 필요';
 // #235(대표 12/05 저녁 — 43번 생성·279.5 크레딧에 17칸 중 6칸 통과): 다시 만들기는 1번까지 · 장면이 글과 다르면 다시 만들지 않음 · 끝까지 걸린 사진은 붙이지 않고 칸을 비워 둠
 const MAX_RETRY = 1;
 export const SCREEN_NO_GEN = '화면 캡처 필요 — 이 브랜드는 앱·웹 화면 캡처만 써서 사진을 생성하지 않습니다';
-async function limitReason(tenant: string) { const M = await import('./mktAuto'); return M.planUndecided(await M.settingsOf(tenant)) ? M.UNDECIDED_GEN : LIMIT; }
+async function limitReason(tenant: string, contentId?: string) { const M = await import('./mktAuto'); return M.planUndecided(await M.settingsOf(tenant)) ? M.undecidedWhy(tenant, contentId) : LIMIT; } // D-56: 체험 무료를 다 썼으면 그 말
 type Slot = 'cover' | number;
 /** ref = 참고 실사 id — #225: 같은 브랜드 실사가 하나도 없으면 비움(글 내용으로만 실사풍 생성) */
 /** #227 topic = 보여 줄 장면(장 제목·요지) · tries = 검사에 걸려 다시 만든 횟수(MAX_RETRY 번까지) · rejected = 검사에 걸린 생성 사진(자료실에 '쓰지않음'으로 남음) · at = 이 요청을 보낸 때
@@ -135,11 +135,16 @@ async function inflight(tenant: string) {
   return Number(r?.n ?? 0);
 }
 /** 크레딧 한도(이번 주·이번 달, 비우면 요금제) 안에서 만들 수 있는 장 수 — 장당 원가가 0이면 한도와 상관없음 */
-export async function budgetFor(tenant: string, per: number, want: number): Promise<number> {
+export async function budgetFor(tenant: string, per: number, want: number, contentId?: string): Promise<number> {
   if (want <= 0) return 0;
   if (!(per > 0)) return want;
   const M = await import('./mktAuto');
-  if (M.planUndecided(await M.settingsOf(tenant))) return 0; // 상업화 마감 F4: 요금제 미정 고객 회사는 생성하지 않음
+  if (M.planUndecided(await M.settingsOf(tenant))) { // 상업화 마감 F4: 요금제 미정 고객 회사는 생성하지 않음
+    // D-56(대표 12/09): 단 14일 체험 중이면 시안 3건까지 무료 — 한 건당 TRIAL_CONTENT_CREDITS 안에서(진행 중인 생성도 셈)
+    const room = await M.trialFreeClaim(tenant, contentId);
+    if (room === null) return 0;
+    return Math.max(0, Math.min(want, Math.floor((room - (await inflight(tenant)) * per) / per + 1e-9)));
+  }
   const lim = M.limitsOf(await M.settingsOf(tenant)); const use = await M.usageOf(tenant); const busy = (await inflight(tenant)) * per;
   const fit = (limit: number | null, used: number) => (limit === null ? want : Math.floor((limit - used - busy) / per + 1e-9));
   const s = await M.settingsOf(tenant);
@@ -422,8 +427,8 @@ export async function startFill(c: Row, by: 'auto' | 'manual', o: { model?: Edit
   const plan = [...cand.filter((p) => p.slot === 'cover'), ...cand.filter((p) => p.slot !== 'cover' && (p.ref || p.gm)), ...cand.filter((p) => p.slot !== 'cover' && !p.ref && !p.gm)].slice(0, want)
     .sort((x, y) => slots.indexOf(x.slot) - slots.indexOf(y.slot));
   if (!plan.length) return saveFill(c.id, { v, status: 'failed', reason: NO_TEXT_MODEL, at, by, model: r.m.id, edit: r.edit }, v);
-  const n = await budgetFor(c.tenant, per, plan.length);
-  if (!n) { const why = await limitReason(c.tenant); const M = await import('./mktAuto'); if (M.costMode(await M.settingsOf(c.tenant))) await M.genCapNotify(c.tenant, why); return { v, status: 'skipped', reason: why, at, by, per }; } // 대표 12/01 I: 한도에 닿으면 알림
+  const n = await budgetFor(c.tenant, per, plan.length, c.id);
+  if (!n) { const why = await limitReason(c.tenant, c.id); const M = await import('./mktAuto'); if (M.costMode(await M.settingsOf(c.tenant))) await M.genCapNotify(c.tenant, why); return { v, status: 'skipped', reason: why, at, by, per }; } // 대표 12/01 I: 한도에 닿으면 알림
   const cache = new Map<string, string>(); const jobs: FillJob[] = []; const errors: string[] = [];
   for (const p of plan.slice(0, n)) {
     try {
@@ -543,7 +548,7 @@ async function retryJob(c: Row, f: Fill, j: FillJob, ck: FillCheck): Promise<tru
     const gm = asGenModel(j.model); const src = j.ref ?? j.look ?? null;
     if (!gm || !src) return '다시 만들 모델·참고 사진을 찾지 못했습니다';
     const per = j.per ?? (await editPer(r, gm));
-    if (!(await budgetFor(c.tenant, per, 1))) return limitReason(c.tenant);
+    if (!(await budgetFor(c.tenant, per, 1, c.id))) return limitReason(c.tenant, c.id);
     try {
       const [lf] = await db()<{ vision: any }[]>`select vision from library_files where id = ${src} and tenant = ${c.tenant} and deleted_at is null`;
       if (!lf) return '참고 사진이 지워져 다시 만들지 않음';
@@ -567,7 +572,7 @@ async function retryJob(c: Row, f: Fill, j: FillJob, ck: FillCheck): Promise<tru
   // #229 현장 참고 사진: 장면이 글과 달랐거나, 얼굴을 가려 넘겼는데 얼굴이 나왔으면 다시 만들 때는 참고 사진 없이 글로만
   let look = !ref && r.t && r.H.lookField(r.t.id) ? j.look ?? null : null; if (look && (!ck.scene || (ck.face && j.lookMask))) look = null;
   const mdl = ref ? r.m : r.t!; const per = Number(mdl.credits) || 0;
-  if (!(await budgetFor(c.tenant, per, 1))) return limitReason(c.tenant);
+  if (!(await budgetFor(c.tenant, per, 1, c.id))) return limitReason(c.tenant, c.id);
   try {
     const s = await (await import('./mktAuto')).settingsOf(c.tenant);
     const [rf] = ref ? await db()<{ caption: string }[]>`select coalesce(vision->>'caption', '') as caption from library_files where id = ${ref}` : [];
@@ -948,10 +953,13 @@ export async function fillView(u: SessionUser, c: { id: string; tenant: string; 
  */
 export async function fillAfterManual(id: string): Promise<Fill | { busy: true } | null> {
   const sql = db();
-  const [c] = await sql<Row[]>`select ${sql.unsafe(COLS)} from mkt_contents c join mkt_settings s on s.tenant = c.tenant and s.photo_gen
+  // D-56: 회사 설정 photo_gen 이 꺼져 있어도 14일 체험 중 무료 시안(3건)이 남았거나 이미 무료 시안인 글은 채움
+  const [c] = await sql<(Row & { photo_gen: boolean | null })[]>`select ${sql.unsafe(COLS)}, s.photo_gen from mkt_contents c left join mkt_settings s on s.tenant = c.tenant
     where c.id = ${id} and c.status in ('pending', 'changes') and not coalesce(c.is_test, false) and (c.kind in ('feed', 'story') or c.channel = 'blog')
       and c.quality->'visual'->>'by' = 'server' and coalesce(c.quality->'fill'->>'status', '') <> 'generating'`;
-  if (!c || !(await ready())) return null;
+  if (!c) return null;
+  if (!c.photo_gen && !(await (await import('./mktAuto')).trialFreeMayFill(c.tenant, c.id))) return null;
+  if (!(await ready())) return null;
   return (await import('./later')).withLock(`mktFill:${c.id}`, () => startFill({ ...c, quality: { ...(c.quality ?? {}), fill: undefined } }, 'manual'));
 }
 

@@ -40,12 +40,28 @@ export const startInput = z.object({
   brandName: z.string().trim().min(1).max(40).optional(),
 });
 
-/** 시작 화면을 보일지 — 관리자 · 마케팅 브랜드가 하나도 없음 */
-export async function startState(u: SessionUser) {
+/** 시작 뒤 '다음 할 일' 카드 — 새로 고침·다시 로그인해도 첫 시안이 만들어질 때까지 남김(#264-2 M1c, 데스크톱 12/09 ③) */
+/** trial = D-56 14일 체험 중·요금제 미정이면 무료 시안 남은 수(아니면 없음) */
+export type StartTrial = { total: number; used: number; left: number } | null;
+export type StartNext = { brandId: string; brandName: string; ai: 'filled' | 'skipped'; rules: number; kinds: string[]; drafts: number; videoPaused: boolean; trial: StartTrial };
+
+/** 시작 화면을 보일지 — 관리자 · 마케팅 브랜드가 하나도 없음. 시작으로 만든 브랜드만 있고 아직 만든 시안이 없으면 next */
+export async function startState(u: SessionUser): Promise<{ show: true; brandName: string; trial: StartTrial } | { show: false; next?: StartNext }> {
   if (!isAdmin(u)) return { show: false as const };
-  const t = tenantOf(u);
-  const [r] = await db()<{ n: number; name: string | null }[]>`select (select count(*)::int from mkt_brands where tenant = ${t}) as n, (select name from tenants where id = ${t}) as name`;
-  return r.n > 0 ? { show: false as const } : { show: true as const, brandName: (r.name ?? '').slice(0, 40) };
+  const t = tenantOf(u); const sql = db();
+  const [r] = await sql<{ n: number; name: string | null }[]>`select (select count(*)::int from mkt_brands where tenant = ${t}) as n, (select name from tenants where id = ${t}) as name`;
+  const trial = async () => (await import('./mktAuto')).trialFreeOf(t).catch(() => null);
+  if (r.n === 0) return { show: true as const, brandName: (r.name ?? '').slice(0, 40), trial: await trial() };
+  if (r.n > 1) return { show: false as const };
+  const [b] = await sql<{ id: string; name: string; start: { kinds?: string[]; ai?: string } | null; rules: number; drafts: number; made: number; vp: unknown }[]>`
+    select b.id, b.name, b.voice->'start' as start,
+      (select count(*)::int from mkt_rules where tenant = ${t} and brand_id = b.id) as rules,
+      (select count(*)::int from mkt_contents where tenant = ${t} and brand_id = b.id and rule_id is null and status <> 'canceled') as drafts,
+      (select count(*)::int from mkt_contents where tenant = ${t} and brand_id = b.id and status <> 'canceled' and (current_version > 0 or status <> 'draft')) as made,
+      (select video_pause from mkt_settings where tenant = ${t}) as vp
+    from mkt_brands b where b.tenant = ${t}`;
+  if (!b?.start || b.made > 0) return { show: false as const };
+  return { show: false as const, next: { brandId: b.id, brandName: b.name, ai: b.start.ai === 'filled' ? 'filled' : 'skipped', rules: b.rules, kinds: b.start.kinds ?? [], drafts: b.drafts, videoPaused: b.vp !== false, trial: await trial() } };
 }
 
 export async function startMarketing(u: SessionUser, i: z.infer<typeof startInput>) {
@@ -81,6 +97,7 @@ export async function startMarketing(u: SessionUser, i: z.infer<typeof startInpu
     ai = 'filled';
   } catch (e) { aiWhy = (e as Error).message?.slice(0, 120) ?? null; }
   await A.saveBrandKit(u, brand.id, { feed: { style: feed.style, templates: feed.templates } } as never);
+  await sql`update mkt_brands set voice = jsonb_set(voice, '{start,ai}', ${sql.json(ai as never)}) where id = ${brand.id} and voice ? 'start'`.catch(() => {}); // 다음 할 일 카드가 새로 고침 뒤에도 같은 말을 하게
   // ④ 기본 게시 규칙 — 첫 종류 화·금, 나머지 수·목
   const hint = `${START_PURPOSES[i.purpose]} — ${i.line}`.slice(0, 300);
   const rules: string[] = [];
@@ -92,5 +109,5 @@ export async function startMarketing(u: SessionUser, i: z.infer<typeof startInpu
   // ⑤ 연결해 둔 계정 중 브랜드 미지정(공용 아님)이면 이 브랜드로
   const linked = await sql`update mkt_publish_accounts set brand_id = ${brand.id} where tenant = ${t} and brand_id is null and not coalesce(shared, false) returning id`;
   await (await import('./log')).audit(sql, u.id, 'mkt.start', 'mkt_brand', brand.id, { kinds, purpose: i.purpose, refs: i.refs.length, ai, rules: rules.length, linked: linked.length }).catch(() => {});
-  return { brandId: brand.id, brandName: brand.name, ai, aiWhy, rules: rules.length, linked: linked.length };
+  return { brandId: brand.id, brandName: brand.name, ai, aiWhy, rules: rules.length, linked: linked.length, trial: await A.trialFreeOf(t).catch(() => null) };
 }
