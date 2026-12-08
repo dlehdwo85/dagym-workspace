@@ -165,6 +165,16 @@ export async function customerSim({ browser, BASE, SHOTS, sql }) {
     await p.getByTestId('space-home-marketing').waitFor();
     await p.getByText('채널 연결 3단계').first().waitFor();
     await shot('291-cust-marketing.png', { fullPage: true });
+    // 나1(MKT_START_BIDPRICE_DESIGN 1절): 새 고객사 마케팅 메뉴 — 홈 + 승인함·캘린더·연결 계정·광고 성과, 나머지 11개는 '더 보기'(접힘 · 펼치면 원래 묶음)
+    const side = p.locator('aside');
+    assert.deepEqual(await side.getByTestId('nav-group').allInnerTexts(), ['자주 쓰는 메뉴'], '나1 접힌 상태: 자주 쓰는 메뉴만');
+    assert.match(await side.getByTestId('nav-mkt-more').innerText(), /더 보기\s*11/);
+    for (const l of ['승인함', '콘텐츠 캘린더', '연결 계정', '광고 성과']) assert.ok(await side.getByRole('link', { name: l }).first().isVisible(), `나1 ${l} 보임`);
+    assert.equal(await side.getByRole('link', { name: '운영 계획' }).count(), 0, '나1 접힌 메뉴는 안 보임');
+    await side.getByTestId('nav-mkt-more').click();
+    assert.deepEqual(await side.getByTestId('nav-group').allInnerTexts(), ['자주 쓰는 메뉴', '계획', '제작', '성과'], '나1 펼치면 원래 묶음');
+    await shot('264-mkt-nav-more.png');
+    await side.getByTestId('nav-mkt-more').click();
     const mktText = await body(); scanText('마케팅 첫 화면', mktText);
     await m.goto(BASE + '/s/marketing'); await m.getByText('채널 연결 3단계').first().waitFor();
     await m.screenshot({ path: `${SHOTS}/292-cust-marketing-390.png` });
