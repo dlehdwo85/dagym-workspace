@@ -11,6 +11,7 @@ import { PlatformTenants } from '@/components/PlatformTenants';
 import { PlatformHiggsfield } from '@/components/PlatformHiggsfield';
 import { PlatformTts } from '@/components/PlatformTts';
 import { PlatformIosLogin } from '@/components/PlatformIosLogin';
+import { PlatformDataGoTerms } from '@/components/PlatformDataGoTerms';
 import { fmtBytes, lim, won } from '@/components/usage';
 import { PlatformPayments } from '@/components/Billing';
 import { PayTest } from '@/components/PayTest';
@@ -199,7 +200,7 @@ function PlatformInner() {
       {tab === 'billing' && <>{plansEl}<PlatformPayments /><PlatformSettlement /><Suspense><PayTest /></Suspense><PlatformMktPlans /></>}
       {tab === 'support' && <><CustomerRequests />{/* #1175 고객 요청함 */}{supportEl}{requestsEl}<InquiryLink /></>}
       {tab === 'ai' && <><AiForecast /><PlatformSystemAi /><PlatformHiggsfield /><PlatformTts /><PlatformQualityRules /></>}
-      {tab === 'sales' && <><PlatformCollectorSettings /><PlatformSalesSources /><PlatformSalesMigrate /><PlatformOpsImport /></>}
+      {tab === 'sales' && <><PlatformCollectorSettings /><PlatformDataGoTerms />{/* #269 공공데이터 활용기간 */}<PlatformSalesSources /><PlatformSalesMigrate /><PlatformOpsImport /></>}
       {tab === 'speed' && <PlatformSpeed />}
     </div>
   );

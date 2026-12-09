@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 
 export async function orgTree({ owner, ctx, BASE, SHOTS }) {
   const sales = (await ctx.owner.ok('POST', '/api/teams', { name: '영업부', kind: 'dept', members: [{ userId: ctx.managerA.id, lead: true }] })).id;
-  await ctx.owner.ok('POST', '/api/teams', { name: '영업1팀', parentId: sales, members: [{ userId: ctx.staffA.id, lead: true }] });
+  await ctx.owner.ok('POST', '/api/teams', { name: '영업1팀', parentId: sales, isolated: false, members: [{ userId: ctx.staffA.id, lead: true }] });
   const metro = (await ctx.owner.ok('POST', '/api/teams', { name: '수도권영업부', kind: 'dept', parentId: sales, members: [{ userId: ctx.managerA.id, lead: true }] })).id;
-  await ctx.owner.ok('POST', '/api/teams', { name: '수도권1팀', parentId: metro, members: [{ userId: ctx.staffB.id, lead: true }] });
+  await ctx.owner.ok('POST', '/api/teams', { name: '수도권1팀', parentId: metro, isolated: false, members: [{ userId: ctx.staffB.id, lead: true }] });
   await owner.setViewportSize({ width: 1366, height: 900 });
   await owner.goto(BASE + '/admin/users?tab=teams');
   const tree = owner.getByTestId('team-tree'); await tree.waitFor();

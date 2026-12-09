@@ -98,11 +98,11 @@ export async function libraryRoots({ owner, staff, ctx, sql, BASE, SHOTS, FAKE }
     assert.deepEqual([up.scope, up.team_id], ['team', team], '올린 곳 = 보고 있던 팀 뿌리');
     await owner.getByTestId('folder-new').click();
     await owner.getByText('새 폴더 — E2E자료1팀 안에').waitFor();
-    await owner.getByLabel('폴더 이름').fill('회의록');
+    await owner.getByLabel('폴더 이름').fill('E2E뿌리회의록');
     await owner.getByTestId('folder-save').click();
-    await owner.getByTestId('library-path').getByText('회의록').waitFor();
-    assert.equal((await sql`select count(*)::int n from library_scope_folders where scope = 'team' and team_id = ${team} and path = '회의록'`)[0].n, 1, '새 폴더도 그 뿌리에');
-    assert.equal((await sql`select count(*)::int n from library_folders where tenant = 'default' and path = '회의록'`)[0].n, 0, '회사 공통 폴더에는 안 생김');
+    await owner.getByTestId('library-path').getByText('E2E뿌리회의록').waitFor();
+    assert.equal((await sql`select count(*)::int n from library_scope_folders where scope = 'team' and team_id = ${team} and path = 'E2E뿌리회의록'`)[0].n, 1, '새 폴더도 그 뿌리에');
+    assert.equal((await sql`select count(*)::int n from library_folders where tenant = 'default' and path = 'E2E뿌리회의록'`)[0].n, 0, '회사 공통 폴더에는 안 생김');
     await owner.getByTestId('library-path-root').click();
     await row(owner, 'E2E뿌리 팀 안내').waitFor();
     await fresh(owner);

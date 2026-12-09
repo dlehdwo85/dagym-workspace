@@ -17,7 +17,7 @@ export type Slide = { kind: SlideKind; title: string; body: string; rows: string
 /** height: #516 자동 시안 스토리 = 1920(9:16, 위·아래 안전 영역) — 없으면 1350(4:5) */
 /** backdrop = 310차(로컬 11/01 ②: 행동 장 '저장해 두세요'가 검정 단색 + 글자 — 대표가 반려한 꼴): 사진을 안 까는 장(행동 장·스토리 마지막 프레임)에
  *  이 글의 사진을 흐리고 어둡게 장 전체에 깔아 줌(얼굴·글자는 알아볼 수 없을 만큼 흐림, 위 글자는 흰색) */
-export type DrawOpts = { template: 'box' | 'clean' | 'bold'; color: string | null; brand: string; keyword: string; logo: Buffer | null; font: Buffer | null; height?: number; backdrop?: Buffer | null };
+export type DrawOpts = { template: 'box' | 'clean' | 'bold'; color: string | null; brand: string; keyword: string; logo: Buffer | null; font: Buffer | null; height?: number; backdrop?: Buffer | null; titleFont?: TitleFont | null };
 
 export type El = { type: string; key: null; props: Record<string, unknown> };
 export const h = (style: Record<string, unknown>, children: unknown): El => ({ type: 'div', key: null, props: { style: { display: 'flex', ...style }, children } });
@@ -33,6 +33,43 @@ export function fonts() {
     return { bold, reg, has: (cp: number) => f.hasGlyphForCodePoint(cp) };
   })().catch((e) => { base = null; throw e; });
   return base;
+}
+/** #271(대표 12/09 '본사 카드 글씨체가 광고용으로 적합한지' → 데스크톱 레퍼런스 대조 '나'): 카드 글씨 = Pretendard 고정 굵기(정적 TTF — 변수 글꼴 아님 · OTF 는 너비 재는 fontkit 이 CFF 를 못 읽어 TTF 판) —
+ *  제목 800 · 작은 글(머리줄·쪽수·머리말·연락처) 500 · 본문 400, 제목 자간 -0.03em · 줄 간격 1.2~1.25. 한자 등 Pretendard 에 없는 글자는 Noto Sans KR 로 */
+export type TitleFont = 'gothic' | 'serif';
+export const TW = 800, SW = 500, BW = 400;
+export const tls = (size: number) => -Math.round(size * 0.03);
+let cardP: Promise<{ xb: Buffer; md: Buffer; rg: Buffer }> | null = null;
+export function cardFonts() {
+  cardP ??= (async () => {
+    const dir = join(process.cwd(), 'assets', 'fonts');
+    const [xb, md, rg] = await Promise.all(['ExtraBold', 'Medium', 'Regular'].map((w) => readFile(join(dir, `Pretendard-${w}.ttf`))));
+    return { xb, md, rg };
+  })().catch((e) => { cardP = null; throw e; });
+  return cardP;
+}
+let serifP: Promise<Buffer> | null = null;
+/** #271 (나) 브랜드 설정 '명조 제목' = Noto Serif KR 굵게(제목에만) */
+export function serifFont() {
+  serifP ??= readFile(join(process.cwd(), 'assets', 'fonts', 'NotoSerifKR-Bold.otf')).catch((e) => { serifP = null; throw e; });
+  return serifP;
+}
+type FontPlan = { fam: string; fonts: any[] };
+/** 그리는 차례: 브랜드 글꼴(올린 회사 — 지금처럼 우선) → 명조 제목(브랜드 설정) → Pretendard. 못 읽는 글꼴이면 다음 차례로 */
+export async function cardFontPlans(o: { font: Buffer | null; titleFont?: TitleFont | null }): Promise<FontPlan[]> {
+  const [f, c] = await Promise.all([fonts(), cardFonts()]);
+  const base = [{ name: 'Pretendard', data: c.xb, weight: TW, style: 'normal' }, { name: 'Pretendard', data: c.md, weight: SW, style: 'normal' }, { name: 'Pretendard', data: c.rg, weight: BW, style: 'normal' },
+    { name: 'Noto Sans KR', data: f.bold, weight: 700, style: 'normal' }, { name: 'Noto Sans KR', data: f.reg, weight: 400, style: 'normal' }];
+  const plans: FontPlan[] = [];
+  if (o.font) plans.push({ fam: 'Brand', fonts: [{ name: 'Brand', data: o.font, weight: TW, style: 'normal' }, ...base] });
+  if (o.titleFont === 'serif') { const s = await serifFont().catch(() => null); if (s) plans.push({ fam: 'Serif', fonts: [{ name: 'Serif', data: s, weight: TW, style: 'normal' }, ...base] }); }
+  plans.push({ fam: 'Pretendard', fonts: base });
+  return plans;
+}
+/** 차례대로 그려 보고 처음 된 것 — 마지막(Pretendard)이 실패하면 그 오류를 그대로 */
+export async function renderPlans(plans: FontPlan[], draw: (p: FontPlan) => Promise<Buffer>) {
+  for (let i = 0; i < plans.length - 1; i++) { try { return await draw(plans[i]); } catch { /* 이 글꼴을 못 읽으면 다음 차례로 */ } }
+  return draw(plans[plans.length - 1]);
 }
 /** 글꼴에 있는 글자만(체크 표시는 ✓ 로) — 없는 글자가 있으면 next/og 가 외부 글꼴을 받으러 감 */
 export function clean(s: string, has: (cp: number) => boolean) {
@@ -57,7 +94,8 @@ export async function brandColorInfo(tenant: string, b?: ColorBrand): Promise<{ 
 }
 export const brandDrawColor = async (tenant: string, b?: ColorBrand) => (await brandColorInfo(tenant, b)).color;
 const len = (s: string) => Math.max(0, ...s.split('\n').map((l) => [...l].length));
-const titleSize = (t: string, cover: boolean) => { const n = len(t); return cover ? (n <= 10 ? 112 : n <= 16 ? 96 : n <= 24 ? 80 : 66) : (n <= 12 ? 84 : n <= 18 ? 72 : n <= 26 ? 62 : 54); };
+/** #271 제목 크기 키움(약 1.1배) */
+const titleSize = (t: string, cover: boolean) => { const n = len(t); return cover ? (n <= 10 ? 124 : n <= 16 ? 106 : n <= 24 ? 88 : 72) : (n <= 12 ? 92 : n <= 18 ? 80 : n <= 26 ? 68 : 58); };
 const bodySize = (b: string) => { const n = [...b.replace(/\n/g, '')].length; return n <= 50 ? 46 : n <= 100 ? 40 : n <= 160 ? 35 : 31; };
 /** 줄 = 낱말(띄어쓰기 단위) 칸을 이어 놓고 넘치면 다음 줄로 — satori keep-all 은 문장부호를 낱말과 따로 떼어
  *  줄 끝에 자리가 모자라면 '?'·'!' 만 다음 줄 맨 앞에 혼자 보낸다(로컬 10/24 08:40 '…있으시죠 / ?') */
@@ -103,32 +141,30 @@ function tree(s: Slide, i: number, n: number, o: DrawOpts & { photo: boolean; lo
   const accent = T === 'bold' ? fg : (brandColor ?? (dark ? '#FFFFFF' : '#111827'));
   const head = h({ position: 'absolute', top: safe.top, left: PAD, right: PAD, height: 72, justifyContent: 'space-between', alignItems: 'center', color: dark ? 'rgba(255,255,255,0.9)' : '#6B7280', fontSize: 28 }, [
     h({ width: 140 }, ''),
-    o.logoEl ? img(o.logoEl.src, o.logoEl.w, o.logoEl.h, { objectFit: 'contain' }) : h({ fontWeight: 700, fontSize: 30, letterSpacing: 1 }, o.brand || ''),
+    o.logoEl ? img(o.logoEl.src, o.logoEl.w, o.logoEl.h, { objectFit: 'contain' }) : h({ fontWeight: SW, fontSize: 30, letterSpacing: 1 }, o.brand || ''),
     h({ width: 140, justifyContent: 'flex-end' }, n > 1 ? `${i + 1}/${n}` : '')]); // 한 장짜리(#516 자동 시안)는 쪽수 없음
-  // bold + 사진: 제목 상자를 브랜드 색으로(밝은 색이면 글자는 검정)
-  const brandBox = T === 'bold' && onPhoto && !!brandColor;
-  const titleColor = brandBox ? (lum(brandColor!) < 0.45 ? '#FFFFFF' : '#111827') : fg;
-  const title = (center = false) => h({ flexDirection: 'column', alignItems: center ? 'center' : 'flex-start', fontFamily: o.titleFamily, fontWeight: 700, fontSize: titleSize(s.title, s.kind === 'cover'), lineHeight: 1.24, letterSpacing: -1.5, color: titleColor, wordBreak: 'keep-all', textAlign: center ? 'center' : 'left' }, lines(s.title, titleSize(s.title, s.kind === 'cover'), center));
-  const body = (center = false) => (s.body ? h({ flexDirection: 'column', alignItems: center ? 'center' : 'flex-start', marginTop: 30, fontWeight: 400, fontSize: cta ? 38 : bodySize(s.body), lineHeight: 1.55, color: sub, wordBreak: 'keep-all', textAlign: center ? 'center' : 'left' }, lines(s.body, cta ? 38 : bodySize(s.body), center)) : null);
-  const table = s.rows.length ? h({ flexDirection: 'column', marginTop: 36, borderTop: `3px solid ${fg}` }, s.rows.map((r, ri) => h({ borderBottom: `1px solid ${line}`, padding: s.rows.length > 5 ? '16px 0' : '22px 0', fontSize: s.rows.length > 5 ? 31 : 35, color: ri === 0 ? fg : sub, fontWeight: ri === 0 ? 700 : 400 },
+  // #271 (다): 제목을 상자(검정 20%·브랜드 색 단추 모양)에 넣지 않고 큰 제목만 — 사진 위 글자는 아래 그늘로 읽힘
+  const titleColor = fg; const ts = titleSize(s.title, s.kind === 'cover');
+  const title = (center = false) => h({ flexDirection: 'column', alignItems: center ? 'center' : 'flex-start', fontFamily: o.titleFamily, fontWeight: TW, fontSize: ts, lineHeight: 1.22, letterSpacing: tls(ts), color: titleColor, wordBreak: 'keep-all', textAlign: center ? 'center' : 'left' }, lines(s.title, ts, center));
+  const body = (center = false) => (s.body ? h({ flexDirection: 'column', alignItems: center ? 'center' : 'flex-start', marginTop: 30, fontWeight: BW, fontSize: cta ? 38 : bodySize(s.body), lineHeight: 1.55, color: sub, wordBreak: 'keep-all', textAlign: center ? 'center' : 'left' }, lines(s.body, cta ? 38 : bodySize(s.body), center)) : null);
+  const table = s.rows.length ? h({ flexDirection: 'column', marginTop: 36, borderTop: `3px solid ${fg}` }, s.rows.map((r, ri) => h({ borderBottom: `1px solid ${line}`, padding: s.rows.length > 5 ? '16px 0' : '22px 0', fontSize: s.rows.length > 5 ? 31 : 35, color: ri === 0 ? fg : sub, fontWeight: ri === 0 ? SW : BW },
     r.map((c, ci) => h({ flex: ci === 0 ? 1.15 : 1, paddingRight: 18, wordBreak: 'keep-all' }, c))))) : null;
   const kids: unknown[] = [];
   if (cta) {
     kids.push(head, h({ position: 'absolute', left: PAD, right: PAD, top: 0, bottom: 0, flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }, [title(true), body(true),
-      o.keyword ? h({ marginTop: 64, padding: '18px 48px', borderRadius: 999, border: '3px solid #FFFFFF', color: '#FFFFFF', fontSize: 36, fontWeight: 700 }, `댓글에 '${o.keyword}'`) : null].filter(Boolean)));
+      o.keyword ? h({ marginTop: 64, padding: '18px 48px', borderRadius: 999, border: '3px solid #FFFFFF', color: '#FFFFFF', fontSize: 36, fontWeight: SW }, `댓글에 '${o.keyword}'`) : null].filter(Boolean)));
   } else if (T === 'clean') {
     kids.push(head, h({ position: 'absolute', left: PAD, top: fr.y - 40, width: 72, height: 10, background: accent }, '')); // 사진(둥근 틀)은 sharp 로 아래에 깔림
     kids.push(h({ position: 'absolute', left: PAD, right: PAD, top: o.photo ? fr.y + fr.h + 60 : fr.y, bottom: 96 + safe.bottom, flexDirection: 'column', justifyContent: o.photo ? 'flex-start' : 'center' }, [title(), body(), table].filter(Boolean)));
   } else {
     kids.push(head);
-    const box = T === 'box';
-    const block = [h({ flexDirection: 'column', background: box ? 'rgba(0,0,0,0.2)' : brandBox ? brandColor! : 'transparent', padding: box || brandBox ? '34px 32px 38px' : '0 32px', borderRadius: 6 }, [title()]),
+    const block = [h({ flexDirection: 'column', padding: '0 32px' }, [title()]),
       s.body || table ? h({ flexDirection: 'column', padding: '0 32px' }, [body(), table].filter(Boolean)) : null].filter(Boolean);
     // 사진이 있으면 아래쪽 정렬(레퍼런스), 글만 있으면 가운데 + 색 막대
     kids.push(o.photo ? h({ position: 'absolute', left: PAD - 32, right: PAD - 32, bottom: (s.kind === 'cover' ? 140 : 104) + safe.bottom, flexDirection: 'column' }, block)
       : h({ position: 'absolute', left: PAD - 32, right: PAD - 32, top: 118 + safe.top, bottom: 96 + safe.bottom, flexDirection: 'column', justifyContent: 'center' }, [h({ marginLeft: 32, marginBottom: 28, width: 72, height: 10, background: accent }, ''), ...block]));
   }
-  return h({ position: 'relative', width: W, height: HH, fontFamily: 'Noto Sans KR', overflow: 'hidden' }, kids); // 바탕은 투명 — 바탕색·사진은 drawSlide 가 깔아 줌
+  return h({ position: 'relative', width: W, height: HH, fontFamily: 'Pretendard', overflow: 'hidden' }, kids); // 바탕은 투명 — 바탕색·사진은 drawSlide 가 깔아 줌
 }
 
 /** 한 장 → PNG. photo = 자료실 사진 원본(있으면), 표·CTA 장에는 사진을 쓰지 않음(310차: 대신 o.backdrop 을 흐리게 깔 수 있음) */
@@ -141,15 +177,10 @@ export async function drawSlide(s: Slide, i: number, n: number, o: DrawOpts, pho
   const back = !under && o.backdrop ? await backdropLayer(o.backdrop, HH).catch(() => null) : null;
   const logoEl = o.logo ? await logoUri(o.logo).catch(() => null) : null;
   const { ImageResponse } = await import('next/og');
-  const fontList: any[] = [{ name: 'Noto Sans KR', data: f.bold, weight: 700, style: 'normal' }, { name: 'Noto Sans KR', data: f.reg, weight: 400, style: 'normal' }];
-  const render = async (brandFont: boolean) => {
-    const el = tree(t, i, n, { ...o, backdrop: back, keyword: clean(o.keyword, f.has), brand: clean(o.brand, f.has), photo: !!under, logoEl, titleFamily: brandFont ? 'Brand' : 'Noto Sans KR' });
-    const res = new ImageResponse(el as any, { width: W, height: HH, fonts: brandFont ? [{ name: 'Brand', data: o.font!, weight: 700, style: 'normal' }, ...fontList] : fontList });
-    return Buffer.from(await res.arrayBuffer());
-  };
-  let layer: Buffer | null = null;
-  if (o.font) { try { layer = await render(true); } catch { /* 브랜드 글꼴을 못 읽으면 기본 글꼴로 */ } }
-  layer ??= await render(false);
+  const layer = await renderPlans(await cardFontPlans(o), async (p) => {
+    const el = tree(t, i, n, { ...o, backdrop: back, keyword: clean(o.keyword, f.has), brand: clean(o.brand, f.has), photo: !!under, logoEl, titleFamily: p.fam });
+    return Buffer.from(await new ImageResponse(el as any, { width: W, height: HH, fonts: p.fonts }).arrayBuffer());
+  });
   const sharp = (await import('sharp')).default;
   return sharp({ create: { width: W, height: HH, channels: 4, background: bgOf(s, o) } })
     .composite([...(back ? [{ input: back, left: 0, top: 0 }] : []), ...(under ? [{ input: under, left: frame.x, top: frame.y }, ...(frame.r ? [] : [{ input: shadeOf(HH), left: 0, top: 0 }])] : []), { input: layer, left: 0, top: 0 }]).png().toBuffer();

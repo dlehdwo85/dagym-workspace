@@ -36,6 +36,7 @@ import { DupeMergeButton, useDupeSets } from './TaskDupes';
 import { CarriedBadge } from './carried';
 import { followUpMsg, useLeadFollowUp } from './sales/LeadFollowUp';
 import { useResearchAsk } from './sales/ResearchAsk';
+import { allFirst } from '@/lib/teamDefault';
 
 export type Task = {
   space?: 'sales' | 'marketing' | null; // 대표 확정(10/19) 만든 공간
@@ -144,6 +145,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
   const [filters, setFilters] = useState<Record<string, string>>(() => {
     const f = filtersOf(sp);
     if (fixed || sp.get('q') || URL_KEYS.some((k) => f[k])) return f;
+    if (allFirst()) return f;
     try { const t = localStorage.getItem(`wos_def_team:${sess.user.id}`) ?? ''; if (t) { autoTeam.current = t; return { ...f, teamId: t }; } } catch {}
     return f;
   });
@@ -182,7 +184,8 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
     window.history.replaceState(null, '', `/tasks${p.size ? `?${p}` : ''}`);
   }, [sp]);
   // #242 주소 ↔ 목록 상태. 내가 쓴 주소(wrote)와 아직 따라오는 중인 주소(sp ≠ 실제 주소)는 무시하고, 메뉴·링크 이동이나 뒤로가기로 다른 목록 주소가 되면 그 주소대로
-  const wrote = useRef<string | null>(null);
+  // #265: 처음 그릴 때의 주소는 이미 거르기 초기값에 들어 있음 — 다시 읽으면 기억해 둔 주 소속 팀이 팀 목록을 받기 전 잠깐 '전체'로 풀림
+  const wrote = useRef<string | null>(sp.toString());
   const adopt = useRef(false); // 패널 칸(/tasks/:id)에서 처음 그려진 목록 — 목록 주소로 돌아오면 그 주소의 거르기를 따른다
   const fromUrl = (u: URLSearchParams) => {
     const f = filtersOf(u);
@@ -212,7 +215,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
   const defTeam = useMemo(() => (teamList.data ? myDefaultTeam(teamList.data.teams, sess.user.id) : null), [teamList.data, sess.user.id]);
   const bare = !fixed && !sq && !URL_KEYS.some((k) => filters[k]);
   useEffect(() => {
-    if (defTeam === null) return;
+    if (defTeam === null || allFirst()) return;
     try { if (defTeam) localStorage.setItem(`wos_def_team:${sess.user.id}`, defTeam); else localStorage.removeItem(`wos_def_team:${sess.user.id}`); } catch {}
     setFilters((f) => {
       const auto = autoTeam.current; // 기억해 둔 팀으로 시작했는데 지금 주 소속이 다르면(팀 바뀜·권한 빠짐) 고침
@@ -667,7 +670,7 @@ function Meta({ t, compact, onPatch, collab }: { t: Task; compact?: boolean; onP
     <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-ink-2">
       {/* 로컬 검수 10/17: 휴대폰 둘째 줄은 상태·연장 요청·열람·첨부·경고만, 프로젝트·하위·체크리스트·댓글 수는 숨김(상세에 있음). 2차: 그래도 넘치면 잘리지 않게 줄바꿈 */}
       {/* V11 1번: 휴대폰은 제목 아래 줄에 상태 칩(누르면 바로 변경) — PC 는 상태 열 */}
-      {onPatch && <span className="shrink-0 lg:hidden"><StatusChip t={t} onPatch={onPatch} plain={collab} /></span>}
+      {onPatch && <span className="inline-flex shrink-0 items-center lg:hidden"><StatusChip t={t} onPatch={onPatch} plain={collab} /></span>}
       {/* V32 4: 연장 요청 대기(요청자가 목록에서 바로 알아봄). 로컬 검수 10/17: 휴대폰 둘째 줄이 넘치면 잘리므로 상태 칩 바로 다음·짧게("연장→10/20") */}
       {t.ext_pending && <span className="max-w-full shrink-0 truncate rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900" title={`${t.ext_pending.byName}: ${t.ext_pending.reason}`} data-testid="ext-chip">연장<span className="max-lg:hidden"> 요청</span> → {Number(t.ext_pending.to.slice(5, 7))}/{Number(t.ext_pending.to.slice(8))}</span>}
       {/* 381차(로컬 11/07 운영 확인 — #1017 '본사' 표기 39곳 남음): 팀 칩(본사·운영팀 등)도 줄에서 뺌 — 팀은 상세·팀 필터에 있음 */}

@@ -32,6 +32,7 @@ import { SPACE_META } from '@/components/spaceMeta';
 import { DeletedEvents } from '@/components/DeletedEvents';
 import { CalColorsDialog, ColorDot, PALETTE_NAMES, eventColorOf, isPersonalTask, saveColorPart, useCalColors } from '@/components/calColors';
 import { assignedTo } from '@/components/CoAssignees';
+import { allFirst } from '@/lib/teamDefault';
 
 type Scope = 'this' | 'following' | 'all';
 
@@ -159,6 +160,7 @@ function CalendarPage() {
     if (!teamList.data) return;
     setTeamSelState((v) => {
       if (v === 'all' || (v && teamChips.some((t) => t.id === v))) return v;
+      if (allFirst()) return 'all';
       const mine = teamChips.filter((t) => t.members?.some((m) => m.id === user.id));
       return (mine.find((t) => t.members?.some((m) => m.id === user.id && m.primary)) ?? mine[0])?.id ?? 'all';
     });
@@ -385,7 +387,7 @@ function CalendarPage() {
       allDay: !t.due_time, backgroundColor: isPersonalTask(t) ? calColors.personal : calColors.company, borderColor: t.status !== 'done' && t.due_date < seoulDate(new Date()) ? '#ef4444' : 'rgba(15,23,42,0.35)', // V14 37번: 왼쪽 굵은 선 = 업무
       textColor: '#ffffff', classNames: ['task-item', ...(t.status === 'done' ? ['is-done'] : [])], extendedProps: { type: 'task', task: t, ...whoOf(t.assignee_id && t.assignee_id !== user.id && t.assignee_name ? t.assignee_id : null, t.assignee_name) }, durationEditable: false,
     })) : []),
-  ], [events, tasks, hidden, showTasks, showDone, hol.data, who, JSON.stringify(calColors), agenda.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  ], [events, tasks, hidden, showTasks, showDone, hol.data, who, JSON.stringify(calColors), agenda.data, teamSel, teamList.data]); // eslint-disable-line react-hooks/exhaustive-deps -- #270 팀 칩을 바꾸면 다시 거름
   // 날짜별 종일 항목(여러 날 종일 일정은 날마다) — 시간 격자의 '종일 n' 칩·목록 시트
   const allDayByDate = useMemo(() => {
     const m = new Map<string, any[]>();

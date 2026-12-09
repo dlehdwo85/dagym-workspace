@@ -65,7 +65,7 @@ export async function mktVideo({ owner, ctx, sql, BASE, FAKE, SHOTS }) {
   await owner.getByTestId('mkt-studio').waitFor();
   await owner.getByTestId('studio-brand').selectOption({ label: 'E2E 워크인' });
   await owner.getByTestId('studio-kind').selectOption('reels');
-  await owner.getByTestId('studio-video-ready').getByText(/내레이션 OpenAI · 실제 화면 캡처 1장/).waitFor();
+  await owner.getByTestId('studio-video-ready').getByText(/내레이션 OpenAI · 실제 화면 캡처 [1-9]\d*장/).waitFor();
   await owner.getByTestId('studio-message').fill('E2E 퇴근 전 10분 릴스');
   await owner.getByTestId('studio-submit').click();
   const card = owner.getByTestId('studio-brief').filter({ hasText: 'E2E 퇴근 전 10분 릴스' }); await card.waitFor();

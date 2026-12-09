@@ -9,7 +9,9 @@ type Use = { day: string; ops: Record<string, number>; limited: Record<string, s
 
 /** 이 서버에서 모은 횟수를 오늘 칸에 더함(날이 바뀌었으면 새로) */
 export async function flushDataGoUse() {
-  const u = takeDataGoUse(); if (!Object.keys(u.ops).length && !u.limited.length) return;
+  const u = takeDataGoUse();
+  if (u.authFails.length) await (await import('./dataGoTerms')).dataGoAuthFails(u.authFails).catch(() => 0); // #269 기간 만료·권한 오류는 바로 알림
+  if (!Object.keys(u.ops).length && !u.limited.length) return;
   const day = kstDay(); const at = new Date().toISOString(); const sql = db();
   const value: Use = { day, ops: u.ops, limited: Object.fromEntries(u.limited.map((op) => [op, at])) };
   await sql`insert into app_settings (key, value) values ('datago_use', ${sql.json(value as never)})

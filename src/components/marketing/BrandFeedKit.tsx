@@ -4,7 +4,7 @@ import { api } from '@/components/client';
 import { Button, cx, inputCls, toast } from '@/components/ui';
 import { EDIT_MODELS } from '@/lib/mktEditModels';
 
-export type Feed = { style?: string | null; templates?: string[]; palette?: { bg?: string | null; bg2?: string | null; accent?: string | null; text?: string | null } | null; header?: string | null; contact?: string | null; kicker?: string | null; hideBrands?: boolean | null; photoUse?: 'original' | 'retouch' | 'new' | null; retouchModel?: string | null; retouchTwoStep?: boolean | null; genModel?: string | null; photoPick?: 'approved' | 'auto' | null };
+export type Feed = { style?: string | null; templates?: string[]; palette?: { bg?: string | null; bg2?: string | null; accent?: string | null; text?: string | null } | null; header?: string | null; contact?: string | null; kicker?: string | null; hideBrands?: boolean | null; photoUse?: 'original' | 'retouch' | 'new' | null; retouchModel?: string | null; retouchTwoStep?: boolean | null; genModel?: string | null; photoPick?: 'approved' | 'auto' | null; titleFont?: 'gothic' | 'serif' | null };
 export type FeedCatalog = { templates: { id: string; label: string; desc: string; need: string | null }[]; styles: { id: string; label: string; templates: string[] }[] };
 type Draw = { color: string | null; from: 'feed' | 'video' | 'brand' | 'company' | null };
 type Shot = { template: string; label: string; desc: string; note: string | null; src: string };
@@ -15,7 +15,7 @@ const PALETTE = [['bg', '바탕'], ['bg2', '보조'], ['accent', '포인트'], [
  *  틀을 하나 이상 고르고 저장하면 이 브랜드의 정기 자동 시안은 초안 보관 없이 승인함으로 감. 바탕 색은 시안 그림·제작 프롬프트·카드뉴스가 모두 먼저 읽는 한 곳 */
 export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string; name: string; feed?: Feed | null; draw?: Draw | null }; catalog: FeedCatalog; onSaved: () => void }) {
   const init = brand.feed ?? {};
-  const [f, setF] = useState<Feed>({ style: init.style ?? null, templates: init.templates ?? [], palette: { ...(init.palette ?? {}) }, header: init.header ?? '', contact: init.contact ?? '', kicker: init.kicker ?? '', hideBrands: !!init.hideBrands, photoUse: init.photoUse ?? 'original', retouchModel: init.retouchModel ?? '', retouchTwoStep: !!init.retouchTwoStep, genModel: init.genModel ?? '', photoPick: init.photoPick === 'auto' ? 'auto' : 'approved' });
+  const [f, setF] = useState<Feed>({ style: init.style ?? null, templates: init.templates ?? [], palette: { ...(init.palette ?? {}) }, header: init.header ?? '', contact: init.contact ?? '', kicker: init.kicker ?? '', hideBrands: !!init.hideBrands, photoUse: init.photoUse ?? 'original', retouchModel: init.retouchModel ?? '', retouchTwoStep: !!init.retouchTwoStep, genModel: init.genModel ?? '', photoPick: init.photoPick === 'auto' ? 'auto' : 'approved', titleFont: init.titleFont === 'serif' ? 'serif' : 'gothic' });
   const [shots, setShots] = useState<Shot[] | null>(null); const [busy, setBusy] = useState<'' | 'preview' | 'save'>('');
   const pal = f.palette ?? {}; const chosen = new Set(f.templates ?? []);
   const draw = brand.draw ?? { color: null, from: null };
@@ -23,7 +23,7 @@ export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string;
   const pickStyle = (id: string) => { const st = catalog.styles.find((x) => x.id === id); setF({ ...f, style: id || null, templates: st ? st.templates : f.templates }); setShots(null); };
   const toggle = (id: string) => { const n = new Set(chosen); if (n.has(id)) n.delete(id); else n.add(id); setF({ ...f, templates: catalog.templates.map((t) => t.id).filter((x) => n.has(x)) }); setShots(null); };
   const setPal = (k: string, v: string | null) => { setF({ ...f, palette: { ...pal, [k]: v } }); setShots(null); };
-  const payload = () => ({ style: f.style || null, templates: f.templates ?? [], palette: Object.fromEntries(Object.entries(pal).filter(([, v]) => !!v)), header: f.header || null, contact: f.contact || null, kicker: f.kicker || null, hideBrands: !!f.hideBrands, photoUse: f.photoUse && f.photoUse !== 'original' ? f.photoUse : null, retouchModel: f.retouchModel || null, retouchTwoStep: !!f.retouchTwoStep, genModel: f.genModel || null, photoPick: f.photoPick === 'auto' ? 'auto' : null });
+  const payload = () => ({ style: f.style || null, templates: f.templates ?? [], palette: Object.fromEntries(Object.entries(pal).filter(([, v]) => !!v)), header: f.header || null, contact: f.contact || null, kicker: f.kicker || null, hideBrands: !!f.hideBrands, photoUse: f.photoUse && f.photoUse !== 'original' ? f.photoUse : null, retouchModel: f.retouchModel || null, retouchTwoStep: !!f.retouchTwoStep, genModel: f.genModel || null, photoPick: f.photoPick === 'auto' ? 'auto' : null, titleFont: f.titleFont === 'serif' ? 'serif' : null });
   async function preview() {
     setBusy('preview');
     try { const r = await api<{ images: Shot[] }>(`/api/marketing/auto/brands/${brand.id}/feed-preview`, { body: { feed: payload(), all: !(f.templates ?? []).length } }); setShots(r.images); }
@@ -62,6 +62,15 @@ export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string;
         <label className="flex items-start gap-2 text-ink-2">
           <input type="checkbox" className="mt-0.5 size-4 accent-violet-600" checked={!!f.hideBrands} onChange={(e) => setF({ ...f, hideBrands: e.target.checked })} data-testid="brand-feed-hide-brands" />
           <span>사진 속 다른 업체 이름·로고 안 보이게 — 보이는 사진은 원본을 시안에 넣지 않고 [보정본으로 다시 만들기]에서 그 글자를 지운 사본으로 넣습니다(우리 브랜드 표기는 그대로)</span>
+        </label>
+        {/* #271 (나) 대표 12/09 '카드 글씨체가 광고용으로 적합한지' — 제목 글씨체(본문은 늘 Pretendard 보통) */}
+        <label className="flex flex-wrap items-center gap-2 text-ink-2">
+          <span>제목 글씨체</span>
+          <select className={cx(sm, '!w-auto')} value={f.titleFont ?? 'gothic'} onChange={(e) => setF({ ...f, titleFont: e.target.value as 'gothic' | 'serif' })} aria-label={`${brand.name} 제목 글씨체`} data-testid="brand-feed-title-font">
+            <option value="gothic">고딕 굵게(기본)</option>
+            <option value="serif">명조 제목</option>
+          </select>
+          <span className="w-full text-ink-3">본문·작은 글은 고딕 그대로입니다. 브랜드 키트에 글꼴 파일을 올렸으면 그 글꼴이 제목에 먼저 쓰입니다.</span>
         </label>
         {/* #223 C 데스크톱 12/04: 광고에 쓸 사진은 사람이 고른 것만이 기본값 */}
         <label className="flex flex-wrap items-center gap-2 text-ink-2">

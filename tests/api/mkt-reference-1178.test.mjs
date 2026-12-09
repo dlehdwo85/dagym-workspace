@@ -15,7 +15,8 @@ let srv, ctx, sql, fake; const P = {};
 const ctl = (b) => fetch(`${FAKE}/__ctl`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
 const say = (o) => ({ content: [{ type: 'text', text: JSON.stringify(o) }], stop_reason: 'end_turn' });
 const STYLE = { summary: '큰 제목 위 · 아래 사진', layouts: ['title', 'nope'], textAmount: 'low', titleScale: 'large', mood: 'light', photoUse: 'none', photoSubject: '',
-  decoration: ['밑줄'], tone: '질문형', visibleText: '오늘만 반값 등록 이벤트 진행합니다 지금 바로 문의하세요', brandNames: ['남의헬스'], logo: true, faces: false };
+  decoration: ['밑줄'], tone: '질문형', visibleText: '오늘만 반값 등록 이벤트 진행합니다 지금 바로 문의하세요', brandNames: ['남의헬스'], logo: true, faces: false,
+  typography: { weight: 'medium', ratio: 'huge', tracking: 'wide', align: 'center', accent: false } }; // #271 (라) 글씨 — 없는 값(huge)은 기본(mid)
 const stored = (key) => existsSync(path.join(tmpdir(), 'workos-test', 'uploads', key));
 /** 왼쪽이 밝고 오른쪽이 어두운 그림(지문이 우리 시안과 멀게) — from·to 는 [r,g,b] */
 async function gradient(from, to, w = 600, h = 750) {
@@ -64,6 +65,7 @@ test('분석: 표준 모델 1회 → 스타일 카드(우리 틀 이름만) · A
   await ctl({ anthropicReset: true, anthropicQueue: [say(STYLE)] });
   const r = await ctx.staffA.client.ok('POST', `/api/marketing/references/${P.ref}/analyze`, {});
   assert.deepEqual(r.style.layouts, ['title'], '없는 틀 이름은 버림');
+  assert.deepEqual(r.style.type, { weight: 'medium', ratio: 'mid', tracking: 'wide', align: 'center', accent: false }, '#271 (라) 제목 글씨 읽음');
   assert.equal(r.style.mood, 'light'); assert.equal(r.style.logo, true); assert.deepEqual(r.style.brandNames, ['남의헬스']);
   assert.equal(r.style.images.length, 1); assert.match(r.style.images[0].hash, /^[0-9a-f]{16}$/);
   assert.ok(r.costKrw >= 0); assert.equal(r.month.used, 1);

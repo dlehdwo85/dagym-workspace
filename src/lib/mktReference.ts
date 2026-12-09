@@ -15,7 +15,7 @@ import { audit } from './log';
 import { assertSpace } from './spaces';
 import { tenantOf, type SessionUser } from './types';
 import { zUuid } from './api';
-import { FEED_TEMPLATES, TEMPLATE_IDS } from './mktFeedTemplates';
+import { FEED_TEMPLATES, TEMPLATE_IDS, type RefType } from './mktFeedTemplates';
 
 export const REF_CAP: Record<string, number> = { basic: 10, standard: 30, pro: 100 };
 const MAX_IMAGES = 3;
@@ -28,18 +28,22 @@ export type StyleCard = {
   summary: string; layouts: string[]; textAmount: 'low' | 'mid' | 'high'; titleScale: 'small' | 'medium' | 'large'; mood: 'dark' | 'light' | 'vivid' | 'pastel';
   photoUse: 'full' | 'partial' | 'none'; photoSubject: string; decoration: string[]; tone: string; visibleText: string; brandNames: string[]; logo: boolean; faces: boolean;
   images: { hash: string; color: [number, number, number] | null }[]; model: string; at: string;
+  /** #271 (라) 글씨(12/09 이후 분석부터) */ type?: RefType;
 };
 
 /** 스타일 카드 형식(구조화 출력) — 틀은 우리 틀 이름 중에서만 */
 const STYLE_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['summary', 'layouts', 'textAmount', 'titleScale', 'mood', 'photoUse', 'photoSubject', 'decoration', 'tone', 'visibleText', 'brandNames', 'logo', 'faces'],
+  required: ['summary', 'layouts', 'textAmount', 'titleScale', 'mood', 'photoUse', 'photoSubject', 'decoration', 'tone', 'visibleText', 'brandNames', 'logo', 'faces', 'typography'],
   properties: {
     summary: { type: 'string' }, layouts: { type: 'array', items: { type: 'string', enum: TEMPLATE_IDS } },
     textAmount: { type: 'string', enum: ['low', 'mid', 'high'] }, titleScale: { type: 'string', enum: ['small', 'medium', 'large'] },
     mood: { type: 'string', enum: ['dark', 'light', 'vivid', 'pastel'] }, photoUse: { type: 'string', enum: ['full', 'partial', 'none'] },
     photoSubject: { type: 'string' }, decoration: { type: 'array', items: { type: 'string' } }, tone: { type: 'string' },
     visibleText: { type: 'string' }, brandNames: { type: 'array', items: { type: 'string' } }, logo: { type: 'boolean' }, faces: { type: 'boolean' },
+    typography: { type: 'object', additionalProperties: false, required: ['weight', 'ratio', 'tracking', 'align', 'accent'], properties: {
+      weight: { type: 'string', enum: ['heavy', 'medium'] }, ratio: { type: 'string', enum: ['big', 'mid', 'small'] }, tracking: { type: 'string', enum: ['tight', 'normal', 'wide'] },
+      align: { type: 'string', enum: ['left', 'center'] }, accent: { type: 'boolean' } } },
   },
 };
 const SYSTEM = `MKT_REFERENCE_STYLE
@@ -49,7 +53,8 @@ const SYSTEM = `MKT_REFERENCE_STYLE
 ${TEMPLATE_IDS.map((t) => `  ${t}: ${FEED_TEMPLATES[t].label} — ${FEED_TEMPLATES[t].desc}`).join('\n')}
 - textAmount: 글자 양 · titleScale: 제목 글자 크기 · mood: 전체 분위기 · photoUse: 사진이 차지하는 정도 · photoSubject: 사진 속 대상(사람·공간·화면 등, 짧게)
 - decoration: 꾸밈 요소(둥근 띠·밑줄·동그라미 강조 등, 없으면 빈 배열) · tone: 문구 말투(질문형·숫자 강조 등, 짧게)
-- visibleText: 그림 속 글자를 그대로(300자 안 — 베끼기 검사에만 씀) · brandNames: 그림 속 상호·브랜드 이름 · logo: 로고가 보이는가 · faces: 사람 얼굴이 보이는가`;
+- visibleText: 그림 속 글자를 그대로(300자 안 — 베끼기 검사에만 씀) · brandNames: 그림 속 상호·브랜드 이름 · logo: 로고가 보이는가 · faces: 사람 얼굴이 보이는가
+- typography(제목 글씨): weight 제목 굵기(heavy 아주 굵게 / medium 보통) · ratio 제목이 본문보다 얼마나 큰가(big 3배 넘게 / mid 2~3배 / small 2배 안) · tracking 제목 자간(tight 좁게 / normal / wide 넓게) · align 제목 정렬(left 왼쪽 / center 가운데) · accent 제목 속 낱말 하나만 다른 색으로 강조했는가`;
 
 /** 이번 달(서울) 분석 수와 상한 */
 async function monthUsage(sql: Sql, tenant: string) {
@@ -209,6 +214,9 @@ export async function analyzeReference(u: SessionUser, id: string, ip: string | 
     photoSubject: clip(j.photoSubject, 40), decoration: (Array.isArray(j.decoration) ? j.decoration : []).map((x: unknown) => clip(x, 20)).filter(Boolean).slice(0, 5),
     tone: clip(j.tone, 40), visibleText: clip(j.visibleText, 400), brandNames: (Array.isArray(j.brandNames) ? j.brandNames : []).map((x: unknown) => clip(x, 30)).filter(Boolean).slice(0, 6),
     logo: j.logo === true, faces: j.faces === true, images: prints, model: String(res.model ?? p.model), at: new Date().toISOString(),
+    ...(j.typography && typeof j.typography === 'object' ? { type: {
+      weight: pick(j.typography.weight, ['heavy', 'medium'] as const, 'heavy'), ratio: pick(j.typography.ratio, ['big', 'mid', 'small'] as const, 'mid'),
+      tracking: pick(j.typography.tracking, ['tight', 'normal', 'wide'] as const, 'tight'), align: pick(j.typography.align, ['left', 'center'] as const, 'left'), accent: j.typography.accent !== false } } : {}),
   };
   if (!style.layouts.length) style.layouts = [style.photoUse === 'none' ? 'title' : 'photo_fade'];
   await sql`update mkt_references set status = 'analyzed', error = null, style = ${sql.json(style as never)}, cost_usd = ${cost}, analyzed_at = now() where id = ${id}`;
@@ -236,6 +244,14 @@ export async function brandRefStyle(tenant: string, brandId: string | null | und
   }
   if (!parts.length) return null;
   return { ids: rows.map((r) => r.id), line: `Match the overall feel of this brand's chosen reference posts (feel, light and composition only — never copy their logos, text, shop names, people, products or exact photos): ${parts.map((x, k) => `(${k + 1}) ${x}`).join(' ')}`.slice(0, 450) };
+}
+
+/** #271 (라) 이 브랜드의 가장 최근 분석 레퍼런스 글씨(없으면 null — 기본 글씨) */
+export async function brandRefType(tenant: string, brandId: string | null | undefined): Promise<RefType | null> {
+  if (!brandId) return null;
+  const [r] = await db()<{ style: StyleCard }[]>`select style from mkt_references where tenant = ${tenant} and brand_id = ${brandId} and status = 'analyzed' and style ? 'type'
+    order by coalesce(analyzed_at, created_at) desc limit 1`.catch(() => []);
+  return r?.style?.type ?? null;
 }
 
 export type Check = { kind: 'image' | 'text' | 'name' | 'color'; level: 'block' | 'warn' | 'ok'; text: string };
@@ -296,7 +312,7 @@ async function render(u: SessionUser, r: any, i: z.infer<typeof makeInput>) {
   if (!b) throw notFound('브랜드를 찾을 수 없습니다');
   const tone = i.tone !== undefined ? i.tone : style.mood === 'dark' ? 'dark' : style.mood === 'light' || style.mood === 'pastel' ? 'light' : null;
   const V = await import('./mktAutoVisual');
-  const out = await V.referenceRender(t, brandId, { templates: i.template ? [i.template] : style.layouts, title: i.title, body: i.body, tone });
+  const out = await V.referenceRender(t, brandId, { templates: i.template ? [i.template] : style.layouts, title: i.title, body: i.body, tone, type: style.type ?? null });
   const checks = await copyChecks(style, out.png, { title: i.title, body: i.body, ourBrand: String(b.name).replace(/^\s*\[시험\]\s*/, ''), kit: out.kit, company: r.company });
   return { ...out, brandId, brand: b.name, tone, checks };
 }

@@ -50,12 +50,12 @@ const noPii = (s: string) => s.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '***@***')
 /** 데스크톱 12/09: 공공데이터 하루 호출 한도(기능마다 1,000회 · 개발계정)를 넘긴 응답 — returnReasonCode 22 · LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR. 실패가 아니라 '오늘 끝' */
 export const isQuotaError = (e: unknown) => /LIMITED_NUMBER_OF_SERVICE_REQUESTS|^활용신청 필요: 22\b|^결과코드 22\b|^호출 한도 넘김/.test(e instanceof Error ? e.message : String(e ?? ''));
 /** 기능(주소 끝 두 마디, 예: ScsbidInfoService/getOpengResultListInfoOpengCompt)별 부른 횟수·한도 넘김 — 이 서버에서 모았다가 dataGoUse.flushDataGoUse 가 DB 에 더함 */
-const opUse = new Map<string, number>(); const opLimited = new Set<string>();
+const opUse = new Map<string, number>(); const opLimited = new Set<string>(); const opAuthFail = new Map<string, string>(); // #269 기간 만료·권한 오류(주소 경로 → 오류 글)
 export const dataGoOp = (u: URL | string) => new URL(String(u)).pathname.split('/').filter(Boolean).slice(-2).join('/');
-export function takeDataGoUse() { const r = { ops: Object.fromEntries(opUse), limited: [...opLimited] }; opUse.clear(); opLimited.clear(); return r; }
+export function takeDataGoUse() { const r = { ops: Object.fromEntries(opUse), limited: [...opLimited], authFails: [...opAuthFail].map(([path, msg]) => ({ path, msg })) }; opUse.clear(); opLimited.clear(); opAuthFail.clear(); return r; }
 export async function callDataGo(url: URL, fetchImpl: typeof fetch, key: string, timeoutMs = 12000, stats?: DataGoStats, accept = 'application/json', out?: { total?: number; noTotal?: boolean }): Promise<any[]> {
   const op = dataGoOp(url); opUse.set(op, (opUse.get(op) ?? 0) + 1);
-  try { return await callDataGoOnce(url, fetchImpl, key, timeoutMs, stats, accept, out); } catch (e) { if (isQuotaError(e)) opLimited.add(op); throw e; }
+  try { return await callDataGoOnce(url, fetchImpl, key, timeoutMs, stats, accept, out); } catch (e) { if (isQuotaError(e)) opLimited.add(op); else if (/^활용신청 필요/.test(e instanceof Error ? e.message : '')) opAuthFail.set(url.pathname, (e as Error).message); throw e; }
 }
 async function callDataGoOnce(url: URL, fetchImpl: typeof fetch, key: string, timeoutMs: number, stats?: DataGoStats, accept = 'application/json', out?: { total?: number; noTotal?: boolean }): Promise<any[]> {
   const mask = (s: string) => s.split(key).join('***').split(encodeURIComponent(key)).join('***');

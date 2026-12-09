@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { Client } from '../helpers.mjs';
 import { findOverlaps, overlapText } from './overlap.mjs';
 
-export async function ownOnly({ owner, ctx, BASE, SHOTS }) {
+export async function ownOnly({ owner, ctx, sql, BASE, SHOTS }) {
   const t = (await ctx.owner.ok('POST', '/api/tasks', { title: '판교 회사 전체 공지(자기 팀만 시험)', assigneeId: ctx.staffB.id, orgUnitId: ctx.siteB })).id;
+  await sql`update tasks set team_id = null where id = ${t}`; // 담당자 B 의 주 소속 팀(orgTree '수도권1팀')이 격리 팀이면 회사 전체로 열어도 안 넓어짐 — 이 시험은 팀 없는 지점 업무로
   await ctx.owner.ok('PUT', `/api/tasks/${t}/share`, { share: 'company' });
   const inv = await ctx.owner.ok('POST', '/api/admin/users', { email: 'e2e-own184@dagym.test', name: '자기팀시험직원', role: 'staff', orgUnitIds: [ctx.siteA] });
   const viewer = new Client('own184');

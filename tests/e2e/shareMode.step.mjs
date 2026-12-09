@@ -5,6 +5,8 @@ import { Client } from '../helpers.mjs';
 
 export async function shareMode({ owner, ctx, sql, BASE, SHOTS }) {
   const t = (await ctx.owner.ok('POST', '/api/tasks', { title: '판교 현장 비품 정리(공개 시험)', assigneeId: ctx.staffB.id, orgUnitId: ctx.siteB })).id;
+  // 담당자 B 의 주 소속 팀(앞 단계 orgTree 의 '수도권1팀')이 격리 팀이면 새 업무가 그 팀으로 들어가 회사 전체 공유로도 안 넓어짐(#184 그대로) — 이 시험은 팀 없는 지점 업무로
+  await sql`update tasks set team_id = null where id = ${t}`;
   // 보는 사람: 이 단계에서 새로 만든 강남점 직원(앞 단계에서 직원 A 는 격리 팀 구성원이 되어 회사 전체 공유로도 넓어지지 않음 — 그것도 확인)
   const inv = await ctx.owner.ok('POST', '/api/admin/users', { email: 'e2e-share1129@dagym.test', name: '공개시험직원', role: 'staff', orgUnitIds: [ctx.siteA] });
   const viewer = new Client('share1129');

@@ -632,7 +632,7 @@ export async function drawAutoVisual(c: Content, body: string, opts: DrawOpts = 
     photoFix = [...(fx?.fixes ?? []), ...(mosaic ? [FACE_FIX] : [])]; scene = top ? top.scene : src === 'video_frame'; gen = top ? top.gen : src === 'ai_ref'; // 피드 틀 전 브랜드(예전 방식)는 단색 표시 없이 예전처럼 — 빈 칸 채우기가 표지를 채움
     skipped = pickWhy.size ? pickSummary(pickWhy) : null;
     png = await D.drawSlide({ kind: 'cover', title: head, body: sub, rows: [], imagePlan: '', imageId: photoId }, 0, 1,
-      { template: p ? 'box' : 'bold', color: kit.from ? kit.bg : null, brand, keyword: '', logo: logo?.data ?? null, font: fontData, height: H }, fx?.data ?? null);
+      { template: p ? 'box' : 'bold', color: kit.from ? kit.bg : null, brand, keyword: '', logo: logo?.data ?? null, font: fontData, height: H, titleFont: kit.titleFont }, fx?.data ?? null);
   }
   const jpg = await D.toJpeg(png);
   const actor = opts.actor ?? (await actorOf(c));
@@ -1156,7 +1156,7 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
       // #257(데스크톱 12/08: 피드 끝 장이 검정 바탕 + 작은 글자뿐 — 대표 '글자뿐 금지'): 깔 사진이 하나도 없는 행동 장은 단색 검정 대신 브랜드 키트 문의 장(포인트 색 큰 제목 + 앞 장 요점 3칸 + 문의 띠)
       const pts = pages.filter((q, j) => j !== k && q.role !== 'cta' && q.title).map((q) => q.title).slice(0, 3);
       png = await F.renderPanelPage({ kind: 'cta', tone: 'light', page: `${pad2(k + 2)} / ${pad2(n)}`, title: p.title, body: p.body, photo: null, points: pts }, { kit, brand, font, H }); ctaCard = true;
-    } else png = await D.drawSlide({ kind: p.role === 'cta' ? 'cta' : 'body', title: p.title, body: p.body, rows: [], imagePlan: '', imageId: p.photoId ?? null }, k + 1, n, { template: 'bold', color, brand, keyword: '', logo, font, height: H, backdrop: back }, fx?.data ?? null);
+    } else png = await D.drawSlide({ kind: p.role === 'cta' ? 'cta' : 'body', title: p.title, body: p.body, rows: [], imagePlan: '', imageId: p.photoId ?? null }, k + 1, n, { template: 'bold', color, brand, keyword: '', logo, font, height: H, backdrop: back, titleFont: kit.titleFont }, fx?.data ?? null);
     const f = await saveGeneratedFile(actor, { fileName: `${safe}_${story ? '스토리' : '피드'} ${k + 2}of${n}.jpg`, mime: 'image/jpeg', data: await D.toJpeg(png), title: `${safe} — ${story ? '프레임' : '카드'} ${k + 2}/${n}`, folder: '마케팅/자동 시안',
       tags: ['자동 시안', ...(brand ? [brand] : [])], description: `서버 그리기(크레딧 0) · ${story ? '스토리 프레임' : '카드뉴스'} ${k + 2}/${n}${p.role === 'cta' ? ' · 행동 장' : ''}${p.back ? ' · 흐린 사진 바탕' : ''}${shotBuf ? ' · 화면 캡처' : ''}${asCard ? ' · 글 카드' : ''}${ctaCard ? ' · 브랜드 문의 카드' : ''}${photo ? ` · 사진: ${photo.title}${p.scene ? '(영상 장면)' : ''}${p.gen ? '(AI 생성·실사 참고)' : ''}${p.fix?.length ? `(보정: ${fixText(p.fix)})` : ''}` : ''}`, source: 'ai', space: 'marketing', meta: { contentId: c.id, page: k + 2, of: n, role: p.role, kind: story ? 'story' : 'feed', photoId: p.photoId ?? null, ...(shotBuf ? { screenId: p.screen } : {}), ...(p.fix?.length ? { fix: p.fix } : {}) } });
     if (ctaCard) p.ctaCard = true;
@@ -1178,13 +1178,13 @@ export async function drawInfoCards(c: Content, body: string, need: number, opts
   if (blocks.length < need) blocks.push(...lines.filter((l) => !T.HEAD_LINE.test(l) && !T.QUOTE_LINE.test(l) && [...l].length >= 8).map((l) => ({ title: cutAt(l, 30), body: '' })));
   const pick = blocks.slice(0, need);
   while (pick.length < need) pick.push({ title: cutAt(c.title.replace(/^\s*\[시험\]\s*/, ''), 24), body: '' });
-  const { brand, logo, font, color, D } = await brandDraw(c);
+  const { brand, logo, font, color, D, kit } = await brandDraw(c);
   const actor = opts.actor ?? (await actorOf(c));
   if (!actor) throw badRequest('자료실에 저장할 사람이 없습니다(활성 계정 없음)');
   const { saveGeneratedFile } = await import('./library');
   const safe = safeTitle(c); const ids: string[] = [];
   for (const [k, p] of pick.entries()) {
-    const png = await D.drawSlide({ kind: 'body', title: p.title, body: p.body, rows: [], imagePlan: '', imageId: null }, 0, 1, { template: 'bold', color, brand, keyword: '', logo, font, height: 1080 }, null);
+    const png = await D.drawSlide({ kind: 'body', title: p.title, body: p.body, rows: [], imagePlan: '', imageId: null }, 0, 1, { template: 'bold', color, brand, keyword: '', logo, font, height: 1080, titleFont: kit.titleFont }, null);
     const f = await saveGeneratedFile(actor, { fileName: `${safe}_블로그 카드 ${k + 1}.jpg`, mime: 'image/jpeg', data: await D.toJpeg(png), title: `${safe} — 본문 카드 ${k + 1}`, folder: '마케팅/자동 시안',
       tags: ['자동 시안', ...(brand ? [brand] : [])], description: '서버 그리기(크레딧 0) · 블로그 본문 도표형 카드(실사가 모자라 채움)', source: 'ai', space: 'marketing', meta: { contentId: c.id, kind: 'blog_card', page: k + 1 } });
     ids.push(f.id);
@@ -1425,7 +1425,8 @@ async function drawTemplated(c: Content, body: string, a: { kit: import('./mktFe
   // 315차: 사진 틀 키트인데 사진·화면·도표 없이 글자뿐인 표지(사진이 없어 목록형·제목형으로 감) = 단색 표지로 봄 → 승인함 대신 수정 요청 + 자료 요청
   const noPhotoPanel = template === 'panel' && !files.length && !panelShot; // 12/03: 사진 칸 없는 면 배치 표지 = 단색 표지가 아님(제목·작은 글·요점 칸) — 생성 사진 자리로 표시
   const textOnly = wantsPhoto && !files.length && !screen && !screenWide && !['prices', 'compare'].includes(need ?? '') && !noPhotoPanel && !capNeed;
-  const png = await F.renderFeed({ t: template, kit: a.kit, brand: a.brand, H: a.H, h: hints, photo: files[0]?.f?.data ?? null, photos: files.map((x) => ({ data: x.f!.data, label: F.labelOf(x.p.title) })), screen: screen?.data ?? null, screenWide: screenWide?.data ?? null, logo: a.logo, font: a.font, set });
+  const png = await F.renderFeed({ t: template, kit: a.kit, brand: a.brand, H: a.H, h: hints, photo: files[0]?.f?.data ?? null, photos: files.map((x) => ({ data: x.f!.data, label: F.labelOf(x.p.title) })), screen: screen?.data ?? null, screenWide: screenWide?.data ?? null, logo: a.logo, font: a.font, set,
+    type: await (await import('./mktReference')).brandRefType(c.tenant, c.brand_id).catch(() => null) }); // #271 (라) 이 브랜드 레퍼런스 글씨
   return { png, template, photoIds: files.map((x) => x.p.id), photoTitle: files[0]?.p.title ?? null, photoFix: [...new Set(files.flatMap((x) => x.fixes))], scene: files.some((x) => !!x.p.scene), gen: files.some((x) => !!x.p.gen), coverText: { head: hints.head, sub: hints.sub, ...(hints.kicker && hints.kicker !== a.kit.kicker ? { kicker: hints.kicker } : {}) }, plain: !capNeed && (F.plainCover(template, hints) || textOnly), hold: noPhotoPanel ? held.id : null, holdWhy: noPhotoPanel && held.id ? held.why : null,
     need: capNeed ? 'capture' as const : noPhotoPanel && !held.id && gen && !screenBrand ? 'gen' as const : null, screenId: usedShot?.id ?? null, skipped: why.size ? pickSummary(why) : null }; // #224 skipped = 고른 사진 못 쓴 까닭 · 320차: 제목 시설 사진이 없으면 textOnly → 보류 + 그 시설 자료 요청(needMaterial 이 제목을 봄)
 }
@@ -1735,7 +1736,7 @@ export async function redrawPlainForBrand(tenant: string, brandId: string, limit
 
 /** #1178 레퍼런스 보드 [이 스타일로 만들기]: 레퍼런스에서 뽑은 '틀·분위기'만 받아 **우리** 브랜드 키트(색·글꼴·로고)와 **우리** 자료실 사진으로 한 장 —
  *  레퍼런스 그림 자체는 쓰지 않음(생성 AI 로도 안 보냄). 틀이 이 글·자료로 안 되면(사진 없음·핵심 3개 미만 등) 가까운 틀로 바꿈. 저장·자료실 기록 없음(그림만 돌려줌) */
-export async function referenceRender(tenant: string, brandId: string, o: { templates: string[]; title: string; body: string; tone?: 'dark' | 'light' | null }) {
+export async function referenceRender(tenant: string, brandId: string, o: { templates: string[]; title: string; body: string; tone?: 'dark' | 'light' | null; type?: import('./mktFeedTemplates').RefType | null }) {
   const sql = db(); const F = await import('./mktFeedTemplates'); const D = await import('./mktCarouselDraw'); const { libBytes } = await import('./mktVideo');
   const [b] = await sql<any[]>`select id, name, color, video, feed, intro from mkt_brands where id = ${brandId} and tenant = ${tenant}`;
   if (!b) throw notFound('브랜드를 찾을 수 없습니다');
@@ -1763,7 +1764,7 @@ export async function referenceRender(tenant: string, brandId: string, o: { temp
   const tp = chain.find(ok) ?? 'title';
   const [lg, ft] = await Promise.all([libBytes(tenant, b.video?.logoFileId, /^image\//).catch(() => null), libBytes(tenant, b.video?.fontFileId, /font|\.(otf|ttf)$/i).catch(() => null)]);
   const png = await F.renderFeed({ t: tp, kit, brand, H: 1350, h, photo: files[0]?.f?.data ?? null, photos: files.map((x) => ({ data: x.f!.data, label: F.labelOf(x.p.title) })),
-    screen: screen?.data ?? null, screenWide: screenWide?.data ?? null, logo: lg?.data ?? null, font: ft && /\.(otf|ttf)$/i.test(ft.name) ? ft.data : null });
+    screen: screen?.data ?? null, screenWide: screenWide?.data ?? null, logo: lg?.data ?? null, font: ft && /\.(otf|ttf)$/i.test(ft.name) ? ft.data : null, type: o.type ?? null });
   return { png, template: tp, wanted: o.templates[0] ?? null, photoIds: files.map((x) => x.p.id), kit: { bg: kit.bg, accent: kit.accent, brandColor: b.color ?? null } };
 }
 

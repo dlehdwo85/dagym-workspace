@@ -17,7 +17,7 @@ export async function leadCsv228({ owner, ctx, sql, BASE, SHOTS }) {
     const list = owner.getByTestId('sales-leads');
     await list.getByTestId('sales-lead-card').or(list.getByTestId('sales-lead-row')).first().waitFor();
     // ① 내보낸 파일 그대로 다시 넣기 — 미리보기까지 가고, 세 줄 모두 '이미 있음'(바뀌는 칸이 없으니 기본 건너뛰기)
-    const [dl] = await Promise.all([owner.waitForEvent('download'), owner.getByTestId('leads-csv-export').click()]);
+    const [dl] = await Promise.all([owner.waitForEvent('download', { timeout: 30000 }), owner.getByTestId('leads-csv-export').click()]);
     // 12/09: 내려받기가 끝나지 않으면 dl.path() 가 끝없이 기다려 전체 시험이 멈췄음(e1157 23분) → 30초 안에 못 받으면 실패로
     const text = await readFile(await Promise.race([dl.path(), new Promise((_, no) => setTimeout(() => no(new Error('CSV 내려받기가 30초 안에 끝나지 않음')), 30000))]), 'utf8');
     assert.match(text.split(/\r?\n/)[0], /거래처명,단계,우선순위,.*예상매출,다음 연락일/);
@@ -28,7 +28,7 @@ export async function leadCsv228({ owner, ctx, sql, BASE, SHOTS }) {
     const counts = await dlg.getByTestId('leads-import-counts').innerText();
     assert.ok(counts.includes('새로 0') && counts.includes('이미 있음 3'), counts);
     assert.match(await dlg.getByTestId('leads-import-go').innerText(), /새로 0 · 합치기 0 · 건너뛰기 3/, '바뀌는 칸이 없으면 건너뛰기');
-    await owner.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished))); // 창이 다 뜬 뒤 찍음
+    await owner.evaluate(() => Promise.race([Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => null))), new Promise((r) => setTimeout(r, 3000))])); // 창이 다 뜬 뒤 찍음
     await owner.screenshot({ path: `${SHOTS}/581-leads-import-roundtrip.png` });
     await dlg.getByRole('button', { name: '취소' }).click(); await dlg.waitFor({ state: 'detached' });
     // ② 한글 우선순위·한글 금액 단위·빈칸

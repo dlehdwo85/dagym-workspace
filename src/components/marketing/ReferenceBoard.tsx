@@ -9,7 +9,11 @@ import { useUrlState } from '@/components/urlState';
 type Style = {
   summary: string; layouts: string[]; textAmount: 'low' | 'mid' | 'high'; titleScale: 'small' | 'medium' | 'large'; mood: 'dark' | 'light' | 'vivid' | 'pastel';
   photoUse: 'full' | 'partial' | 'none'; photoSubject: string; decoration: string[]; tone: string; brandNames: string[]; logo: boolean; faces: boolean;
+  /** #271 (라) 제목 글씨(12/09 이후 분석부터) */
+  type?: { weight: 'heavy' | 'medium'; ratio: 'big' | 'mid' | 'small'; tracking: 'tight' | 'normal' | 'wide'; align: 'left' | 'center'; accent: boolean };
 };
+const typeLine = (t: NonNullable<Style['type']>) => [t.weight === 'heavy' ? '아주 굵게' : '보통 굵기', { big: '본문보다 아주 크게', mid: '본문의 2~3배', small: '본문보다 조금 크게' }[t.ratio],
+  { tight: '자간 좁게', normal: '자간 보통', wide: '자간 넓게' }[t.tracking], t.align === 'center' ? '가운데 정렬' : '왼쪽 정렬', t.accent ? '낱말 하나 강조색' : '강조색 없음'].join(' · ');
 type Item = { id: string; brandId: string | null; company: string | null; sourceUrl: string | null; canEdit: boolean; sourceNote: string | null; status: 'new' | 'analyzed' | 'failed'; error: string | null; style: Style | null;
   analyzedAt: string | null; createdBy: string; createdAt: string; expiresAt: string; purged: boolean; images: string[]; costKrw: number | null };
 type Board = { items: Item[]; month: { used: number; cap: number; plan: string | null }; brands: { id: string; name: string }[]; canOverride: boolean; templates: Record<string, string> };
@@ -424,6 +428,7 @@ function Detail({ item, board, onClose, onChanged }: { item: Item; board: Board;
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
               <dt className="text-ink-3">배치</dt><dd className="min-w-0 text-ink">{s.layouts.map((l) => board.templates[l] ?? l).join(' · ') || '-'}</dd>
               <dt className="text-ink-3">글자 양</dt><dd className="text-ink">{TEXT_AMOUNT[s.textAmount]} · 제목 {TITLE[s.titleScale]}</dd>
+              {s.type && <><dt className="text-ink-3">제목 글씨</dt><dd className="min-w-0 text-ink" data-testid="ref-style-type">{typeLine(s.type)} — 이 브랜드의 가장 최근 분석이 카드에 반영됨</dd></>}
               <dt className="text-ink-3">분위기</dt><dd className="text-ink">{MOOD[s.mood]} — 색은 우리 브랜드 키트에서</dd>
               <dt className="text-ink-3">사진</dt><dd className="min-w-0 text-ink">{PHOTO[s.photoUse]}{s.photoSubject ? ` · ${s.photoSubject}` : ''}</dd>
               {s.decoration.length > 0 && <><dt className="text-ink-3">꾸밈</dt><dd className="min-w-0 text-ink">{s.decoration.join(' · ')}</dd></>}

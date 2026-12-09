@@ -269,7 +269,7 @@ async function drawOpts(r: Row): Promise<DrawOpts> {
   const D0 = await import('./mktCarouselDraw');
   const logo = await libBytes(r.tenant, kit.logoFileId, /^image\//).catch(() => null);
   const font = await libBytes(r.tenant, kit.fontFileId, /font|\.(otf|ttf)$/i).catch(() => null);
-  return { template: r.template, color: await D0.brandDrawColor(r.tenant, b), brand: b?.name ?? '', keyword: r.keyword ?? '', logo: logo?.data ?? null, font: font && /\.(otf|ttf)$/i.test(font.name) ? font.data : null };
+  return { template: r.template, color: await D0.brandDrawColor(r.tenant, b), brand: b?.name ?? '', keyword: r.keyword ?? '', logo: logo?.data ?? null, font: font && /\.(otf|ttf)$/i.test(font.name) ? font.data : null, titleFont: b?.feed?.titleFont === 'serif' ? 'serif' : null };
 }
 async function photoOf(u: SessionUser, s: Slide) {
   if (!s.imageId || (s.kind !== 'cover' && s.kind !== 'body')) return null;

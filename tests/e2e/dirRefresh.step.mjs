@@ -40,11 +40,11 @@ export async function dirRefresh1205({ owner, ctx, sql, BASE, SHOTS }) {
     await group.waitFor({ timeout: 20_000 }); // 업무 0건이어도 본사 사람 묶음
     assert.match(await group.innerText(), new RegExp(NAME));
 
-    // 사람 칩: 앞 5명 + [+n명] → 펼치면 새 사람도 칩에
+    // 사람 칩: 앞 10명(#218) + [+n명] → 펼치면 새 사람도 칩에
     const chips = owner.getByTestId('people-chips');
     const more = owner.getByTestId('people-more');
     if (await more.count()) {
-      assert.ok((await chips.locator('button[aria-pressed]').count()) <= 5, '접힌 상태는 5명까지');
+      assert.ok((await chips.locator('button[aria-pressed]').count()) <= 10, '접힌 상태는 10명까지(#218 본사 사람 줄은 10명)');
       await more.click();
       assert.equal(await more.getAttribute('aria-expanded'), 'true');
     }

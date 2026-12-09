@@ -93,6 +93,7 @@ export async function minutes208({ owner, ctx, sql, BASE, FAKE, SHOTS }) {
     assert.match(await past.getByTestId('meetings-past-summary').innerText(), /두 번째 회의 요약입니다/, '가장 새 회의록 첫 줄');
     await past.getByTestId('meetings-past-minutes').click();
     const modal = owner.getByTestId('meetings-minutes-modal'); await modal.waitFor();
+    await modal.getByTestId('meet-minutes-card').nth(1).waitFor(); // 창은 바로 뜨고 회의록은 받아 온 뒤 그림
     assert.equal(await modal.getByTestId('meet-minutes-card').count(), 2, '이 회의의 회의록 2개');
     await modal.getByTestId('meet-minutes-todo-done').waitFor(); // 업무로 만든 할 일은 '업무 열기'
     await clean('지난 회의 회의록 창 1366');

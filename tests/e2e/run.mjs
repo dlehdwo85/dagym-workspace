@@ -254,7 +254,9 @@ const results = [];
 async function step(name, fn) {
   if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split('||').some((x) => name.includes(x))) return; // 개발 중 한 단계만(앞 단계에 기대지 않는 단계) — 'A||B' 면 여러 단계
   const t0 = Date.now();
-  try { await fn(); results.push({ name, ok: true, ms: Date.now() - t0 }); console.log('✔', name); }
+  // 12/09: 한 단계가 끝없이 기다리면 전체 시험이 멈춤(e1158·e1159 228차) → 6분 넘으면 그 단계만 실패로 하고 다음으로
+  let stuck; const limit = new Promise((_, no) => { stuck = setTimeout(() => no(new Error('6분 안에 끝나지 않음(멈춤)')), 360000); });
+  try { await Promise.race([fn(), limit]).finally(() => clearTimeout(stuck)); results.push({ name, ok: true, ms: Date.now() - t0 }); console.log('✔', name); }
   catch (e) {
     results.push({ name, ok: false, error: e.message.split('\n')[0] }); console.log('✖', name, '\n   ', e.message.split('\n').slice(0, 14).join('\n    '));
     if (process.env.E2E_STACK) console.log(String(e.stack ?? '').split('\n').slice(0, 12).join('\n')); // 개발용: 어느 줄에서 멈췄는지
@@ -294,7 +296,9 @@ async function openMoreFields(scope) {
   if ((await btn.getAttribute('aria-expanded')) !== 'true') await btn.click();
 }
 
-async function login(context, email, password) {
+async function login(context, email, password, { allFirst = true } = {}) {
+  // #265·#270 업무·캘린더 기본은 주 소속 팀 — 예전 시험들은 전체에서 열던 그대로(기기 설정 wos_team_default=all). 주 소속 기본은 task265·cal270 이 allFirst:false 로 시험
+  if (allFirst) await context.addInitScript(() => { try { if (localStorage.getItem('wos_team_default') === null) localStorage.setItem('wos_team_default', 'all'); } catch {} });
   const page = await context.newPage();
   await page.goto(BASE + '/login');
   await page.getByLabel('이메일', { exact: true }).fill(email);
@@ -2825,7 +2829,7 @@ await step('소개 사이트(대표 16:45): / 랜딩(H1·무료로 시작·앱·
 await step('#185 대표 12/04 메뉴 대/소분류·앱 더보기 맞춤: 사이드바 소분류(내 일·소통·자료·현장·결재)·관리 소분류(사람·조직/계약·매출/회사 설정) · 직원에게 관리 메뉴를 켜면 PC 사이드바 = 휴대폰 더보기(끄면 같이 사라짐) · 1366/390/360 겹침 0', () => menuGroups({ owner, staff, ctx, BASE, SHOTS }));
 await step('#183 대표 12/04: 검토 필수 켜고 끄기(요청자) · 현장 직원 → 본사 직원 업무 요청(담당자 고르기에만 본사 사람) · 업무 줄 표시(본사 요청·본사에 요청·검토 필수, 휴대폰은 아이콘만) · 1366/390 겹침 0', () => hqRequest({ owner, staff, ctx, sql, BASE, SHOTS }));
 await step('#205 대표 12/05: 사용자 관리에서 저장하면 열려 있는 업무 화면(다른 탭)의 사람 목록이 새로 고침 없이 갱신 · 직원별 묶음 = 본사 사람 전원(0건이어도) · 사람 칩 5명 + [+n명] · 1366/390 겹침 0', () => dirRefresh1205({ owner, ctx, sql, BASE, SHOTS }));
-await step('#184 대표 12/04 자기 부서·팀만: 관리 › 부서·팀 › [공개 방식] 세 가지 → 자기 부서·팀만으로 바꾸면 다른 현장의 회사 전체 업무가 닫힘 · 상세 공개 범위 칸 없음 → 되돌림 · 1366/390 겹침 0', () => ownOnly({ owner, ctx, BASE, SHOTS }));
+await step('#184 대표 12/04 자기 부서·팀만: 관리 › 부서·팀 › [공개 방식] 세 가지 → 자기 부서·팀만으로 바꾸면 다른 현장의 회사 전체 업무가 닫힘 · 상세 공개 범위 칸 없음 → 되돌림 · 1366/390 겹침 0', () => ownOnly({ owner, ctx, sql, BASE, SHOTS }));
 await step('앱 받기(대표 11/20): 소개 [앱 다운로드] → /app(PC QR) · 휴대폰 브라우저 띠 → Google Play 단추 · 아이폰 홈 화면 추가 안내 · 앱 안에는 없음 · 초대 창 안내 문구 · 휴대폰 초대 수락 뒤 [앱 받기]', () => appGet({ browser, owner, BASE, SHOTS, sql }));
 await step('#949 입찰 공고 아침 메일 무료 구독 소개 페이지: 폼(이메일·지역·분야·동의) → [무료로 받기] → 신청됨 · 방문 1번 · 가격 숫자 없음', () => bidAlerts949({ browser, BASE, SHOTS, sql }));
 await step('#948 속도 정기 검침: 화면 비콘(첫 표시·목록 표시) → 플랫폼 운영 › 속도(느린 곳 상위 5 · 7곳 7일 막대 · 실제 화면 표 · 휴대폰 폭)', () => perf948({ owner, ctx, sql, BASE, SHOTS }));

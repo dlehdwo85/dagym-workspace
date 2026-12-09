@@ -114,6 +114,7 @@ export async function mktReq1130({ browser, ctx, sql, BASE, SHOTS, login }) {
     p.once('dialog', (d) => d.accept());
     await box.getByTestId('ops-requests-close-all').click();
     await p.getByText(/건을 닫았습니다/).first().waitFor({ timeout: 10_000 });
+    await box.getByTestId('ops-request').first().waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {}); // 알림이 먼저 뜨고 목록은 다시 불러온 뒤 바뀜
     assert.equal(await box.getByTestId('ops-request').count(), 0, '열린 기록 없음');
     await box.getByTestId('ops-requests-show-closed').click();
     const closed = box.getByTestId('ops-request-closed').filter({ hasText: 'E2E1130 블로그 사진' });

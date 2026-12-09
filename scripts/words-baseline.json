@@ -68,7 +68,7 @@
    "domain": 2
   },
   "src/components/sales/SalesSrc.tsx": {
-   "domain": 12
+   "domain": 11
   },
   "src/components/sales/Sources.tsx": {
    "domain": 1
@@ -174,6 +174,9 @@
   "src/lib/sales/collectors/store.ts": {
    "brand": 9,
    "domain": 1
+  },
+  "src/lib/sales/dataGoTerms.ts": {
+   "domain": 8
   },
   "src/lib/sales/eligibilityText.ts": {
    "domain": 5

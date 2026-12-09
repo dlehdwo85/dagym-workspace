@@ -27,7 +27,7 @@ export async function task265({ browser, ctx, sql, BASE, SHOTS, login }) {
   const ctxs = [];
   const open = async (email, pass, width = 1366) => {
     const c = await browser.newContext({ viewport: { width, height: 900 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', ...(width < 640 ? { isMobile: true, hasTouch: true } : {}) });
-    ctxs.push(c); return login(c, email, pass);
+    ctxs.push(c); return login(c, email, pass, { allFirst: false });
   };
   const pressed = (pg, name) => pg.getByTestId('team-chips').getByRole('button', { name }).getAttribute('aria-pressed');
   try {
@@ -35,6 +35,7 @@ export async function task265({ browser, ctx, sql, BASE, SHOTS, login }) {
     // 1) 거르기 없이 들어오면 주 소속(나팀) — 가팀 업무는 안 보임
     await s.goto(`${BASE}/tasks`);
     await s.getByText('E2E265 나팀 업무').first().waitFor();
+    await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 나팀', pressed: true }).waitFor(); // 팀 목록을 받은 뒤 확정
     assert.equal(await pressed(s, '팀 E2E265 나팀'), 'true', '주 소속 팀 칩이 켜짐');
     assert.equal(await pressed(s, '모든 팀'), 'false');
     assert.equal(await s.getByText('E2E265 가팀 업무').count(), 0, '다른 팀 업무는 안 보임');
@@ -63,6 +64,7 @@ export async function task265({ browser, ctx, sql, BASE, SHOTS, login }) {
     // 3) 메뉴로 다시 들어오면(거르기 없는 주소) 다시 주 소속
     await s.goto(`${BASE}/tasks`);
     await s.getByText('E2E265 나팀 업무').first().waitFor();
+    await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 나팀', pressed: true }).waitFor(); // 팀 목록을 받은 뒤 확정
     assert.equal(await pressed(s, '팀 E2E265 나팀'), 'true', '다시 들어오면 주 소속');
     // 4) 거르기 달린 주소는 그대로(팀을 붙이지 않음)
     await s.goto(`${BASE}/tasks?view=my`);

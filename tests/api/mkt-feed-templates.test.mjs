@@ -51,6 +51,13 @@ test('키트 피드 틀: 검증·저장(카탈로그 순서·대문자) · 바�
   assert.deepEqual(b.feed.templates, ['title', 'list', 'price', 'statement', 'report'], '중복 없이 카탈로그 순서');
   assert.deepEqual([b.feed.palette.bg, b.feed.palette.accent, b.feed.header, b.feed.contact], ['#152037', '#F0B038', '시험 머리줄', '상담 1234-5678 · example.co.kr']);
   assert.deepEqual(b.draw, { color: '#152037', from: 'feed' }, '그림·프롬프트 바탕 색 = 피드 틀 바탕');
+  // #271 (나) 제목 글씨체: 고딕 굵게(기본, 저장 안 함) / 명조 제목 — 다른 값은 400 · 명조로 미리보기도 그려짐
+  assert.equal((await ctx.owner.req('PATCH', `/api/marketing/auto/brands/${P.brand}`, { feed: { ...FEED, titleFont: 'comic' } })).status, 400, '없는 글씨체');
+  await ctx.owner.ok('PATCH', `/api/marketing/auto/brands/${P.brand}`, { feed: { ...FEED, templates: ['title'], titleFont: 'serif' } });
+  b = (await ctx.owner.ok('GET', '/api/marketing/auto')).brands.find((x) => x.id === P.brand); assert.equal(b.feed.titleFont, 'serif');
+  assert.equal((await ctx.owner.ok('POST', `/api/marketing/auto/brands/${P.brand}/feed-preview`, {})).images.length, 1, '명조 제목 미리보기');
+  await ctx.owner.ok('PATCH', `/api/marketing/auto/brands/${P.brand}`, { feed: { ...FEED, templates: ['price', 'title', 'list', 'title', 'statement', 'report'], titleFont: 'gothic' } });
+  b = (await ctx.owner.ok('GET', '/api/marketing/auto')).brands.find((x) => x.id === P.brand); assert.equal(b.feed.titleFont ?? null, null, '고딕은 기본이라 저장 안 함');
   // 미리보기: 직원 403 · 고른 틀만 · 모두 보기 12장(사진·화면이 없으면 회색 자리 + 안내)
   assert.equal((await ctx.staffA.client.req('POST', `/api/marketing/auto/brands/${P.brand}/feed-preview`, {})).status, 403);
   const pv = await ctx.owner.ok('POST', `/api/marketing/auto/brands/${P.brand}/feed-preview`, {});

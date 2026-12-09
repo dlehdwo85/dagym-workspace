@@ -87,5 +87,6 @@ export const NOTIFICATION_TYPES = {
   signup_request: '새 체험 신청(승인제 가입 — 승인·거절할 새 회사, 플랫폼 운영자만)',
   company_export: '회사 전체 내보내기 준비됨·실패(요청한 대표·관리자 — 7일 동안 내려받기)',
   join_request: '회사 합류 신청(초대 링크·회사 메일 도메인 — 대표·관리자가 승인)',
+  datago_expiry: '공공데이터 활용기간 끝나기 90·30·7일 전·끝남 · 호출이 기간 만료·권한 오류로 실패(플랫폼 운영자만)',
 } as const;
 export type NotificationType = keyof typeof NOTIFICATION_TYPES;
