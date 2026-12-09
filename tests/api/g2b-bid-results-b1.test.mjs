@@ -20,16 +20,20 @@ const LOT = { bidNtceNo: 'R26BK0098103', bidNtceOrd: '000', bidNtceNm: '시험 �
 const LATE = { bidNtceNo: 'R26BK0098104', bidNtceOrd: '000', bidNtceNm: '시험 늦은 개찰', opengDt: '2026-12-08 10:00:00', prtcptCnum: '2' };
 const LOT_COMPT = [{ bidNtceNo: LOT.bidNtceNo, bidClsfcNo: '1', rbidNo: '000', opengRank: '1', bidprcAmt: '5000000', bidprcrt: '88.1' },
   { bidNtceNo: LOT.bidNtceNo, bidClsfcNo: '2', rbidNo: '000', opengRank: '1', bidprcAmt: '7000000', bidprcrt: '89.2' }, { bidNtceNo: LOT.bidNtceNo, bidClsfcNo: '2', rbidNo: '000', opengRank: '2', bidprcAmt: '7100000', bidprcrt: '90.5' }];
-let srv, ctx, sql, fake; const calls = [];
+let srv, ctx, sql, fake; const calls = []; const allCalls = [];
 before(async () => {
   fake = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x'); for await (const _ of req) { /* 본문 없음 */ }
-    const op = u.pathname.split('/').pop(); calls.push([op, u.searchParams.get('inqryDiv'), u.searchParams.get('bidNtceNo')]);
+    const op = u.pathname.split('/').pop(); calls.push([op, u.searchParams.get('inqryDiv'), u.searchParams.get('bidNtceNo')]); allCalls.push(calls.at(-1));
     res.setHeader('content-type', 'application/json');
     if (op === 'getOpengResultListInfoCnstwkPPSSrch') return res.end(dataGo([ONE, OPEN, { ...OPEN, prtcptCnum: '3' }]));
     if (op === 'getOpengResultListInfoServcPPSSrch') return res.end(dataGo([SV]));
     if (op === 'getOpengResultListInfoThngPPSSrch') return res.end(dataGo(u.searchParams.get('inqryDiv') === '2' ? [LOT, LATE] : [{ ...LOT, bidClsfcNo: '1', rbidNo: '000' }, { ...LOT, bidClsfcNo: '2', rbidNo: '000', prtcptCnum: '3' }, LATE]));
     if (op === 'getOpengResultListInfoOpengCompt') return res.end(dataGo(u.searchParams.get('bidNtceNo') === OPEN.bidNtceNo ? COMPT : u.searchParams.get('bidNtceNo') === LOT.bidNtceNo ? LOT_COMPT : []));
+    // B2: 입찰공고 조회(공고번호) — 낙찰 방법·추정가격·낙찰하한율·참가 제한 지역
+    if (/^getBidPblancListInfo(Servc|Thng|Cnstwk)$/.test(op)) { const no = u.searchParams.get('bidNtceNo');
+      return res.end(dataGo(no === SV.bidNtceNo ? [{ bidNtceNo: no, bidNtceOrd: '001', sucsfbidMthdNm: '협상에의한계약', presmptPrce: '50,000,000', prtcptLmtRgnNm: '경기도' }]
+        : no === LOT.bidNtceNo ? [{ bidNtceNo: no, bidNtceOrd: '000', sucsfbidMthdNm: '최저가낙찰제', presmptPrce: '12000000', sucsfbidLwltRate: '87.745' }] : [])); }
     if (op === 'getOpengResultListInfoCnstwkPreparPcDetail') return res.end(dataGo(u.searchParams.get('bidNtceNo') === OPEN.bidNtceNo ? PREPAR : []));
     return res.end(dataGo([]));
   }).listen(PORT);
@@ -57,7 +61,7 @@ test('dryRun 기본: 목록만 받아 갈래별·참가 2곳 이상 수를 셈 �
 test('저장: 3줄 · 참가 1곳은 one · 상세 받은 공고는 기초금액·예정가격·사정률·1순위 투찰률 · 업체 이름·대표자·사업자번호 없음 · 낙찰 방법은 영업 DB 에서', async () => {
   calls.length = 0;
   const r = (await ctx.owner.ok('POST', '/api/platform/sales-notices', { awards: { day: '20261205', dryRun: false } })).bidResults;
-  assert.equal(r.saved, 6); assert.deepEqual(r.detail, { asked: 5, done: 3, empty: 2, failed: 0, left: 0, alreadyDone: 0, remaining: 2, remainingByCat: { 용역: 1, 물품: 1, 공사: 0 }, doneByCat: { 물품: 2, 공사: 1 } });
+  assert.equal(r.saved, 6); assert.deepEqual(r.detail, { asked: 5, done: 3, empty: 2, failed: 0, left: 0, alreadyDone: 0, remaining: 2, remainingByCat: { 용역: 1, 물품: 1, 공사: 0 }, doneByCat: { 물품: 2, 공사: 1 }, mixedRedo: 0 });
   assert.equal(calls.filter((c) => c[0] === 'getOpengResultListInfoOpengCompt' && c[2] === LOT.bidNtceNo).length, 1, '분류가 여럿인 공고는 상세를 한 번만');
   const lots = await sql`select r.bid_ord, r.bid_clsfc, r.winner_amount, (select count(*)::int from sales_bid_result_bids b where b.result_id = r.id) as n from sales_bid_results r where bid_no = ${LOT.bidNtceNo} order by bid_ord`;
   assert.deepEqual(lots.map((x) => [x.bid_ord, x.bid_clsfc, Number(x.winner_amount), x.n]), [['000', '1', 5000000, 1], ['000-2-0', '2', 7000000, 2]], '분류별로 투찰 줄을 나눔');
@@ -87,10 +91,35 @@ test('다시 담기: 상세 받은 공고는 다시 안 받음(done 유지) · �
   assert.deepEqual(calls.filter((c) => c[0] === 'getOpengResultListInfoOpengCompt').map((c) => c[2]), [SV.bidNtceNo], '용역 먼저(참가 수가 더 많은 공사·물품보다)');
   assert.equal((await sql`select detail_state from sales_bid_results where bid_no = ${OPEN.bidNtceNo}`)[0].detail_state, 'done');
   assert.equal((await sql`select count(*)::int as n from sales_bid_result_bids`)[0].n, 6, '투찰 줄이 겹쳐 쌓이지 않음');
-  const g = (await ctx.owner.ok('GET', '/api/platform/sales-notices?g2b=results')).bidResults;
-  assert.deepEqual(g.map((x) => [x.cat, x.rows, x.done, x.multi, x.waiting, x.lots, x.noMethod, x.assessed, x.estimated]), [['공사', 2, 1, 1, 0, 0, 1, 1, 1], ['물품', 3, 2, 3, 1, 1, 3, 0, 0], ['용역', 1, 0, 1, 1, 0, 1, 0, 0]]);
+  const g = (await ctx.owner.ok('GET', '/api/platform/sales-notices?g2b=results')).bidResults.byCat;
+  assert.deepEqual(g.map((x) => [x.cat, x.rows, x.done, x.multi, x.waiting, x.lots, x.noMethod, x.assessed, x.estimated]), [['공사', 2, 1, 1, 0, 0, 1, 1, 1], ['물품', 3, 2, 3, 1, 1, 1, 0, 2], ['용역', 1, 0, 1, 1, 0, 0, 0, 1]], '공고 조회로 낙찰 방법·추정가격이 채워짐(물품 두 분류·용역)');
   assert.equal((await ctx.staffA.client.req('POST', '/api/platform/sales-notices', { awards: { day: '20261205', dryRun: false } })).status, 404);
   assert.equal((await ctx.owner.req('POST', '/api/platform/sales-notices', { awards: { day: '2026-12-05' } })).status, 400);
   const audits = await sql`select count(*)::int as n from audit_logs where action = 'platform.sales_notices.bid_results'`;
   assert.equal(audits[0].n, 2, 'dryRun 은 감사 기록 안 남김');
+});
+
+test('B2: 공고 조회로 낙찰 방법·추정가격·낙찰하한율 채움(공고당 한 번) · 투찰 줄이 참가 수보다 많은 줄은 다시 받음 · 이어 받기는 하루씩 거꾸로(평일)', async () => {
+  const rows = await sql`select bid_no, bid_ord, award_method, estimated_amount, lower_rate, region from sales_bid_results where bid_no in (${SV.bidNtceNo}, ${LOT.bidNtceNo}) order by bid_ord`;
+  assert.deepEqual(rows.map((x) => [x.bid_ord, x.award_method, x.estimated_amount == null ? null : Number(x.estimated_amount), x.lower_rate == null ? null : Number(x.lower_rate)]),
+    [['000', '최저가낙찰제', 12000000, 87.745], ['000-2-0', '최저가낙찰제', 12000000, 87.745], ['001', '협상에의한계약', 50000000, null]], '분류 두 줄 모두 · 상세가 빈 용역도');
+  assert.equal(rows.find((x) => x.bid_no === SV.bidNtceNo).region, '경기', '참가 제한 지역 → 시도 짧은 이름');
+  assert.equal(allCalls.filter((c) => /^getBidPblancListInfo/.test(c[0]) && c[2] === LOT.bidNtceNo).length, 1, '분류가 여럿이어도 공고 조회는 한 번');
+  // 섞인 줄: OPEN 에 다른 분류 투찰 40줄이 들어간 것처럼
+  const [o] = await sql`select id from sales_bid_results where bid_no = ${OPEN.bidNtceNo}`;
+  await sql`insert into sales_bid_result_bids (result_id, n, amount) select ${o.id}, g, 1 from generate_series(4, 43) g`;
+  calls.length = 0;
+  const r = (await ctx.owner.ok('POST', '/api/platform/sales-notices', { awards: { day: '20261205', dryRun: false, cats: ['공사'] } })).bidResults;
+  assert.equal(r.detail.mixedRedo, 1); assert.equal(r.detail.doneByCat['공사'], 1);
+  assert.equal((await sql`select count(*)::int as n from sales_bid_result_bids where result_id = ${o.id}`)[0].n, 3, '다시 받아 3줄로');
+  // 이어 받기: 어제(한국 시간)부터 평일만 거꾸로 — 그날 상세가 다 끝나면 하루 앞으로
+  const b1 = (await ctx.owner.ok('POST', '/api/platform/sales-notices', { awardsBackfill: { maxDetail: 5 } })).bidResultsBackfill;
+  assert.equal(b1.finished, true); assert.equal(b1.result.by, 'opened'); assert.deepEqual(Object.keys(b1.result.byCat), ['용역'], '기본은 용역만');
+  const b2 = (await ctx.owner.ok('POST', '/api/platform/sales-notices', { awardsBackfill: {} })).bidResultsBackfill;
+  assert.equal(b2.day, b1.next); assert.ok(b2.day < b1.day);
+  const wd = (d) => new Date(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}T12:00:00+09:00`).getUTCDay();
+  assert.ok(![0, 6].includes(wd(b1.day)) && ![0, 6].includes(wd(b2.day)));
+  const g = (await ctx.owner.ok('GET', '/api/platform/sales-notices?g2b=results')).bidResults;
+  assert.equal(g.backfill.next, b2.next); assert.equal(g.backfill.days, 2);
+  assert.equal((await ctx.staffA.client.req('POST', '/api/platform/sales-notices', { awardsBackfill: {} })).status, 404);
 });

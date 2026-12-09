@@ -41,10 +41,19 @@ export const GET = handler(async ({ req, user }) => {
 const input = z.object({ refit: z.literal(true), days: z.number().int().min(1).max(1100).optional(), rules: z.literal(true).optional(), body: z.literal(true).optional() });
 // B1 2부: 낙찰 결과 표에 하루치 개찰 결과 담기 — dryRun 기본(받아 세기만). 저장은 dryRun: false 일 때만, 상세(투찰·예비가격)는 참가 2곳 이상 maxDetail 건
 const awardsInput = z.object({ awards: z.object({ day: z.string().regex(/^\d{8}$/), dryRun: z.boolean().optional(), maxDetail: z.number().int().min(0).max(200).optional(),
-  cats: z.array(z.enum(['용역', '물품', '공사'])).min(1).max(3).optional(), by: z.enum(['posted', 'opened']).optional(), concurrency: z.number().int().min(1).max(8).optional() }) });
+  cats: z.array(z.enum(['용역', '물품', '공사'])).min(1).max(3).optional(), by: z.enum(['posted', 'opened']).optional(), concurrency: z.number().int().min(1).max(8).optional(),
+  maxInfo: z.number().int().min(0).max(200).optional() }) });
+// B2 이어 받기: 부를 때마다 다음 하루(개찰일 기준, 어제부터 거꾸로 평일만) — 그날 상세가 다 끝나야 하루 앞으로
+const backfillInput = z.object({ awardsBackfill: z.object({ cats: z.array(z.enum(['용역', '물품', '공사'])).min(1).max(3).optional(), maxDetail: z.number().int().min(0).max(200).optional(),
+  maxInfo: z.number().int().min(0).max(200).optional(), concurrency: z.number().int().min(1).max(8).optional(), untilDay: z.string().regex(/^\d{8}$/).optional(), dryRun: z.boolean().optional() }) });
 export const POST = handler(async ({ req, user }) => {
   if (!user.platformAdmin) throw notFound();
-  const i = await body(req, z.union([input, awardsInput]));
+  const i = await body(req, z.union([input, awardsInput, backfillInput]));
+  if ('awardsBackfill' in i) {
+    const r = await (await import('@/lib/sales/bidResults')).backfillBidResults(i.awardsBackfill);
+    if (!i.awardsBackfill.dryRun) await audit(db(), user.id, 'platform.sales_notices.bid_results_backfill', 'sales_bid_results', null, { day: r.day, finished: (r as any).finished ?? null, next: (r as any).next ?? null }).catch(() => {});
+    return { bidResultsBackfill: r };
+  }
   if ('awards' in i) {
     const r = await (await import('@/lib/sales/bidResults')).saveBidResultsDay(i.awards);
     if (!r.dryRun) await audit(db(), user.id, 'platform.sales_notices.bid_results', 'sales_bid_results', null, { day: r.day, ...('rows' in r ? { rows: r.rows, multi: r.multi, detail: (r as any).detail } : { error: (r as any).error }) }).catch(() => {});
