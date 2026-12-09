@@ -189,3 +189,29 @@ test('A: [다시 그리기](면 배치형) — 글은 그대로, 장까지 새 �
   assert.ok(c.quality.pages.every((p) => p.photoId || p.hold || p.need || p.text || p.role === 'cta'), `장마다 사진·보정 대기·생성 자리·글·구조 표시 — ${JSON.stringify(c.quality.pages)}`);
   assert.ok(c.quality.pages.every((p) => p.photoId !== P.gate), '다른 업체 이름이 보이는 원본은 장에도 안 씀');
 });
+test('#276 [다시 그리기] 면 배치형이 아닌 브랜드도 사진 없는 글 카드 장·문의 카드를 지금 글 규칙으로 다시 그림(데스크톱 12/10: 3·4·5장 그대로였음)', async () => {
+  const other = (await ctx.owner.ok('POST', '/api/marketing/brands', { name: '본사시험' })).id;
+  const [c0] = await sql`insert into mkt_contents (tenant, title, channel, kind, scheduled_at, status, current_version, created_by, auto, produced_at, brand_id, quality)
+    values ('default', '제안서 비교, 네 가지 질문이면 됩니다', 'instagram', 'feed', now() + interval '3 days', 'pending', 1, ${ctx.ownerId}, true, now(), ${other}, ${sql.json({ passed: true, issues: [], pages: [
+      { role: 'problem', title: '제안서가 다 비슷해 보일 때', body: '운영사마다 말이 비슷합니다.' },
+      { role: 'solution', title: '이 네 가지를 물으세요', body: '1. 운영 단계와 본사 부서\n2. 점검 주기와 시설 범위\n3. 제안서 답이 구체적인지' },
+      { role: 'cta', title: '함께 비교해 보세요', body: '본사시험' }], card: CARD })}) returning id`;
+  await sql`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${c0.id}, 1, '제안서 비교, 네 가지 질문이면 됩니다\n운영사마다 말이 비슷합니다.', ${[]}, 'AI 자동 제작', ${ctx.ownerId})`;
+  await ctx.owner.ok('POST', `/api/marketing/contents/${c0.id}/visual`, {});
+  const a = await now(c0.id);
+  const cards = a.quality.pages.map((p, k) => (!p.photoId && !p.screen && (p.card || p.ctaCard || p.need) ? k : -1)).filter((k) => k >= 0);
+  assert.ok(cards.length >= 1, `글 카드 장이 있어야 시험이 됨 — ${JSON.stringify(a.quality.pages)}`);
+  assert.ok(cards.every((k) => a.quality.pages[k].tr), '새로 그린 글 카드 = 지금 규칙 판 표시');
+  // 옛 시안(#276 전)처럼: 규칙 판 표시 없음
+  await sql`update mkt_contents set quality = jsonb_set(quality, '{pages}', (select jsonb_agg(p - 'tr') from jsonb_array_elements(quality->'pages') p)) where id = ${c0.id}`;
+  await ctx.owner.ok('POST', `/api/marketing/contents/${c0.id}/visual`, { redraw: true });
+  const c = await now(c0.id);
+  assert.equal(c.current_version, a.current_version + 1);
+  assert.equal(c.media_ids.length, a.media_ids.length, '장 수 그대로');
+  for (const k of cards) assert.notEqual(c.media_ids[k + 1], a.media_ids[k + 1], `${k + 2}장(글 카드)도 새로 그림 — ${c.note}`);
+  assert.deepEqual(c.quality.pages.map((p) => p.title), a.quality.pages.map((p) => p.title), '장 글 그대로');
+  assert.match(c.note, /글 카드 장 \d장 지금 규칙으로 다시 그림|행동 장 \d장/, c.note);
+  await ctx.owner.ok('POST', `/api/marketing/contents/${c0.id}/visual`, { redraw: true });
+  const d = await now(c0.id);
+  for (const k of cards) assert.equal(d.media_ids[k + 1], c.media_ids[k + 1], `${k + 2}장: 이미 지금 규칙이면 다시 안 그림`);
+});

@@ -1476,7 +1476,7 @@ async function reviseText(c: any, comment: string, o: { text?: boolean; photo?: 
     // 310차 보완: 장을 새로 안 그린 수정본도 예전 검정 행동 장은 흐린 사진 바탕으로(같은 글·같은 사진, AI 비용 0)
     if (pagedKind(c) && pages?.length && media.length - 1 === pages.length) {
       const a = await V.redrawActionPages(c, pages, media.slice(1)).catch(() => null);
-      if (a?.n) { media = [media[0], ...a.tail]; pages = a.pages; visual = { ...visual, bodyIds: media.slice(1) }; tailNote += ` · 행동 장 ${a.n}장 흐린 사진 바탕으로`; }
+      if (a?.n) { media = [media[0], ...a.tail]; pages = a.pages; visual = { ...visual, bodyIds: media.slice(1) }; tailNote += `${a.texts ? ` · 글 카드 장 ${a.texts}장 지금 규칙으로 다시 그림` : ''}${a.n - (a.texts ?? 0) ? ` · 행동 장 ${a.n - (a.texts ?? 0)}장 흐린 사진 바탕으로` : ''}`; }
     }
   }
   // 요청 C §3-3: 사진 수 규칙(자동 제작 피드 3~5장·스토리 3~5프레임·블로그 표지+3장, 사람 글 블로그 2장) — 못 미치면 승인함 대신 수정 요청

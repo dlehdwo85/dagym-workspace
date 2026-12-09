@@ -80,6 +80,7 @@ test('데스크톱 12/09: 소수 3자리·쉼표 · 업종 단계 · 쌓인 자�
   assert.deepEqual([fmtRate(88), fmtRate(87.9954), fmtRate(87.8), fmtRate(88.1204)], ['88', '87.995', '87.8', '88.12']);
   assert.deepEqual([fmtCount(1247.8), fmtCount(5)], ['1,248', '5']);
   assert.deepEqual(industryOf('○○아파트 청소 용역'), ['청소']); assert.deepEqual(industryOf('전기·기계 안전관리 위탁'), ['전기', '기계']); assert.deepEqual(industryOf('물품 구매'), []);
+  assert.deepEqual(industryOf('충청소방학교(전기, 기계) 안전관리 위탁 용역'), ['전기', '소방']); assert.deepEqual(industryOf('충청북도 ○○청사 청소 용역'), ['청소']); // #276 기관 이름 '충청소방'
   const r = (i, title, extra = {}) => ({ cat: '용역', title, award_method: '적격심사', bidders: 1200 + i, estimated_amount: 1e8, winner_amount: 8.8e7, winner_rate: 87.9 + i * 0.011, opened_at: `2026-12-0${8 + (i % 2)}T01:00:00Z`, ...extra });
   const t = { cat: '용역', method: '적격심사', amount: 1e8, region: null, agency: null, title: '○○아파트 청소 용역' };
   const mixed = [...Array.from({ length: 10 }, (_, i) => r(i, `시청 청소 용역 ${i}`)), ...Array.from({ length: 10 }, (_, i) => r(i, `전기·기계 안전관리 위탁 ${i}`))];
