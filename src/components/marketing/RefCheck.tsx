@@ -37,7 +37,8 @@ export function RefCheck() {
         <h2 className="text-sm font-semibold">레퍼런스 대조표</h2>
         <Button size="sm" variant="secondary" className="ml-auto" onClick={load} disabled={busy} data-testid="refcheck-load">{busy ? '읽는 중…' : data ? '다시 읽기' : '대조표 열기'}</Button>
       </div>
-      <p className="mt-1 text-xs text-ink-2">승인 대기·수정 요청 글을 레퍼런스 기준과 나란히 봅니다 — 표지에 사진·화면·도표, 표지 머리말(시리즈 이름), 카드뉴스 4~8장, 사진 장 절반 이상, 마지막 장 행동 권유, 첫 줄 훅, 해시태그는 끝에, 사진 검사(흔들림·브랜드 밖·겹침).</p>
+      {/* M3 글 줄이기: 대조 기준 목록은 접어 둠 */}
+      <details className="mt-1 text-xs text-ink-2"><summary className="cursor-pointer">승인 대기·수정 요청 글을 레퍼런스 기준과 나란히 봅니다 <span className="text-ink-3">· 대조 기준</span></summary><p className="mt-0.5">표지에 사진·화면·도표, 표지 머리말(시리즈 이름), 카드뉴스 4~8장, 사진 장 절반 이상, 마지막 장 행동 권유, 첫 줄 훅, 해시태그는 끝에, 사진 검사(흔들림·브랜드 밖·겹침).</p></details>
       {err && <p className="mt-2 text-sm text-red-700" role="alert">{err}</p>}
       {data && (
         <>

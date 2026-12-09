@@ -60,6 +60,7 @@ export function Automation() {
   }
   const [done, setDone] = useState<Record<string, { credits: string; media: { id: string; title: string }[] }>>({});
   const [topics, setTopics] = useState<Record<string, string>>({});
+  const [openBrief, setOpenBrief] = useState<Set<string>>(new Set()); // M3 글 줄이기: 펼친 제작 요청 의뢰 내용
   const [busy, setBusy] = useState(false);
   const [archived, setArchived] = useState<string | null>(null); // 전면 정리 결과 한 줄
   const [nb, setNb] = useState({ name: '', test: false });
@@ -301,7 +302,9 @@ export function Automation() {
             <div className="flex flex-wrap items-center gap-2"><b>{REQ[q.kind]}</b><span className="text-xs text-ink-2">{q.title} · {q.scheduled_at ? fmtDateTime(q.scheduled_at) : ''}{q.kind !== 'topic' && ` · 예상 ${q.est_credits}크레딧`}</span>
               {q.status === 'needs_approval' && <span className="text-xs font-semibold text-amber-800">{q.reason}</span>}</div>
             {q.brief_id && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] text-violet-800" data-testid="auto-req-brief">제작의뢰실</span>}
-            {q.brief && <p className="mt-1 whitespace-pre-wrap text-xs text-ink-2">{q.brief}</p>}
+            {/* M3 글 줄이기: 의뢰 내용은 3줄까지 — [전체 보기]로 펼침(글자는 그대로 있어 복사·검색 가능) */}
+            {q.brief && <><p className={cx('mt-1 whitespace-pre-wrap text-xs text-ink-2', !openBrief.has(q.id) && 'line-clamp-3')} data-testid="auto-req-brief-text">{q.brief}</p>
+              {q.brief.split('\n').length > 3 || q.brief.length > 180 ? <button type="button" className="text-[11px] text-violet-700 underline" onClick={() => setOpenBrief((x) => { const n = new Set(x); if (n.has(q.id)) n.delete(q.id); else n.add(q.id); return n; })} data-testid="auto-req-brief-more">{openBrief.has(q.id) ? '접기' : '전체 보기'}</button> : null}</>}
             {q.ref_ids?.length > 0 && <div className="mt-2" data-testid="auto-req-refs"><p className="text-xs font-medium text-ink-2">참고 사진 {q.ref_ids.length}장 — 영상 장면의 바탕으로 넘깁니다</p>
               <ul className="mt-1 flex flex-wrap gap-1.5">{q.ref_ids.map((r: string) => (
                 <li key={r}><a href={`/api/library/${r}/download?inline=1`} target="_blank" rel="noreferrer" className="block size-16 overflow-hidden rounded-input border border-line bg-canvas"><img src={`/api/library/${r}/download?inline=1`} alt="참고 사진" loading="lazy" className="size-full object-cover" /></a></li>))}</ul></div>}

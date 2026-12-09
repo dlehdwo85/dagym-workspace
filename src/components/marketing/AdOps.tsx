@@ -207,7 +207,7 @@ export function AdOps() {
               {/* #499-2 권고는 시작을 막지 않음(연결 주소·광고형 문구·질문형 제목·제외 키워드) */}
               {!!p.advice?.length && ['draft', 'failed'].includes(p.status) && <ul className="mt-1 space-y-0.5 text-xs text-sky-900" data-testid="ad-plan-advice">{p.advice.map((x, k) => <li key={k}>권고: {x}</li>)}</ul>}
               {negFailed(p).length > 0 && <p className="mt-1 break-words text-xs text-amber-800" data-testid="ad-plan-neg-failed">제외 키워드 {negFailed(p).length}개는 네이버가 받지 않았습니다 — {negFailed(p).join(' / ')} · 네이버 광고 시스템에서 직접 넣어 주세요</p>}
-              {['created', 'active', 'paused'].includes(p.status) && !isImp(p) && <p className="mt-0.5 text-xs text-ink-3" data-testid="ad-plan-manual">직접 할 일(권장): 파워링크 이미지(썸네일 확장 소재)는 네이버 API로 만들 수 없어, 네이버 광고 시스템에서 이 광고그룹에 등록합니다.</p>}
+              {['created', 'active', 'paused'].includes(p.status) && !isImp(p) && <p className="mt-0.5 text-xs text-ink-3" data-testid="ad-plan-manual" title="파워링크 이미지(썸네일 확장 소재)는 네이버 API로 만들 수 없어 네이버 광고 시스템에서 이 광고그룹에 직접 등록합니다">직접 할 일: 파워링크 이미지는 네이버 광고 시스템에서 등록</p>}
               {p.error && <p className="mt-1 break-words text-xs text-red-700">{p.error}</p>}
               {p.plan.local && (p.plan.local.center || p.plan.local.areas?.length || p.plan.local.region?.length) ? <p className="mt-0.5 text-xs text-ink-2" data-testid="ad-plan-local">동네 타깃: {p.plan.local.center ? `${p.plan.local.center} 반경 ${p.plan.local.radiusKm}km` : '중심 없음'}{p.plan.local.areas?.length ? ` · 동네 ${p.plan.local.areas.length}곳(${kwList(p.plan.local.areas)})` : ''} · 광고 지역 {regionLabel(p.plan.local.region)}{p.plan.local.abroad ? '·해외' : ''}</p> : null}
               {p.ab && <AbBox p={p} ab={p.ab} canEdit={data.canEdit} busy={busy === p.id} run={run} />}

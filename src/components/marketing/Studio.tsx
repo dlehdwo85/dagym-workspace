@@ -125,12 +125,16 @@ function ReuseBox({ onStarted, stamp }: { onStarted: () => void; stamp: unknown 
   );
 }
 
+/** M3 글 줄이기: 처음에 보이는 의뢰 수(진행 중인 의뢰는 수와 상관없이 모두) */
+const BRIEFS_FIRST = 6;
+const ACTIVE = new Set(['queued', 'prompting', 'ready', 'generating', 'failed']);
 export function Studio() {
   const sp = useSearchParams();
   const { data, error, reload } = useApi<View>('/api/marketing/studio');
   const [f, setF] = useState({ brandId: sp.get('brand') ?? '', kind: sp.get('kind') ?? 'feed', purpose: sp.get('purpose') ?? 'inquiry', mode: (sp.get('mode') === 'ad' ? 'ad' : 'content') as Mode, message: sp.get('message') ?? '', tone: '', quantity: 1, dueDate: sp.get('due') ?? '', links: '', contentIds: [] as string[], goalWeek: sp.get('week') ? Number(sp.get('week')) : undefined });
   const [media, setMedia] = useState<{ id: string; title: string }[]>([]);
   const [busy, setBusy] = useState(false);
+  const [all, setAll] = useState(false);
   useEffect(() => { if (data && !f.brandId && data.brands.length === 1) setF((x) => ({ ...x, brandId: data.brands[0].id })); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   async function submit(e: React.FormEvent) {
     e.preventDefault(); if (f.message.trim().length < 2) return; setBusy(true);
@@ -145,10 +149,12 @@ export function Studio() {
   if (!data) return <Skeleton rows={5} />;
   const spec = data.kinds[f.kind];
   const model = data.models.find((m) => m.kind === spec?.media);
+  const shown = all ? data.briefs : data.briefs.filter((b, i) => i < BRIEFS_FIRST || ACTIVE.has(b.status)); const hidden = data.briefs.length - shown.length;
   return (
     <div className="space-y-4" data-testid="mkt-studio">
-      {data.canGenerate && <ReuseBox onStarted={reload} stamp={data} />}
-      <p className="text-xs text-ink-2">의도를 적으면 AI 마케터가 <b>경력 30년 마케터·아트디렉터</b>로 생성 프롬프트(영문)·한글 의도 요약·참고 사진·자막을 씁니다. 확인한 뒤 [생성]을 누르면 {data.provider === 'higgsfield' ? 'Higgsfield 로 만들어 자료실에 저장하고' : '제작 요청 카드(프롬프트·참고 사진 포함)로 넘어가 만든 뒤'} 승인 대기에 올라갑니다. 크레딧은 월 한도 안에서.</p>
+      {/* M3 글 줄이기: 설명은 한 줄 + [어떻게 만들어지나요] 접기 — 의뢰 폼(핵심 동작)이 먼저 */}
+      <details className="text-xs text-ink-2" data-testid="studio-intro"><summary className="cursor-pointer">핵심 메시지 한 줄을 적고 [의뢰하기] → 프롬프트 확인 → [생성] <span className="text-ink-3">· 어떻게 만들어지나요</span></summary>
+        <p className="mt-1">AI 마케터가 <b>경력 30년 마케터·아트디렉터</b>로 생성 프롬프트(영문)·한글 의도 요약·참고 사진·자막을 씁니다. 확인한 뒤 [생성]을 누르면 {data.provider === 'higgsfield' ? 'Higgsfield 로 만들어 자료실에 저장하고' : '제작 요청 카드(프롬프트·참고 사진 포함)로 넘어가 만든 뒤'} 승인 대기에 올라갑니다. 크레딧은 월 한도 안에서.</p></details>
       <form onSubmit={submit} className="space-y-3 rounded-card border border-violet-200 bg-violet-50/30 p-4" data-testid="studio-form">
         <div className="grid gap-2 sm:grid-cols-4">
           <Field label="브랜드"><select className={inputCls} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value, tone: '' })} aria-label="브랜드" data-testid="studio-brand"><option value="">(없음)</option>{data.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
@@ -169,7 +175,10 @@ export function Studio() {
         {spec?.media === 'video' && data.provider === 'higgsfield' && data.video && <p className="rounded-input bg-white px-2 py-1.5 text-xs text-ink-2" data-testid="studio-video-ready">영상은 장면 3~5개(각 3~5초)를 따로 만들어 AI 가 검수(외국어 글자·외국인·깨진 화면)한 뒤 서버에서 합성합니다 — 한국어 자막·끝 화면{data.video.tts.ready ? ` · 내레이션 ${data.video.tts.provider}` : ' · 내레이션 키 필요(자막만)'} · 실제 화면 캡처 {data.video.captures}장(자료실 &apos;영상 화면 캡처&apos;) · 배경음 {data.video.bgm}곡(자료실 &apos;영상 배경음&apos;)</p>}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2"><span>{spec ? `${spec.label} ${spec.aspect} · ${spec.px}` : ''}{model ? ` · 모델 ${model.name} · 예상 ${estLabel(model, f.quantity, data)}` : ''}</span><Button disabled={busy || f.message.trim().length < 2} data-testid="studio-submit">{busy ? 'AI 마케터가 쓰는 중…' : '의뢰하기'}</Button></div>
       </form>
-      <ul className="space-y-2" data-testid="studio-list">{data.briefs.map((b) => <BriefCard key={b.id} b={b} view={data} onChange={reload} />)}{!data.briefs.length && <li className="text-sm text-ink-3">아직 의뢰가 없습니다</li>}</ul>
+      {data.canGenerate && <ReuseBox onStarted={reload} stamp={data} />}
+      {/* M3 글 줄이기: 진행 중 의뢰는 모두, 끝난 의뢰는 최근 것만 — 나머지는 [지난 의뢰 더 보기] */}
+      <ul className="space-y-2" data-testid="studio-list">{shown.map((b) => <BriefCard key={b.id} b={b} view={data} onChange={reload} />)}{!data.briefs.length && <li className="text-sm text-ink-3">아직 의뢰가 없습니다</li>}</ul>
+      {hidden > 0 && <button type="button" className="w-full rounded-input border border-line bg-white py-2 text-xs text-ink-2" onClick={() => setAll(true)} data-testid="studio-more">지난 의뢰 {hidden}건 더 보기</button>}
     </div>
   );
 }
@@ -201,7 +210,7 @@ function BriefCard({ b, view, onChange }: { b: Brief; view: View; onChange: () =
       </div>
       {b.error && <p className="mt-1 text-xs text-red-700">{b.error}</p>}
       {b.progress && <VideoProgress p={b.progress} />}
-      {pr && !edit && b.result?.provider !== 'reuse' && <div className="mt-2 grid gap-2 md:grid-cols-2 text-xs" data-testid="studio-prompt">
+      {pr && !edit && b.result?.provider !== 'reuse' && <details className="mt-2 text-xs" open={ACTIVE.has(b.status)} data-testid="studio-prompt-box"><summary className="cursor-pointer text-ink-2">프롬프트·자막{ACTIVE.has(b.status) ? '' : ' 보기'}</summary><div className="mt-1 grid gap-2 md:grid-cols-2" data-testid="studio-prompt">
         <div className="rounded-input bg-slate-50 p-2"><div className="flex items-center justify-between font-semibold text-ink-2">생성 프롬프트(EN){pr.source === 'ai' ? <span className="font-normal text-ink-3">AI 마케터</span> : pr.source === 'user' ? <span className="font-normal text-ink-3">직접 고침</span> : <span className="font-normal text-ink-3">기본</span>}<button type="button" onClick={() => copy(pr.promptEn)} className="inline-flex items-center gap-0.5 text-violet-700" aria-label="프롬프트 복사"><Copy size={12} />복사</button></div>
           <p className="mt-1 whitespace-pre-wrap text-ink" data-testid="studio-prompt-en">{pr.promptEn}</p>{pr.negativeEn && <p className="mt-1 text-ink-3">피할 것: {pr.negativeEn}</p>}{pr.model && <p className="mt-1 text-ink-3">모델 {pr.model} · {pr.aspect}</p>}{designUsed(pr.design) && <p className="mt-1 text-violet-800" data-testid="studio-design-used">{designUsed(pr.design)}</p>}{pr.check && <PromptCheckBox c={pr.check as PCheck} />}
           {pr.genRef?.id && <GenRefLine id={pr.genRef.id} title={pr.genRef.title} weight={pr.genRef.weight} masked={pr.genRef.masked} used={b.result?.ref?.id === pr.genRef.id} />}</div>
@@ -211,7 +220,7 @@ function BriefCard({ b, view, onChange }: { b: Brief; view: View; onChange: () =
               {(pr.quality.human.issues ?? []).length > 0 && <span className="text-ink-3">{pr.quality.human.issues.join(' · ')}</span>}{pr.quality.hook && !pr.quality.hook.pass && pr.quality.hook.fails?.length > 0 && <span className="text-amber-800">{pr.quality.hook.fails.join(' · ')}</span>}</div>}</div>
           {!!pr.refMediaIds?.length && <div className="flex gap-1.5">{pr.refMediaIds.map((m: string) => <img key={m} src={`/api/library/${m}/download?inline=1`} alt="" className="size-14 rounded-input object-cover" loading="lazy" />)}</div>}</div>
         {pr.timing && <div className="md:col-span-2"><TimingTable t={pr.timing} visuals={(pr.scenes ?? []).map((x: { visualEn: string }) => x.visualEn)} secs={(pr.scenes ?? []).map((x: { seconds?: number }) => x.seconds ?? 0)} beats={(pr.scenes ?? []).map((x: { beat?: string }) => (x.beat ? BEAT[x.beat] ?? null : null))} /></div>}
-      </div>}
+      </div></details>}
       {edit && <div className="mt-2 space-y-2 text-xs" data-testid="studio-edit">
         <Field label="생성 프롬프트(EN)"><textarea className={inputCls} rows={5} value={p.promptEn} onChange={(e) => setP({ ...p, promptEn: e.target.value })} aria-label="프롬프트" data-testid="studio-edit-prompt" /></Field>
         <div className="grid gap-2 sm:grid-cols-2"><Field label="피할 것(EN)"><input className={inputCls} value={p.negativeEn} onChange={(e) => setP({ ...p, negativeEn: e.target.value })} aria-label="피할 것" /></Field>

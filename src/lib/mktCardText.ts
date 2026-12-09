@@ -77,3 +77,36 @@ export function onTopic(hook: string, title: string): boolean {
   const stem = (w: string) => ([...w].length >= 3 ? [...w].slice(0, 2).join('') : w);
   return H.some((h) => T.some((t) => h.includes(t) || t.includes(h) || ([...h].length >= 3 && [...t].length >= 3 && stem(h) === stem(t))));
 }
+
+/**
+ * M3(데스크톱 12/09 라4: 글 14줄에 그림 3장 — 글의 핵심 '여러 프로그램 → 한 화면'이 어느 장에도 없음): 장 계획 점검.
+ * core = 원고 AI 가 낸 본문 핵심(card.points, 3~5개). 장(표지 제외) 제목·본문에 핵심이 하나도 없으면 핵심 장을 넣고(자리가 없으면 마지막 해결·근거 장을 바꿈),
+ * 글이 긴데(10줄 이상) 안쪽 장이 2장뿐이면 아직 안 담긴 핵심으로 한 장 더 — 행동(cta) 장 앞에. 그리기·AI 없이 규칙만.
+ */
+export type PlanPage = { role: string; title: string; body: string };
+const stem2 = (w: string) => ([...w].length >= 3 ? [...w].slice(0, 2).join('') : w);
+/** 핵심 한 줄이 장 글에 담겼는지 — 핵심 낱말의 절반 이상(조사 붙은 꼴·앞 두 글자 같음 포함)이 장 글에 있으면 담김 */
+export function holds(point: string, text: string): boolean {
+  const P = words(point); const T = words(text);
+  if (!P.length) return true;
+  const hit = P.filter((p) => T.some((t) => t.includes(p) || p.includes(t) || ([...p].length >= 3 && [...t].length >= 3 && stem2(p) === stem2(t)))).length;
+  return hit / P.length >= 0.5;
+}
+export function planCore<Pg extends PlanPage>(pages: Pg[], o: { core: string[]; bodyLines: number; max: number; make: (title: string, body: string) => Pg }): { pages: Pg[]; added: 'insert' | 'replace' | null; missing: string[] } {
+  const core = o.core.map((s) => s.replace(ITEM_MARK, '').trim()).filter((s) => [...s].length >= 4);
+  if (core.length < 2) return { pages, added: null, missing: [] };
+  const text = pages.filter((p) => p.role !== 'cta').map((p) => `${p.title} ${p.body}`).join(' ');
+  const missing = core.filter((p) => !holds(p, text));
+  const inner = pages.filter((p) => p.role !== 'cta');
+  const none = missing.length === core.length; // 핵심이 하나도 그림에 없음
+  const long = o.bodyLines >= 10 && inner.length < 3 && missing.length > 0; // 긴 글인데 안쪽 장 2장 이하
+  if (!none && !long) return { pages, added: null, missing };
+  const page = o.make(missing[0], missing.slice(1, 4).join('\n'));
+  const out = [...pages]; const ctaAt = out.findIndex((p) => p.role === 'cta');
+  if (out.length < o.max) { out.splice(ctaAt < 0 ? out.length : ctaAt, 0, page); return { pages: out, added: 'insert', missing }; }
+  if (!none) return { pages, added: null, missing };
+  // 자리가 없으면: 문제 제기 장은 두고 마지막 해결·근거 장을 핵심 장으로
+  let at = -1; for (let i = out.length - 1; i >= 0; i--) if (out[i].role !== 'cta' && out[i].role !== 'problem') { at = i; break; }
+  if (at < 0) return { pages, added: null, missing };
+  out[at] = page; return { pages: out, added: 'replace', missing };
+}

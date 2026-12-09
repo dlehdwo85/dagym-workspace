@@ -68,6 +68,7 @@ export async function mktVideo209({ owner, ctx, sql, BASE, FAKE, SHOTS }) {
     assert.match(await chips.nth(0).innerText(), /장면 1 훅/); assert.match(await chips.nth(1).innerText(), /장면 2 해결[\s\S]*실제 화면/); assert.match(await chips.nth(3).innerText(), /장면 4 결과/);
     assert.deepEqual(await v.getByTestId('studio-checks').locator('[data-ok]').evaluateAll((els) => els.map((e) => e.getAttribute('data-ok'))), ['true', 'true', 'true', 'true', 'true']);
     assert.equal(await v.getByTestId('studio-review').count(), 0);
+    await card.getByTestId('studio-prompt-box').evaluate((el) => { el.open = true; }); // M3: 끝난 의뢰의 프롬프트는 접힘
     assert.deepEqual(await card.getByTestId('quality-timing-beat').allInnerTexts(), ['훅', '해결', '상황', '결과'], '장면 구성표에도 광고 문법 자리');
     await v.getByTestId('studio-video-file').waitFor();
     await card.screenshot({ path: `${SHOTS}/555-studio-video-checks.png` });

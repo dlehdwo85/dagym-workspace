@@ -91,6 +91,15 @@ test('키트 피드 틀: 검증·저장(카탈로그 순서·대문자) · 바�
   assert.deepEqual(lp.images.map((i) => [i.template, i.note]), [['laptop', null]], '가로 캡처가 있으면 안내 없음');
   const reds = async (src) => { const { data, info } = await sharp(Buffer.from(src.replace(/^data:image\/jpeg;base64,/, ''), 'base64')).raw().toBuffer({ resolveWithObject: true }); let n = 0; for (let k = 0; k < data.length; k += info.channels) if (data[k] > 170 && data[k + 1] < 90 && data[k + 2] < 90) n++; return n; };
   assert.ok((await reds(lp.images[0].src)) > 800, `노트북 화면 위쪽 빨간 띠가 보임(빨간 점 ${await reds(lp.images[0].src)})`);
+  // M3(데스크톱 12/09 라6 '노트북 속 화면이 너무 작아 안 읽힘'): 큰 PC 캡처(1920×1080)는 통째로 줄이지 않고 일부를 확대 — 위 빨간 띠(60px)가 원래의 0.8배(미리보기는 절반 크기라 약 24px · 통째로 줄이면 약 14px)
+  const big = await sharp({ create: { width: 1920, height: 1080, channels: 3, background: '#FFFFFF' } })
+    .composite([{ input: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><rect width="1920" height="60" fill="#DC2626"/></svg>'), left: 0, top: 0 }]).png().toBuffer();
+  const capB = await libFile(big, 'PC 업무 화면.png', []);
+  await sql`update library_files set folder = '마케팅/영상 화면 캡처', mime_type = 'image/png', created_at = now() + interval '1 minute' where id = ${capB}`;
+  const lpB = await ctx.owner.ok('POST', `/api/marketing/auto/brands/${P.brand}/feed-preview`, { feed: { templates: ['laptop'] } });
+  { const { data, info } = await sharp(Buffer.from(lpB.images[0].src.replace(/^data:image\/jpeg;base64,/, ''), 'base64')).raw().toBuffer({ resolveWithObject: true });
+    let rows = 0; for (let y = 0; y < info.height; y++) { let n = 0; for (let x = 0; x < info.width; x++) { const k = (y * info.width + x) * info.channels; if (data[k] > 170 && data[k + 1] < 90 && data[k + 2] < 90) n++; } if (n > 300) rows++; }
+    assert.ok(rows >= 20, `노트북 속 캡처 확대(빨간 띠 높이 ${rows}px)`); }
   const ph2 = await ctx.owner.ok('POST', `/api/marketing/auto/brands/${P.brand}/feed-preview`, { feed: { templates: ['phone'] } });
   assert.ok((await reds(ph2.images[0].src)) > 1500, `휴대폰 틀 = 세로 캡처(양옆 빨간 띠, 빨간 점 ${await reds(ph2.images[0].src)})`);
   assert.equal((await ctx.owner.req('POST', '/api/marketing/auto/brands/00000000-0000-0000-0000-000000000000/feed-preview', {})).status, 404);

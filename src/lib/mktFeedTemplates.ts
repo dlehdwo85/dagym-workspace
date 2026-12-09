@@ -101,6 +101,17 @@ export function kitOf(feed: FeedStored | null | undefined, color: { color: strin
     header: (feed?.header ?? '').trim() || brand, contact: (feed?.contact ?? '').trim(), kicker: (feed?.kicker ?? '').trim(), from: color.from, hideBrands: !!feed?.hideBrands, titleFont: feed?.titleFont === 'serif' ? 'serif' : 'gothic' };
 }
 
+/**
+ * M3(데스크톱 12/09 라7: 3장 모두 같은 초록 바탕 + 같은 띠): 표지 뒤 화면 장 색 — 표지 색과 번갈아(짙은 키트면 밝은 면, 밝은 키트면 짙은 면) ·
+ * 연락처 띠는 표지·행동 장에만(안쪽 장에서 빼서 같은 띠가 장마다 되풀이되지 않게)
+ */
+export function altKit(kit: Kit, k: number): Kit {
+  const inner = { ...kit, contact: '' };
+  if (k % 2 === 1) return inner; // 홀수 번째 안쪽 장은 표지 색
+  const bg = dark(kit.bg) ? mix(kit.bg, '#FFFFFF', 0.9) : mix(kit.bg, '#000000', 0.78);
+  const bg2 = mix(bg, dark(bg) ? '#FFFFFF' : '#000000', 0.08); const text = dark(bg) ? '#FFFFFF' : '#111827';
+  return { ...inner, bg, bg2, text, accent: ink(kit.accent, bg) };
+}
 /** AI 가 원고와 함께 낸 시안 칸(#544) — 금액·기간은 재료에 있는 숫자만 남김 */
 export type FeedCard = { kicker?: string; points?: string[]; left?: string; right?: string; keyword?: string; period?: string; prices?: { label: string; value: string }[] };
 export const CARD_FORMAT = { type: 'object', additionalProperties: false, required: ['kicker', 'kickerAlts', 'points', 'left', 'right', 'keyword', 'period', 'prices'],
@@ -275,6 +286,27 @@ async function cover(buf: Buffer, w: number, h: number, r = 0, focus = false) {
   const img = await sharp(buf).rotate().resize(w, h, { fit: 'cover', position: focus ? sharp.strategy.attention : 'centre' }).ensureAlpha().png().toBuffer();
   return r ? sharp(img).composite([{ input: svg(w, h, `<rect width="${w}" height="${h}" rx="${r}" ry="${r}"/>`), blend: 'dest-in' }]).png().toBuffer() : img;
 }
+/**
+ * M3(데스크톱 12/09 라6: 첫 장 노트북 속 화면이 너무 작아 안 읽힘): 가로(PC) 캡처를 노트북 화면 칸(sw×sh)에 통째로 줄여 넣으면 글자가 원래의 절반 아래로 작아짐 —
+ * 원래 크기의 minScale(기본 0.8) 아래로 줄어들 캡처는 칸 비율 그대로 일부만 잘라 확대. 자를 곳 = 위·가운데·아래 × 왼쪽·가운데·오른쪽 9곳 중 내용이 가장 많은(정보량) 곳, 같으면 위쪽.
+ */
+export async function zoomWide(buf: Buffer, sw: number, sh: number, minScale = 0.8): Promise<{ data: Buffer; zoom: number }> {
+  const sharp = (await import('sharp')).default;
+  const src = await sharp(buf).rotate().png().toBuffer(); const m = await sharp(src).metadata(); const iw = m.width ?? 0, ih = m.height ?? 0;
+  if (!iw || !ih) return { data: buf, zoom: 1 };
+  const fit = Math.max(sw / iw, sh / ih); // 칸을 채우는 배율(cover)
+  if (fit >= minScale) return { data: buf, zoom: 1 };
+  const cw = Math.min(iw, Math.round(sw / minScale)); const ch = Math.min(ih, Math.round(cw * sh / sw));
+  if (cw >= iw * 0.95 && ch >= ih * 0.95) return { data: buf, zoom: 1 };
+  const xs = [...new Set([0, Math.round((iw - cw) / 2), iw - cw])], ys = [...new Set([0, Math.round((ih - ch) / 2), ih - ch])];
+  let best = { x: 0, y: 0, e: -1 };
+  for (const y of ys) for (const x of xs) {
+    const st = await sharp(src).extract({ left: x, top: y, width: cw, height: ch }).resize(240).greyscale().stats();
+    const e = st.entropy + (y === 0 ? 0.05 : 0); // 같은 정보량이면 위쪽(제목·메뉴 줄이 보이게)
+    if (e > best.e + 1e-6) best = { x, y, e };
+  }
+  return { data: await sharp(src).extract({ left: best.x, top: best.y, width: cw, height: ch }).png().toBuffer(), zoom: Math.round((iw / cw) * 100) / 100 };
+}
 /** 휴대폰 틀 안 화면: 세로 캡처는 폭에 맞추고 위에서부터(양옆 메뉴·글자가 잘리지 않게, 아래가 남으면 캡처 맨 아래 색) — 가로 캡처만 가운데 잘라 채움 */
 async function screenFit(buf: Buffer, w: number, h: number, r: number) {
   const sharp = (await import('sharp')).default;
@@ -301,7 +333,7 @@ export async function deviceBox(screen: Buffer, w: number, h: number, bg: string
     const bez = 14, base = 20; const room = { w: w - pad * 2, h: h - pad * 2 };
     const sw = Math.max(80, Math.min(room.w - bez * 2, Math.round((room.h - bez * 2 - base) * 16 / 10))); const sh = Math.round(sw * 10 / 16); const lw = sw + bez * 2; const lh = sh + bez * 2 + base;
     dev = await sharp(svg(lw, lh, `<rect width="${lw}" height="${sh + bez * 2}" rx="22" ry="22" fill="#0B0B0F"/><circle cx="${lw / 2}" cy="${bez / 2 + 1}" r="3" fill="#2A2A33"/><rect y="${sh + bez * 2 - 4}" width="${lw}" height="${base + 4}" rx="8" ry="8" fill="#C3C7D0"/><rect x="${Math.round(lw / 2 - 70)}" y="${sh + bez * 2 - 4}" width="140" height="7" rx="3" ry="3" fill="#8E929C"/>`))
-      .composite([{ input: await cover(screen, sw, sh, 6), left: bez, top: bez }]).png().toBuffer();
+      .composite([{ input: await cover((await zoomWide(screen, sw, sh)).data, sw, sh, 6), left: bez, top: bez }]).png().toBuffer(); // M3 라6 확대
   } else {
     const ph = Math.max(200, Math.min(h - pad * 2, Math.round((w - pad * 2) * 2.05))); const pw = Math.round(ph / 2.05); const rx = Math.round(pw * 0.15); const in0 = Math.max(8, Math.round(pw * 0.033));
     const notch = { w: Math.round(pw * 0.27), h: Math.max(10, Math.round(pw * 0.07)) };
@@ -489,7 +521,7 @@ const DRAW: Record<TemplateId, (x: X) => Promise<Spec>> = {
     const ly = Math.round(tBottom + 60); const room = x.H - x.b.bottom - (kit.contact ? 56 : 0) - ly;
     const k = Math.min(1, room / lh0); const lw = Math.round(lw0 * k), lh = Math.round(lh0 * k); const lx = Math.round((W - lw) / 2);
     const body = await sharp(svg(lw0, lh0, `<rect width="${lw0}" height="${sh0 + bez * 2}" rx="28" ry="28" fill="#0B0B0F"/><rect x="4" y="4" width="${lw0 - 8}" height="${sh0 + bez * 2 - 8}" rx="25" ry="25" fill="none" stroke="#2A2A33" stroke-width="3"/><circle cx="${lw0 / 2}" cy="${bez / 2 + 1}" r="4" fill="#2A2A33"/><rect y="${sh0 + bez * 2 - 4}" width="${lw0}" height="${base + 4}" rx="10" ry="10" fill="#C3C7D0"/><rect x="${Math.round(lw0 / 2 - 90)}" y="${sh0 + bez * 2 - 4}" width="180" height="9" rx="4" ry="4" fill="#8E929C"/>`))
-      .composite([{ input: await cover(x.screenWide!, lw0 - bez * 2, sh0, 8), left: bez, top: bez }]).png().toBuffer();
+      .composite([{ input: await cover((await zoomWide(x.screenWide!, lw0 - bez * 2, sh0)).data, lw0 - bez * 2, sh0, 8), left: bez, top: bez }]).png().toBuffer();
     const laptop = k < 1 ? await sharp(body).resize(lw, lh).png().toBuffer() : body;
     const after = ly + lh + 36; const subRoom = x.H - x.b.bottom - (kit.contact ? 56 : 0) - after;
     return { bg: kit.bg, layers: [{ input: vgrad(W, x.H, [[0, kit.bg, 1], [1, kit.bg2, 1]]), left: 0, top: 0 }, { input: laptop, left: lx, top: ly }],

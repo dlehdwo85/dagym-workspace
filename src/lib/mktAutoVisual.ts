@@ -6,6 +6,7 @@ import { badRequest, forbidden, notFound } from './errors';
 import { tenantOf, type SessionUser } from './types';
 import { PLAIN_ISSUE } from './mktMediaRules';
 import { PHOTO_LINE, repeats } from './mktText';
+import { planCore } from './mktCardText';
 import { brandAliases, contactLine, factsOf, otherBrandNames, otherBrands } from './mktQuality';
 import { SMALL_LONG, WARN_LABEL, markedNoText, markedSkip, markedText, photoAction, photoFlags, photoLong as photoLongOf, photoWarn, visionBackdrop, visionGraphic, visionOk, visionText } from './mktPhotos';
 
@@ -947,11 +948,14 @@ export function pagesFrom(raw: unknown, story: boolean): CardPage[] {
   return out;
 }
 /** 그릴 장(표지 제외): AI 장이 있으면 그것(행동 장은 맨 뒤) · 표지 포함 3장이 안 되면 본문 줄 → 행동 장(연락처) 순서로 채움 */
-export function pagesOf(kind: string | null | undefined, pages: CardPage[] | null | undefined, body: string, contact = ''): CardPage[] {
+export function pagesOf(kind: string | null | undefined, pages: CardPage[] | null | undefined, body: string, contact = '', core: string[] = []): CardPage[] {
   const story = kind === 'story';
+  // M3 라4: 글 핵심(card.points)이 어느 장에도 없으면 핵심 장을 넣음 · 긴 글은 장을 하나 더(행동 장 앞) — 피드만
+  const plan = (ps: CardPage[]): CardPage[] => (story || !core.length ? ps : planCore<CardPage>(ps, { core, bodyLines: body.split('\n').filter((l) => l.trim()).length, max: PAGES_MAX - 1,
+    make: (t, b) => { const [title, more] = splitHead(t, 24); return { role: 'solution' as const, title, body: [more, ...b.split('\n')].filter(Boolean).slice(0, 3).map((l) => cutAt(l, 36)).join('\n') }; } }).pages);
   const given = (pages ?? []).slice(0, PAGES_MAX - 1);
   const cta = given.filter((p) => p.role === 'cta').slice(0, 1); const rest = given.filter((p) => p.role !== 'cta');
-  if (rest.length + cta.length >= PAGES_MIN - 1) return [...rest, ...cta];
+  if (rest.length + cta.length >= PAGES_MIN - 1) return plan([...rest, ...cta]);
   const used = given.flatMap((p) => [p.title, ...p.body.split('\n')]).filter(Boolean); // M2 라3: 잘린 글('…')도 같은 줄로 보고 다시 쓰지 않음
   const lines = body.split('\n').map((l) => l.trim()).filter((l) => l && !HASHTAG_LINE.test(l) && !/^스티커 제안\s*[:：]/.test(l) && !(contact && l.includes(contact)) && !used.some((u) => sameLine(u, l))).map((l) => l.replace(/#[^\s#]+/g, '').trim()).filter(Boolean);
   if (!story) lines.shift(); // 피드는 첫 줄(훅)이 표지
@@ -960,7 +964,7 @@ export function pagesOf(kind: string | null | undefined, pages: CardPage[] | nul
   const out = [...rest, ...fill, ...cta];
   if (out.length < PAGES_MIN - 1 && !cta.length) out.push({ role: 'cta', title: story ? '더 알고 싶다면' : '궁금한 점은 편하게 물어보세요', body: contact || '프로필 링크에서 자세히 볼 수 있습니다' });
   // M2 라3(피드 3번째 장이 2번째 장의 잘린 문장을 '01' 카드로 되풀이): 남은 말이 없으면 같은 말을 되풀이하는 빈 장을 채우지 않음 — 장 수가 모자라면 수정 요청으로(장 수 규칙)
-  return out;
+  return plan(out);
 }
 /** 브랜드 사실 카드의 연락처 줄(행동 장에 씀) */
 async function contactOf(c: Pick<Content, 'brand_id'>) {
@@ -1143,7 +1147,8 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
     let png: Buffer; let ctaCard = false; delete p.ctaCard;
     if (!panel && shotBuf) {
       const wide = p.shot === 'wide';
-      png = await F.renderFeed({ t: wide ? 'laptop' : 'phone', kit, brand, H, h: F.hintsOf({ head: p.title, sub: p.body, title: '', body: '', card: null, kit }), photo: null, photos: [], screen: wide ? null : shotBuf, screenWide: wide ? shotBuf : null, logo, font, set: F.EVENT_SETS[F.hash(c.id) % F.EVENT_SETS.length] });
+      const ik = F.altKit(kit, k); // M3 라7: 표지와 번갈아 다른 면 색 · 연락처 띠는 안쪽 장에서 뺌
+      png = await F.renderFeed({ t: wide ? 'laptop' : 'phone', kit: ik, brand, H, h: F.hintsOf({ head: p.title, sub: p.body, title: '', body: '', card: null, kit: ik }), photo: null, photos: [], screen: wide ? null : shotBuf, screenWide: wide ? shotBuf : null, logo, font, set: F.EVENT_SETS[F.hash(c.id) % F.EVENT_SETS.length] });
     } else if (asCard) {
       png = await F.renderPanelPage({ kind: 'quote', tone: k % 2 ? 'dark' : 'light', page: `${pad2(k + 2)} / ${pad2(n)}`, title: p.title, body: p.body, photo: null, points: [] }, { kit, brand, font, H });
     } else if (panel) { // 장 모양: 마지막 행동 장 = 문의 띠 · 사진 = 사진 칸 · 비교 칸(left·right)이 있으면 한 번 비교 장 · 그 밖 = 말풍선 장. 밝은 면·진한 면 번갈아
@@ -1194,7 +1199,7 @@ export async function drawInfoCards(c: Content, body: string, need: number, opts
 /** 표지 뒤에 붙일 장(자동 제작 글만): 피드·스토리 = 카드뉴스 장(원고의 pages, 없으면 본문으로) · 블로그 = 실사가 3장이 안 되면 도표형 카드 — 사람이 쓴 글은 그대로 */
 async function pagesAfterCover(c: Content & { quality?: any }, body: string, have: number, opts: { actor?: SessionUser | null; exclude?: Set<string> } = {}): Promise<{ ids: string[]; note: string; pages: CardPage[] | null }> {
   if (!c.auto) return { ids: [], note: '', pages: null };
-  if (c.kind === 'feed' || c.kind === 'story') { const pages = pagesOf(c.kind, c.quality?.pages ?? null, body, await contactOf(c)); const ids = await drawPages(c, pages, opts); return { ids, note: ` · ${c.kind === 'story' ? '프레임' : '카드'} ${ids.length + 1}장${photoNote(pages)}`, pages }; }
+  if (c.kind === 'feed' || c.kind === 'story') { const pages = pagesOf(c.kind, c.quality?.pages ?? null, body, await contactOf(c), c.quality?.card?.points ?? []); const ids = await drawPages(c, pages, opts); return { ids, note: ` · ${c.kind === 'story' ? '프레임' : '카드'} ${ids.length + 1}장${photoNote(pages)}`, pages }; }
   if (c.channel === 'blog' && have < BLOG_AUTO_MEDIA && !(await (await import('./mktAuto')).settingsOf(c.tenant)).plain_fill) { await (await import('./mktMaterials')).needMaterial(c as never, '블로그 본문에 쓸 이 브랜드 실사가 모자랍니다(도표형 카드로 채우지 않음)').catch(() => null); return { ids: [], note: ' · 본문 실사가 모자라 자료 요청', pages: null }; } // 303차 #869: 도표형 카드로 채우지 않음
   if (c.channel === 'blog' && have < BLOG_AUTO_MEDIA) { const ids = await drawInfoCards(c, body, BLOG_AUTO_MEDIA - have, opts); return { ids, note: ids.length ? ` · 도표형 카드 ${ids.length}장` : '', pages: null }; }
   return { ids: [], note: '', pages: null };
