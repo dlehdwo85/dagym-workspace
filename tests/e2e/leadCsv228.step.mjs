@@ -18,7 +18,8 @@ export async function leadCsv228({ owner, ctx, sql, BASE, SHOTS }) {
     await list.getByTestId('sales-lead-card').or(list.getByTestId('sales-lead-row')).first().waitFor();
     // ① 내보낸 파일 그대로 다시 넣기 — 미리보기까지 가고, 세 줄 모두 '이미 있음'(바뀌는 칸이 없으니 기본 건너뛰기)
     const [dl] = await Promise.all([owner.waitForEvent('download'), owner.getByTestId('leads-csv-export').click()]);
-    const text = await readFile(await dl.path(), 'utf8');
+    // 12/09: 내려받기가 끝나지 않으면 dl.path() 가 끝없이 기다려 전체 시험이 멈췄음(e1157 23분) → 30초 안에 못 받으면 실패로
+    const text = await readFile(await Promise.race([dl.path(), new Promise((_, no) => setTimeout(() => no(new Error('CSV 내려받기가 30초 안에 끝나지 않음')), 30000))]), 'utf8');
     assert.match(text.split(/\r?\n/)[0], /거래처명,단계,우선순위,.*예상매출,다음 연락일/);
     assert.ok(['높음', '긴급', '12000000'].every((w) => text.includes(w)), text);
     await owner.getByTestId('leads-csv-file').setInputFiles({ name: '거래처_내보낸파일.csv', mimeType: 'text/csv', buffer: Buffer.from(text, 'utf8') });

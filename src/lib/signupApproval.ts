@@ -139,7 +139,7 @@ export async function approveSignup(u: SessionUser, tenant: string) {
     mailed = await mailTo(o.email, '체험 신청이 승인됐습니다', [`${o.name}님, ${t.name} 워크인 체험 신청이 승인됐습니다.`, `지금부터 14일 동안 모든 기능을 쓸 수 있어요${ends ? `(${ends}까지)` : ''}.`,
       o.signup_pending ? '아래 [워크인 시작하기]를 누르면 메일 주소 확인과 로그인이 한 번에 됩니다(7일 유효).' : '로그인하면 회사 설정과 동료 초대 안내가 이어집니다.',
       // #266: 소셜로 가입한 대표(비밀번호 없음) — 아이폰 앱은 이메일 로그인만
-      ...(pwUrl ? ['', '아이폰 앱은 이메일 로그인만 됩니다 — 카카오·네이버·구글로 가입하셨다면 아래 [비밀번호 만들기]로 비밀번호를 정해 두세요(7일 유효).'] : [])],
+      ...(pwUrl ? ['', await (await import('./iosLogin')).iosPasswordLine('signup')] : [])], // #268 스위치에 따라
       { label: '워크인 시작하기', url: start }, [...(pwUrl ? [{ label: '비밀번호 만들기(아이폰 앱용)', url: pwUrl }] : []), { label: '휴대폰 앱 받기', url: (await import('./storeLinks')).APP_GET_URL }]); // 로컬 37번: 설치 유입(스토어 순위 신호)
     await (await import('./alimtalk')).alimtalkSignup(o.id); // 304차 #871: 동의한 대표에게만(체험 종료일이 생긴 지금)
   }

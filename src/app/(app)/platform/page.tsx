@@ -10,6 +10,7 @@ import { AiForecast } from '@/components/AiForecast';
 import { PlatformTenants } from '@/components/PlatformTenants';
 import { PlatformHiggsfield } from '@/components/PlatformHiggsfield';
 import { PlatformTts } from '@/components/PlatformTts';
+import { PlatformIosLogin } from '@/components/PlatformIosLogin';
 import { fmtBytes, lim, won } from '@/components/usage';
 import { PlatformPayments } from '@/components/Billing';
 import { PayTest } from '@/components/PayTest';
@@ -194,7 +195,7 @@ function PlatformInner() {
       <PageHeader title="플랫폼 운영" icon={Building2} sub="워크인을 쓰는 모든 회사를 돌보는 곳입니다. 위 숫자를 누르면 그 칸으로 갑니다. 요금제 숫자는 여기서 바꾸면 바로 적용됩니다." />
       <TodayCards go={go} />
       <PlatformTabs tab={tab} go={go} />
-      {tab === 'company' && <><PlatformTenants /><Signups />{usageEl}<PlatformMeetingUsage />{/* 12/04 화상회의 사용량 */}<PlatformFunnel /><PlatformConversionTags /><PlatformAudit /><PlatformLocationCheck /></>}
+      {tab === 'company' && <><PlatformTenants /><Signups />{usageEl}<PlatformMeetingUsage />{/* 12/04 화상회의 사용량 */}<PlatformFunnel /><PlatformConversionTags /><PlatformAudit /><PlatformLocationCheck /><PlatformIosLogin />{/* #268 아이폰 앱 카카오·Apple */}</>}
       {tab === 'billing' && <>{plansEl}<PlatformPayments /><PlatformSettlement /><Suspense><PayTest /></Suspense><PlatformMktPlans /></>}
       {tab === 'support' && <><CustomerRequests />{/* #1175 고객 요청함 */}{supportEl}{requestsEl}<InquiryLink /></>}
       {tab === 'ai' && <><AiForecast /><PlatformSystemAi /><PlatformHiggsfield /><PlatformTts /><PlatformQualityRules /></>}

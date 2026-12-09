@@ -201,7 +201,7 @@ async function mailUser(email: string, tenant: string, ok: boolean, reason?: str
   const { sendFramedMail } = await import('./mail');
   const base = await appUrl();
   if (ok) await sendFramedMail(email, `${t?.name ?? '회사'} 합류가 승인되었습니다`, ['관리자가 합류 신청을 승인했습니다.', '신청할 때 쓴 방법(이메일·비밀번호 또는 소셜 계정)으로 로그인하세요.', '카카오·네이버 같은 다른 로그인 방법은 로그인한 뒤 설정 › 로그인 연결에서 추가합니다(새로 가입하지 마세요).', '휴대폰 앱을 받아 같은 방법으로 로그인하면 알림을 받습니다.',
-    ...(pwUrl ? ['', '아이폰 앱은 이메일 로그인만 됩니다 — 카카오·네이버·구글로 신청하셨다면 아래 [비밀번호 만들기]로 비밀번호를 정한 뒤 이 이메일과 비밀번호로 로그인하세요(링크 7일 유효).'] : [])],
+    ...(pwUrl ? ['', await (await import('./iosLogin')).iosPasswordLine('join')] : [])], // #268 스위치에 따라
     { label: '로그인', url: `${base}/login` }, undefined,
     [...(pwUrl ? [{ label: '비밀번호 만들기(아이폰 앱용)', url: pwUrl }] : []), { label: '휴대폰 앱 받기', url: (await import('./storeLinks')).APP_GET_URL }]); // 로컬 37번
   else await sendFramedMail(email, `${t?.name ?? '회사'} 합류 신청이 승인되지 않았습니다`, [reason ? `관리자 메모: ${reason}` : '관리자가 합류 신청을 승인하지 않았습니다.', '궁금한 점은 회사 관리자에게 문의하세요.']);
