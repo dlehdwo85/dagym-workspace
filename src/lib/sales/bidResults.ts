@@ -5,6 +5,7 @@ import { db } from '../db';
 import { dataGoKey } from './collect';
 import { AWARD_PRICE_DETAIL, AWARD_RESULT_LISTS, G2B_WORDS, PUB_WORDS, isQuotaError, pagedList as pagedListRaw, type DataGoStats } from './collectors/g2b';
 import { dataGoUseToday, flushDataGoUse } from './dataGoUse';
+import { SIDO_ALIASES } from './collectors/prospects';
 import { sidoIn } from './region';
 import { likePatterns, normText, tenantSearchWords } from './tenantJudge';
 
@@ -123,15 +124,15 @@ export async function saveBidResultsDay(o: DayOpts) {
     and (select count(*) from sales_bid_result_bids b where b.result_id = r.id) > r.bidders returning r.id`;
   const mixedIds = new Set(mixed.map((m) => Number(m.id))); for (const v of ids.values()) if (mixedIds.has(v.id)) v.state = 'wait';
   // 데스크톱 12/09 3차 ③: 하루 728건을 다 상세로 받으면 날이 안 넘어감 — focus 'fit' 이면 상세·공고 조회는 영업 검색어(공용 + 입찰 켠 회사 낱말)가 제목에 든 공고만(목록 한 줄은 모두 담음)
-  const focus = o.focus === 'fit' ? await bidFocus() : null;
+  const focus = o.focus === 'fit' ? await bidDetailScope() : null; // B2 2부: 영업 검색어 + 업종 낱말·금액·지역
   const notDone = multi.filter((r) => ids.get(`${r.bid_no}-${r.bid_ord}`)?.state !== 'done');
-  const want = focus ? notDone.filter((r) => mixedIds.has(ids.get(`${r.bid_no}-${r.bid_ord}`)!.id) || focus.test(r.title)) : notDone;
+  const want = focus ? notDone.filter((r) => mixedIds.has(ids.get(`${r.bid_no}-${r.bid_ord}`)!.id) || focus.test(r)) : notDone;
   const item = (r: BidResultRow): Item => { const v = ids.get(`${r.bid_no}-${r.bid_ord}`)!; return { ...r, id: v.id, method: v.method }; };
   // 상세: 갈래 순서(기본 용역 먼저) → 참가 많은 순, 아직 안 받은 줄만, maxDetail 건·시간 안에서 동시에 4건씩(데스크톱 12/09 ⑤: 한 건씩이면 45초에 7~14건)
   const byOrder = (a: BidResultRow, b: BidResultRow) => cats.indexOf(a.cat) - cats.indexOf(b.cat) || (b.bidders ?? 0) - (a.bidders ?? 0);
   const todo = [...want].sort(byOrder).slice(0, maxDetail);
   // 이미 상세가 있는데 낙찰 방법이 빈 줄(앞서 받은 줄)은 공고 조회만 — maxInfo 건(기본 maxDetail 과 같음)
-  const infoTodo = multi.filter((r) => ids.get(`${r.bid_no}-${r.bid_ord}`)?.state === 'done' && !r.award_method && !ids.get(`${r.bid_no}-${r.bid_ord}`)?.method && !todo.includes(r) && (!focus || focus.test(r.title)))
+  const infoTodo = multi.filter((r) => ids.get(`${r.bid_no}-${r.bid_ord}`)?.state === 'done' && !r.award_method && !ids.get(`${r.bid_no}-${r.bid_ord}`)?.method && !todo.includes(r) && (!focus || focus.test(r)))
     .sort(byOrder).slice(0, Math.max(0, Math.min(200, o.maxInfo ?? maxDetail)));
   const res = await runDetail({ key, st, errors, t0, deadline, workers: Math.max(1, Math.min(8, o.concurrency ?? 4)), quota }, todo.map(item), infoTodo.map(item));
   await flushDataGoUse();
@@ -208,6 +209,39 @@ export async function bidFocus() {
   return { words, test: (title: string | null) => { const t = normText(title ?? ''); return !!t && words.some((w) => t.includes(w)); } };
 }
 const relSql = (pats: string[] | null) => (pats ? db()`upper(regexp_replace(coalesce(r.title, ''), '\\s+', '', 'g')) like any(${pats}::text[])` : db()`true`);
+
+// B2 2부(데스크톱 12/09 3차 ③ · 하루 한도 기능당 1,000회): 상세를 받을 '관련 공고'를 더 좁힘 — 업종 낱말·금액대·지역. app_settings 'bid_results_scope'
+// 목록 한 줄은 그대로 모두 담고(비슷한 공고 세기에 씀), 상세(투찰·예비가격)·공고 조회만 이 범위 안에서. auto = 정기 실행(tick)이 하루 한도 안에서 이어 받기
+export const BID_SIDO = ['서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종', '경기', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주'] as const;
+export type BidScope = { auto: boolean; cats: string[]; words: string[]; minAmount: number | null; maxAmount: number | null; regions: string[]; unknownRegion: boolean; unknownAmount: boolean; budget: number };
+export const BID_SCOPE_DEFAULT: BidScope = { auto: false, cats: ['용역'], words: [], minAmount: null, maxAmount: null, regions: [], unknownRegion: true, unknownAmount: true, budget: 700 };
+export async function bidScopeGet(): Promise<BidScope> {
+  const [r] = await db()<{ value: Partial<BidScope> }[]>`select value from app_settings where key = 'bid_results_scope'`;
+  return { ...BID_SCOPE_DEFAULT, ...(r?.value ?? {}) };
+}
+export async function bidScopeSet(p: Partial<BidScope>) {
+  const v: BidScope = { ...(await bidScopeGet()), ...Object.fromEntries(Object.entries(p).filter(([, x]) => x !== undefined)) };
+  v.words = [...new Set(v.words.map((w) => w.trim()).filter((w) => normText(w).length >= 2))].slice(0, 50);
+  v.regions = BID_SIDO.filter((x) => v.regions.includes(x)); v.cats = CATS.filter((x) => v.cats.includes(x)); if (!v.cats.length) v.cats = ['용역'];
+  await db()`insert into app_settings (key, value) values ('bid_results_scope', ${db().json(v as never)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
+  return v;
+}
+const amountOf = (r: { estimated_amount?: string | null; winner_amount?: string | null }) => { const t = r.estimated_amount ?? r.winner_amount; return t == null ? null : Number(t); };
+/** 상세를 받을 공고인지 — 제목(업종 낱말이 있으면 그것만, 없으면 영업 검색어) + 금액(추정가격, 없으면 낙찰금액) + 지역(시·도). 모르는 금액·지역은 설정대로 */
+export async function bidDetailScope() {
+  const sc = await bidScopeGet();
+  const words = sc.words.length ? [...new Set(sc.words.map(normText).filter((w) => w.length >= 2))] : (await bidFocus()).words;
+  const amtOk = (a: number | null) => (a == null || !Number.isFinite(a) ? sc.unknownAmount || (sc.minAmount == null && sc.maxAmount == null) : (sc.minAmount == null || a >= sc.minAmount) && (sc.maxAmount == null || a <= sc.maxAmount));
+  const rgOk = (g: string | null) => { if (!sc.regions.length) return true; const x = g ? (sidoIn(g) ?? g) : null; return x == null ? sc.unknownRegion : sc.regions.includes(x); };
+  const test = (r: { title: string | null; region?: string | null; estimated_amount?: string | null; winner_amount?: string | null }) => {
+    const t = normText(r.title ?? ''); return !!t && words.some((w) => t.includes(w)) && amtOk(amountOf(r)) && rgOk(r.region ?? null); };
+  // 같은 뜻을 SQL 로(표에 담긴 줄) — 지역은 짧은 이름·긴 이름(서울특별시 등) 모두
+  const regionNames = sc.regions.length ? [...sc.regions, ...Object.entries(SIDO_ALIASES).filter(([, s]) => sc.regions.includes(s)).map(([l]) => l)] : [];
+  const where = () => { const q = db(); const amt = q`coalesce(r.estimated_amount, r.winner_amount)`; const ranged = sc.minAmount != null || sc.maxAmount != null;
+    return q`(${relSql(likePatterns(words))}) and (${!ranged} or (case when ${amt} is null then ${sc.unknownAmount} else (${sc.minAmount}::numeric is null or ${amt} >= ${sc.minAmount}::numeric) and (${sc.maxAmount}::numeric is null or ${amt} <= ${sc.maxAmount}::numeric) end))
+      and (${!regionNames.length} or (case when r.region is null then ${sc.unknownRegion} else r.region = any(${regionNames}::text[]) end))`; };
+  return { scope: sc, words, test, where };
+}
 /** 투찰 줄이 참가 수보다 많은 줄(분류 나누기 전에 받아 다른 분류 투찰이 섞였을 수 있음) */
 const mixedSql = () => db()`r.detail_state = 'done' and r.bidders is not null and (select count(*) from sales_bid_result_bids b where b.result_id = r.id) > r.bidders`;
 
@@ -216,7 +250,7 @@ const mixedSql = () => db()`r.detail_state = 'done' and r.bidders is not null an
 export async function detailPendingBidResults(o: { cats?: string[]; focus?: 'fit' | 'all'; maxDetail?: number; maxInfo?: number; concurrency?: number; deadlineMs?: number; dryRun?: boolean }) {
   const key = dataGoKey(); const t0 = Date.now(); const dryRun = o.dryRun !== false; const sql = db();
   const cats = (o.cats?.length ? o.cats : [...CATS]).filter((c) => (CATS as readonly string[]).includes(c));
-  const focus = o.focus === 'all' ? null : await bidFocus(); const rel = relSql(focus ? likePatterns(focus.words) : null);
+  const focus = o.focus === 'all' ? null : await bidDetailScope(); const rel = focus ? focus.where() : sql`true`;
   const [n] = await sql<{ mixed: number; waiting: number; skipped: number; noMethod: number }[]>`select count(*) filter (where ${mixedSql()})::int as mixed,
     count(*) filter (where r.bidders >= 2 and r.detail_state in ('wait', 'error') and ${rel})::int as waiting,
     count(*) filter (where r.bidders >= 2 and r.detail_state in ('wait', 'error') and not (${rel}))::int as skipped,
@@ -247,7 +281,7 @@ export async function detailPendingBidResults(o: { cats?: string[]; focus?: 'fit
 export async function bidResultsCounts() {
   const sql = db();
   const [b] = await sql<{ value: any }[]>`select value from app_settings where key = 'bid_results_backfill'`;
-  const rel = relSql(likePatterns((await bidFocus()).words));
+  const scope = await bidDetailScope(); const rel = scope.where();
   const byCat = await sql<{ cat: string | null; rows: number; done: number; multi: number; waiting: number; lots: number; noMethod: number; noRegion: number; estimated: number; assessed: number; lowerRate: number; winnerRate: number; first: string | null; last: string | null;
     mixed: number; fitWaiting: number; otherWaiting: number }[]>`select r.cat,
     count(*)::int as rows, count(*) filter (where r.detail_state = 'done')::int as done, count(*) filter (where r.bidders >= 2)::int as multi,
@@ -260,7 +294,7 @@ export async function bidResultsCounts() {
     from sales_bid_results r group by r.cat order by r.cat`;
   const methods = await sql<{ cat: string | null; method: string | null; rows: number; done: number }[]>`select cat, award_method as method, count(*)::int as rows, count(*) filter (where detail_state = 'done')::int as done
     from sales_bid_results group by cat, award_method order by cat, rows desc, method`;
-  return { byCat, methods, backfill: b?.value ?? null, today: await dataGoUseToday() };
+  return { byCat, methods, backfill: b?.value ?? null, scope: scope.scope, today: await dataGoUseToday() };
 }
 
 /** B2 이어 받기(데스크톱 12/09 2차 ③ 권고: 개찰일 기준이라 하루가 하루로 끝남) — 운영자가 부를 때마다 '다음 날' 하루를 담고, 그날 상세가 다 끝나면 하루 앞(평일만)으로.
@@ -285,4 +319,20 @@ export async function backfillBidResults(o: { cats?: string[]; maxDetail?: numbe
   const value = { next, until, last: { day, at: new Date().toISOString(), rows: (r as any).rows, multi: (r as any).multi, done: d.done, remaining: d.remaining, skipped: d.skipped, focus: d.focus, info: (r as any).info, calls: (r as any).calls, quota: (r as any).quota }, days: (st?.value?.days ?? 0) + (finished ? 1 : 0) };
   await sql`insert into app_settings (key, value) values ('bid_results_backfill', ${sql.json(value as never)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
   return { day, until, finished, next, ...(d.quotaLeft ? { stopped: 'quota' as const, note: '오늘 호출 한도를 다 써서 남은 상세는 내일 이어 받음' } : {}), result: r };
+}
+
+/** B2 2부(데스크톱 12/09 3차 ③): 서버 정기 실행 — 범위 설정의 auto 가 켜져 있을 때만, 한국 시간 1시 뒤 한 번에 하루치 한 조각(45초)씩 이어 받기.
+ *  이 일이 부르는 기능 중 하나라도 오늘 budget 회(기본 700 — 한도 1,000 중 영업 공고 수집 몫을 남김)를 넘었거나 한도 넘김이면 내일로. 응답 뒤에 돌림(runLater) */
+export async function bidResultsTick(now = new Date()) {
+  const sc = await bidScopeGet(); if (!sc.auto) return 'off';
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', hourCycle: 'h23' }).format(now));
+  if (hour < 1) return 'wait';
+  const [st] = await db()<{ value: any }[]>`select value from app_settings where key = 'bid_results_backfill'`;
+  if (st?.value?.next && st.value.until && st.value.next < st.value.until) return 'done';
+  const ops = new Set([...AWARD_RESULT_LISTS.filter(([, c]) => sc.cats.includes(c)).map(([op]) => op), OPENG_COMPT, ...sc.cats.map((c) => AWARD_PRICE_DETAIL[c as keyof typeof AWARD_PRICE_DETAIL]), ...sc.cats.map((c) => NOTICE_OP[c])].map(opKey));
+  const use = await dataGoUseToday();
+  const over = use.ops.filter((x) => ops.has(x.op) && x.calls >= sc.budget).map((x) => x.op); const lim = use.limited.filter((x) => ops.has(x));
+  if (over.length || lim.length) return { stopped: lim.length ? 'quota' : 'budget', ops: [...lim, ...over] };
+  const { runLater, withLock } = await import('../later');
+  return runLater('bidResultsBackfill', () => withLock('bid_results_backfill', () => backfillBidResults({ cats: sc.cats, focus: 'fit' })));
 }

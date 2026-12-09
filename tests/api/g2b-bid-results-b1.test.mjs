@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { bootstrap, resetDb, startServer, testDb } from '../helpers.mjs';
+import { BASE, bootstrap, resetDb, startServer, testDb } from '../helpers.mjs';
 
 const PORT = 3307;
 const dataGo = (items, total = items.length) => JSON.stringify({ response: { header: { resultCode: '00', resultMsg: 'NORMAL SERVICE' }, body: { items, numOfRows: 999, pageNo: 1, totalCount: total } } });
@@ -40,7 +40,7 @@ before(async () => {
     if (op === 'getOpengResultListInfoCnstwkPreparPcDetail') return res.end(dataGo(u.searchParams.get('bidNtceNo') === OPEN.bidNtceNo ? PREPAR : []));
     return res.end(dataGo([]));
   }).listen(PORT);
-  await resetDb(); srv = await startServer({ SALES_COLLECT_TEST_BASE: `http://localhost:${PORT}`, DATA_GO_KR_SERVICE_KEY: 'test-key-b1r' }); sql = testDb(); ctx = await bootstrap();
+  await resetDb(); srv = await startServer({ SALES_COLLECT_TEST_BASE: `http://localhost:${PORT}`, DATA_GO_KR_SERVICE_KEY: 'test-key-b1r', SALES_COLLECTORS_TICK: 'off' }); sql = testDb(); ctx = await bootstrap(); // SALES_COLLECTORS_TICK off: B2 2부 정기 실행 시험 — 다른 수집기는 끔
   // 이미 받아 둔 입찰공고(영업 DB) — 낙찰 방법·지역을 여기서 채움
   await sql`insert into sales_src_rows (scope, tbl, src_id, row) values ('global', 'procurement_notices', 'b1r-1', ${sql.json({ source_type: 'g2b_bid', source_external_id: `${OPEN.bidNtceNo}-000`, award_method: '적격심사', region: '서울특별시' })})`;
 });
@@ -174,4 +174,43 @@ test('데스크톱 12/09 하루 한도(기능마다 1,000회): 한도 넘김 응
   assert.equal(b.stopped, 'quota'); assert.deepEqual(calls.map((c) => c[0]), [], '이어 받기도 부르지 않음');
   const [b1] = await sql`select value from app_settings where key = 'bid_results_backfill'`; assert.equal(b1.value.next, b0.value.next, '날짜 그대로');
   limitOps.clear(); await sql`delete from app_settings where key = 'datago_use'`;
+});
+
+test('B2 2부: 상세 범위(업종 낱말·금액대·지역) — 범위 밖 공고는 상세 안 받음 · 담긴 양에 범위 · 정기 실행은 켰을 때만·기능별 하루 몫을 넘기면 멈춤', async () => {
+  const add = (no, title, region, est) => sql`insert into sales_bid_results (source, bid_no, bid_ord, cat, title, bidders, detail_state, opened_at, region, estimated_amount)
+    values ('g2b', ${no}, '000', '용역', ${title}, 3, 'wait', '2026-11-22T10:00:00+09:00', ${region}, ${est})`;
+  await add('R26BK0098110', '시험 주민 체육시설 위탁운영', '경기도', 30000000); await add('R26BK0098111', '시험 주민 체육시설 위탁운영 둘', '부산', 30000000);
+  await add('R26BK0098112', '시험 주민 체육시설 위탁운영 셋', '경기', 900000000); await add('R26BK0098113', '시험 주민 체육시설 위탁운영 넷', null, null);
+  await add('R26BK0098114', '시험 주민 체육시설 청소 용역', '경기', 30000000);
+  assert.equal((await ctx.staffA.client.req('POST', '/api/platform/sales-notices', { awardsScope: { auto: true } })).status, 404);
+  assert.equal((await ctx.owner.req('POST', '/api/platform/sales-notices', { awardsScope: { minAmount: 5, maxAmount: 1 } })).status, 400);
+  const s = await ctx.owner.ok('POST', '/api/platform/sales-notices', { awardsScope: { words: ['위탁운영'], regions: ['경기'], minAmount: 10000000, maxAmount: 100000000, unknownRegion: false } });
+  assert.deepEqual([s.bidResultsScope.auto, s.bidResultsScope.cats, s.bidResultsScope.words, s.bidResultsScope.regions, s.bidResultsScope.budget], [false, ['용역'], ['위탁운영'], ['경기'], 700]);
+  assert.deepEqual(s.bidResults.scope.regions, ['경기']);
+  const d0 = (await ctx.owner.ok('POST', '/api/platform/sales-notices', { awardsDetail: {} })).bidResultsDetail;
+  assert.equal(d0.before.waiting, 1, '경기도(긴 이름)·금액 안·업종 낱말 1건만 — 부산·9억·지역 모름·청소는 뺌'); assert.ok(d0.before.skipped >= 4);
+  calls.length = 0;
+  await ctx.owner.ok('POST', '/api/platform/sales-notices', { awardsDetail: { dryRun: false } });
+  assert.deepEqual(calls.filter((c) => c[0] === 'getOpengResultListInfoOpengCompt').map((c) => c[2]), ['R26BK0098110']);
+  // 지역 모름도 받기 · 금액 조건 풀기 → 9억·지역 모름도 범위 안
+  const s2 = await ctx.owner.ok('POST', '/api/platform/sales-notices', { awardsScope: { unknownRegion: true, minAmount: null, maxAmount: null } });
+  assert.deepEqual([s2.bidResultsScope.words, s2.bidResultsScope.minAmount], [['위탁운영'], null], '안 보낸 칸은 그대로');
+  const d1 = (await ctx.owner.ok('POST', '/api/platform/sales-notices', { awardsDetail: {} })).bidResultsDetail;
+  assert.ok(d1.before.waiting >= 3, JSON.stringify(d1.before)); // 셋·넷(+앞 시험의 지역 모름 위탁운영)
+  // 정기 실행: 꺼져 있으면 안 돎 · 켜면 하루 몫(budget)을 넘긴 기능이 있으면 멈춤 · 아니면 응답 뒤에 이어 받기
+  const tick = async () => { const r = await fetch(`${BASE}/api/cron/tick?reason=test`, { method: 'POST', headers: { authorization: 'Bearer cron-test-secret' } }); assert.equal(r.status, 200); return (await r.json()).detail ?? {}; };
+  assert.equal((await tick()).bidResults, 'off');
+  await ctx.owner.ok('POST', '/api/platform/sales-notices', { awardsScope: { auto: true, budget: 50 } });
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+  await sql`insert into app_settings (key, value) values ('datago_use', ${sql.json({ day, ops: { 'ScsbidInfoService/getOpengResultListInfoOpengCompt': 60 }, limited: {} })}) on conflict (key) do update set value = excluded.value`;
+  const t1 = (await tick()).bidResults;
+  if (t1 !== 'wait') assert.deepEqual(t1, { stopped: 'budget', ops: ['ScsbidInfoService/getOpengResultListInfoOpengCompt'] }); // 한국 시간 0시대는 'wait'
+  await sql`delete from app_settings where key = 'datago_use'`; await sql`delete from job_runs where job = 'bidResultsBackfill'`;
+  const t2 = (await tick()).bidResults;
+  if (t2 !== 'wait') {
+    assert.equal(t2, 'later');
+    let run; for (let i = 0; i < 60 && !run; i++) { [run] = await sql`select status, detail from job_runs where job = 'bidResultsBackfill'`; if (!run) await new Promise((r) => setTimeout(r, 500)); }
+    assert.equal(run?.status, 'ok', JSON.stringify(run?.detail)); assert.ok(run.detail.day && run.detail.result, JSON.stringify(run.detail));
+  }
+  await ctx.owner.ok('POST', '/api/platform/sales-notices', { awardsScope: { auto: false } });
 });

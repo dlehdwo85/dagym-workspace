@@ -223,6 +223,7 @@ export async function runTick(trigger: string, opt: { forceDigest?: boolean } = 
   await step('bidAlerts', async () => (await import('./bidAlerts')).bidAlertTick()); // #949 입찰 공고 아침 메일 무료 구독(로그인 없는 구독자, KST 7시부터 하루 1통·새 공고 있는 날만)
   await step('perfProbe', async () => (await import('./perf')).perfProbeTick()); // #948 속도 정기 검침(30분마다 핵심 API 7곳 자기 호출·기준 초과 2번 연속 알림)
   await step('perfWeekly', async () => (await import('./perf')).perfWeeklyTick()); // #948 주간 속도 요약 메일(월요일 KST 08시 뒤 첫 tick)
+  await step('bidResults', async () => (await import('./sales/bidResults')).bidResultsTick()); // B2 2부: 낙찰 결과 이어 받기(범위 설정 auto 를 켰을 때만, KST 1시 뒤, 기능별 하루 700회 안)
   await step('datagoTerms', async () => (await import('./sales/dataGoTerms')).dataGoTermsTick()); // #269 공공데이터 활용기간 90·30·7일 전 알림(같은 단계는 한 번)
   // 388차(대표 11/10 '아직도 그 공고가 일정에 맞게 스케줄링 안 됨 · 담당자 체크된 모든 인원에게'): 넘긴 공고의 원천 마감·현장설명 다시 읽기 → 일정 참석자 = 담당자 전원 → 아래 bidTasks 가 일정·업무 마감을 옮김
   await step('bidDatesVerify', async () => (await import('./sales/bidVerify')).bidDatesVerifyTick());
