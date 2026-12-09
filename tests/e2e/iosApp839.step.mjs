@@ -12,6 +12,13 @@ export async function iosApp839({ browser, BASE, devices }) {
   assert.equal(await p.getByTestId('login-app-get').count(), 0, '로컬 37번: 앱 안 로그인에는 앱 받기 줄 없음');
   assert.equal(await p.getByTestId('social-buttons').count(), 0, '카카오·네이버·구글·Apple 로그인 없음(대표 11/19: 이메일 로그인만)');
   assert.deepEqual(await p.evaluate(() => fetch('/api/auth/oauth/providers').then((r) => r.json()).then((j) => j.providers)), [], '아이폰 앱: 소셜 단추 목록이 빔');
+  // #266(데스크톱 12/09): 로그인 실패 뒤 '소셜로 가입했다면 비밀번호 없음 → [비밀번호 만들기 메일 받기]' · 계정이 없어도 같은 답
+  await p.locator('input[type=email]').fill('nobody266@none.test');
+  await p.locator('input[type=password]').fill('wrong-pass-266');
+  await p.locator('button[type=submit]').click();
+  await p.getByTestId('pw-mail-hint').getByText('카카오·네이버·구글로 가입하셨다면 비밀번호가 없습니다', { exact: false }).waitFor();
+  await p.getByTestId('pw-mail-err').click();
+  await p.getByTestId('pw-mail-msg').getByText(/메일을 보냈습니다|메일을 보낼 수 없습니다/).waitFor();
   assert.equal(await p.getByText(/무료|체험|요금/).count(), 0, '무료·체험·요금 글자 없음');
   for (const path of ['/signup', '/welcome']) {
     await p.goto(`${BASE}${path}`);

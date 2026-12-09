@@ -10,7 +10,7 @@ import { cx } from './ui';
 export function ConnectCard() {
   const s = useSession();
   const show = !s.tenant?.internal && ['owner', 'admin'].includes(s.user.role);
-  const st = useApi<{ workEmail: string | null; phone: string | null; mailChannel: string | null; people: number }>(show ? '/api/onboarding' : null);
+  const st = useApi<{ workEmail: string | null; phone: string | null; mailChannel: string | null; people: number; noPassword?: boolean }>(show ? '/api/onboarding' : null);
   const [hidden, setHidden] = useState(true);
   useEffect(() => { try { setHidden(localStorage.getItem('wos_connect_card') === 'off'); } catch { setHidden(false); } }, []);
   if (!show || hidden || !st.data) return null;
@@ -20,6 +20,8 @@ export function ConnectCard() {
     ['문자', !!d.phone, '/settings', '휴대폰 번호 넣기(서명)'],
     ['카카오톡', true, '', '업무에서 바로 보내기'],
     ...(s.tenant?.personal ? [] : [['동료 초대', d.people > 1, '/admin/users', '초대하기'] as [string, boolean, string, string]]),
+    // #266: 소셜로만 가입한 계정 — 아이폰 앱은 이메일·비밀번호로만 로그인
+    ...(d.noPassword ? [['아이폰 앱', false, '/settings#make-password', '비밀번호 만들기'] as [string, boolean, string, string]] : []),
   ];
   if (items.every((x) => x[1])) return null;
   const close = () => { try { localStorage.setItem('wos_connect_card', 'off'); } catch {} setHidden(true); };

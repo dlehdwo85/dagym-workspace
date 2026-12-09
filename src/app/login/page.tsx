@@ -14,7 +14,7 @@ function LoginForm() {
   const sp = useSearchParams();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [err, setErr] = useState<{ text: string; network: boolean } | null>(null);
+  const [err, setErr] = useState<{ text: string; network: boolean; code?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [down, setDown] = useState<string | null>(null);
   // 서버·DB 상태를 먼저 확인해 운영 설정 미완료면 원인을 바로 보여 준다
@@ -40,6 +40,20 @@ function LoginForm() {
   const [social, setSocial] = useState(0);
   const [otp, setOtp] = useState('');
   const [remember, setRemember] = useState(true);
+  // #266(데스크톱 12/09): 스스로 [비밀번호 만들기·재설정 메일 받기] — 계정이 있든 없든 같은 답. 카카오·네이버·구글로만 가입해 비밀번호가 없는 직원이 아이폰 앱(이메일 로그인만)에 들어오는 길
+  const [pwMsg, setPwMsg] = useState<string | null>(null);
+  const [pwBusy, setPwBusy] = useState(false);
+  async function pwMail() {
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) { setPwMsg('위 이메일 칸에 가입한 이메일을 먼저 적고 다시 눌러 주세요.'); return; }
+    setPwBusy(true);
+    try {
+      const client = Capacitor.isNativePlatform() ? Capacitor.getPlatform() : 'web';
+      const r = await api('/api/auth/password-mail', { body: { email, client } });
+      setPwMsg(r.devLink ? `${r.message} (개발용: ${r.devLink})` : r.message);
+    } catch (e) { setPwMsg(e instanceof ApiError ? e.message : '서버에 연결할 수 없습니다. 인터넷 연결을 확인하고 잠시 후 다시 시도하세요.'); }
+    finally { setPwBusy(false); }
+  }
+  const pwLink = (label: string, id = 'pw-mail') => <button type="button" onClick={pwMail} disabled={pwBusy} className="font-semibold text-brand-700 underline disabled:opacity-60" data-testid={id}>{label}</button>;
   async function submit(e?: React.FormEvent) {
     e?.preventDefault();
     setBusy(true); setErr(null);
@@ -57,7 +71,7 @@ function LoginForm() {
       // U-0c 연결 실패는 영어 원문 대신 한국어 안내 + 다시 시도
       if (e instanceof ApiError && e.code === 'email_unverified') setUnverified(email);
       const network = !(e instanceof ApiError) || e.status === 0 || (e.status >= 500 && e.code !== 'not_configured');
-      setErr({ text: e instanceof ApiError ? e.message : '서버에 연결할 수 없습니다. 인터넷 연결을 확인하고 잠시 후 다시 시도하세요.', network });
+      setErr({ text: e instanceof ApiError ? e.message : '서버에 연결할 수 없습니다. 인터넷 연결을 확인하고 잠시 후 다시 시도하세요.', network, code: e instanceof ApiError ? e.code : undefined });
     } finally { setBusy(false); }
   }
   return (
@@ -83,6 +97,9 @@ function LoginForm() {
           <div className="flex-1">
             <p>{err.text}</p>
             {err.network && <button type="button" onClick={() => submit()} className="mt-1.5 font-semibold underline">다시 시도</button>}
+            {!err.network && !mfa && err.code !== 'email_unverified' && (
+              <p className="mt-1.5 text-xs" data-testid="pw-mail-hint">{iosApp ? '카카오·네이버·구글로 가입하셨다면 비밀번호가 없습니다 → ' : '비밀번호를 잊었거나 소셜로만 가입해 비밀번호가 없다면 → '}{pwLink('비밀번호 만들기 메일 받기', 'pw-mail-err')}</p>
+            )}
           </div>
         </div>
       )}
@@ -96,9 +113,10 @@ function LoginForm() {
       {signupOn && !iosApp
         ? <p className="text-center text-sm text-ink-2">처음이신가요? <Link href="/signup" className="font-semibold text-brand-700 underline" data-testid="to-signup">14일 무료 체험</Link></p>
         : <p className="text-center text-xs leading-relaxed text-ink-2" data-testid="invite-only">계정은 회사 관리자의 초대로 만들어집니다.</p>}
-      {iosApp && social === 0 /* 소셜 단추가 없는 앱(대표 11/19: 아이폰·아이패드 앱은 이메일 로그인만) — 다른 계정으로만 가입한 사람이 비밀번호를 만드는 길 안내 */
-        ? <p className="text-center text-xs leading-relaxed text-ink-2" data-testid="ios-password-hint">비밀번호를 잊었거나 카카오·네이버 같은 다른 계정으로만 가입해 비밀번호가 없다면, 회사 관리자에게 비밀번호 재설정 링크를 요청하세요.</p>
-        : <p className="text-center text-xs leading-relaxed text-ink-2">비밀번호를 잊었다면 회사 관리자에게 재설정 링크를 요청하세요.</p>}
+      {pwMsg && <p className="rounded-input border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900" role="status" data-testid="pw-mail-msg">{pwMsg}</p>}
+      {!mfa && (iosApp && social === 0 /* 소셜 단추가 없는 앱(대표 11/19: 아이폰·아이패드 앱은 이메일 로그인만) — 다른 계정으로만 가입한 사람이 비밀번호를 만드는 길 */
+        ? <p className="text-center text-xs leading-relaxed text-ink-2" data-testid="ios-password-hint">비밀번호를 잊었거나 카카오·네이버·구글로만 가입해 비밀번호가 없다면 위에 이메일을 적고 {pwLink('비밀번호 만들기·재설정 메일 받기')}</p>
+        : <p className="text-center text-xs leading-relaxed text-ink-2">비밀번호를 잊었다면 위에 이메일을 적고 {pwLink('비밀번호 만들기·재설정 메일 받기')}</p>)}
       <p className="text-center text-[11px] text-ink-3"><Link href="/terms" className="underline">이용약관</Link> · <Link href="/privacy" className="underline">개인정보 처리방침</Link></p>
     </form>
   );

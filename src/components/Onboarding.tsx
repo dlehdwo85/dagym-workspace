@@ -12,7 +12,7 @@ import { useStartHold } from './startHold';
 import { APP_GET_URL } from '@/lib/storeLinks';
 import { Button, Field, Modal, cx, inputCls, toast } from './ui';
 
-type Status = { email: string; workEmail: string | null; phone: string | null; mailChannel: string | null; kakaoLinked: boolean; people: number; admin: boolean };
+type Status = { email: string; workEmail: string | null; phone: string | null; mailChannel: string | null; kakaoLinked: boolean; people: number; admin: boolean; noPassword?: boolean };
 
 /**
  * V15 첫 로그인 안내 → V32 3: 회사를 만든 사람에게만(초대 직원은 안 뜸) ③ 연락 채널 → ④ 동료 초대(팀) → 알림 켜기. 각 단계 [나중에] 가능
@@ -116,6 +116,7 @@ export function Onboarding() {
           <p className="text-sm text-ink-2">마감·회의 시간에 맞춰 알림을 보내 드립니다.</p>
           <Button onClick={push} variant="secondary" className="w-full" data-testid="onboarding-push"><BellRing />이 기기에서 알림 켜기</Button>
           {!isNativeApp() && <p className="flex items-start gap-2 rounded-input bg-slate-50 p-3 text-sm text-ink-2"><Smartphone className="mt-0.5 size-4 shrink-0" />휴대폰에서는 워크인 앱(Android·iOS)을 설치하고 같은 계정으로 로그인하면 앱 알림을 받을 수 있습니다.</p>}
+          {st.data?.noPassword && <p className="rounded-input bg-slate-50 p-3 text-sm text-ink-2" data-testid="ob-make-password">아이폰 앱을 쓰려면 비밀번호 만들기 — 카카오·네이버·구글로 가입해 비밀번호가 없습니다. 아이폰 앱은 이메일·비밀번호로만 로그인하니 <a href="/settings#make-password" className="font-medium text-brand-700 underline">설정 › 계정</a>에서 비밀번호 만들기 메일을 받아 두세요.</p>}
         </>}
         <div className="flex justify-between gap-2">
           <Button variant="ghost" onClick={next} data-testid="onboarding-later">나중에</Button>

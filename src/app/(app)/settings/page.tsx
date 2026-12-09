@@ -516,6 +516,7 @@ function AccountSection() {
       <p className="mt-1 text-ink-2">내 업무, 일정, 댓글, 메시지를 파일(JSON)로 내려받을 수 있습니다.</p>
       <a href="/api/account/export" className="mt-2 inline-block rounded-input border border-line px-3 py-1.5 font-medium hover:bg-slate-50" data-testid="account-export">내 데이터 내려받기</a>
       <LinkedAccounts />
+      {ids.data && !ids.data.hasPassword && <MakePassword email={user.email} />}
       <AiConsentSetting />
       <LocationRights />
       <MarketingConsent />
@@ -557,6 +558,24 @@ function AccountSection() {
       )}
       </div>
     </section>
+  );
+}
+
+/** #266(데스크톱 12/09): 소셜로만 가입해 비밀번호가 없는 계정 — 아이폰 앱은 이메일 로그인만이라 비밀번호를 만들어 두는 길(내 메일로 링크) */
+function MakePassword({ email }: { email: string }) {
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function send() {
+    setBusy(true);
+    try { const r = await api('/api/auth/password-mail', { body: { email } }); setMsg(r.devLink ? `${r.message} (개발용: ${r.devLink})` : r.message); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+  }
+  return (
+    <div id="make-password" className="mt-4 scroll-mt-20 rounded-input border border-line p-3" data-testid="make-password">
+      <b className="font-medium">아이폰 앱을 쓰려면 비밀번호 만들기</b>
+      <p className="mt-0.5 text-xs text-ink-3">카카오·네이버·구글로 가입해 비밀번호가 없습니다. 아이폰 앱은 이메일과 비밀번호로만 로그인합니다 — 내 메일({email})로 비밀번호 만들기 링크를 보냅니다. 소셜 로그인도 그대로 됩니다.</p>
+      {msg ? <p className="mt-2 text-xs text-ink-2" role="status" data-testid="make-password-msg">{msg}</p>
+        : <Button size="sm" variant="secondary" className="mt-2" onClick={send} disabled={busy} data-testid="make-password-send">비밀번호 만들기 메일 받기</Button>}
+    </div>
   );
 }
 

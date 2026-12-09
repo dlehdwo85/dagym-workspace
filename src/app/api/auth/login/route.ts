@@ -29,7 +29,7 @@ export const POST = handler(async ({ req }) => {
     from users u join tenants t on t.id = u.tenant where lower(u.email) = ${i.email}`;
   const ok = u ? await verifyPassword(i.password, u.password_hash) : false;
   if (!u || !ok) {
-    await audit(sql, null, 'auth.login_failed', 'user', u?.id ?? null, { email: i.email }, ip);
+    await audit(sql, null, 'auth.login_failed', 'user', u?.id ?? null, { email: i.email, client: i.client, ...(u && !u.password_hash ? { noPassword: true } : {}) }, ip);
     throw new HttpError(401, 'invalid_credentials', '이메일 또는 비밀번호가 올바르지 않습니다');
   }
   if (u.status !== 'active') {
