@@ -697,18 +697,25 @@ async function refineDraft(c: any, d: Draft, brand: any, opt: { keepTitle?: bool
   let hooks = d.hooks;
   const cur = Q.hookOf(c.kind, title, body, script); const curScore = cur ? Q.scoreHook(cur, rules, kw, mode) : null;
   if (cur && curScore && !curScore.pass && hooks.length && !(c.kind === 'blog' && opt.keepTitle)) {
-    let best = hooks.find((h) => h !== cur && Q.scoreHook(h, rules, kw, mode).pass);
+    // #272 ⑤(데스크톱 12/09: 바꾼 훅 '점검은 누가, 얼마나 자주 오나요?'가 표지 큰 글이 되어 제목 '네 가지 질문'·목록과 다른 이야기): 통과한 후보 중 제목과 같은 이야기 먼저
+    const CT = await import('./mktCardText'); const passed = (hs: string[]) => hs.filter((h) => h !== cur && Q.scoreHook(h, rules, kw, mode).pass);
+    const pick = (hs: string[]) => { const ok = passed(hs); return ok.find((h) => CT.onTopic(h, title)) ?? ok[0]; };
+    let best = pick(hooks);
     if (!best) {
       const why = [...curScore.fails, ...(curScore.notes ?? []), ...Object.entries(curScore.parts).filter(([, v]) => !v).map(([k]) => ({ front: '앞부분이 흐림', specific: '구체성(숫자·장면) 없음', stakes: '걸린 것(손해·변화) 없음', callout: '대상 호명 없음', curiosity: '궁금증 없음', offer: '제안(무엇을 주는지) 없음' } as Record<string, string>)[k])].join(', ');
       const more = await rewriteHooks(c, brand, cur, hooks, why).catch(() => [] as string[]);
-      if (more.length) { hooks = more; best = more.find((h) => Q.scoreHook(h, rules, kw, mode).pass); }
+      if (more.length) { hooks = more; best = pick(more); }
     }
     if (best) {
       if (c.kind === 'blog') title = best;
-      else { if (body.includes(cur)) body = body.replace(cur, () => best!); if (video && script.length) script[0] = best; }
-      notes.push(`약한 훅(${curScore.score}점)을 바꿈: '${[...cur].slice(0, 30).join('')}' → '${[...best].slice(0, 30).join('')}'`);
+      else { // #272 ④: 다음 줄이 '그런데·하지만…'으로 시작하면 예전 첫 줄을 둘째 줄로 남김(이음말이 가리킬 앞 문장)
+        const sw = CT.swapHook(body, cur, best); body = sw.body; if (video && script.length) script[0] = best;
+        if (sw.kept) notes.push('다음 줄이 이음말로 시작해 예전 첫 줄을 둘째 줄로 남김');
+      }
+      notes.push(`약한 훅(${curScore.score}점)을 바꿈: '${[...cur].slice(0, 30).join('')}' → '${[...best].slice(0, 30).join('')}'${CT.onTopic(best, title) ? '' : ' (제목과 겹치는 낱말 없음 — 표지 큰 글 확인)'}`);
     } else notes.push(`훅 후보가 모두 약함(${curScore.score}점) — 다른 훅으로 수정 요청해 주세요`);
   }
+  { const t = (await import('./mktCardText')).tightLists(body); if (t !== body) { body = t; notes.push('번호 목록 사이 빈 줄을 맞춤'); } } // #272 ④ 번호 목록 3과 4 사이만 빈 줄
   const rep = Q.qualityReport({ channel: c.channel, kind: c.kind, title, body, hooks, script, keywords: kw, mainKeyword: d.keyword || null, subKeywords: d.subKeywords, persona: d.persona, voice: brand?.voice, cross: c.cross_channels ?? [], mode }, rules);
   return { title: Q.stripDecor(title), body: Q.stripDecor(rep.body), script, report: { ...rep.report, notes }, errors: rep.report.channel.filter((x) => x.level === 'error').map((x) => x.msg), timing: rep.report.timing ? Q.timingText(rep.report.timing) : '' };
 }

@@ -1,0 +1,45 @@
+// #272(데스크톱 12/09 본사 피드 시안 89f24edd 검수 ①~⑤): 카드 글·게시 글 다듬기 규칙 — 그리기·AI 없이 규칙만 확인(그림 모양은 운영에서 데스크톱 확인)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+const T = await import('../../src/lib/mktCardText.ts');
+
+test('①② 목록이 아닌 문장은 번호 칸 없이 한 덩어리 · 목록일 때만 번호 칸(네 칸까지 한 장에)', () => {
+  const a = T.quotePlan('운영 단계와 본사 부서를 묻습니다. 점검 주기와 시설 범위도 봅니다. 답이 구체적인지 봅니다.');
+  assert.equal(a.list, false); assert.deepEqual(a.items, []);
+  assert.equal(a.lead, '운영 단계와 본사 부서를 묻습니다. 점검 주기와 시설 범위도 봅니다. 답이 구체적인지 봅니다.');
+  const b = T.quotePlan('네 가지만 물어보세요.\n1. 운영 단계\n2. 본사 부서\n3. 점검 주기\n4. 시설 범위');
+  assert.equal(b.list, true); assert.equal(b.lead, '네 가지만 물어보세요.'); assert.deepEqual(b.items, ['운영 단계', '본사 부서', '점검 주기', '시설 범위']);
+  const c = T.quotePlan('1. 운영 단계 2. 본사 부서 3. 점검 주기'); // 한 줄에 번호 셋
+  assert.deepEqual(c.items, ['운영 단계', '본사 부서', '점검 주기']);
+  const d = T.quotePlan('하나만 적었습니다.\n1. 운영 단계'); // 번호 줄 하나 = 목록 아님
+  assert.equal(d.list, false);
+});
+
+test('③ 머리 줄: 키트 머리줄에 브랜드 이름이 있으면 작은 이름을 또 안 찍음', () => {
+  assert.deepEqual(T.headPair('ACME 주식회사 시험', '시험'), { big: 'ACME 주식회사 시험', small: '' });
+  assert.deepEqual(T.headPair('운영 기록', '시험'), { big: '운영 기록', small: '시험' });
+  assert.deepEqual(T.headPair('', '시험'), { big: '시험', small: '' });
+});
+
+test('④ 훅을 바꿀 때 다음 줄이 이음말이면 예전 첫 줄을 둘째 줄로 남김 · 아니면 바꿔 넣기만', () => {
+  const body = '제안서마다 전문 운영이라고 적혀 있습니다.\n그런데 회의에서 나오는 질문은 다릅니다.\n\n1. 운영 단계';
+  const r = T.swapHook(body, '제안서마다 전문 운영이라고 적혀 있습니다.', '제안서 네 장, 무엇부터 비교할까요?');
+  assert.equal(r.kept, true);
+  assert.ok(r.body.startsWith('제안서 네 장, 무엇부터 비교할까요?\n제안서마다 전문 운영이라고 적혀 있습니다.\n그런데'));
+  const s = T.swapHook('예전 훅입니다.\n회의에서 나오는 질문은 다릅니다.', '예전 훅입니다.', '새 훅');
+  assert.equal(s.kept, false); assert.equal(s.body, '새 훅\n회의에서 나오는 질문은 다릅니다.');
+  assert.equal(T.swapHook('본문', '없는 줄', '새 훅').body, '본문');
+});
+
+test('④ 번호 목록 사이 빈 줄: 섞여 있으면 뺌 · 모두 띄웠거나 모두 붙었으면 그대로', () => {
+  assert.equal(T.tightLists('앞\n1. 가\n2. 나\n3. 다\n\n4. 라\n\n끝'), '앞\n1. 가\n2. 나\n3. 다\n4. 라\n\n끝');
+  const spaced = '1. 가\n\n2. 나\n\n3. 다'; assert.equal(T.tightLists(spaced), spaced);
+  const tight = '1. 가\n2. 나'; assert.equal(T.tightLists(tight), tight);
+  assert.equal(T.tightLists('문단 하나\n\n문단 둘'), '문단 하나\n\n문단 둘');
+});
+
+test('⑤ 훅이 글 제목과 같은 이야기인지', () => {
+  assert.equal(T.onTopic('점검은 누가, 얼마나 자주 오나요?', '제안서 비교, 네 가지 질문이면 됩니다'), false);
+  assert.equal(T.onTopic('제안서 네 장, 무엇부터 비교할까요?', '제안서 비교, 네 가지 질문이면 됩니다'), true);
+  assert.equal(T.onTopic('질문 네 개로 고르는 법', '[시험] 제안서 비교, 네 가지 질문이면 됩니다'), true); // '질문'·'질문이면'
+});

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import * as D from './mktCarouselDraw';
 import { EDIT_MODEL_IDS } from './mktEditModels';
 import { repeats } from './mktText';
+import { headPair, quotePlan, splitSentences } from './mktCardText';
 export { repeats };
 
 /**
@@ -594,23 +595,16 @@ export function panelTokens(kit: Kit) {
   return { navy, accent, light: mix(navy, '#FFFFFF', 0.95), mutedD: mix(navy, '#FFFFFF', 0.7), mutedL: mix(navy, '#FFFFFF', 0.33), border: mix(navy, '#FFFFFF', 0.84), cardD: mix(navy, '#FFFFFF', 0.08), pill: mix(accent, '#FFFFFF', 0.5) };
 }
 type PT = ReturnType<typeof panelTokens>;
-/** 머리줄: 큰 이름(키트 머리줄) + 작은 이름(브랜드, 다를 때) · 오른쪽 'NN / NN' */
+/** 머리줄: 큰 이름(키트 머리줄) + 작은 이름(브랜드 — #272 ③ 머리줄에 이미 들어 있으면 안 찍음: 'DAGYM 주식회사 다짐 다짐') · 오른쪽 'NN / NN' */
 function panelHead(kit: Kit, brand: string, t: PT, onDark: boolean, page: string) {
-  const big = kit.header || brand; const small = brand && brand !== big ? brand : '';
+  const { big, small } = headPair(kit.header, brand);
   return h({ width: W - PP * 2, justifyContent: 'space-between', alignItems: 'center' }, [
     h({ alignItems: 'baseline', columnGap: 14 }, [h({ fontSize: 34, fontWeight: D.SW, letterSpacing: 1, color: onDark ? '#FFFFFF' : t.navy }, big), small ? h({ fontSize: 26, color: onDark ? t.mutedD : t.mutedL }, small) : null].filter(Boolean)),
     h({ fontSize: 26, fontWeight: D.SW, letterSpacing: 2, color: onDark ? t.mutedD : t.mutedL }, page)]);
 }
 /** 데스크톱 12/09 확인용 시안(번호 목록 '1. … 2. …'이 장에서 '1.'·'2.'만 남음): 숫자 뒤 마침표에서는 나누지 않고, 번호·기호만 남은 조각은 다음 문장에 붙임 */
-export const LIST_MARK = /^(?:\d{1,2}[.)]|[①-⑳]|[가-하][.)]|[-•·▪]|첫째|둘째|셋째|넷째|다섯째)[,.]?$/;
-export const sentencesOf = (s: string) => {
-  const out: string[] = [];
-  for (const x of s.split(/(?<=[^\d\s][.?!。])\s+|\n+/).map((y) => y.trim()).filter(Boolean)) {
-    if (out.length && LIST_MARK.test(out[out.length - 1])) out[out.length - 1] = `${out[out.length - 1]} ${x}`; else out.push(x);
-  }
-  return out;
-};
-/** 2장부터 한 장: photo = 큰 제목 + 둥근 사진 칸 + 설명 · quote = 큰 제목(#271 말풍선 상자 없앰) + 한 문장 + 번호 카드(나머지 문장) · compare = 두 칸 비교 + VS · cta = 큰 포인트 색 제목 + 문장 + 3칸 + 진한 문의 띠 */
+export const sentencesOf = splitSentences; // #272 규칙은 mktCardText 한 곳에
+/** 2장부터 한 장: photo = 큰 제목 + 둥근 사진 칸 + 설명 · quote = 큰 제목(#271 말풍선 상자 없앰) + 본문(#272 목록일 때만 번호 칸, 세로 가운데) · compare = 두 칸 비교 + VS · cta = 큰 포인트 색 제목 + 문장 + 3칸 + 진한 문의 띠 */
 export type PanelPage = { kind: 'photo' | 'quote' | 'compare' | 'cta'; tone: 'light' | 'dark'; page: string; title: string; body: string; photo: Buffer | null; left?: string; right?: string; points?: string[];
   /** #235 사진 대신 화면 캡처(기기 틀째 사진 칸에) */ screen?: Buffer | null };
 export async function renderPanelPage(p0: PanelPage, o: { kit: Kit; brand: string; font: Buffer | null; H?: number }): Promise<Buffer> {
@@ -634,22 +628,23 @@ export async function renderPanelPage(p0: PanelPage, o: { kit: Kit; brand: strin
     el = (fam) => root(H, [head, abs({ left: PP, right: PP, top, flexDirection: 'column' }, [titleEl(T.text, T.size, fg, fam, { lh: 1.22 })]),
       B ? abs({ left: PP, right: PP, bottom: PP, flexDirection: 'column' }, [para(B, muted, 400, 1.5)]) : null]);
   } else if (p.kind === 'quote') {
-    const ss = sentencesOf(p.body); const lead = ss[0] ?? ''; const rest = ss.slice(1, 3);
-    const Q = fitB(p.title, w, 3, 80, 46); const L = lead ? fitB(lead, w, 3, rest.length ? 48 : 52, 32) : null;
-    const cw = rest.length > 1 ? Math.floor((w - 24) / 2) : w; const R = rest.map((r) => fit(r, cw - 72, 3, 40, 26));
-    const card = onDark ? t.cardD : '#FFFFFF';
-    // 12/03 눈 검수: 번호 카드가 없으면 제목·짧은 선·한 문장을 한 덩어리로 세로 가운데에(가운데가 크게 비지 않게)
-    const solo = !R.length;
+    // #272 ①②(데스크톱 12/09 89f24edd: 첫 문장을 부제로 떼고 나머지 두 문장에 번호 상자 1·2 → 목록이 아닌 문장에 번호, '네 가지'가 2+2로 갈림, 제목과 아래 상자 사이 절반이 빈 칸):
+    //  본문이 목록(번호·기호 줄 2개 이상)일 때만 번호 줄(최대 4칸, 위아래로) · 아니면 문장 그대로 한 덩어리 · 제목·본문 전체를 세로 가운데에
+    const plan = quotePlan(p.body);
+    const one = !plan.list && plan.lead && splitSentences(plan.lead).length <= 1 && [...plan.lead].length <= 40; // 한 문장이면 예전처럼 굵게 크게
+    const Q = fitB(p.title, w, plan.list ? 2 : 3, plan.list ? 72 : 80, 46);
+    const L = !plan.lead ? null : plan.list ? fitB(plan.lead, w, 2, 38, 28, { bold: false }) : one ? fitB(plan.lead, w, 3, 52, 32) : fitB(plan.lead, w, 6, 46, 30, { bold: false });
+    const iw = w - 64 - 56 - 28; const I = plan.items.map((r) => fitB(r, iw, 2, plan.items.length > 3 ? 36 : 42, 26));
+    const card = onDark ? t.cardD : '#FFFFFF'; const bar = onDark ? t.pill : t.accent;
     el = (fam) => root(H, [head,
-      abs({ left: PP, right: PP, top, ...(solo ? { bottom: PP + 40, justifyContent: 'center' } : {}), flexDirection: 'column' }, [
+      abs({ left: PP, right: PP, top, bottom: PP + 24, justifyContent: 'center', flexDirection: 'column' }, [
         // #271 (다) 대표 12/09 레퍼런스 대조: 제목을 단추 모양 말풍선 상자에 넣지 않고 큰 제목만(위 짧은 포인트 색 막대)
-        h({ width: 72, height: 8, borderRadius: 4, background: onDark ? t.pill : t.accent, marginBottom: 36 }, ''),
+        h({ width: 72, height: 8, borderRadius: 4, background: bar, marginBottom: 36 }, ''),
         h({ flexDirection: 'column' }, [titleEl(Q.text, Q.size, fg, fam, { lh: 1.22 })]),
-        L && R.length ? h({ marginTop: 64, flexDirection: 'column' }, [titleEl(L.text, L.size, fg, fam, { lh: 1.4 })]) : null,
-        L && solo ? h({ marginTop: 72, width: 96, height: 6, borderRadius: 3, background: onDark ? t.pill : t.accent }, '') : null,
-        L && solo ? h({ marginTop: 40, flexDirection: 'column' }, [titleEl(L.text, L.size, fg, fam, { lh: 1.4 })]) : null].filter(Boolean)),
-      R.length ? abs({ left: PP, right: PP, bottom: PP, columnGap: 24 }, R.map((r, i) => h({ width: cw, background: card, border: onDark ? 'none' : `2px solid ${t.border}`, borderRadius: 24, padding: '36px 36px 40px', flexDirection: 'column', rowGap: 18 }, [
-        h({ fontSize: 30, fontWeight: D.TW, color: onDark ? t.pill : t.accent }, String(i + 1)), titleEl(r.text, r.size, fg, fam, { lh: 1.3 })]))) : null]);
+        L && !plan.list ? h({ marginTop: 64, width: 96, height: 6, borderRadius: 3, background: bar }, '') : null,
+        L ? h({ marginTop: plan.list ? 32 : 40, flexDirection: 'column' }, [one ? titleEl(L.text, L.size, fg, fam, { lh: 1.4 }) : para(L, plan.list ? muted : fg, D.BW, 1.5)]) : null,
+        I.length ? h({ marginTop: 44, flexDirection: 'column', rowGap: 18 }, I.map((r, i) => h({ background: card, border: onDark ? 'none' : `2px solid ${t.border}`, borderRadius: 24, padding: '26px 32px', alignItems: 'center', columnGap: 28 }, [
+          h({ width: 56, fontSize: 34, fontWeight: D.TW, color: bar }, String(i + 1).padStart(2, '0')), h({ width: iw, flexDirection: 'column' }, [titleEl(r.text, r.size, fg, fam, { lh: 1.3 })])]))) : null].filter(Boolean))]);
   } else if (p.kind === 'compare') {
     const T = fitB(p.title, w, 2, 72, 46); const B = p.body ? fitB(p.body, w, 2, 32, 24, { bold: false }) : null;
     const cw = Math.floor((w - 24) / 2); const cardsTop = Math.round(top + T.lines * T.size * 1.2 + 56);
