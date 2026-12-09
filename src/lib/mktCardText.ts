@@ -155,19 +155,22 @@ export function countOf(title: string): number {
  * #277(데스크톱 12/10 ed03ae42 3판: 3장 '이 세 가지를 물으세요'+목록 3개인데 표지 '질문 넷'·5장 요약 '네 가지'·게시 글 질문 4개):
  * 장 목록이 제목 개수보다 적으면 게시 글에서 그 목록(번호·기호 줄 또는 물음표 줄이 이어진 묶음, 장 칸과 겹치는 것)을 찾아 제목 개수만큼 되살림.
  * 못 찾으면 null(그때는 그리기에서 제목 숫자를 칸 수로 맞춤).
+ * #278(데스크톱 12/10 4판: 4장 '다짐은 이렇게 답합니다' 답 3개 — 질문은 넷): 제목에 개수가 없는 목록 장은 want(글 전체 개수 = 표지·다른 장 제목의 개수)로 같은 방법을 씀.
  */
-export function restoreList(title: string, pageBody: string, postBody: string): string | null {
-  const n = countOf(title); if (n < 2 || !postBody) return null;
+export function restoreList(title: string, pageBody: string, postBody: string, want = 0): string | null {
+  const n = Math.min(Math.max(countOf(title), want), 6); if (n < 2 || !postBody) return null;
   const plan = quotePlan(pageBody, 9); if (!plan.list || plan.items.length >= n) return null;
   const lines = postBody.split('\n').map((l) => l.trim());
   const kinds = lines.map((l) => (ITEM_MARK.test(l) && l.replace(ITEM_MARK, '').trim().length >= 2 ? 'item' : /[?？]\s*$/.test(l) && [...l].length <= 60 ? 'ask' : ''));
   const runs: string[][] = [];
+  // 개수 없는 장(want): 질문 줄 묶음은 질문 장에만 · 장 칸이 모두 그 묶음에 있어야(답 장에 질문을 채우지 않게)
+  const loose = countOf(title) < 2; const asks = plan.items.every((it) => /[?？]\s*$/.test(it));
   for (let i = 0; i < lines.length;) {
     const k = kinds[i]; if (!k) { i++; continue; }
     const run: string[] = []; while (i < lines.length && (kinds[i] === k || (!lines[i] && kinds[i + 1] === k))) { if (lines[i]) run.push(lines[i].replace(ITEM_MARK, '').trim()); i++; }
-    if (run.length >= n) runs.push(run);
+    if (run.length >= n && !(loose && k === 'ask' && !asks) && !(loose && run.some((x) => /[?？]\s*$/.test(x)) && !asks)) runs.push(run);
   }
-  const need = Math.min(plan.items.length, 2);
+  const need = loose ? plan.items.length : Math.min(plan.items.length, 2);
   const run = runs.find((r) => plan.items.filter((it) => r.some((x) => holds(it, x) || holds(x, it))).length >= need);
   if (!run) return null;
   return [plan.lead, ...run.slice(0, n).map((x, i) => `${i + 1}. ${x.replace(/#[^\s#]+/g, '').trim()}`)].filter(Boolean).join('\n');

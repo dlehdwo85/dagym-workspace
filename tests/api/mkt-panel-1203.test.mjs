@@ -222,12 +222,16 @@ test('#277 글 카드 장 목록이 제목 개수보다 적으면 게시 글 목
     values ('default', '제안서가 비슷할 때 던질 질문 넷', 'instagram', 'feed', now() + interval '3 days', 'pending', 1, ${ctx.ownerId}, true, now(), ${other}, ${sql.json({ passed: true, issues: [], pages: [
       { role: 'problem', title: '제안서가 다 비슷해 보일 때', body: '운영사마다 말이 비슷합니다.' },
       { role: 'solution', title: '이 네 가지를 물으세요', body: '1. 운영 단계와 본사 부서\n2. 점검 주기와 시설 범위\n3. 제안서 답이 구체적인지' },
+      { role: 'proof', title: '본사는 이렇게 답합니다', body: '1. 본사 부서가 단계마다 붙습니다\n2. 주 1회 점검 기록을 드립니다\n3. 교육은 본사 강사가 맡습니다' },
       { role: 'cta', title: '함께 비교해 보세요', body: '자료가 필요하면 댓글로 남겨 주세요.' }], card: CARD })}) returning id`;
-  await sql`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${c0.id}, 1, ${'제안서가 비슷할 때 던질 질문 넷\n제안서를 나란히 펴면 말이 다 같습니다.\n\n1. 운영 단계와 본사 부서는 어떻게 나뉘나요?\n2. 점검 주기와 시설 범위는요?\n3. 직원 교육은 누가 맡나요?\n4. 제안서 답이 구체적인지 보세요.'}, ${[]}, 'AI 자동 제작', ${ctx.ownerId})`;
+  await sql`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${c0.id}, 1, ${'제안서가 비슷할 때 던질 질문 넷\n제안서를 나란히 펴면 말이 다 같습니다.\n\n1. 운영 단계와 본사 부서는 어떻게 나뉘나요?\n2. 점검 주기와 시설 범위는요?\n3. 직원 교육은 누가 맡나요?\n4. 제안서 답이 구체적인지 보세요.\n\n본사는 이렇게 답합니다\n- 본사 부서가 단계마다 붙습니다\n- 주 1회 점검 기록을 드립니다\n- 교육은 본사 강사가 맡습니다\n- 독서실·GX까지 운영합니다'}, ${[]}, 'AI 자동 제작', ${ctx.ownerId})`;
   await ctx.owner.ok('POST', `/api/marketing/contents/${c0.id}/visual`, {});
   const a = await now(c0.id);
   const p = a.quality.pages.find((x) => /물으세요/.test(x.title));
   assert.equal(p.title, '이 네 가지를 물으세요', '제목 숫자를 내리지 않음');
   assert.equal(p.body.split('\n').filter((l) => /^\d\./.test(l)).length, 4, `목록 4칸으로 되살림 — ${p.body}`);
   assert.match(p.body, /직원 교육은 누가 맡나요/);
+  const q = a.quality.pages.find((x) => /답합니다/.test(x.title)); // #278 개수 없는 답 장도 글 전체 개수(넷)만큼
+  assert.equal(q.body.split('\n').filter((l) => /^\d\./.test(l)).length, 4, `답 목록 4칸 — ${q.body}`);
+  assert.match(q.body, /독서실·GX까지 운영합니다/);
 });

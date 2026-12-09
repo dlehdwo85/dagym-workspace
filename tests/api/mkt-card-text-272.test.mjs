@@ -72,4 +72,11 @@ test('#277 장 목록이 제목 개수보다 적으면 게시 글의 목록으�
   assert.equal(T.restoreList('이 네 가지를 물으세요', page, '목록 없는 글입니다.'), null);
   assert.equal(T.restoreList('이 세 가지를 물으세요', page, post), null, '이미 맞으면 그대로');
   assert.equal(T.restoreList('이 네 가지를 물으세요', page, '1. 가격\n2. 위치\n3. 주차\n4. 시간'), null, '겹치는 칸이 없는 다른 목록은 안 씀');
+  // #278 개수 없는 답 장: 글 전체 개수(want)만큼 게시 글의 답 목록으로 · 질문 목록은 답 장에 안 씀 · 장 칸이 모두 있어야
+  const ans = '1. 본사 부서가 단계마다 붙습니다\n2. 주 1회 점검 기록을 드립니다\n3. 교육은 본사 강사가 맡습니다';
+  const qa = post + '\n\n다짐은 이렇게 답합니다\n1. 본사 부서가 단계마다 붙습니다\n2. 주 1회 점검 기록을 드립니다\n3. 교육은 본사 강사가 맡습니다\n4. 독서실·GX까지 운영합니다';
+  assert.match(T.restoreList('다짐은 이렇게 답합니다', ans, qa, 4) ?? '', /\n4\. 독서실·GX까지 운영합니다$/);
+  assert.equal(T.restoreList('다짐은 이렇게 답합니다', ans, qa), null, 'want 없으면 그대로');
+  assert.equal(T.restoreList('다짐은 이렇게 답합니다', ans, post, 4), null, '질문 목록은 답 장에 안 씀');
+  assert.equal(T.restoreList('다짐은 이렇게 답합니다', '1. 본사 부서가 단계마다 붙습니다\n2. 전혀 다른 말입니다', qa, 4), null, '장 칸이 모두 있어야');
 });
