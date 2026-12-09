@@ -209,7 +209,7 @@ export async function refPhotos(c: Content, text: string, pool?: Pool, o: { fit?
     where tenant = ${c.tenant} and source = 'ai_ref' and deleted_at is null and meta->'gen'->>'ref' is not null group by 1`.catch(() => [])).map((r) => [r.ref, r.n]));
   const out: { id: string; title: string; caption: string; score: number; k: number }[] = [];
   for (const [k, r] of p.rows.entries()) {
-    if (r.source === 'ai_ref' || r.source === 'ai' || isCapture(r) || markedSkip(r.tags) || contentUnknown(r) || bodyPhoto(r) || !visionOk(r.vision)) continue;
+    if (r.source === 'ai_ref' || r.source === 'ai' || isCapture(r) || markedSkip(r.tags) || contentUnknown(r) || bodyPhoto(r) || !visionOk(r.vision) || refUnfit(r)) continue; // #281 ⓐ 자막 든 영상 장면·'확인필요'는 생성 참고·편집 원본으로 안 씀
     const v = r.vision as { kind?: string; faces?: boolean; promo?: boolean; quality?: string; people?: number; caption?: string };
     if (v.kind !== 'photo' || v.faces || v.promo || v.quality === 'poor' || blurryPhoto(r.vision)) continue;
     const mine = own.some((n) => photoHas(r, n));
@@ -247,6 +247,15 @@ export async function refPhotos(c: Content, text: string, pool?: Pool, o: { fit?
 export const photoPool = (c: Pick<Content, 'tenant' | 'id' | 'brand_id'>) => loadPool(c);
 /** #229 현장 참고 후보(회사 공통 + 부서·팀 현장 사진) — lookRefs 에 넘김 */
 export const lookPool = (c: Pick<Content, 'tenant' | 'id' | 'brand_id'>) => loadPool(c, { refs: true });
+/** #281(데스크톱 12/10 ed03ae42 ⓐ: 자막 든 영상 장면을 참고로 넘겨 생성 사진에 자막 상자가 그대로 따라 그려짐 — 13크레딧·붙은 사진 0장): 생성 참고 사진에서 뺌
+ *  · 태그 '확인필요'(사람이 아직 안 본 사진) · 영상 장면(영상에서 뽑은 장면·'영상 장면' 폴더)인데 글자가 보이거나(자막·화면 글) 설명에 자막이 있는 것 */
+const SUBTITLE_RE = /자막|subtitle/i;
+export const refUnfit = (r: { source?: string | null; folder?: string | null; tags?: string[] | null; vision?: unknown }) => {
+  if ((r.tags ?? []).some((t) => String(t).replace(/\s+/g, '') === '확인필요')) return true;
+  const v = visionOk(r.vision) ? r.vision : null;
+  const frame = r.source === 'video_frame' || /(^|\/)영상\s*장면/.test(r.folder ?? '');
+  return frame && (!v || v.text !== 'none' || SUBTITLE_RE.test(`${v.caption} ${v.scene} ${v.seen ?? ''} ${v.tags.join(' ')}`));
+};
 export type LookRef = { id: string; title: string; caption: string; scene: string; team: boolean; faces: import('./mktPhotos').FaceBox[] };
 /** 광고 참고에 써도 된다고 관리자가 표시한 사진(태그) — 시안에 그대로 쓰는 '광고사용'과 따로 */
 export const LOOK_TAG = '광고참고';
@@ -270,7 +279,7 @@ export async function lookRefs(c: Pick<Content, 'tenant' | 'id' | 'brand_id'>, l
     where tenant = ${c.tenant} and source = 'ai_ref' and deleted_at is null and meta->'gen'->>'look' is not null group by 1`.catch(() => [])).map((r) => [r.id, r.n]));
   const out: (LookRef & { score: number; k: number })[] = [];
   for (const [k, r] of p.rows.entries()) {
-    if (r.source === 'ai_ref' || r.source === 'ai' || isCapture(r) || markedSkip(r.tags) || contentUnknown(r) || bodyPhoto(r) || !visionOk(r.vision)) continue;
+    if (r.source === 'ai_ref' || r.source === 'ai' || isCapture(r) || markedSkip(r.tags) || contentUnknown(r) || bodyPhoto(r) || !visionOk(r.vision) || refUnfit(r)) continue;
     const v = r.vision as { kind?: string; faces?: boolean; promo?: boolean; quality?: string; people?: number; caption?: string; scene?: string };
     if (v.kind !== 'photo' || v.promo || v.quality === 'poor' || blurryPhoto(r.vision)) continue;
     const mine = own.some((n) => photoHas(r, n));

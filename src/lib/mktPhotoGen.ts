@@ -618,9 +618,9 @@ async function fallbackJob(c: Row, f: Fill, j: FillJob, why: string): Promise<tr
   const { facesToHide } = await import('./mktPhotos');
   let src: { id: string; caption: string; mask: import('./mktPhotos').FaceBox[]; team: boolean } | null = null;
   if (j.look) {
-    const [lf] = await sql<{ vision: any }[]>`select vision from library_files where id = ${j.look} and tenant = ${c.tenant} and deleted_at is null`;
+    const [lf] = await sql<{ vision: any; source: string | null; folder: string | null; tags: string[] | null }[]>`select vision, source, folder, tags from library_files where id = ${j.look} and tenant = ${c.tenant} and deleted_at is null`;
     const mask = lf?.vision?.faces ? facesToHide(lf.vision) : [];
-    if (lf && !(lf.vision?.faces && !mask.length)) src = { id: j.look, caption: lookCaption({ caption: String(lf.vision?.caption ?? ''), scene: String(lf.vision?.scene ?? '') }), mask, team: !!j.lookTeam };
+    if (lf && !V.refUnfit(lf) && !(lf.vision?.faces && !mask.length)) src = { id: j.look, caption: lookCaption({ caption: String(lf.vision?.caption ?? ''), scene: String(lf.vision?.scene ?? '') }), mask, team: !!j.lookTeam };
   }
   if (!src) {
     const L = lookIn([j.topic ?? '', title, ...place]);
@@ -682,8 +682,8 @@ async function pollFill(c: Row): Promise<Fill> {
           tags: ['AI 생성', ...(edit ? ['실사 편집'] : []), j.ref || scene ? '실사 참고' : '글로 생성', ...(scene ? ['새 장면'] : []), ...(lookOn ? ['현장 참고'] : []), '글자없음', ...(brand ? [brand] : [])], description: desc, aspect: aspectOf(c, j.slot),
           meta: { gen: { kind: 'fill', ref: j.ref, contentId: c.id, slot: j.slot, model, ...(edit ? { edit: true } : {}), ...(scene ? { scene: true } : {}), ...(j.tries ? { tries: j.tries } : {}),
             ...(lookOn ? { look: j.look, ...(j.lookTeam ? { lookTeam: true } : {}), ...(j.lookMask ? { lookMask: true } : {}) } : {}) } } });
-        await sql`insert into mkt_credit_ledger (tenant, content_id, version, kind, credits, note, created_by, title) values (${c.tenant}, ${c.id}, ${f.v}, 'generate_image', ${per},
-          ${`${scene ? '실제 시설 사진 참고 새 장면' : edit ? '실사 편집' : j.ref ? '실사 참고 생성' : lookOn ? '현장 사진 참고 생성' : '실사풍 생성'}(${where})${j.tries ? ' — 다시 만듦' : ''}`}, ${actor.id}, ${c.title})`;
+        const [led] = await sql<{ id: string }[]>`insert into mkt_credit_ledger (tenant, content_id, version, kind, credits, note, created_by, title) values (${c.tenant}, ${c.id}, ${f.v}, 'generate_image', ${per},
+          ${`${scene ? '실제 시설 사진 참고 새 장면' : edit ? '실사 편집' : j.ref ? '실사 참고 생성' : lookOn ? '현장 사진 참고 생성' : '실사풍 생성'}(${where})${j.tries ? ' — 다시 만듦' : ''}`}, ${actor.id}, ${c.title}) returning id`;
         // #227(대표 12/05 정정): 붙이기 전 자동 검사 — 글자·QR·로고 모양, 얼굴, 말이 안 되는 물체·구조, 앞쪽에 낀 손·물체, AI 티(매끈함·색 보정), 장면 다름
         //  #235: 걸리면 MAX_RETRY(1)번만 다시 만들고(걸린 사진은 자료실에 '쓰지않음'), 장면이 글과 다르면 다시 만들지 않음 ·
         //  끝까지 걸리면 붙이지 않고 칸을 비워 둠(작업 상태 failed · 까닭은 error)
@@ -693,6 +693,8 @@ async function pollFill(c: Row): Promise<Fill> {
           // #235(#234-1·6): 장면이 글과 다르면 다시 만들지 않음(같은 글로 또 다른 장면 — 크레딧만 듦) · 다시 만들기는 1번까지 · 끝까지 걸린 사진은 붙이지 않고 칸을 비워 둠(자료실에 '쓰지않음')
           const again = !ck.scene ? '장면이 글과 달라 다시 만들지 않음' : (j.tries ?? 0) < MAX_RETRY ? await retryJob(c, f, j, ck) : `다시 만들기는 ${MAX_RETRY}번까지`;
           await sql`update library_files set tags = array_append(array_remove(coalesce(tags, '{}'), '글자없음'), '쓰지않음'), description = ${`${desc} · 검사에 걸려 쓰지 않음: ${ck.why}`.slice(0, 300)} where id = ${g.id}`;
+          // #281(데스크톱 12/10 ⓑ 버린 사진에도 크레딧이 듦): 원장 줄에 '검사에 걸려 버림'을 붙여 원장에서도 구분
+          if (led) await sql`update mkt_credit_ledger set note = left(note || ' — 검사에 걸려 버림', 300) where id = ${led.id}`;
           j.rejected = [...(j.rejected ?? []), g.id]; j.check = ck.why;
           if (again !== true) { j.status = 'failed'; j.error = `검사에 걸려 붙이지 않음(칸은 비워 둠) — ${ck.why} · ${again}`.slice(0, 200); }
           continue;
@@ -998,7 +1000,10 @@ export async function fillView(u: SessionUser, c: { id: string; tenant: string; 
   const ai = Number(aiRow?.n ?? 0);
   const g = c.quality?.genCompare as GenCompare | undefined; const internals = seesInternals(u);
   const open = vis.by === 'server' && ['pending', 'changes'].includes(c.status);
-  return { status: f?.status ?? null, reason: f?.reason ?? null, total: f?.jobs?.length ?? 0, made: (f?.jobs ?? []).filter((j) => j.fileId).length, credits: f?.credits ?? null, by: f?.by ?? null,
+  // #281 ⓑ 검사에 걸려 버린 생성 사진 수·그 크레딧(크레딧은 들었음)
+  const rejected = (f?.jobs ?? []).reduce((n, j) => n + (j.rejected?.length ?? 0), 0);
+  const rejectedCredits = Math.round((f?.jobs ?? []).reduce((n, j) => n + (j.per ?? f?.per ?? 0) * (j.rejected?.length ?? 0), 0) * 10) / 10;
+  return { status: f?.status ?? null, reason: f?.reason ?? null, total: f?.jobs?.length ?? 0, made: (f?.jobs ?? []).filter((j) => j.fileId).length, credits: f?.credits ?? null, by: f?.by ?? null, rejected, rejectedCredits,
     empty, canStart: isAdmin(u) && !busy && empty > 0 && ['pending', 'changes'].includes(c.status),
     // #227 예전에 '다시 만들기 필요'로 붙은 칸(#235 부터는 새로 생기지 않음) · [생성 사진 빼고 다시 채우기]
     edit: f ? !!f.edit : !!(await ready())?.edit, flagged: (f?.jobs ?? []).filter((j) => j.flag && j.fileId).map((j) => ({ where: where(j.slot), why: j.flag! })), gens,

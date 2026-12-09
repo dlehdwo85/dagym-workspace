@@ -218,7 +218,7 @@ test('#227 ② [생성 사진 빼고 다시 채우기]: 관리자만 · 생성 �
   assert.equal(rej.length, 2); assert.ok(rej.every((x) => x.tags.includes('쓰지않음') && !x.tags.includes('다시 만들기 필요')), '걸린 사진은 모두 쓰지않음');
   assert.ok(rej.some((x) => x.meta.gen.check.fake === true) && rej.some((x) => x.meta.gen.check.old === true && x.meta.gen.check.accent === true));
   const led = await sql`select credits::float8 as credits, note from mkt_credit_ledger where content_id = ${id} and version = 4 and credits > 0 order by id`;
-  assert.deepEqual(led.map((l) => l.note.replace(/\(\d장\)/, '')), ['실사 편집', '실사 편집 — 다시 만듦'], JSON.stringify(led));
+  assert.deepEqual(led.map((l) => l.note.replace(/\(\d장\)/, '')), ['실사 편집 — 검사에 걸려 버림', '실사 편집 — 다시 만듦 — 검사에 걸려 버림'], JSON.stringify(led)); // #281 ⓑ 걸려 버린 사진의 크레딧 줄
   const d = await ctx.owner.ok('GET', `/api/marketing/contents/${id}`);
   assert.deepEqual([d.fill.status, d.fill.gens, d.fill.canRedo, d.fill.canStart], ['failed', 0, false, true], JSON.stringify(d.fill));
 

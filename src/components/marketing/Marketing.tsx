@@ -919,7 +919,7 @@ export function Calls() {
 type PhotoRow = { where: string; id: string | null; title: string | null; folder: string | null; space: string | null; scene: boolean; gen?: boolean; why: string; fix: string[]; face?: 'masked' | 'dropped'; small?: number; ref?: { id: string | null; title: string | null; kind: 'edit' | 'ref' | 'look'; team?: boolean; hidden?: boolean } };
 const SPACE_KO: Record<string, string> = { work: '업무 공간', sales: '영업 공간', marketing: '마케팅 공간' };
 /** 189차 빈 사진 칸 · 실사 참고 생성 상태(고객사엔 상태·까닭·장 수만, 우리 회사·슈퍼관리자는 detail) */
-type FillView = { status: string | null; reason: string | null; total: number; made: number; credits: number | null; by: string | null; empty: number; canStart: boolean; detail?: { model: string | null; error: string | null; jobs?: { where?: string; status: string; model: string | null; error: string | null; fallback?: { from: string; why: string; at: string } | null }[] };
+type FillView = { status: string | null; reason: string | null; total: number; made: number; credits: number | null; rejected?: number; rejectedCredits?: number; by: string | null; empty: number; canStart: boolean; detail?: { model: string | null; error: string | null; jobs?: { where?: string; status: string; model: string | null; error: string | null; fallback?: { from: string; why: string; at: string } | null }[] };
   edit?: boolean; flagged?: { where: string; why: string }[]; gens?: number; canRedo?: boolean; removed?: number; skip?: string;
   /** #260 지금 시안의 AI 사진 수·[사진 전부 새로]·워크인(화면 브랜드)·모델 비교 */ ai?: number; screen?: boolean; canRenew?: boolean; canCompare?: boolean; shots?: number; genModel?: string | null;
   compare?: { status: string; where: string; topic: string; credits: number | null; reason: string | null; refKind: string | null; ref?: string | null; items: { label: string; status: string; fileId: string | null; check: string | null; ok: boolean | null }[] } | null };
@@ -948,6 +948,8 @@ function FillBox({ id, f, onDone }: { id: string; f: FillView; onDone: () => voi
     <div className="rounded-input border border-line p-3 text-xs" data-testid="mkt-fill" data-status={f.status ?? ''}>
       <p className="text-ink-2"><b>빈 사진 칸 {f.empty}칸</b>{f.status ? ` · ${f.edit ? '실사 편집' : '실사 참고 생성'}: ${FILL_KO[f.status] ?? f.status}` : ''}{f.status === 'generating' ? ` (${f.made}/${f.total}장)` : ''}{f.status === 'done' ? ` ${f.made}장${f.credits ? ` · 크레딧 ${f.credits}` : ''}` : ''}</p>
       {f.reason && <p className="mt-0.5 text-ink-3" data-testid="mkt-fill-reason">{f.reason}</p>}
+      {/* #281 ⓑ 검사에 걸려 버린 생성 사진도 크레딧이 듦 */}
+      {!!f.rejected && <p className="mt-0.5 text-ink-3" data-testid="mkt-fill-rejected">검사에 걸려 버린 사진 {f.rejected}장{f.rejectedCredits ? ` · 크레딧 ${f.rejectedCredits}` : ''} (자료실에 &apos;쓰지않음&apos;으로 남음)</p>}
       {!!f.flagged?.length && <ul className="mt-1 space-y-0.5 rounded-input bg-amber-50 px-2 py-1.5 text-amber-900" data-testid="mkt-fill-flagged">
         <li className="font-semibold">다시 만들기 필요 {f.flagged.length}장 — 예전 방식으로 검사에 걸린 사진을 붙였습니다(확인 뒤 바꾸거나 다시 채우기)</li>
         {f.flagged.map((x, k) => <li key={k} className="break-words"><b>{x.where}</b> · {x.why}</li>)}</ul>}

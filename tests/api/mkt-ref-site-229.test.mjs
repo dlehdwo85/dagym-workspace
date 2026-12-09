@@ -270,14 +270,20 @@ test('#229 ② 제작의뢰실 참고 사진 칸: 이미지 의뢰만·볼 수 �
 
 // #280(데스크톱 12/10): 기본 새로 그리기 모델(Ideogram 4)이 'Generation failed' → 그 칸을 편집 모델(기본 Qwen 편집)로 현장 참고 사진을 넣어 한 번 다시 · 실패 까닭은 운영 화면 '자세히'에
 test('#280 Ideogram 실패 → 편집 모델(현장 참고 사진)로 다시 · 까닭 기록 · 편집 모델로도 안 되면 칸 실패와 까닭', async () => {
+  // #281 ⓐ(데스크톱 12/10 — 자막 든 영상 장면을 참고로 넘겨 자막 상자가 따라 그려짐): 글자 든 영상 장면·'확인필요' 사진은 '광고참고' 표시가 있어도 참고 사진에서 뺌
   const id = await slot(P.brand, '헬스장 운동 구역 새 소식');
   const c1 = await produce(id, '헬스장 운동 구역 새 소식');
   assert.ok(!c1.quality.visual.photoId, '빈 사진 칸');
+  const img = await normal();
+  const frame = await lib('헬스장 영상 장면 3.jpg', img, { folder: '마케팅/영상 장면', tags: ['광고참고'], vision: V({ caption: '헬스장 운동 구역, 아래에 한글 자막', scene: '바닥은 고무 매트다.', text: 'little' }) });
+  await sql`update library_files set source = 'video_frame' where id = ${frame}`;
+  const unsure = await lib('헬스장 운동 구역 사진.jpg', img, { tags: ['광고참고', '확인필요'], vision: V({ caption: '헬스장 운동 구역', scene: '바닥은 고무 매트다.' }) });
   await ctl({ hfReset: true, hfPolls: 1, hfMode: 'fail_ideogram', anthropicReset: true });
   const f1 = await act(id);
   assert.deepEqual([f1.status, f1.total], ['generating', 1], JSON.stringify(f1));
   const [j0] = (await fillOf(id)).jobs;
   assert.deepEqual([j0.model, j0.look, !!j0.gm], [IDEO, P.t1, false], '처음엔 Ideogram 4 + 현장 사진');
+  assert.ok(![frame, unsure].includes(j0.look), '자막 든 영상 장면·확인필요 사진은 참고로 안 씀');
   const f2 = await act(id, { action: 'check' }); // Ideogram 상태 = failed('Generation failed') → 편집 모델로 다시 보냄
   assert.equal(f2.status, 'generating', JSON.stringify(f2));
   const [j1] = (await fillOf(id)).jobs;
@@ -295,6 +301,7 @@ test('#280 Ideogram 실패 → 편집 모델(현장 참고 사진)로 다시 · 
   assert.equal(g.meta.gen.scene, true, '편집 모델로 만든 새 장면');
   const led = await sql`select note, credits from mkt_credit_ledger where content_id = ${id} and kind = 'generate_image' and credits > 0`;
   assert.equal(led.length, 1, `실패한 Ideogram 은 과금 기록 없음 · 편집 모델 1장만(0크레딧 시안 그리기 기록은 뺌) ${JSON.stringify(led)}`);
+  await sql`update library_files set deleted_at = now() where id = any(${[frame, unsure]}::uuid[])`; // 아래 시험에 안 섞이게
 
   // 같은 시설 종류 현장 사진이 없는 칸(시설 낱말 없음) → 넘기지 못함 · 까닭을 칸에 남김
   const id2 = await slot(P.brand, '이번 달 운영 안내');
@@ -339,4 +346,8 @@ test('#280 ③④ 원고의 장마다 사진 장면 한 줄 → 빈 칸 생성 �
   const row = f2.detail.jobs[0];
   assert.equal(row.status, 'failed', JSON.stringify(f2));
   assert.match(row.error, /장면 한 줄의 사물·행동이 안 보임/, JSON.stringify(row));
+  // #281 ⓑ 검사에 걸려 버린 사진도 크레딧이 듦 — 상세 창 숫자·원장 줄에 '검사에 걸려 버림'
+  assert.ok(f2.rejected >= 1 && f2.rejectedCredits > 0, JSON.stringify([f2.rejected, f2.rejectedCredits]));
+  const led = await sql`select note from mkt_credit_ledger where content_id = ${id} and kind = 'generate_image' and credits > 0`;
+  assert.ok(led.length >= 1 && led.every((l) => /검사에 걸려 버림$/.test(l.note)), JSON.stringify(led));
 });
