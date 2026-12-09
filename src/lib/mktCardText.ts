@@ -20,14 +20,37 @@ export function splitSentences(s: string): string[] {
   return out;
 }
 
+/** 문장 끝(마침표·물음표 등) 또는 서술 어미로 끝나는 줄 — 아니면 명사 조각('본사 5개 전문 부서 관리') */
+const ENDED = /[.?!…。]["'”’)]*$|(?:다|요|죠|까|네|니다|세요|시오|어요|아요)["'”’)]*$/;
+export const isFragment = (s: string) => !ENDED.test(s.trim());
 export type QuotePlan = { list: boolean; lead: string; items: string[] };
-/** 말풍선 장 본문 → 목록이면 (앞 문장 + 번호 칸들), 아니면 문장 그대로 한 덩어리 */
+/** 말풍선 장 본문 → 목록이면 (앞 문장 + 번호 칸들), 아니면 문장 그대로 한 덩어리
+ * #274 (b)(데스크톱 12/09 ed03ae42 4장: 줄 셋이 구두점 없이 '…8단계 본사 5개 전문 부서 관리 본사 운영 담당 매주 점검' 한 문단): 줄마다 짧은 명사 조각이면 목록으로,
+ * 섞여 있으면 조각 끝에 마침표를 붙여 잇기 */
 export function quotePlan(body: string, max = 4): QuotePlan {
   const ss = splitSentences(body).flatMap((s) => ((s.match(INLINE_MARKS) ?? []).length >= 2 ? s.split(/\s(?=\d{1,2}[.)]\s)/).map((x) => x.trim()).filter(Boolean) : [s]));
   const isItem = (s: string) => ITEM_MARK.test(s) && s.replace(ITEM_MARK, '').trim().length >= 2;
   const items = ss.filter(isItem).map((s) => s.replace(ITEM_MARK, '').trim());
   if (items.length >= 2) return { list: true, lead: ss.filter((s) => !isItem(s)).join(' ').trim(), items: items.slice(0, max) };
-  return { list: false, lead: ss.join(' ').trim(), items: [] };
+  if (ss.length >= 2 && ss.length <= max && ss.every((x) => isFragment(x) && [...x].length <= 32)) return { list: true, lead: '', items: ss };
+  return { list: false, lead: (ss.length >= 2 ? ss.map((x) => (isFragment(x) ? `${x}.` : x)) : ss).join(' ').trim(), items: [] };
+}
+
+/** #274 (a)(데스크톱 12/09 3장 제목 '이 네 가지를 물으세요'인데 목록 3개): 제목의 개수 말(두~다섯 가지·n가지·n개)을 실제 칸 수로 */
+const KO_NUM = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱'];
+export function fixCount(title: string, n: number): string {
+  if (n < 2 || n >= KO_NUM.length) return title;
+  return title.replace(/(한|두|세|네|다섯|여섯|일곱|\d{1,2})(\s*)(가지|개|단계|곳)/, (m, w, sp, unit) => {
+    const cur = /^\d+$/.test(w) ? Number(w) : KO_NUM.indexOf(w); if (cur === n || cur < 2) return m;
+    return `${/^\d+$/.test(w) ? String(n) : KO_NUM[n]}${sp}${unit}`;
+  });
+}
+
+/** #274 (c)(데스크톱 12/09 5장 제목 아래 '다짐' 한 낱말만): 행동 장 본문에서 브랜드·머리줄·연락처 띠와 같은 짧은 조각은 뺌 */
+export function ctaBodyParts(parts: string[], o: { brand: string; header: string; contact: string }): string[] {
+  const sq = (x: string) => x.replace(/[\s.,·:|!?]/g, '').toLowerCase();
+  const pool = [o.brand, o.header, o.contact].map(sq).filter(Boolean);
+  return parts.filter((z) => { const k = sq(z); if (!k) return false; if ([...k].length > 12) return true; return !pool.some((p) => p.includes(k) || k.includes(p)) && [...k].length > 3; });
 }
 
 const squash = (s: string) => s.replace(/\s+/g, '').toLowerCase();
@@ -40,12 +63,22 @@ export function headPair(header: string, brand: string): { big: string; small: s
 
 /** 앞 문장을 받는 이음말로 시작하는 줄 */
 export const CONNECTIVE = /^(?:그런데|하지만|그러나|그래서|그러니|그러니까|그럼|그러면|그렇다면|그렇지만|또한|게다가|반면|반면에|이처럼|이렇게|그래도|즉|따라서)(?=[\s,]|$)/;
-/** 훅 바꾸기: 첫 줄(cur)을 새 훅으로 — 바로 다음 글이 이음말로 시작하면 예전 첫 줄을 둘째 줄로 남겨 '그런데'가 붕 뜨지 않게. kept = 예전 줄을 남겼는지 */
+/** 앞 문장을 가리키는 말로 시작하는 줄(이·그·이런·그런·이렇게…) */
+const POINTER = /^(?:이|그|저|이런|그런|이렇게|그렇게|이것|그것|이건|그건|이게|그게|여기|거기|이때|그때|이 말|그 말)(?=[\s,]|$)/;
+/** 훅 바꾸기: 첫 줄(cur)을 새 훅으로 — 바로 다음 글이 앞 줄에 기대면 예전 첫 줄을 둘째 줄로 남김. kept = 예전 줄을 남겼는지
+ * #272 ④ 이음말('그런데·하지만…') · #274 (d)(데스크톱 12/09 ed03ae42: 둘째 줄 '체계적 관리, 전문 인력.'이 앞 문장 '제안서를 나란히 펴면 말이 다 같습니다' 없이 나옴):
+ *  가리키는 말('이런·그…')로 시작하거나 서술어 없는 명사 조각인 줄도 앞 줄에 기댐 */
+export function leansBack(line: string): boolean {
+  const l = line.trim().replace(/^["'“‘]/, ''); if (!l) return false;
+  if (CONNECTIVE.test(l) || POINTER.test(l)) return true;
+  // 마침표로 끝나는 서술어 없는 조각(목록·소제목·해시태그 줄은 아님)
+  return /[.]$/.test(l) && !ITEM_MARK.test(l) && !/^[#■□\[]/.test(l) && isFragment(l.replace(/[.]+$/, '')) && [...l].length <= 30;
+}
 export function swapHook(body: string, cur: string, best: string): { body: string; kept: boolean } {
   const at = body.indexOf(cur);
   if (at < 0) return { body, kept: false };
-  const next = body.slice(at + cur.length).replace(/^\s+/, '');
-  const kept = CONNECTIVE.test(next);
+  const next = (body.slice(at + cur.length).replace(/^\s+/, '').split('\n')[0] ?? '');
+  const kept = leansBack(next);
   return { body: `${body.slice(0, at)}${kept ? `${best}\n${cur}` : best}${body.slice(at + cur.length)}`, kept };
 }
 

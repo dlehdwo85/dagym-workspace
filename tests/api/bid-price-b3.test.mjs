@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { bootstrap, resetDb, startServer, testDb } from '../helpers.mjs';
-import { awardKind, priceRef, quantile } from '../../src/lib/sales/bidPriceCalc.ts';
+import { awardKind, fmtCount, fmtRate, industryOf, priceRef, quantile } from '../../src/lib/sales/bidPriceCalc.ts';
 
 let srv, ctx, sql;
 const day = (i) => new Date(Date.now() - (10 + i) * 864e5).toISOString();
@@ -50,7 +50,9 @@ test('상세 상자: 적격심사 — 같은 수요기관 4건뿐이라 같은 �
   assert.deepEqual([ref.n, ref.enough, ref.kind, ref.step], [12, true, 'qual', 'region']);
   assert.equal(ref.bidders.avg, 10.5); assert.deepEqual([ref.rate.min, ref.rate.max], [87.5, 89.15]);
   assert.ok(ref.range && ref.range.lo >= 86_000_000 && ref.range.hi <= 88_200_000 && ref.range.lo < ref.range.hi, JSON.stringify(ref.range));
-  assert.deepEqual(ref.assessed, { q25: 99.64, q75: 99.91 }); assert.equal(ref.lowerRate, 87.75);
+  assert.ok(Math.abs(ref.assessed.q25 - 99.638) < 0.0015 && Math.abs(ref.assessed.q75 - 99.913) < 0.0015, JSON.stringify(ref.assessed)); assert.equal(ref.lowerRate, 87.75);
+  assert.deepEqual([ref.industry, ref.industryUsed], ['시설관리·체육', true], '공고 이름 업종(체육시설 관리) = 근거 이름 업종(시설 관리)');
+  assert.ok(ref.period && ref.period.from < ref.period.to, '쌓인 자료 기간');
   assert.equal(ref.samples.length, 5); assert.match(ref.samples[0].url, /bidPbancNo=R26BK00B3000&bidPbancOrd=000/);
   assert.match(ref.line, /^비슷한 공고 평균 참가 11곳 · 낙찰률 [\d.]+~[\d.]+%$/);
 });
@@ -67,7 +69,26 @@ test('협상은 분포만(자료 부족 3건) · 추정가격 없으면 범위 �
 test('카드 한 줄: 근거 10건 넘는 공고만 · 입찰 기능을 끈 회사는 403', async () => {
   const { lines } = await ctx.owner.ok('GET', '/api/sales/bid-price?ids=b3-qual,b3-nego,b3-noamt,b3-kapt');
   assert.deepEqual(Object.keys(lines).sort(), ['b3-noamt', 'b3-qual']);
+  // 데스크톱 12/09 (f): 카드 한 줄과 상세 상자는 같은 계산 — 카드에 줄이 있으면 상자도 '충분', 줄 글자도 같음
+  for (const id of ['b3-qual', 'b3-nego', 'b3-noamt']) { const { ref } = await ctx.owner.ok('GET', `/api/sales/bid-price?id=${id}`); assert.equal(lines[id] ?? null, ref.enough ? ref.line : null, id); }
   const [t] = await sql`select tenant from users where email = 'ceo@dagym.test'`;
   await sql`update tenants set sales_bids = false where id = ${t.tenant}`;
   try { assert.equal((await ctx.owner.req('GET', '/api/sales/bid-price?ids=b3-qual')).status, 403); } finally { await sql`update tenants set sales_bids = null where id = ${t.tenant}`; }
+});
+
+test('데스크톱 12/09: 소수 3자리·쉼표 · 업종 단계 · 쌓인 자료 기간 · 낙찰 방식 빈 결과 수', () => {
+  assert.deepEqual([fmtRate(88), fmtRate(87.9954), fmtRate(87.8), fmtRate(88.1204)], ['88', '87.995', '87.8', '88.12']);
+  assert.deepEqual([fmtCount(1247.8), fmtCount(5)], ['1,248', '5']);
+  assert.deepEqual(industryOf('○○아파트 청소 용역'), ['청소']); assert.deepEqual(industryOf('전기·기계 안전관리 위탁'), ['전기', '기계']); assert.deepEqual(industryOf('물품 구매'), []);
+  const r = (i, title, extra = {}) => ({ cat: '용역', title, award_method: '적격심사', bidders: 1200 + i, estimated_amount: 1e8, winner_amount: 8.8e7, winner_rate: 87.9 + i * 0.011, opened_at: `2026-12-0${8 + (i % 2)}T01:00:00Z`, ...extra });
+  const t = { cat: '용역', method: '적격심사', amount: 1e8, region: null, agency: null, title: '○○아파트 청소 용역' };
+  const mixed = [...Array.from({ length: 10 }, (_, i) => r(i, `시청 청소 용역 ${i}`)), ...Array.from({ length: 10 }, (_, i) => r(i, `전기·기계 안전관리 위탁 ${i}`))];
+  const a = priceRef(t, mixed);
+  assert.deepEqual([a.n, a.industryUsed, a.industry], [10, true, '청소']); assert.ok(a.samples.every((x) => /청소/.test(x.title)), '근거에 전기·기계가 섞이지 않음');
+  assert.match(a.line, /^비슷한 공고 평균 참가 1,205곳 · 낙찰률 87\.9\d\d?~87\.9\d\d?%$/, a.line);
+  assert.deepEqual(a.period, { from: '2026-12-08', to: '2026-12-09', n: 20 });
+  const b = priceRef(t, [...mixed.slice(0, 5), ...mixed.slice(10)]);
+  assert.deepEqual([b.n, b.industryUsed, b.industry, b.industryN], [15, false, '청소', 5], '같은 업종 5건뿐 → 업종 구분 없이(화면에 밝힘)');
+  const c = priceRef({ ...t, method: '수의계약' }, mixed.map((x) => ({ ...x, award_method: null })));
+  assert.deepEqual([c.n, c.kind, c.noMethod, c.methodText], [0, 'other', 20, '수의계약']); assert.match(c.rangeWhy, /낙찰 방식이 비어 있는 20건은 비교에서 뺐습니다/);
 });

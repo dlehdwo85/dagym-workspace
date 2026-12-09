@@ -2,7 +2,7 @@ import { z } from 'zod';
 import * as D from './mktCarouselDraw';
 import { EDIT_MODEL_IDS } from './mktEditModels';
 import { repeats } from './mktText';
-import { headPair, quotePlan, splitSentences } from './mktCardText';
+import { ctaBodyParts, fixCount, headPair, quotePlan, splitSentences } from './mktCardText';
 export { repeats };
 
 /**
@@ -664,7 +664,7 @@ export async function renderPanelPage(p0: PanelPage, o: { kit: Kit; brand: strin
     //  본문이 목록(번호·기호 줄 2개 이상)일 때만 번호 줄(최대 4칸, 위아래로) · 아니면 문장 그대로 한 덩어리 · 제목·본문 전체를 세로 가운데에
     const plan = quotePlan(p.body);
     const one = !plan.list && plan.lead && splitSentences(plan.lead).length <= 1 && [...plan.lead].length <= 40; // 한 문장이면 예전처럼 굵게 크게
-    const Q = fitB(p.title, w, plan.list ? 2 : 3, plan.list ? 72 : 80, 46);
+    const Q = fitB(plan.list ? fixCount(p.title, plan.items.length) : p.title, w, plan.list ? 2 : 3, plan.list ? 72 : 80, 46); // #274 (a) 제목 '네 가지'인데 칸 3개 → '세 가지'
     const L = !plan.lead ? null : plan.list ? fitB(plan.lead, w, 2, 38, 28, { bold: false }) : one ? fitB(plan.lead, w, 3, 52, 32) : fitB(plan.lead, w, 6, 46, 30, { bold: false });
     const iw = w - 64 - 56 - 28; const I = plan.items.map((r) => fitB(r, iw, 2, plan.items.length > 3 ? 36 : 42, 26));
     const card = onDark ? t.cardD : '#FFFFFF'; const bar = onDark ? t.pill : t.accent;
@@ -692,7 +692,7 @@ export async function renderPanelPage(p0: PanelPage, o: { kit: Kit; brand: strin
     const parts = kit.contact.split(/\s*[·|]\s*/).map((x) => x.trim()).filter(Boolean);
     const digits = parts.map((x) => x.replace(/\D/g, '')).filter((d) => d.length >= 7);
     const isContact = (z: string) => { const d = z.replace(/\D/g, ''); return digits.some((x) => d.includes(x)) || (!!parts[0] && [...parts[0]].length >= 4 && z.includes(parts[0])); };
-    const bodyText = sentencesOf(p.body).filter((z) => !isContact(z)).join(' ');
+    const bodyText = ctaBodyParts(sentencesOf(p.body).filter((z) => !isContact(z)), { brand, header: kit.header, contact: kit.contact }).join(' '); // #274 (c) '다짐' 한 낱말만 남지 않게
     const T = fitB(p.title, w, 2, 104, 56); const B = bodyText ? fitB(bodyText, w, 3, 44, 30) : null;
     const pts = p.points.slice(0, 3); const cw = pts.length ? Math.floor((w - 20 * (pts.length - 1)) / pts.length) : w;
     // 12/03 로컬 C1: 요점 칸 글은 2줄 안에서만(넘쳐 칸 밖으로 나가지 않게) · 칸 높이는 셋 다 같게

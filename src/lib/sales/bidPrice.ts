@@ -13,7 +13,7 @@ const pick = (r: Record<string, unknown>, ...ks: string[]) => { for (const k of 
 export function targetOf(row: Record<string, unknown>): Target | null {
   if (String(row?.source_type ?? '') !== 'g2b_bid') return null;
   const cat = pick(row, 'bid_category', 'notice_type'); if (!cat || !CATS.includes(cat)) return null;
-  return { cat, method: pick(row, 'award_method'), amount: pick(row, 'estimated_amount', 'presumed_price', 'budget_amount'), region: pick(row, 'region'), agency: pick(row, 'demand_agency', 'issuer') };
+  return { cat, method: pick(row, 'award_method'), amount: pick(row, 'estimated_amount', 'presumed_price', 'budget_amount'), region: pick(row, 'region'), agency: pick(row, 'demand_agency', 'issuer'), title: pick(row, 'title', 'notice_title', 'bid_name') };
 }
 
 /** 최근 3년 · 참가 2곳 이상 · 낙찰률 있음 · 분류가 섞인 예전 상세(투찰 줄 > 참가 수)는 뺌 — 분류마다 금액대 안의 줄만 */

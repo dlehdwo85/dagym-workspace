@@ -43,3 +43,21 @@ test('⑤ 훅이 글 제목과 같은 이야기인지', () => {
   assert.equal(T.onTopic('제안서 네 장, 무엇부터 비교할까요?', '제안서 비교, 네 가지 질문이면 됩니다'), true);
   assert.equal(T.onTopic('질문 네 개로 고르는 법', '[시험] 제안서 비교, 네 가지 질문이면 됩니다'), true); // '질문'·'질문이면'
 });
+
+test('#274 (데스크톱 12/09 ed03ae42) (a) 제목 개수 말 = 칸 수 · (b) 명사 조각 줄은 목록, 섞이면 마침표 · (c) 행동 장 브랜드 한 낱말 빼기 · (d) 앞 줄에 기대는 둘째 줄', () => {
+  assert.equal(T.fixCount('이 네 가지를 물으세요', 3), '이 세 가지를 물으세요');
+  assert.equal(T.fixCount('제안서 비교, 4가지 질문', 3), '제안서 비교, 3가지 질문');
+  assert.equal(T.fixCount('세 가지만 보세요', 3), '세 가지만 보세요'); assert.equal(T.fixCount('한 가지 질문', 3), '한 가지 질문', '한 가지는 손대지 않음');
+  const b = T.quotePlan('진단부터 개선까지 8단계\n본사 5개 전문 부서 관리\n본사 운영 담당 매주 점검');
+  assert.deepEqual([b.list, b.items.length, b.lead], [true, 3, '']);
+  const m = T.quotePlan('8단계로 진단합니다\n본사 5개 전문 부서');
+  assert.equal(m.list, false); assert.equal(m.lead, '8단계로 진단합니다 본사 5개 전문 부서.');
+  assert.deepEqual(T.ctaBodyParts(['시험', '지금 상담을 신청하세요.'], { brand: '시험', header: 'ACME 주식회사 시험', contact: '1600-0000' }), ['지금 상담을 신청하세요.']);
+  assert.deepEqual(T.ctaBodyParts(['짧음'], { brand: '시험', header: '', contact: '' }), [], '네 글자 아래 조각은 뺌');
+  const body = '제안서를 나란히 펴면 말이 다 같습니다\n체계적 관리, 전문 인력.\n그래서 네 가지를 물어야 합니다.';
+  const r = T.swapHook(body, '제안서를 나란히 펴면 말이 다 같습니다', '제안서가 비슷할 때 던질 질문 넷');
+  assert.equal(r.kept, true); assert.match(r.body, /^제안서가 비슷할 때 던질 질문 넷\n제안서를 나란히 펴면 말이 다 같습니다\n체계적 관리/);
+  assert.equal(T.leansBack('이런 말은 어디에나 있습니다.'), true);
+  assert.equal(T.leansBack('1. 운영 단계.'), false); assert.equal(T.leansBack('#다짐 #운영.'), false);
+  assert.equal(T.leansBack('운영사는 직접 현장을 봅니다.'), false, '서술어 있는 문장은 홀로 섬');
+});

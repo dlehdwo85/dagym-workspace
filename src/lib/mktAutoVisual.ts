@@ -6,7 +6,7 @@ import { badRequest, forbidden, notFound } from './errors';
 import { tenantOf, type SessionUser } from './types';
 import { PLAIN_ISSUE } from './mktMediaRules';
 import { PHOTO_LINE, repeats } from './mktText';
-import { planCore } from './mktCardText';
+import { onTopic, planCore } from './mktCardText';
 import { brandAliases, contactLine, factsOf, otherBrandNames, otherBrands } from './mktQuality';
 import { SMALL_LONG, WARN_LABEL, markedNoText, markedSkip, markedText, photoAction, photoFlags, photoLong as photoLongOf, photoWarn, visionBackdrop, visionGraphic, visionOk, visionText } from './mktPhotos';
 
@@ -451,10 +451,15 @@ async function rankPhotos(c: Content, brand: string, others: string[], text: str
 
 const cutAt = (s: string, n: number) => { const a = [...s]; if (a.length <= n) return s; const t = a.slice(0, n).join(''); const k = t.lastIndexOf(' '); return `${(k > n * 0.6 ? t.slice(0, k) : t).trim()}…`; };
 /** 그림 글자: 큰 글 = 본문 첫 문장(훅, 해시태그·이모지 줄 빼고), 길면 제목 / 작은 글 = 제목(큰 글과 다를 때) */
-export function headlineOf(title: string, body: string) {
+export function headlineOf(title: string, body: string, opts: { matchTitle?: boolean } = {}) {
   const clean = (s: string) => s.replace(/#[^\s#]+/g, '').replace(/\s+/g, ' ').trim();
   const t = clean(title.replace(/^\s*\[시험\]\s*/, ''));
   const first = clean(body.split('\n').map((l) => l.trim()).find((l) => clean(l).length >= 4 && !/^스티커 제안\s*[:：]/.test(l)) ?? ''); // 스토리 '스티커 제안:' 줄은 그림 글자로 안 씀
+  // #274 ⑤(데스크톱 12/09: 표지 큰 글 '본사 점검은 얼마나 자주…' ↔ 제목 '네 가지 질문' 다른 이야기): 첫 줄이 제목과 겹치는 낱말이 없으면 제목을 큰 글로, 첫 줄은 작은 글로(AI 다시 쓰기 없이 0원)
+  if (opts.matchTitle && t && first && [...t].length <= 44 && !onTopic(first, t)) {
+    const [h1, rest] = splitNatural(t, 44); const sub = splitNatural(first, 40)[0];
+    return { head: h1, sub: sub && !repeats(sub, h1) ? sub : rest ? splitNatural(rest, 40)[0] : '' };
+  }
   const head = first && [...first].length <= 42 ? first : t || cutAt(first, 40);
   // #234-3(블로그 대표 이미지 제목이 '…'로 잘림): 길면 자연스러운 끊는 곳(' — '·': '·'? '·', ' 등)에서 나눠 앞은 큰 글, 뒤는 작은 글 — 끊을 곳이 없을 때만 '…'
   const [h1, rest] = splitNatural(head, 44);
@@ -591,7 +596,7 @@ export async function drawAutoVisual(c: Content, body: string, opts: DrawOpts = 
   const [b] = c.brand_id ? await sql<{ name: string; color: string | null; video: any; feed: any }[]>`select name, color, video, feed from mkt_brands where id = ${c.brand_id}` : [];
   const brand = (b?.name ?? '').replace(/^\s*\[시험\]\s*/, '').trim();
   const others = otherBrandNames(await otherBrands(c.tenant, c.brand_id, { site: false })).filter((n) => n !== brand); // 137차: 영문·다른 이름 포함
-  const { head, sub } = headlineOf(c.title, body);
+  const { head, sub } = headlineOf(c.title, body, { matchTitle: c.kind !== 'story' }); // #274 ⑤ 피드·블로그 표지
   const { libBytes } = await import('./mktVideo');
   const D = await import('./mktCarouselDraw'); const F = await import('./mktFeedTemplates');
   const [logo, font] = await Promise.all([libBytes(c.tenant, b?.video?.logoFileId, /^image\//).catch(() => null), libBytes(c.tenant, b?.video?.fontFileId, /font|\.(otf|ttf)$/i).catch(() => null)]);
@@ -1883,7 +1888,10 @@ async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boole
   //  새 버전을 붙이지 않고 지금 표지·상태 그대로(그린 파일은 지움) + 자료 요청 — 예전 표지 일괄 다시 그리기(redrawPlainForBrand)와 같은 규칙
   // #257(데스크톱 12/08 b46e6add·1cd10c3b: 표지에 쓸 사진이 없어 '건너뜀' → 장 다시 그리기까지 통째로 빠져 2장 그대로): 장을 다시 그린 피드(rebuilt)는
   //  글자뿐 표지여도 새 판으로 붙임 — 표지는 단색 표지 사유로 수정 요청에 남고(visual.plain → [지금 만들기]가 표지를 생성 1장 자리로), 장은 3~5장
-  if (opts.redraw && d.plain && plainCoverOf(c) && !rebuilt) {
+  // #274 (e)(데스크톱 12/09: [다시 그리기]는 사진이 없으면 거절하는데 처음 제작은 글자뿐 표지를 올림 — 기준이 다름): 거절은 사진 표지를 글자뿐 표지로 '내리는' 때만.
+  //  지금 판도 이미 글자뿐 표지(단색 표지 사유가 걸린 판)면 새 판으로 붙임 — 처음 제작과 같이 수정 요청·자료 요청에 남음(아래 315차 줄)
+  const wasPlain = ((c.quality?.issues ?? []) as string[]).includes(PLAIN_ISSUE);
+  if (opts.redraw && d.plain && plainCoverOf(c) && !rebuilt && !wasPlain) {
     await sql`update library_files set deleted_at = now() where id = ${d.fileId} and tenant = ${c.tenant}`.catch(() => {});
     const material = await (await import('./mktMaterials')).needMaterial(c).catch(() => null);
     await audit(sql, u.id, 'mkt.visual_redraw', 'mkt_content', id, { skipped: 'plain' }).catch(() => {});

@@ -303,7 +303,7 @@ export function Automation() {
               {q.status === 'needs_approval' && <span className="text-xs font-semibold text-amber-800">{q.reason}</span>}</div>
             {q.brief_id && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] text-violet-800" data-testid="auto-req-brief">제작의뢰실</span>}
             {/* M3 글 줄이기: 의뢰 내용은 3줄까지 — [전체 보기]로 펼침(글자는 그대로 있어 복사·검색 가능) */}
-            {q.brief && <><p className={cx('mt-1 whitespace-pre-wrap text-xs text-ink-2', !openBrief.has(q.id) && 'line-clamp-3')} data-testid="auto-req-brief-text">{q.brief}</p>
+            {q.brief && <><p className={cx('mt-1 whitespace-pre-wrap text-xs text-ink-2', !openBrief.has(q.id) && 'line-clamp-3')} data-testid="auto-req-brief-text">{openBrief.has(q.id) || q.brief.length <= 180 ? q.brief : `${q.brief.slice(0, 160)}…`}</p>{/* #275 데스크톱 12/09 재측정: 3줄 접기는 화면에서만 가려져 글자 수(13,645자)가 그대로 — 접힌 동안은 앞 160자만 그림 */}
               {q.brief.split('\n').length > 3 || q.brief.length > 180 ? <button type="button" className="text-[11px] text-violet-700 underline" onClick={() => setOpenBrief((x) => { const n = new Set(x); if (n.has(q.id)) n.delete(q.id); else n.add(q.id); return n; })} data-testid="auto-req-brief-more">{openBrief.has(q.id) ? '접기' : '전체 보기'}</button> : null}</>}
             {q.ref_ids?.length > 0 && <div className="mt-2" data-testid="auto-req-refs"><p className="text-xs font-medium text-ink-2">참고 사진 {q.ref_ids.length}장 — 영상 장면의 바탕으로 넘깁니다</p>
               <ul className="mt-1 flex flex-wrap gap-1.5">{q.ref_ids.map((r: string) => (
