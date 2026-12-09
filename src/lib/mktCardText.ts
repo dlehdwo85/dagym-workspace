@@ -27,6 +27,23 @@ export type QuotePlan = { list: boolean; lead: string; items: string[] };
 /** 말풍선 장 본문 → 목록이면 (앞 문장 + 번호 칸들), 아니면 문장 그대로 한 덩어리
  * #274 (b)(데스크톱 12/09 ed03ae42 4장: 줄 셋이 구두점 없이 '…8단계 본사 5개 전문 부서 관리 본사 운영 담당 매주 점검' 한 문단): 줄마다 짧은 명사 조각이면 목록으로,
  * 섞여 있으면 조각 끝에 마침표를 붙여 잇기 */
+/**
+ * #279(데스크톱 12/10 5판: 게시 글의 답 4개가 번호 없는 보통 문장 '두 줄 + 빈 줄 + 두 줄' — 목록으로 못 찾음):
+ * 개수 없는 장 칸이 게시 글의 보통 문장 줄에 하나씩 모두 있고(사이에 다른 줄 없이, 빈 줄은 한 줄까지) 그 바로 다음 줄이 이어지는 문장이면 모자란 수만큼 뒤에 붙임.
+ * 앞쪽(머리 줄)·물음표 줄·번호 줄·해시태그·행동 권유 줄(저장·댓글·문의 등)은 안 씀. 다 못 채우면 null.
+ */
+function plainMore(plan: QuotePlan, lines: string[], n: number): string | null {
+  const plain = (l: string | undefined) => !!l && !ITEM_MARK.test(l) && !/[?？]\s*$/.test(l) && !l.startsWith('#');
+  const idx = plan.items.map((it) => lines.findIndex((l) => plain(l) && (holds(it, l) || holds(l, it))));
+  if (idx.some((i) => i < 0) || new Set(idx).size !== idx.length) return null;
+  const lo = Math.min(...idx); const hi = Math.max(...idx);
+  for (let i = lo; i <= hi; i++) { if (lines[i] && !idx.includes(i)) return null; if (!lines[i] && !lines[i + 1]) return null; }
+  const ok = (l: string | undefined) => plain(l) && [...l!].length >= 6 && [...l!].length <= 60 && !/(저장|댓글|문의|공유|팔로우|DM|링크|자료|신청|연락)/.test(l!);
+  const add: string[] = []; let j = hi + 1;
+  while (add.length < n - plan.items.length) { if (j < lines.length && !lines[j]) j++; if (!ok(lines[j])) break; add.push(lines[j]); j++; }
+  if (add.length < n - plan.items.length) return null;
+  return [plan.lead, ...[...plan.items, ...add].map((x, i) => `${i + 1}. ${x.replace(/#[^\s#]+/g, '').trim()}`)].filter(Boolean).join('\n');
+}
 export function quotePlan(body: string, max = 4): QuotePlan {
   const ss = splitSentences(body).flatMap((s) => ((s.match(INLINE_MARKS) ?? []).length >= 2 ? s.split(/\s(?=\d{1,2}[.)]\s)/).map((x) => x.trim()).filter(Boolean) : [s]));
   const isItem = (s: string) => ITEM_MARK.test(s) && s.replace(ITEM_MARK, '').trim().length >= 2;
@@ -172,6 +189,6 @@ export function restoreList(title: string, pageBody: string, postBody: string, w
   }
   const need = loose ? plan.items.length : Math.min(plan.items.length, 2);
   const run = runs.find((r) => plan.items.filter((it) => r.some((x) => holds(it, x) || holds(x, it))).length >= need);
-  if (!run) return null;
+  if (!run) return loose ? plainMore(plan, lines, n) : null;
   return [plan.lead, ...run.slice(0, n).map((x, i) => `${i + 1}. ${x.replace(/#[^\s#]+/g, '').trim()}`)].filter(Boolean).join('\n');
 }
