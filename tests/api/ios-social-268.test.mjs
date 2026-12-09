@@ -28,6 +28,7 @@ test('#268 아이폰 앱 카카오·Apple 스위치: 기본 꺼짐 · 운영자�
   assert.deepEqual(await prov(ipad), [], '아이패드 앱도');
   assert.deepEqual(await prov(android), all, '안드로이드 앱은 그대로');
 
+  await sql`update users set platform_admin = false where id = ${ctx.ownerId}`; // 설정 때 첫 대표는 운영자가 됨 — 이 시험에선 끔
   assert.equal((await ctx.staffA.client.get('/api/platform/ios-login')).status, 404, '운영자가 아니면 404');
   assert.equal((await ctx.owner.req('PUT', '/api/platform/ios-login', { on: true })).status, 404, '회사 대표도 플랫폼 운영자가 아니면 404');
   await sql`update users set platform_admin = true where id = ${ctx.ownerId}`;

@@ -16,7 +16,7 @@ test('소셜로만 가입한 직원이 스스로 비밀번호를 만들어 이�
   const app = new Client('ios266');
   // ⑥ 로그인 실패 — client·비밀번호 없음 기록
   assert.equal((await app.req('POST', '/api/auth/login', { email: s.email, password: 'whatever-1234', client: 'ios' })).status, 401);
-  const [lf] = await sql`select detail from audit_logs where action = 'auth.login_failed' and detail->>'email' = ${s.email} order by id desc limit 1`;
+  const [lf] = await sql`select detail from audit_logs where action = 'auth.login_failed' and detail->>'email' = ${s.email.toLowerCase()} order by id desc limit 1`;
   assert.equal(lf.detail.client, 'ios'); assert.equal(lf.detail.noPassword, true);
 
   // ① 같은 답
@@ -38,6 +38,7 @@ test('소셜로만 가입한 직원이 스스로 비밀번호를 만들어 이�
   assert.equal(logs.length, 3);
   assert.deepEqual(logs.map((x) => [x.detail.client, x.detail.sent]), [['ios', true], ['ios', false], ['web', true]]);
   // ④ 같은 메일 1시간 3번까지
+  assert.equal((await pub.req('POST', '/api/auth/password-mail', { email: s.email })).status, 200, '세 번째까지는 됨');
   assert.equal((await pub.req('POST', '/api/auth/password-mail', { email: s.email })).status, 429, '메일당 횟수 제한');
   assert.equal((await pub.req('POST', '/api/auth/password-mail', { email: 'bad' })).status, 400);
 });
