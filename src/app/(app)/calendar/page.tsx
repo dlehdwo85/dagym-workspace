@@ -143,12 +143,32 @@ function CalendarPage() {
   const people = [...dir.users.filter((u) => u.id === user.id), ...dir.users.filter((u) => u.id !== user.id && u.org_unit_ids?.some((id) => hqIds.has(id)))];
   const pickPerson = (id: string) => setWho((w) => { const cur = Array.isArray(w) ? w : []; const n = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]; return n.length ? n : 'all'; });
   const showEvent = (e: any) => {
+    if (!inTeamEvent(e)) return false; // #270 팀 칩
     if (who === 'all') return true;
     const ids = who === 'mine' ? [user.id] : who;
     // 386차(대표 11/09): 남에게 배정한 일정(만든 사람 ≠ 주인)은 받은 사람 일정 — 만든 사람의 '내 일정'에는 안 보임
     return ids.includes(e.ownerId) || (!e.assignedBy && ids.includes(e.createdBy)) || (e.attendees ?? []).some((a: any) => ids.includes(a.user_id));
   };
-  const showTask = (t: any) => who === 'all' || (who === 'mine' ? assignedTo(t, user.id) : who.some((w) => assignedTo(t, w))); // #475 공동 담당 업무도
+  // #270(대표 12/09, #265 와 같은 방식): 캘린더 위 팀 칩 — 기본은 내 주 소속 팀(대표·관리자 포함), [전체]·다른 팀, 사람마다 마지막 고른 것을 이 기기에 기억
+  //   팀 일정 = 담당자(주인)나 참석자가 그 팀 사람인 일정 + 그 팀 업무(주관·함께하는 팀, 팀 없는 업무는 담당자가 그 팀 사람이면) 마감. 볼 수 있는 범위는 지금 권한 그대로(서버가 준 것 안에서만 거름)
+  const teamList = useApi<{ teams: { id: string; name: string; color?: string; visible?: boolean; members?: { id: string; primary?: boolean }[] }[] }>('/api/teams');
+  const teamChips = (teamList.data?.teams ?? []).filter((t) => t.visible !== false);
+  const teamKey = `wos_cal_team:${user.id}`;
+  const [teamSel, setTeamSelState] = useState<string | null>(() => { try { return localStorage.getItem(teamKey); } catch { return null; } });
+  useEffect(() => {
+    if (!teamList.data) return;
+    setTeamSelState((v) => {
+      if (v === 'all' || (v && teamChips.some((t) => t.id === v))) return v;
+      const mine = teamChips.filter((t) => t.members?.some((m) => m.id === user.id));
+      return (mine.find((t) => t.members?.some((m) => m.id === user.id && m.primary)) ?? mine[0])?.id ?? 'all';
+    });
+  }, [teamList.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setTeamSel = (v: string) => { setTeamSelState(v); try { localStorage.setItem(teamKey, v); } catch {} };
+  const curTeam = teamSel && teamSel !== 'all' ? teamChips.find((t) => t.id === teamSel) : undefined;
+  const teamIds = curTeam ? new Set((curTeam.members ?? []).map((m) => m.id)) : null;
+  const inTeamEvent = (e: any) => !teamIds || teamIds.has(e.ownerId) || (!e.assignedBy && teamIds.has(e.createdBy)) || (e.attendees ?? []).some((a: any) => teamIds.has(a.user_id));
+  const inTeamTask = (t: any) => !curTeam || t.team_id === curTeam.id || (t.collab_teams ?? []).includes(curTeam.name) || (!t.team_id && [...teamIds!].some((id) => assignedTo(t, id)));
+  const showTask = (t: any) => inTeamTask(t) && (who === 'all' || (who === 'mine' ? assignedTo(t, user.id) : who.some((w) => assignedTo(t, w)))); // #475 공동 담당 업무도
   const calRef = useRef<FullCalendar>(null);
   const clickAt = useRef<{ x: number; y: number } | null>(null); // 199차 #690: 한 번 누름(dateClick) 자리 → 빠른 입력 위치
   // V14 36번: 좌우로 밀어 이전·다음 기간(휴대폰), 트랙패드 가로 스크롤(PC)
@@ -517,6 +537,17 @@ function CalendarPage() {
   const goto = (d: string) => calRef.current?.getApi().gotoDate(d);
   const visibleStart = range ? seoulDate(range.start) : seoulDate(new Date());
 
+  // #270 팀 칩 줄(팀이 하나라도 있을 때만) — 휴대폰은 가로로 밀어 봄
+  const teamFilter = teamChips.length > 0 && (
+          <div className={cx('chip-row -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 text-sm', mobile ? 'mt-2' : 'mb-2')} role="group" aria-label="팀 일정" data-testid="cal-team-filter">
+            <PeopleChip on={teamSel === 'all'} onClick={() => setTeamSel('all')} label="모든 팀 일정">전체</PeopleChip>
+            {teamChips.map((t) => (
+              <PeopleChip key={t.id} on={teamSel === t.id} onClick={() => setTeamSel(teamSel === t.id ? 'all' : t.id)} label={`팀 ${t.name} 일정`}>
+                {t.color && <span className="size-2.5 rounded-full" style={{ background: t.color }} />}{t.name}
+              </PeopleChip>
+            ))}
+          </div>
+  );
   const peopleFilter = (
           <div className={cx('chip-row -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 text-sm', mobile ? 'sticky bottom-0 z-10 mt-2 border-t border-line bg-white pt-2' : 'mb-2')} role="group" aria-label="누구의 일정" data-testid="people-filter">
             <PeopleChip on={who === 'all'} onClick={() => setWho('all')}>전체</PeopleChip>
@@ -660,6 +691,7 @@ function CalendarPage() {
         </aside>
         <div className="-mx-3 min-w-0 flex-1 border-y border-line bg-white px-1 py-1.5 sm:mx-0 sm:rounded-card sm:border sm:p-3 sm:shadow-card" data-testid="calendar" ref={calBox}>
           {/* 대표 검수 10/20: 휴대폰은 내 일정/다른 사람 전환을 화면 아래(하단 탭 바로 위)로 — 위는 날짜·일정만 */}
+          {!mobile && teamFilter}
           {!mobile && peopleFilter}
           {!mobile && calChips}
           {/* 휴대폰 머리줄 (Google 형): "10월 ▾"(누르면 월 달력) · 보기 전환 · ‹ › · 오늘 · 일정 등록 — #592 한 줄로(시간 칸을 한 화면에 더 많이). 색 설정은 아래 칩 줄 */}
@@ -684,6 +716,7 @@ function CalendarPage() {
             </div>
             {monthPicker && <div className="mt-1 rounded-card border border-line p-2"><MiniMonth anchor={visibleStart} holidays={holidaySet} onPick={(d) => { goto(d); setMonthPicker(false); }} /></div>}
           </div>
+          {mobile && teamFilter}{/* #270 휴대폰도 팀 칩은 캘린더 위 */}
           <div ref={swipeWrap} className={cx('cal-sticky relative overflow-x-clip', mobile && 'cal-phone', mobile && range?.view && `cal-v-${range.view}`)} style={{ ['--cal-top' as string]: `${stickyTop}px` }} data-testid="cal-swipe">
           <FullCalendar
             ref={calRef}
