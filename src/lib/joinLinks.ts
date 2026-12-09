@@ -194,6 +194,7 @@ export async function rejectJoin(u: SessionUser, id: string, i: z.infer<typeof r
 async function noPasswordLink(sql: Sql, userId: string) {
   const [x] = await sql<{ none: boolean }[]>`select password_hash is null as none from users where id = ${userId}`;
   if (!x?.none) return undefined;
+  if (await (await import('./iosLogin')).iosSocialShown()) return undefined; // #280 아이폰 앱도 소셜 로그인이 되면 링크 불필요
   return (await (await import('./passwordMail')).selfPasswordLink(sql, userId, 24 * 7)).url;
 }
 async function mailUser(email: string, tenant: string, ok: boolean, reason?: string, pwUrl?: string) {

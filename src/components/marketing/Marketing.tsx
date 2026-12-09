@@ -919,7 +919,7 @@ export function Calls() {
 type PhotoRow = { where: string; id: string | null; title: string | null; folder: string | null; space: string | null; scene: boolean; gen?: boolean; why: string; fix: string[]; face?: 'masked' | 'dropped'; small?: number; ref?: { id: string | null; title: string | null; kind: 'edit' | 'ref' | 'look'; team?: boolean; hidden?: boolean } };
 const SPACE_KO: Record<string, string> = { work: '업무 공간', sales: '영업 공간', marketing: '마케팅 공간' };
 /** 189차 빈 사진 칸 · 실사 참고 생성 상태(고객사엔 상태·까닭·장 수만, 우리 회사·슈퍼관리자는 detail) */
-type FillView = { status: string | null; reason: string | null; total: number; made: number; credits: number | null; by: string | null; empty: number; canStart: boolean; detail?: { model: string | null; error: string | null };
+type FillView = { status: string | null; reason: string | null; total: number; made: number; credits: number | null; by: string | null; empty: number; canStart: boolean; detail?: { model: string | null; error: string | null; jobs?: { where?: string; status: string; model: string | null; error: string | null; fallback?: { from: string; why: string; at: string } | null }[] };
   edit?: boolean; flagged?: { where: string; why: string }[]; gens?: number; canRedo?: boolean; removed?: number; skip?: string;
   /** #260 지금 시안의 AI 사진 수·[사진 전부 새로]·워크인(화면 브랜드)·모델 비교 */ ai?: number; screen?: boolean; canRenew?: boolean; canCompare?: boolean; shots?: number; genModel?: string | null;
   compare?: { status: string; where: string; topic: string; credits: number | null; reason: string | null; refKind: string | null; ref?: string | null; items: { label: string; status: string; fileId: string | null; check: string | null; ok: boolean | null }[] } | null };
@@ -952,6 +952,9 @@ function FillBox({ id, f, onDone }: { id: string; f: FillView; onDone: () => voi
         <li className="font-semibold">다시 만들기 필요 {f.flagged.length}장 — 예전 방식으로 검사에 걸린 사진을 붙였습니다(확인 뒤 바꾸거나 다시 채우기)</li>
         {f.flagged.map((x, k) => <li key={k} className="break-words"><b>{x.where}</b> · {x.why}</li>)}</ul>}
       {f.detail?.error && <p className="mt-0.5 break-all text-ink-3">자세히(운영): {f.detail.model ?? ''} {f.detail.error}</p>}
+      {/* #280 새로 그리기 모델 실패 → 편집 모델로 넘긴 칸·칸별 실패 까닭(운영만) */}
+      {!!f.detail?.jobs?.some((j) => j.fallback || j.error) && <ul className="mt-0.5 space-y-0.5 break-all text-ink-3" data-testid="mkt-fill-jobs">
+        {f.detail.jobs.filter((j) => j.fallback || j.error).map((j, k) => <li key={k}><b>{j.where ?? ''}</b> {j.fallback ? `${j.fallback.from} 실패(${j.fallback.why}) → ${j.model ?? '편집 모델'}로 다시 · ` : ''}{j.error ? `${j.model ?? ''} ${j.error}` : ({ completed: '만듦', queued: '만드는 중', in_progress: '만드는 중' } as Record<string, string>)[j.status] ?? j.status}</li>)}</ul>}
       {f.compare && <CompareStrip c={f.compare} />}
       {(f.canStart || f.canRedo || f.canRenew || f.canCompare || f.status === 'generating' || f.compare?.status === 'generating') && <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         {f.canStart && <Button size="sm" variant="secondary" disabled={busy} onClick={() => go('start')} data-testid="mkt-fill-start">{busy ? '요청하는 중…' : '빈 칸 생성으로 채우기'}</Button>}

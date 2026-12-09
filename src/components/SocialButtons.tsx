@@ -23,11 +23,11 @@ export function SocialButtons({ verb = '시작', invite, join, notMe, mode = 'lo
     // 점검 2026-10-16: 앱(WebView)에서는 Google 로그인이 정책상 막힘(disallowed_useragent) → 앱에서는 카카오·네이버만
     // 시스템 브라우저 플러그인이 있는 앱의 로그인은 브라우저에서 하므로 Google 도 됨
     const inApp = Capacitor.isNativePlatform() && !(hasBrowser() && mode === 'login');
-    // 대표 11/19 결정(애플 11/15 반려 — 로그인 창에 가입·요금, Apple 로그인 오류): 아이폰·아이패드 앱은 이메일 로그인만이었음 → #268(대표 12/09) 운영자 스위치를 켜면 카카오 + Apple(시스템 브라우저)
+    // 대표 11/19 결정(애플 11/15 반려 — 로그인 창에 가입·요금, Apple 로그인 오류): 아이폰·아이패드 앱은 이메일 로그인만이었음 → #268·#280(대표 12/09) 운영자 스위치를 켜면 안드로이드와 같은 목록(시스템 브라우저 — 구글도 됨)
     const ios = isIosApp();
     api('/api/auth/oauth/providers').then((r) => {
       let p = (r.providers as string[]).filter((x) => !(inApp && x === 'google'));
-      if (ios && mode !== 'login') p = []; // #268: 아이폰 앱에서 보일 단추(카카오·Apple)는 서버가 정함(운영자 스위치) — 계정 연결(link)은 앱 밖 웹에서
+      if (ios && mode !== 'login') p = []; // #268·#280: 아이폰 앱에서 보일 단추는 서버가 정함(운영자 스위치 — 켜면 안드로이드와 같은 목록) — 계정 연결(link)은 앱 밖 웹에서
       setPs(p); setBase(typeof r.base === 'string' ? r.base : undefined); onReady?.(p.length);
     }).catch(() => onReady?.(0));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

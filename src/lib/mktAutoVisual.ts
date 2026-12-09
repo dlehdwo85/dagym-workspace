@@ -911,7 +911,9 @@ export type CardPage = { role: 'problem' | 'solution' | 'proof' | 'cta' | 'frame
   /** 12/03 면 배치: hold = 글과 맞지만 다른 업체 이름이 보여 원본을 안 쓴 사진(보정본으로 이 자리에) · need 'gen' = 상황 장인데 맞는 실사가 없음(생성 사진 자리, 표시만) · text = 일부러 글·구조 장(사진 생성으로 채우지 않음) */
   hold?: string | null; holdWhy?: HoldWhy; need?: NeedKind; text?: boolean;
   /** #235 screen = 그 장에 넣은 앱·웹 화면 캡처(자료실 id) · shot = 캡처 모양(tall 휴대폰 · wide 노트북) · card = 맞는 사진이 없어 브랜드 색 글 카드(예전엔 장을 뺌) */
-  screen?: string | null; shot?: 'tall' | 'wide'; card?: boolean }; // holdWhy 'face' = 12/03 직원 얼굴이 보여 보정 대기(사람 바꾸기) · 없으면 다른 업체 이름 // back = 310차 행동 장에 흐리게 깐 사진 · photoId = 171차 그 장에 깐 실사(없으면 색 바탕) · rel 'weak' = 180차 글과 낱말이 안 맞는 사진(관련 약함) · pool = 고를 때 쓸 수 있던 실사 후보 수 · fix = 188차 보정(밝기·대비·확대·선명) · scene = 188차 영상 장면 사진
+  screen?: string | null; shot?: 'tall' | 'wide'; card?: boolean;
+  /** #280 ③(데스크톱 12/10) 원고 AI 가 장마다 쓴 '사진 장면 한 줄'(장소·사물·누가 무엇을 하는지) — 빈 칸 생성 사진의 '보여 줄 장면'·검사 기준 */
+  see?: string }; // holdWhy 'face' = 12/03 직원 얼굴이 보여 보정 대기(사람 바꾸기) · 없으면 다른 업체 이름 // back = 310차 행동 장에 흐리게 깐 사진 · photoId = 171차 그 장에 깐 실사(없으면 색 바탕) · rel 'weak' = 180차 글과 낱말이 안 맞는 사진(관련 약함) · pool = 고를 때 쓸 수 있던 실사 후보 수 · fix = 188차 보정(밝기·대비·확대·선명) · scene = 188차 영상 장면 사진
 /** 표지 포함 장 수 */
 export const PAGES_MIN = 3, PAGES_MAX = 5;
 const PAGE_ROLES = ['problem', 'solution', 'proof', 'cta'];
@@ -929,6 +931,14 @@ export function splitHead(s: string, n: number): [string, string] {
 /** 같은 말인지(앞 12글자·포함) — 잘린 글('…')도 같은 줄로 봄 */
 const norm = (s: string) => s.replace(/…$/, '').replace(/[\s.,!?·~]/g, '');
 export const sameLine = (a: string, b: string) => { const x = norm(a), y = norm(b); if (!x || !y) return false; const n = Math.min(12, x.length, y.length); return x === y || (n >= 6 && x.slice(0, n) === y.slice(0, n)) || (Math.min(x.length, y.length) >= 6 && (x.includes(y) || y.includes(x))); };
+/** #280 ③ 사진 장면 한 줄 — 한 줄·120자 안 · 글자가 없으면 버림 */
+export const seeOf = (x: unknown) => { const t = oneLine(x).slice(0, 120); return /[가-힣A-Za-z]{2}/.test(t) ? t : ''; };
+/** #280 ③ 표지 장면 한 줄 — 피드 slides 의 cover · 스토리는 첫 프레임 */
+export function coverSeeOf(raw: unknown, story: boolean): string {
+  if (!Array.isArray(raw)) return '';
+  const o = (story ? raw[0] : raw.find((x) => x && typeof x === 'object' && oneLine((x as Record<string, unknown>).role).toLowerCase() === 'cover')) as Record<string, unknown> | undefined;
+  return o && typeof o === 'object' ? seeOf(o.see) : '';
+}
 export function pagesFrom(raw: unknown, story: boolean): CardPage[] {
   if (!Array.isArray(raw)) return [];
   const out: CardPage[] = [];
@@ -947,7 +957,8 @@ export function pagesFrom(raw: unknown, story: boolean): CardPage[] {
     const words = `${title} ${body.join(' ')}`.replace(/(?:^|\s)(?:\d{1,2}[.)]|[①-⑳]|[-•·▪])(?=\s|$)/g, ' ').replace(/[^가-힣A-Za-z0-9]/g, '');
     const prev = out[out.length - 1];
     if (!story && words.length < 6 && r !== 'cta' && prev) { if (prev.body.split('\n').length < 3) prev.body = [prev.body, cutAt([title, ...body].join(' '), 36)].filter(Boolean).join('\n'); continue; }
-    out.push({ role: story ? 'frame' : PAGE_ROLES.includes(r) ? (r as CardPage['role']) : 'solution', title, body: body.join('\n') });
+    const see = seeOf(o.see);
+    out.push({ role: story ? 'frame' : PAGE_ROLES.includes(r) ? (r as CardPage['role']) : 'solution', title, body: body.join('\n'), ...(see ? { see } : {}) });
     if (out.length >= PAGES_MAX - 1) break;
   }
   return out;

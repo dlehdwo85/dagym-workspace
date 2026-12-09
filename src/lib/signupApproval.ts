@@ -134,7 +134,7 @@ export async function approveSignup(u: SessionUser, tenant: string) {
   if (o) {
     const { appUrl } = await import('./mail');
     // 360차: 신청 때 메일 확인을 안 눌렀으면 [시작하기] = 메일 확인 링크(7일, 누르면 바로 로그인)
-    const pwUrl = o.no_pw && !o.signup_pending ? (await (await import('./passwordMail')).selfPasswordLink(sql, o.id, 24 * 7)).url : undefined;
+    const pwUrl = o.no_pw && !o.signup_pending && !(await (await import('./iosLogin')).iosSocialShown()) ? (await (await import('./passwordMail')).selfPasswordLink(sql, o.id, 24 * 7)).url : undefined;
     const start = o.signup_pending ? (await (await import('./signup')).verificationLink(sql, o.id, 24 * 7)).url : `${appUrl()}/login`;
     mailed = await mailTo(o.email, '체험 신청이 승인됐습니다', [`${o.name}님, ${t.name} 워크인 체험 신청이 승인됐습니다.`, `지금부터 14일 동안 모든 기능을 쓸 수 있어요${ends ? `(${ends}까지)` : ''}.`,
       o.signup_pending ? '아래 [워크인 시작하기]를 누르면 메일 주소 확인과 로그인이 한 번에 됩니다(7일 유효).' : '로그인하면 회사 설정과 동료 초대 안내가 이어집니다.',

@@ -312,7 +312,7 @@ export function startFakeGoogle(port = 3199) {
         j.polls++;
         const status = j.final === 'nsfw' ? 'nsfw' : j.final === 'failed' ? 'failed' : j.polls > j.need ? 'completed' : 'in_progress'; // 12/03 #167 fail_unavail = 접수 뒤 모델 미제공 실패
         const out = status !== 'completed' ? {} : j.video ? { video: { url: `${FAKE_ORIGIN(req)}/hf-out/${sm[1]}.mp4` } } : { images: [{ url: `${FAKE_ORIGIN(req)}/hf-out/${sm[1]}.png` }] };
-        return json(res, 200, { status, request_id: sm[1], status_url: `${FAKE_ORIGIN(req)}/hf/requests/${sm[1]}/status`, ...out, ...(status === 'failed' ? { error: 'This model is temporarily unavailable' } : {}) });
+        return json(res, 200, { status, request_id: sm[1], status_url: `${FAKE_ORIGIN(req)}/hf/requests/${sm[1]}/status`, ...out, ...(status === 'failed' ? { error: j.failMsg ?? 'This model is temporarily unavailable' } : {}) });
       }
       if (p.startsWith('/hf/estimate/') && req.method === 'POST') { // 12/01 재변환 시험: 요청별 예상 달러(과금 없음 — state.hf 에 안 셈)
         state.hfEstimates = [...(state.hfEstimates ?? []), { path: p.slice('/hf/estimate/'.length), body }];
@@ -334,8 +334,8 @@ export function startFakeGoogle(port = 3199) {
         if (state.hfMode === 'ref422' && JSON.stringify(body ?? {}).includes('/hf-files/')) { state.hfRejected = [...(state.hfRejected ?? []), { path: p.slice(4), body }]; return json(res, 422, { detail: [{ loc: ['body', 'image_url'], msg: 'Extra inputs are not permitted' }] }); }
         const id = randomUUID();
         state.hf.push({ path: p.slice(4), body, idem: req.headers['idempotency-key'] ?? null });
-        state.hfJobs[id] = { polls: 0, need: state.hfPolls, video: /video/.test(p), final: state.hfMode === 'nsfw' ? 'nsfw' : state.hfMode === 'fail_unavail' ? 'failed' : null, seconds: body.duration ?? 5, aspect: body.aspect_ratio ?? '9:16', ref: JSON.stringify(body ?? {}).includes('/hf-files/'),
-          dark: /video/.test(p) && state.hfDarkNext > 0 ? (state.hfDarkNext--, true) : false }; // 209차: 다음 n개 영상은 어두운 화면
+        state.hfJobs[id] = { polls: 0, need: state.hfPolls, video: /video/.test(p), final: state.hfMode === 'nsfw' ? 'nsfw' : state.hfMode === 'fail_unavail' || (state.hfMode === 'fail_ideogram' && /ideogram/.test(p)) ? 'failed' : null, failMsg: state.hfMode === 'fail_ideogram' ? 'Generation failed' : null, seconds: body.duration ?? 5, aspect: body.aspect_ratio ?? '9:16', ref: JSON.stringify(body ?? {}).includes('/hf-files/'),
+          dark: /video/.test(p) && state.hfDarkNext > 0 ? (state.hfDarkNext--, true) : false }; // 209차: 다음 n개 영상은 어두운 화면 · #280 fail_ideogram = Ideogram 만 'Generation failed'
         return json(res, 200, { status: 'queued', request_id: id, status_url: `${FAKE_ORIGIN(req)}/hf/requests/${id}/status`, cancel_url: `${FAKE_ORIGIN(req)}/hf/requests/${id}/cancel` });
       }
     }

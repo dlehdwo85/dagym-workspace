@@ -40,10 +40,11 @@ async function slot(brand, title) {
   return c.id;
 }
 const cur = async (id) => (await sql`select c.status, c.current_version, c.quality, v.media_ids, v.note from mkt_contents c join mkt_versions v on v.content_id = c.id and v.version = c.current_version where c.id = ${id}`)[0];
-async function produce(id, title) {
+async function produce(id, title, see = null) {
   await sql`update mkt_contents set produce_at = now() + interval '30 days' where tenant = 'default' and status = 'draft' and produced_at is null and id <> ${id}`;
   const slides = [{ role: 'cover', title, body: '' }, { role: 'problem', title: '새 기구 들어옴', body: '근력 기구가 늘었어요' }, { role: 'solution', title: '쓰는 법 안내', body: '처음이면 직원에게 물어보세요' },
     { role: 'proof', title: '넓어진 운동 공간', body: '기구 사이가 넓어졌어요' }, { role: 'cta', title: '궁금하면 물어보세요', body: '문의 032-111-2222' }];
+  if (see) slides.forEach((x, i) => { if (see[i]) x.see = see[i]; }); // #280 ③ 장마다 사진 장면 한 줄
   await ctl({ anthropicReset: true, anthropicQueue: [say({ title, body: `${title}\n가볍게 들러 보세요.\n문의 032-111-2222`, brief: '', why: '', hooks: [], keyword: '', card: CARD, slides })] });
   const run = await ctx.owner.ok('POST', '/api/marketing/auto/run', {});
   assert.ok(run.produced.some((p) => p.id === id && !p.error), JSON.stringify(run.produced));
@@ -265,4 +266,77 @@ test('#229 ② 제작의뢰실 참고 사진 칸: 이미지 의뢰만·볼 수 �
   await ctx.owner.ok('PATCH', `/api/marketing/studio/${b3.id}`, { action: 'generate' });
   const h3 = (await st()).hf[0];
   assert.equal(h3.body.image_url, undefined); assert.doesNotMatch(h3.body.prompt, /Use the reference photo only for the look/);
+});
+
+// #280(데스크톱 12/10): 기본 새로 그리기 모델(Ideogram 4)이 'Generation failed' → 그 칸을 편집 모델(기본 Qwen 편집)로 현장 참고 사진을 넣어 한 번 다시 · 실패 까닭은 운영 화면 '자세히'에
+test('#280 Ideogram 실패 → 편집 모델(현장 참고 사진)로 다시 · 까닭 기록 · 편집 모델로도 안 되면 칸 실패와 까닭', async () => {
+  const id = await slot(P.brand, '헬스장 운동 구역 새 소식');
+  const c1 = await produce(id, '헬스장 운동 구역 새 소식');
+  assert.ok(!c1.quality.visual.photoId, '빈 사진 칸');
+  await ctl({ hfReset: true, hfPolls: 1, hfMode: 'fail_ideogram', anthropicReset: true });
+  const f1 = await act(id);
+  assert.deepEqual([f1.status, f1.total], ['generating', 1], JSON.stringify(f1));
+  const [j0] = (await fillOf(id)).jobs;
+  assert.deepEqual([j0.model, j0.look, !!j0.gm], [IDEO, P.t1, false], '처음엔 Ideogram 4 + 현장 사진');
+  const f2 = await act(id, { action: 'check' }); // Ideogram 상태 = failed('Generation failed') → 편집 모델로 다시 보냄
+  assert.equal(f2.status, 'generating', JSON.stringify(f2));
+  const [j1] = (await fillOf(id)).jobs;
+  assert.deepEqual([j1.model, j1.gm, j1.look, j1.status], [QWEN, true, P.t1, 'queued'], JSON.stringify(j1));
+  assert.equal(j1.fallback.from, IDEO); assert.match(j1.fallback.why, /Generation failed/);
+  const s = await st();
+  assert.deepEqual(s.hf.map((h) => h.path), [IDEO, QWEN], '두 번째 요청은 편집 모델');
+  assert.equal(s.hf[1].body.image_urls.length, 1, '현장 참고 사진을 image_urls 로');
+  assert.match(s.hf[1].body.image_urls[0], /\/hf-files\//);
+  const f3 = await settle(id);
+  assert.equal(f3.status, 'done', JSON.stringify(f3));
+  const row = f3.detail.jobs[0];
+  assert.equal(row.fallback.from, IDEO, '운영 화면 자세히에 넘긴 기록'); assert.equal(row.model, QWEN); assert.equal(row.where, '표지');
+  const [g] = await sql`select meta from library_files where source = 'ai_ref' and meta->'gen'->>'contentId' = ${id}`;
+  assert.equal(g.meta.gen.scene, true, '편집 모델로 만든 새 장면');
+  const led = await sql`select note, credits from mkt_credit_ledger where content_id = ${id} and kind = 'generate_image' and credits > 0`;
+  assert.equal(led.length, 1, `실패한 Ideogram 은 과금 기록 없음 · 편집 모델 1장만(0크레딧 시안 그리기 기록은 뺌) ${JSON.stringify(led)}`);
+
+  // 같은 시설 종류 현장 사진이 없는 칸(시설 낱말 없음) → 넘기지 못함 · 까닭을 칸에 남김
+  const id2 = await slot(P.brand, '이번 달 운영 안내');
+  await produce(id2, '이번 달 운영 안내');
+  await ctl({ hfReset: true, hfPolls: 1, hfMode: 'fail_ideogram', anthropicReset: true });
+  const g1 = await act(id2);
+  if (g1.status === 'generating') {
+    const [k0] = (await fillOf(id2)).jobs;
+    if (k0.model === IDEO && !k0.look) {
+      const g2 = await settle(id2);
+      assert.equal(g2.status, 'failed', JSON.stringify(g2));
+      const r0 = g2.detail.jobs[0];
+      assert.match(r0.fallback.why, /Generation failed · 편집 모델로 넘기지 못함: 참고할 현장 사진/, JSON.stringify(r0));
+      assert.equal(r0.error, 'Generation failed');
+      assert.deepEqual((await st()).hf.map((h) => h.path), [IDEO], '편집 모델 요청 없음');
+    }
+  }
+  await ctl({ hfMode: null });
+});
+
+test('#280 ③④ 원고의 장마다 사진 장면 한 줄 → 빈 칸 생성 지시문의 \'보여 줄 장면\' · 검사는 그 줄의 사물·행동 기준', async () => {
+  const SEE = ['헬스장 러닝머신 앞에서 직원이 회원에게 속도 버튼을 알려 줌', '새로 들어온 근력 기구 옆에 수건과 물병이 놓인 운동 구역'];
+  const id = await slot(P.brand, '헬스장 운동 구역 새 소식');
+  const c1 = await produce(id, '헬스장 운동 구역 새 소식', SEE);
+  assert.equal(c1.quality.coverSee, SEE[0], '표지 장면 한 줄은 quality.coverSee');
+  assert.equal(c1.quality.pages[0].see, SEE[1], '장 장면 한 줄은 그 장(see)');
+  assert.ok(!c1.quality.pages[1].see, '장면 한 줄이 없는 장은 비움');
+  await ctl({ hfReset: true, hfPolls: 1, anthropicReset: true, fillQueue: [{ scene: false, why: '빈 러닝머신만 있음' }] });
+  const f1 = await act(id);
+  assert.equal(f1.status, 'generating', JSON.stringify(f1));
+  const [j0] = (await fillOf(id)).jobs;
+  assert.equal(j0.slot, 'cover'); assert.equal(j0.topic, `장면 한 줄: ${SEE[0]}`);
+  const s = await st();
+  const prompt = s.hf[0].body.prompt;
+  assert.match(prompt, /one concrete photo scene written for this card page/, prompt);
+  assert.ok(prompt.includes(SEE[0]), '지시문에 장면 한 줄 그대로');
+  assert.ok(!/card page title and gist/.test(prompt), '제목·요지 줄은 쓰지 않음');
+  const f2 = await settle(id);
+  const fc = (await st()).fillChecks.at(-1);
+  assert.ok(JSON.stringify(fc.messages).includes(`장면 한 줄: ${SEE[0]}`), '검사에도 장면 한 줄');
+  assert.match(fc.system, /적힌 사물과 행동/);
+  const row = f2.detail.jobs[0];
+  assert.equal(row.status, 'failed', JSON.stringify(f2));
+  assert.match(row.error, /장면 한 줄의 사물·행동이 안 보임/, JSON.stringify(row));
 });

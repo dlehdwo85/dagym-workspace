@@ -1,6 +1,6 @@
 // #268(대표 12/09, 11/19 '이메일 로그인만' 뒤집음): 아이폰·아이패드 앱 로그인 화면에 카카오 + Apple(심사 지침 4.8)
 // 앱은 운영 사이트를 불러오므로 켜는 즉시 설치된 앱에 보임 → 플랫폼 운영자 스위치(기본 꺼짐)
-// ① 기본 꺼짐 = 아이폰 앱 단추 없음 · 웹·안드로이드 그대로 ② 운영자만(그 밖 404) ③ 켜면 아이폰·아이패드 앱에 카카오·Apple 만(네이버·구글 없음) ④ 끄면 다시 없음 · 감사 기록
+// ① 기본 꺼짐 = 아이폰 앱 단추 없음 · 웹·안드로이드 그대로 ② 운영자만(그 밖 404) ③ 켜면 아이폰·아이패드 앱에 안드로이드와 같은 목록(#280) ④ 끄면 다시 없음 · 감사 기록
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { exportPKCS8, generateKeyPair } from 'jose';
@@ -21,7 +21,7 @@ before(async () => {
 });
 after(async () => { srv?.proc.kill(); await sql?.end(); });
 
-test('#268 아이폰 앱 카카오·Apple 스위치: 기본 꺼짐 · 운영자만 · 켜면 카카오·Apple 만 · 끄면 다시 없음', async () => {
+test('#268·#280 아이폰 앱 간편 로그인 스위치: 기본 꺼짐 · 운영자만 · 켜면 안드로이드와 같은 목록 · 끄면 다시 없음', async () => {
   const all = await prov();
   for (const p of ['kakao', 'apple']) assert.ok(all.includes(p), `웹: ${p}`);
   assert.deepEqual(await prov(iphone), [], '기본 꺼짐: 아이폰 앱 단추 없음(11/19 그대로)');
@@ -36,9 +36,10 @@ test('#268 아이폰 앱 카카오·Apple 스위치: 기본 꺼짐 · 운영자�
     const v0 = await ctx.owner.ok('GET', '/api/platform/ios-login');
     assert.deepEqual([v0.on, v0.kakao, v0.apple, v0.shown, v0.appleFails30d], [false, true, true, [], 0]);
     const v1 = await ctx.owner.ok('PUT', '/api/platform/ios-login', { on: true });
-    assert.deepEqual([v1.on, v1.shown], [true, ['kakao', 'apple']]);
-    assert.deepEqual(await prov(iphone), ['kakao', 'apple'], '켜면 아이폰 앱: 카카오 + Apple(네이버·구글 없음)');
-    assert.deepEqual(await prov(ipad), ['kakao', 'apple']);
+    assert.deepEqual([v1.on, v1.shown, v1.enabled], [true, all, all]);
+    for (const p of ['kakao', 'naver', 'google', 'apple']) assert.ok(all.includes(p), `키 있음: ${p}`);
+    assert.deepEqual(await prov(iphone), all, '#280 켜면 아이폰 앱: 안드로이드와 같은 목록(네이버·구글 포함)');
+    assert.deepEqual(await prov(ipad), all);
     assert.deepEqual(await prov(android), all, '안드로이드 앱은 그대로');
     const [a] = await sql`select detail from audit_logs where action = 'platform.ios_social_login' order by created_at desc limit 1`;
     assert.equal(a.detail.on, true, '감사 기록');
