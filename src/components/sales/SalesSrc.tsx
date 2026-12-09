@@ -18,6 +18,7 @@ import { Prospects } from '@/components/sales/Prospects';
 import { CollectorAlerts } from '@/components/sales/Collectors';
 import { SalesSetupWizard } from '@/components/sales/SetupWizard';
 import { AwardStats } from '@/components/sales/AwardStats';
+import { BidPriceBox, BidPriceLine, BidPriceLines, useBidPriceLines } from '@/components/sales/BidPrice';
 import { BulkLeadDialog, LeadQuickDialog, StageMoveDialog, type BulkResult } from '@/components/sales/LeadFollowUp';
 import { LeadImportDialog, type ImportRows } from '@/components/sales/LeadImport';
 import { LeadMergeBox } from '@/components/sales/LeadMerge';
@@ -1205,12 +1206,13 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
   useEffect(() => { if (!deep || !one.data) return; const n = one.data.items?.find((x: any) => String(x.id) === deep); if (n) setOpen(n); else toast.info('이 공고는 지금 관련 공고 목록에 없습니다 — 메일의 [원문]으로 확인해 주세요'); setDeep(null); }, [deep, one.data]);
   const [sel, setSel] = useState<string[]>([]); // 대표 10/20 14:15 ④ 일괄 선택
   useEffect(() => setSel([]), [tab]);
+  const priceLines = useBidPriceLines(data?.items); // B3(D-57): 카드 한 줄 '비슷한 공고 평균 참가 n곳 · 낙찰률 a~b%'(자료 부족이면 안 보임)
   if (error) return <ErrorBox error={error} retry={reload} />;
   // 메일·홈 링크로 온 soon(마감 임박)·prep(준비 기간)·ref(참고) 탭은 칩에 없지만 그 탭에 있는 동안만 칩으로 보여 줌
   const extra: [string, string][] = tab === 'ref' ? [['ref', '참고(검색어만 일치)']] : tab === 'soon' ? [['soon', '마감 임박(3일)']] : tab === 'prep' ? [['prep', '준비 기간(D-10 안)']] : [];
   const chips: [string, string][] = [...BID_CHIPS.filter(([k]) => baseCo || k !== 'recruit' /* 414차 F: 협력사 모집 감시는 기본 회사 원천 — 다른 회사에는 칩 없음 */).map(([k, l]) => [k, k === 'today' && data ? `${l} ${data.todayCount ?? 0}` : k === 'prespec' && data ? `${l} ${data.prespecCount ?? 0}` : l] as [string, string]), ...extra, ['skip', `취소${data ? ` ${data.skipCount ?? 0}건` : ''}`], ['done', `완료${data ? ` ${data.doneCount ?? 0}건` : ''}`], ['noentry', `미참여${data ? ` ${data.noEntryCount ?? 0}건` : ''}`] /* #1142 */, ...(tab === 'canceled' || data?.canceledCount ? [['canceled', `발주처 취소${data ? ` ${data.canceledCount ?? 0}건` : ''}`] as [string, string]] : [])]; // 380차 #1015: 사람이 누른 [취소]·[완료] 탭 · 발주처가 취소한 공고는 '발주처 취소'로 구분
   const row = (n: any) => <li key={n.id} className="relative">{data?.readOnly === false && !n.workLeadId && <input type="checkbox" className="absolute right-3 top-3 z-10 size-4" checked={sel.includes(n.id)} onChange={(e) => setSel((v) => e.target.checked ? [...v, n.id] : v.filter((x) => x !== n.id))} aria-label={`${n.title} 선택`} data-testid="bid-select" />}<BidCard n={n} onOpen={() => setOpen(n)} onChange={reload} canWrite={data?.readOnly === false} /></li>;
-  return (
+  return (<BidPriceLines.Provider value={priceLines}>
     <div className="space-y-3" data-testid="sales-bids">
       {!!data?.categories?.length && <div className="flex flex-wrap items-center gap-1.5" data-testid="sales-bids-biz"><span className="text-[11px] text-ink-3">사업</span>
         {[['', '전체'], ...data.categories.map((c: any) => [c.key, c.name]), ['none', '미분류']].map(([k, l]) => <button key={k} type="button" onClick={() => setBiz(k)} data-testid={`sales-bids-biz-${k || 'all'}`} className={cx('rounded-full border px-2.5 py-0.5 text-xs', biz === k ? 'border-brand-600 bg-brand-50 font-semibold text-brand-800' : 'border-line bg-white')}>{l}</button>)}
@@ -1254,7 +1256,7 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
       <BulkBar kind="bid" ids={sel} onDone={reload} onClear={() => setSel([])} />
       {open && <BidDetail n={data?.items.find((x: any) => x.id === open.id) ?? open} admin={data?.canAssign} canWrite={data?.readOnly === false} onChange={reload} onClose={() => setOpen(null)} />}
     </div>
-  );
+  </BidPriceLines.Provider>);
 }
 /** #228(로컬 12/05 — 대표 '사전규격이 진행 중에서 보여야'): 진행 중 목록 — 입찰과 사전규격(의견 마감을 마감일처럼)을 함께 마감 임박순으로,
  *  마감일 없는 입찰 · 본공고 대기(의견 마감 지남, 본공고 아직 없음) · 관련 낮은 공고(공사·청소·경비 등 — 접어 둠)는 따로 묶음
@@ -1365,6 +1367,7 @@ function BidDetail({ n, admin, canWrite, onChange, onClose }: { n: any; admin?: 
           ['문서', docs.length ? <span className="flex flex-wrap gap-1.5">{docs}</span> : null], ['연락처', (n.phone || n.address || n.fax) && <span className="space-y-1"><ContactRow phone={n.phone} />{n.address && <span className="block text-xs text-ink-2">{String(n.address)}</span>}{n.fax && <span className="block text-xs text-ink-3">팩스 {String(n.fax)}</span>}</span>],
           ['상태', n.work], ['메모', n.workMemo], ['다음 조치', n.workNext && kd(n.workNext)]]} />
         <EligBox n={n} onChange={onChange} />
+        {!n.pre && <BidPriceBox id={String(n.id)} />}
         {(n.termRows?.length ?? 0) > 0 && <div className="rounded-input border border-line p-2 text-sm" data-testid="bid-terms-detail"><p className="mb-1 font-medium">입찰 방식 · 조건 · 현장설명 <span className="text-xs font-normal text-ink-3">(공고 원문 칸)</span></p>
           <dl className="grid grid-cols-[7.5rem_1fr] gap-x-3 gap-y-1">{(n.termRows as [string, string][]).map(([k, v]) => [<dt key={k} className="text-ink-3">{k}</dt>, <dd key={k + 'v'} className="break-words">{v}</dd>])}</dl></div>}
         <details className="rounded-input border border-line p-2 text-sm" data-testid="bid-detail-more"><summary className="cursor-pointer text-ink-2">과업 · 참가자격 · 요건 상세{D8.some(([, v]) => v) ? '' : ' (아직 없음 — 후속조사)'}</summary>
@@ -1641,6 +1644,7 @@ function BidCard({ n, onOpen, onChange, canWrite }: { n: any; onOpen?: () => voi
         <b className="font-semibold">{n.pre.judge.ai ? 'AI 판단' : '자동 판단'}</b> {n.pre.judge.cardLine || n.pre.judge.canLabel}<span className="block text-[11px] text-ink-3" data-testid="bid-pre-basis">{n.pre.judge.basis}</span></div>}
       {n.pre && <div className="mt-0.5 text-[11px] text-ink-3" data-testid="bid-pre-due-note">{PRE_DUE_NOTE}</div>}
       {(won(n.amount) || n.winner) && <div className="mt-0.5 text-xs text-ink-2">{won(n.amount) && <>{n.pre ? '배정예산' : '예산'} {won(n.amount)}</>}{n.winner && <>{won(n.amount) ? ' · ' : ''}낙찰 {n.winner}{won(n.awardAmount) ? ` · ${won(n.awardAmount)}` : ''}{n.awardDate ? ` (${kd(n.awardDate)})` : ''}</>}</div>}
+      {!n.pre && <BidPriceLine id={String(n.id)} />}
       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-3" data-testid="bid-dates"><span className="hidden md:inline">{[n.noticeDate && `공고 ${kd(n.noticeDate)}`, n.posted && `DB 등록 ${kd(n.posted)}`].filter(Boolean).join(' · ')}</span>{n.todayNew && <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white" data-testid="bid-today">오늘 등록</span>}{n.todayLabel && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900" title="오늘 탭에 있는 까닭 — 공고일과 수집 시각이 다름" data-testid="bid-today-why">{n.todayLabel}</span>}</div>
       <BidHistory h={n.history} />
       {n.keywords && <div className="mt-0.5 hidden text-xs text-ink-3 md:block">키워드: {n.keywords}</div>}
