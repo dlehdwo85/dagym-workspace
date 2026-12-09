@@ -18,6 +18,8 @@ export const FEED_TEMPLATES = {
   list: { label: '번호 목록형', desc: '제목 + 01~05 핵심 목록', need: 'points' },
   photo_fade: { label: '사진 + 아래 그러데이션', desc: '글자 없는 실사 + 아래쪽 바탕 색 그러데이션 + 제목', need: 'photo' },
   photo_dim: { label: '사진 덧칠형', desc: '실사 + 어두운 덧칠 + 가운데 제목', need: 'photo' },
+  /** #280 ⑤(데스크톱 12/10 표지 구조 — 색·로고·문구는 브랜드 키트 것) 사진 전체 + 아래 검정 그러데이션 + 위 작은 시리즈 이름(머리말) + 두 줄 제목(첫 줄 흰색·둘째 줄 포인트 색) */
+  photo_full: { label: '사진 전체 + 두 줄 제목', desc: '실사 전체 + 아래 어두운 그러데이션 + 위 작은 시리즈 이름 + 두 줄 제목(둘째 줄 포인트 색)', need: 'photo' },
   photo_caption: { label: '사진 + 작은 제목', desc: '실사를 가리지 않게 아래 한 줄 제목', need: 'photo' },
   grid4: { label: '사진 4분할', desc: '실사 4장 + 이름표 + 위 제목', need: 'photos4' },
   phone: { label: '휴대폰 화면형', desc: '휴대폰 틀 안에 실제 화면 캡처 + 제목', need: 'screen' },
@@ -449,6 +451,14 @@ const contactEl = (x: X, color: string, width = x.width, o: { center?: boolean; 
 };
 const contactAt = (x: X, color: string) => (x.kit.contact ? abs({ left: x.b.pad, right: x.b.pad, bottom: x.b.bottom, flexDirection: 'column' }, [h({ height: 2, background: rgba(color, 0.28), marginBottom: 22 }, ''), contactEl(x, rgba(color, 0.9))]) : null);
 
+/** #280 ⑤ 두 줄 제목: 줄바꿈이 있으면 그대로 · 쉼표·물음표 뒤 · 아니면 글자 수가 비슷한 낱말 사이 — 한 낱말뿐이면 한 줄 */
+export function twoLines(s: string): string[] {
+  const n = s.split('\n').map((l) => l.trim()).filter(Boolean); if (n.length >= 2) return [n[0], n.slice(1).join(' ')];
+  const t = (n[0] ?? '').replace(/\s+/g, ' '); const m = t.match(/^(.{4,}?[,?!:])\s+(.{2,})$/); if (m) return [m[1], m[2]];
+  const w = t.split(' ').filter(Boolean); if (w.length < 2) return t ? [t] : [];
+  let at = 1, d = Infinity; for (let i = 1; i < w.length; i++) { const g = Math.abs([...w.slice(0, i).join(' ')].length - [...w.slice(i).join(' ')].length); if (g < d) { d = g; at = i; } }
+  return [w.slice(0, at).join(' '), w.slice(at).join(' ')];
+}
 const DRAW: Record<TemplateId, (x: X) => Promise<Spec>> = {
   async title(x) {
     const { kit } = x; const T = x.fitT(x.h.head, x.width, 3, x.H >= 1900 ? 120 : 108, 62);
@@ -470,6 +480,17 @@ const DRAW: Record<TemplateId, (x: X) => Promise<Spec>> = {
     return { bg: kit.bg, layers: [{ input: await cover(x.photo!, W, x.H), left: 0, top: 0 }, { input: vgrad(W, x.H, [[0, '#000000', 0.4], [0.17, '#000000', 0], [0.4, kit.bg, 0], [0.7, kit.bg, 0.8], [1, kit.bg, 0.96]]), left: 0, top: 0 }],
       el: (fam) => root(x.H, [headerAt(x, '#FFFFFF', true),
         abs({ left: x.b.pad, right: x.b.pad, bottom: x.b.bottom + (kit.contact ? 96 : 10), flexDirection: 'column' }, [kickerEl(x.h.kicker, ink(kit.accent, kit.bg)), titleEl(T.text, T.size, '#FFFFFF', fam), subEl(x.h.sub, 36, 'rgba(255,255,255,0.86)', { mt: 24 })].filter(Boolean)),
+        contactAt(x, '#FFFFFF')]) };
+  },
+  async photo_full(x) {
+    const { kit } = x; const two = twoLines(x.h.head); const max = x.H >= 1900 ? 104 : 92;
+    const size = Math.min(...two.map((l) => x.fitT(l, x.width, 1, max, 52, { spill: false }).size));
+    const L = two.map((l) => x.fitT(l, x.width, 1, size, 52, { spill: false }).text); const acc = ink(kit.accent, '#000000');
+    return { bg: '#000000', layers: [{ input: await cover(x.photo!, W, x.H), left: 0, top: 0 }, { input: vgrad(W, x.H, [[0, '#000000', 0.42], [0.16, '#000000', 0], [0.42, '#000000', 0], [0.7, '#000000', 0.74], [1, '#000000', 0.94]]), left: 0, top: 0 }],
+      el: (fam) => root(x.H, [headerAt(x, '#FFFFFF', true),
+        x.h.kicker ? abs({ left: x.b.pad, right: x.b.pad, top: x.b.top + 96 }, [h({ fontSize: 30, fontWeight: D.SW, color: 'rgba(255,255,255,0.88)', letterSpacing: 1 }, x.h.kicker)]) : null,
+        abs({ left: x.b.pad, right: x.b.pad, bottom: x.b.bottom + (kit.contact ? 96 : 10), flexDirection: 'column' }, [
+          titleEl(L[0], size, '#FFFFFF', fam), L[1] ? titleEl(L[1], size, acc, fam) : null, subEl(x.h.sub, 34, 'rgba(255,255,255,0.84)', { mt: 26 })].filter(Boolean)),
         contactAt(x, '#FFFFFF')]) };
   },
   async photo_dim(x) {

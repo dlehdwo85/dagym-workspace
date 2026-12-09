@@ -39,7 +39,7 @@ after(async () => { srv?.proc.kill(); fake?.server.close(); await sql?.end(); })
 
 test('키트 피드 틀: 검증·저장(카탈로그 순서·대문자) · 바탕 색 출처 한 곳(피드 틀) · 미리보기(관리자만·틀마다 540×675)', async () => {
   let v = await ctx.owner.ok('GET', '/api/marketing/auto');
-  assert.equal(v.feedCatalog.templates.length, 14); assert.equal(v.feedCatalog.styles.length, 5); // #262 노트북 화면형 추가 · 12/02 면 배치형(12/01 시안)
+  assert.equal(v.feedCatalog.templates.length, 15); assert.equal(v.feedCatalog.styles.length, 5); // #262 노트북 화면형 추가 · 12/02 면 배치형(12/01 시안)
   assert.deepEqual(v.feedCatalog.styles.find((s) => s.id === 'trust').templates, ['title', 'list', 'photo_fade', 'grid4']);
   let b = v.brands.find((x) => x.id === P.brand);
   assert.equal(b.draw.from, null, '색을 아무 데도 안 정하면 출처 없음(진한 남색)');
@@ -64,11 +64,17 @@ test('키트 피드 틀: 검증·저장(카탈로그 순서·대문자) · 바�
   assert.deepEqual(pv.images.map((i) => i.template), ['title', 'list', 'price', 'statement', 'report']);
   assert.equal(pv.color.from, 'feed');
   const all = await ctx.owner.ok('POST', `/api/marketing/auto/brands/${P.brand}/feed-preview`, { all: true, feed: { templates: [] } });
-  assert.equal(all.images.length, 14); // #262 노트북 화면형 추가 · 12/02 면 배치형
+  assert.equal(all.images.length, 15); // #262 노트북 화면형 추가 · 12/02 면 배치형
   const m = await sharp(Buffer.from(all.images[0].src.replace(/^data:image\/jpeg;base64,/, ''), 'base64')).metadata();
   assert.deepEqual([m.format, m.width, m.height], ['jpeg', 540, 675]);
   assert.match(all.images.find((i) => i.template === 'photo_fade').note, /\[광고에 씀\]으로 고르면/, '사진 자리 안내');
   assert.match(all.images.find((i) => i.template === 'phone').note, /영상 화면 캡처/);
+  // #280 ⑤(데스크톱 12/10) 사진 전체 + 두 줄 제목 틀: 사진 자리 안내 · 둘째 줄은 포인트 색(빨강으로 두면 빨간 글자 점이 보임)
+  assert.match(all.images.find((i) => i.template === 'photo_full').note, /\[광고에 씀\]으로 고르면/);
+  { const pf = await ctx.owner.ok('POST', `/api/marketing/auto/brands/${P.brand}/feed-preview`, { feed: { templates: ['photo_full'], palette: { accent: '#DC2626' } } });
+    const { data, info } = await sharp(Buffer.from(pf.images[0].src.replace(/^data:image\/jpeg;base64,/, ''), 'base64')).raw().toBuffer({ resolveWithObject: true });
+    let n = 0; for (let k = 0; k < data.length; k += info.channels) if (data[k] > 170 && data[k + 1] < 90 && data[k + 2] < 90) n++;
+    assert.deepEqual(pf.images.map((i) => i.template), ['photo_full']); assert.ok(n > 300, `둘째 줄 포인트 색(빨간 점 ${n})`); }
   assert.equal(all.images.find((i) => i.template === 'title').note, null);
   // '영상 화면 캡처'에 올린 화면이 휴대폰 틀 안에 — 세로 캡처는 폭에 맞춰 위에서부터(양옆 빨간 띠가 잘리지 않고 보임)
   const shot = await sharp({ create: { width: 390, height: 664, channels: 3, background: '#FFFFFF' } })

@@ -34,15 +34,26 @@ export type QuotePlan = { list: boolean; lead: string; items: string[] };
  */
 function plainMore(plan: QuotePlan, lines: string[], n: number): string | null {
   const plain = (l: string | undefined) => !!l && !ITEM_MARK.test(l) && !/[?？]\s*$/.test(l) && !l.startsWith('#');
-  const idx = plan.items.map((it) => lines.findIndex((l) => plain(l) && (holds(it, l) || holds(l, it))));
-  if (idx.some((i) => i < 0) || new Set(idx).size !== idx.length) return null;
-  const lo = Math.min(...idx); const hi = Math.max(...idx);
-  for (let i = lo; i <= hi; i++) { if (lines[i] && !idx.includes(i)) return null; if (!lines[i] && !lines[i + 1]) return null; }
+  // #280(데스크톱 12/10 6판: 장 칸은 줄임말 '본사 5개 전문 부서 관리', 게시 글은 온전한 문장 — 앞쪽 다른 줄에 같은 낱말이 먼저 나오면 첫 줄만 잡혀 못 찾음):
+  //  장 칸 순서대로, 앞 칸 바로 뒤(빈 줄 하나까지)에서 이어지는 줄 묶음을 찾음 — 첫 칸이 맞는 줄마다 시작점으로 해 봄
+  const hit = (it: string, l: string | undefined) => plain(l) && (holds(it, l!) || holds(l!, it));
+  const next = (i: number) => (lines[i + 1] ? i + 1 : !lines[i + 1] && lines[i + 2] ? i + 2 : -1);
+  let idx: number[] | null = null;
+  for (let s0 = 0; s0 < lines.length && !idx; s0++) {
+    if (!hit(plan.items[0], lines[s0])) continue;
+    const got = [s0];
+    for (let k = 1; k < plan.items.length; k++) { const j = next(got[k - 1]); if (j < 0 || !hit(plan.items[k], lines[j])) break; got.push(j); }
+    if (got.length === plan.items.length) idx = got;
+  }
+  if (!idx) return null;
+  const hi = idx[idx.length - 1];
   const ok = (l: string | undefined) => plain(l) && [...l!].length >= 6 && [...l!].length <= 60 && !/(저장|댓글|문의|공유|팔로우|DM|링크|자료|신청|연락)/.test(l!);
   const add: string[] = []; let j = hi + 1;
   while (add.length < n - plan.items.length) { if (j < lines.length && !lines[j]) j++; if (!ok(lines[j])) break; add.push(lines[j]); j++; }
   if (add.length < n - plan.items.length) return null;
-  return [plan.lead, ...[...plan.items, ...add].map((x, i) => `${i + 1}. ${x.replace(/#[^\s#]+/g, '').trim()}`)].filter(Boolean).join('\n');
+  // #280: 장 칸이 줄임말(서술어 없는 조각)이면 되살린 칸과 말투·길이가 어긋남 — 칸 모두 게시 글의 그 줄(온전한 문장)로 맞춤
+  const items = plan.items.some(isFragment) ? idx.map((i) => lines[i]) : plan.items;
+  return [plan.lead, ...[...items, ...add].map((x, i) => `${i + 1}. ${x.replace(/#[^\s#]+/g, '').trim()}`)].filter(Boolean).join('\n');
 }
 export function quotePlan(body: string, max = 4): QuotePlan {
   const ss = splitSentences(body).flatMap((s) => ((s.match(INLINE_MARKS) ?? []).length >= 2 ? s.split(/\s(?=\d{1,2}[.)]\s)/).map((x) => x.trim()).filter(Boolean) : [s]));
