@@ -49,9 +49,20 @@ const backfillInput = z.object({ awardsBackfill: z.object({ cats: z.array(z.enum
 // 데스크톱 12/09 3차 ①②③: 날짜 상관없이 섞인 줄 다시 받기·관련 공고 상세·낙찰 방법 빈 줄 공고 조회 — dryRun 기본(세기만)
 const detailInput = z.object({ awardsDetail: z.object({ cats: z.array(z.enum(['용역', '물품', '공사'])).min(1).max(3).optional(), focus: z.enum(['fit', 'all']).optional(),
   maxDetail: z.number().int().min(0).max(200).optional(), maxInfo: z.number().int().min(0).max(200).optional(), concurrency: z.number().int().min(1).max(8).optional(), dryRun: z.boolean().optional() }) });
+// B2 2부: 상세 받을 범위(업종 낱말·금액대·지역)·정기 이어 받기 켜기 — 저장 뒤 담긴 양(관련/그 밖 대기 수)을 돌려줌
+const scopeInput = z.object({ awardsScope: z.object({ auto: z.boolean().optional(), cats: z.array(z.enum(['용역', '물품', '공사'])).min(1).max(3).optional(),
+  words: z.array(z.string().trim().min(2).max(30)).max(50).optional(), minAmount: z.number().min(0).max(1e13).nullable().optional(), maxAmount: z.number().min(0).max(1e13).nullable().optional(),
+  regions: z.array(z.enum(['서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종', '경기', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주'])).max(17).optional(),
+  unknownRegion: z.boolean().optional(), unknownAmount: z.boolean().optional(), budget: z.number().int().min(50).max(950).optional() })
+  .refine((x) => x.minAmount == null || x.maxAmount == null || x.minAmount <= x.maxAmount, { message: '최소 금액이 최대 금액보다 큽니다' }) });
 export const POST = handler(async ({ req, user }) => {
   if (!user.platformAdmin) throw notFound();
-  const i = await body(req, z.union([input, awardsInput, backfillInput, detailInput]));
+  const i = await body(req, z.union([input, awardsInput, backfillInput, detailInput, scopeInput]));
+  if ('awardsScope' in i) {
+    const B = await import('@/lib/sales/bidResults'); const scope = await B.bidScopeSet(i.awardsScope);
+    await audit(db(), user.id, 'platform.sales_notices.bid_results_scope', 'app_settings', null, scope).catch(() => {});
+    return { bidResultsScope: scope, bidResults: await B.bidResultsCounts() };
+  }
   if ('awardsDetail' in i) {
     const r = await (await import('@/lib/sales/bidResults')).detailPendingBidResults(i.awardsDetail);
     if (!r.dryRun) await audit(db(), user.id, 'platform.sales_notices.bid_results_detail', 'sales_bid_results', null, { mixedRedo: (r as any).mixedRedo ?? null, detail: (r as any).detail ?? null, info: (r as any).info ?? null }).catch(() => {});
