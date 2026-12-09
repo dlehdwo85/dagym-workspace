@@ -665,11 +665,13 @@ export async function renderPanelPage(p0: PanelPage, o: { kit: Kit; brand: strin
     const plan = quotePlan(p.body);
     const one = !plan.list && plan.lead && splitSentences(plan.lead).length <= 1 && [...plan.lead].length <= 40; // 한 문장이면 예전처럼 굵게 크게
     const Q = fitB(plan.list ? fixCount(p.title, plan.items.length) : p.title, w, plan.list ? 2 : 3, plan.list ? 72 : 80, 46); // #274 (a) 제목 '네 가지'인데 칸 3개 → '세 가지'
-    const L = !plan.lead ? null : plan.list ? fitB(plan.lead, w, 2, 38, 28, { bold: false }) : one ? fitB(plan.lead, w, 3, 52, 32) : fitB(plan.lead, w, 6, 46, 30, { bold: false });
+    // #277(데스크톱 12/10 ed03ae42 2장: 본문이 작은 보통 글씨 한 줄 + 아래 60% 빈 칸): 짧은 본문(90자 안)은 더 크게 · 글 덩어리 높이를 장 높이로 정해 세로 가운데가 실제로 먹게
+    const short = !plan.list && [...plan.lead].length <= 90;
+    const L = !plan.lead ? null : plan.list ? fitB(plan.lead, w, 2, 38, 28, { bold: false }) : one ? fitB(plan.lead, w, 3, 52, 32) : short ? fitB(plan.lead, w, 4, 54, 34, { bold: false }) : fitB(plan.lead, w, 6, 46, 30, { bold: false });
     const iw = w - 64 - 56 - 28; const I = plan.items.map((r) => fitB(r, iw, 2, plan.items.length > 3 ? 36 : 42, 26));
     const card = onDark ? t.cardD : '#FFFFFF'; const bar = onDark ? t.pill : t.accent;
     el = (fam) => root(H, [head,
-      abs({ left: PP, right: PP, top, bottom: PP + 24, justifyContent: 'center', flexDirection: 'column' }, [
+      abs({ left: PP, right: PP, top, height: H - top - PP - 24, justifyContent: 'center', flexDirection: 'column' }, [
         // #271 (다) 대표 12/09 레퍼런스 대조: 제목을 단추 모양 말풍선 상자에 넣지 않고 큰 제목만(위 짧은 포인트 색 막대)
         h({ width: 72, height: 8, borderRadius: 4, background: bar, marginBottom: 36 }, ''),
         h({ flexDirection: 'column' }, [titleEl(Q.text, Q.size, fg, fam, { lh: 1.22 })]),

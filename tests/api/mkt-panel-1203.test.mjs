@@ -215,3 +215,19 @@ test('#276 [다시 그리기] 면 배치형이 아닌 브랜드도 사진 없는
   const d = await now(c0.id);
   for (const k of cards) assert.equal(d.media_ids[k + 1], c.media_ids[k + 1], `${k + 2}장: 이미 지금 규칙이면 다시 안 그림`);
 });
+
+test('#277 글 카드 장 목록이 제목 개수보다 적으면 게시 글 목록으로 되살려 그림(제목 그대로) · 2장 짧은 본문 장도 그려짐', async () => {
+  const other = (await ctx.owner.ok('POST', '/api/marketing/brands', { name: '본사시험둘' })).id;
+  const [c0] = await sql`insert into mkt_contents (tenant, title, channel, kind, scheduled_at, status, current_version, created_by, auto, produced_at, brand_id, quality)
+    values ('default', '제안서가 비슷할 때 던질 질문 넷', 'instagram', 'feed', now() + interval '3 days', 'pending', 1, ${ctx.ownerId}, true, now(), ${other}, ${sql.json({ passed: true, issues: [], pages: [
+      { role: 'problem', title: '제안서가 다 비슷해 보일 때', body: '운영사마다 말이 비슷합니다.' },
+      { role: 'solution', title: '이 네 가지를 물으세요', body: '1. 운영 단계와 본사 부서\n2. 점검 주기와 시설 범위\n3. 제안서 답이 구체적인지' },
+      { role: 'cta', title: '함께 비교해 보세요', body: '자료가 필요하면 댓글로 남겨 주세요.' }], card: CARD })}) returning id`;
+  await sql`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${c0.id}, 1, ${'제안서가 비슷할 때 던질 질문 넷\n제안서를 나란히 펴면 말이 다 같습니다.\n\n1. 운영 단계와 본사 부서는 어떻게 나뉘나요?\n2. 점검 주기와 시설 범위는요?\n3. 직원 교육은 누가 맡나요?\n4. 제안서 답이 구체적인지 보세요.'}, ${[]}, 'AI 자동 제작', ${ctx.ownerId})`;
+  await ctx.owner.ok('POST', `/api/marketing/contents/${c0.id}/visual`, {});
+  const a = await now(c0.id);
+  const p = a.quality.pages.find((x) => /물으세요/.test(x.title));
+  assert.equal(p.title, '이 네 가지를 물으세요', '제목 숫자를 내리지 않음');
+  assert.equal(p.body.split('\n').filter((l) => /^\d\./.test(l)).length, 4, `목록 4칸으로 되살림 — ${p.body}`);
+  assert.match(p.body, /직원 교육은 누가 맡나요/);
+});

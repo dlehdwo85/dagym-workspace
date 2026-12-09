@@ -6,7 +6,7 @@ import { badRequest, forbidden, notFound } from './errors';
 import { tenantOf, type SessionUser } from './types';
 import { PLAIN_ISSUE } from './mktMediaRules';
 import { PHOTO_LINE, repeats } from './mktText';
-import { onTopic, planCore } from './mktCardText';
+import { countOf, fixCount, onTopic, planCore, quotePlan, restoreList } from './mktCardText';
 import { brandAliases, contactLine, factsOf, otherBrandNames, otherBrands } from './mktQuality';
 import { SMALL_LONG, WARN_LABEL, markedNoText, markedSkip, markedText, photoAction, photoFlags, photoLong as photoLongOf, photoWarn, visionBackdrop, visionGraphic, visionOk, visionText } from './mktPhotos';
 
@@ -991,7 +991,7 @@ const safeTitle = (c: Pick<Content, 'title'>) => c.title.replace(/^\s*\[시험\]
 /** 310차 보완(로컬 11/01 운영: [다시 그리기]는 표지만 새로 그려 행동 장 '저장해 두세요'가 검정 단색 그대로): 사진 없는 행동 장(카드뉴스 cta·스토리 마지막 프레임)만
  *  같은 글·같은 사진으로 다시 그려 흐린 사진 바탕을 깖(AI 비용 0). 흐릴 사진이 하나도 없으면(표지·장 모두 사진 없음) 그대로 — 그런 글은 장 수 규칙으로 이미 보류 */
 /** #276 글 카드 글 규칙 판 — 글 카드·문의 카드 글 규칙(fixCount·quotePlan·ctaBodyParts 등)을 바꾸면 올림 → [다시 그리기]가 옛 장만 다시 그림 */
-export const TEXT_RULES = 276;
+export const TEXT_RULES = 277; // 277: 줄어든 목록 되살리기·짧은 본문 크게
 export async function redrawActionPages(c: Content & { quality?: any }, pages: CardPage[], tail: string[], actor?: SessionUser | null): Promise<{ tail: string[]; pages: CardPage[]; n: number; cards?: number; texts?: number }> {
   const none = { tail, pages, n: 0 };
   if (!pages.length || pages.length !== tail.length) return none;
@@ -1050,6 +1050,12 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
   const actor = opts.actor ?? (await actorOf(c));
   if (!actor) throw badRequest('자료실에 저장할 사람이 없습니다(활성 계정 없음)');
   const { saveGeneratedFile } = await import('./library'); const { libBytes } = await import('./mktVideo');
+  // #277(데스크톱 12/10 ed03ae42: 3장 '세 가지'+3칸인데 게시 글·표지·요약 상자는 넷): 장 목록이 제목 개수보다 적으면 게시 글의 그 목록으로 되살리고, 못 찾으면 제목 숫자를 칸 수로(요약 상자도 같은 제목을 씀)
+  const counted = pages.filter((p, k) => (!opts.only || opts.only.has(k)) && countOf(p.title) >= 2);
+  if (counted.length) {
+    const [v] = await db()<{ body: string }[]>`select body from mkt_versions where content_id = ${c.id} order by version desc limit 1`;
+    for (const p of counted) { const r = restoreList(p.title, p.body, v?.body ?? ''); if (r) p.body = r; else { const q = quotePlan(p.body, 9); if (q.list && q.items.length >= 2 && countOf(p.title) > q.items.length) p.title = fixCount(p.title, q.items.length); } }
+  }
   for (const [k, p] of pages.entries()) { if (opts.only && !opts.only.has(k)) continue; delete p.fix; if (!opts.keep && !opts.refill) { delete p.photoId; delete p.rel; delete p.pool; delete p.scene; delete p.gen; delete p.ref; delete p.hold; delete p.holdWhy; delete p.need; delete p.text; delete p.screen; delete p.shot; delete p.card; } } // 다시 그릴 때 예전 장의 사진 표시는 지우고 새로 고름 — keep(189차 생성 사진 채우기)은 장마다 정해 둔 사진 그대로
   // 287차 refill = 사진이 남은 장은 그대로 두고 사진을 뺀 장(흔들린 사진)만 새로 고름 — 남은 장 사진은 다시 안 씀
   const slots = photoSlots(pages, c.kind === 'story').filter((k) => !opts.refill || (!pages[k].photoId && !pages[k].screen)); // #235 화면 캡처 장도 남은 장 // 면 배치: 모든 장을 견줘 글과 맞는 장 2곳까지(12/03 — 예전엔 앞 2장)

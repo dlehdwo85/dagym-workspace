@@ -61,3 +61,15 @@ test('#274 (데스크톱 12/09 ed03ae42) (a) 제목 개수 말 = 칸 수 · (b) 
   assert.equal(T.leansBack('1. 운영 단계.'), false); assert.equal(T.leansBack('#다짐 #운영.'), false);
   assert.equal(T.leansBack('운영사는 직접 현장을 봅니다.'), false, '서술어 있는 문장은 홀로 섬');
 });
+
+test('#277 장 목록이 제목 개수보다 적으면 게시 글의 목록으로 되살림(번호 줄·물음표 줄) · 못 찾으면 null', () => {
+  assert.equal(T.countOf('이 네 가지를 물으세요'), 4); assert.equal(T.countOf('제안서가 비슷할 때 던질 질문 넷'), 4); assert.equal(T.countOf('3단계로 끝'), 3); assert.equal(T.countOf('함께 비교해 보세요'), 0);
+  const page = '1. 운영 단계와 본사 부서\n2. 점검 주기와 시설 범위\n3. 제안서 답이 구체적인지';
+  const post = '제안서가 비슷할 때 던질 질문 넷\n제안서를 나란히 펴면 말이 다 같습니다.\n\n1) 운영 단계와 본사 부서는 어떻게 나뉘나요?\n2) 점검 주기와 시설 범위는요?\n3) 직원 교육은 누가 맡나요?\n4) 제안서 답이 구체적인지 보세요.\n\n#운영';
+  assert.equal(T.restoreList('이 네 가지를 물으세요', page, post), '1. 운영 단계와 본사 부서는 어떻게 나뉘나요?\n2. 점검 주기와 시설 범위는요?\n3. 직원 교육은 누가 맡나요?\n4. 제안서 답이 구체적인지 보세요.');
+  const asks = '질문 넷만 보세요.\n운영 단계와 본사 부서는?\n점검 주기와 시설 범위는?\n직원 교육은 누가?\n제안서 답이 구체적인가?';
+  assert.match(T.restoreList('이 네 가지를 물으세요', page, asks) ?? '', /^1\. 운영 단계와 본사 부서는\?\n2\..*\n3\. 직원 교육은 누가\?\n4\./);
+  assert.equal(T.restoreList('이 네 가지를 물으세요', page, '목록 없는 글입니다.'), null);
+  assert.equal(T.restoreList('이 세 가지를 물으세요', page, post), null, '이미 맞으면 그대로');
+  assert.equal(T.restoreList('이 네 가지를 물으세요', page, '1. 가격\n2. 위치\n3. 주차\n4. 시간'), null, '겹치는 칸이 없는 다른 목록은 안 씀');
+});

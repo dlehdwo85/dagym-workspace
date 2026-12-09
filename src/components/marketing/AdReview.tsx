@@ -53,6 +53,8 @@ export function AdReview() {
   const [edit, setEdit] = useState<Record<string, string>>({});
   const [pick, setPick] = useState<Record<string, number>>({}); // #242 ③ 카드마다 고른 항목
   const [done, setDone] = useState(false);
+  const [info, setInfo] = useState(false); // #277 데스크톱: 설명은 한 줄, 언제 도는지는 눌러서
+  const [more, setMore] = useState(false); // #277 표·바뀐 기록은 [보기]로 접어 둠(글이 너무 길었음)
   if (error) return <ErrorBox error={error} retry={reload} />;
   if (!data) return <Skeleton rows={4} />;
   async function go(key: string, fn: () => Promise<unknown>, ok: string) { setBusy(key); try { await fn(); toast.ok(ok); reload(); } catch (e: any) { toast.error(e.message); reload(); /* #242 (가) 값이 바뀌어 멈춘 제안은 '지난 제안'으로 내려감 */ } finally { setBusy(null); } }
@@ -84,7 +86,8 @@ export function AdReview() {
           <Button size="sm" variant="secondary" onClick={() => run('month')} disabled={!!busy} data-testid="review-run-month">지금 월간 검수</Button>
         </div>}
       </div>
-      <p className="mt-1 text-xs text-ink-2">{data.schedule}. 광고는 바꾸지 않고 제안만 합니다 — [적용]은 사람이 누르고, 돈이 늘어나는 바꿈은 대표·관리자만 적용합니다.</p>
+      <p className="mt-1 text-xs text-ink-2">광고는 바꾸지 않고 제안만 합니다 — [적용]은 사람이 누릅니다. <button type="button" className="text-ink-3 underline" onClick={() => setInfo(!info)} aria-expanded={info} data-testid="review-info">{info ? '접기' : '언제 도나'}</button>
+        {info && <span className="block text-ink-3">{data.schedule} · 돈이 늘어나는 바꿈은 대표·관리자만 적용합니다.</span>}</p>
       <p className="mt-1 text-[11px] text-ink-3" data-testid="review-last">
         {L ? <>마지막 검수 {fmtDateTime(L.at)} · {L.period === 'week' ? '주간' : '월간'}({L.from}~{L.to}) · 제안 {L.count}개(AI {L.ai} · 규칙 {L.rule}{L.dropped ? ` · 확인에서 뺀 AI 제안 ${L.dropped}` : ''})
           · AI 비용 {krwOf(Number(L.costUsd ?? 0), data.usdKrw)}{L.aiError ? ` · AI 안 씀: ${L.aiError}` : ''}</> : '아직 검수한 적이 없습니다.'}
@@ -102,8 +105,12 @@ export function AdReview() {
 
       <div className="mt-2 text-xs" data-testid="review-tracking">
         <span className="font-medium">문의 추적</span> 광고 키워드를 아는 문의·신청 <b className={cx((T.coverage ?? 0) < 50 && 'text-amber-800')}>{T.coverage == null ? '기록 없음' : `${T.coverage}%`}</b>
-        <span className="text-ink-3"> ({T.window.from}~{T.window.to} · 이 기간 기록: 사이트 단추 {T.beacon ? '있음' : '없음'} · 네이버 자동 추적 주소 {T.naverIds ? '있음' : '없음'} · 광고 키워드 적힌 전화 {T.calls ? '있음' : '없음'})</span>
-        {T.campaigns.length > 0 && <div className="mt-0.5 text-ink-2">캠페인 자동 추적 설정: {T.campaigns.map((c) => <span key={c.campaignId} className={cx('mr-2', c.mode === 'TRACKING_DISABLED' && 'text-amber-800')}>{c.name} {c.mode ? TRACK[c.mode] ?? c.mode : '읽지 못함'}</span>)}</div>}
+        {(() => { const miss = [!T.beacon && '사이트 단추', !T.naverIds && '네이버 추적 주소', !T.calls && '키워드 적힌 전화'].filter(Boolean);
+          return <span className="text-ink-3" title={`${T.window.from}~${T.window.to}`}>{miss.length ? ` · 이 기간 기록 없음: ${miss.join('·')}` : ''}</span>; })()}
+        {T.campaigns.length > 0 && (() => { const off = T.campaigns.filter((c) => c.mode === 'TRACKING_DISABLED'); const unread = T.campaigns.filter((c) => !c.mode).length;
+          return <div className="mt-0.5 text-ink-2" data-testid="review-track-camps">캠페인 자동 추적: 켬 {T.campaigns.length - off.length - unread}개
+            {off.length > 0 && <span className="text-amber-800"> · 꺼짐 {off.length}개({off.slice(0, 3).map((c) => c.name || c.campaignId).join(' · ')}{off.length > 3 ? ` 외 ${off.length - 3}` : ''})</span>}
+            {unread > 0 && ` · 읽지 못함 ${unread}개`}</div>; })()}
         {!data.settingsOn && !data.settingsFrom && data.naverAccounts > 0 && <div className="mt-0.5 text-ink-3">설정값 기록은 다음 광고 성과 읽기(하루 한 번 새벽)부터 쌓입니다 — 그 전 기간 칸은 비워 둡니다.</div>}
       </div>
 
@@ -154,6 +161,9 @@ export function AdReview() {
             {s.status === 'applied' && !s.manual && <span className="text-ink-3"> · {s.result?.summary ? `14일 결과: ${s.result.summary}` : '14일 뒤 결과를 붙입니다'}</span>}</li>)}</ul>}</div>}
       </div>
 
+      <div className="mt-3"><button type="button" className="text-xs font-medium text-ink-2 underline" onClick={() => setMore(!more)} aria-expanded={more} data-testid="review-more">
+        {more ? '표·바뀐 기록 접기' : `사업·캠페인 ${period === 'week' ? '주별' : '월별'} 표와 설정값 바뀐 기록 보기${data.changes.length ? ` (바뀜 ${data.changes.length}건)` : ''}`}</button></div>
+      {more && <>
       {data.brands.length > 0 && <div className="mt-3 overflow-x-auto"><h3 className="text-xs font-semibold">사업별 {period === 'week' ? '주별' : '월별'} 추적</h3>
         <table className="mt-1 w-full min-w-[640px] text-[11px]" data-testid="review-brands">
           <thead><tr className="text-left text-ink-3"><th className="min-w-[7rem] py-1 pr-2 font-medium">사업</th>{W.map((w) => <th key={w.key} className="whitespace-nowrap py-1 pr-2 text-right font-medium">{w.label}{w.partial ? '(진행 중)' : ''}</th>)}</tr></thead>
@@ -185,6 +195,7 @@ export function AdReview() {
           <span className="text-ink-3"> · {BY[x.changed_by] ?? x.changed_by}{x.actor_name ? `(${x.actor_name})` : ''}{x.pre ? ' (설정값 기록 전)' : ''}</span></li>)}</ul>
           : <p className="mt-1 text-[11px] text-ink-3">이 기간 바뀐 설정값이 없습니다(처음 본 값은 기록만 하고 여기에 보이지 않습니다).</p>}
       </div>
+      </>}
     </section>
   );
 }

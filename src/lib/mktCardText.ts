@@ -143,3 +143,32 @@ export function planCore<Pg extends PlanPage>(pages: Pg[], o: { core: string[]; 
   if (at < 0) return { pages, added: null, missing };
   out[at] = page; return { pages: out, added: 'replace', missing };
 }
+
+/** 제목에 적힌 개수(두~일곱 가지·n가지·n개·n단계·n곳·질문 넷) — 없으면 0 */
+export function countOf(title: string): number {
+  const m = /(한|두|세|네|다섯|여섯|일곱|\d{1,2})\s*(?:가지|개|단계|곳)/.exec(title);
+  if (m) return /^\d+$/.test(m[1]) ? Number(m[1]) : KO_NUM.indexOf(m[1]);
+  const q = /(?:질문|항목|조건|기준)\s*(둘|셋|넷|다섯)/.exec(title);
+  return q ? ['', '', '둘', '셋', '넷', '다섯'].indexOf(q[1]) : 0;
+}
+/**
+ * #277(데스크톱 12/10 ed03ae42 3판: 3장 '이 세 가지를 물으세요'+목록 3개인데 표지 '질문 넷'·5장 요약 '네 가지'·게시 글 질문 4개):
+ * 장 목록이 제목 개수보다 적으면 게시 글에서 그 목록(번호·기호 줄 또는 물음표 줄이 이어진 묶음, 장 칸과 겹치는 것)을 찾아 제목 개수만큼 되살림.
+ * 못 찾으면 null(그때는 그리기에서 제목 숫자를 칸 수로 맞춤).
+ */
+export function restoreList(title: string, pageBody: string, postBody: string): string | null {
+  const n = countOf(title); if (n < 2 || !postBody) return null;
+  const plan = quotePlan(pageBody, 9); if (!plan.list || plan.items.length >= n) return null;
+  const lines = postBody.split('\n').map((l) => l.trim());
+  const kinds = lines.map((l) => (ITEM_MARK.test(l) && l.replace(ITEM_MARK, '').trim().length >= 2 ? 'item' : /[?？]\s*$/.test(l) && [...l].length <= 60 ? 'ask' : ''));
+  const runs: string[][] = [];
+  for (let i = 0; i < lines.length;) {
+    const k = kinds[i]; if (!k) { i++; continue; }
+    const run: string[] = []; while (i < lines.length && (kinds[i] === k || (!lines[i] && kinds[i + 1] === k))) { if (lines[i]) run.push(lines[i].replace(ITEM_MARK, '').trim()); i++; }
+    if (run.length >= n) runs.push(run);
+  }
+  const need = Math.min(plan.items.length, 2);
+  const run = runs.find((r) => plan.items.filter((it) => r.some((x) => holds(it, x) || holds(x, it))).length >= need);
+  if (!run) return null;
+  return [plan.lead, ...run.slice(0, n).map((x, i) => `${i + 1}. ${x.replace(/#[^\s#]+/g, '').trim()}`)].filter(Boolean).join('\n');
+}

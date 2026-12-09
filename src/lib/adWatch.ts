@@ -98,7 +98,7 @@ export async function watchCheck(t: string, now = new Date(), s?: WatchSettings)
   }
   const cur = wins[0];
   const caveat = cur.coverage === null || cur.coverage < 50
-    ? `광고 키워드를 아는 문의·신청이 ${cur.coverage ?? 0}%입니다${!cur.tracking.beacon || !cur.tracking.naverIds || !cur.tracking.calls ? `(이 기간 기록 없음: ${[!cur.tracking.beacon && '사이트 전화·문의 단추', !cur.tracking.naverIds && '네이버 자동 추적 주소로 들어온 기록', !cur.tracking.calls && '광고 키워드가 적힌 전화 기록'].filter(Boolean).join('·')})` : ''}. 문의 0이 실제로 0인지 모르니 입찰가를 내리거나 끄기 전에 확인하세요.`
+    ? `광고 키워드를 아는 문의 ${cur.coverage ?? 0}%${!cur.tracking.beacon || !cur.tracking.naverIds || !cur.tracking.calls ? `(기록 없음: ${[!cur.tracking.beacon && '사이트 단추', !cur.tracking.naverIds && '네이버 추적 주소', !cur.tracking.calls && '키워드 적힌 전화'].filter(Boolean).join('·')})` : ''} — 문의 0이 실제로 0인지 모르니 내리거나 끄기 전에 확인하세요.`
     : null;
   // ② 사업별: 이번 달(어제가 속한 달) 1일~어제 비용 — 캠페인 단위 브랜드(221차 #531)
   const brands = await adWatchBrands(t);

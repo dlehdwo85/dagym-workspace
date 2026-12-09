@@ -40,6 +40,7 @@ export function AdWatch() {
   const { data, error, reload } = useApi<Data>('/api/marketing/ad-ops/watch');
   const [edit, setEdit] = useState<Record<string, string> | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [info, setInfo] = useState(false); const [full, setFull] = useState(false); // #277 설명·기준은 짧게, 전체는 눌러서
   if (error) return <ErrorBox error={error} retry={reload} />;
   if (!data) return <Skeleton rows={3} />;
   const s = data.settings; const live = data.live;
@@ -68,7 +69,8 @@ export function AdWatch() {
           {!edit && <Button size="sm" variant="secondary" onClick={start} data-testid="ad-watch-edit">기준 고치기</Button>}
         </div>}
       </div>
-      <p className="mt-1 text-xs text-ink-2">{data.schedule}. 입찰가·켜기/끄기는 바꾸지 않고 제안만 합니다 — 아래 세팅안·키워드 표에서 확인한 뒤 실행하세요.</p>
+      <p className="mt-1 text-xs text-ink-2">광고는 바꾸지 않고 제안만 합니다. <button type="button" className="text-ink-3 underline" onClick={() => setInfo(!info)} aria-expanded={info} data-testid="ad-watch-info">{info ? '접기' : '언제 도나'}</button>
+        {info && <span className="block text-ink-3">{data.schedule} · 입찰가·켜기/끄기는 아래 세팅안·키워드 표에서 확인한 뒤 실행하세요.</span>}</p>
 
       {edit ? (
         <div className="mt-2 space-y-2" data-testid="ad-watch-form">
@@ -89,7 +91,9 @@ export function AdWatch() {
             <span className="self-center text-[11px] text-ink-3">처음 값: 키워드 {won(data.defaults.kwCost)} · {data.defaults.kwDays}일 · {data.defaults.pauseWeeks}번 연속 · 하루 {data.defaults.dayRatio}배 · 상한 {data.defaults.capPct}% · 덜 쓰는 쪽 {data.defaults.underElapsed}%·{data.defaults.underRatio}배 · 캠페인 {won(data.defaults.campCost)} · 예산이 계획보다 큼 {data.defaults.overRatio}배</span></div>
         </div>
       ) : (
-        <p className="mt-2 text-xs" data-testid="ad-watch-rules">기준: 키워드 {s.kwDays}일 비용 <b>{won(s.kwCost)}</b> 이상·문의 0 → 입찰가 내림 제안, {s.pauseWeeks}번 연속 → 중지 제안 · 사업별 하루 비용이 하루 계획의 <b>{s.dayRatio}배</b> 넘으면 확인 · 회사 누적이 월 상한의 <b>{s.capPct}%</b> 넘으면 대표 보고 · 이번 달 {s.underElapsed}% 지난 뒤 계획 몫의 {s.underRatio}배도 못 쓰면 &lsquo;덜 쓰는 중&rsquo; · 키워드 없는 캠페인 비용 {won(s.campCost)} 이상·문의 0 → 확인 · 켜진 캠페인 하루 예산 합 × 날 수가 월 계획의 {s.overRatio}배 넘으면 내림 제안 · AI 광고 검수 <b>{s.aiReview ? '켜짐' : '꺼짐'}</b></p>
+        <p className="mt-2 text-xs" data-testid="ad-watch-rules">{full ? <>기준: 키워드 {s.kwDays}일 비용 <b>{won(s.kwCost)}</b> 이상·문의 0 → 입찰가 내림 제안, {s.pauseWeeks}번 연속 → 중지 제안 · 사업별 하루 비용이 하루 계획의 <b>{s.dayRatio}배</b> 넘으면 확인 · 회사 누적이 월 상한의 <b>{s.capPct}%</b> 넘으면 대표 보고 · 이번 달 {s.underElapsed}% 지난 뒤 계획 몫의 {s.underRatio}배도 못 쓰면 &lsquo;덜 쓰는 중&rsquo; · 키워드 없는 캠페인 비용 {won(s.campCost)} 이상·문의 0 → 확인 · 켜진 캠페인 하루 예산 합 × 날 수가 월 계획의 {s.overRatio}배 넘으면 내림 제안 · AI 광고 검수 <b>{s.aiReview ? '켜짐' : '꺼짐'}</b></>
+          : <>기준: 키워드 {s.kwDays}일 <b>{won(s.kwCost)}</b> 이상·문의 0 → 입찰가 내림 · 하루 계획 <b>{s.dayRatio}배</b> · 월 상한 <b>{s.capPct}%</b> · AI 검수 <b>{s.aiReview ? '켜짐' : '꺼짐'}</b></>}
+          {' '}<button type="button" className="text-ink-3 underline" onClick={() => setFull(!full)} aria-expanded={full} data-testid="ad-watch-rules-more">{full ? '짧게' : '기준 전체'}</button></p>
       )}
 
       <div className="mt-3">

@@ -46,6 +46,9 @@ export async function adReview239({ owner, ctx, sql, BASE, SHOTS }) {
     const sec = owner.getByTestId('ad-review'); await sec.waitFor();
     const sug = (t) => sec.getByTestId('review-sug').filter({ hasText: t });
     await sug('E2E 자동 추적 켜기').waitFor();
+    // #277 표·바뀐 기록은 접혀 있음 → [보기]
+    assert.equal(await sec.getByTestId('review-brands').count(), 0, '표는 처음에 접힘');
+    await sec.getByTestId('review-more').click();
     assert.equal(await sec.getByTestId('review-sug').filter({ hasText: /^.*E2E / }).count(), 5);
     assert.match(await sug('E2E 계획 다시 계산').innerText(), /계획 바뀜 — 다시 계산 필요[\s\S]*월 계획이 바뀌어 적용할 수 없음 — \[지금 검수\]로 다시 계산/);
     assert.equal(await sug('E2E 계획 다시 계산').getByTestId('review-apply').count(), 0, '계획 바뀐 제안은 [적용] 없음');
@@ -107,7 +110,7 @@ export async function adReview239({ owner, ctx, sql, BASE, SHOTS }) {
         { key: 'budget_down', label: '하루 예산 내림(계획 속도)', target: 'budget', targetIds: [], current: 7000, proposed: 5600, moneyUp: false, detail: '7,000원 → 5,600원', note: '노출이 더 일찍 끊길 수 있음' },
         { key: 'plan_up', label: '월 계획 올림', target: 'brand_plan', targetIds: [], current: 250000, proposed: 400000, moneyUp: true, brandId: brand, detail: '250,000원 → 400,000원' },
       ]) }])}`;
-    await owner.reload(); await sec.waitFor();
+    await owner.reload(); await sec.waitFor(); await sec.getByTestId('review-more').click();
     const lim = sug('E2E 하루 한도 소진'); await lim.waitFor();
     const opt = lim.getByTestId('review-option');
     assert.equal(await opt.count(), 2);

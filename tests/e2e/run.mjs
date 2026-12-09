@@ -1869,6 +1869,9 @@ await step('363차 #981 광고 점검 카드: 광고 집행 화면에 기준 5�
   await owner.goto(`${BASE}/s/marketing/ad-ops?tab=all`);
   const card = owner.getByTestId('ad-watch'); await card.waitFor();
   assert.match(await owner.getByTestId('ad-watch-state').innerText(), /켜짐/);
+  // #277 기준은 짧은 한 줄 → [기준 전체]로 펼침
+  assert.match(await owner.getByTestId('ad-watch-rules').innerText(), /^기준: 키워드 7일 10,000원 이상·문의 0 → 입찰가 내림 · 하루 계획 1\.5배 · 월 상한 80% · AI 검수 (켜짐|꺼짐) 기준 전체$/);
+  await owner.getByTestId('ad-watch-rules-more').click();
   assert.match(await owner.getByTestId('ad-watch-rules').innerText(), /키워드 7일 비용 10,000원 이상·문의 0 → 입찰가 내림 제안, 2번 연속 → 중지 제안[\s\S]*1\.5배[\s\S]*80%/);
   await card.getByText('아직 보낸 주간 보고가 없습니다').waitFor();
   await owner.getByTestId('ad-watch-edit').click();
