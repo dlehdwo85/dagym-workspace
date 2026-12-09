@@ -93,7 +93,15 @@ const VIEW_MODES: ViewMode[] = ['list', 'board', 'calendar', 'timeline'];
 const LIST_VIEWS = ['all', 'my', 'today', 'overdue', 'week', 'review', 'risk', 'requested', 'done', 'extend'];
 const cleanView = (v: string | null) => (v && LIST_VIEWS.includes(v) ? v : '');
 /** #242(대표 10/24 '내 업무에서 업무를 열었다 닫으면 전체로'): 목록 거르기·검색어·보기 방식은 주소에 둔다(기록은 쌓지 않음) — 닫기·뒤로가기·새로 고침·링크 공유에도 같은 목록 */
-const URL_KEYS = ['view', 'brandId', 'space', 'orgUnitId', 'assigneeId', 'status', 'from', 'to', 'teamId', 'hasAttach', 'carried', 'tag', 'noSchedule'] as const;
+const URL_KEYS = ['view', 'brandId', 'space', 'orgUnitId', 'assigneeId', 'status', 'from', 'to', 'teamId', 'hasAttach', 'carried', 'tag', 'noSchedule', 'teams'] as const;
+/** #265(대표 12/09 '업무 열면 기본이 전체가 아니라 본인 주 소속 팀'): [전체] 팀 칩을 직접 고른 표시(teams=all) — 주소에 남아 열고 닫기·뒤로·새로 고침에도 전체 유지, 서버로는 보내지 않음 */
+const ALL_TEAMS = { teamId: '', teams: 'all' };
+const pickTeam = (f: Record<string, string>, id: string) => (id ? { ...f, teamId: id, teams: '' } : { ...f, ...ALL_TEAMS });
+/** 내 주 소속 팀(볼 수 있는 팀 중) → 없으면 내가 속한 첫 팀 → 없으면 '' (= 전체) */
+function myDefaultTeam(teams: { id: string; visible?: boolean; members?: { id: string; primary?: boolean }[] }[], me: string) {
+  const mine = teams.filter((t) => t.visible !== false && t.members?.some((m) => m.id === me));
+  return (mine.find((t) => t.members?.some((m) => m.id === me && m.primary)) ?? mine[0])?.id ?? '';
+}
 const PANEL_PATH = /^\/tasks\/([0-9a-f-]{36})$/;
 function filtersOf(sp: { get: (k: string) => string | null }) {
   const f: Record<string, string> = {};
@@ -131,7 +139,14 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
   });
   const [q, setQ] = useState(sp.get('q') ?? '');
   const sq = q.trim(); // 348차: 검색 중에는 보기(내 업무·지연…)를 떼고 완료 업무까지 전체에서 찾는다(서버도 댓글·체크리스트·첨부·하위 업무까지)
-  const [filters, setFilters] = useState<Record<string, string>>(() => filtersOf(sp));
+  // #265: 거르기·검색 없이 들어오면 이 기기에 기억한 내 주 소속 팀으로 바로 시작(팀 목록을 기다리지 않음 — 받은 뒤 다르면 고침)
+  const autoTeam = useRef('');
+  const [filters, setFilters] = useState<Record<string, string>>(() => {
+    const f = filtersOf(sp);
+    if (fixed || sp.get('q') || URL_KEYS.some((k) => f[k])) return f;
+    try { const t = localStorage.getItem(`wos_def_team:${sess.user.id}`) ?? ''; if (t) { autoTeam.current = t; return { ...f, teamId: t }; } } catch {}
+    return f;
+  });
   // V11 2번: "완료된 업무도 보기" 체크박스는 없앰(상단 "완료" 칩 = 완료 업무 월별). 주소 ?done=1 만 호환
   const [showDone] = useState(sp.get('done') === '1');
   // 334차: 완료 안내의 [완료 보기] → '완료' 칩 보기(목록에는 완료가 남지 않음)
@@ -184,7 +199,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
   }, [sp]);
 
   const qs = useMemo(() => {
-    const p = new URLSearchParams({ ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), ...(fixed ?? {}) });
+    const p = new URLSearchParams({ ...Object.fromEntries(Object.entries(filters).filter(([k, v]) => v && k !== 'teams')), ...(fixed ?? {}) });
     if (sq) { p.set('q', sq); p.delete('view'); return p.toString(); } // 348차: 검색 = 보기·완료 여부와 상관없이 전체에서(서버가 완료 업무도 찾아 맨 아래에)
     // #508(대표 10/23): 목록은 완료하면 바로 빠지고 묶음 맨 아래 접힌 '완료됨 n건'(이번 주 완료) — 캘린더는 V6 16번 그대로(오늘 완료 취소선). "완료" 보기는 완료 업무 전체(월별)
     // 334차(대표 11/02 16:4x #917): 완료하면 전체·내 업무·담당자별 목록에서 바로 빠지고 '완료' 칩에서만(#508 '완료됨' 접힌 칸·오늘 완료 취소선 없음) — 캘린더는 V6 16번 그대로
@@ -192,6 +207,20 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
     if ((fixed?.view ?? filters.view) === 'done') { p.set('limit', '1000'); if (mode === 'list') p.set('doneMonth', todayStr().slice(0, 7)); } // V20: 목록은 이번 달만, 지난달은 펼칠 때
     return p.toString();
   }, [filters, fixed, sq, showDone, mode]);
+  // #265: 거르기 없이 들어오면(메뉴·새로 열기) 내 주 소속 팀 칩을 켬 → 없으면 내가 속한 첫 팀 → 팀이 없으면 전체
+  const teamList = useApi<{ teams: TeamRow[] }>('/api/teams'); // V14 8번 팀 필터
+  const defTeam = useMemo(() => (teamList.data ? myDefaultTeam(teamList.data.teams, sess.user.id) : null), [teamList.data, sess.user.id]);
+  const bare = !fixed && !sq && !URL_KEYS.some((k) => filters[k]);
+  useEffect(() => {
+    if (defTeam === null) return;
+    try { if (defTeam) localStorage.setItem(`wos_def_team:${sess.user.id}`, defTeam); else localStorage.removeItem(`wos_def_team:${sess.user.id}`); } catch {}
+    setFilters((f) => {
+      const auto = autoTeam.current; // 기억해 둔 팀으로 시작했는데 지금 주 소속이 다르면(팀 바뀜·권한 빠짐) 고침
+      if (auto && f.teamId === auto && URL_KEYS.every((k) => k === 'teamId' || !f[k])) { autoTeam.current = ''; return auto === defTeam ? f : defTeam ? { ...f, teamId: defTeam } : { ...f, teamId: '' }; }
+      autoTeam.current = '';
+      return bare && defTeam && !URL_KEYS.some((k) => f[k]) ? { ...f, teamId: defTeam } : f;
+    });
+  }, [bare, defTeam, sess.user.id]);
   const { data, error, loading, reload, setData } = useApi<{ tasks: Task[] }>(`/api/tasks?${qs}`);
   // 357차: 목록이 완료를 받지 않는 때(includeDone=0)는 아직 남은 앞 응답(검색 결과의 완료 업무)도 빼서 보임 — 검색어를 지운 직후 '완료됨' 칸이 잠깐 생기지 않게. 새 응답에는 원래 완료가 없음
   const noDone = useMemo(() => new URLSearchParams(qs).get('includeDone') === '0', [qs]);
@@ -322,7 +351,6 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
   //   묶음은 본사 사람 전원(업무 0건이어도 — 예전 앞 5명 제한 없앰), 칩은 앞 5명 + [+n명] 펼치기
   const hqSet = useHqSet();
   const [peopleOpen, setPeopleOpen] = useState(false);
-  const teamList = useApi<{ teams: TeamRow[] }>('/api/teams'); // V14 8번 팀 필터
   // #218(대표 12/05 '운영팀을 눌렀는데 본사 직원만 보임'): 팀 칩을 고르면 사람 칩·빈 묶음 = 그 팀 사람 — 장 → 이름순
   //   #220: 그 팀에 직접 속한 사람만(하위 팀은 '아래 팀 포함'을 켤 때) · [전체]·본사 화면 = 본사 사람 + 다른 팀 장(본사 → 팀장 지시용), [+n명]을 누르면 나머지 전원
   const [withSub, setWithSub] = useState(false);
@@ -333,6 +361,14 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
   const peopleMore = roster.all.length - people.length;
   const views: [string, string][] = [['', '전체'], ['my', '내 업무'], ['requested', '내가 요청한 업무'], ['overdue', '지연'], ['week', '이번 주'], ['review', '검토 대기'], ['extend', '연장 요청'], ['done', '완료']];
   const teamChips = (teamList.data?.teams ?? []).filter((t) => t.visible !== false); // 대표 10/20 4): 팀별 보기 칩 — 볼 수 있는 팀만
+  // #265: 켜진 팀 칩이 가로 줄 밖(휴대폰 390 등)이면 그 칩이 보이게 줄만 옆으로 민다(화면은 위아래로 안 움직임)
+  const teamRowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = teamRowRef.current, el = row?.querySelector<HTMLElement>('button[aria-pressed="true"]');
+    if (!row || !el) return;
+    const rb = row.getBoundingClientRect(), eb = el.getBoundingClientRect();
+    if (eb.left < rb.left || eb.right > rb.right) row.scrollLeft = Math.max(0, row.scrollLeft + eb.left - rb.left - 8);
+  }, [filters.teamId, teamChips.length]);
   // V14 12번 다중 선택
   const [selOn, setSelOn] = useState(false);
   const dupes = useDupeSets(mode === 'list' && !fixed?.view); // 327차(로컬 11/02 9): 사람마다 따로 만든 같은 업무 묶음 → [공동 업무로 합치기]
@@ -372,7 +408,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
     ...(filters.tag ? [['tag', filters.tag === FOLLOWUP_TAG ? '점검 보완만' : `꼬리표: ${filters.tag}`]] : []),
     ...(filters.from || filters.to ? [['period', `기간: ${filters.from ? fmtDate(filters.from) : '처음'} ~ ${filters.to ? fmtDate(filters.to) : '끝'}`]] : []),
   ] as [string, string][];
-  const clearChip = (k: string) => setFilters((f) => (k === 'period' ? { ...f, from: '', to: '' } : { ...f, [k]: '' }));
+  const clearChip = (k: string) => setFilters((f) => (k === 'period' ? { ...f, from: '', to: '' } : k === 'teamId' ? pickTeam(f, '') : { ...f, [k]: '' }));
   const MODES: [ViewMode, string, typeof LayoutList][] = [['list', '목록', LayoutList], ['board', '보드', KanbanSquare], ['calendar', '캘린더', CalIcon], ['timeline', '타임라인', GanttChart]];
 
   return (
@@ -416,10 +452,10 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
         {!fixed?.teamId && teamChips.length > 0 && (
           <div className="flex items-center gap-2 border-t border-line pt-2" data-testid="team-chips">
             <span className="shrink-0 text-xs font-medium text-ink-3">팀별</span>
-            <div className="chip-row scrollbar-none flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
-              <ViewChip on={!filters.teamId} onClick={() => setFilters((f) => ({ ...f, teamId: '' }))} label="모든 팀">전체</ViewChip>
+            <div ref={teamRowRef} className="chip-row scrollbar-none flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
+              <ViewChip on={!filters.teamId} onClick={() => setFilters((f) => pickTeam(f, ''))} label="모든 팀">전체</ViewChip>
               {teamChips.map((t) => (
-                <ViewChip key={t.id} on={filters.teamId === t.id} onClick={() => setFilters((f) => ({ ...f, teamId: f.teamId === t.id ? '' : t.id }))} label={`팀 ${t.name}`}>
+                <ViewChip key={t.id} on={filters.teamId === t.id} onClick={() => setFilters((f) => pickTeam(f, f.teamId === t.id ? '' : t.id))} label={`팀 ${t.name}`}>
                   <span className="size-2 shrink-0 rounded-full" style={{ background: t.color ?? '#0F766E' }} aria-hidden />{t.parent_path ? <span className={cx('hidden sm:inline', filters.teamId === t.id ? 'text-white/85' : 'text-ink-3')} data-testid="team-chip-parent">{t.parent_path} ›&nbsp;</span> : null}{t.name}
                 </ViewChip>))}
             </div>
@@ -528,7 +564,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
             <option value="">모든 담당자</option>{dir.users.map((u) => <option key={u.id} value={u.id}>{u.name}{u.title ? ` · ${u.title}` : ''}</option>)}
           </select>
           {/* 로컬 검수 10/17: 부서·팀이 없으면 팀 필터 숨김 */}
-          {(teamList.data?.teams.length ?? 0) > 0 && <select className={inputCls} value={filters.teamId ?? ''} onChange={(e) => setFilters((f) => ({ ...f, teamId: e.target.value }))} aria-label="팀">
+          {(teamList.data?.teams.length ?? 0) > 0 && <select className={inputCls} value={filters.teamId ?? ''} onChange={(e) => setFilters((f) => pickTeam(f, e.target.value))} aria-label="팀">
             <option value="">모든 부서·팀</option>{(teamList.data?.teams ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>}
           <select className={inputCls} value={filters.status ?? ''} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))} aria-label="상태">
@@ -1914,7 +1950,7 @@ function ExportTasks({ qs, onClose }: { qs: string; onClose: () => void }) {
 }
 
 type TeamRow = { id: string; name: string; color?: string; kind?: string; parent_id?: string | null; parent_path?: string | null; parent_name?: string | null; path?: string; visible?: boolean;
-  members?: { id: string; lead: boolean }[] };
+  members?: { id: string; lead: boolean; primary?: boolean }[] };
 type DirUser = Dir['users'][number];
 /** #218 업무 화면 사람 명단(사람 칩·빈 담당자 묶음).
  *  #220(대표 12/05 '본사에서 업무 추가하려는데 다른 팀원들도 전부 다 보임'): 팀을 고르면 그 팀에 직접 속한 사람만(장 → 이름순, 겸직이면 양쪽 팀에 다 나옴).

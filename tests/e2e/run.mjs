@@ -55,6 +55,7 @@ import { ui216 } from './ui216.step.mjs';
 import { ui216b } from './ui216b.step.mjs';
 import { ui219 } from './ui219.step.mjs';
 import { ui220 } from './ui220.step.mjs';
+import { task265 } from './task265.step.mjs';
 import { mktText1181 } from './mktText1181.step.mjs';
 import { mktVideo253 } from './mktVideo253.step.mjs';
 import { features1181 } from './features1181.step.mjs';
@@ -1369,9 +1370,11 @@ await step('V3 업무 0건인 본사 사람도 묶음·그 사람에게 추가, 
   await row.getByTestId('priority-picker').click();
   await owner.getByRole('dialog').getByRole('button', { name: /긴급/ }).click();
   await owner.waitForTimeout(500);
+  await owner.setViewportSize({ width: 1680, height: 900 }); // #258: 요청자 열은 1600 이상에서만
   await row.getByTestId('requester-picker').click();
   await owner.getByRole('dialog').getByRole('button', { name: /^최매니저/ }).click();
   await owner.waitForTimeout(800);
+  await owner.setViewportSize({ width: 1366, height: 900 });
   const [u] = await sql`select requested_by, priority from tasks where id = ${t.id}`;
   assert.equal(u.requested_by, ctx.managerA.id); assert.equal(u.priority, 'urgent');
   // 손잡이로 끌어 순서 (내 묶음 안: 마지막 행을 맨 위로)
@@ -2789,6 +2792,7 @@ await step('#216 사용자 관리 한 곳에서: 탭 4개(사람·부서·팀·�
 await step('#216 2단계 권한 묶음: [권한 묶음] 탭 추천 틀로 새 묶음 → 고치기 미리 보기 0명 → 부서·팀에 붙이기 미리 보기 \'바뀌는 사람 1명(전 → 후)\' → 적용 · 사람 목록 묶음 칩 · 사람 설정 ⑤ 출처·개인 지정·예외 지우기 · 부서·팀 편집 창 묶음 떼기 · 보관 · 1366/390 겹침 0', () => ui216b({ owner, ctx, sql, BASE, SHOTS }));
 await step('#219 팀 화면: 고른 팀 구성원이 아니면 \'나\' 묶음 없음 · 팀 칩 고른 채 추가 = 그 팀(맨 위 줄·묶음 줄·휴대폰 등록 창) · 현장·담당 직원은 사용자 관리 › 부서·팀 › 현장 · 보고 지점은 작성·검토 담당만 · 고른 칩 부서 글자 흰색 · 1366/390 겹침 0', () => ui219({ owner, ctx, sql, BASE, SHOTS }));
 await step('#220 팀 칩 = 그 팀에 직접 속한 사람(겸직은 양쪽 · \'아래 팀 포함\' 스위치) · 담당자·함께 맡을 사람·휴대폰 등록 창 = 고른 팀 사람 + [다른 팀 사람 보기] · 함께 맡을 사람 칩 이름 안 잘림 · 1366/390 겹침 0', () => ui220({ owner, ctx, sql, BASE, SHOTS }));
+await step('#265 업무 화면 기본 = 내 주 소속 팀(주 소속 ≠ 첫 팀 · 팀 없으면 전체 · [전체]는 새로 고침·열고 닫기에도 유지 · 메뉴로 다시 들어오면 주 소속 · 거르기 주소·검색은 그대로 · 390 켜진 칩 보임)', () => task265({ browser, ctx, sql, BASE, SHOTS, login }));
 await step('#1181-2 승인함: 기타(광고 문구) 글 시안 바로 승인 · 사진 필요 n건 줄', () => mktText1181({ owner, ctx, sql, BASE, SHOTS }));
 await step('#253 영상 상세: 새 화면 캡처로 장면 다시 채우기 · 장면 화면 고르기', () => mktVideo253({ owner, ctx, sql, BASE, SHOTS }));
 await step('#1181 회사별 기능 켜기: 설정 › 쓰는 기능에서 점검 끄기 → 메뉴·화면 없음 → 운영자 [기본값으로] → 돌아옴', () => features1181({ owner, ctx, sql, BASE, SHOTS }));

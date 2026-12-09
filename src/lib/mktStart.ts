@@ -43,7 +43,7 @@ export const startInput = z.object({
 /** 시작 뒤 '다음 할 일' 카드 — 새로 고침·다시 로그인해도 첫 시안이 만들어질 때까지 남김(#264-2 M1c, 데스크톱 12/09 ③) */
 /** trial = D-56 14일 체험 중·요금제 미정이면 무료 시안 남은 수(아니면 없음) */
 export type StartTrial = { total: number; used: number; left: number } | null;
-export type StartNext = { brandId: string; brandName: string; ai: 'filled' | 'skipped'; rules: number; kinds: string[]; drafts: number; videoPaused: boolean; trial: StartTrial };
+export type StartNext = { brandId: string; brandName: string; ai: 'filled' | 'skipped'; rules: number; kinds: string[]; drafts: number; videoPaused: boolean; trial: StartTrial; failed?: { id: string; reason: string }[] };
 
 /** 시작 화면을 보일지 — 관리자 · 마케팅 브랜드가 하나도 없음. 시작으로 만든 브랜드만 있고 아직 만든 시안이 없으면 next */
 export async function startState(u: SessionUser): Promise<{ show: true; brandName: string; trial: StartTrial } | { show: false; next?: StartNext }> {
@@ -61,7 +61,10 @@ export async function startState(u: SessionUser): Promise<{ show: true; brandNam
       (select video_pause from mkt_settings where tenant = ${t}) as vp
     from mkt_brands b where b.tenant = ${t}`;
   if (!b?.start || b.made > 0) return { show: false as const };
-  return { show: false as const, next: { brandId: b.id, brandName: b.name, ai: b.start.ai === 'filled' ? 'filled' : 'skipped', rules: b.rules, kinds: b.start.kinds ?? [], drafts: b.drafts, videoPaused: b.vp !== false, trial: await trial() } };
+  // 데스크톱 12/09 (가): 첫 시안이 제작 실패면 '만드는 중'이 아니라 실패 사유와 [다시 만들기]
+  const failed = (await sql<{ id: string; reason: string | null }[]>`select id, quality->'failed'->>'reason' as reason from mkt_contents where tenant = ${t} and brand_id = ${b.id} and rule_id is null
+    and status <> 'canceled' and produced_at is null and quality ? 'failed' order by created_at`).map((x) => ({ id: x.id, reason: (x.reason ?? '원고 형식 오류').slice(0, 160) }));
+  return { show: false as const, next: { brandId: b.id, brandName: b.name, ai: b.start.ai === 'filled' ? 'filled' : 'skipped', rules: b.rules, kinds: b.start.kinds ?? [], drafts: b.drafts, videoPaused: b.vp !== false, trial: await trial(), failed } };
 }
 
 export async function startMarketing(u: SessionUser, i: z.infer<typeof startInput>) {

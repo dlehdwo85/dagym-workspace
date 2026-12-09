@@ -9,7 +9,7 @@ import { Button, cx, inputCls, toast } from '@/components/ui';
 const KINDS = [['feed', '인스타 카드뉴스'], ['reels', '릴스(짧은 영상)'], ['blog', '블로그 글']] as const;
 const PURPOSES = [['inquiry', '문의·예약 늘리기'], ['awareness', '우리를 알리기'], ['event', '행사·혜택 알리기']] as const;
 const TONES = [['friendly', '친근하게'], ['expert', '전문적으로'], ['calm', '차분하게'], ['lively', '활기차게']] as const;
-export type StartRes = { brandId: string; brandName: string; ai: 'filled' | 'skipped'; aiWhy?: string | null; rules: number; linked?: number; kinds: string[]; drafts?: number; videoPaused?: boolean; trial?: StartTrial };
+export type StartRes = { brandId: string; brandName: string; ai: 'filled' | 'skipped'; aiWhy?: string | null; rules: number; linked?: number; kinds: string[]; drafts?: number; videoPaused?: boolean; trial?: StartTrial; failed?: { id: string; reason: string }[] };
 /** D-56 14일 체험 중·요금제 미정 회사의 무료 시안 남은 수 */
 export type StartTrial = { total: number; used: number; left: number } | null;
 const trialLine = (t: StartTrial | undefined) => (t ? (t.left > 0 ? `14일 체험 중 시안 ${t.total}건 무료(사진 생성 포함) — 남은 ${t.left}건` : `체험 무료 시안 ${t.total}건을 다 썼습니다 — 사진 생성은 요금제를 정한 뒤`) : null);
@@ -103,6 +103,14 @@ export function MktStartNext({ r, onClose }: { r: StartRes; onClose: () => void 
       setMade(true); toast.ok('시안을 만들기 시작했습니다 — 몇 분 뒤 승인함에 올라옵니다');
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   }
+  // 데스크톱 12/09 (가)(나): 첫 시안이 제작 실패면 사유 + [다시 만들기](같은 시안을 바로 다시 — 2시간 기다리지 않음)
+  const [failed, setFailed] = useState(r.failed ?? []);
+  async function remake() {
+    setBusy(true); let ok = 0; const left: { id: string; reason: string }[] = [];
+    for (const f of failed) { try { await api(`/api/marketing/auto/contents/${f.id}`, { body: { action: 'regen' } }); ok++; } catch (e) { left.push({ ...f, reason: (e as Error).message }); } }
+    setFailed(left); setBusy(false);
+    if (ok) toast.ok(`${ok}건을 다시 만들었습니다 — 승인함에서 보세요`); if (left.length) toast.error(`${left.length}건은 이번에도 만들지 못했습니다`);
+  }
   const needAi = aiSt !== null && aiSt !== 'agreed';
   return (
     <section className="rounded-card border-2 border-violet-300 bg-white p-4 shadow-card" data-testid="mkt-start-next" data-mkt-start="next">
@@ -113,7 +121,9 @@ export function MktStartNext({ r, onClose }: { r: StartRes; onClose: () => void 
           <Button size="sm" variant="secondary" onClick={openAiConsent} data-testid="mkt-start-ai-open">동의 내용 보고 켜기</Button>
           <span className="text-xs text-ink-3">시안은 AI 로 만듭니다{r.ai === 'skipped' ? ' · 켠 뒤 자동 제작 › 브랜드의 [AI로 채우기]로 키트도 채울 수 있습니다' : ''}</span></li>}
         <li className="flex flex-wrap items-center gap-2" data-testid="mkt-start-step-draft"><b>1.</b> 첫 시안 보기
-          {made ? <><Link href="/s/marketing/approvals" className="text-sm font-medium underline">승인함 열기</Link><span className="text-xs text-ink-3">만드는 중 — 몇 분 뒤 승인함에 올라옵니다</span></>
+          {failed.length ? <span className="flex flex-wrap items-center gap-2" data-testid="mkt-start-failed"><span className="text-xs text-red-700">만들지 못했습니다({failed.length}건) — {failed[0].reason}</span>
+              <Button size="sm" onClick={remake} disabled={busy} data-testid="mkt-start-remake">{busy ? '다시 만드는 중…' : '다시 만들기'}</Button></span>
+          : made ? <><Link href="/s/marketing/approvals" className="text-sm font-medium underline">승인함 열기</Link><span className="text-xs text-ink-3">만드는 중 — 몇 분 뒤 승인함에 올라옵니다</span></>
             : <><Button size="sm" onClick={drafts} disabled={busy || needAi} data-testid="mkt-start-drafts">{busy ? '만드는 중…' : '첫 시안 만들기'}</Button>
               <span className="text-xs text-ink-3" data-testid="mkt-start-drafts-note">{needAi ? '0번을 먼저 해 주세요' : trialLine(r.trial) ?? '제작 크레딧을 씁니다'}</span></>}</li>
         <li data-testid="mkt-start-step-connect"><b>2.</b> SNS 연결 — 아래 &lsquo;채널 연결&rsquo;에서. 연결 전에는 [올리기 도우미]로 글 복사·사진 받기 후 직접 올립니다.</li>

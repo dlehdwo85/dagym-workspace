@@ -64,6 +64,7 @@ export async function runCollector(slug: string, trigger: 'cron' | 'manual' | 'r
     if (m?.hidden || m?.kept || m?.canceled) result = { ...result, summary: `${result.summary ?? ''}${m.hidden ? ` · 같은 공고 ${m.hidden}줄 합침(${by})` : ''}${m.kept ? ` · 두 줄 모두 진행 기록·업무가 있어 그대로 둔 공고 ${m.kept}건` : ''}${m.canceled ? ` · 같은 공고 다른 줄 취소 맞춤 ${m.canceled}줄` : ''}` };
   }
   const status = await completeRun(runId, slug, result);
+  await (await import('../dataGoUse')).flushDataGoUse(); // 데스크톱 12/09: 기능별 오늘 부른 횟수
   return { runId, slug, status, ...result };
 }
 /** tick: KST 실행 시각이 지났고 오늘 아직 안 돈 수집기 중 하나(순서대로)만 — 한 tick 에 하나(60초 한도) */

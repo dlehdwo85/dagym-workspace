@@ -20,20 +20,23 @@ const LOT = { bidNtceNo: 'R26BK0098103', bidNtceOrd: '000', bidNtceNm: '시험 �
 const LATE = { bidNtceNo: 'R26BK0098104', bidNtceOrd: '000', bidNtceNm: '시험 늦은 개찰', opengDt: '2026-12-08 10:00:00', prtcptCnum: '2' };
 const LOT_COMPT = [{ bidNtceNo: LOT.bidNtceNo, bidClsfcNo: '1', rbidNo: '000', opengRank: '1', bidprcAmt: '5000000', bidprcrt: '88.1' },
   { bidNtceNo: LOT.bidNtceNo, bidClsfcNo: '2', rbidNo: '000', opengRank: '1', bidprcAmt: '7000000', bidprcrt: '89.2' }, { bidNtceNo: LOT.bidNtceNo, bidClsfcNo: '2', rbidNo: '000', opengRank: '2', bidprcAmt: '7100000', bidprcrt: '90.5' }];
-let srv, ctx, sql, fake; const calls = []; const allCalls = [];
+let srv, ctx, sql, fake; const calls = []; const allCalls = []; const limitOps = new Set();
 before(async () => {
   fake = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x'); for await (const _ of req) { /* 본문 없음 */ }
     const op = u.pathname.split('/').pop(); calls.push([op, u.searchParams.get('inqryDiv'), u.searchParams.get('bidNtceNo')]); allCalls.push(calls.at(-1));
     res.setHeader('content-type', 'application/json');
+    if (limitOps.has(op)) { res.setHeader('content-type', 'application/xml'); return res.end('<OpenAPI_ServiceResponse><cmmMsgHeader><errMsg>SERVICE ERROR</errMsg><returnAuthMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR</returnAuthMsg><returnReasonCode>22</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>'); }
     if (op === 'getOpengResultListInfoCnstwkPPSSrch') return res.end(dataGo([ONE, OPEN, { ...OPEN, prtcptCnum: '3' }]));
     if (op === 'getOpengResultListInfoServcPPSSrch') return res.end(dataGo([SV]));
     if (op === 'getOpengResultListInfoThngPPSSrch') return res.end(dataGo(u.searchParams.get('inqryDiv') === '2' ? [LOT, LATE] : [{ ...LOT, bidClsfcNo: '1', rbidNo: '000' }, { ...LOT, bidClsfcNo: '2', rbidNo: '000', prtcptCnum: '3' }, LATE]));
-    if (op === 'getOpengResultListInfoOpengCompt') return res.end(dataGo(u.searchParams.get('bidNtceNo') === OPEN.bidNtceNo ? COMPT : u.searchParams.get('bidNtceNo') === LOT.bidNtceNo ? LOT_COMPT : []));
+    if (op === 'getOpengResultListInfoOpengCompt') return res.end(dataGo(u.searchParams.get('bidNtceNo') === OPEN.bidNtceNo ? COMPT : u.searchParams.get('bidNtceNo') === LOT.bidNtceNo ? LOT_COMPT
+      : u.searchParams.get('bidNtceNo') === 'R26BK0098105' ? [{ bidNtceNo: 'R26BK0098105', opengRank: '1', bidprcAmt: '9000000', bidprcrt: '88.5' }, { bidNtceNo: 'R26BK0098105', opengRank: '2', bidprcAmt: '9100000', bidprcrt: '89.4' }] : []));
     // B2: 입찰공고 조회(공고번호) — 낙찰 방법·추정가격·낙찰하한율·참가 제한 지역
     if (/^getBidPblancListInfo(Servc|Thng|Cnstwk)$/.test(op)) { const no = u.searchParams.get('bidNtceNo');
       return res.end(dataGo(no === SV.bidNtceNo ? [{ bidNtceNo: no, bidNtceOrd: '001', sucsfbidMthdNm: '협상에의한계약', presmptPrce: '50,000,000', prtcptLmtRgnNm: '경기도' }]
-        : no === LOT.bidNtceNo ? [{ bidNtceNo: no, bidNtceOrd: '000', sucsfbidMthdNm: '최저가낙찰제', presmptPrce: '12000000', sucsfbidLwltRate: '87.745' }] : [])); }
+        : no === LOT.bidNtceNo ? [{ bidNtceNo: no, bidNtceOrd: '000', sucsfbidMthdNm: '최저가낙찰제', presmptPrce: '12000000', sucsfbidLwltRate: '87.745' }]
+        : /^R26BK009810[57]$/.test(no) ? [{ bidNtceNo: no, bidNtceOrd: '000', sucsfbidMthdNm: '적격심사', presmptPrce: '10000000' }] : [])); }
     if (op === 'getOpengResultListInfoCnstwkPreparPcDetail') return res.end(dataGo(u.searchParams.get('bidNtceNo') === OPEN.bidNtceNo ? PREPAR : []));
     return res.end(dataGo([]));
   }).listen(PORT);
@@ -61,7 +64,7 @@ test('dryRun 기본: 목록만 받아 갈래별·참가 2곳 이상 수를 셈 �
 test('저장: 3줄 · 참가 1곳은 one · 상세 받은 공고는 기초금액·예정가격·사정률·1순위 투찰률 · 업체 이름·대표자·사업자번호 없음 · 낙찰 방법은 영업 DB 에서', async () => {
   calls.length = 0;
   const r = (await ctx.owner.ok('POST', '/api/platform/sales-notices', { awards: { day: '20261205', dryRun: false } })).bidResults;
-  assert.equal(r.saved, 6); assert.deepEqual(r.detail, { asked: 5, done: 3, empty: 2, failed: 0, left: 0, alreadyDone: 0, remaining: 2, remainingByCat: { 용역: 1, 물품: 1, 공사: 0 }, doneByCat: { 물품: 2, 공사: 1 }, mixedRedo: 0 });
+  assert.equal(r.saved, 6); assert.deepEqual(r.detail, { asked: 5, done: 3, empty: 2, failed: 0, left: 0, alreadyDone: 0, remaining: 2, remainingByCat: { 용역: 1, 물품: 1, 공사: 0 }, doneByCat: { 물품: 2, 공사: 1 }, mixedRedo: 0, focus: 'all', quotaLeft: 0, skipped: 0 });
   assert.equal(calls.filter((c) => c[0] === 'getOpengResultListInfoOpengCompt' && c[2] === LOT.bidNtceNo).length, 1, '분류가 여럿인 공고는 상세를 한 번만');
   const lots = await sql`select r.bid_ord, r.bid_clsfc, r.winner_amount, (select count(*)::int from sales_bid_result_bids b where b.result_id = r.id) as n from sales_bid_results r where bid_no = ${LOT.bidNtceNo} order by bid_ord`;
   assert.deepEqual(lots.map((x) => [x.bid_ord, x.bid_clsfc, Number(x.winner_amount), x.n]), [['000', '1', 5000000, 1], ['000-2-0', '2', 7000000, 2]], '분류별로 투찰 줄을 나눔');
@@ -122,4 +125,53 @@ test('B2: 공고 조회로 낙찰 방법·추정가격·낙찰하한율 채움(�
   const g = (await ctx.owner.ok('GET', '/api/platform/sales-notices?g2b=results')).bidResults;
   assert.equal(g.backfill.next, b2.next); assert.equal(g.backfill.days, 2);
   assert.equal((await ctx.staffA.client.req('POST', '/api/platform/sales-notices', { awardsBackfill: {} })).status, 404);
+});
+
+test('데스크톱 12/09 3차: 날짜 상관없이 상세 받기 — 섞인 줄 먼저·관련 공고(영업 검색어)만·낙찰 방법 빈 줄 공고 조회 · 담긴 양에 섞인 줄·관련/그 밖 대기·낙찰 방법 값별 수', async () => {
+  const add = (no, title, state, bidders = 3) => sql`insert into sales_bid_results (source, bid_no, bid_ord, cat, title, bidders, detail_state, opened_at) values ('g2b', ${no}, '000', '용역', ${title}, ${bidders}, ${state}, '2026-11-20T10:00:00+09:00')`;
+  await add('R26BK0098105', '시험 아파트 피트니스 위탁운영', 'wait'); await add('R26BK0098106', '시험 도로 포장 설계', 'wait'); await add('R26BK0098107', '시험 헬스장 운영', 'done', 2);
+  const [lot] = await sql`select id from sales_bid_results where bid_no = ${LOT.bidNtceNo} and bid_ord = '000'`;
+  await sql`insert into sales_bid_result_bids (result_id, n, amount) select ${lot.id}, g, 1 from generate_series(10, 19) g`;
+  const d0 = (await ctx.owner.ok('POST', '/api/platform/sales-notices', { awardsDetail: {} })).bidResultsDetail;
+  assert.equal(d0.dryRun, true); assert.equal(d0.focus, 'fit');
+  assert.deepEqual([d0.before.mixed, d0.before.waiting, d0.before.noMethod], [1, 1, 1], '섞인 줄 1 · 관련 대기 1(피트니스) · 낙찰 방법 빈 관련 줄 1(헬스)'); assert.ok(d0.before.skipped >= 1);
+  calls.length = 0;
+  const d = (await ctx.owner.ok('POST', '/api/platform/sales-notices', { awardsDetail: { dryRun: false } })).bidResultsDetail;
+  assert.equal(d.mixedRedo, 1); assert.deepEqual([d.detail.asked, d.detail.done], [2, 2]);
+  assert.deepEqual(calls.filter((c) => c[0] === 'getOpengResultListInfoOpengCompt').map((c) => c[2]).sort(), [LOT.bidNtceNo, 'R26BK0098105'], '섞인 줄·관련 공고 · 관련 없는 도로 공고는 안 받음');
+  assert.equal((await sql`select count(*)::int as n from sales_bid_result_bids where result_id = ${lot.id}`)[0].n, 1, '섞인 줄은 제 분류 1줄로');
+  const st = Object.fromEntries((await sql`select bid_no, detail_state, award_method, winner_rate from sales_bid_results where bid_no like 'R26BK009810_' and bid_no > 'R26BK0098104'`).map((x) => [x.bid_no, [x.detail_state, x.award_method, x.winner_rate == null ? null : Number(x.winner_rate)]]));
+  assert.deepEqual(st, { R26BK0098105: ['done', '적격심사', 88.5], R26BK0098106: ['wait', null, null], R26BK0098107: ['done', '적격심사', null] });
+  assert.ok(d.info.asked >= 2 && d.info.filled >= 2, JSON.stringify(d.info));
+  const g = (await ctx.owner.ok('GET', '/api/platform/sales-notices?g2b=results')).bidResults;
+  const sv = g.byCat.find((x) => x.cat === '용역');
+  assert.deepEqual([sv.mixed, sv.fitWaiting], [0, 0]); assert.ok(sv.otherWaiting >= 1);
+  assert.deepEqual(g.methods.find((x) => x.cat === '용역' && x.method === '적격심사'), { cat: '용역', method: '적격심사', rows: 2, done: 2 });
+  assert.ok(g.methods.some((x) => x.cat === '물품' && x.method === '최저가낙찰제' && x.rows === 2));
+  const audits = await sql`select count(*)::int as n from audit_logs where action = 'platform.sales_notices.bid_results_detail'`;
+  assert.equal(audits[0].n, 1, 'dryRun 은 감사 기록 안 남김');
+  assert.equal((await ctx.staffA.client.req('POST', '/api/platform/sales-notices', { awardsDetail: {} })).status, 404);
+});
+
+test('데스크톱 12/09 하루 한도(기능마다 1,000회): 한도 넘김 응답 = 실패가 아니라 오늘 끝 · 상태 그대로 · 같은 날 다시 부르지 않음 · 기능별 오늘 부른 횟수', async () => {
+  await sql`insert into sales_bid_results (source, bid_no, bid_ord, cat, title, bidders, detail_state, opened_at) values ('g2b', 'R26BK0098108', '000', '용역', '시험 체육시설 위탁운영', 3, 'wait', '2026-11-21T10:00:00+09:00')`;
+  limitOps.add('getOpengResultListInfoOpengCompt'); calls.length = 0;
+  const d = (await ctx.owner.ok('POST', '/api/platform/sales-notices', { awardsDetail: { dryRun: false } })).bidResultsDetail;
+  assert.deepEqual([d.detail.done, d.detail.failed], [0, 0], JSON.stringify(d.detail)); assert.ok(d.detail.quotaLeft >= 1);
+  assert.deepEqual(d.quota, ['ScsbidInfoService/getOpengResultListInfoOpengCompt']); assert.deepEqual(d.errors, []);
+  assert.equal(calls.filter((c) => c[0] === 'getOpengResultListInfoOpengCompt').length, 1, '한도 넘김을 받으면 그 기능은 더 부르지 않음');
+  assert.equal((await sql`select detail_state from sales_bid_results where bid_no = 'R26BK0098108'`)[0].detail_state, 'wait', '오류로 바꾸지 않음(내일 이어 받기)');
+  const g = (await ctx.owner.ok('GET', '/api/platform/sales-notices?g2b=results')).bidResults;
+  assert.equal(g.today.limit, 1000); assert.deepEqual(g.today.limited, ['ScsbidInfoService/getOpengResultListInfoOpengCompt']);
+  const oc = g.today.ops.find((x) => x.op === 'ScsbidInfoService/getOpengResultListInfoOpengCompt'); assert.ok(oc.calls >= 1 && oc.limitedAt, JSON.stringify(g.today.ops));
+  assert.ok(g.today.ops.some((x) => /PPSSrch$/.test(x.op) && x.calls >= 1), '앞 시험의 목록 조회도 셈');
+  calls.length = 0;
+  const d2 = (await ctx.owner.ok('POST', '/api/platform/sales-notices', { awardsDetail: { dryRun: false } })).bidResultsDetail;
+  assert.equal(calls.filter((c) => c[0] === 'getOpengResultListInfoOpengCompt').length, 0, '오늘 이미 넘긴 기능은 부르지 않음'); assert.equal(d2.detail.failed, 0);
+  const [b0] = await sql`select value from app_settings where key = 'bid_results_backfill'`;
+  calls.length = 0;
+  const b = (await ctx.owner.ok('POST', '/api/platform/sales-notices', { awardsBackfill: {} })).bidResultsBackfill;
+  assert.equal(b.stopped, 'quota'); assert.deepEqual(calls.map((c) => c[0]), [], '이어 받기도 부르지 않음');
+  const [b1] = await sql`select value from app_settings where key = 'bid_results_backfill'`; assert.equal(b1.value.next, b0.value.next, '날짜 그대로');
+  limitOps.clear(); await sql`delete from app_settings where key = 'datago_use'`;
 });

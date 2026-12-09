@@ -57,5 +57,9 @@ export async function teamChipsFlow({ browser, owner, ctx, sql, BASE, SHOTS, log
     await s.reload();
     await s.getByTestId('team-chips').waitFor();
     assert.equal(await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E 다른팀' }).count(), 0);
-  } finally { await sc.close().catch(() => {}); }
+  } finally {
+    await sc.close().catch(() => {});
+    // #265: 대표가 팀에 남아 있으면 뒤 단계의 /tasks 가 그 팀 칩으로 시작함 — 대표 소속만 거둠(팀·업무는 그대로)
+    await sql`delete from team_members where team_id = ${dept} and user_id = ${ctx.ownerId}`;
+  }
 }

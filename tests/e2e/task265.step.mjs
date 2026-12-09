@@ -1,0 +1,103 @@
+// #265(대표 12/09 '업무 열면 기본이 전체가 아니라 본인이 속한 팀(주팀) 업무'): 거르기 없이 /tasks 에 들어오면 내 주 소속 팀 칩이 켜진 채 시작
+//  - 주 소속이 첫 팀이 아니어도 주 소속 · 팀이 없으면 전체 · 거르기 달린 주소(?view=my 등)는 그대로
+//  - [전체]를 직접 누르면 새로 고침·업무 열고 닫기에도 전체 유지(주소 teams=all), 메뉴로 다시 들어오면 주 소속 팀
+//  - 휴대폰 390 폭에서도 켜진 칩이 가로 줄 안에 보임
+import assert from 'node:assert/strict';
+import { Client } from '../helpers.mjs';
+
+export async function task265({ browser, ctx, sql, BASE, SHOTS, login }) {
+  const made = [];
+  const team = async (b) => { const id = (await ctx.owner.ok('POST', '/api/teams', b)).id; made.push(id); return id; };
+  const person = async (key, name) => {
+    const inv = await ctx.owner.ok('POST', '/api/admin/users', { email: `${key}@dagym.test`, name, role: 'staff', orgUnitIds: [ctx.hq] });
+    await new Client(key).ok('POST', `/api/invitations/${inv.path.split('/').pop()}/accept`, { password: `${key}-pass-1234`, ai: true });
+    return inv.userId;
+  };
+  const p = await person('t265a', '주팀직원');
+  const lone = await person('t265b', '팀없는직원');
+  // 나팀을 먼저 넣어 주 소속 = 나팀, 칩 순서는 가팀이 먼저(이름순) — 주 소속 ≠ 첫 팀
+  const NA = await team({ name: 'E2E265 나팀', kind: 'dept', members: [{ userId: p, lead: true }] });
+  const GA = await team({ name: 'E2E265 가팀', kind: 'dept', members: [{ userId: p, lead: true }] });
+  assert.deepEqual((await sql`select team_id from team_members where user_id = ${p} and is_primary`).map((r) => r.team_id), [NA]);
+  const mk = (title, teamId, assigneeId) => ctx.owner.ok('POST', '/api/tasks', { title, teamId, assigneeId, orgUnitId: ctx.hq, approvalRequired: false });
+  const naTask = (await mk('E2E265 나팀 업무', NA, p)).id;
+  await mk('E2E265 가팀 업무', GA, p);
+  await mk('E2E265 팀 없는 업무', undefined, lone);
+
+  const ctxs = [];
+  const open = async (email, pass, width = 1366) => {
+    const c = await browser.newContext({ viewport: { width, height: 900 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', ...(width < 640 ? { isMobile: true, hasTouch: true } : {}) });
+    ctxs.push(c); return login(c, email, pass);
+  };
+  const pressed = (pg, name) => pg.getByTestId('team-chips').getByRole('button', { name }).getAttribute('aria-pressed');
+  try {
+    const s = await open('t265a@dagym.test', 't265a-pass-1234');
+    // 1) 거르기 없이 들어오면 주 소속(나팀) — 가팀 업무는 안 보임
+    await s.goto(`${BASE}/tasks`);
+    await s.getByText('E2E265 나팀 업무').first().waitFor();
+    assert.equal(await pressed(s, '팀 E2E265 나팀'), 'true', '주 소속 팀 칩이 켜짐');
+    assert.equal(await pressed(s, '모든 팀'), 'false');
+    assert.equal(await s.getByText('E2E265 가팀 업무').count(), 0, '다른 팀 업무는 안 보임');
+    assert.match(new URL(s.url()).search, new RegExp(`teamId=${NA}`));
+    // 2) [전체]를 누르면 주소에 남아 새로 고침·업무 열고 닫기에도 전체
+    await s.getByTestId('team-chips').getByRole('button', { name: '모든 팀' }).click();
+    await s.getByText('E2E265 가팀 업무').first().waitFor();
+    assert.match(new URL(s.url()).search, /teams=all/);
+    assert.doesNotMatch(new URL(s.url()).search, /teamId=/);
+    await s.reload();
+    await s.getByText('E2E265 가팀 업무').first().waitFor();
+    assert.equal(await pressed(s, '모든 팀'), 'true', '새로 고침 뒤에도 전체');
+    await s.getByText('E2E265 나팀 업무').first().click();
+    await s.waitForURL(new RegExp(`/tasks/${naTask}`));
+    await s.getByTestId('task-panel').waitFor();
+    await s.keyboard.press('Escape');
+    await s.getByTestId('task-panel').waitFor({ state: 'detached' });
+    assert.match(new URL(s.url()).search, /teams=all/, '업무를 열고 닫아도 전체');
+    assert.equal(await pressed(s, '모든 팀'), 'true');
+    // 켜진 팀 칩을 다시 눌러 끄면 전체(주 소속으로 되돌아가지 않음)
+    await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 가팀' }).click();
+    await s.getByText('E2E265 나팀 업무').first().waitFor({ state: 'detached' });
+    await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 가팀' }).click();
+    await s.getByText('E2E265 나팀 업무').first().waitFor();
+    assert.equal(await pressed(s, '모든 팀'), 'true');
+    // 3) 메뉴로 다시 들어오면(거르기 없는 주소) 다시 주 소속
+    await s.goto(`${BASE}/tasks`);
+    await s.getByText('E2E265 나팀 업무').first().waitFor();
+    assert.equal(await pressed(s, '팀 E2E265 나팀'), 'true', '다시 들어오면 주 소속');
+    // 4) 거르기 달린 주소는 그대로(팀을 붙이지 않음)
+    await s.goto(`${BASE}/tasks?view=my`);
+    await s.getByText('E2E265 가팀 업무').first().waitFor();
+    assert.equal(await pressed(s, '모든 팀'), 'true', '?view=my 는 팀 거르기 없이');
+    assert.doesNotMatch(new URL(s.url()).search, /teamId=/);
+    await s.goto(`${BASE}/tasks?q=E2E265`);
+    await s.getByText('E2E265 가팀 업무').first().waitFor();
+    assert.doesNotMatch(new URL(s.url()).search, /teamId=/, '검색 중에는 팀을 붙이지 않음');
+
+    // 5) 팀이 없는 사람 = 지금처럼 전체
+    const l = await open('t265b@dagym.test', 't265b-pass-1234');
+    await l.goto(`${BASE}/tasks`);
+    await l.getByText('E2E265 팀 없는 업무').first().waitFor();
+    assert.doesNotMatch(new URL(l.url()).search, /teamId=/);
+
+    // 6) 휴대폰 390: 앞에 칩이 많아도 켜진 칩이 가로 줄 안에 보임
+    for (let i = 1; i <= 6; i++) await team({ name: `E2E265 앞줄 긴 이름 부서 ${i}`, kind: 'dept', members: [{ userId: p, lead: true }] });
+    await sql`update teams set name = 'E2E265 하팀' where id = ${NA}`; // 이름순 맨 뒤로
+    const m = await open('t265a@dagym.test', 't265a-pass-1234', 390);
+    await m.goto(`${BASE}/tasks`);
+    await m.getByText('E2E265 나팀 업무').first().waitFor();
+    const chip = m.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 하팀' });
+    assert.equal(await chip.getAttribute('aria-pressed'), 'true');
+    await m.waitForFunction(() => {
+      const row = document.querySelector('[data-testid="team-chips"] .chip-row'), el = row?.querySelector('button[aria-pressed="true"]');
+      if (!row || !el) return false;
+      const a = row.getBoundingClientRect(), b = el.getBoundingClientRect();
+      return b.left >= a.left - 1 && b.right <= a.right + 1;
+    }, null, { timeout: 5000 });
+    await m.screenshot({ path: `${SHOTS}/265-primary-team-390.png` });
+  } finally {
+    for (const c of ctxs) await c.close().catch(() => {});
+    await sql`delete from tasks where title like 'E2E265 %'`;
+    if (made.length) await sql`update teams set archived = true where id = any(${made}::uuid[])`;
+    await sql`delete from team_members where team_id = any(${made}::uuid[])`;
+  }
+}

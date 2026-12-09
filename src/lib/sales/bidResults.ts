@@ -3,12 +3,24 @@
 // 업체 이름·대표자·사업자번호·연락처는 담지 않음(투찰률 분포 계산에만 씀). 비용 0원(공공데이터 무료 · AI 안 씀).
 import { db } from '../db';
 import { dataGoKey } from './collect';
-import { AWARD_PRICE_DETAIL, AWARD_RESULT_LISTS, pagedList, type DataGoStats } from './collectors/g2b';
+import { AWARD_PRICE_DETAIL, AWARD_RESULT_LISTS, G2B_WORDS, PUB_WORDS, isQuotaError, pagedList as pagedListRaw, type DataGoStats } from './collectors/g2b';
+import { dataGoUseToday, flushDataGoUse } from './dataGoUse';
 import { sidoIn } from './region';
+import { likePatterns, normText, tenantSearchWords } from './tenantJudge';
 
 // 데스크톱 12/09 2차 ①: 개찰결과 목록에는 낙찰 방법·추정가격·낙찰하한율이 없음 — 입찰공고 조회(공고번호)로 채움(공고당 1회, 분류가 여럿이어도 한 번)
 const NOTICE_OP: Record<string, string> = { 용역: 'ad/BidPublicInfoService/getBidPblancListInfoServc', 물품: 'ad/BidPublicInfoService/getBidPblancListInfoThng', 공사: 'ad/BidPublicInfoService/getBidPblancListInfoCnstwk' };
 
+// 데스크톱 12/09 하루 한도(기능마다 1,000회): 한도 넘김 응답을 받은 기능은 이번 실행에서 더 부르지 않음(오늘 이미 넘긴 기능도) — 실패가 아니라 '오늘 끝'
+const OPENG_COMPT = 'as/ScsbidInfoService/getOpengResultListInfoOpengCompt';
+const opKey = (op: string) => op.split('/').filter(Boolean).slice(-2).join('/');
+class QuotaStop extends Error { constructor(op: string) { super(`호출 한도 넘김(오늘 끝): ${opKey(op)}`); } }
+type Quota = { stopped: Set<string>; hit: Set<string> };
+const quotaOf = async (): Promise<Quota> => ({ stopped: new Set((await dataGoUseToday().catch(() => ({ limited: [] as string[] }))).limited), hit: new Set() });
+const pagedList = (q: Quota, key: string, op: string, p: Record<string, string>, st: DataGoStats, maxPages?: number) => {
+  const k = opKey(op); if (q.stopped.has(k)) { q.hit.add(k); return Promise.reject(new QuotaStop(op)); }
+  return pagedListRaw(key, op, p, st, maxPages).catch((e) => { if (isQuotaError(e)) { q.stopped.add(k); q.hit.add(k); throw new QuotaStop(op); } throw e; });
+};
 const s = (v: unknown) => { if (v == null) return null; const t = String(v).trim(); return t ? t : null; };
 /** 숫자 칸(쉼표·% 허용) → numeric 에 넣을 글자, 아니면 null */
 export const numText = (v: unknown) => { const t = s(v)?.replace(/[,%\s]/g, ''); return t && /^-?\d+(\.\d+)?$/.test(t) ? t : null; };
@@ -50,7 +62,7 @@ export function priceLines(list: any[]) {
 }
 
 const CATS = ['용역', '물품', '공사'] as const;
-type DayOpts = { day: string; dryRun?: boolean; maxDetail?: number; maxInfo?: number; deadlineMs?: number; cats?: string[]; by?: 'posted' | 'opened'; concurrency?: number };
+type DayOpts = { day: string; dryRun?: boolean; focus?: 'fit' | 'all'; maxDetail?: number; maxInfo?: number; deadlineMs?: number; cats?: string[]; by?: 'posted' | 'opened'; concurrency?: number };
 /** 하루치 개찰 결과 담기. dryRun(기본) 이면 받기만 하고 세어 돌려줌(저장 안 함 · 상세는 받지 않음).
  *  by: posted(기본) = 그날 '게시된 공고'의 개찰 결과(개찰이 뒤에 있으면 다시 부를 때 더 담김 · 날짜끼리 겹치지 않음) · opened = 조회 구분 2 + 개찰일이 그날인 줄만(실제 칸 뜻은 운영 확인 필요)
  *  상세는 cats 순서(기본 용역 → 물품 → 공사) 먼저, 같은 갈래 안에서는 참가 많은 순 — 데스크톱 12/09 ①: 참가 수만 보면 공사가 다 차지함 */
@@ -59,15 +71,15 @@ export async function saveBidResultsDay(o: DayOpts) {
   const by = o.by === 'opened' ? 'opened' : 'posted'; const cats = (o.cats?.length ? o.cats : [...CATS]).filter((c) => (CATS as readonly string[]).includes(c));
   if (!key) return { day: o.day, dryRun, error: 'DATA_GO_KR_SERVICE_KEY 미설정' };
   if (!/^\d{8}$/.test(o.day)) return { day: o.day, dryRun, error: '날짜는 YYYYMMDD' };
-  const st: DataGoStats = { calls: 0, codes: {}, total: 0, raw: 0 }; const errors: string[] = [];
+  const st: DataGoStats = { calls: 0, codes: {}, total: 0, raw: 0 }; const errors: string[] = []; const quota = await quotaOf();
   const dayIso = `${o.day.slice(0, 4)}-${o.day.slice(4, 6)}-${o.day.slice(6)}`;
   const openedOn = (r: BidResultRow) => r.opened_at != null && new Date(new Date(r.opened_at).getTime() + 9 * 3600e3).toISOString().slice(0, 10) === dayIso;
   const lists = await Promise.all(AWARD_RESULT_LISTS.filter(([, cat]) => cats.includes(cat)).map(async ([op, cat]) => {
     try {
-      const r = await pagedList(key, op, { inqryDiv: by === 'opened' ? '2' : '1', inqryBgnDt: `${o.day}0000`, inqryEndDt: `${o.day}2359` }, st);
+      const r = await pagedList(quota, key, op, { inqryDiv: by === 'opened' ? '2' : '1', inqryBgnDt: `${o.day}0000`, inqryEndDt: `${o.day}2359` }, st);
       const rows = r.list.map((x) => resultRow(x, cat)).filter((x): x is BidResultRow => !!x);
       return { cat, total: r.total, raw: rows.length, rows: by === 'opened' ? rows.filter(openedOn) : rows };
-    } catch (e) { errors.push(`${cat}: ${(e instanceof Error ? e.message : String(e)).split(key).join('***').slice(0, 150)}`); return { cat, total: 0, raw: 0, rows: [] as BidResultRow[] }; }
+    } catch (e) { if (!(e instanceof QuotaStop)) errors.push(`${cat}: ${(e instanceof Error ? e.message : String(e)).split(key).join('***').slice(0, 150)}`); return { cat, total: 0, raw: 0, rows: [] as BidResultRow[], quota: e instanceof QuotaStop }; }
   }));
   // 같은 공고·분류·재입찰이 두 번 오면 참가 수가 많은 줄
   const byKey = new Map<string, BidResultRow>();
@@ -78,7 +90,8 @@ export async function saveBidResultsDay(o: DayOpts) {
   const summary = { day: o.day, by, basis: by === 'opened' ? '개찰일(조회 구분 2, 그날 개찰만 남김)' : '공고 게시일(개찰이 뒤면 다시 부를 때 더 담김)', dryRun, calls: st.calls, codes: st.codes, errors,
     byCat: Object.fromEntries(lists.map((l) => [l.cat, { total: l.total, raw: l.raw, rows: new Set(l.rows.map((r) => `${r.bid_no}-${r.bid_ord}`)).size, lots: l.rows.filter((r) => r.bid_ord !== r.base_ord).length, multi: l.rows.filter((r) => (r.bidders ?? 0) >= 2).length }])),
     rows: rows.length, multi: multi.length, bidders10: rows.filter((r) => (r.bidders ?? 0) >= 10).length, openedRange: opened.length ? { first: opened[0], last: opened[opened.length - 1] } : null };
-  if (dryRun) return summary;
+  const listQuota = lists.some((l) => 'quota' in l && l.quota);
+  if (dryRun || listQuota) { await flushDataGoUse(); return { ...summary, quota: [...quota.hit], ...(listQuota ? { stopped: 'quota' as const } : {}) }; }
 
   const sql = db();
   // 목록에 낙찰 방법이 없으면 이미 받아 둔 공고(영업 DB)의 낙찰 방법·지역으로 채움
@@ -109,38 +122,60 @@ export async function saveBidResultsDay(o: DayOpts) {
   const mixed = await sql<{ id: number }[]>`update sales_bid_results r set detail_state = 'wait' where r.id = any(${[...ids.values()].map((x) => x.id)}) and r.detail_state = 'done' and r.bidders is not null
     and (select count(*) from sales_bid_result_bids b where b.result_id = r.id) > r.bidders returning r.id`;
   const mixedIds = new Set(mixed.map((m) => Number(m.id))); for (const v of ids.values()) if (mixedIds.has(v.id)) v.state = 'wait';
-  // 상세: 갈래 순서(기본 용역 먼저) → 참가 많은 순, 아직 안 받은 줄만, maxDetail 건·시간 안에서 동시에 4건씩(데스크톱 12/09 ⑤: 한 건씩이면 45초에 7~14건)
+  // 데스크톱 12/09 3차 ③: 하루 728건을 다 상세로 받으면 날이 안 넘어감 — focus 'fit' 이면 상세·공고 조회는 영업 검색어(공용 + 입찰 켠 회사 낱말)가 제목에 든 공고만(목록 한 줄은 모두 담음)
+  const focus = o.focus === 'fit' ? await bidFocus() : null;
   const notDone = multi.filter((r) => ids.get(`${r.bid_no}-${r.bid_ord}`)?.state !== 'done');
-  const todo = [...notDone].sort((a, b) => cats.indexOf(a.cat) - cats.indexOf(b.cat) || (b.bidders ?? 0) - (a.bidders ?? 0)).slice(0, maxDetail);
+  const want = focus ? notDone.filter((r) => mixedIds.has(ids.get(`${r.bid_no}-${r.bid_ord}`)!.id) || focus.test(r.title)) : notDone;
+  const item = (r: BidResultRow): Item => { const v = ids.get(`${r.bid_no}-${r.bid_ord}`)!; return { ...r, id: v.id, method: v.method }; };
+  // 상세: 갈래 순서(기본 용역 먼저) → 참가 많은 순, 아직 안 받은 줄만, maxDetail 건·시간 안에서 동시에 4건씩(데스크톱 12/09 ⑤: 한 건씩이면 45초에 7~14건)
+  const byOrder = (a: BidResultRow, b: BidResultRow) => cats.indexOf(a.cat) - cats.indexOf(b.cat) || (b.bidders ?? 0) - (a.bidders ?? 0);
+  const todo = [...want].sort(byOrder).slice(0, maxDetail);
+  // 이미 상세가 있는데 낙찰 방법이 빈 줄(앞서 받은 줄)은 공고 조회만 — maxInfo 건(기본 maxDetail 과 같음)
+  const infoTodo = multi.filter((r) => ids.get(`${r.bid_no}-${r.bid_ord}`)?.state === 'done' && !r.award_method && !ids.get(`${r.bid_no}-${r.bid_ord}`)?.method && !todo.includes(r) && (!focus || focus.test(r.title)))
+    .sort(byOrder).slice(0, Math.max(0, Math.min(200, o.maxInfo ?? maxDetail)));
+  const res = await runDetail({ key, st, errors, t0, deadline, workers: Math.max(1, Math.min(8, o.concurrency ?? 4)), quota }, todo.map(item), infoTodo.map(item));
+  await flushDataGoUse();
+  // 남은 양(데스크톱 12/09 ④) = 이번 목록에서 참가 2곳 이상인데 아직 상세가 없는 줄(이미 받은 줄은 빠짐 · focus 'fit' 이면 관련 공고만)
+  const remainingByCat = Object.fromEntries(cats.map((c) => [c, 0])); for (const r of want) remainingByCat[r.cat]++;
+  for (const [c, n] of Object.entries(res.doneByCat)) remainingByCat[c] -= n;
+  return { ...summary, saved: ids.size, detail: { asked: todo.length, done: res.done, empty: res.empty, failed: res.failed, left: res.left, alreadyDone: multi.length - notDone.length, remaining: want.length - res.done, remainingByCat,
+    doneByCat: res.doneByCat, mixedRedo: mixedIds.size, focus: focus ? 'fit' : 'all', skipped: notDone.length - want.length, quotaLeft: res.quotaLeft }, info: res.info, calls: st.calls, codes: st.codes, quota: [...quota.hit], ms: Date.now() - t0 };
+}
+
+type Item = BidResultRow & { id: number; method: string | null };
+/** 상세(개찰 완료·예비가격) 받기 + 낙찰 방법이 빈 줄 공고 조회 — 하루 담기·날짜 상관없는 상세 받기가 같이 씀 */
+async function runDetail(c: { key: string; st: DataGoStats; errors: string[]; t0: number; deadline: number; workers: number; quota: Quota }, todo: Item[], infoTodo: Item[]) {
+  const { key, st, errors, t0, deadline, quota } = c; const sql = db();
   // 분류·재입찰이 여럿인 공고는 상세를 한 번만 받아 나눠 씀
   const fetched = new Map<string, Promise<[any[], any[]]>>();
-  const fetchFor = (r: BidResultRow) => { const k = `${r.bid_no}-${r.base_ord}`; let p = fetched.get(k);
+  const fetchFor = (r: Item) => { const k = `${r.bid_no}-${r.base_ord}`; let p = fetched.get(k);
     if (!p) { const q = { bidNtceNo: r.bid_no, bidNtceOrd: r.base_ord };
-      p = Promise.all([pagedList(key, 'as/ScsbidInfoService/getOpengResultListInfoOpengCompt', q, st), pagedList(key, AWARD_PRICE_DETAIL[r.cat as keyof typeof AWARD_PRICE_DETAIL], { inqryDiv: '2', ...q }, st, 1)]).then(([a, b]) => [a.list, b.list] as [any[], any[]]);
+      p = Promise.all([pagedList(quota, key, OPENG_COMPT, q, st), pagedList(quota, key, AWARD_PRICE_DETAIL[r.cat as keyof typeof AWARD_PRICE_DETAIL], { inqryDiv: '2', ...q }, st, 1)]).then(([a, b]) => [a.list, b.list] as [any[], any[]]);
       fetched.set(k, p); }
     return p; };
   const notices = new Map<string, Promise<any | null>>();
-  const noticeFor = (r: BidResultRow) => { const k = `${r.bid_no}-${r.base_ord}`; let p = notices.get(k);
-    if (!p) { p = pagedList(key, NOTICE_OP[r.cat], { inqryDiv: '2', bidNtceNo: r.bid_no }, st, 1)
+  const noticeFor = (r: Item) => { const k = `${r.bid_no}-${r.base_ord}`; let p = notices.get(k);
+    if (!p) { p = pagedList(quota, key, NOTICE_OP[r.cat], { inqryDiv: '2', bidNtceNo: r.bid_no }, st, 1)
       .then((x) => { const mine = x.list.filter((it) => s(it?.bidNtceNo) === r.bid_no); return mine.find((it) => s(it?.bidNtceOrd) === r.base_ord) ?? mine[mine.length - 1] ?? null; })
-      .catch((e) => { if (errors.length < 5) errors.push(`공고 ${r.bid_no}: ${(e instanceof Error ? e.message : String(e)).split(key).join('***').slice(0, 120)}`); return null; });
+      .catch((e) => { if (e instanceof QuotaStop) return null; if (errors.length < 5) errors.push(`공고 ${r.bid_no}: ${(e instanceof Error ? e.message : String(e)).split(key).join('***').slice(0, 120)}`); return null; });
       notices.set(k, p); }
     return p; };
-  const info = { asked: 0, filled: 0, notFound: 0 };
+  const info = { asked: 0, filled: 0, notFound: 0, quota: 0 };
   /** 공고 조회로 낙찰 방법·추정가격·낙찰하한율·참가 제한 지역 채움(빈 칸만) */
-  const fillNotice = async (r: BidResultRow, id: number) => {
-    info.asked++; const it = await noticeFor(r); if (!it) { info.notFound++; return; }
+  const fillNotice = async (r: Item) => {
+    if (quota.stopped.has(opKey(NOTICE_OP[r.cat]))) { info.quota++; return; }
+    info.asked++; const it = await noticeFor(r); if (!it) { if (quota.stopped.has(opKey(NOTICE_OP[r.cat]))) { info.asked--; info.quota++; } else info.notFound++; return; }
     const m = first(it, 'sucsfbidMthdNm'), est = numText(first(it, 'presmptPrce')), low = numText(first(it, 'sucsfbidLwltRate')), rg = first(it, 'prtcptLmtRgnNm');
     await sql`update sales_bid_results set award_method = coalesce(award_method, ${m}), estimated_amount = coalesce(estimated_amount, ${est}::numeric), lower_rate = coalesce(lower_rate, ${low}::numeric),
-      region = coalesce(region, ${sidoIn(rg)}) where id = ${id}`;
+      region = coalesce(region, ${sidoIn(rg)}) where id = ${r.id}`;
     if (m || est || low) info.filled++; else info.notFound++;
   };
-  let done = 0, empty = 0, failed = 0, left = 0; const doneByCat: Record<string, number> = {};
-  const one = async (r: BidResultRow) => {
+  let done = 0, empty = 0, failed = 0, left = 0, quotaLeft = 0; const doneByCat: Record<string, number> = {};
+  const one = async (r: Item) => {
     if (Date.now() - t0 > deadline) { left++; return; }
-    const id = ids.get(`${r.bid_no}-${r.bid_ord}`)!.id;
+    const id = r.id;
     try {
-      const [bl, pl] = await fetchFor(r); if (!r.award_method && !ids.get(`${r.bid_no}-${r.bid_ord}`)?.method) await fillNotice(r, id).catch(() => { info.notFound++; });
+      const [bl, pl] = await fetchFor(r); if (!r.award_method && !r.method) await fillNotice(r).catch(() => { info.notFound++; });
       const b = bidLines(bl.filter((x) => sameLot(x, r))); const p = priceLines(pl.filter((x) => sameLot(x, r)));
       if (!b.length && !p.prices.length) { empty++; await sql`update sales_bid_results set detail_state = 'empty', fetched_at = now() where id = ${id}`; return; }
       const top = b.filter((x) => x.rank != null).sort((x, y) => x.rank! - y.rank!)[0] ?? null;
@@ -154,39 +189,83 @@ export async function saveBidResultsDay(o: DayOpts) {
       });
       done++; doneByCat[r.cat] = (doneByCat[r.cat] ?? 0) + 1;
     } catch (e) {
+      if (e instanceof QuotaStop) { left++; quotaLeft++; return; } // 오늘 한도 끝 — 상태는 그대로(내일 이어 받기)
       failed++; if (errors.length < 5) errors.push(`${r.bid_no}: ${(e instanceof Error ? e.message : String(e)).split(key).join('***').slice(0, 150)}`);
       await sql`update sales_bid_results set detail_state = 'error', fetched_at = now() where id = ${id}`.catch(() => {});
     }
   };
-  const queue = [...todo]; const workers = Math.max(1, Math.min(8, o.concurrency ?? 4));
-  await Promise.all(Array.from({ length: workers }, async () => { for (let r = queue.shift(); r; r = queue.shift()) await one(r); }));
-  // 이미 상세가 있는데 낙찰 방법이 빈 줄(앞서 받은 줄)은 공고 조회만 — maxInfo 건(기본 maxDetail 과 같음)
-  const infoTodo = multi.filter((r) => ids.get(`${r.bid_no}-${r.bid_ord}`)?.state === 'done' && !r.award_method && !ids.get(`${r.bid_no}-${r.bid_ord}`)?.method && !todo.includes(r))
-    .sort((a, b) => cats.indexOf(a.cat) - cats.indexOf(b.cat) || (b.bidders ?? 0) - (a.bidders ?? 0)).slice(0, Math.max(0, Math.min(200, o.maxInfo ?? maxDetail)));
+  const queue = [...todo];
+  await Promise.all(Array.from({ length: c.workers }, async () => { for (let r = queue.shift(); r; r = queue.shift()) await one(r); }));
   const iq = [...infoTodo];
-  await Promise.all(Array.from({ length: workers }, async () => { for (let r = iq.shift(); r; r = iq.shift()) { if (Date.now() - t0 > deadline) continue; await fillNotice(r, ids.get(`${r.bid_no}-${r.bid_ord}`)!.id).catch(() => { info.notFound++; }); } }));
-  // 남은 양(데스크톱 12/09 ④) = 이번 목록에서 참가 2곳 이상인데 아직 상세가 없는 줄(이미 받은 줄은 빠짐)
-  const remainingByCat = Object.fromEntries(cats.map((c) => [c, 0])); for (const r of notDone) remainingByCat[r.cat]++;
-  for (const [c, n] of Object.entries(doneByCat)) remainingByCat[c] -= n;
-  return { ...summary, saved: ids.size, detail: { asked: todo.length, done, empty, failed, left, alreadyDone: multi.length - notDone.length, remaining: notDone.length - done, remainingByCat, doneByCat, mixedRedo: mixedIds.size }, info,
-    calls: st.calls, codes: st.codes, ms: Date.now() - t0 };
+  await Promise.all(Array.from({ length: c.workers }, async () => { for (let r = iq.shift(); r; r = iq.shift()) { if (Date.now() - t0 > deadline) continue; await fillNotice(r).catch(() => { info.notFound++; }); } }));
+  return { done, empty, failed, left, quotaLeft, doneByCat, info };
 }
 
-/** 표에 담긴 양 — 갈래별 줄 수·상세 받은 수·칸이 찬 수(데스크톱 12/09: 낙찰 방법·사정률 등이 실제로 채워졌는지)·가장 이른/늦은 개찰일 */
+/** 데스크톱 12/09 3차 ③: '관련 공고' = 제목에 영업 검색어(공용 G2B·공공 위탁 낱말 + 입찰을 켠 회사의 맞춤 낱말)가 든 공고. 띄어쓰기·대소문자 무시 */
+export async function bidFocus() {
+  const extra = await tenantSearchWords([...G2B_WORDS, ...PUB_WORDS], { max: 400 }).catch(() => ({ words: [] as string[] }));
+  const words = [...new Set([...G2B_WORDS, ...PUB_WORDS, ...extra.words].map(normText).filter((w) => w.length >= 2))];
+  return { words, test: (title: string | null) => { const t = normText(title ?? ''); return !!t && words.some((w) => t.includes(w)); } };
+}
+const relSql = (pats: string[] | null) => (pats ? db()`upper(regexp_replace(coalesce(r.title, ''), '\\s+', '', 'g')) like any(${pats}::text[])` : db()`true`);
+/** 투찰 줄이 참가 수보다 많은 줄(분류 나누기 전에 받아 다른 분류 투찰이 섞였을 수 있음) */
+const mixedSql = () => db()`r.detail_state = 'done' and r.bidders is not null and (select count(*) from sales_bid_result_bids b where b.result_id = r.id) > r.bidders`;
+
+/** 데스크톱 12/09 3차 ①②: 날짜와 상관없이 — 섞인 줄 다시 받기 → 상세를 기다리는 관련 공고(최근 개찰 먼저) → 상세는 있는데 낙찰 방법이 빈 관련 줄 공고 조회.
+ *  dryRun(기본)이면 세기만. 하루 담기(awards·awardsBackfill)는 그날 줄만 보므로, 앞서 담은 날의 빈칸은 이것으로 채움 */
+export async function detailPendingBidResults(o: { cats?: string[]; focus?: 'fit' | 'all'; maxDetail?: number; maxInfo?: number; concurrency?: number; deadlineMs?: number; dryRun?: boolean }) {
+  const key = dataGoKey(); const t0 = Date.now(); const dryRun = o.dryRun !== false; const sql = db();
+  const cats = (o.cats?.length ? o.cats : [...CATS]).filter((c) => (CATS as readonly string[]).includes(c));
+  const focus = o.focus === 'all' ? null : await bidFocus(); const rel = relSql(focus ? likePatterns(focus.words) : null);
+  const [n] = await sql<{ mixed: number; waiting: number; skipped: number; noMethod: number }[]>`select count(*) filter (where ${mixedSql()})::int as mixed,
+    count(*) filter (where r.bidders >= 2 and r.detail_state in ('wait', 'error') and ${rel})::int as waiting,
+    count(*) filter (where r.bidders >= 2 and r.detail_state in ('wait', 'error') and not (${rel}))::int as skipped,
+    count(*) filter (where r.detail_state = 'done' and r.award_method is null and ${rel})::int as "noMethod" from sales_bid_results r where r.cat = any(${cats})`;
+  const before = { mixed: n.mixed, waiting: n.waiting, skipped: n.skipped, noMethod: n.noMethod };
+  if (dryRun) return { dryRun, cats, focus: focus ? 'fit' : 'all', before };
+  if (!key) return { dryRun, cats, error: 'DATA_GO_KR_SERVICE_KEY 미설정' };
+  const maxDetail = Math.max(0, Math.min(200, o.maxDetail ?? 40)); const maxInfo = Math.max(0, Math.min(200, o.maxInfo ?? maxDetail));
+  const mixed = (await sql<{ id: number }[]>`update sales_bid_results r set detail_state = 'wait' where r.cat = any(${cats}) and ${mixedSql()} returning r.id`).map((x) => Number(x.id));
+  type Db = { id: number; bid_no: string; bid_ord: string; bid_clsfc: string | null; rbid_no: string | null; cat: string; title: string | null; award_method: string | null; bidders: number | null };
+  const pend = await sql<Db[]>`select r.id, r.bid_no, r.bid_ord, r.bid_clsfc, r.rbid_no, r.cat, r.title, r.award_method, r.bidders from sales_bid_results r
+    where r.cat = any(${cats}) and r.bidders >= 2 and r.detail_state in ('wait', 'error') and (r.id = any(${mixed}) or ${rel})
+    order by (r.id = any(${mixed})) desc, array_position(${cats}::text[], r.cat), r.opened_at desc nulls last, r.bidders desc limit ${maxDetail}`;
+  const inf = await sql<Db[]>`select r.id, r.bid_no, r.bid_ord, r.bid_clsfc, r.rbid_no, r.cat, r.title, r.award_method, r.bidders from sales_bid_results r
+    where r.cat = any(${cats}) and r.detail_state = 'done' and r.award_method is null and ${rel}
+    order by array_position(${cats}::text[], r.cat), r.opened_at desc nulls last, r.bidders desc limit ${maxInfo}`;
+  const item = (x: Db): Item => ({ bid_no: x.bid_no, bid_ord: x.bid_ord, base_ord: x.bid_ord.split('-')[0], bid_clsfc: x.bid_clsfc, rbid_no: x.rbid_no, cat: x.cat, title: x.title, agency: null, demand_agency: null, opened_at: null,
+    award_method: x.award_method, region: null, bidders: x.bidders, estimated_amount: null, lower_rate: null, winner_amount: null, winner_rate: null, id: Number(x.id), method: x.award_method });
+  const st: DataGoStats = { calls: 0, codes: {}, total: 0, raw: 0 }; const errors: string[] = []; const quota = await quotaOf();
+  const res = await runDetail({ key, st, errors, t0, deadline: o.deadlineMs ?? 45000, workers: Math.max(1, Math.min(8, o.concurrency ?? 4)), quota }, pend.map(item), inf.map(item));
+  await flushDataGoUse();
+  return { dryRun, cats, focus: focus ? 'fit' : 'all', before, mixedRedo: mixed.length, detail: { asked: pend.length, done: res.done, empty: res.empty, failed: res.failed, left: res.left, doneByCat: res.doneByCat,
+    remaining: Math.max(0, before.waiting + mixed.length - res.done), quotaLeft: res.quotaLeft }, info: res.info, calls: st.calls, codes: st.codes, quota: [...quota.hit], errors, ms: Date.now() - t0 };
+}
+
+/** 표에 담긴 양 — 갈래별 줄 수·상세 받은 수·칸이 찬 수(데스크톱 12/09: 낙찰 방법·사정률 등이 실제로 채워졌는지)·가장 이른/늦은 개찰일
+ *  데스크톱 12/09 3차: mixed = 날짜 상관없이 투찰 줄이 참가 수보다 많은 줄 · fitWaiting/otherWaiting = 상세를 기다리는 관련/그 밖 공고 · methods = 낙찰 방법 값별 줄 수 */
 export async function bidResultsCounts() {
-  const [b] = await db()<{ value: any }[]>`select value from app_settings where key = 'bid_results_backfill'`;
-  const byCat = await db()<{ cat: string | null; rows: number; done: number; multi: number; waiting: number; lots: number; noMethod: number; noRegion: number; estimated: number; assessed: number; lowerRate: number; winnerRate: number; first: string | null; last: string | null }[]>`select cat,
-    count(*)::int as rows, count(*) filter (where detail_state = 'done')::int as done, count(*) filter (where bidders >= 2)::int as multi,
-    count(*) filter (where bidders >= 2 and detail_state is distinct from 'done')::int as waiting, count(*) filter (where bid_ord like '%-%')::int as lots,
-    count(*) filter (where award_method is null)::int as "noMethod", count(*) filter (where region is null)::int as "noRegion",
-    count(estimated_amount)::int as estimated, count(assessed_rate)::int as assessed, count(lower_rate)::int as "lowerRate", count(winner_rate)::int as "winnerRate",
-    min(opened_at)::text as first, max(opened_at)::text as last from sales_bid_results group by cat order by cat`;
-  return { byCat, backfill: b?.value ?? null };
+  const sql = db();
+  const [b] = await sql<{ value: any }[]>`select value from app_settings where key = 'bid_results_backfill'`;
+  const rel = relSql(likePatterns((await bidFocus()).words));
+  const byCat = await sql<{ cat: string | null; rows: number; done: number; multi: number; waiting: number; lots: number; noMethod: number; noRegion: number; estimated: number; assessed: number; lowerRate: number; winnerRate: number; first: string | null; last: string | null;
+    mixed: number; fitWaiting: number; otherWaiting: number }[]>`select r.cat,
+    count(*)::int as rows, count(*) filter (where r.detail_state = 'done')::int as done, count(*) filter (where r.bidders >= 2)::int as multi,
+    count(*) filter (where r.bidders >= 2 and r.detail_state is distinct from 'done')::int as waiting, count(*) filter (where r.bid_ord like '%-%')::int as lots,
+    count(*) filter (where r.award_method is null)::int as "noMethod", count(*) filter (where r.region is null)::int as "noRegion",
+    count(r.estimated_amount)::int as estimated, count(r.assessed_rate)::int as assessed, count(r.lower_rate)::int as "lowerRate", count(r.winner_rate)::int as "winnerRate",
+    min(r.opened_at)::text as first, max(r.opened_at)::text as last, count(*) filter (where ${mixedSql()})::int as mixed,
+    count(*) filter (where r.bidders >= 2 and r.detail_state in ('wait', 'error') and ${rel})::int as "fitWaiting",
+    count(*) filter (where r.bidders >= 2 and r.detail_state in ('wait', 'error') and not (${rel}))::int as "otherWaiting"
+    from sales_bid_results r group by r.cat order by r.cat`;
+  const methods = await sql<{ cat: string | null; method: string | null; rows: number; done: number }[]>`select cat, award_method as method, count(*)::int as rows, count(*) filter (where detail_state = 'done')::int as done
+    from sales_bid_results group by cat, award_method order by cat, rows desc, method`;
+  return { byCat, methods, backfill: b?.value ?? null, today: await dataGoUseToday() };
 }
 
 /** B2 이어 받기(데스크톱 12/09 2차 ③ 권고: 개찰일 기준이라 하루가 하루로 끝남) — 운영자가 부를 때마다 '다음 날' 하루를 담고, 그날 상세가 다 끝나면 하루 앞(평일만)으로.
  *  시작은 어제(한국 시간) · 앞으로 갈 끝은 untilDay(기본 3년 전). 상태는 app_settings 'bid_results_backfill'. 정기 실행은 하루 호출 한도 확인 뒤(데스크톱·대표) */
-export async function backfillBidResults(o: { cats?: string[]; maxDetail?: number; maxInfo?: number; concurrency?: number; untilDay?: string; dryRun?: boolean }) {
+export async function backfillBidResults(o: { cats?: string[]; maxDetail?: number; maxInfo?: number; concurrency?: number; untilDay?: string; dryRun?: boolean; focus?: 'fit' | 'all' }) {
   const sql = db(); const fmtD = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(d).replace(/-/g, '');
   const [st] = await sql<{ value: any }[]>`select value from app_settings where key = 'bid_results_backfill'`;
   const prevDay = (d: string) => { let t = new Date(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}T12:00:00+09:00`);
@@ -194,11 +273,16 @@ export async function backfillBidResults(o: { cats?: string[]; maxDetail?: numbe
   const until = o.untilDay && /^\d{8}$/.test(o.untilDay) ? o.untilDay : fmtD(new Date(Date.now() - 3 * 365 * 864e5));
   const day: string = st?.value?.next ?? prevDay(fmtD(new Date()));
   if (day < until) return { done: true, day, until, note: '끝 날짜까지 다 담음' };
-  const r = await saveBidResultsDay({ day, by: 'opened', dryRun: o.dryRun === true ? true : false, cats: o.cats ?? ['용역'], maxDetail: o.maxDetail, maxInfo: o.maxInfo, concurrency: o.concurrency });
+  // 데스크톱 12/09: 오늘 목록·개찰 완료 조회 한도를 이미 넘겼으면 부르지 않고 내일 이어 받음
+  const listOps = AWARD_RESULT_LISTS.filter(([, c]) => (o.cats ?? ['용역']).includes(c)).map(([op]) => opKey(op));
+  const lim = (await dataGoUseToday()).limited.filter((x) => [...listOps, opKey(OPENG_COMPT)].includes(x));
+  if (o.dryRun !== true && lim.length) return { day, until, stopped: 'quota' as const, limited: lim, note: '오늘 호출 한도를 다 써서 내일(한국 시간 0시 뒤) 이어 받음' };
+  const r = await saveBidResultsDay({ day, by: 'opened', dryRun: o.dryRun === true ? true : false, cats: o.cats ?? ['용역'], maxDetail: o.maxDetail, maxInfo: o.maxInfo, concurrency: o.concurrency, focus: o.focus ?? 'fit' });
   if (r.dryRun || 'error' in r) return { day, until, result: r };
+  if ((r as any).stopped === 'quota') return { day, until, stopped: 'quota' as const, result: r, note: '오늘 호출 한도를 다 써서 내일 이어 받음(이 날짜 그대로)' };
   const d = (r as any).detail; const finished = d.remaining <= 0 && d.left === 0 && d.failed === 0 && !(r as any).errors?.length;
   const next = finished ? prevDay(day) : day;
-  const value = { next, until, last: { day, at: new Date().toISOString(), rows: (r as any).rows, multi: (r as any).multi, done: d.done, remaining: d.remaining, info: (r as any).info, calls: (r as any).calls }, days: (st?.value?.days ?? 0) + (finished ? 1 : 0) };
+  const value = { next, until, last: { day, at: new Date().toISOString(), rows: (r as any).rows, multi: (r as any).multi, done: d.done, remaining: d.remaining, skipped: d.skipped, focus: d.focus, info: (r as any).info, calls: (r as any).calls, quota: (r as any).quota }, days: (st?.value?.days ?? 0) + (finished ? 1 : 0) };
   await sql`insert into app_settings (key, value) values ('bid_results_backfill', ${sql.json(value as never)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
-  return { day, until, finished, next, result: r };
+  return { day, until, finished, next, ...(d.quotaLeft ? { stopped: 'quota' as const, note: '오늘 호출 한도를 다 써서 남은 상세는 내일 이어 받음' } : {}), result: r };
 }

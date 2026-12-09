@@ -546,7 +546,9 @@ async function writeDraft(c: any, s: MktSettings, brand: any, rule: any, extra?:
   const V = await import('./mktAutoVisual');
   if (!P.aiEnabled()) return { title: c.title, body: extra ? extra.prev : `[AI 비서 꺼짐] ${rule?.topic_hint ?? c.title}`, brief: '', why: '', hooks: [], keyword: '', script: [] };
   await assertMktAi(c.tenant);
-  const p = P.anthropicProvider({ tier: extra?.tier ?? draftTierOf(s, c) }); // 대표 10/24 추가 ①: 회사·요금제가 정한 글 모델 · #235 ⓑ 블로그는 표준 모델 이상 · 255차 수정 요청 수정본은 최상 모델
+  const tier0 = extra?.tier ?? draftTierOf(s, c);
+  // 데스크톱 12/09(요금제 미정 새 회사 첫 시안 2건 '원고 형식이 두 번 다 깨짐'): 빠른 모델은 답 한도 4천 토큰 — 카드 장·후킹·목적까지 담는 원고는 넘칠 수 있어 1만 2천으로(쓴 만큼만 과금)
+  const p = P.anthropicProvider({ tier: tier0, ...(tier0 === 'fast' ? { maxTokens: 12000 } : {}) }); // 대표 10/24 추가 ①: 회사·요금제가 정한 글 모델 · #235 ⓑ 블로그는 표준 모델 이상 · 255차 수정 요청 수정본은 최상 모델
   const contact = Q.contactLine(m.facts); // 로컬 QA 10/24 ⑤ 사실 카드 연락처
   const voice = Q.voicePrompt(brand?.voice);
   const ex = examplesPrompt(examplesOf(brand?.examples), exampleKindOf(c.channel, c.kind)); // #235 ⓔ 같은 형식 잘 된 예시 글(구성 참고)
@@ -612,10 +614,14 @@ ${Q.hookGuide(hookAt(c.kind), Q.asMode(c.mode))}
   const strip = (t: string) => fillName(t.replace(/^\s*\[시험\]\s*/, ''), m.name);
   const arr = (x: unknown) => (Array.isArray(x) ? x.map((y) => fillName(String(y ?? ''), m.name).trim()).filter(Boolean) : []);
   // 로컬 QA 10/24 ①: 형식이 깨진 답(길이 초과로 잘림·JSON 아님·본문이 비었거나 JSON 모양)은 본문에 넣지 않음 — 한 번 다시, 그래도면 '제작 실패'
+  const bad: string[] = []; // 데스크톱 12/09: 왜 깨졌는지 실패 사유에 남김(답 한도·JSON 아님·본문 빔·본문이 JSON 모양·거절)
   const parse = (r: any): Draft | null => {
-    if (r.stop_reason === 'max_tokens') return null;
-    let o: any; try { o = JSON.parse(textOf(r)); } catch { return null; }
-    if (!o || typeof o !== 'object' || emptyBody(String(o.body ?? ''), s.ai_label) || JSON_LIKE.test(String(o.body ?? ''))) return null;
+    if (r.stop_reason === 'max_tokens') { bad.push(`답 한도에서 끊김(${r.usage?.output_tokens ?? '?'}토큰)`); return null; }
+    if (r.stop_reason === 'refusal') { bad.push('AI 가 답을 거절'); return null; }
+    let o: any; try { o = JSON.parse(textOf(r)); } catch { bad.push(`JSON 아님(${r.stop_reason ?? '?'})`); return null; }
+    if (!o || typeof o !== 'object') { bad.push('JSON 아님'); return null; }
+    if (emptyBody(String(o.body ?? ''), s.ai_label)) { bad.push('본문 빔'); return null; }
+    if (JSON_LIKE.test(String(o.body ?? ''))) { bad.push('본문이 JSON 모양'); return null; }
     const text = fillName(String(o.body ?? ''), m.name);
     // 요청 C §3-4 캡션 가독성: 피드·스토리·사진 게시물(인스타·페북)은 한 문장 한 줄·문단 3줄·해시태그 맨 아래로 다시 배치 · 블로그는 네이버 형식 · 나머지는 그대로
     const caption = !video && !blog && ['feed', 'story', 'photo'].includes(c.kind) && c.channel !== 'threads';
@@ -629,6 +635,8 @@ ${Q.hookGuide(hookAt(c.kind), Q.asMode(c.mode))}
   };
   let d: Draft | null = null;
   for (let k = 0; k < 2 && !d; k++) { const r = await p.chat(req); await logAi(c, p, r, P); d = parse(r); }
+  // 데스크톱 12/09: 빠른 모델로 두 번 다 깨지면 표준 모델로 한 번 더(첫 시안이 '제작 실패'로 끝나지 않게)
+  if (!d && tier0 === 'fast') { const p2 = P.anthropicProvider({ tier: 'default' }); const r = await p2.chat(req); await logAi(c, p2, r, P); d = parse(r); }
   // M2(데스크톱 12/09 라2): 글·장에 다른 브랜드 이름이 섞이면 그 이름을 빼라고 한 번 다시 씀(그래도 섞이면 그대로 두고 사전 검사가 걸러 수정 요청)
   const leak = d && m.others?.length ? Q.otherBrandIn([d.title, d.body, ...(d.pages ?? []).flatMap((x) => [x.title, x.body]), d.aim ? Object.values(d.aim).join(' ') : ''].join('\n'), m.others, m.name) : null;
   if (d && leak && process.env.MKT_PREFLIGHT_RETRY !== '0') { // 시험 서버는 끔(줄 세운 가짜 답이 한 건씩 맞아야 함) — mkt-text-m2 만 켬
@@ -636,7 +644,7 @@ ${Q.hookGuide(hookAt(c.kind), Q.asMode(c.mode))}
     const r = await p.chat(again); await logAi(c, p, r, P); const d2 = parse(r);
     if (d2 && !Q.otherBrandIn([d2.title, d2.body, ...(d2.pages ?? []).flatMap((x) => [x.title, x.body])].join('\n'), m.others, m.name)) d = d2;
   }
-  if (!d) { const { HttpError } = await import('./errors'); throw new HttpError(502, 'draft_invalid', '원고 형식이 두 번 다 깨져 본문에 넣지 않았습니다(제작 실패)'); }
+  if (!d) { const { HttpError } = await import('./errors'); throw new HttpError(502, 'draft_invalid', `원고 형식이 ${bad.length}번 다 깨져 본문에 넣지 않았습니다(제작 실패) — ${[...new Set(bad)].join(' · ')}`); }
   return { ...d, design: { memory: design.memory, guide: design.guide } };
 }
 
@@ -937,11 +945,11 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
   return { id: c.id, passed: q.passed, issues: q.issues, ...(held ? { held: true } : {}), ...(batch ? { batch } : {}) };
 }
 
-/** 로컬 QA 10/24 ①: 원고 형식이 깨져 만들지 못한 칸 — 본문 없이 '제작 실패' 표시. 자동 제작은 2시간 뒤 한 번 더, 두 번째도 실패면 자동은 멈추고 사람이 [AI 다시 만들기] */
+/** 로컬 QA 10/24 ①: 원고 형식이 깨져 만들지 못한 칸 — 본문 없이 '제작 실패' 표시. 자동 제작은 2시간 뒤 한 번 더(데스크톱 12/09 (나): 첫 시안 세트 칸은 5분 뒤), 두 번째도 실패면 자동은 멈추고 사람이 [AI 다시 만들기] */
 async function markFailed(c: any, reason: string) {
   const n = Number(c.quality?.failed?.n ?? 0) + 1;
   await db()`update mkt_contents set quality = coalesce(quality, '{}'::jsonb) || ${db().json({ failed: { at: new Date().toISOString(), reason: reason.slice(0, 200), n } } as never)},
-    produce_at = ${n >= 2 ? null : new Date(Date.now() + 2 * 3600e3)}, updated_at = now() where id = ${c.id} and produced_at is null`.catch(() => {});
+    produce_at = ${n >= 2 ? null : new Date(Date.now() + (c.quality?.sample ? 5 * 60e3 : 2 * 3600e3))}, updated_at = now() where id = ${c.id} and produced_at is null`.catch(() => {});
 }
 
 /** 재료 부족: 원고를 만들지 않고 '주제 필요' 카드로 질문 — 답(주제)을 넣으면 다음 실행에 그 주제로 제작 */

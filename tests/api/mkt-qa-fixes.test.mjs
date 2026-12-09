@@ -19,14 +19,19 @@ before(async () => {
 });
 after(async () => { srv?.proc.kill(); fake?.server.close(); await sql?.end(); });
 
-test('① 원고 형식이 두 번 깨지면 본문에 넣지 않고 제작 실패 — 2시간 뒤 한 번 더, 두 번째 실패면 자동 멈춤, [AI 다시 만들기]로 복구', async () => {
+test('① 원고 형식이 두 번(빠른 모델) + 표준 모델 한 번 다 깨지면 본문에 넣지 않고 제작 실패 — 2시간 뒤 한 번 더, 두 번째 실패면 자동 멈춤, [AI 다시 만들기]로 복구', async () => {
   const [c] = await sql`select id from mkt_contents where rule_id = ${rule.id} order by scheduled_at limit 1`;
   await sql`update mkt_contents set produce_at = now() - interval '1 minute' where id = ${c.id}`;
   // JSON 아님 → 다시 → 본문이 JSON 모양(내부 메모가 섞임) = 둘 다 실패
-  await ctl({ anthropicReset: true, anthropicQueue: [text('제목: 가을\n본문: 가을 이벤트 안내\nbrief: 현관 실사'), say({ title: '가을', body: '{"title":"가을","brief":"현관 실사","hooks":["a"]}', brief: '', why: '', hooks: [], keyword: '' })] });
+  await ctl({ anthropicReset: true, anthropicQueue: [text('제목: 가을\n본문: 가을 이벤트 안내\nbrief: 현관 실사'), say({ title: '가을', body: '{"title":"가을","brief":"현관 실사","hooks":["a"]}', brief: '', why: '', hooks: [], keyword: '' }),
+    say({ title: '가을', body: '{"title":"가을"}', brief: '', why: '', hooks: [], keyword: '' })] }); // 데스크톱 12/09: 빠른 모델 두 번 뒤 표준 모델로 한 번 더
+  const wt0 = await sql`select tenant, write_tier from mkt_settings`; await sql`update mkt_settings set write_tier = 'fast'`; // 데스크톱 12/09: 요금제 없는 체험 회사 = 빠른 모델
   const r1 = await ctx.owner.ok('POST', '/api/marketing/auto/run', {});
   const e1 = r1.produced.find((p) => p.id === c.id);
-  assert.match(e1?.error ?? '', /원고 형식이 두 번 다 깨져/, JSON.stringify(r1.produced));
+  assert.match(e1?.error ?? '', /원고 형식이 3번 다 깨져.*JSON 아님.*본문이 JSON 모양/, JSON.stringify(r1.produced));
+  const models = (await (await fetch(FAKE + '/__state')).json()).anthropic.slice(-3).map((x) => x.body?.model ?? x.model);
+  assert.ok(models[2] && models[2] !== models[0], `세 번째는 다른(표준) 모델: ${models.join(',')}`);
+  for (const w of wt0) await sql`update mkt_settings set write_tier = ${w.write_tier} where tenant = ${w.tenant}`;
   let [row] = await sql`select produced_at, produce_at, status, quality, current_version from mkt_contents where id = ${c.id}`;
   assert.deepEqual([row.produced_at, row.status, row.current_version, row.quality.failed.n], [null, 'draft', 0, 1]);
   assert.ok(row.produce_at.getTime() > Date.now() + 110 * 60e3, '2시간 뒤 다시');
@@ -36,7 +41,7 @@ test('① 원고 형식이 두 번 깨지면 본문에 넣지 않고 제작 실�
   assert.equal(list.contents.find((x) => x.id === c.id)?.quality?.failed?.n, 1);
   // 두 번째 실패(빈 본문 · 공백뿐) → 자동 멈춤(produce_at 비움)
   await sql`update mkt_contents set produce_at = now() - interval '1 minute' where id = ${c.id}`;
-  await ctl({ anthropicReset: true, anthropicQueue: [say({ title: '가을', body: '', brief: '', why: '', hooks: [], keyword: '' }), say({ title: '가을', body: '   \n ', brief: '', why: '', hooks: [], keyword: '' })] });
+  await ctl({ anthropicReset: true, anthropicQueue: [say({ title: '가을', body: '', brief: '', why: '', hooks: [], keyword: '' }), say({ title: '가을', body: '   \n ', brief: '', why: '', hooks: [], keyword: '' }), say({ title: '가을', body: '', brief: '', why: '', hooks: [], keyword: '' })] });
   await ctx.owner.ok('POST', '/api/marketing/auto/run', {});
   [row] = await sql`select produced_at, produce_at, quality from mkt_contents where id = ${c.id}`;
   assert.deepEqual([row.produced_at, row.produce_at, row.quality.failed.n], [null, null, 2]);
@@ -59,7 +64,7 @@ test('① 빈 본문에 AI 표시 줄만 붙여 글로 만들지 않음(품질 �
   // qualityCheck 를 거치는 사람 쪽 길: 수정본이 비면 서버가 막지 않더라도 AI 표시 줄만 붙인 '내용 있는 글'은 생기지 않는지 — 자동 제작 원고로 확인
   const [c] = await sql`select id from mkt_contents where rule_id = ${rule.id} and produced_at is null order by scheduled_at limit 1`;
   await sql`update mkt_contents set produce_at = now() - interval '1 minute' where id = ${c.id}`;
-  await ctl({ anthropicReset: true, anthropicQueue: [say({ title: '가을', body: 'AI 도움을 받아 제작했습니다', brief: '', why: '', hooks: [], keyword: '' }), say({ title: '가을', body: '\nAI 도움을 받아 제작했습니다\n', brief: '', why: '', hooks: [], keyword: '' })] });
+  await ctl({ anthropicReset: true, anthropicQueue: [say({ title: '가을', body: 'AI 도움을 받아 제작했습니다', brief: '', why: '', hooks: [], keyword: '' }), say({ title: '가을', body: '\nAI 도움을 받아 제작했습니다\n', brief: '', why: '', hooks: [], keyword: '' }), say({ title: '가을', body: 'AI 도움을 받아 제작했습니다', brief: '', why: '', hooks: [], keyword: '' })] }); // 빠른 모델이면 표준 모델로 한 번 더
   const r = await ctx.owner.ok('POST', '/api/marketing/auto/run', {});
   assert.ok(r.produced.find((p) => p.id === c.id)?.error, JSON.stringify(r.produced));
   assert.equal((await sql`select count(*)::int n from mkt_versions where content_id = ${c.id}`)[0].n, 0, 'AI 표시 줄만 있는 글은 저장 안 함');

@@ -533,7 +533,15 @@ function panelHead(kit: Kit, brand: string, t: PT, onDark: boolean, page: string
     h({ alignItems: 'baseline', columnGap: 14 }, [h({ fontSize: 34, fontWeight: 700, letterSpacing: 1, color: onDark ? '#FFFFFF' : t.navy }, big), small ? h({ fontSize: 26, color: onDark ? t.mutedD : t.mutedL }, small) : null].filter(Boolean)),
     h({ fontSize: 26, fontWeight: 700, letterSpacing: 2, color: onDark ? t.mutedD : t.mutedL }, page)]);
 }
-const sentencesOf = (s: string) => s.split(/(?<=[.?!。])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
+/** 데스크톱 12/09 확인용 시안(번호 목록 '1. … 2. …'이 장에서 '1.'·'2.'만 남음): 숫자 뒤 마침표에서는 나누지 않고, 번호·기호만 남은 조각은 다음 문장에 붙임 */
+export const LIST_MARK = /^(?:\d{1,2}[.)]|[①-⑳]|[가-하][.)]|[-•·▪]|첫째|둘째|셋째|넷째|다섯째)[,.]?$/;
+export const sentencesOf = (s: string) => {
+  const out: string[] = [];
+  for (const x of s.split(/(?<=[^\d\s][.?!。])\s+|\n+/).map((y) => y.trim()).filter(Boolean)) {
+    if (out.length && LIST_MARK.test(out[out.length - 1])) out[out.length - 1] = `${out[out.length - 1]} ${x}`; else out.push(x);
+  }
+  return out;
+};
 /** 2장부터 한 장: photo = 큰 제목 + 둥근 사진 칸 + 설명 · quote = 말풍선(제목) + 한 문장 + 번호 카드(나머지 문장) · compare = 두 칸 비교 + VS · cta = 큰 포인트 색 제목 + 문장 + 3칸 + 진한 문의 띠 */
 export type PanelPage = { kind: 'photo' | 'quote' | 'compare' | 'cta'; tone: 'light' | 'dark'; page: string; title: string; body: string; photo: Buffer | null; left?: string; right?: string; points?: string[];
   /** #235 사진 대신 화면 캡처(기기 틀째 사진 칸에) */ screen?: Buffer | null };

@@ -47,7 +47,17 @@ export function xmlItems(txt: string): Record<string, string>[] {
 }
 const noPii = (s: string) => s.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '***@***').replace(/\b0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}\b/g, '***-****-****');
 /** out: #1123 페이지 넘기기용 — 그 호출의 원천 전체 건수(totalCount). noTotal = 2쪽 이후(같은 전체 건수를 stats.total 에 또 더하지 않음) */
+/** 데스크톱 12/09: 공공데이터 하루 호출 한도(기능마다 1,000회 · 개발계정)를 넘긴 응답 — returnReasonCode 22 · LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR. 실패가 아니라 '오늘 끝' */
+export const isQuotaError = (e: unknown) => /LIMITED_NUMBER_OF_SERVICE_REQUESTS|^활용신청 필요: 22\b|^결과코드 22\b|^호출 한도 넘김/.test(e instanceof Error ? e.message : String(e ?? ''));
+/** 기능(주소 끝 두 마디, 예: ScsbidInfoService/getOpengResultListInfoOpengCompt)별 부른 횟수·한도 넘김 — 이 서버에서 모았다가 dataGoUse.flushDataGoUse 가 DB 에 더함 */
+const opUse = new Map<string, number>(); const opLimited = new Set<string>();
+export const dataGoOp = (u: URL | string) => new URL(String(u)).pathname.split('/').filter(Boolean).slice(-2).join('/');
+export function takeDataGoUse() { const r = { ops: Object.fromEntries(opUse), limited: [...opLimited] }; opUse.clear(); opLimited.clear(); return r; }
 export async function callDataGo(url: URL, fetchImpl: typeof fetch, key: string, timeoutMs = 12000, stats?: DataGoStats, accept = 'application/json', out?: { total?: number; noTotal?: boolean }): Promise<any[]> {
+  const op = dataGoOp(url); opUse.set(op, (opUse.get(op) ?? 0) + 1);
+  try { return await callDataGoOnce(url, fetchImpl, key, timeoutMs, stats, accept, out); } catch (e) { if (isQuotaError(e)) opLimited.add(op); throw e; }
+}
+async function callDataGoOnce(url: URL, fetchImpl: typeof fetch, key: string, timeoutMs: number, stats?: DataGoStats, accept = 'application/json', out?: { total?: number; noTotal?: boolean }): Promise<any[]> {
   const mask = (s: string) => s.split(key).join('***').split(encodeURIComponent(key)).join('***');
   if (stats) stats.sent = mask(url.toString()).slice(0, 400);
   let res: Response; try { res = await fetchImpl(url.toString(), { headers: { Accept: accept }, signal: AbortSignal.timeout(timeoutMs) }); } catch (e) { const c = (e as any)?.cause; throw new Error(`요청 실패 (${[e instanceof Error ? e.name : 'Error', c?.code ?? c?.name].filter(Boolean).join(' · ')})`); } // 390차: 연결 끊김·시간 초과 코드(ECONNRESET 등)까지 — 주소(키)는 넣지 않음

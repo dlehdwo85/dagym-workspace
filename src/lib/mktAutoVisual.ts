@@ -931,12 +931,16 @@ export function pagesFrom(raw: unknown, story: boolean): CardPage[] {
     const o = x as Record<string, unknown>;
     const r = oneLine(o.role).toLowerCase();
     if (r === 'cover' || (story && k === 0 && raw.length >= 2)) continue; // 피드는 role cover · 스토리는 첫 프레임이 표지(본문 첫 줄로 따로 그림)
-    const lines = String(o.body ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+    const lines = String(o.body ?? '').split('\n').map((l) => l.trim()).filter(Boolean).reduce<string[]>((a, l) => { if (a.length && /^(?:\d{1,2}[.)]|[①-⑳]|[-•·▪])$/.test(a[a.length - 1])) a[a.length - 1] = `${a[a.length - 1]} ${l}`; else a.push(l); return a; }, []); // 데스크톱 12/09: '1.' 한 줄 + 내용 줄은 한 줄로
     let t0 = oneLine(o.title).replace(/…$/, '').trim(); if (!/[가-힣A-Za-z]/.test(t0)) t0 = ''; // M2 라3: 숫자·기호만 있는 제목('01')은 제목이 아님
     const [title, more] = splitHead(t0 || lines.shift() || '', 24);
     if (!title) continue;
     const body = [more, ...lines].filter(Boolean).slice(0, 3).map((l) => cutAt(l, 36));
     if (out.some((p) => sameLine(p.title, title) && (!body.length || sameLine(p.body, body.join(' '))))) continue; // 앞 장과 같은 말 되풀이는 뺌
+    // 데스크톱 12/09 #267: 번호·기호만 남았거나 글자가 몇 자 안 되는 장('1.'·'2. 시설')은 따로 그리지 않고 앞 장 본문 끝에 붙임 — 제목만 있는 짧은 문제 제기 장('주차 자리 찾기 어렵죠')은 그대로
+    const words = `${title} ${body.join(' ')}`.replace(/(?:^|\s)(?:\d{1,2}[.)]|[①-⑳]|[-•·▪])(?=\s|$)/g, ' ').replace(/[^가-힣A-Za-z0-9]/g, '');
+    const prev = out[out.length - 1];
+    if (!story && words.length < 6 && r !== 'cta' && prev) { if (prev.body.split('\n').length < 3) prev.body = [prev.body, cutAt([title, ...body].join(' '), 36)].filter(Boolean).join('\n'); continue; }
     out.push({ role: story ? 'frame' : PAGE_ROLES.includes(r) ? (r as CardPage['role']) : 'solution', title, body: body.join('\n') });
     if (out.length >= PAGES_MAX - 1) break;
   }
