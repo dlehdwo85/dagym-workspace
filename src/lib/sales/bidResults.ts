@@ -18,12 +18,18 @@ const kst = (v: unknown) => {
 };
 const rate = (a: string | null, b: string | null) => { const x = Number(a), y = Number(b); return a && b && y > 0 ? (Math.round((x / y) * 100 * 100000) / 100000).toString() : null; };
 
-export type BidResultRow = { bid_no: string; bid_ord: string; cat: string; title: string | null; agency: string | null; demand_agency: string | null; opened_at: string | null;
+export type BidResultRow = { bid_no: string; bid_ord: string; base_ord: string; bid_clsfc: string | null; rbid_no: string | null; cat: string; title: string | null; agency: string | null; demand_agency: string | null; opened_at: string | null;
   award_method: string | null; region: string | null; bidders: number | null; estimated_amount: string | null; lower_rate: string | null; winner_amount: string | null; winner_rate: string | null };
+// 데스크톱 12/09 ②: 같은 공고 번호에 분류(bidClsfcNo)·재입찰(rbidNo)이 다른 줄 = 서로 다른 개찰 결과. 기본(분류 1·첫 입찰)은 차수 그대로, 아니면 '차수-분류-재입찰'
+const normCl = (v: unknown) => (s(v) ?? '1').replace(/^0+/, '') || '1';
+const normRb = (v: unknown) => (s(v) ?? '0').replace(/^0+/, '') || '0';
+export const lotOrd = (ord: string, cl: unknown, rb: unknown) => (normCl(cl) === '1' && normRb(rb) === '0' ? ord : `${ord}-${normCl(cl)}-${normRb(rb)}`);
+/** 상세 줄이 이 분류·재입찰 것인지(상세 줄에 그 칸이 없으면 그대로 씀) */
+const sameLot = (it: any, r: { bid_clsfc: string | null; rbid_no: string | null }) => (s(it?.bidClsfcNo) == null || normCl(it.bidClsfcNo) === normCl(r.bid_clsfc)) && (s(it?.rbidNo) == null || normRb(it.rbidNo) === normRb(r.rbid_no));
 /** 개찰결과 목록 한 줄 → 표 한 줄(상세 전) */
 export function resultRow(it: any, cat: string): BidResultRow | null {
-  const no = s(it?.bidNtceNo); if (!no) return null;
-  return { bid_no: no, bid_ord: s(it.bidNtceOrd) ?? '000', cat, title: first(it, 'bidNtceNm'), agency: first(it, 'ntceInsttNm'), demand_agency: first(it, 'dminsttNm'), opened_at: kst(first(it, 'opengDt', 'rlOpengDt')),
+  const no = s(it?.bidNtceNo); if (!no) return null; const ord = s(it.bidNtceOrd) ?? '000';
+  return { bid_no: no, bid_ord: lotOrd(ord, it.bidClsfcNo, it.rbidNo), base_ord: ord, bid_clsfc: s(it.bidClsfcNo), rbid_no: s(it.rbidNo), cat, title: first(it, 'bidNtceNm'), agency: first(it, 'ntceInsttNm'), demand_agency: first(it, 'dminsttNm'), opened_at: kst(first(it, 'opengDt', 'rlOpengDt')),
     award_method: first(it, 'sucsfbidMthdNm'), region: first(it, 'prtcptLmtRgnNm', 'rgnNm'), bidders: intOf(it.prtcptCnum), estimated_amount: numText(first(it, 'presmptPrce')),
     lower_rate: numText(first(it, 'sucsfbidLwltRate')), winner_amount: numText(first(it, 'sucsfbidAmt')), winner_rate: numText(first(it, 'sucsfbidRate')) };
 }
@@ -39,42 +45,54 @@ export function priceLines(list: any[]) {
   return { base, planned, prices: [...seen.values()].sort((a, b) => a.seq - b.seq) };
 }
 
-type DayOpts = { day: string; dryRun?: boolean; maxDetail?: number; deadlineMs?: number };
-/** 하루치 개찰 결과 담기. dryRun(기본) 이면 받기만 하고 세어 돌려줌(저장 안 함 · 상세는 받지 않음) */
+const CATS = ['용역', '물품', '공사'] as const;
+type DayOpts = { day: string; dryRun?: boolean; maxDetail?: number; deadlineMs?: number; cats?: string[]; by?: 'posted' | 'opened'; concurrency?: number };
+/** 하루치 개찰 결과 담기. dryRun(기본) 이면 받기만 하고 세어 돌려줌(저장 안 함 · 상세는 받지 않음).
+ *  by: posted(기본) = 그날 '게시된 공고'의 개찰 결과(개찰이 뒤에 있으면 다시 부를 때 더 담김 · 날짜끼리 겹치지 않음) · opened = 조회 구분 2 + 개찰일이 그날인 줄만(실제 칸 뜻은 운영 확인 필요)
+ *  상세는 cats 순서(기본 용역 → 물품 → 공사) 먼저, 같은 갈래 안에서는 참가 많은 순 — 데스크톱 12/09 ①: 참가 수만 보면 공사가 다 차지함 */
 export async function saveBidResultsDay(o: DayOpts) {
   const key = dataGoKey(); const t0 = Date.now(); const dryRun = o.dryRun !== false; const maxDetail = Math.max(0, Math.min(200, o.maxDetail ?? 40)); const deadline = o.deadlineMs ?? 45000;
+  const by = o.by === 'opened' ? 'opened' : 'posted'; const cats = (o.cats?.length ? o.cats : [...CATS]).filter((c) => (CATS as readonly string[]).includes(c));
   if (!key) return { day: o.day, dryRun, error: 'DATA_GO_KR_SERVICE_KEY 미설정' };
   if (!/^\d{8}$/.test(o.day)) return { day: o.day, dryRun, error: '날짜는 YYYYMMDD' };
   const st: DataGoStats = { calls: 0, codes: {}, total: 0, raw: 0 }; const errors: string[] = [];
-  const lists = await Promise.all(AWARD_RESULT_LISTS.map(async ([op, cat]) => {
-    try { const r = await pagedList(key, op, { inqryDiv: '1', inqryBgnDt: `${o.day}0000`, inqryEndDt: `${o.day}2359` }, st); return { cat, total: r.total, rows: r.list.map((x) => resultRow(x, cat)).filter((x): x is BidResultRow => !!x) }; }
-    catch (e) { errors.push(`${cat}: ${(e instanceof Error ? e.message : String(e)).split(key).join('***').slice(0, 150)}`); return { cat, total: 0, rows: [] as BidResultRow[] }; }
+  const dayIso = `${o.day.slice(0, 4)}-${o.day.slice(4, 6)}-${o.day.slice(6)}`;
+  const openedOn = (r: BidResultRow) => r.opened_at != null && new Date(new Date(r.opened_at).getTime() + 9 * 3600e3).toISOString().slice(0, 10) === dayIso;
+  const lists = await Promise.all(AWARD_RESULT_LISTS.filter(([, cat]) => cats.includes(cat)).map(async ([op, cat]) => {
+    try {
+      const r = await pagedList(key, op, { inqryDiv: by === 'opened' ? '2' : '1', inqryBgnDt: `${o.day}0000`, inqryEndDt: `${o.day}2359` }, st);
+      const rows = r.list.map((x) => resultRow(x, cat)).filter((x): x is BidResultRow => !!x);
+      return { cat, total: r.total, raw: rows.length, rows: by === 'opened' ? rows.filter(openedOn) : rows };
+    } catch (e) { errors.push(`${cat}: ${(e instanceof Error ? e.message : String(e)).split(key).join('***').slice(0, 150)}`); return { cat, total: 0, raw: 0, rows: [] as BidResultRow[] }; }
   }));
-  // 같은 공고 번호가 두 번 오면 참가 수가 많은 줄
+  // 같은 공고·분류·재입찰이 두 번 오면 참가 수가 많은 줄
   const byKey = new Map<string, BidResultRow>();
   for (const l of lists) for (const r of l.rows) { const k = `${r.bid_no}-${r.bid_ord}`; const had = byKey.get(k); if (!had || (r.bidders ?? 0) > (had.bidders ?? 0)) byKey.set(k, r); }
   const rows = [...byKey.values()];
   const multi = rows.filter((r) => (r.bidders ?? 0) >= 2);
-  const summary = { day: o.day, dryRun, calls: st.calls, codes: st.codes, errors, byCat: Object.fromEntries(lists.map((l) => [l.cat, { total: l.total, rows: l.rows.length, multi: l.rows.filter((r) => (r.bidders ?? 0) >= 2).length }])),
-    rows: rows.length, multi: multi.length, bidders10: rows.filter((r) => (r.bidders ?? 0) >= 10).length };
+  const opened = rows.map((r) => r.opened_at).filter((x): x is string => !!x).sort();
+  const summary = { day: o.day, by, basis: by === 'opened' ? '개찰일(조회 구분 2, 그날 개찰만 남김)' : '공고 게시일(개찰이 뒤면 다시 부를 때 더 담김)', dryRun, calls: st.calls, codes: st.codes, errors,
+    byCat: Object.fromEntries(lists.map((l) => [l.cat, { total: l.total, raw: l.raw, rows: new Set(l.rows.map((r) => `${r.bid_no}-${r.bid_ord}`)).size, lots: l.rows.filter((r) => r.bid_ord !== r.base_ord).length, multi: l.rows.filter((r) => (r.bidders ?? 0) >= 2).length }])),
+    rows: rows.length, multi: multi.length, bidders10: rows.filter((r) => (r.bidders ?? 0) >= 10).length, openedRange: opened.length ? { first: opened[0], last: opened[opened.length - 1] } : null };
   if (dryRun) return summary;
 
   const sql = db();
   // 목록에 낙찰 방법이 없으면 이미 받아 둔 공고(영업 DB)의 낙찰 방법·지역으로 채움
-  const ext = rows.filter((r) => !r.award_method || !r.region).map((r) => `${r.bid_no}-${r.bid_ord}`);
+  const ext = [...new Set(rows.filter((r) => !r.award_method || !r.region).map((r) => `${r.bid_no}-${r.base_ord}`))];
   const known = new Map<string, { m: string | null; g: string | null }>();
   for (let i = 0; i < ext.length; i += 500) {
     const got = await sql<{ e: string; m: string | null; g: string | null }[]>`select row->>'source_external_id' as e, row->>'award_method' as m, row->>'region' as g from sales_src_rows
       where scope = 'global' and tbl = 'procurement_notices' and row->>'source_type' = 'g2b_bid' and row->>'source_external_id' = any(${ext.slice(i, i + 500)})`;
     for (const x of got) known.set(x.e, { m: x.m, g: x.g });
   }
-  for (const r of rows) { const k = known.get(`${r.bid_no}-${r.bid_ord}`); if (k) { r.award_method ??= k.m; r.region ??= k.g; } }
+  for (const r of rows) { const k = known.get(`${r.bid_no}-${r.base_ord}`); if (k) { r.award_method ??= k.m; r.region ??= k.g; } }
   // 한 줄씩 담기 — 이미 상세를 받은 줄(done)은 상태를 지키고, 참가 1곳은 one
   const ids = new Map<string, { id: number; state: string | null }>();
   for (let i = 0; i < rows.length; i += 300) {
-    const chunk = rows.slice(i, i + 300).map((r) => ({ source: 'g2b', ...r, detail_state: (r.bidders ?? 0) >= 2 ? 'wait' : 'one', fetched_at: new Date() }));
+    const chunk = rows.slice(i, i + 300).map(({ base_ord: _b, ...r }) => ({ source: 'g2b', ...r, detail_state: (r.bidders ?? 0) >= 2 ? 'wait' : 'one', fetched_at: new Date() }));
     const got = await sql<{ id: number; bid_no: string; bid_ord: string; detail_state: string | null }[]>`insert into sales_bid_results ${sql(chunk as never)}
       on conflict (source, bid_no, bid_ord) do update set cat = excluded.cat, title = coalesce(excluded.title, sales_bid_results.title), agency = coalesce(excluded.agency, sales_bid_results.agency),
+        bid_clsfc = coalesce(excluded.bid_clsfc, sales_bid_results.bid_clsfc), rbid_no = coalesce(excluded.rbid_no, sales_bid_results.rbid_no),
         demand_agency = coalesce(excluded.demand_agency, sales_bid_results.demand_agency), opened_at = coalesce(excluded.opened_at, sales_bid_results.opened_at),
         award_method = coalesce(excluded.award_method, sales_bid_results.award_method), region = coalesce(excluded.region, sales_bid_results.region), bidders = coalesce(excluded.bidders, sales_bid_results.bidders),
         estimated_amount = coalesce(excluded.estimated_amount, sales_bid_results.estimated_amount), lower_rate = coalesce(excluded.lower_rate, sales_bid_results.lower_rate),
@@ -83,17 +101,24 @@ export async function saveBidResultsDay(o: DayOpts) {
       returning id, bid_no, bid_ord, detail_state`;
     for (const g of got) ids.set(`${g.bid_no}-${g.bid_ord}`, { id: Number(g.id), state: g.detail_state });
   }
-  // 상세: 참가 많은 공고부터, 아직 안 받은 줄만, maxDetail 건·시간 안에서
-  const todo = multi.filter((r) => ids.get(`${r.bid_no}-${r.bid_ord}`)?.state !== 'done').sort((a, b) => (b.bidders ?? 0) - (a.bidders ?? 0)).slice(0, maxDetail);
-  let done = 0, empty = 0, failed = 0, left = 0;
-  for (const r of todo) {
-    if (Date.now() - t0 > deadline) { left++; continue; }
-    const id = ids.get(`${r.bid_no}-${r.bid_ord}`)!.id; const q = { bidNtceNo: r.bid_no, bidNtceOrd: r.bid_ord };
+  // 상세: 갈래 순서(기본 용역 먼저) → 참가 많은 순, 아직 안 받은 줄만, maxDetail 건·시간 안에서 동시에 4건씩(데스크톱 12/09 ⑤: 한 건씩이면 45초에 7~14건)
+  const notDone = multi.filter((r) => ids.get(`${r.bid_no}-${r.bid_ord}`)?.state !== 'done');
+  const todo = [...notDone].sort((a, b) => cats.indexOf(a.cat) - cats.indexOf(b.cat) || (b.bidders ?? 0) - (a.bidders ?? 0)).slice(0, maxDetail);
+  // 분류·재입찰이 여럿인 공고는 상세를 한 번만 받아 나눠 씀
+  const fetched = new Map<string, Promise<[any[], any[]]>>();
+  const fetchFor = (r: BidResultRow) => { const k = `${r.bid_no}-${r.base_ord}`; let p = fetched.get(k);
+    if (!p) { const q = { bidNtceNo: r.bid_no, bidNtceOrd: r.base_ord };
+      p = Promise.all([pagedList(key, 'as/ScsbidInfoService/getOpengResultListInfoOpengCompt', q, st), pagedList(key, AWARD_PRICE_DETAIL[r.cat as keyof typeof AWARD_PRICE_DETAIL], { inqryDiv: '2', ...q }, st, 1)]).then(([a, b]) => [a.list, b.list] as [any[], any[]]);
+      fetched.set(k, p); }
+    return p; };
+  let done = 0, empty = 0, failed = 0, left = 0; const doneByCat: Record<string, number> = {};
+  const one = async (r: BidResultRow) => {
+    if (Date.now() - t0 > deadline) { left++; return; }
+    const id = ids.get(`${r.bid_no}-${r.bid_ord}`)!.id;
     try {
-      const [bids, prices] = await Promise.all([pagedList(key, 'as/ScsbidInfoService/getOpengResultListInfoOpengCompt', q, st),
-        pagedList(key, AWARD_PRICE_DETAIL[r.cat as keyof typeof AWARD_PRICE_DETAIL], { inqryDiv: '2', ...q }, st, 1)]);
-      const b = bidLines(bids.list); const p = priceLines(prices.list);
-      if (!b.length && !p.prices.length) { empty++; await sql`update sales_bid_results set detail_state = 'empty', fetched_at = now() where id = ${id}`; continue; }
+      const [bl, pl] = await fetchFor(r);
+      const b = bidLines(bl.filter((x) => sameLot(x, r))); const p = priceLines(pl.filter((x) => sameLot(x, r)));
+      if (!b.length && !p.prices.length) { empty++; await sql`update sales_bid_results set detail_state = 'empty', fetched_at = now() where id = ${id}`; return; }
       const top = b.filter((x) => x.rank != null).sort((x, y) => x.rank! - y.rank!)[0] ?? null;
       await sql.begin(async (tx) => {
         await tx`delete from sales_bid_result_bids where result_id = ${id}`; await tx`delete from sales_bid_result_prices where result_id = ${id}`;
@@ -103,18 +128,27 @@ export async function saveBidResultsDay(o: DayOpts) {
           assessed_rate = coalesce(${rate(p.planned, p.base)}::numeric, assessed_rate), winner_amount = coalesce(${top?.amount ?? null}::numeric, winner_amount),
           winner_rate = coalesce(${top?.rate ?? rate(top?.amount ?? null, p.planned)}::numeric, winner_rate), detail_state = 'done', fetched_at = now() where id = ${id}`;
       });
-      done++;
+      done++; doneByCat[r.cat] = (doneByCat[r.cat] ?? 0) + 1;
     } catch (e) {
       failed++; if (errors.length < 5) errors.push(`${r.bid_no}: ${(e instanceof Error ? e.message : String(e)).split(key).join('***').slice(0, 150)}`);
       await sql`update sales_bid_results set detail_state = 'error', fetched_at = now() where id = ${id}`.catch(() => {});
     }
-  }
-  return { ...summary, saved: ids.size, detail: { asked: todo.length, done, empty, failed, left, waiting: multi.length - todo.length }, calls: st.calls, codes: st.codes, ms: Date.now() - t0 };
+  };
+  const queue = [...todo]; const workers = Math.max(1, Math.min(8, o.concurrency ?? 4));
+  await Promise.all(Array.from({ length: workers }, async () => { for (let r = queue.shift(); r; r = queue.shift()) await one(r); }));
+  // 남은 양(데스크톱 12/09 ④) = 이번 목록에서 참가 2곳 이상인데 아직 상세가 없는 줄(이미 받은 줄은 빠짐)
+  const remainingByCat = Object.fromEntries(cats.map((c) => [c, 0])); for (const r of notDone) remainingByCat[r.cat]++;
+  for (const [c, n] of Object.entries(doneByCat)) remainingByCat[c] -= n;
+  return { ...summary, saved: ids.size, detail: { asked: todo.length, done, empty, failed, left, alreadyDone: multi.length - notDone.length, remaining: notDone.length - done, remainingByCat, doneByCat },
+    calls: st.calls, codes: st.codes, ms: Date.now() - t0 };
 }
 
-/** 표에 담긴 양 — 갈래별 줄 수·상세 받은 수·가장 이른/늦은 개찰일 */
+/** 표에 담긴 양 — 갈래별 줄 수·상세 받은 수·칸이 찬 수(데스크톱 12/09: 낙찰 방법·사정률 등이 실제로 채워졌는지)·가장 이른/늦은 개찰일 */
 export async function bidResultsCounts() {
-  const r = await db()<{ cat: string | null; rows: number; done: number; multi: number; first: string | null; last: string | null }[]>`select cat, count(*)::int as rows, count(*) filter (where detail_state = 'done')::int as done,
-    count(*) filter (where bidders >= 2)::int as multi, min(opened_at)::text as first, max(opened_at)::text as last from sales_bid_results group by cat order by cat`;
-  return r;
+  return db()<{ cat: string | null; rows: number; done: number; multi: number; waiting: number; lots: number; noMethod: number; noRegion: number; estimated: number; assessed: number; lowerRate: number; winnerRate: number; first: string | null; last: string | null }[]>`select cat,
+    count(*)::int as rows, count(*) filter (where detail_state = 'done')::int as done, count(*) filter (where bidders >= 2)::int as multi,
+    count(*) filter (where bidders >= 2 and detail_state is distinct from 'done')::int as waiting, count(*) filter (where bid_ord like '%-%')::int as lots,
+    count(*) filter (where award_method is null)::int as "noMethod", count(*) filter (where region is null)::int as "noRegion",
+    count(estimated_amount)::int as estimated, count(assessed_rate)::int as assessed, count(lower_rate)::int as "lowerRate", count(winner_rate)::int as "winnerRate",
+    min(opened_at)::text as first, max(opened_at)::text as last from sales_bid_results group by cat order by cat`;
 }

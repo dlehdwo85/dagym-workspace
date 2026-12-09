@@ -40,12 +40,13 @@ export const GET = handler(async ({ req, user }) => {
  *  185차 '관련 아님' 줄 올리기 + 191차(대표 10/27 정정) 지금 규칙이 뺀 사업 내리기·다시 판정이 올린 줄 되돌리기 */
 const input = z.object({ refit: z.literal(true), days: z.number().int().min(1).max(1100).optional(), rules: z.literal(true).optional(), body: z.literal(true).optional() });
 // B1 2부: 낙찰 결과 표에 하루치 개찰 결과 담기 — dryRun 기본(받아 세기만). 저장은 dryRun: false 일 때만, 상세(투찰·예비가격)는 참가 2곳 이상 maxDetail 건
-const awardsInput = z.object({ awards: z.object({ day: z.string().regex(/^\d{8}$/), dryRun: z.boolean().optional(), maxDetail: z.number().int().min(0).max(200).optional() }) });
+const awardsInput = z.object({ awards: z.object({ day: z.string().regex(/^\d{8}$/), dryRun: z.boolean().optional(), maxDetail: z.number().int().min(0).max(200).optional(),
+  cats: z.array(z.enum(['용역', '물품', '공사'])).min(1).max(3).optional(), by: z.enum(['posted', 'opened']).optional(), concurrency: z.number().int().min(1).max(8).optional() }) });
 export const POST = handler(async ({ req, user }) => {
   if (!user.platformAdmin) throw notFound();
   const i = await body(req, z.union([input, awardsInput]));
   if ('awards' in i) {
-    const r = await (await import('@/lib/sales/bidResults')).saveBidResultsDay({ day: i.awards.day, dryRun: i.awards.dryRun, maxDetail: i.awards.maxDetail });
+    const r = await (await import('@/lib/sales/bidResults')).saveBidResultsDay(i.awards);
     if (!r.dryRun) await audit(db(), user.id, 'platform.sales_notices.bid_results', 'sales_bid_results', null, { day: r.day, ...('rows' in r ? { rows: r.rows, multi: r.multi, detail: (r as any).detail } : { error: (r as any).error }) }).catch(() => {});
     return { bidResults: r };
   }
