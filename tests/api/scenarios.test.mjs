@@ -2219,7 +2219,8 @@ describe('V13 자료실 자동 정리·중복·폴더 권한 (가짜 Anthropic)'
     const st = await (await fetch(FAKE + '/__state')).json();
     assert.equal(st.anthropic.at(-1).body.model, 'claude-haiku-5-5', '가벼운 모델');
     const [f] = await sql`select folder, tags, title, description, organized_by, needs_review from library_files where id = ${auto}`;
-    assert.equal(f.folder, '브랜드자료/다짐'); assert.deepEqual(f.tags, ['로고', '다짐', '가로형']); assert.equal(f.title, '다짐 로고 (가로형)');
+    assert.equal(f.folder, '브랜드자료/다짐'); assert.deepEqual(f.tags, ['로고', '다짐', '가로형']);
+    assert.equal(f.title, '다짐_로고_가로형', '#288 기본: 제목은 올린 파일 이름'); assert.match(f.description, /^다짐 로고 \(가로형\)/, 'AI 가 지은 이름은 설명에');
     assert.equal(f.organized_by, 'ai'); assert.equal(f.needs_review, false);
     assert.ok((await sql`select 1 from ai_usage where purpose = 'library_organize'`).length, 'AI 한도에 포함');
     // 같은 파일 다시 → 409 중복 안내, allowDuplicate 면 허용
@@ -2735,7 +2736,7 @@ describe('V14 8번 팀 단위 업무·팀 업무 권한', () => {
     const rows = await sql`select assignee_id, team_id from tasks where batch_id = ${each.batchId}`;
     assert.deepEqual(new Set(rows.map((r) => r.assignee_id)), new Set([ctx.managerA.id, ctx.ownerId])); assert.ok(rows.every((r) => r.team_id === team));
     // 필터·팀 밖 사람의 팀 배정 불가
-    assert.ok((await ctx.managerA.client.ok('GET', `/api/tasks?teamId=${team}&includeDone=1`)).tasks.every((x) => x.team_id === team));
+    assert.ok((await ctx.managerA.client.ok('GET', `/api/tasks?teamId=${team}&includeDone=1`)).tasks.every((x) => x.team_id === team || x.team_id == null), '그 팀 업무 + (#285) 팀이 없는 내 업무만');
     assert.equal((await ctx.staffA.client.post('/api/tasks', { title: 'x', orgUnitId: ctx.siteA, teamId: team })).status, 403);
     // 홈 우리 팀
     const home = await ctx.managerA.client.ok('GET', '/api/teams/today');

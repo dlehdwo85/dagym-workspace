@@ -7,6 +7,7 @@ import { notify } from './notifications';
 import { addDays, todaySeoul } from './time';
 import { tenantOf, type SessionUser } from './types';
 import { zUuid } from './api';
+import { homeTeamSql } from './taskAssignees';
 
 /**
  * B-10 자동화 규칙(간단형). 트리거 → 조건 → 작업.
@@ -181,9 +182,10 @@ async function runAction(sql: Sql, r: Rule, a: z.infer<typeof actionSchema>, t: 
     }
     case 'create_follow_up': {
       const assignee = a.assignTo === 'creator' ? t.created_by : t.assignee_id;
-      const [n] = await sql<{ id: string }[]>`insert into tasks (project_id, section_id, org_unit_id, brand_id, title, description, priority, assignee_id, due_date, created_by, sort_order)
+      const [n] = await sql<{ id: string }[]>`insert into tasks (project_id, section_id, org_unit_id, brand_id, title, description, priority, assignee_id, due_date, created_by, sort_order, team_id)
         values (${t.project_id}, ${t.section_id}, ${t.org_unit_id}, ${t.brand_id}, ${a.title}, ${`자동화 규칙 '${r.name}' 이 만든 후속 업무 — 원 업무: ${t.title}`}, ${t.priority},
-          ${assignee}, ${a.dueInDays !== undefined ? addDays(todaySeoul(), a.dueInDays) : null}, ${t.created_by}, extract(epoch from now())) returning id`;
+          ${assignee}, ${a.dueInDays !== undefined ? addDays(todaySeoul(), a.dueInDays) : null}, ${t.created_by}, extract(epoch from now()),
+          coalesce(${t.team_id ?? null}::uuid, ${homeTeamSql(sql, assignee)})) returning id`; // #285 원 업무의 부서·팀, 없으면 담당자 주 소속
       await sql`insert into task_dependencies (task_id, depends_on_id) values (${n.id}, ${t.id}) on conflict do nothing`;
       await activity(sql, 'task', n.id, null, 'created', { title: a.title, followUpOf: t.id, automation: r.name });
       await notify(sql, { userIds: [assignee], type: 'task_assigned', title: `후속 업무(자동화): ${a.title}`, body: `원 업무: ${t.title}`, link: `/tasks/${n.id}`,

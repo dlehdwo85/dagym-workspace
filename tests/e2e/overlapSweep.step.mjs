@@ -3,7 +3,7 @@
 // 하나라도 있으면 실패(OVERLAP_REPORT=1 이면 목록만 남기고 통과 — 처음 전수 조사용)
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
-import { findOverlaps, findWordBreaks, overlapText } from './overlap.mjs';
+import { findFixedCovers, findOverlaps, findWordBreaks, overlapText } from './overlap.mjs';
 
 const WIDTHS = [375, 412, 1024, 1880];
 
@@ -28,6 +28,7 @@ export async function overlapSweep({ browser, desk, ctx, sql, BASE, SHOTS }) {
     ['캘린더 월', '/calendar?view=dayGridMonth', null],
     ['캘린더 주', '/calendar?view=timeGridWeek', null],
     ['메시지', '/messages', null],
+    ['자료실', '/library', null],
     ['결재', '/approvals', null],
     ['보고', '/reports', null],
     ['영업 허브', '/s/sales/hub', null],
@@ -37,6 +38,7 @@ export async function overlapSweep({ browser, desk, ctx, sql, BASE, SHOTS }) {
     ['플랫폼 관리', '/platform', null],
   ];
   const found = [];
+  const floats = []; const FLOAT_STRICT = process.env.OVERLAP_FLOAT_STRICT === '1';
   try {
     for (const w of WIDTHS) {
       const mobile = w < 640;
@@ -51,8 +53,32 @@ export async function overlapSweep({ browser, desk, ctx, sql, BASE, SHOTS }) {
           await p.waitForTimeout(400);
           const res = await findOverlaps(p);
           if (w <= 412) { const wb = await findWordBreaks(p); res.count += wb.count; res.issues.push(...wb.issues); } // 휴대폰 폭: 낱말 중간 줄바꿈도
+          // #286 대표 12/10: 떠 있는 단추·띠가 누를 것을 가리지 않음 — 맨 위와 맨 아래(끝까지 내린 뒤) 두 곳에서.
+          // 해결 방안을 대표가 정하는 중이라 지금은 목록만 남김(OVERLAP_FLOAT_STRICT=1 이면 실패로 셈)
+          const fl = { count: 0, issues: [] };
+          for (const at of ['top', 'end']) {
+            if (at === 'end') { await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await p.waitForTimeout(300); }
+            const fc = await findFixedCovers(p); if (fc.count) { fl.count += fc.count; fl.issues.push(...fc.issues.map((x) => ({ ...x, type: `${x.type}(${at === 'top' ? '맨 위' : '맨 아래'})` }))); }
+          }
+          await p.evaluate(() => window.scrollTo(0, 0));
+          if (fl.count) floats.push({ w, name, path, ...fl });
+          if (fl.count && FLOAT_STRICT) { res.count += fl.count; res.issues.push(...fl.issues); }
           if (res.count) { found.push({ w, name, path, ...res }); await p.screenshot({ path: `${SHOTS}/overlap-${w}-${name.replace(/\s/g, '_')}.png` }).catch(() => {}); }
         }
+      } finally { await c.close(); }
+    }
+    // #286 검사기 자체 확인: 업무 목록(1024)에 오른쪽 아래 떠 있는 둥근 단추(예전 메신저 단추 자리)를 일부러 얹으면 반드시 가림으로 잡아야 함
+    {
+      const c = await browser.newContext({ viewport: { width: 1024, height: 900 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', reducedMotion: 'reduce', storageState: await desk.storageState() });
+      try {
+        const p = await c.newPage(); await p.goto(`${BASE}/tasks`); await p.getByTestId('create-menu').waitFor({ timeout: 20_000 });
+        await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
+        await p.addStyleTag({ content: '[data-testid="msg-dock-open"],[data-testid="ai-dock-open"]{display:none!important}' }); // 실제 떠 있는 단추는 잠시 숨기고
+        assert.equal((await findFixedCovers(p)).count, 0, '숨긴 뒤에는 가림 0건');
+        const box = await p.locator(`[data-task-id="${t.id}"], [data-testid="task-row"]`).first().boundingBox();
+        await p.evaluate((b) => { const x = document.createElement('button'); x.textContent = 'FAB'; x.setAttribute('aria-label', '시험용 떠 있는 단추'); Object.assign(x.style, { position: 'fixed', left: `${b.x + b.width - 70}px`, top: `${b.y}px`, width: '48px', height: `${Math.max(24, b.height)}px`, zIndex: 40 }); document.body.appendChild(x); }, box);
+        const res = await findFixedCovers(p);
+        assert.ok(res.count > 0, '검사기가 일부러 얹은 떠 있는 단추의 가림을 못 잡음');
       } finally { await c.close(); }
     }
     // 검사기 자체 확인: 업무 목록(412)에서 첨부 칩을 일부러 칸보다 넓게(대표 갤럭시에서 본 모양) → 반드시 겹침으로 잡아야 함
@@ -75,14 +101,17 @@ export async function overlapSweep({ browser, desk, ctx, sql, BASE, SHOTS }) {
         assert.equal((await findWordBreaks(p)).count, 0, '홈 375: 낱말 중간 줄바꿈 0건');
         await p.addStyleTag({ content: 'body,body *{word-break:break-all!important;white-space:normal!important} h1{width:4.5em!important}' }); // 11/29: 11~17시 인사말('안녕하세요, …님')은 짧아 9.5em 이면 안 감김 — 시각과 상관없이 감기게 4.5em
         const res = await findWordBreaks(p);
-        assert.ok(res.count > 0, '검사기가 일부러 낱말 중간에서 끊은 줄을 못 잡음');
+        // 12/10: 실패 때 까닭을 알 수 있게 인사말 글자·폭·줄 수를 함께 남김
+        const why = res.count > 0 ? '' : JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('h1')].map((h) => { const r = h.getBoundingClientRect(); const lh = parseFloat(getComputedStyle(h).lineHeight) || 1; return { t: (h.textContent || '').slice(0, 40), w: Math.round(r.width), h: Math.round(r.height), lines: Math.round(r.height / lh), vis: r.width > 0 && getComputedStyle(h).visibility !== 'hidden' }; })));
+        assert.ok(res.count > 0, `검사기가 일부러 낱말 중간에서 끊은 줄을 못 잡음 ${why}`);
       } finally { await c.close(); }
     }
   } finally {
     await sql`update users set platform_admin = ${wasAdmin} where id = ${ctx.ownerId}`;
-    if (process.env.OVERLAP_OUT) await writeFile(process.env.OVERLAP_OUT, JSON.stringify(found, null, 1)).catch(() => {});
+    if (process.env.OVERLAP_OUT) await writeFile(process.env.OVERLAP_OUT, JSON.stringify({ found, floats }, null, 1)).catch(() => {});
   }
   const total = found.reduce((a, x) => a + x.count, 0);
+  if (floats.length) console.log(`[참고] 떠 있는 단추·띠가 가리는 곳 ${floats.length}화면(실패로 세지 않음)\n` + floats.map((x) => `── ${x.w}폭 ${x.name}(${x.count}건)\n${overlapText(x)}`).join('\n'));
   if (total) console.log(found.map((x) => `── ${x.w}폭 ${x.name}(${x.count}건)\n${overlapText(x)}`).join('\n'));
   if (!process.env.OVERLAP_REPORT) assert.equal(total, 0, `겹침·넘침 ${total}건(위 목록)`);
 }

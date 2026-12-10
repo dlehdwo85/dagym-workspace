@@ -1206,6 +1206,8 @@ function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAc
     </DndContext>
   );
 }
+/** #285: 완료한 업무 중 여러 명이 함께 맡았던 것(공동 담당 · 같이 받은 묶음) — isCollab 은 진행 중만 봄 */
+const wasCollab = (t: Task) => multiOf(t) || (t.batch?.total ?? 0) > 1;
 function GroupDrop({ id, groupKey, children }: { id: string; groupKey: string; children: React.ReactNode }) {
   const { setNodeRef, isOver } = useDroppable({ id });
   return <section ref={setNodeRef} data-group={groupKey} className={cx('rounded-card', isOver && 'ring-2 ring-accent-500/30')}>{children}</section>;
@@ -1258,7 +1260,11 @@ function DoneArchive({ thisMonth, filterQs, onPatch }: { thisMonth: Task[]; filt
         const isOpen = !!open[m];
         const rows = m === ym ? thisMonth.filter((t) => t.status === 'done') : cache[m];
         const byWho = new Map<string, { name: string; items: Task[] }>();
-        if (Array.isArray(rows)) for (const t of [...rows].sort((a, b) => String(b.completed_at ?? '').localeCompare(String(a.completed_at ?? '')))) {
+        // #285(대표 12/10 '완료에서 공동 업무는 보이지 않음'): 진행 중 목록처럼 달마다 맨 위 '공동 업무' 묶음 — 여러 명이 함께 맡았던 업무(공동 담당·같이 받은 묶음)는
+        //   여기에만 두고 사람별 묶음에서는 뺀다(사람 칩을 고르면 그 사람이 함께 맡았던 업무도 서버가 같이 줌)
+        const sorted = Array.isArray(rows) ? [...rows].sort((a, b) => String(b.completed_at ?? '').localeCompare(String(a.completed_at ?? ''))) : [];
+        const collab = sorted.filter(wasCollab);
+        if (Array.isArray(rows)) for (const t of sorted.filter((x) => !wasCollab(x))) {
           const k = t.assignee_id ?? 'none';
           if (!byWho.has(k)) byWho.set(k, { name: t.assignee_name ?? '담당자 없음', items: [] });
           byWho.get(k)!.items.push(t);
@@ -1271,13 +1277,23 @@ function DoneArchive({ thisMonth, filterQs, onPatch }: { thisMonth: Task[]; filt
               <span className="rounded-full bg-slate-100 px-1.5 text-xs font-medium text-ink-2 tabular-nums">{n}건</span>
             </button>
             {isOpen && (rows === 'loading' || rows === undefined ? <p className="px-3 py-2 text-sm text-ink-3">불러오는 중…</p>
-              : !groups.length ? <p className="px-3 py-2 text-sm text-ink-3">이 달에 완료한 업무가 없습니다</p>
-              : <div className="space-y-2">{groups.map(([k, g]) => (
+              : !groups.length && !collab.length ? <p className="px-3 py-2 text-sm text-ink-3">이 달에 완료한 업무가 없습니다</p>
+              : <div className="space-y-2">
+                {collab.length > 0 && <div data-done-who="collab" data-testid="done-collab">
+                  <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-2 pb-1 text-xs font-semibold text-violet-800"><Users className="size-3.5 shrink-0" aria-hidden /><span className="whitespace-nowrap">공동 업무</span>
+                    <span className="shrink-0 rounded-full bg-violet-100 px-1.5 font-medium tabular-nums" data-testid="done-collab-count">{collab.length}</span>
+                    <span className="font-normal text-ink-3 max-sm:basis-full max-sm:pl-5">여러 명이 함께 맡았던 업무</span></p>
+                  <div className="rounded-card ring-1 ring-violet-200"><ListView tasks={collab} onPatch={onPatch} hint={false} /></div>
+                </div>}
+                {groups.map(([k, g]) => {
+                  const nCo = collab.filter((t) => t.assignee_id === k || coOf(t).some((c) => c.id === k)).length;
+                  return (
                   <div key={k} data-done-who={k}>
-                    <p className="flex items-center gap-1.5 px-2 pb-1 text-xs font-semibold text-ink-2"><Avatar id={k === 'none' ? null : k} name={k === 'none' ? null : g.name} size={18} />{g.name}<span className="font-normal text-ink-3">{g.items.length}</span></p>
+                    <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-2 pb-1 text-xs font-semibold text-ink-2"><span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap"><Avatar id={k === 'none' ? null : k} name={k === 'none' ? null : g.name} size={18} />{g.name}</span><span className="font-normal text-ink-3">{g.items.length}</span>
+                      {nCo > 0 && <span className="font-normal text-violet-700 max-sm:basis-full max-sm:pl-6" data-testid="done-collab-note">공동 업무 {nCo}건은 위 묶음에</span>}</p>
                     <ListView tasks={g.items} onPatch={onPatch} hint={false} />
                   </div>
-                ))}</div>)}
+                ); })}</div>)}
           </section>
         );
       })}

@@ -6,6 +6,7 @@ import { activity, audit } from './log';
 import { notify } from './notifications';
 import { addDays, toSeoulDate } from './time';
 import { tenantOf, type SessionUser } from './types';
+import { homeTeamSql } from './taskAssignees';
 
 /**
  * 16차: 다짐·하이링크 웹사이트 문의 → 워크인 업무 자동 등록.
@@ -118,6 +119,10 @@ export async function receiveInquiry(auth: string | null, raw: unknown) {
 }
 
 type Channel = 'web' | 'phone';
+/** #288(대표 12/10 '문의 사항들은 본사로 배정'): 문의 업무의 부서·팀 = 유형별로 고른 팀(보관 안 됨) → 본사(kind 'hq') → (없으면 호출한 쪽에서 담당자 주 소속) */
+const teamPick = (tx: any, pick: string | null) => tx`coalesce(
+    (select id from teams where id = ${pick}::uuid and tenant = ${INQUIRY_TENANT} and not archived),
+    (select id from teams where tenant = ${INQUIRY_TENANT} and kind = 'hq' and not archived order by created_at limit 1))`;
 /** 문의 1건 → 문의 기록 + 업무(유형별 담당·체크리스트·알림). 웹사이트·전화 문의 공용 */
 async function insertInquiry(sql: ReturnType<typeof db>, a: { site: Site; type: InquiryType; i: InquiryInput; received: Date; tokenId: string | null; channel: Channel; actorId: string | null }) {
   const { site, type, i, received } = a;
@@ -143,7 +148,7 @@ async function insertInquiry(sql: ReturnType<typeof db>, a: { site: Site; type: 
     let [sec] = await tx<{ id: string }[]>`select id from project_sections where project_id = ${proj.id} and name = ${type} limit 1`;
     if (!sec) [sec] = await tx<{ id: string }[]>`insert into project_sections (project_id, name, sort) values (${proj.id}, ${type}, ${INQUIRY_TYPES.indexOf(type)}) returning id`;
     // 유형별 기본 담당자(여러 명, 순서 = 첫 사람이 주 담당). 비활성·다른 회사 사람은 건너뛰고, 아무도 없으면 대표
-    const [setting] = await tx<{ assignee_ids: string[]; mode: string }[]>`select assignee_ids, mode from inquiry_settings where tenant = ${INQUIRY_TENANT} and inquiry_type = ${type}`;
+    const [setting] = await tx<{ assignee_ids: string[]; mode: string; team_id: string | null }[]>`select assignee_ids, mode, team_id from inquiry_settings where tenant = ${INQUIRY_TENANT} and inquiry_type = ${type}`;
     const want = setting?.assignee_ids ?? [];
     const okIds = new Set((await tx<{ id: string }[]>`select id from users where id = any(${want}::uuid[]) and status = 'active' and tenant = ${INQUIRY_TENANT}`).map((r) => r.id));
     let people = want.filter((x) => okIds.has(x));
@@ -158,9 +163,10 @@ async function insertInquiry(sql: ReturnType<typeof db>, a: { site: Site; type: 
     const taskIds: string[] = [];
     for (const assignee of each ? people : [people[0]]) {
       const [t] = await tx<{ id: string }[]>`insert into tasks (project_id, org_unit_id, brand_id, title, description, status, priority, assignee_id,
-          due_date, due_time, tags, created_by, requested_by, sort_order, section_id, assignee_ack_at, batch_id)
+          due_date, due_time, tags, created_by, requested_by, sort_order, section_id, assignee_ack_at, batch_id, team_id)
         values (${proj.id}, ${hq.id}, ${site}, ${title}, ${desc}, 'todo', 'high', ${assignee},
-          ${due}, '18:00', ${tags}, ${ceo.id}, ${ceo.id}, extract(epoch from now()), ${sec.id}, ${assignee === ceo.id ? new Date() : null}, ${batchId})
+          ${due}, '18:00', ${tags}, ${ceo.id}, ${ceo.id}, extract(epoch from now()), ${sec.id}, ${assignee === ceo.id ? new Date() : null}, ${batchId},
+          coalesce(${teamPick(tx, setting?.team_id ?? null)}, ${homeTeamSql(tx, assignee)}, ${homeTeamSql(tx, ceo.id)}))
         returning id`;
       taskIds.push(t.id);
       if (!each) for (const c of people.slice(1)) await tx`insert into task_assignees (task_id, user_id, added_by) values (${t.id}, ${c}, ${ceo.id}) on conflict do nothing`; // 함께 담당(공동 업무)
@@ -252,16 +258,17 @@ function assertInquiryAdmin(u: SessionUser) {
 export async function inquiryAdmin(u: SessionUser) {
   assertInquiryAdmin(u);
   const sql = db();
-  const [tokens, settings, users, recent] = await Promise.all([
+  const [tokens, settings, users, recent, teams] = await Promise.all([
     sql`select t.id, t.site, t.name, t.hint, t.created_at, t.last_used_at, t.revoked_at, u.name as created_by_name
       from integration_tokens t left join users u on u.id = t.created_by where t.tenant = ${INQUIRY_TENANT} order by t.revoked_at nulls first, t.created_at desc`,
-    sql<{ inquiry_type: string; assignee_ids: string[]; mode: string }[]>`select inquiry_type, assignee_ids, mode from inquiry_settings where tenant = ${INQUIRY_TENANT}`,
+    sql<{ inquiry_type: string; assignee_ids: string[]; mode: string; team_id: string | null }[]>`select inquiry_type, assignee_ids, mode, team_id from inquiry_settings where tenant = ${INQUIRY_TENANT}`,
     sql`select id, name, role from users where tenant = ${INQUIRY_TENANT} and status = 'active' and not is_demo order by name`,
     sql`select q.lead_id, q.site, q.inquiry_type, q.organization, q.created_at, q.task_id, t.title, t.status, a.name as assignee_name
       from inquiries q left join tasks t on t.id = q.task_id left join users a on a.id = t.assignee_id
       where q.tenant = ${INQUIRY_TENANT} order by q.created_at desc limit 20`,
+    sql<{ id: string; name: string; kind: string }[]>`select id, name, kind from teams where tenant = ${INQUIRY_TENANT} and not archived order by (kind = 'hq') desc, name`,
   ]);
-  return { types: INQUIRY_TYPES, tokens, assignees: Object.fromEntries(settings.map((x) => [x.inquiry_type, x.assignee_ids])), modes: Object.fromEntries(settings.map((x) => [x.inquiry_type, x.mode])), users, recent,
+  return { types: INQUIRY_TYPES, tokens, assignees: Object.fromEntries(settings.map((x) => [x.inquiry_type, x.assignee_ids])), modes: Object.fromEntries(settings.map((x) => [x.inquiry_type, x.mode])), teamIds: Object.fromEntries(settings.map((x) => [x.inquiry_type, x.team_id])), teams, users, recent,
     endpoint: `${process.env.APP_URL ?? ''}/api/integrations/inquiries` };
 }
 
@@ -286,6 +293,7 @@ export async function revokeToken(u: SessionUser, id: string) {
 export const assigneesInput = z.object({
   assignees: z.record(z.enum(INQUIRY_TYPES), z.union([z.array(z.string().uuid()).max(10), z.string().uuid(), z.null()])),
   modes: z.record(z.enum(INQUIRY_TYPES), z.enum(['together', 'each'])).optional(),
+  teams: z.record(z.enum(INQUIRY_TYPES), z.string().uuid().nullable()).optional(), // #288 배정 부서·팀(null = 기본: 본사)
 });
 export async function setInquiryAssignees(u: SessionUser, i: z.infer<typeof assigneesInput>) {
   assertInquiryAdmin(u);
@@ -296,10 +304,16 @@ export async function setInquiryAssignees(u: SessionUser, i: z.infer<typeof assi
     const ok = await sql`select id from users where id = any(${ids}::uuid[]) and tenant = ${INQUIRY_TENANT} and status = 'active'`;
     if (ok.length !== ids.length) throw badRequest('다짐 회사의 활성 사용자만 지정할 수 있습니다');
   }
+  const teamIds = [...new Set(Object.values(i.teams ?? {}).filter((x): x is string => !!x))];
+  if (teamIds.length && (await sql`select id from teams where id = any(${teamIds}::uuid[]) and tenant = ${INQUIRY_TENANT} and not archived`).length !== teamIds.length) throw badRequest('이 회사의 부서·팀만 고를 수 있습니다');
   for (const [type, list] of Object.entries(lists)) {
     const mode = i.modes?.[type as InquiryType] ?? 'together';
     await sql`insert into inquiry_settings (tenant, inquiry_type, assignee_id, assignee_ids, mode) values (${INQUIRY_TENANT}, ${type}, ${list[0] ?? null}, ${list}, ${mode})
       on conflict (tenant, inquiry_type) do update set assignee_id = excluded.assignee_id, assignee_ids = excluded.assignee_ids, mode = excluded.mode, updated_at = now()`;
+  }
+  for (const [type, team] of Object.entries(i.teams ?? {})) {
+    await sql`insert into inquiry_settings (tenant, inquiry_type, team_id) values (${INQUIRY_TENANT}, ${type}, ${team})
+      on conflict (tenant, inquiry_type) do update set team_id = excluded.team_id, updated_at = now()`;
   }
   return { ok: true };
 }

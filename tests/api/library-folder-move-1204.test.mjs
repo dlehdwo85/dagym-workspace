@@ -46,12 +46,13 @@ describe('#191 폴더 통째로 부서·팀으로 옮기기', () => {
   test('직원·현장 관리자는 못 함(미리보기 포함) · 다른 회사 팀은 404 · 같은 곳·잘못된 값 400', async () => {
     for (const c of [ctx.staffA.client, ctx.managerA.client]) {
       assert.equal((await move(c, { from: 'company', to: `team:${T.ops1}`, folder: '인사', preview: true })).status, 403);
-      assert.equal((await c.req('GET', '/api/library/folder-move')).status, 403);
+      assert.deepEqual((await c.ok('GET', '/api/library/folder-move')).moves, [], '#287: 직원은 자기가 내 파일에서 꺼낸 기록만(대표·관리자 기록은 안 보임)');
     }
     assert.equal((await move(ctx.owner, { from: 'company', to: `team:${other.team}`, folder: '인사', preview: true })).status, 404, '다른 회사 팀');
     assert.equal((await move(other.c, { from: `team:${other.team}`, to: 'company', folder: '인사', preview: true })).status, 404, '다른 회사에서 우리 폴더는 없음');
     assert.equal((await move(ctx.owner, { from: 'company', to: 'company', folder: '인사', preview: true })).status, 400);
-    assert.equal((await move(ctx.owner, { from: 'mine', to: 'company', folder: '인사', preview: true })).status, 400, '내 파일 뿌리는 대상 아님');
+    assert.equal((await move(ctx.owner, { from: 'company', to: 'mine', folder: '인사', preview: true })).status, 400, '내 파일로는 못 옮김(받는 곳 아님)');
+    assert.equal((await move(ctx.owner, { from: 'mine', to: 'company', folder: '인사', preview: true })).status, 404, '#287 내 파일에서 꺼내기 — 내 파일에 그 폴더가 없음');
     assert.equal((await move(ctx.owner, { from: 'company', to: `team:${T.ops1}`, folder: '없는폴더', preview: true })).status, 404);
   });
 

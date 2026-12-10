@@ -10,6 +10,7 @@ import { occurrences } from './recurrence';
 import { TASK_COLS, TASK_FROM, createTask } from './tasks';
 import { addDays } from './time';
 import { zDate, zUuid } from './api';
+import { homeTeamSql } from './taskAssignees';
 import type { SessionUser } from './types';
 import { tenantOf } from './types';
 
@@ -262,9 +263,9 @@ export async function seriesTasksJob(now = new Date(), onlyRuleId?: string) {
         if (!unit) unit = (await sql<{ org_unit_id: string }[]>`select org_unit_id from memberships where user_id = ${assignee} order by org_unit_id limit 1`)[0]?.org_unit_id;
         if (!unit) continue;
         await sql.begin(async (tx) => {
-          const [t] = await tx<{ id: string }[]>`insert into tasks (org_unit_id, title, description, assignee_id, due_date, created_by, approval_required, sort_order)
+          const [t] = await tx<{ id: string }[]>`insert into tasks (org_unit_id, title, description, assignee_id, due_date, created_by, approval_required, sort_order, team_id)
             values (${unit}, ${`${r.title} · ${r.event_title} ${occDay.slice(5).replace('-', '/')}`}, ${`반복 일정 '${r.event_title}' ${occDay} 회차 업무 (회의 ${r.days_before}일 전 마감). 회차가 취소되면 함께 정리됩니다.`},
-              ${assignee}, ${due}, ${r.created_by}, false, extract(epoch from now())) returning id`;
+              ${assignee}, ${due}, ${r.created_by}, false, extract(epoch from now()), ${homeTeamSql(tx, assignee)}) returning id`;
           const ins = await tx`insert into event_tasks (event_id, task_id, role, occurrence_start, series_rule_id, created_by)
             values (${r.event_id}, ${t.id}, 'series', ${s}, ${r.id}, ${r.created_by}) on conflict do nothing returning task_id`;
           if (!ins.length) { await tx`delete from tasks where id = ${t.id}`; return; }

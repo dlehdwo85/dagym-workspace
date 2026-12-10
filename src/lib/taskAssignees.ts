@@ -21,6 +21,11 @@ export const MAX_CO = 20;
 /** 이 사람이 담당(주·공동)인 업무 — 업무 별칭 t */
 export const assignedSql = (sql: Sql, uid: string) =>
   sql`(t.assignee_id = ${uid} or exists (select 1 from task_assignees tas where tas.task_id = t.id and tas.user_id = ${uid}))`;
+/** #285(대표 12/10 '문의 들어왔던 걸 완료하지 않았는데 갑자기 안 보임'): 시스템이 만드는 업무(문의·현장 신고·반복 회의·검토·자동화 후속)의 기본 부서·팀 —
+ *  그 사람의 주 소속(createTask 와 같은 순서: 주 소속 → 묶음 단계(부서·본부)는 뒤로 → 장인 곳 → 이름). 소속이 없으면 null(예전과 같음) */
+export const homeTeamSql = (sql: Sql, uid: string | null | undefined) => sql`(select m.team_id from team_members m join teams tm on tm.id = m.team_id join users hu on hu.id = m.user_id
+  where m.user_id = ${uid ?? null} and not tm.archived and tm.tenant = hu.tenant
+  order by m.is_primary desc, (tm.kind in ('dept', 'division')) asc, m.is_lead desc, tm.name limit 1)`;
 /** 담당이면서 아직 '내 몫'이 남은 업무(내 몫 완료 전) — 리마인더·위젯 */
 export const assignedOpenSql = (sql: Sql, uid: string) =>
   sql`((t.assignee_id = ${uid} and t.assignee_done_at is null) or exists (select 1 from task_assignees tas where tas.task_id = t.id and tas.user_id = ${uid} and tas.done_at is null))`;

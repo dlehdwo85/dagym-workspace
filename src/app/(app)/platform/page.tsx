@@ -291,9 +291,10 @@ function Signups() {
 function InquiryLink() {
   const { data, reload } = useApi<any>('/api/platform/inquiries');
   const [shown, setShown] = useState<{ site: string; token: string } | null>(null);
-  const [asg, setAsg] = useState<{ a: Record<string, string[]>; m: Record<string, string> } | null>(null);
+  const [asg, setAsg] = useState<{ a: Record<string, string[]>; m: Record<string, string>; tm: Record<string, string | null> } | null>(null);
   if (!data) return null;
-  const cur = asg ?? { a: data.assignees ?? {}, m: data.modes ?? {} };
+  const cur = asg ?? { a: data.assignees ?? {}, m: data.modes ?? {}, tm: data.teamIds ?? {} };
+  const hqTeam = (data.teams ?? []).find((x: any) => x.kind === 'hq');
   const setList = (t: string, list: string[]) => setAsg({ ...cur, a: { ...cur.a, [t]: list } });
   const uname = (id: string) => data.users.find((u: any) => u.id === id)?.name ?? '?';
   const SITE: Record<string, string> = { dagym: '다짐', hilink: '하이링크' };
@@ -305,7 +306,7 @@ function InquiryLink() {
     try { await api(`/api/platform/inquiries/tokens/${id}`, { method: 'DELETE' }); reload(); toast.ok('폐기했습니다'); } catch (e: any) { toast.error(e.message); }
   };
   const saveAsg = async () => {
-    try { await api('/api/platform/inquiries/assignees', { method: 'PUT', body: { assignees: Object.fromEntries(data.types.map((t: string) => [t, cur.a[t] ?? []])), modes: Object.fromEntries(data.types.map((t: string) => [t, cur.m[t] ?? 'together'])) } }); setAsg(null); reload(); toast.ok('저장했습니다'); } catch (e: any) { toast.error(e.message); }
+    try { await api('/api/platform/inquiries/assignees', { method: 'PUT', body: { assignees: Object.fromEntries(data.types.map((t: string) => [t, cur.a[t] ?? []])), modes: Object.fromEntries(data.types.map((t: string) => [t, cur.m[t] ?? 'together'])), teams: Object.fromEntries(data.types.map((t: string) => [t, cur.tm[t] ?? null])) } }); setAsg(null); reload(); toast.ok('저장했습니다'); } catch (e: any) { toast.error(e.message); }
   };
   return (
     <section className="rounded-card border border-line bg-white shadow-card" data-testid="inquiry-link">
@@ -333,7 +334,7 @@ function InquiryLink() {
           {!data.tokens.length && <li className="px-2 py-1.5 text-ink-3">발급한 토큰이 없습니다</li>}
         </ul>
         <div>
-          <h3 className="text-xs font-semibold text-ink-2">유형별 기본 담당자 <span className="font-normal text-ink-3">(여러 명 가능 · 첫 사람이 주 담당 · 비워 두면 대표 · 알림은 전원)</span></h3>
+          <h3 className="text-xs font-semibold text-ink-2">유형별 기본 담당자 <span className="font-normal text-ink-3">(여러 명 가능 · 첫 사람이 주 담당 · 비워 두면 대표 · 알림은 전원 · 업무는 배정 부서·팀에 — 기본 본사)</span></h3>
           <div className="mt-1 space-y-2">
             {data.types.map((t: string) => {
               const list: string[] = cur.a[t] ?? [];
@@ -354,12 +355,19 @@ function InquiryLink() {
                       {data.users.filter((u: any) => !list.includes(u.id)).map((u: any) => <option key={u.id} value={u.id}>{u.name}</option>)}
                     </select>
                   </div>
+                  <label className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <span className="w-28 shrink-0 text-ink-2">배정 부서·팀</span>
+                    <select className={cx(small, 'w-auto max-w-full')} value={cur.tm[t] ?? ''} onChange={(e) => setAsg({ ...cur, tm: { ...cur.tm, [t]: e.target.value || null } })} aria-label={`${t} 배정 부서·팀`} data-testid={`inquiry-team-${t}`}>
+                      <option value="">기본{hqTeam ? ` — ${hqTeam.name}(본사)` : ' — 주 담당자의 주 소속 팀'}</option>
+                      {(data.teams ?? []).map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                    </select>
+                  </label>
                   {list.length > 1 && <p className="mt-1.5 pl-[7.5rem] text-xs text-ink-2" data-testid="inquiry-shared-note">공동 업무 1건 — 첫 사람이 주 담당, 나머지는 함께 담당(280차 #827)</p>}
                 </div>
               );
             })}
           </div>
-          {asg && <Button size="sm" className="mt-2" onClick={saveAsg}>담당자 저장</Button>}
+          {asg && <Button size="sm" className="mt-2" onClick={saveAsg}>담당자·배정 팀 저장</Button>}
         </div>
         {!!data.recent.length && (
           <div>

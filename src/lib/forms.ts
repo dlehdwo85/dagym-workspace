@@ -9,6 +9,7 @@ import { putObject } from './storage';
 import { addDays, todaySeoul } from './time';
 import { tenantOf, type SessionUser } from './types';
 import { zUuid } from './api';
+import { homeTeamSql } from './taskAssignees';
 
 /** B-8 현장 신고 양식 + QR. 회원·직원이 현장에서 QR 로 시설 고장·민원·비품 요청 → 그 현장 업무 자동 생성·배정 */
 export const KIND_LABEL = { facility: '시설 고장', complaint: '회원 민원', supply: '비품 요청' } as const;
@@ -136,11 +137,12 @@ export async function submitForm(token: string, i: z.infer<typeof submitInput>, 
     const reporter = user ? `${user.name} (직원)` : i.name ? `${i.name}${i.phone ? ` · ${i.phone}` : ''}` : '익명';
     const firstLine = i.content.split('\n')[0].slice(0, 60);
     const [o] = await tx<{ brand_id: string | null }[]>`select brand_id from org_units where id = ${f.org_unit_id}`;
-    const [t] = await tx<{ id: string }[]>`insert into tasks (org_unit_id, brand_id, title, description, priority, assignee_id, due_date, tags, created_by, sort_order, task_type, photo_required)
+    const [t] = await tx<{ id: string }[]>`insert into tasks (org_unit_id, brand_id, title, description, priority, assignee_id, due_date, tags, created_by, sort_order, task_type, photo_required, team_id)
       values (${f.org_unit_id}, ${o.brand_id}, ${`[${W.label[kind]}] ${firstLine}`},
         ${`${i.content}\n\n위치: ${i.location || '-'}\n신고자: ${reporter}\n접수: 현장 QR 양식 '${f.title}'`},
         ${kind === 'complaint' ? 'high' : 'normal'}, ${assignee}, ${addDays(todaySeoul(), KIND_DUE[kind])}, ${[W.tag, W.label[kind]]}, ${creator},
-        extract(epoch from now()), ${kind === 'facility' ? 'inspection' : 'normal'}, ${kind === 'facility' ? 1 : 0})
+        extract(epoch from now()), ${kind === 'facility' ? 'inspection' : 'normal'}, ${kind === 'facility' ? 1 : 0},
+        coalesce(${homeTeamSql(tx, assignee)}, ${homeTeamSql(tx, creator)}))
       returning id`;
     if (ruleId) await tx`update tasks set assigned_by_rule = ${ruleId} where id = ${t.id}`;
     let n = 0;

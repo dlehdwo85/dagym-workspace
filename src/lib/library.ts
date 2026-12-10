@@ -77,7 +77,7 @@ export async function myTeams(u: SessionUser, sql = db()): Promise<{ id: string;
     order by x.depth, m.added_at, t.name`;
 }
 /** 팀 자료로 올리거나 옮길 수 있는 팀 — 그 팀 구성원, 대표·관리자는 회사의 모든 팀 */
-async function teamFor(u: SessionUser, teamId: string | undefined, sql = db()) {
+export async function teamFor(u: SessionUser, teamId: string | undefined, sql = db()) {
   const mine = await myTeams(u, sql);
   const id = teamId ?? mine[0]?.id;
   if (!id) throw badRequest('소속 팀이 없어 팀 자료로 둘 수 없습니다 — 조직도에서 팀을 정한 뒤 다시');
@@ -606,6 +606,40 @@ export async function resetTextRetry(u: SessionUser, limit = 300) {
   return { queued: r.count };
 }
 
+/** #288: AI 정리가 제목을 새로 짓는지(회사 설정, 기본 꺼짐 = 올린 파일 이름 그대로) */
+export async function autoTitleOn(tenant: string) {
+  const [r] = await db()<{ on: boolean }[]>`select library_auto_title as on from tenants where id = ${tenant}`;
+  return !!r?.on;
+}
+export async function getAutoTitle(u: SessionUser) {
+  return { on: await autoTitleOn(tenantOf(u)), canEdit: isAdmin(u) && !u.isDemo };
+}
+export const autoTitleInput = z.object({ on: z.boolean() });
+export async function setAutoTitle(u: SessionUser, i: z.infer<typeof autoTitleInput>) {
+  if (!isAdmin(u) || u.isDemo) throw forbidden('자동 제목 짓기는 대표·관리자만 바꿀 수 있습니다');
+  const sql = db();
+  await sql`update tenants set library_auto_title = ${i.on} where id = ${tenantOf(u)}`;
+  const { audit } = await import('./log');
+  await audit(sql, u.id, 'library.auto_title', 'tenant', tenantOf(u), { on: i.on }, null);
+  return { on: i.on };
+}
+/** 확장자를 뺀 파일 이름 = 올릴 때 정해지는 제목 */
+export const titleOfFileName = (name: string) => (name.replace(/\.[^.]+$/, '') || name).slice(0, 200);
+export const resetTitlesInput = z.object({ ids: z.array(z.string().uuid()).min(1).max(1000) });
+/** #288 (나): 고른 자료의 제목을 파일 이름으로 되돌리기 — 고칠 수 있는 자료만(고치기와 같은 권한 검사), 이미 같은 것은 건너뜀 */
+export async function resetTitles(u: SessionUser, i: z.infer<typeof resetTitlesInput>) {
+  let reset = 0, same = 0, denied = 0;
+  for (const id of [...new Set(i.ids)]) {
+    try {
+      const f = await loadLibraryFile(u, id);
+      const t = titleOfFileName(f.file_name);
+      if (f.title === t) { same++; continue; }
+      await updateLibraryFile(u, id, { title: t });
+      reset++;
+    } catch { denied++; }
+  }
+  return { reset, same, denied };
+}
 export async function updateLibraryFile(u: SessionUser, id: string, i: z.infer<typeof libraryPatch>) {
   const f = await loadLibraryFile(u, id);
   viewOnlyGuard(f);
@@ -933,9 +967,13 @@ export async function organizeLibraryFile(u: SessionUser, id: string, opt: { kee
   if (misplaced) notes.push('사진·영상이 문서 폴더에 있음 — 확인 필요');
   const tags = [...new Set([...f.tags, ...out.tags.map((t) => t.replace(/^#/, '').trim().slice(0, 30)).filter(Boolean), ...brands])].slice(0, 20); // 210차: 브랜드 이름은 AI 가 빠뜨려도 태그로
   // #243(데스크톱 12/08: 'AI 회의록' 캡처가 '판교 카페 3D 시안 리뷰 회의록'으로 바뀜): «영상 화면 캡처» 폴더는 올린 파일 이름이 곧 기능 이름 — 제목은 그대로 두고 폴더·태그·설명만
-  const keepTitle = CAPTURE_FOLDER.test(f.folder ?? '') || CAPTURE_FOLDER.test(aiFolder ?? '');
-  const title = keepTitle ? f.title : (out.title || '').trim().slice(0, 200) || f.title;
-  const description = f.description || (out.summary || '').trim().slice(0, 500) || null;
+  // #288(대표 12/10 '기존 파일명 그대로 정리되길 희망'): 제목은 언제나 올린 이름 그대로 — AI 가 지은 이름은 설명 앞에 붙여 검색에만 걸리게.
+  //   회사 설정 '자동 제목 짓기'(tenants.library_auto_title, 기본 꺼짐)를 켠 회사만 예전처럼 AI 이름으로 바꾼다
+  const keepTitle = CAPTURE_FOLDER.test(f.folder ?? '') || CAPTURE_FOLDER.test(aiFolder ?? '') || !(await autoTitleOn(tenantOf(u)));
+  const aiTitle = (out.title || '').trim().slice(0, 200);
+  const title = keepTitle ? f.title : aiTitle || f.title;
+  const aiName = keepTitle && aiTitle && aiTitle !== f.title ? aiTitle : '';
+  const description = f.description || [aiName, (out.summary || '').trim()].filter(Boolean).join(' — ').slice(0, 500) || null;
   const confidence = Math.max(0, Math.min(1, out.confidence));
   const hold = !opt.preview && confidence < MOVE_BELOW; // 확신 낮으면 옮기지 않고 제안만
   if (hold) notes.push(`AI 확신 ${Math.round(confidence * 100)}% — 옮기지 않고 제안만`);
@@ -1002,13 +1040,14 @@ export async function applyOrganizePreviews(u: SessionUser, ids: string[], opt: 
     and organize_preview->>'folder' is not null and deleted_at is null`; // 제안을 못 만든 것(다시 분류 실패 표시)은 빼고
   const moved: { id: string; from: string; to: string }[] = [];
   const brandsIn = await brandMatcher(tenantOf(u));
+  const auto = await autoTitleOn(tenantOf(u));
   const packs = await bundleOf(tenantOf(u), rows.map((r) => r.folder), brandsIn);
   for (const f of rows) {
     const p = f.organize_preview as OrgResult;
     let folder = p.folder;
     if (folder !== f.folder && RANK[await folderLevel(u, folder)] < RANK.edit) folder = f.folder; // 그사이 권한이 바뀌었으면 옮기지 않음
     if (folder !== f.folder && moveHold(f, folder, p.confidence ?? 0, brandsIn, packs.get(f.folder))) folder = f.folder; // 12/03 보류 ①~⑥ — 규칙 전에 만든 제안도
-    await applyOrganize(f.id, { folder: f.folder, title: f.title, tags: f.tags, description: f.description, ...restoreOf(f) }, { ...p, folder }, null, !!opt.confirmed);
+    await applyOrganize(f.id, { folder: f.folder, title: f.title, tags: f.tags, description: f.description, ...restoreOf(f) }, { ...p, folder, title: auto ? p.title : f.title }, null, !!opt.confirmed); // #288 제목은 그대로(예전에 만든 제안도)
     if (folder !== f.folder) moved.push({ id: f.id, from: f.folder, to: folder });
   }
   if (opt.confirmed && rows.length) {
@@ -1028,7 +1067,7 @@ export async function acceptOrganize(u: SessionUser, id: string) {
   const p = row.organize_preview as OrgResult;
   let folder = p.folder;
   if (folder !== row.folder && RANK[await folderLevel(u, folder)] < RANK.edit) throw forbidden('제안된 폴더에 올릴 권한이 없습니다');
-  await applyOrganize(id, { folder: row.folder, title: row.title, tags: row.tags, description: row.description, ...restoreOf(row) }, { ...p, folder }, null, true);
+  await applyOrganize(id, { folder: row.folder, title: row.title, tags: row.tags, description: row.description, ...restoreOf(row) }, { ...p, folder, title: (await autoTitleOn(tenantOf(u))) ? p.title : row.title }, null, true); // #288
   return { ok: true, folder };
 }
 /** #166: 다시 분류로 적용한 것 한 번에 되돌리기(관리자) */

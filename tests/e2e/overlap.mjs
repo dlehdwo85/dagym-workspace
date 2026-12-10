@@ -143,3 +143,42 @@ export async function findWordBreaks(page, { maxReport = 20 } = {}) {
     return { count: issues.length, issues: issues.slice(0, maxReport) };
   }, maxReport);
 }
+
+// #286 대표 12/10 "오른쪽 하단 채팅과 AI 가 다른 버튼들과 겹치는 경우": 화면에 떠 있는(fixed) 작은 단추·띠가 누를 수 있는 것(링크·단추·입력칸)을 가리면 찾는다
+// - 떠 있는 것: position fixed, 보이고 눌리는(pointer-events) 것 중 화면 폭·높이 60% 미만(머리줄·하단 탭·창 덮개 같은 꽉 찬 띠는 뺌 — 그 아래는 스크롤로 닿음)
+// - 가림 판정: 누를 것과 떠 있는 것이 겹치는 부분 가운데를 elementFromPoint 로 찍어 맨 위가 떠 있는 것이면 가림
+// - 지금 스크롤 위치에서만 본다 — 부르는 쪽이 맨 위·맨 아래 두 번 부른다
+export async function findFixedCovers(page, { maxReport = 20 } = {}) {
+  return page.evaluate((maxReport) => {
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const vis = (el) => !el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    const floats = [];
+    for (const el of document.body.querySelectorAll('*')) {
+      const c = getComputedStyle(el);
+      if (c.position !== 'fixed' || c.pointerEvents === 'none' || !vis(el)) continue;
+      if (el.closest('[role="dialog"],[role="menu"],[role="status"],[aria-live],[data-overlap-ok]')) continue; // 사람이 연 창·메뉴·잠깐 뜨는 알림
+      const r = el.getBoundingClientRect();
+      if (r.width < 8 || r.height < 8 || r.width >= vw * 0.6 || r.height >= vh * 0.6) continue;
+      if (r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) continue;
+      if (floats.some((f) => f.el.contains(el))) continue;
+      floats.push({ el, r });
+    }
+    const label = (el) => { const t = (el.getAttribute('aria-label') || el.getAttribute('data-testid') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40); return `${el.tagName.toLowerCase()}${t ? `「${t}」` : ''}`; };
+    const issues = [];
+    const clickables = document.querySelectorAll('a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[role=tab],[role=checkbox],[tabindex="0"]');
+    for (const f of floats) {
+      for (const el of clickables) {
+        if (f.el.contains(el) || el.contains(f.el) || !vis(el)) continue;
+        if (getComputedStyle(el).position === 'fixed' || el.closest('[role="dialog"],[role="menu"]')) continue;
+        const r = el.getBoundingClientRect(); if (r.width < 4 || r.height < 4) continue;
+        const x1 = Math.max(r.left, f.r.left), x2 = Math.min(r.right, f.r.right), y1 = Math.max(r.top, f.r.top), y2 = Math.min(r.bottom, f.r.bottom);
+        if (x2 - x1 < 4 || y2 - y1 < 4) continue;
+        const hit = document.elementFromPoint((x1 + x2) / 2, (y1 + y2) / 2);
+        if (!hit || !f.el.contains(hit) || el.contains(hit)) continue;
+        issues.push({ type: '떠 있는 것이 가림', a: label(f.el), b: label(el), px: [Math.round(x2 - x1), Math.round(y2 - y1)], at: [Math.round(x1), Math.round(y1)] });
+        if (issues.length >= maxReport) return { count: issues.length, issues };
+      }
+    }
+    return { count: issues.length, issues };
+  }, maxReport);
+}

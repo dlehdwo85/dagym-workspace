@@ -74,7 +74,7 @@ describe('#166 자료실 AI 분류 — 문서 폴더 사진 금지·확신 낮�
     const a = await ctx.owner.ok('POST', `/api/library/${t}/organize`, { action: 'accept' });
     assert.equal(a.folder, '운영/보고');
     f = await row(t);
-    assert.equal(f.folder, '운영/보고'); assert.equal(f.title, '주간 보고 메모'); assert.equal(f.needs_review, false); assert.equal(f.organize_preview, null);
+    assert.equal(f.folder, '운영/보고'); assert.equal(f.title, '주간 메모', '#288 기본(자동 제목 짓기 꺼짐): 제안대로 옮겨도 제목은 파일 이름'); assert.equal(f.needs_review, false); assert.equal(f.organize_preview, null);
     await ctx.owner.ok('POST', `/api/library/${t}/organize`, { action: 'undo' });
     f = await row(t);
     assert.equal(f.folder, ''); assert.equal(f.title, '주간 메모'); assert.equal(f.needs_review, true, '바로 전(확인 필요) 상태'); assert.equal(f.organized_by, 'ai');

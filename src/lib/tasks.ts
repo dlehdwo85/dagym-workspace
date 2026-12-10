@@ -9,7 +9,7 @@ import { nextDate, normalizeRule } from './recurrence';
 import { addDays, todaySeoul, weekRangeSeoul } from './time';
 import { STATUS_LABEL, tenantOf, type SessionUser, type TaskStatus } from './types';
 import { zDate, zTime, zUuid } from './api';
-import { assignedSql, clearParts, coAssigneesCol, coIds, isCoAssignee, partsOf, replaceCoAssignees, reviewMineSql, setPart } from './taskAssignees';
+import { assignedSql, clearParts, coAssigneesCol, coIds, isCoAssignee, partsOf, replaceCoAssignees, homeTeamSql, reviewMineSql, setPart } from './taskAssignees';
 
 export const taskInput = z.object({
   title: z.string().trim().min(1, '제목을 입력하세요').max(200),
@@ -235,13 +235,22 @@ export async function reviewBox(u: SessionUser) {
   return { review, recentDone };
 }
 
+/** 부서·팀 칩 조건(별칭 t) — 그 팀 업무 + 함께하는 부서로 붙은 업무.
+ *  #285(대표 12/10 '문의 들어왔던 걸 완료하지 않았는데 갑자기 안 보임', '완료에서 공동 업무가 안 보임'): 팀이 없는 업무 중 내가 담당·공동 담당·요청한 것은
+ *  내가 그 팀 사람이면 그 팀 칩에서도 보인다(팀 없는 업무가 주 소속 팀 칩에서 사라지지 않게). 목록·칩 건수·완료 달 목록이 같은 규칙 */
+function teamFilterSql(sql: Sql, u: SessionUser, teamId: string) {
+  return sql`(t.team_id = ${teamId} or exists (select 1 from task_teams ctq where ctq.task_id = t.id and ctq.team_id = ${teamId})
+    or (t.team_id is null and (${assignedSql(sql, u.id)} or t.requested_by = ${u.id})
+      and exists (select 1 from team_members tmm where tmm.team_id = ${teamId} and tmm.user_id = ${u.id})))`;
+}
+
 export async function doneMonths(u: SessionUser, raw: Record<string, string>) {
   const q = z.object({ assigneeId: zUuid.optional().catch(undefined), projectId: zUuid.optional().catch(undefined), teamId: zUuid.optional().catch(undefined) }).parse(raw);
   const sql = db();
   const units = await accessibleUnitIds(u, sql);
   const rows = await sql<{ month: string; n: number }[]>`select to_char(t.completed_at at time zone 'Asia/Seoul', 'YYYY-MM') as month, count(*)::int n
     from tasks t where t.deleted_at is null and t.status = 'done' and t.parent_id is null and t.completed_at is not null and ${taskVisibleSql(sql, u, units)}
-      ${q.assigneeId ? sql`and ${assignedSql(sql, q.assigneeId)}` : sql``} ${q.projectId ? sql`and t.project_id = ${q.projectId}` : sql``} ${q.teamId ? sql`and (t.team_id = ${q.teamId} or exists (select 1 from task_teams ctq where ctq.task_id = t.id and ctq.team_id = ${q.teamId}))` : sql``}
+      ${q.assigneeId ? sql`and ${assignedSql(sql, q.assigneeId)}` : sql``} ${q.projectId ? sql`and t.project_id = ${q.projectId}` : sql``} ${q.teamId ? sql`and ${teamFilterSql(sql, u, q.teamId)}` : sql``}
     group by 1 order by 1 desc limit 60`;
   return { months: rows };
 }
@@ -267,7 +276,7 @@ function baseWhere(sql: Sql, u: SessionUser, q: z.infer<typeof listQuery>, units
   }
   if (q.brandId) conds.push(sql`t.brand_id = ${q.brandId}`);
   if (q.space) conds.push(q.space === 'work' ? sql`t.space is null` : sql`t.space = ${q.space}`); // 대표 확정(10/19) 업무 목록 '공간' 필터
-  if (q.teamId) conds.push(sql`(t.team_id = ${q.teamId} or exists (select 1 from task_teams ctq where ctq.task_id = t.id and ctq.team_id = ${q.teamId}))`); // V14 8번 + 함께하는 부서
+  if (q.teamId) conds.push(teamFilterSql(sql, u, q.teamId)); // V14 8번 + 함께하는 부서 + #285 팀 없는 내 업무
   if (q.assigneeId) conds.push(assignedSql(sql, q.assigneeId)); // #475 공동 담당 업무도 그 사람 업무로
   if (q.requestedById) conds.push(sql`t.requested_by = ${q.requestedById}`);
   if (q.status) {
@@ -1121,7 +1130,7 @@ export function groupFileHistory<T extends { action: string; actor_id?: string |
  */
 export async function syncReviewTask(sql: Sql, id: string, actorId: string | null) {
   const [o] = await sql<any[]>`select t.id, t.title, t.status, t.assignee_id, t.requested_by, t.created_by, t.org_unit_id, t.brand_id, t.due_date, t.deleted_at,
-      t.approval_line_id, t.review_of, o.tenant from tasks t join org_units o on o.id = t.org_unit_id where t.id = ${id}`;
+      t.approval_line_id, t.review_of, t.team_id, o.tenant from tasks t join org_units o on o.id = t.org_unit_id where t.id = ${id}`;
   if (!o || o.review_of) return;
   const reviewer: string | null = o.requested_by ?? o.created_by;
   const [rv] = await sql<{ id: string; status: string; deleted_at: Date | null; assignee_id: string | null }[]>`select id, status, deleted_at, assignee_id from tasks where review_of = ${id}`;
@@ -1139,9 +1148,10 @@ export async function syncReviewTask(sql: Sql, id: string, actorId: string | nul
         assignee_ack_at = ${reviewer === actorId ? new Date() : null}, updated_at = now(), version = version + 1 where id = ${rv.id}`;
       await activity(sql, 'task', rv.id, actorId, 'reopened', { reason: 'review_requested_again' });
     } else {
-      await sql`insert into tasks (org_unit_id, brand_id, title, description, status, priority, assignee_id, due_date, created_by, requested_by, sort_order, approval_required, review_of, assignee_ack_at)
+      await sql`insert into tasks (org_unit_id, brand_id, title, description, status, priority, assignee_id, due_date, created_by, requested_by, sort_order, approval_required, review_of, assignee_ack_at, team_id)
         values (${o.org_unit_id}, ${o.brand_id}, ${title}, ${desc}, 'todo', 'high', ${reviewer}, ${due}, ${actorId ?? reviewer}, ${o.assignee_id ?? actorId ?? reviewer},
-          extract(epoch from now()), false, ${o.id}, ${reviewer === actorId ? new Date() : null})`;
+          extract(epoch from now()), false, ${o.id}, ${reviewer === actorId ? new Date() : null},
+          coalesce(${homeTeamSql(sql, reviewer)}, ${o.team_id ?? null}::uuid))`; // #285 검토하는 사람의 주 소속(그 사람 팀 칩에 보이게), 없으면 원 업무 팀
     }
   } else if (rv && !rv.deleted_at && rv.status !== 'done') {
     if (o.deleted_at || !reviewer || reviewer === o.assignee_id) await sql`update tasks set deleted_at = now(), updated_at = now(), version = version + 1 where id = ${rv.id}`;
@@ -1171,10 +1181,10 @@ export async function spawnNextRecurrence(sql: Sql, taskId: string, actorId: str
   const offset = t.start_date ? Math.round((Date.parse(t.due_date) - Date.parse(t.start_date)) / 86400000) : null;
   const [n] = await sql<{ id: string }[]>`
     insert into tasks (project_id, parent_id, org_unit_id, brand_id, title, description, status, priority, assignee_id,
-      start_date, due_date, due_time, tags, approval_required, recurrence_rule, recurrence_source_id, created_by, sort_order, complete_rule)
+      start_date, due_date, due_time, tags, approval_required, recurrence_rule, recurrence_source_id, created_by, sort_order, complete_rule, team_id, space)
     values (${t.project_id}, ${t.parent_id}, ${t.org_unit_id}, ${t.brand_id}, ${t.title}, ${t.description}, 'todo', ${t.priority},
       ${t.assignee_id}, ${offset === null ? null : addDays(next, -offset)}, ${next}, ${t.due_time_s}, ${t.tags}, ${t.approval_required},
-      ${t.recurrence_rule}, ${root}, ${t.created_by}, extract(epoch from now()), ${t.complete_rule ?? 'primary'})
+      ${t.recurrence_rule}, ${root}, ${t.created_by}, extract(epoch from now()), ${t.complete_rule ?? 'primary'}, ${t.team_id ?? null}, ${t.space ?? null}) -- #285 다음 회차도 같은 부서·팀·공간
     returning id`;
   await sql`insert into task_collaborators (task_id, user_id) select ${n.id}, user_id from task_collaborators where task_id = ${taskId}`;
   await sql`insert into task_assignees (task_id, user_id, added_by) select ${n.id}, user_id, added_by from task_assignees where task_id = ${taskId} and user_id is distinct from ${t.assignee_id} on conflict do nothing`; // #475 다음 회차도 같은 공동 담당

@@ -103,7 +103,8 @@ describe('210차 #619 자료실 자동 분류 고도화', () => {
     assert.equal(e.done.organized.by, 'rule'); assert.ok((await row(e.id)).tags.includes('바른숲'));
   });
 
-  test('#243 «영상 화면 캡처» 폴더(올릴 때 고른 곳·AI 가 고른 곳·하위 폴더)는 올린 파일 이름이 제목 그대로 — 다른 폴더는 AI 제목', async () => {
+  test('#243 «영상 화면 캡처» 폴더(올릴 때 고른 곳·AI 가 고른 곳·하위 폴더)는 올린 파일 이름이 제목 그대로 — 다른 폴더는 AI 제목(#288 자동 제목 짓기 켠 회사)', async (t) => {
+    await sql`update tenants set library_auto_title = true where id = 'default'`; t.after(() => sql`update tenants set library_auto_title = false where id = 'default'`);
     const png = await sharp({ create: { width: 32, height: 48, channels: 3, background: '#eee' } }).png().toBuffer();
     const titled = (folder) => ({ content: [{ type: 'text', text: JSON.stringify({ folder, tags: ['앱 화면'], title: '가온링크 시안 리뷰 회의록 화면', summary: '앱 화면 캡처', confidence: 0.9, security: 'internal' }) }], stop_reason: 'end_turn' });
     const upIn = async (name, folder) => {
