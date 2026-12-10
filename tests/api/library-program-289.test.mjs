@@ -13,10 +13,10 @@ before(async () => {
 });
 after(async () => { srv?.proc.kill(); fake?.server.close(); await sql?.end(); });
 
-async function up(c, name, extra = {}) {
+async function up(c, name, extra = {}, fin = {}) {
   const init = await c.ok('POST', '/api/library', { fileName: name, mimeType: 'text/plain', size: 4, folder: '', ...extra });
   await fetch(BASE + init.upload.url, { method: 'PUT', headers: init.upload.headers, body: Buffer.from('abcd') });
-  const done = await c.ok('POST', `/api/library/${init.id}/complete`, {});
+  const done = await c.ok('POST', `/api/library/${init.id}/complete`, fin);
   return { id: init.id, done };
 }
 const row = async (id) => (await sql`select title, folder, organize_status, organize_error, text_content, text_error, deleted_at, deleted_by from library_files where id = ${id}`)[0];
@@ -47,6 +47,24 @@ describe('#289 (나) 프로그램·시스템 파일은 AI 정리 안 함', () =>
       const { id, done } = await up(ctx.owner, name);
       assert.equal(done.skipped, undefined, name);
       assert.notEqual((await row(id)).organize_status, 'skipped', name);
+    }
+  });
+
+  test('#289-2 데스크톱 12/10 딸려 온 확장자(.rdlc·.installlog·.installstate·.dll_·.ex_) skipped · .xml·.wav 는 프로그램 폴더 표시(program)일 때만', async () => {
+    for (const name of ['Report.rdlc', 'setup.installlog', 'setup.installstate', 'core.dll_', 'run.ex_']) {
+      const { id, done } = await up(ctx.owner, name, { folder: 'USB2' });
+      assert.match(done.skipped ?? '', /프로그램·시스템 파일/, name);
+      assert.equal((await row(id)).organize_status, 'skipped', name);
+    }
+    for (const name of ['회의록.xml', '녹음.wav']) {
+      const { id, done } = await up(ctx.owner, name);
+      assert.equal(done.skipped, undefined, `${name}: 따로 올리면 문서`);
+      assert.notEqual((await row(id)).organize_status, 'skipped', name);
+    }
+    for (const name of ['app.config.xml', 'beep.wav']) {
+      const { id, done } = await up(ctx.owner, name, { folder: 'USB2' }, { program: true });
+      assert.match(done.skipped ?? '', /프로그램·시스템 파일/, `${name}: 프로그램 폴더 안`);
+      assert.equal((await row(id)).organize_status, 'skipped', name);
     }
   });
 });

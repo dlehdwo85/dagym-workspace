@@ -173,20 +173,33 @@ const PROGRAM_EXT = new Set([
   'log', 'pdb', 'db', 'sqlite', 'sqlite3', 'ldb', 'dmg', 'iso', 'img', 'exe', 'msi', 'msix', 'appx', 'dll', 'sys', 'drv', 'ocx', 'so', 'dylib',
   'bin', 'dat', 'tmp', 'temp', 'bak', 'old', 'cache', 'lock', 'config', 'ini', 'cfg', 'conf', 'manifest', 'plist', 'reg', 'inf', 'cat', 'mui', 'pak',
   'obj', 'o', 'a', 'lib', 'class', 'pyc', 'pyo', 'jar', 'gz', 'tgz', 'bz2', 'xz', 'etl', 'dmp', 'mdmp', 'crash', 'apk', 'ipa', 'deb', 'rpm', 'pkg', 'cab', 'nupkg', 'vsix', 'ds_store',
+  'rdlc', 'rdl', 'installlog', 'installstate', 'msp', 'mst', 'evtx', 'blf', 'trc', 'mdf', 'ldf', 'sdf', // #289-2 데스크톱 12/10 실제로 딸려 온 것
 ]);
-/** 프로그램·시스템 파일이면 그 확장자('log' 등), 아니면 null */
-export function programFile(name: string): string | null {
+/** #289-2 프로그램 폴더 안에 있을 때만 프로그램 파일로 보는 확장자 — 따로 있으면 문서·녹음일 수 있음 */
+const PROGRAM_CTX_EXT = new Set(['xml', 'wav', 'xsd', 'xsl', 'xslt', 'resx', 'json']);
+/** 프로그램·시스템 파일이면 그 확장자('log' 등), 아니면 null. inProgramFolder 면 .xml·.wav 등도 프로그램 파일로 봄 */
+export function programFile(name: string, inProgramFolder = false): string | null {
   const parts = name.toLowerCase().split('.');
   if (parts.length < 2) return null;
   parts.shift(); // 파일 이름 앞부분
   while (parts.length > 1 && /^\d+$/.test(parts[parts.length - 1])) parts.pop(); // app.log.1 → log
   const ext = parts[parts.length - 1];
-  return PROGRAM_EXT.has(ext) ? ext : null;
+  if (PROGRAM_EXT.has(ext) || /^[a-z0-9]{1,4}_$/.test(ext)) return ext; // .dll_ .ex_ = 설치용 압축 파일
+  return inProgramFolder && PROGRAM_CTX_EXT.has(ext) ? ext : null;
 }
-/** 확장자별 개수 한 줄 — '.log 258 · .pdb 3 · 그 밖 4' */
-export function programSummary(names: string[], top = 4) {
+/** #289-2 폴더째 올리기에서 뺄 파일 — 확실한 프로그램 파일 + 프로그램 파일이 3개 이상·절반 이상인 같은 폴더 안의 .xml·.wav 등. 같은 순서의 확장자('' = 문서) */
+export function programPicks(items: { name: string; dir: string }[]): string[] {
+  const by = new Map<string, { hard: number; total: number }>();
+  for (const x of items) { const s = by.get(x.dir) ?? { hard: 0, total: 0 }; s.total++; if (programFile(x.name)) s.hard++; by.set(x.dir, s); }
+  return items.map((x) => {
+    const s = by.get(x.dir)!;
+    return programFile(x.name, s.hard >= 3 && s.hard * 2 >= s.total) ?? '';
+  });
+}
+/** 확장자별 개수 한 줄 — '.log 258 · .pdb 3 · 그 밖 4' (확장자 목록을 받음) */
+export function programSummary(exts: string[], top = 4) {
   const m = new Map<string, number>();
-  for (const n of names) { const e = programFile(n); if (e) m.set(e, (m.get(e) ?? 0) + 1); }
+  for (const e of exts) if (e) m.set(e, (m.get(e) ?? 0) + 1);
   const s = [...m.entries()].sort((a, b) => b[1] - a[1]);
   const rest = s.slice(top).reduce((a, [, n]) => a + n, 0);
   return [...s.slice(0, top).map(([e, n]) => `.${e} ${n}`), rest ? `그 밖 ${rest}` : ''].filter(Boolean).join(' · ');

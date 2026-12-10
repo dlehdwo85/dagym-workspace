@@ -11,7 +11,7 @@ import { type Role } from '@/lib/types';
 import { Button, ErrorBox, Field, Modal, PageHeader, Skeleton, cx, fmtDateTime, inputCls, toast, AiMark, askConfirm } from '@/components/ui';
 import { isNativeApp } from '@/components/native';
 import { ItemShareSelect } from '@/components/ShareMode';
-import { COMPANY_ROOT_NAME, programFile, programSummary } from '@/lib/libraryKinds';
+import { COMPANY_ROOT_NAME, programPicks, programSummary } from '@/lib/libraryKinds';
 import { LockedVaultModal, NewVaultModal, VAULT_ID_RE, VaultNav, VaultView, useVaults, type LockedVault } from '@/components/LibraryVault';
 import { Popover } from '@/components/TaskQuick';
 import { LibFilterBar, LibSortHeader, NO_FILTER, SORT_OPTIONS, filterOn, filterQuery, fmtModified, kindLabel, parseSort, type LibFacets, type LibFilter, type Sort } from '@/components/libraryFilters';
@@ -310,26 +310,28 @@ export default function LibraryPage() {
     const tops = [...new Set(t.files.map((x) => x.dir.split('/')[0]).filter(Boolean))];
     const dest = `${rootName}${base ? ` / ${base}` : ''}`;
     // #289(데스크톱 12/10): 프로그램 폴더가 섞여 로그 등 문서가 아닌 파일이 수백 개 딸려 옴 — 올리기 전에 묻고 기본은 빼기
-    const progs = ok.filter((x) => programFile(x.file.name));
-    let left = ok;
+    const pick = programPicks(ok.map((x) => ({ name: x.file.name, dir: x.folder }))); // #289-2: 프로그램 폴더 안 .xml·.wav 도
+    const progs = pick.filter(Boolean);
+    let left: { file: File; folder: string; program?: boolean }[] = ok;
     if (progs.length) {
-      const sum = programSummary(progs.map((x) => x.file.name));
-      if (await askConfirm(`고른 폴더 안에 문서·사진·영상이 아닌 프로그램·시스템 파일이 ${progs.length.toLocaleString('ko-KR')}개 있습니다(${sum}).\n이 파일은 빼고 올릴까요?`, { title: '문서가 아닌 파일', ok: '빼고 올리기' })) left = ok.filter((x) => !programFile(x.file.name));
+      const sum = programSummary(progs);
+      if (await askConfirm(`고른 폴더 안에 문서·사진·영상이 아닌 프로그램·시스템 파일이 ${progs.length.toLocaleString('ko-KR')}개 있습니다(${sum}).\n이 파일은 빼고 올릴까요?`, { title: '문서가 아닌 파일', ok: '빼고 올리기' })) left = ok.filter((_, i) => !pick[i]);
       else if (!(await askConfirm(`프로그램·시스템 파일 ${progs.length.toLocaleString('ko-KR')}개까지 모두 올릴까요? (이 파일들은 AI 정리를 하지 않습니다)`, { title: '모두 올리기', ok: '모두 올리기' }))) return;
+      else left = ok.map((x, i) => (pick[i] ? { ...x, program: true } : x));
       if (!left.length) { toast.info(`올릴 문서가 없습니다 — 프로그램·시스템 파일 ${progs.length}개는 뺐습니다`); return; }
     }
     const progOut = ok.length - left.length;
     if (left.length > PICK_MAX && !(await askConfirm(`"${tops.join('", "') || '고른 폴더'}" 안 파일 ${left.length.toLocaleString('ko-KR')}개를 "${dest}" 아래에 폴더 구조 그대로 올립니다${t.junk ? `(빈 파일·임시 파일 ${t.junk}개는 건너뜀)` : ''}. 시간이 걸리니 끝날 때까지 이 화면을 닫지 마세요. 계속할까요?`, { title: '폴더째 올리기', ok: '올리기' }))) return;
     await runUpload(left, base, { tree: true, junk: t.junk, progOut, fails, open: tops.length === 1 ? [base, tops[0]].filter(Boolean).join('/') : base });
   }
-  async function runUpload(list: { file: File; folder: string }[], folder: string, tree?: { tree: true; junk: number; progOut?: number; fails: { name: string; reason: string }[]; open: string }) {
+  async function runUpload(list: { file: File; folder: string; program?: boolean }[], folder: string, tree?: { tree: true; junk: number; progOut?: number; fails: { name: string; reason: string }[]; open: string }) {
     setProg(list.map((x) => ({ name: tree ? `${x.folder}/${x.file.name}` : x.file.name, pct: 0 })));
     const upd = (i: number, patch: Partial<{ pct: number; error: string; note: string; onOpen: () => void }>) => setProg((x) => x.map((y, j) => (j === i ? { ...y, ...patch } : y)));
     let ok = 0, dup = 0, stopped = 0;
     stopRef.current = false; setRunning(list.length > 1 ? 'on' : '');
     const fails = [...(tree?.fails ?? [])];
     const went: Record<string, number> = {}; // V14 32-보정: 여러 개면 "5개 정리: 근로계약 3 · 업무 보고 2"
-    for (const [n, { file, folder: to }] of list.entries()) {
+    for (const [n, { file, folder: to, program }] of list.entries()) {
       if (stopRef.current) { // #289 [멈추기]
         stopped = list.length - n;
         for (let k = n; k < list.length; k++) upd(k, { error: '멈춤(멈추기 누름)' });
@@ -350,7 +352,7 @@ export default function LibraryPage() {
         await putFile(r.upload, file, (pct) => upd(n, { pct }));
         setBusy(`${list.length > 1 ? `${n + 1}/${list.length} ` : ''}${file.name} AI 정리 중…`);
         const frames = (await shots) ?? [];
-        const c = await api(`/api/library/${r.id}/complete`, { body: frames.length ? { frames } : {} });
+        const c = await api(`/api/library/${r.id}/complete`, { body: { ...(frames.length ? { frames } : {}), ...(program ? { program: true } : {}) } }); // #289-2 프로그램 폴더 안 .xml 등
         setRecent((s) => new Set(s).add(r.id));
         const dest = c.organized?.folder ?? to;
         const open = () => { setQ(''); setReview(false); setCur(dest); history.replaceState(null, '', `/library?folder=${encodeURIComponent(dest)}&file=${r.id}${curRoot !== 'company' ? `&root=${curRoot}` : ''}`); };

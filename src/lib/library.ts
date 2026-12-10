@@ -531,7 +531,7 @@ async function assertManageFile(u: SessionUser, f: { created_by?: string | null;
   throw forbidden('이 부서·팀 구성원이나 관리자만 정리할 수 있습니다');
 }
 
-export async function completeLibraryFile(u: SessionUser, id: string, uploadId?: string, frames?: string[]) {
+export async function completeLibraryFile(u: SessionUser, id: string, uploadId?: string, frames?: string[], inProgramFolder?: boolean) {
   const f = await loadLibraryFile(u, id);
   if (f.created_by !== u.id) throw forbidden();
   if (f.upload_status === 'ready') return { ok: true, id };
@@ -539,7 +539,7 @@ export async function completeLibraryFile(u: SessionUser, id: string, uploadId?:
   const size = await objectSize(f.storage_key);
   if (size === null) throw badRequest('업로드된 파일을 찾을 수 없습니다. 다시 올려 주세요.');
   // #1128: 50MB 넘는 파일은 글을 뽑지 않음(보관·내려받기만) — 2GB 까지 올릴 수 있게 되어 서버가 통째로 읽지 않게
-  const prog = programFile(f.file_name); // #289 프로그램·시스템 파일(로그 등) — 글 읽기·AI 정리 건너뜀
+  const prog = programFile(f.file_name, !!inProgramFolder); // #289 프로그램·시스템 파일(로그 등) — 글 읽기·AI 정리 건너뜀
   const tx = prog ? { text: null, error: PROGRAM_NOTE } : size > CONTENT_READ_MAX ? { text: null, error: BIG_FILE_NOTE } : await getObject(f.storage_key).then((b) => extractTextResult(b, f.file_name, f.mime_type)).catch((e) => ({ text: null, error: `파일 읽기 실패: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) })); // V14 32: HWP·HWPX·PDF 본문도
   await db()`update library_files set upload_status = 'ready', size_bytes = ${size}, text_content = ${tx.text}, text_error = ${tx.error}, text_tried_at = now(), updated_at = now() where id = ${id}`;
   // V13 3번: 올리자마자 자동 정리(AI, 한도 소진·AI 꺼짐이면 파일명 규칙). 정리 실패는 올리기 성공에 영향 없음

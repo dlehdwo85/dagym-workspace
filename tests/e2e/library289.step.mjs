@@ -16,9 +16,12 @@ export async function library289({ owner, sql, BASE, FAKE, SHOTS }) {
   for (const n of ['E2E289 a.log', 'E2E289 b.log', 'E2E289 c.log.1']) await writeFile(path.join(top, 'USB', 'logs', n), `log ${n}`);
   await writeFile(path.join(top, 'USB', 'E2E289 driver.pdb'), 'pdb');
   await writeFile(path.join(top, 'USB', 'E2E289 setup.ini'), 'ini');
+  // #289-2: 로그 폴더 안 .xml 은 빼고, 문서 옆 .xml 은 올림
+  await writeFile(path.join(top, 'USB', 'logs', 'E2E289 settings.xml'), '<a/>');
+  await writeFile(path.join(top, 'E2E289 notes.xml'), '<n/>');
 
   await owner.setViewportSize({ width: 1366, height: 900 });
-  await ctl({ anthropicReset: true, anthropicQueue: [stay(), stay()] });
+  await ctl({ anthropicReset: true, anthropicQueue: [stay(), stay(), stay()] });
   await owner.goto(BASE + '/library');
   await owner.locator('[data-testid="library-list"], [data-testid="library-empty"]').first().waitFor();
   await owner.getByTestId('library-upload-dir').waitFor();
@@ -27,30 +30,30 @@ export async function library289({ owner, sql, BASE, FAKE, SHOTS }) {
   await owner.getByTestId('library-dir').setInputFiles(top);
   const msg = owner.getByTestId('confirm-message'); await msg.waitFor({ timeout: 30_000 });
   const m = await msg.innerText();
-  assert.match(m, /프로그램·시스템 파일이 5개/, m);
+  assert.match(m, /프로그램·시스템 파일이 6개/, m);
   assert.match(m, /\.log 3/, m);
   assert.equal(await owner.getByTestId('confirm-ok').innerText(), '빼고 올리기');
   await owner.screenshot({ path: `${SHOTS}/289-program-confirm.png` });
   await owner.getByTestId('confirm-ok').click();
   const res = owner.getByTestId('library-tree-result'); await res.waitFor({ timeout: 90_000 });
   const txt = await res.innerText();
-  assert.match(txt, /2개 올림/, txt); assert.match(txt, /5개 뺌\(프로그램·시스템 파일\)/, txt);
+  assert.match(txt, /3개 올림/, txt); assert.match(txt, /6개 뺌\(프로그램·시스템 파일\)/, txt);
   const got = (await sql`select file_name from library_files where file_name like 'E2E289 %' and deleted_at is null order by 1`).map((r) => r.file_name);
-  assert.deepEqual(got, ['E2E289 memo.txt', 'E2E289 report.txt'], '문서만 올라감');
+  assert.deepEqual(got, ['E2E289 memo.txt', 'E2E289 notes.xml', 'E2E289 report.txt'], '문서만 올라감(문서 옆 .xml 포함)');
 
   // 모두 올리기를 고르면 프로그램 파일도 올라가되 AI 정리 안 함(organize_status skipped)
   await owner.getByTestId('library-tree-result').locator('button').click();
   await sql`update library_files set deleted_at = now() where file_name like 'E2E289 %' and deleted_at is null`;
-  await ctl({ anthropicReset: true, anthropicQueue: [stay(), stay()] });
+  await ctl({ anthropicReset: true, anthropicQueue: [stay(), stay(), stay()] });
   await owner.getByTestId('library-dir').setInputFiles(top);
   await owner.getByTestId('confirm-cancel').click();
   await owner.getByTestId('confirm-ok').waitFor(); assert.equal(await owner.getByTestId('confirm-ok').innerText(), '모두 올리기');
   await owner.getByTestId('confirm-ok').click();
   const res2 = owner.getByTestId('library-tree-result'); await res2.waitFor({ timeout: 90_000 });
-  assert.match(await res2.innerText(), /7개 올림/);
+  assert.match(await res2.innerText(), /9개 올림/);
   const st = Object.fromEntries((await sql`select file_name, organize_status from library_files where file_name like 'E2E289 %' and deleted_at is null`).map((r) => [r.file_name, r.organize_status]));
-  for (const n of ['E2E289 a.log', 'E2E289 c.log.1', 'E2E289 driver.pdb', 'E2E289 setup.ini']) assert.equal(st[n], 'skipped', n);
-  assert.notEqual(st['E2E289 memo.txt'], 'skipped');
+  for (const n of ['E2E289 a.log', 'E2E289 c.log.1', 'E2E289 driver.pdb', 'E2E289 setup.ini', 'E2E289 settings.xml']) assert.equal(st[n], 'skipped', n);
+  assert.notEqual(st['E2E289 memo.txt'], 'skipped'); assert.notEqual(st['E2E289 notes.xml'], 'skipped');
 
   // (다) 폴더째 지우기: 'E2E-branch-289' 폴더 → 비어 있지 않음 → 모두 지우기 → [되돌리기]
   await owner.getByTestId('library-tree-result').locator('button').click();
@@ -60,13 +63,13 @@ export async function library289({ owner, sql, BASE, FAKE, SHOTS }) {
   owner.once('dialog', (d) => d.accept()); // 첫 확인("폴더를 지울까요?")은 브라우저 confirm
   await owner.getByTestId('folder-delete').click();
   await owner.getByTestId('confirm-message').waitFor({ timeout: 15_000 });
-  assert.match(await owner.getByTestId('confirm-message').innerText(), /자료가 7개 있습니다/);
+  assert.match(await owner.getByTestId('confirm-message').innerText(), /자료가 9개 있습니다/);
   await owner.getByTestId('confirm-ok').click();
-  await owner.getByText(/폴더와 자료 7개를 지웠습니다/).waitFor({ timeout: 30_000 });
+  await owner.getByText(/폴더와 자료 9개를 지웠습니다/).waitFor({ timeout: 30_000 });
   assert.equal((await sql`select count(*)::int n from library_files where file_name like 'E2E289 %' and deleted_at is null`)[0].n, 0);
-  await owner.getByTestId('toast').filter({ hasText: '폴더와 자료 7개를 지웠습니다' }).getByRole('button', { name: '되돌리기' }).click();
-  await owner.getByText(/7개를 되살렸습니다/).waitFor({ timeout: 30_000 });
-  assert.equal((await sql`select count(*)::int n from library_files where file_name like 'E2E289 %' and deleted_at is null`)[0].n, 7);
+  await owner.getByTestId('toast').filter({ hasText: '폴더와 자료 9개를 지웠습니다' }).getByRole('button', { name: '되돌리기' }).click();
+  await owner.getByText(/9개를 되살렸습니다/).waitFor({ timeout: 30_000 });
+  assert.equal((await sql`select count(*)::int n from library_files where file_name like 'E2E289 %' and deleted_at is null`)[0].n, 9);
 
   // (라) [멈추기]: 첫 파일 AI 정리를 늦게 → 그 사이 멈추기 → 나머지는 '멈춤'
   await sql`update library_files set deleted_at = now() where file_name like 'E2E289 %' and deleted_at is null`;
