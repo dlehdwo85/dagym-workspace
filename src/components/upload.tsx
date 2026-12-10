@@ -6,6 +6,55 @@ import { useApi } from './client';
 /** 379차 #1003(대표 11/07 '아이폰 사진 한 번에 100장 이상'): 한 번에 고르는 최대 개수 — 메신저(CHAT_FILES_MAX 200, 213차)와 같게 업무 첨부·자료실·마케팅 자료 요청도 200 */
 export const PICK_MAX = 200;
 
+/** #284 폴더째 올리기 — 올리지 않는 파일: 빈 파일 · 윈도우/맥이 만드는 숨은 파일 · 오피스 임시 파일(~$) */
+export const junkFile = (f: { name: string; size: number }) => f.size === 0 || /^(thumbs\.db|desktop\.ini|\.ds_store)$/i.test(f.name) || /^(~\$|\._)/.test(f.name);
+const junkDir = (name: string) => name.startsWith('.') || name === '__MACOSX';
+/** 폴더 안 파일 하나 — dir = 고른·놓은 폴더 이름부터의 경로(예: '견적/2026'), 낱개 파일이면 '' */
+export type PickedFile = { file: File; dir: string };
+export type PickedTree = { files: PickedFile[]; junk: number; failed: { name: string; reason: string }[] };
+/**
+ * 끌어 놓은 것에 폴더가 하나라도 있으면 안의 파일을 하위 폴더까지 모두 경로와 함께 읽는다(폴더가 없으면 null — 예전처럼 낱개로).
+ * webkitGetAsEntry 는 drop 처리 중에만 쓸 수 있어 여기서 바로 부른다.
+ */
+export function droppedTree(dt: DataTransfer): Promise<PickedTree> | null {
+  const items = Array.from(dt.items ?? []).filter((i) => i.kind === 'file');
+  const entries = items.map((i) => (typeof i.webkitGetAsEntry === 'function' ? i.webkitGetAsEntry() : null));
+  if (!entries.some((e) => e?.isDirectory)) return null;
+  const loose = items.map((i, k) => (entries[k] ? null : i.getAsFile()));
+  return (async () => {
+    const out: PickedTree = { files: [], junk: 0, failed: [] };
+    const add = (f: File, dir: string) => { if (junkFile(f)) out.junk++; else out.files.push({ file: f, dir }); };
+    const walk = async (e: FileSystemEntry, dir: string): Promise<void> => {
+      if (e.isFile) {
+        try { add(await new Promise<File>((res, rej) => (e as FileSystemFileEntry).file(res, rej)), dir); }
+        catch { out.failed.push({ name: dir ? `${dir}/${e.name}` : e.name, reason: '파일을 읽지 못함' }); }
+        return;
+      }
+      if (!e.isDirectory) return;
+      if (junkDir(e.name)) { out.junk++; return; }
+      const sub = dir ? `${dir}/${e.name}` : e.name;
+      const r = (e as FileSystemDirectoryEntry).createReader();
+      for (;;) { // readEntries 는 한 번에 100개 안팎씩 — 빈 묶음이 올 때까지
+        let batch: FileSystemEntry[];
+        try { batch = await new Promise<FileSystemEntry[]>((res, rej) => r.readEntries(res, rej)); } catch { out.failed.push({ name: sub, reason: '폴더를 읽지 못함' }); break; }
+        if (!batch.length) break;
+        for (const c of batch) await walk(c, sub);
+      }
+    };
+    for (const [k, e] of entries.entries()) { if (e) await walk(e, ''); else if (loose[k]) add(loose[k]!, ''); }
+    return out;
+  })();
+}
+/** [폴더 올리기](webkitdirectory)로 고른 파일 — webkitRelativePath '폴더/하위/파일' 에서 경로를 뗀다 */
+export function pickedTree(list: FileList | null): PickedTree {
+  const out: PickedTree = { files: [], junk: 0, failed: [] };
+  for (const f of Array.from(list ?? [])) {
+    const parts = (f.webkitRelativePath || f.name).split('/'); parts.pop();
+    if (junkFile(f) || parts.some(junkDir)) out.junk++; else out.files.push({ file: f, dir: parts.join('/') });
+  }
+  return out;
+}
+
 /**
  * V12 9번: 업로드 공통 — 진행률(%) + 실패 원인을 사람이 알 수 있는 말로.
  * presigned PUT(R2·S3) 은 브라우저가 저장소로 바로 보내므로, 저장소 CORS·네트워크 문제는 status 0 으로만 보인다.
@@ -90,19 +139,26 @@ export function acceptOk(f: File, accept?: string) {
  * #1122(대표 11/22 '계약서 끌어다 놓기가 안 됨'): accept 를 주면 형식을 확인('이 형식은 올릴 수 없습니다 — acceptLabel'),
  * onFile(하나만)에 여러 개를 놓으면 첫 번째만 + 안내.
  */
-export function DropZone({ onFiles, onFile, accept, acceptLabel, children, className, label = '여기에 놓으면 올라갑니다', disabled, testid }: {
+export function DropZone({ onFiles, onFile, onTree, accept, acceptLabel, children, className, label = '여기에 놓으면 올라갑니다', disabled, testid }: {
   onFiles?: (f: FileList) => void; onFile?: (f: File) => void; accept?: string; acceptLabel?: string;
+  /** #284 폴더를 놓으면 안의 파일을 경로와 함께(자료실) — 없으면 폴더는 예전처럼 거른다 */
+  onTree?: (t: Promise<PickedTree>) => void;
   children: ReactNode; className?: string; label?: string; disabled?: boolean; testid?: string;
 }) {
   const [over, setOver] = useState(0);
   const has = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
   const dropped = (fl: FileList) => {
-    const all = Array.from(fl); const ok = all.filter((f) => acceptOk(f, accept));
+    // #284: 폴더(브라우저가 크기 0·형식 없는 항목으로 넘김)는 올릴 수 없다는 알 수 없는 오류 대신 쉬운 안내
+    const dirs = Array.from(fl).filter((f) => f.size === 0 && !f.type && !/\.[a-z0-9]{1,8}$/i.test(f.name));
+    const all = Array.from(fl).filter((f) => !dirs.includes(f));
+    if (dirs.length) toast.info(all.length ? `폴더 ${dirs.length}개는 뺐습니다 — 폴더째 올리기는 자료실에서 됩니다` : '폴더는 여기에 올릴 수 없습니다 — 파일을 골라 주세요');
+    if (!all.length) return;
+    const ok = all.filter((f) => acceptOk(f, accept));
     if (!ok.length) { toast.error(`이 형식은 올릴 수 없습니다${acceptLabel ? ` — ${acceptLabel}` : ''}`); return; }
     if (ok.length < all.length) toast.info(`올릴 수 없는 형식 ${all.length - ok.length}개는 뺐습니다${acceptLabel ? ` (${acceptLabel})` : ''}`);
     if (onFile) { if (ok.length > 1) toast.info('파일은 하나만 올릴 수 있어 첫 번째 파일만 올립니다'); onFile(ok[0]); return; }
     if (!onFiles) return;
-    if (ok.length === all.length) { onFiles(fl); return; }
+    if (ok.length === all.length && !dirs.length) { onFiles(fl); return; }
     const dt = new DataTransfer(); ok.forEach((f) => dt.items.add(f)); onFiles(dt.files);
   };
   return (
@@ -111,7 +167,12 @@ export function DropZone({ onFiles, onFile, accept, acceptLabel, children, class
       onDragEnter={(e) => { if (disabled || !has(e)) return; e.preventDefault(); e.stopPropagation(); setOver((n) => n + 1); }}
       onDragOver={(e) => { if (disabled || !has(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; }}
       onDragLeave={(e) => { if (disabled || !has(e)) return; e.stopPropagation(); setOver((n) => Math.max(0, n - 1)); }}
-      onDrop={(e) => { if (disabled || !has(e)) return; e.preventDefault(); e.stopPropagation(); setOver(0); if (e.dataTransfer.files?.length) dropped(e.dataTransfer.files); }}>
+      onDrop={(e) => {
+        if (disabled || !has(e)) return; e.preventDefault(); e.stopPropagation(); setOver(0);
+        const tree = onTree ? droppedTree(e.dataTransfer) : null;
+        if (tree) { onTree!(tree); return; }
+        if (e.dataTransfer.files?.length) dropped(e.dataTransfer.files);
+      }}>
       {children}
       {over > 0 && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-card border-2 border-dashed border-accent-500 bg-accent-50/90 text-sm font-semibold text-accent-700">

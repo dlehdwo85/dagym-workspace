@@ -3,12 +3,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { MediaFull, MediaThumb } from '@/components/MediaView';
 import { useBackClose } from '@/components/backClose';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, BookmarkMinus, BookmarkPlus, Building2, Check, ChevronDown, ChevronRight, Download, ExternalLink, FilePenLine, FileSpreadsheet, FileText, Folder, FolderCheck, FolderInput, FolderPlus, FolderSymlink, FolderTree, Image as ImageIcon, LayoutGrid, Library, List, Loader2, Lock, MoreHorizontal, Pencil, Search, ShieldAlert, Trash2, Undo2, Upload, User, Users, X } from 'lucide-react';
+import { ArrowLeft, BookmarkMinus, BookmarkPlus, Building2, Check, ChevronDown, ChevronRight, Download, ExternalLink, FilePenLine, FileSpreadsheet, FileText, Folder, FolderCheck, FolderInput, FolderPlus, FolderSymlink, FolderTree, FolderUp, Image as ImageIcon, LayoutGrid, Library, List, Loader2, Lock, MoreHorizontal, Pencil, Search, ShieldAlert, Trash2, Undo2, Upload, User, Users, X } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { useSession, useTerms } from '@/components/session';
-import { DropZone, PICK_MAX, UploadProgress, fileHash, putFile } from '@/components/upload';
+import { DropZone, PICK_MAX, UploadProgress, droppedTree, fileHash, pickedTree, putFile, type PickedTree } from '@/components/upload';
 import { type Role } from '@/lib/types';
-import { Button, ErrorBox, Field, Modal, PageHeader, Skeleton, cx, fmtDateTime, inputCls, toast, AiMark } from '@/components/ui';
+import { Button, ErrorBox, Field, Modal, PageHeader, Skeleton, cx, fmtDateTime, inputCls, toast, AiMark, askConfirm } from '@/components/ui';
+import { isNativeApp } from '@/components/native';
 import { ItemShareSelect } from '@/components/ShareMode';
 import { COMPANY_ROOT_NAME } from '@/lib/libraryKinds';
 import { LockedVaultModal, NewVaultModal, VAULT_ID_RE, VaultNav, VaultView, useVaults, type LockedVault } from '@/components/LibraryVault';
@@ -192,6 +193,10 @@ export default function LibraryPage() {
   const [preview, setPreview] = useState<any[] | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const dirRef = useRef<HTMLInputElement>(null); // #284 [폴더 올리기]
+  const [treeResult, setTreeResult] = useState('');
+  const [native, setNative] = useState(true); // 앱(휴대폰)에서는 [폴더 올리기]를 숨김 — 첫 그림은 숨긴 채로
+  useEffect(() => { setNative(isNativeApp()); }, []);
   // #615 ②(대표 10/25 '파일 상세에서 뒤로가기 단추가 없어 헤맴'): 사진·영상은 새 탭 대신 앱 안 보기창 — [← 목록]·뒤로가기로 닫히고, 목록의 폴더·스크롤·강조는 그대로
   const [viewer, setViewer] = useState<F | null>(null);
   useBackClose(!!viewer, () => setViewer(null), ['file', viewer?.id ?? '']);
@@ -264,44 +269,89 @@ export default function LibraryPage() {
   const moveTeams: { id: string; path: string }[] = roots.some((r) => r.kind === 'team') ? roots.filter((r) => r.kind === 'team' && r.write).map((r) => ({ id: r.id!, path: r.path })) : (data?.myTeams ?? []).map((t) => ({ id: t.id, path: t.name }));
   async function upload(list0: FileList | File[] | null, folder = cur) {
     if (!list0 || !list0.length) return;
-    const all = Array.from(list0); const list = all.slice(0, PICK_MAX); // 379차 #1003: 한 번에 200개(메신저와 같게)
+    // #284: 빈 파일·폴더(브라우저가 크기 0 항목으로 넘김)는 서버의 알 수 없는 거절 대신 여기서 빼고 알림
+    const all0 = Array.from(list0); const all = all0.filter((f) => f.size > 0);
+    if (all.length < all0.length) toast.info(`빈 파일·폴더 ${all0.length - all.length}개는 뺐습니다 — 폴더째 올리려면 폴더를 끌어 놓거나 [폴더 올리기]를 쓰세요`);
+    if (!all.length) return;
+    const list = all.slice(0, PICK_MAX); // 379차 #1003: 한 번에 200개(메신저와 같게)
     if (all.length > list.length) toast.info(`한 번에 ${PICK_MAX}개까지 올립니다 — 나머지 ${all.length - list.length}개는 다시 골라 주세요`);
-    setProg(list.map((f) => ({ name: f.name, pct: 0 })));
+    await runUpload(list.map((file) => ({ file, folder })), folder);
+  }
+  /** #284 폴더째 올리기 — 놓은·연 폴더 아래에 고른 폴더 이름과 하위 구조를 그대로. 같은 파일은 묻지 않고 건너뜀, 끝에 한 줄 결과 */
+  async function uploadTree(t0: Promise<PickedTree> | PickedTree, base = cur) {
+    setBusy('폴더 읽는 중…');
+    let t: PickedTree;
+    try { t = await t0; } catch (e: any) { setBusy(''); toast.error(`폴더를 읽지 못했습니다 — ${e?.message ?? '이유 모름'}`); return; }
+    setBusy(''); if (dirRef.current) dirRef.current.value = '';
+    const items = t.files.map(({ file, dir }) => ({ file, folder: [base, dir].filter(Boolean).join('/') }));
+    const tooLong = items.filter((x) => x.folder.length > 200);
+    const ok = items.filter((x) => x.folder.length <= 200);
+    const fails = [...t.failed, ...tooLong.map((x) => ({ name: `${x.folder}/${x.file.name}`, reason: '폴더 경로가 너무 김(200자)' }))];
+    if (!ok.length) { toast.error(`올릴 파일이 없습니다${t.junk ? ` — 빈 파일·임시 파일 ${t.junk}개는 건너뜀` : ''}${fails.length ? ` · ${fails.length}개 실패(${fails[0].reason})` : ''}`); return; }
+    const tops = [...new Set(t.files.map((x) => x.dir.split('/')[0]).filter(Boolean))];
+    const dest = `${rootName}${base ? ` / ${base}` : ''}`;
+    if (ok.length > PICK_MAX && !(await askConfirm(`"${tops.join('", "') || '고른 폴더'}" 안 파일 ${ok.length.toLocaleString('ko-KR')}개를 "${dest}" 아래에 폴더 구조 그대로 올립니다${t.junk ? `(빈 파일·임시 파일 ${t.junk}개는 건너뜀)` : ''}. 시간이 걸리니 끝날 때까지 이 화면을 닫지 마세요. 계속할까요?`, { title: '폴더째 올리기', ok: '올리기' }))) return;
+    await runUpload(ok, base, { tree: true, junk: t.junk, fails, open: tops.length === 1 ? [base, tops[0]].filter(Boolean).join('/') : base });
+  }
+  async function runUpload(list: { file: File; folder: string }[], folder: string, tree?: { tree: true; junk: number; fails: { name: string; reason: string }[]; open: string }) {
+    setProg(list.map((x) => ({ name: tree ? `${x.folder}/${x.file.name}` : x.file.name, pct: 0 })));
     const upd = (i: number, patch: Partial<{ pct: number; error: string; note: string; onOpen: () => void }>) => setProg((x) => x.map((y, j) => (j === i ? { ...y, ...patch } : y)));
-    let ok = 0;
+    let ok = 0, dup = 0;
+    const fails = [...(tree?.fails ?? [])];
     const went: Record<string, number> = {}; // V14 32-보정: 여러 개면 "5개 정리: 근로계약 3 · 업무 보고 2"
-    for (const [n, file] of list.entries()) {
+    for (const [n, { file, folder: to }] of list.entries()) {
       setBusy(`${list.length > 1 ? `${n + 1}/${list.length} ` : ''}${file.name} 올리는 중…`);
       try {
-        const meta = { fileName: file.name, mimeType: file.type || 'application/octet-stream', size: file.size, folder, contentHash: await fileHash(file), space: libSpace === 'all' ? 'work' : libSpace, ...scopeBody };
+        const meta = { fileName: file.name, mimeType: file.type || 'application/octet-stream', size: file.size, folder: to, contentHash: await fileHash(file), space: libSpace === 'all' ? 'work' : libSpace, ...scopeBody };
+        let skipped = false;
         const r = await api('/api/library', { body: meta }).catch(async (e: any) => {
+          if (e.code === 'duplicate' && tree) { skipped = true; return null; } // #284 폴더째: 같은 내용 파일은 묻지 않고 건너뜀
           if (e.code !== 'duplicate' || !confirm(`${e.message}\n그래도 한 번 더 올릴까요?`)) throw e;
           return api('/api/library', { body: { ...meta, allowDuplicate: true } });
         });
+        if (skipped || !r) { dup++; upd(n, { pct: 100, note: '이미 있음 — 건너뜀' }); continue; }
         // 210차 #619: 영상은 장면 사진 2장(처음 쪽·가운데)으로 무엇을 찍었는지 보고 정리 — 올리는 동안 뽑음, 영상 자체는 AI 에 안 보냄
         const shots = /^video\//.test(file.type) ? import('@/components/videoDigest').then((m) => m.twoFrames(file)).catch(() => [] as string[]) : null;
         await putFile(r.upload, file, (pct) => upd(n, { pct }));
-        setBusy(`${file.name} AI 정리 중…`);
+        setBusy(`${list.length > 1 ? `${n + 1}/${list.length} ` : ''}${file.name} AI 정리 중…`);
         const frames = (await shots) ?? [];
         const c = await api(`/api/library/${r.id}/complete`, { body: frames.length ? { frames } : {} });
         setRecent((s) => new Set(s).add(r.id));
-        const dest = c.organized?.folder ?? folder;
+        const dest = c.organized?.folder ?? to;
         const open = () => { setQ(''); setReview(false); setCur(dest); history.replaceState(null, '', `/library?folder=${encodeURIComponent(dest)}&file=${r.id}${curRoot !== 'company' ? `&root=${curRoot}` : ''}`); };
         if (c.organized?.by === 'ai' && c.organized?.note) { // #166: 확신 낮음·사진이 문서 폴더 등 — 옮기지 않았거나 확인 필요
           upd(n, { pct: 100, note: `${dest || '최상위'}에 둠 · 확인 필요 — ${c.organized.note}${c.organized.suggestFolder ? ` (AI 제안: ${c.organized.suggestFolder})` : ''}`, onOpen: open });
           if (list.length === 1) toast.info(`${file.name}: ${c.organized.note} — '정리 필요'에서 확인하세요`);
-        } else if (c.organized?.by === 'ai') {
+        } else if (c.organized?.by === 'ai' && !tree) {
           went[dest || '최상위'] = (went[dest || '최상위'] ?? 0) + 1;
           if (list.length === 1) toast.ok(`${file.name} → ${dest || '최상위'} 으로 정리했어요`, { label: '열기', run: open });
           upd(n, { pct: 100, note: `→ ${dest || '최상위'} 으로 정리했어요`, onOpen: open });
         } else {
-          if (c.organized?.error) toast.error(`AI 정리 못 함 — ${c.organized.error} (파일명 규칙으로 정리)`);
+          if (c.organized?.error && !tree) toast.error(`AI 정리 못 함 — ${c.organized.error} (파일명 규칙으로 정리)`);
           upd(n, { pct: 100, note: c.organized?.error ? undefined : `→ ${dest || '최상위'}` });
         }
         ok++;
-      } catch (e: any) { upd(n, { error: e.message }); toast.error(`${file.name}: ${e.message}`); }
+      } catch (e: any) {
+        upd(n, { error: e.message });
+        if (!tree) { toast.error(`${file.name}: ${e.message}`); continue; }
+        fails.push({ name: `${to}/${file.name}`, reason: e.message });
+        if (e.status === 403 || e.status === 401) { // 권한 없음(회사 전체 뿌리 등) — 나머지도 같으니 멈춤
+          for (let k = n + 1; k < list.length; k++) upd(k, { error: '멈춤' });
+          fails.push(...list.slice(n + 1).map((x) => ({ name: `${x.folder}/${x.file.name}`, reason: '멈춤' })));
+          break;
+        }
+      }
     }
     setBusy(''); if (fileRef.current) fileRef.current.value = '';
+    if (tree) {
+      const reasons = [...new Set(fails.filter((f) => f.reason !== '멈춤').map((f) => f.reason))];
+      const msg = [`${ok}개 올림`, dup && `${dup}개 이미 있음`, tree.junk && `${tree.junk}개 건너뜀(빈 파일·임시 파일)`, fails.length && `${fails.length}개 실패(${reasons.slice(0, 2).join(' · ') || '이유 모름'})`].filter(Boolean).join(' · ');
+      const openIt = { label: '열기', run: () => { setQ(''); setReview(false); setCur(tree.open); } };
+      if (fails.length) toast.error(msg); else toast.ok(msg, ok ? openIt : undefined);
+      setTreeResult(msg);
+      if (!fails.length) setTimeout(() => setProg([]), 8000);
+      reload(); return;
+    }
     const kinds = Object.entries(went).sort((a, b) => b[1] - a[1]);
     if (list.length > 1 && kinds.length) toast.ok(`${ok}개 정리: ${kinds.slice(0, 4).map(([k, n]) => `${nameOf(k)} ${n}`).join(' · ')}`, { label: '열기', run: () => { setQ(''); setReview(false); setCur(kinds[0][0] === '최상위' ? '' : kinds[0][0]); } });
     else if (ok && list.length > 1) toast.ok(`${ok}개 올렸습니다${folder ? ` — ${folder}` : ''}`);
@@ -324,7 +374,11 @@ export default function LibraryPage() {
       delete (e.currentTarget as HTMLElement).dataset.over;
       const ids = e.dataTransfer.getData(DRAG);
       if (ids) { e.preventDefault(); e.stopPropagation(); if (tidy) move(JSON.parse(ids), folder); return; }
-      if (e.dataTransfer.files?.length) { e.preventDefault(); e.stopPropagation(); upload(e.dataTransfer.files, folder); } // 폴더 위에 놓으면 그 폴더에 고정
+      if (e.dataTransfer.files?.length) {
+        e.preventDefault(); e.stopPropagation();
+        const tree = canUpload ? droppedTree(e.dataTransfer) : null; // #284 폴더를 놓으면 그 폴더 아래에 구조 그대로
+        if (tree) uploadTree(tree, folder); else upload(e.dataTransfer.files, folder); // 폴더 위에 놓으면 그 폴더에 고정
+      }
     },
   });
   const dragFile = (f: F) => (e: React.DragEvent) => {
@@ -499,6 +553,7 @@ export default function LibraryPage() {
           {canUpload && manage && !vaultOn && admin && <Button variant="secondary" onClick={previewAll} disabled={!!allBusy} data-testid="library-organize-all">{allBusy ? <><Loader2 className="animate-spin" />{allBusy}</> : <><FolderTree />전체 정리<AiMark /></>}</Button>}
           {canUpload && tidy && !vaultOn && <Button variant="secondary" onClick={() => setDlg({ kind: 'doc', value: '' })} data-testid="library-new-doc"><FilePenLine />새 문서</Button>}
           {canUpload && !vaultOn && <Button onClick={() => fileRef.current?.click()} disabled={!!busy} data-testid="library-upload">{busy ? <Loader2 className="animate-spin" /> : <Upload />}올리기</Button>}
+          {canUpload && !vaultOn && !native && <Button variant="secondary" className="hidden md:inline-flex" onClick={() => dirRef.current?.click()} disabled={!!busy} data-testid="library-upload-dir"><FolderUp />폴더 올리기</Button>}
         </>} />
       {(data?.spaces?.length ?? 0) > 1 && (
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="공간별 자료실" data-testid="library-spaces">
@@ -542,6 +597,10 @@ export default function LibraryPage() {
         </div>
       )}
       <input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => upload(e.target.files)} data-testid="library-file" />
+      {/* #284 [폴더 올리기] — 하위 폴더까지 구조 그대로(컴퓨터 화면만) */}
+      <input ref={dirRef} type="file" multiple className="hidden" {...{ webkitdirectory: '', directory: '' }} onChange={(e) => uploadTree(pickedTree(e.target.files))} data-testid="library-dir" />
+      {treeResult && !busy && <p className="rounded-card border border-line bg-white px-3 py-2 text-sm text-ink-2 shadow-card" role="status" data-testid="library-tree-result">폴더 올리기 결과: <b className="font-medium text-ink">{treeResult}</b>
+        <button type="button" className="ml-2 text-xs text-ink-3 underline" onClick={() => setTreeResult('')}>닫기</button></p>}
       <div className="flex gap-4">
         {/* PC 폴더 나무 */}
         <aside className="hidden w-60 shrink-0 space-y-2 md:block" aria-label="조직 폴더와 폴더">
@@ -671,7 +730,7 @@ export default function LibraryPage() {
           <UploadProgress items={prog} />
           {busy && <p className="text-sm text-ink-2">{busy}</p>}
           {/* 내용 영역 전체가 끌어 놓기 영역 — 안내 줄 상시 */}
-          <DropZone onFiles={(f) => upload(f)} disabled={!!busy || !canUpload} label={`놓으면 "${here}"에 올라갑니다`} testid="library-drop" className="min-h-[50vh] rounded-card">
+          <DropZone onFiles={(f) => upload(f)} onTree={(t) => uploadTree(t)} disabled={!!busy || !canUpload} label={`놓으면 "${here}"에 올라갑니다`} testid="library-drop" className="min-h-[50vh] rounded-card">
             {canUpload && (
               <button type="button" onClick={() => fileRef.current?.click()} className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-card border border-dashed border-slate-300 bg-slate-50/60 px-3 py-2 text-xs text-ink-2 hover:border-accent-500" data-testid="library-drop-hint">
                 <Upload className="size-3.5" /><span className="hidden sm:inline">파일을 이 영역 어디든 끌어다 놓으면 <b className="text-ink">&ldquo;{here}&rdquo;</b>에 올라갑니다{whoHere && <> · 보는 사람: {whoHere}</>} · 폴더 위에 놓으면 그 폴더로</span>
