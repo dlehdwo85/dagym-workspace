@@ -11,7 +11,7 @@ import { type Role } from '@/lib/types';
 import { Button, ErrorBox, Field, Modal, PageHeader, Skeleton, cx, fmtDateTime, inputCls, toast, AiMark, askConfirm } from '@/components/ui';
 import { isNativeApp } from '@/components/native';
 import { ItemShareSelect } from '@/components/ShareMode';
-import { COMPANY_ROOT_NAME } from '@/lib/libraryKinds';
+import { COMPANY_ROOT_NAME, programFile, programSummary } from '@/lib/libraryKinds';
 import { LockedVaultModal, NewVaultModal, VAULT_ID_RE, VaultNav, VaultView, useVaults, type LockedVault } from '@/components/LibraryVault';
 import { Popover } from '@/components/TaskQuick';
 import { LibFilterBar, LibSortHeader, NO_FILTER, SORT_OPTIONS, filterOn, filterQuery, fmtModified, kindLabel, parseSort, type LibFacets, type LibFilter, type Sort } from '@/components/libraryFilters';
@@ -195,6 +195,9 @@ export default function LibraryPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const dirRef = useRef<HTMLInputElement>(null); // #284 [폴더 올리기]
   const [treeResult, setTreeResult] = useState('');
+  // #289 여러 개 올리는 중 [멈추기] — 지금 올리는 파일까지 마치고 멈춤
+  const stopRef = useRef(false);
+  const [running, setRunning] = useState<'' | 'on' | 'stopping'>('');
   const [native, setNative] = useState(true); // 앱(휴대폰)에서는 [폴더 올리기]를 숨김 — 첫 그림은 숨긴 채로
   useEffect(() => { setNative(isNativeApp()); }, []);
   // #615 ②(대표 10/25 '파일 상세에서 뒤로가기 단추가 없어 헤맴'): 사진·영상은 새 탭 대신 앱 안 보기창 — [← 목록]·뒤로가기로 닫히고, 목록의 폴더·스크롤·강조는 그대로
@@ -306,16 +309,32 @@ export default function LibraryPage() {
     if (!ok.length) { toast.error(`올릴 파일이 없습니다${t.junk ? ` — 빈 파일·임시 파일 ${t.junk}개는 건너뜀` : ''}${fails.length ? ` · ${fails.length}개 실패(${fails[0].reason})` : ''}`); return; }
     const tops = [...new Set(t.files.map((x) => x.dir.split('/')[0]).filter(Boolean))];
     const dest = `${rootName}${base ? ` / ${base}` : ''}`;
-    if (ok.length > PICK_MAX && !(await askConfirm(`"${tops.join('", "') || '고른 폴더'}" 안 파일 ${ok.length.toLocaleString('ko-KR')}개를 "${dest}" 아래에 폴더 구조 그대로 올립니다${t.junk ? `(빈 파일·임시 파일 ${t.junk}개는 건너뜀)` : ''}. 시간이 걸리니 끝날 때까지 이 화면을 닫지 마세요. 계속할까요?`, { title: '폴더째 올리기', ok: '올리기' }))) return;
-    await runUpload(ok, base, { tree: true, junk: t.junk, fails, open: tops.length === 1 ? [base, tops[0]].filter(Boolean).join('/') : base });
+    // #289(데스크톱 12/10): 프로그램 폴더가 섞여 로그 등 문서가 아닌 파일이 수백 개 딸려 옴 — 올리기 전에 묻고 기본은 빼기
+    const progs = ok.filter((x) => programFile(x.file.name));
+    let left = ok;
+    if (progs.length) {
+      const sum = programSummary(progs.map((x) => x.file.name));
+      if (await askConfirm(`고른 폴더 안에 문서·사진·영상이 아닌 프로그램·시스템 파일이 ${progs.length.toLocaleString('ko-KR')}개 있습니다(${sum}).\n이 파일은 빼고 올릴까요?`, { title: '문서가 아닌 파일', ok: '빼고 올리기' })) left = ok.filter((x) => !programFile(x.file.name));
+      else if (!(await askConfirm(`프로그램·시스템 파일 ${progs.length.toLocaleString('ko-KR')}개까지 모두 올릴까요? (이 파일들은 AI 정리를 하지 않습니다)`, { title: '모두 올리기', ok: '모두 올리기' }))) return;
+      if (!left.length) { toast.info(`올릴 문서가 없습니다 — 프로그램·시스템 파일 ${progs.length}개는 뺐습니다`); return; }
+    }
+    const progOut = ok.length - left.length;
+    if (left.length > PICK_MAX && !(await askConfirm(`"${tops.join('", "') || '고른 폴더'}" 안 파일 ${left.length.toLocaleString('ko-KR')}개를 "${dest}" 아래에 폴더 구조 그대로 올립니다${t.junk ? `(빈 파일·임시 파일 ${t.junk}개는 건너뜀)` : ''}. 시간이 걸리니 끝날 때까지 이 화면을 닫지 마세요. 계속할까요?`, { title: '폴더째 올리기', ok: '올리기' }))) return;
+    await runUpload(left, base, { tree: true, junk: t.junk, progOut, fails, open: tops.length === 1 ? [base, tops[0]].filter(Boolean).join('/') : base });
   }
-  async function runUpload(list: { file: File; folder: string }[], folder: string, tree?: { tree: true; junk: number; fails: { name: string; reason: string }[]; open: string }) {
+  async function runUpload(list: { file: File; folder: string }[], folder: string, tree?: { tree: true; junk: number; progOut?: number; fails: { name: string; reason: string }[]; open: string }) {
     setProg(list.map((x) => ({ name: tree ? `${x.folder}/${x.file.name}` : x.file.name, pct: 0 })));
     const upd = (i: number, patch: Partial<{ pct: number; error: string; note: string; onOpen: () => void }>) => setProg((x) => x.map((y, j) => (j === i ? { ...y, ...patch } : y)));
-    let ok = 0, dup = 0;
+    let ok = 0, dup = 0, stopped = 0;
+    stopRef.current = false; setRunning(list.length > 1 ? 'on' : '');
     const fails = [...(tree?.fails ?? [])];
     const went: Record<string, number> = {}; // V14 32-보정: 여러 개면 "5개 정리: 근로계약 3 · 업무 보고 2"
     for (const [n, { file, folder: to }] of list.entries()) {
+      if (stopRef.current) { // #289 [멈추기]
+        stopped = list.length - n;
+        for (let k = n; k < list.length; k++) upd(k, { error: '멈춤(멈추기 누름)' });
+        break;
+      }
       setBusy(`${list.length > 1 ? `${n + 1}/${list.length} ` : ''}${file.name} 올리는 중…`);
       try {
         const meta = { fileName: file.name, mimeType: file.type || 'application/octet-stream', size: file.size, folder: to, contentHash: await fileHash(file), space: libSpace === 'all' ? 'work' : libSpace, ...scopeBody };
@@ -344,7 +363,7 @@ export default function LibraryPage() {
           upd(n, { pct: 100, note: `→ ${dest || '최상위'} 으로 정리했어요`, onOpen: open });
         } else {
           if (c.organized?.error && !tree) toast.error(`AI 정리 못 함 — ${c.organized.error} (파일명 규칙으로 정리)`);
-          upd(n, { pct: 100, note: c.organized?.error ? undefined : `→ ${dest || '최상위'}` });
+          upd(n, { pct: 100, note: c.skipped ? `→ ${dest || '최상위'} · AI 정리 안 함(프로그램 파일)` : c.organized?.error ? undefined : `→ ${dest || '최상위'}` });
         }
         ok++;
       } catch (e: any) {
@@ -358,16 +377,17 @@ export default function LibraryPage() {
         }
       }
     }
-    setBusy(''); if (fileRef.current) fileRef.current.value = '';
+    setBusy(''); setRunning(''); if (fileRef.current) fileRef.current.value = '';
     if (tree) {
       const reasons = [...new Set(fails.filter((f) => f.reason !== '멈춤').map((f) => f.reason))];
-      const msg = [`${ok}개 올림`, dup && `${dup}개 이미 있음`, tree.junk && `${tree.junk}개 건너뜀(빈 파일·임시 파일)`, fails.length && `${fails.length}개 실패(${reasons.slice(0, 2).join(' · ') || '이유 모름'})`].filter(Boolean).join(' · ');
+      const msg = [`${ok}개 올림`, dup && `${dup}개 이미 있음`, tree.junk && `${tree.junk}개 건너뜀(빈 파일·임시 파일)`, tree.progOut && `${tree.progOut}개 뺌(프로그램·시스템 파일)`, stopped && `${stopped}개 안 올림(멈춤)`, fails.length && `${fails.length}개 실패(${reasons.slice(0, 2).join(' · ') || '이유 모름'})`].filter(Boolean).join(' · ');
       const openIt = { label: '열기', run: () => { setQ(''); setReview(false); setCur(tree.open); } };
       if (fails.length) toast.error(msg); else toast.ok(msg, ok ? openIt : undefined);
       setTreeResult(msg);
       if (!fails.length) setTimeout(() => setProg([]), 8000);
       reload(); return;
     }
+    if (stopped) toast.info(`멈췄습니다 — ${ok}개 올림 · ${stopped}개는 올리지 않음`);
     const kinds = Object.entries(went).sort((a, b) => b[1] - a[1]);
     if (list.length > 1 && kinds.length) toast.ok(`${ok}개 정리: ${kinds.slice(0, 4).map(([k, n]) => `${nameOf(k)} ${n}`).join(' · ')}`, { label: '열기', run: () => { setQ(''); setReview(false); setCur(kinds[0][0] === '최상위' ? '' : kinds[0][0]); } });
     else if (ok && list.length > 1) toast.ok(`${ok}개 올렸습니다${folder ? ` — ${folder}` : ''}`);
@@ -427,8 +447,34 @@ export default function LibraryPage() {
     try { const r = await api<{ cleared: number }>('/api/library/conf-candidates', { body: { team, ...(ids ? { ids } : {}) } }); toast.ok(`'기밀 후보' 표시를 지웠습니다 — ${r.cleared}개`); reload(); } catch (e: any) { toast.error(e.message); }
   }
   async function deleteFolder() {
-    if (!confirm(`"${cur}" 폴더를 지울까요? (빈 폴더만 지울 수 있습니다)`)) return;
-    try { await api('/api/library/folders', { method: 'DELETE', body: { path: cur, ...scopeBody } }); setCur(parentOf(cur)); reload(); toast.ok('폴더를 지웠습니다'); } catch (e: any) { toast.error(e.message); }
+    if (!confirm(`"${cur}" 폴더를 지울까요?`)) return;
+    try { await api('/api/library/folders', { method: 'DELETE', body: { path: cur, ...scopeBody } }); setCur(parentOf(cur)); reload(); toast.ok('폴더를 지웠습니다'); }
+    catch (e: any) {
+      if (e.code !== 'not_empty') { toast.error(e.message); return; }
+      // #289(데스크톱 12/10): 폴더째 올리기로 잘못 올라온 폴더 — 안 자료까지 한 번에 휴지통으로(지운 직후 [되돌리기])
+      if (!(await askConfirm(`${e.message.replace(/\. 먼저 옮기거나 지우세요$/, '')}.\n하위 폴더까지 안 자료를 모두 지우고 폴더도 지울까요? 지운 직후에는 [되돌리기]로 되살릴 수 있습니다.`, { title: '폴더째 지우기', ok: '모두 지우기', danger: true }))) return;
+      await trashFolder(cur);
+    }
+  }
+  async function trashFolder(path: string) {
+    const ids: string[] = []; let skipped = 0, reason = '', folderError = '';
+    setBusy(`"${nameOf(path)}" 폴더 지우는 중…`);
+    try {
+      for (let round = 0; round < 40; round++) { // 한 번에 500개씩
+        const r = await api<{ ok: boolean; ids?: string[]; skippedCount?: number; skipped?: { reason: string }[]; left?: number; trashed?: number; folderError?: string }>('/api/library/folders', { method: 'DELETE', body: { path, ...scopeBody, withFiles: true } });
+        ids.push(...(r.ids ?? [])); skipped = r.skippedCount ?? 0; reason = r.skipped?.[0]?.reason ?? '';
+        setBusy(`"${nameOf(path)}" 폴더 지우는 중… ${ids.length}개`);
+        folderError = r.folderError ?? '';
+        if (r.ok || !r.trashed || skipped || folderError) break;
+      }
+    } catch (e: any) { toast.error(e.message); }
+    setBusy('');
+    const undo = ids.length ? { label: '되돌리기', run: async () => {
+      try { let n = 0; for (let k = 0; k < ids.length; k += 500) n += (await api<{ restored: number }>('/api/library/restore', { body: { ids: ids.slice(k, k + 500) } })).restored; toast.ok(`${n}개를 되살렸습니다`); reload(); } catch (e: any) { toast.error(e.message); }
+    } } : undefined;
+    if (skipped || folderError) toast.info(`${ids.length}개 지움 · ${skipped ? `${skipped}개는 못 지움(${reason})` : folderError} — 폴더는 남겨 두었습니다`, undo);
+    else { toast.ok(`"${nameOf(path)}" 폴더와 자료 ${ids.length}개를 지웠습니다`, undo); setCur(parentOf(path)); }
+    reload();
   }
   async function setFolderSec(security: string) {
     try { await api('/api/library/folder-security', { method: 'PUT', body: { folder: cur, security: security || null } }); reload(); toast.ok('폴더 등급을 바꿨습니다'); } catch (e: any) { toast.error(e.message); }
@@ -753,7 +799,8 @@ export default function LibraryPage() {
             </div>
           )}
           <UploadProgress items={prog} />
-          {busy && <p className="text-sm text-ink-2">{busy}</p>}
+          {busy && <div className="flex flex-wrap items-center gap-2"><p className="text-sm text-ink-2">{busy}</p>
+            {running && <Button size="sm" variant="secondary" disabled={running === 'stopping'} onClick={() => { stopRef.current = true; setRunning('stopping'); }} data-testid="library-upload-stop"><X />{running === 'stopping' ? '멈추는 중(지금 파일까지)' : '멈추기'}</Button>}</div>}
           {/* 내용 영역 전체가 끌어 놓기 영역 — 안내 줄 상시 */}
           <DropZone onFiles={(f) => upload(f)} onTree={(t) => uploadTree(t)} disabled={!!busy || !canUpload} label={`놓으면 "${here}"에 올라갑니다`} testid="library-drop" className="min-h-[50vh] rounded-card">
             {canUpload && (

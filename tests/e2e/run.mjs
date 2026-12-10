@@ -125,6 +125,7 @@ import { partner208 } from './partner208.step.mjs';
 import { mktVideo209 } from './mktVideo209.step.mjs';
 import { library210 } from './library210.step.mjs';
 import { library284 } from './library284.step.mjs';
+import { library289 } from './library289.step.mjs';
 import { reclass1203 } from './reclass1203.step.mjs';
 import { ceo211 } from './ceo211.step.mjs';
 import { research212 } from './research212.step.mjs';
@@ -3338,6 +3339,7 @@ await step('208차 #667 설계 파트너: [고객사 추가] 구분 = 설계 파
 await step('209차 #666 영상 선행 조건: 브랜드 키트 주인공(실존 인물은 동의 표시 뒤에만 사진) → 출연진 고정 릴스(장면 첫 사진 → 이미지→영상) · 장면 칩 훅·해결·상황·결과 · 검수 기준 5개 통과 → 휴대폰 폭', () => mktVideo209({ owner, ctx, sql, BASE, FAKE, SHOTS }));
 await step('210차 #619 자료실 자동 분류: 영상 올리면 장면 사진 2장(처음 쪽·가운데)을 AI 정리에 · 확신 70% 미만만 정리 필요 → 안내 줄·모두 선택·[정리 맞음] 묶어서 확인 → 보기에서 나옴 · 휴대폰 폭', () => library210({ owner, sql, BASE, FAKE, SHOTS }));
 await step('#284 자료실 폴더째 올리기: 하위 폴더까지 구조 그대로 · AI 가 옮기지 않음 · 빈·임시 파일과 같은 내용 파일은 건너뜀 · 한 줄 결과 · 휴대폰 폭 숨김', () => library284({ owner, sql, BASE, FAKE, SHOTS }));
+await step('#289 폴더째 올리기 프로그램 파일 빼기(기본)·모두 올리면 AI 정리 안 함 · 폴더째 지우기·되돌리기 · 올리는 중 멈추기', () => library289({ owner, sql, BASE, FAKE, SHOTS }));
 await step('#166 대표 12/03 자료실 다시 분류: 정리 필요 › [AI 로 다시 분류(미리보기)] → 비용 먼저 → 제안 만들기(옮기지 않음) → 바꾸기 전 → 후(확신 60% 이상만 미리 고름) → 적용 → [한 번에 되돌리기] · 남은 제안 [제안대로 옮기기] · 1366/390 겹침 0', () => reclass1203({ owner, ctx, sql, BASE, FAKE, SHOTS }));
 await step('211차 대표 10/27: ② 업무 사진 14장(휴대폰) → 한 줄 진행·사진 n장 묶음(+3)·사진첩 고르기 → 지우기·활동 기록 한 줄 · ④ 같은 입찰 일정+업무 = 캘린더 한 줄 · ⑤ 마케팅 요금제는 사용량·요금제 화면', () => ceo211({ owner, ctx, sql, BASE, SHOTS }));
 await step('212차 #612 후속조사(247차 #777·#778): 자동 묶음 꺼짐 · 두 곳 체크 [후속조사 넘기기] → 업무 하나(담당 기본 규칙) · 카드 후속조사 중(담당) · 완료 창 연락 결과(미팅 → 일정 · 다음 연락 → 업무)·운영 방식 → 카드', () => research212({ owner, ctx, sql, BASE, SHOTS }));

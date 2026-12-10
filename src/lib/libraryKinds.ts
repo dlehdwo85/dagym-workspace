@@ -163,3 +163,31 @@ export function fmtModified(iso: string) {
 
 /** #244(데스크톱 12/08) A 1번: 회사 사람 모두가 보는 뿌리(저장 값은 scope 'company' 그대로)의 화면 이름 — 이름은 대표 결정 D-43 대기, 추천 '회사 전체' */
 export const COMPANY_ROOT_NAME = '회사 전체';
+
+/**
+ * #289(데스크톱 12/10): 폴더째 올리기에 딸려 오는 프로그램·시스템 파일 — 문서·사진·영상이 아님.
+ * 화면은 올리기 전에 "빼고 올릴까요?"(기본 = 빼기), 서버는 올라온 뒤 AI 정리·글 읽기를 건너뜀(비용·시간).
+ * 압축 파일(zip·rar·7z)·json·xml·csv 는 문서를 담을 수 있어 넣지 않음. 'app.log.1' 처럼 뒤에 숫자가 붙은 것도 앞 확장자로 봄.
+ */
+const PROGRAM_EXT = new Set([
+  'log', 'pdb', 'db', 'sqlite', 'sqlite3', 'ldb', 'dmg', 'iso', 'img', 'exe', 'msi', 'msix', 'appx', 'dll', 'sys', 'drv', 'ocx', 'so', 'dylib',
+  'bin', 'dat', 'tmp', 'temp', 'bak', 'old', 'cache', 'lock', 'config', 'ini', 'cfg', 'conf', 'manifest', 'plist', 'reg', 'inf', 'cat', 'mui', 'pak',
+  'obj', 'o', 'a', 'lib', 'class', 'pyc', 'pyo', 'jar', 'gz', 'tgz', 'bz2', 'xz', 'etl', 'dmp', 'mdmp', 'crash', 'apk', 'ipa', 'deb', 'rpm', 'pkg', 'cab', 'nupkg', 'vsix', 'ds_store',
+]);
+/** 프로그램·시스템 파일이면 그 확장자('log' 등), 아니면 null */
+export function programFile(name: string): string | null {
+  const parts = name.toLowerCase().split('.');
+  if (parts.length < 2) return null;
+  parts.shift(); // 파일 이름 앞부분
+  while (parts.length > 1 && /^\d+$/.test(parts[parts.length - 1])) parts.pop(); // app.log.1 → log
+  const ext = parts[parts.length - 1];
+  return PROGRAM_EXT.has(ext) ? ext : null;
+}
+/** 확장자별 개수 한 줄 — '.log 258 · .pdb 3 · 그 밖 4' */
+export function programSummary(names: string[], top = 4) {
+  const m = new Map<string, number>();
+  for (const n of names) { const e = programFile(n); if (e) m.set(e, (m.get(e) ?? 0) + 1); }
+  const s = [...m.entries()].sort((a, b) => b[1] - a[1]);
+  const rest = s.slice(top).reduce((a, [, n]) => a + n, 0);
+  return [...s.slice(0, top).map(([e, n]) => `.${e} ${n}`), rest ? `그 밖 ${rest}` : ''].filter(Boolean).join(' · ');
+}

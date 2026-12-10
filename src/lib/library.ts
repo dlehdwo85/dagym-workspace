@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { COMPANY_ROOT_NAME, applyFilter, facetsOf, sortFiles, type LibFacets, type LibFilter, type Sort } from './libraryKinds';
+import { COMPANY_ROOT_NAME, applyFilter, facetsOf, programFile, sortFiles, type LibFacets, type LibFilter, type Sort } from './libraryKinds';
 import { db } from './db';
 import { HttpError, badRequest, forbidden, notFound } from './errors';
 import { isAdmin, denyDemo, accessibleUnitIds, isolatedSql, taskVisibleSql, teamScope } from './access';
@@ -539,10 +539,12 @@ export async function completeLibraryFile(u: SessionUser, id: string, uploadId?:
   const size = await objectSize(f.storage_key);
   if (size === null) throw badRequest('업로드된 파일을 찾을 수 없습니다. 다시 올려 주세요.');
   // #1128: 50MB 넘는 파일은 글을 뽑지 않음(보관·내려받기만) — 2GB 까지 올릴 수 있게 되어 서버가 통째로 읽지 않게
-  const tx = size > CONTENT_READ_MAX ? { text: null, error: BIG_FILE_NOTE } : await getObject(f.storage_key).then((b) => extractTextResult(b, f.file_name, f.mime_type)).catch((e) => ({ text: null, error: `파일 읽기 실패: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) })); // V14 32: HWP·HWPX·PDF 본문도
+  const prog = programFile(f.file_name); // #289 프로그램·시스템 파일(로그 등) — 글 읽기·AI 정리 건너뜀
+  const tx = prog ? { text: null, error: PROGRAM_NOTE } : size > CONTENT_READ_MAX ? { text: null, error: BIG_FILE_NOTE } : await getObject(f.storage_key).then((b) => extractTextResult(b, f.file_name, f.mime_type)).catch((e) => ({ text: null, error: `파일 읽기 실패: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) })); // V14 32: HWP·HWPX·PDF 본문도
   await db()`update library_files set upload_status = 'ready', size_bytes = ${size}, text_content = ${tx.text}, text_error = ${tx.error}, text_tried_at = now(), updated_at = now() where id = ${id}`;
   // V13 3번: 올리자마자 자동 정리(AI, 한도 소진·AI 꺼짐이면 파일명 규칙). 정리 실패는 올리기 성공에 영향 없음
-  const organized = f.source === 'revenue' || f.source === 'ai_attach' ? null : await organizeLibraryFile(u, id, { keepFolder: !!f.folder, frames }).catch(async (e: any) => {
+  if (prog) await db()`update library_files set organize_status = 'skipped', organize_error = ${PROGRAM_NOTE} where id = ${id}`; // 전체 정리도 다시 고르지 않음
+  const organized = prog || f.source === 'revenue' || f.source === 'ai_attach' ? null : await organizeLibraryFile(u, id, { keepFolder: !!f.folder, frames }).catch(async (e: any) => {
     await db()`update library_files set organize_status = 'failed', organize_error = ${String(e?.message ?? '정리 오류').slice(0, 200)} where id = ${id}`;
     return { by: 'rule' as const, error: String(e?.message ?? '정리 오류') };
   });
@@ -556,8 +558,9 @@ export async function completeLibraryFile(u: SessionUser, id: string, uploadId?:
       return { id, vision: await Ph.describePhoto(f.tenant, id, u.id) };
     } catch (e: any) { return { id, skipped: String(e?.message ?? e).slice(0, 160) }; }
   });
-  return { ok: true, id, hasText: !!tx.text, textError: tx.error, organized };
+  return { ok: true, id, hasText: !!tx.text, textError: tx.error, organized, ...(prog ? { skipped: PROGRAM_NOTE } : {}) };
 }
+const PROGRAM_NOTE = '프로그램·시스템 파일이라 AI 정리·글 읽기를 하지 않음';
 async function organizedNotice(u: SessionUser, id: string, folder: string) {
   const sql = db();
   const [f] = await sql<{ title: string }[]>`select title from library_files where id = ${id}`;
@@ -716,7 +719,7 @@ export async function deleteLibraryFile(u: SessionUser, id: string) {
   const ownMine = f.scope === 'mine' && f.created_by === u.id && RANK[await menuLevel(u, 'library')] >= RANK.edit; // 내 파일(나만 보는 곳)은 자기 정리
   if (!(RANK[lv] >= RANK.delete) && !ownMine)
     throw forbidden(`자료실: 삭제 권한이 없습니다(올리기 권한으로는 지울 수 없음) — ${await (await import('./termsServer')).ownerWord(u)}에게 요청하세요`);
-  await db()`update library_files set deleted_at = now() where id = ${id}`;
+  await db()`update library_files set deleted_at = now(), deleted_by = ${u.id} where id = ${id}`;
   return { ok: true };
 }
 export async function libraryDownload(u: SessionUser, id: string, inline: boolean) {
@@ -1198,7 +1201,7 @@ export async function confidentialLog(u: SessionUser) {
 
 // ---------------- V14 18번 폴더 탐색기: 만들기·이름 바꾸기(옮기기)·삭제·여러 파일 옮기기 ----------------
 const scopeIn = { scope: z.enum(['company', 'team', 'mine']).optional(), teamId: z.string().uuid().optional() }; // 292차 — 비우면 회사 폴더
-export const folderInput = z.object({ path: z.string().min(1).max(200), ...scopeIn });
+export const folderInput = z.object({ path: z.string().min(1).max(200), ...scopeIn, withFiles: z.boolean().optional() }); // #289 withFiles = 안 자료까지 휴지통으로
 export const folderRenameInput = z.object({ from: z.string().min(1).max(200), to: z.string().min(1).max(200), ...scopeIn });
 export const moveInput = z.object({ ids: z.array(z.string().uuid()).min(1).max(200), folder: z.string().max(200), ...scopeIn });
 /** 292차 우리 팀·내 파일 폴더 — 내 파일 = 나, 팀 = 그 팀(구성원·대표·관리자). 회사 폴더 권한은 안 씀 */
@@ -1271,6 +1274,12 @@ export async function deleteFolder(u: SessionUser, i: z.infer<typeof folderInput
   else { await requireMenu(u, 'library', 'delete'); await requireLibraryManage(u); }
   const path = cleanFolder(i.path);
   const k = await scopeFolderKey(u, i);
+  if (i.withFiles) { // #289 안 자료를 휴지통으로 보낸 뒤 빈 폴더 지우기 — 지운 id 는 늘 돌려줌([되돌리기])
+    const r = await trashFolderFiles(u, path, k);
+    if (r.left || r.skipped.length) return { ok: false, ...r };
+    try { await deleteFolder(u, { ...i, withFiles: false }); return { ok: true, ...r }; }
+    catch (e: any) { return { ok: false, ...r, folderError: String(e?.message ?? '폴더를 지우지 못함') }; }
+  }
   if (k) { // 292차: 빈 팀·내 파일 폴더만
     const sql = db(); const t = tenantOf(u); const [eq, like] = under(path);
     const [{ n }] = await sql<{ n: number }[]>`select count(*)::int n from library_files where tenant = ${t} and deleted_at is null and scope = ${k.scope}
@@ -1285,6 +1294,30 @@ export async function deleteFolder(u: SessionUser, i: z.infer<typeof folderInput
   if (n) throw new HttpError(409, 'not_empty', `폴더 안에 자료가 ${n}개 있습니다. 먼저 옮기거나 지우세요`);
   await sql`delete from library_folders where tenant = ${t} and (path = ${eq} or path like ${like})`;
   return { ok: true };
+}
+/**
+ * #289(데스크톱 12/10 — 폴더째 올리기로 프로그램 폴더 283건이 딸려 옴): 폴더 안 자료(하위 폴더 포함)를 한 번에 휴지통으로.
+ * 파일마다 지우기 권한 검사(deleteLibraryFile 그대로) · 한 번에 500개까지(남으면 화면이 다시 부름) · 지운 id 를 돌려줘 [되돌리기]
+ */
+async function trashFolderFiles(u: SessionUser, path: string, k: Awaited<ReturnType<typeof scopeFolderKey>>) {
+  const sql = db(); const t = tenantOf(u); const [eq, like] = under(path);
+  const where = k ? sql`scope = ${k.scope} and ${k.scope === 'mine' ? sql`created_by = ${u.id}` : sql`team_id = ${k.teamId}`}` : sql`scope = 'company'`;
+  const rows = await sql<{ id: string }[]>`select id from library_files where tenant = ${t} and deleted_at is null and ${where} and (folder = ${eq} or folder like ${like}) order by created_at limit 500`;
+  const ids: string[] = []; const skipped: { id: string; reason: string }[] = [];
+  for (const r of rows) { try { await deleteLibraryFile(u, r.id); ids.push(r.id); } catch (e: any) { skipped.push({ id: r.id, reason: String(e?.message ?? '실패') }); } }
+  const [{ left }] = await sql<{ left: number }[]>`select count(*)::int left from library_files where tenant = ${t} and deleted_at is null and ${where} and (folder = ${eq} or folder like ${like})`;
+  if (ids.length) { const { audit } = await import('./log'); await audit(sql, u.id, 'library.folder_trash', null, null, { folder: path, scope: k?.scope ?? 'company', files: ids.length }); }
+  return { trashed: ids.length, ids, skipped: skipped.slice(0, 20), skippedCount: skipped.length, left: Math.max(0, left - skipped.length) };
+}
+export const restoreInput = z.object({ ids: z.array(z.string().uuid()).min(1).max(500) });
+/** #289 방금 지운 자료 되돌리기 — 지운 본인이 하루 안에만(지울 때 권한 검사를 했으므로). 폴더 이름은 그대로 돌아옴 */
+export async function restoreLibraryFiles(u: SessionUser, i: z.infer<typeof restoreInput>) {
+  denyDemo(u);
+  const sql = db();
+  const r = await sql`update library_files set deleted_at = null, deleted_by = null where tenant = ${tenantOf(u)} and id = any(${i.ids}::uuid[])
+    and deleted_by = ${u.id} and deleted_at > now() - interval '1 day'`;
+  if (r.count) { const { audit } = await import('./log'); await audit(sql, u.id, 'library.restore', null, null, { files: r.count }); }
+  return { restored: r.count };
 }
 /** 여러 파일 한 번에 옮기기 — 파일마다 기존 권한 검사, 못 옮긴 것은 이유와 함께 */
 export async function moveFiles(u: SessionUser, i: z.infer<typeof moveInput>) {
