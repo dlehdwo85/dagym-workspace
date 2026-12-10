@@ -200,8 +200,13 @@ export async function viewCounts(u: SessionUser, raw: Record<string, string>) {
   const today = todaySeoul();
   const base = { ...raw }; delete base.view; delete base.assigneeId; delete base.limit; delete base.doneMonth; delete base.carried;
   if (base.includeDone === 'week') base.includeDone = '0'; // #508 칩 건수 = 진행 중만(이번 주 완료는 목록 맨 아래 '완료됨' 칸)
-  const parts = COUNT_VIEWS.map((v) => sql`(select count(*)::int from tasks t where ${taskWhere(sql, u, listQuery.parse({ ...base, view: v }), units, today)}) as ${sql(v)}`);
-  const [r] = await sql<Record<string, number>[]>`select ${parts.reduce((a, c) => sql`${a}, ${c}`)}`;
+  // 12/10 ⑥: 보기 6개가 권한 조건(taskVisibleSql)을 6번 되풀이하던 큰 조회(5만 자·계획 2천 줄)를 — 공통 조건 한 번 + 보기별 count(*) filter 로
+  const q = listQuery.parse(base);
+  const vw = COUNT_VIEWS.map((v) => viewWhere(sql, u, { ...q, view: v }, units, today));
+  const parts = vw.map((w, i) => sql`count(*) filter (where ${w})::int as ${sql(COUNT_VIEWS[i])}`);
+  // 어느 보기에도 안 드는 업무(대부분)는 무거운 권한 조건을 계산하지 않게 먼저 거른다
+  const anyView = vw.map((w) => sql`(${w})`).reduce((a, c) => sql`${a} or ${c}`);
+  const [r] = await sql<Record<string, number>[]>`select ${parts.reduce((a, c) => sql`${a}, ${c}`)} from tasks t where (${anyView}) and ${baseWhere(sql, u, q, units, today)}`;
   return { counts: r };
 }
 
@@ -243,9 +248,16 @@ export async function doneMonths(u: SessionUser, raw: Record<string, string>) {
 
 /** 목록 조건(보기·필터·권한) — 목록과 V14 42번 칩 건수가 같은 규칙을 쓴다 */
 function taskWhere(sql: Sql, u: SessionUser, q: z.infer<typeof listQuery>, units: string[] | null, today: string) {
+  return sql`${baseWhere(sql, u, q, units, today)} and ${viewWhere(sql, u, q, units, today)}`;
+}
+/** #508 '완료됨' 칸: 진행 중 + 이번 주(월요일 0시, 서울) 완료 — 보기 조건의 '완료 아님' 자리에도 같이 씀 */
+function notDoneSql(sql: Sql, q: z.infer<typeof listQuery>) {
+  return q.includeDone === 'week' ? sql`(t.status <> 'done' or t.completed_at >= date_trunc('week', now() at time zone 'Asia/Seoul') at time zone 'Asia/Seoul')` : sql`t.status <> 'done'`;
+}
+/** 보기(view)와 상관없는 공통 조건(권한·필터) */
+function baseWhere(sql: Sql, u: SessionUser, q: z.infer<typeof listQuery>, units: string[] | null, today: string) {
   const conds = [sql`t.deleted_at is null`, taskVisibleSql(sql, u, units)];
-  // #508 '완료됨' 칸: 진행 중 + 이번 주(월요일 0시, 서울) 완료 — 보기 조건의 '완료 아님' 자리에도 같이 씀
-  const notDone = q.includeDone === 'week' ? sql`(t.status <> 'done' or t.completed_at >= date_trunc('week', now() at time zone 'Asia/Seoul') at time zone 'Asia/Seoul')` : sql`t.status <> 'done'`;
+  const notDone = notDoneSql(sql, q);
   if (q.parentId) conds.push(sql`t.parent_id = ${q.parentId}`);
   else if (q.includeSubtasks !== '1') conds.push(sql`t.parent_id is null`);
   if (q.projectId) conds.push(sql`t.project_id = ${q.projectId}`);
@@ -285,6 +297,12 @@ function taskWhere(sql: Sql, u: SessionUser, q: z.infer<typeof listQuery>, units
   if (q.carried) conds.push(sql`t.status <> 'done' and coalesce(t.due_date, (t.created_at at time zone 'Asia/Seoul')::date) < date_trunc('month', (now() at time zone 'Asia/Seoul'))::date`);
   if (q.from) conds.push(sql`coalesce(t.due_date, t.start_date) >= ${q.from}`);
   if (q.to) conds.push(sql`coalesce(t.start_date, t.due_date) <= ${q.to}`);
+  return conds.reduce((a, c) => sql`${a} and ${c}`);
+}
+/** 보기(view)별 조건 — 없으면 true */
+function viewWhere(sql: Sql, u: SessionUser, q: z.infer<typeof listQuery>, units: string[] | null, today: string) {
+  const conds = [sql`true`];
+  const notDone = notDoneSql(sql, q);
   switch (q.view) {
     case 'my':
       conds.push(sql`(${assignedSql(sql, u.id)} or exists (select 1 from task_collaborators tc where tc.task_id = t.id and tc.user_id = ${u.id})
