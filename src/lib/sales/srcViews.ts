@@ -582,7 +582,7 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
           return { due: n0.close, wait: !mb && !gone && !!n0.close && n0.close < td && n0.close >= plus(-PRE_WAIT_DAYS),
             main: mb ? { id: String(mb.id ?? mb.__id), noticeNo: pick(mb, 'source_external_id', 'notice_no') ?? null, title: pick(mb, 'title') ?? null } : null,
             rank: fitOf(), ...(preAi ? { ruleRank: ruleFit() } : {}) }; })() : null,
-        // #228 보완: 입찰 카드도 관련도(사전규격과 같은 계산) — 진행 중 기본 순서에서 관심 사업에 맞는 것 먼저, 먼 일(0)은 접음
+        // #228 보완: 입찰 카드도 관련도(사전규격과 같은 계산) — 카드 표시용(대표 12/12: 본 목록 순서는 마감 임박순 한 줄), 먼 일(0)은 접음
         near: fitOf(),
         fromPre: (() => { const f = fromPre.get(id); return f ? { id: String(f.id ?? f.__id), noticeNo: pick(f, 'source_external_id') ?? null, due: day(pick(f, 'deadline_at', 'close_at', 'deadline')) } : null; })() }; });
     // 탭 조건 — #613 '오늘 새 공고 n' 칩 건수도 같은 조건. soon(마감 임박)·prep(준비 기간) 탭은 칩에서 뺐지만(#608) 메일·홈 링크는 그대로 동작
@@ -649,8 +649,9 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     // #606 정렬(?sort=): 마감 D-day(deadline) · 공고일(notice) · 예산(amount) — 없으면 탭 기본(진행 중·마감순, 대상 아님·넘긴 순, 그 밖·DB 등록 최신순)
     const sortKey = ['deadline', 'notice', 'amount'].includes(String(q.sort ?? '')) ? String(q.sort) : null;
     // #228: 진행 중 기본 정렬 = 마감 임박순(사전규격은 의견 마감을 마감일처럼) — 먼 일 사전규격(관련도 0)·본공고 대기는 뒤로(화면은 따로 접어 묶음)
-    // #228 보완(로컬 12/05): 관심 사업에 바로 맞는 것(2) → 그 밖(1) 차례로, 각각 마감 임박순 · 그 뒤 본공고 대기 · 먼 일(0, 입찰 포함)은 맨 뒤
-    const openKey = (n: (typeof all)[number]) => (n.near === 0 ? `3~${String(n.deadline ?? '9999')}` : n.pre?.wait ? `2~${String(n.deadline ?? '')}` : `${n.near === 2 ? 0 : 1}~${String(n.deadline ?? '9999')}`);
+    // 그 뒤 본공고 대기 · 먼 일(0, 입찰 포함)은 맨 뒤
+    // 대표 12/12: 본 목록은 관심 사업 맞음(2)·그 밖(1)을 나누지 않고 마감 임박순 한 줄 — 나누면 묶음 사이에서 D-day 가 되돌아가 순서 오류로 보임('관심 사업' 은 카드 표시로만)
+    const openKey = (n: (typeof all)[number]) => (n.near === 0 ? `3~${String(n.deadline ?? '9999')}` : n.pre?.wait ? `2~${String(n.deadline ?? '')}` : `1~${String(n.deadline ?? '9999')}`);
     const cmp = (a: (typeof all)[number], b: (typeof all)[number]) => sortKey === 'deadline' ? String(a.deadline ?? a.close ?? '9999').localeCompare(String(b.deadline ?? b.close ?? '9999'))
       : sortKey === 'notice' ? String(b.noticeDate ?? b.posted ?? '').localeCompare(String(a.noticeDate ?? a.posted ?? ''))
         : sortKey === 'amount' ? (Number(b.amount) || 0) - (Number(a.amount) || 0)

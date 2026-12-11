@@ -69,7 +69,7 @@ test('영업 공간 화면', async () => {
   const b = await ctx.owner.ok('GET', '/api/sales/src?view=bids');
   const sports = b.items.find((n) => n.title === '체육시설 위탁운영');
   assert.deepEqual([sports.work, sports.agency, sports.fit], ['검토 중', '성남시', 82], '기본 = 진행 중(낙찰 제외) · 점수 칸(fit)은 그대로');
-  assert.deepEqual(b.items.map((n) => n.title), ['체육시설 위탁운영', '예전 공고(first_seen 30일 전)', '상태 문구 다른 진행 공고', '사전규격 공고', '협력사 모집 공고'], '#228 보완: 관심 사업에 맞는 공고 먼저, 그다음 마감 임박순 · 낙찰·미참여 제외 · 상태 문구 달라도 진행 · 사전규격도 같은 목록에(의견 마감을 마감일처럼)');
+  assert.deepEqual(b.items.map((n) => n.title), ['예전 공고(first_seen 30일 전)', '체육시설 위탁운영', '상태 문구 다른 진행 공고', '사전규격 공고', '협력사 모집 공고'], '대표 12/12: 관심 사업 맞음·그 밖을 나누지 않고 마감 임박순 한 줄 · 낙찰·미참여 제외 · 상태 문구 달라도 진행 · 사전규격도 같은 목록에(의견 마감을 마감일처럼)');
   assert.ok(b.items.find((n) => n.title === '사전규격 공고').pre, '#228 사전규격 카드 표시');
   // S1-3: 원본 칸 이름 그대로 읽힘 — 출처 라벨(source_type)·사업 배지(fit_business)·세대(household_count)·업종(notice_type)·낙찰 금액(winner_amount)·협력사 모집 배지/탭
   assert.deepEqual([sports.sourceLabel, sports.business, sports.households, sports.industry, sports.vendorRecruit], ['나라장터', 'dagym', 500, '용역', false]);

@@ -1260,7 +1260,7 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
 }
 /** #228(로컬 12/05 — 대표 '사전규격이 진행 중에서 보여야'): 진행 중 목록 — 입찰과 사전규격(의견 마감을 마감일처럼)을 함께 마감 임박순으로,
  *  마감일 없는 입찰 · 본공고 대기(의견 마감 지남, 본공고 아직 없음) · 관련 낮은 공고(공사·청소·경비 등 — 접어 둠)는 따로 묶음
- *  #228 보완(로컬 12/05 운영 확인): 관심 사업에 맞는 것 먼저(서버 순서) · 관련 낮음은 입찰 카드도 함께 접음 · 본공고 대기는 기본으로 접고 개수만(펼치면 목록) */
+ *  #228 보완(로컬 12/05 운영 확인) → 대표 12/12: 본 목록은 마감 임박순 한 줄(서버 순서, 관심 사업은 카드 표시만) · 관련 낮음은 입찰 카드도 함께 접음 · 본공고 대기는 기본으로 접고 개수만(펼치면 목록) */
 function OpenBids({ items, row }: { items: any[]; row: (n: any) => React.ReactNode }) {
   const fitOf = (n: any) => n.near ?? n.pre?.rank;
   const low = items.filter((n) => fitOf(n) === 0);
