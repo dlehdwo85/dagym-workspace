@@ -8,7 +8,7 @@ import { ArrowLeft, Check, Folder, Maximize2, Menu, MessageSquareText, Paperclip
 import { AttachChips, askFor, useAiAttach } from './aiAttach';
 import { DocJobCard } from '@/components/DocJobCard';
 import { VoiceButton } from './voice';
-import { dockHideCls, useDockHide } from './useDockHide';
+import { dockCls, useDockHide } from './useDockHide';
 import { AiBudgetBar, type Budget, type CompanyAi } from './AiBudget';
 import { ChatComposer, DoneSummary, FoundFiles, LiveAnswer, MsgTools, ReplyMeta, useAiConversation, type ChatMsg } from './aiChat';
 import { AiText } from './AiText';
@@ -53,7 +53,7 @@ const SUGGEST: Record<Ctx['page'], string[]> = {
 
 /** V14 11번: 모든 화면의 AI 비서 — PC 오른쪽 아래 ✨ 패널, 휴대폰은 상단 ✨ → 아래 시트. 대화는 AI 비서 화면과 같은 보관 구조 */
 export function AiDock({ open, onOpenChange, name = 'AI 비서' }: { open: boolean; onOpenChange: (v: boolean) => void; /** 공간별 이름(AI 비서·AI 세일즈·AI 마케터) */ name?: string }) {
-  const dockHidden = useDockHide();
+  const dock = useDockHide(); // #290 밑에 누를 것이 깔리면 작게 접거나 숨김(위치는 그대로)
   useSheetBack(open, () => onOpenChange(false)); // 로컬 11/27 33번(대표 "뒤로가기를 누르면 홈으로"): 앱 뒤로 버튼 = 이 창만 닫기(AI 창)
   const ctx = useCtx();
   const path = usePathname();
@@ -109,8 +109,8 @@ export function AiDock({ open, onOpenChange, name = 'AI 비서' }: { open: boole
   return (
     <>
       {!open && !hideFab && (
-        <button onClick={() => onOpenChange(true)} aria-label={`${name} 열기`} data-testid="ai-dock-open"
-          className={`fixed bottom-6 right-6 z-40 hidden size-12 items-center justify-center rounded-full border border-line bg-white text-brand-700 shadow-pop transition-[transform,opacity] duration-200 hover:bg-slate-50 sm:flex ${dockHideCls(dockHidden)}`}><span className="flex flex-col items-center leading-none"><MessageSquareText className="size-5" /><span className="mt-0.5 text-[9px] font-bold">AI</span></span></button>
+        <button onClick={() => onOpenChange(true)} aria-label={`${name} 열기`} data-testid="ai-dock-open" data-dock data-dock-mode={dock} title={dock === 'mini' ? name : undefined}
+          className={`fixed z-40 hidden items-center justify-center rounded-full border border-line bg-white text-brand-700 shadow-pop transition-[transform,opacity] duration-200 hover:bg-slate-50 sm:flex ${dockCls(dock, 'ai')}`}><span className="flex flex-col items-center leading-none"><MessageSquareText className="size-5" /><span className="dock-label mt-0.5 text-[9px] font-bold">AI</span></span></button>
       )}
       {open && (
         <div className="fixed inset-0 z-50 bg-slate-900/30 sm:inset-auto sm:bottom-6 sm:right-6 sm:bg-transparent" onClick={() => onOpenChange(false)}>

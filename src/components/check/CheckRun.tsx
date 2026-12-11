@@ -199,7 +199,7 @@ export function RoundScreen({ id }: { id: string }) {
         ))}
       </div>
       {mineOpen && (
-        <div className="fixed inset-x-0 bottom-[calc(var(--sab)+64px)] z-30 px-3 sm:bottom-4"><div className="mx-auto flex max-w-2xl justify-end">
+        <div data-dock-hide className="fixed inset-x-0 bottom-[calc(var(--sab)+64px)] z-30 px-3 sm:bottom-4"><div className="mx-auto flex max-w-2xl justify-end">
           <Button className="h-11 px-5 shadow-pop" disabled={!data.done} onClick={() => setFinish(true)} data-testid="check-finish-open">점검 끝내기</Button></div></div>
       )}
       {finish && <FinishSheet data={data} onClose={() => setFinish(false)} onDone={() => router.push('/check?tab=run')} />}

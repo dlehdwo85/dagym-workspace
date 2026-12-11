@@ -170,12 +170,19 @@ export async function findFixedCovers(page, { maxReport = 20 } = {}) {
       for (const el of clickables) {
         if (f.el.contains(el) || el.contains(f.el) || !vis(el)) continue;
         if (getComputedStyle(el).position === 'fixed' || el.closest('[role="dialog"],[role="menu"]')) continue;
-        const r = el.getBoundingClientRect(); if (r.width < 4 || r.height < 4) continue;
+        const r0 = el.getBoundingClientRect(); if (r0.width < 4 || r0.height < 4) continue;
+        // #290: 옆으로 넘기는 표 등 잘려서 안 보이는 부분은 빼고 봄(보이는 부분만 가림 대상)
+        const r = { left: r0.left, top: r0.top, right: r0.right, bottom: r0.bottom };
+        for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+          const ac = getComputedStyle(a); if (ac.overflowX === 'visible' && ac.overflowY === 'visible') continue;
+          const ar = a.getBoundingClientRect(); r.left = Math.max(r.left, ar.left); r.top = Math.max(r.top, ar.top); r.right = Math.min(r.right, ar.right); r.bottom = Math.min(r.bottom, ar.bottom);
+        }
+        if (r.right - r.left < 4 || r.bottom - r.top < 4) continue;
         const x1 = Math.max(r.left, f.r.left), x2 = Math.min(r.right, f.r.right), y1 = Math.max(r.top, f.r.top), y2 = Math.min(r.bottom, f.r.bottom);
         if (x2 - x1 < 4 || y2 - y1 < 4) continue;
         const hit = document.elementFromPoint((x1 + x2) / 2, (y1 + y2) / 2);
         if (!hit || !f.el.contains(hit) || el.contains(hit)) continue;
-        issues.push({ type: '떠 있는 것이 가림', a: label(f.el), b: label(el), px: [Math.round(x2 - x1), Math.round(y2 - y1)], at: [Math.round(x1), Math.round(y1)] });
+        issues.push({ type: '떠 있는 것이 가림', dock: !!f.el.closest('[data-dock]'), a: label(f.el), b: label(el), px: [Math.round(x2 - x1), Math.round(y2 - y1)], at: [Math.round(x1), Math.round(y1)] });
         if (issues.length >= maxReport) return { count: issues.length, issues };
       }
     }

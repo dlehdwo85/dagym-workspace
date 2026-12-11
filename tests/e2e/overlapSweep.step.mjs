@@ -36,6 +36,13 @@ export async function overlapSweep({ browser, desk, ctx, sql, BASE, SHOTS }) {
     ['마케팅 승인함', '/s/marketing/approvals', null],
     ['설정', '/settings', null],
     ['플랫폼 관리', '/platform', null],
+    // #290 대표 12/11: 메신저·AI 버튼 밑에 실행 단추가 깔리던 화면(데스크톱 측정 13곳 중 위에 없는 것) — PC 폭에서 떠 있는 것 검사만
+    ['사용자 관리', '/admin/users', null, 'pc'],
+    ['리드', '/s/sales/leads', null, 'pc'],
+    ['수집 설정', '/s/sales/sources', null, 'pc'],
+    ['마케팅 연결 계정', '/s/marketing/connections', null, 'pc'],
+    ['연락처', '/contacts', null, 'pc'],
+    ['계약 관리', '/contracts', null, 'pc'],
   ];
   const found = [];
   const floats = []; const FLOAT_STRICT = process.env.OVERLAP_FLOAT_STRICT === '1';
@@ -45,20 +52,33 @@ export async function overlapSweep({ browser, desk, ctx, sql, BASE, SHOTS }) {
       const c = await browser.newContext({ viewport: { width: w, height: mobile ? 844 : 900 }, ...(mobile ? { isMobile: true, hasTouch: true } : {}), locale: 'ko-KR', timezoneId: 'Asia/Seoul', reducedMotion: 'reduce', storageState: await desk.storageState() });
       try {
         const p = await c.newPage();
-        for (const [name, path, testid] of SCREENS) {
+        for (const [name, path, testid, only] of SCREENS) {
+          if (only === 'pc' && mobile) continue;
           const r = await p.goto(BASE + path, { waitUntil: 'domcontentloaded' });
           if (!r || r.status() >= 400) continue; // 켜지 않은 공간 등
           if (testid) await p.getByTestId(testid).first().waitFor({ timeout: 20_000 }).catch(() => {});
           await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
           await p.waitForTimeout(400);
-          const res = await findOverlaps(p);
-          if (w <= 412) { const wb = await findWordBreaks(p); res.count += wb.count; res.issues.push(...wb.issues); } // 휴대폰 폭: 낱말 중간 줄바꿈도
+          const res = only === 'pc' ? { count: 0, issues: [] } : await findOverlaps(p);
+          if (w <= 412 && only !== 'pc') { const wb = await findWordBreaks(p); res.count += wb.count; res.issues.push(...wb.issues); } // 휴대폰 폭: 낱말 중간 줄바꿈도
           // #286 대표 12/10: 떠 있는 단추·띠가 누를 것을 가리지 않음 — 맨 위와 맨 아래(끝까지 내린 뒤) 두 곳에서.
-          // 해결 방안을 대표가 정하는 중이라 지금은 목록만 남김(OVERLAP_FLOAT_STRICT=1 이면 실패로 셈)
-          const fl = { count: 0, issues: [] };
-          for (const at of ['top', 'end']) {
-            if (at === 'end') { await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await p.waitForTimeout(300); }
-            const fc = await findFixedCovers(p); if (fc.count) { fl.count += fc.count; fl.issues.push(...fc.issues.map((x) => ({ ...x, type: `${x.type}(${at === 'top' ? '맨 위' : '맨 아래'})` }))); }
+          // #290 대표 12/11: 메신저·AI 버튼(data-dock)이 누를 것을 가리면 늘 실패 — 버튼은 밑에 누를 것이 깔리면 작게 접히거나 숨어야 함.
+          // 중간(스크롤 도중 멈춘 곳 — 데스크톱 측정에서 가림이 나던 곳)도 본다: 가운데로 내린 뒤 조금 올려(내리는 동안 숨김 풀림) 버튼이 다시 자리 잡을 때까지 기다림.
+          // 그 밖의 떠 있는 것(띠·알림 등)은 목록만(OVERLAP_FLOAT_STRICT=1 이면 실패로 셈)
+          const fl = { count: 0, issues: [] }; const AT = { top: '맨 위', mid: '중간', end: '맨 아래' };
+          for (const at of ['top', 'mid', 'end']) {
+            if (at === 'mid') {
+              const ok = await p.evaluate(() => { const H = document.documentElement.scrollHeight - innerHeight; if (H < 300) return false; scrollTo(0, Math.round(H / 2)); return true; });
+              if (!ok) continue;
+              await p.waitForTimeout(250); await p.evaluate(() => scrollBy(0, -12));
+            }
+            if (at === 'end') await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+            await p.waitForTimeout(at === 'top' ? 700 : 900); // 버튼 모양 다시 계산(멈춘 뒤 0.12초 + 1초마다) + 움직임 0.2초
+            const fc = await findFixedCovers(p);
+            for (const x of fc.issues) {
+              const it = { ...x, type: `${x.type}(${AT[at]})` };
+              if (x.dock) { res.count++; res.issues.push({ ...it, type: `메신저·AI 버튼이 가림(${AT[at]})` }); } else { fl.count++; fl.issues.push(it); }
+            }
           }
           await p.evaluate(() => window.scrollTo(0, 0));
           if (fl.count) floats.push({ w, name, path, ...fl });
@@ -84,6 +104,22 @@ export async function overlapSweep({ browser, desk, ctx, sql, BASE, SHOTS }) {
         assert.ok(res.count > 0, '검사기가 일부러 얹은 떠 있는 단추의 가림을 못 잡음');
       } finally { await c.close(); }
     }
+    // #290 버튼 자체 확인: 1024 업무 목록에서 메신저·AI 버튼 자리 바로 밑에 보통(떠 있지 않은) 단추를 놓으면 버튼이 접히거나 숨어 가림 0건
+    {
+      const c = await browser.newContext({ viewport: { width: 1024, height: 900 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', reducedMotion: 'reduce', storageState: await desk.storageState() });
+      try {
+        const p = await c.newPage(); await p.goto(`${BASE}/tasks`); await p.getByTestId('create-menu').waitFor({ timeout: 20_000 });
+        await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
+        const dock = p.locator('[data-dock]').filter({ visible: true }).first(); await dock.waitFor({ timeout: 10_000 });
+        await p.evaluate(() => { const b = document.createElement('button'); b.textContent = '확인'; b.setAttribute('data-testid', 'dock-under-test'); const H = document.documentElement.clientHeight, W = document.documentElement.clientWidth; Object.assign(b.style, { position: 'absolute', left: `${W - 140}px`, top: `${scrollY + H - 70}px`, width: '120px', height: '44px', zIndex: 1 }); document.body.appendChild(b); });
+        await p.waitForTimeout(1500);
+        const modes = await p.locator('[data-dock]').evaluateAll((els) => els.map((e) => e.getAttribute('data-dock-mode')));
+        assert.ok(modes.length && modes.every((m) => m === 'mini' || m === 'hidden'), `버튼 밑에 단추가 깔렸는데 접히지 않음: ${modes.join(',')}`);
+        const fc = await findFixedCovers(p);
+        assert.equal(fc.issues.filter((x) => x.dock).length, 0, `메신저·AI 버튼이 단추를 가림: ${overlapText(fc)}`);
+        await p.getByTestId('dock-under-test').click({ trial: true }); // 실제로 누를 수 있어야 함(가리면 실패)
+      } finally { await c.close(); }
+    }
     // 검사기 자체 확인: 업무 목록(412)에서 첨부 칩을 일부러 칸보다 넓게(대표 갤럭시에서 본 모양) → 반드시 겹침으로 잡아야 함
     {
       const c = await browser.newContext({ viewport: { width: 412, height: 844 }, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul', reducedMotion: 'reduce', storageState: await desk.storageState() });
@@ -103,7 +139,7 @@ export async function overlapSweep({ browser, desk, ctx, sql, BASE, SHOTS }) {
       try {
         const p = await c.newPage(); await p.goto(`${BASE}/`); await p.getByTestId('home-todo').waitFor({ timeout: 20_000 });
         assert.equal((await findWordBreaks(p)).count, 0, '홈 375: 낱말 중간 줄바꿈 0건');
-        await p.addStyleTag({ content: 'body,body *{word-break:break-all!important;white-space:normal!important} h1{width:4.5em!important}' }); // 11/29: 11~17시 인사말('안녕하세요, …님')은 짧아 9.5em 이면 안 감김 — 시각과 상관없이 감기게 4.5em
+        await p.addStyleTag({ content: 'body,body *{word-break:break-all!important;white-space:normal!important} h1{width:3em!important}' }); // 12/11: 4.5em 은 '안녕하세요,'(5자+쉼표)가 한 줄에 들어가 공백에서만 감김 → 3em 으로 낱말 중간 끊김 보장.  11/29: 11~17시 인사말('안녕하세요, …님')은 짧아 9.5em 이면 안 감김 — 시각과 상관없이 감기게 4.5em
         const res = await findWordBreaks(p);
         // 12/10: 실패 때 까닭을 알 수 있게 인사말 글자·폭·줄 수를 함께 남김
         const why = res.count > 0 ? '' : JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('h1')].map((h) => { const r = h.getBoundingClientRect(); const lh = parseFloat(getComputedStyle(h).lineHeight) || 1; return { t: (h.textContent || '').slice(0, 40), w: Math.round(r.width), h: Math.round(r.height), lines: Math.round(r.height / lh), vis: r.width > 0 && getComputedStyle(h).visibility !== 'hidden' }; })));

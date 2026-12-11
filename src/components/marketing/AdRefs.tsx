@@ -103,7 +103,7 @@ export function AdRefBox() {
               </div>}
             </li>);
         })}</ul>
-        {picked.length > 0 && <div className="sticky bottom-2 mt-2 flex flex-wrap items-end gap-2 rounded-input border border-violet-200 bg-violet-50 p-2 shadow-card" data-testid="adref-selected">
+        {picked.length > 0 && <div className="sticky bottom-2 mt-2 flex flex-wrap items-end gap-2 rounded-input border border-violet-200 bg-violet-50 p-2 shadow-card" data-testid="adref-selected" data-dock-hide>
           <span className="self-center text-xs font-semibold text-violet-900">고른 광고 {picked.length}개</span>
           <Field label="우리 브랜드" className="min-w-[120px]"><select className={cx(inputCls, 'py-1')} value={rep.brandId} onChange={(e) => setRep({ ...rep, brandId: e.target.value })} data-testid="adref-report-brand"><option value="">브랜드 없음</option>{data.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
           <Field label="광고할 제품·서비스(선택)" className="min-w-0 flex-1"><input className={cx(inputCls, 'py-1')} value={rep.product} maxLength={120} onChange={(e) => setRep({ ...rep, product: e.target.value })} data-testid="adref-report-product" /></Field>
