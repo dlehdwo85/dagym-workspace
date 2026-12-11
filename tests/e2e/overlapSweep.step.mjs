@@ -75,7 +75,10 @@ export async function overlapSweep({ browser, desk, ctx, sql, BASE, SHOTS }) {
         await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
         await p.addStyleTag({ content: '[data-testid="msg-dock-open"],[data-testid="ai-dock-open"]{display:none!important}' }); // 실제 떠 있는 단추는 잠시 숨기고
         assert.equal((await findFixedCovers(p)).count, 0, '숨긴 뒤에는 가림 0건');
-        const box = await p.locator(`[data-task-id="${t.id}"], [data-testid="task-row"]`).first().boundingBox();
+        // CI 12/10: 전체 실행에서는 업무가 많아 첫 줄이 화면 밖일 수 있음 → 보이는 줄을 화면 가운데로 가져온 뒤 그 자리에 얹음
+        const row = p.locator(`[data-task-id="${t.id}"], [data-testid="task-row"]`).filter({ visible: true }).first();
+        await row.scrollIntoViewIfNeeded(); await row.evaluate((el) => el.scrollIntoView({ block: 'center' })); await p.waitForTimeout(200);
+        const box = await row.boundingBox();
         await p.evaluate((b) => { const x = document.createElement('button'); x.textContent = 'FAB'; x.setAttribute('aria-label', '시험용 떠 있는 단추'); Object.assign(x.style, { position: 'fixed', left: `${b.x + b.width - 70}px`, top: `${b.y}px`, width: '48px', height: `${Math.max(24, b.height)}px`, zIndex: 40 }); document.body.appendChild(x); }, box);
         const res = await findFixedCovers(p);
         assert.ok(res.count > 0, '검사기가 일부러 얹은 떠 있는 단추의 가림을 못 잡음');
@@ -87,7 +90,8 @@ export async function overlapSweep({ browser, desk, ctx, sql, BASE, SHOTS }) {
       try {
         const p = await c.newPage(); await p.goto(`${BASE}/tasks`); await p.locator(`[data-task-id="${t.id}"], [data-testid="task-row"]`).first().waitFor({ timeout: 20_000 }).catch(() => {});
         const chip = p.locator('[data-testid="att-chip"]').first(); await chip.waitFor({ timeout: 20_000 });
-        await p.addStyleTag({ content: 'span:has(> [data-testid="att-chip"]){flex-wrap:nowrap!important} [data-testid="att-chip"]{min-width:300px!important}' }); // 칩이 마감 칸과 같은 줄에서 칸보다 넓을 때
+        // CI 12/10: 업무 줄 칩 칸은 이제 휴대폰에서 '가장 넓은 칩'만큼은 자리를 잡음(min-w-min) → 일부러 예전처럼 0까지 줄게 해야 넘침이 생김
+        await p.addStyleTag({ content: 'span:has([data-testid="att-chip"]){min-width:0!important} span:has(> [data-testid="att-chip"]){flex-wrap:nowrap!important} [data-testid="att-chip"]{min-width:300px!important}' }); // 칩이 마감 칸과 같은 줄에서 칸보다 넓을 때
         const res = await findOverlaps(p);
         await p.screenshot({ path: `${SHOTS}/overlap-selftest-412.png` });
         assert.ok(res.issues.some((x) => /att-chip|HWPX/.test(`${x.a} ${x.b}`)), `검사기가 일부러 넓힌 첨부 칩 겹침을 못 잡음: ${overlapText(res) || '0건'}`);
