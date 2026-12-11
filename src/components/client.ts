@@ -83,18 +83,43 @@ export async function apiStream<T = any>(url: string, body: unknown, opts: { sig
  * API 호출. POST 는 Idempotency-Key 를 붙여 재시도해도 중복 생성되지 않는다.
  * queueOffline=true 이면 네트워크 끊김 시 기기에 보관했다가 재연결 시 같은 키로 다시 보낸다.
  */
+/**
+ * #292(데스크톱 12/11): 같은 순간 같은 주소를 여러 화면이 부르면(예: /api/projects 4번) 한 번만 보내고 답을 나눈다.
+ * 쓰기가 한 번이라도 끝나면 그 전에 나간 읽기는 나누지 않는다(바뀐 내용을 받도록).
+ */
+const inflight = new Map<string, { gen: number; p: Promise<unknown> }>();
+let writeGen = 0;
+const BUSY_WAITS = [300, 800, 1500];
 export async function api<T = any>(url: string, opts: { method?: string; body?: unknown; queueOffline?: string; signal?: AbortSignal } = {}): Promise<T> {
   const method = opts.method ?? (opts.body !== undefined ? 'POST' : 'GET');
+  if (method === 'GET' && !opts.signal && !opts.queueOffline) {
+    const cur = inflight.get(url);
+    if (cur && cur.gen === writeGen) return cur.p.then((x) => (typeof structuredClone === 'function' ? structuredClone(x) : x)) as Promise<T>; // 화면마다 따로 고쳐 써도 서로 안 섞이게 복사
+    const gen = writeGen;
+    const p = apiOnce<T>(url, method, opts).finally(() => { if (inflight.get(url)?.p === p) inflight.delete(url); });
+    inflight.set(url, { gen, p });
+    return p;
+  }
+  return apiOnce<T>(url, method, opts);
+}
+async function apiOnce<T>(url: string, method: string, opts: { body?: unknown; queueOffline?: string; signal?: AbortSignal }): Promise<T> {
   const key = method === 'POST' ? newKey() : undefined;
+  let busyTries = 0;
   let lastErr: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const r = await raw(url, method, opts.body, key, opts.signal) as T;
+      if (method !== 'GET') writeGen++;
       if (method !== 'GET' && DIR_WRITES.test(url)) dirChanged();
       return r;
     } catch (e) {
       lastErr = e;
       if (opts.signal?.aborted) throw e; // 부록 A2: 사용자가 멈춘 요청은 다시 보내지 않는다
+      // #292 DB 연결이 잠깐 몰림(503 db_busy): 서버가 '다시 해도 됨'이라고 한 것만(읽기 · 쓰기 전에 막힌 쓰기 — 같은 요청 키) 0.3·0.8·1.5초 뒤
+      if (e instanceof ApiError && e.code === 'db_busy' && e.detail?.retryable && busyTries < BUSY_WAITS.length) {
+        await new Promise((r) => setTimeout(r, BUSY_WAITS[busyTries++]));
+        attempt--; continue;
+      }
       // 서버가 응답한 오류는 재시도하지 않는다 (게이트웨이 오류만 재시도). 쓰기 요청은 우리 서버가 오류 코드와 함께 돌려준 502~504
       // (네이버·메타·AI 등 바깥 API 오류)도 다시 보내지 않는다 — 로컬 10/24: 한 번 누른 [승인하고 시작]이 3번 실행돼 실패 기록이 3줄(운영 10/19 '한 번 눌렀는데 요청 3번'도 같은 원인)
       const gateway = e instanceof ApiError && e.status >= 502 && e.status <= 504 && (method === 'GET' || e.code === 'error');
@@ -167,9 +192,11 @@ export function useApi<T = any>(url: string | null, deps: unknown[] = []) {
   }, [url, ...deps]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    const h = () => load();
+    // #292: 업무를 연달아 만들면 매번 목록·개수를 다시 부르던 것을 0.4초 묶어 한 번만
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const h = () => { if (t) clearTimeout(t); t = setTimeout(() => { t = null; load(); }, 400); };
     window.addEventListener('wos-refresh', h);
-    return () => window.removeEventListener('wos-refresh', h);
+    return () => { if (t) clearTimeout(t); window.removeEventListener('wos-refresh', h); };
   }, [load]);
   return { data, error, loading, reload: load, setData };
 }

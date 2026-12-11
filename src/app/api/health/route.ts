@@ -54,6 +54,9 @@ export async function GET() {
         // D-18(로컬 11/24): 출퇴근 위치를 받는 회사 — 'all'(지금처럼 모두) 또는 'only:<회사 수>[+default]'(목록 회사만). 회사 id 는 우리 회사(default)만 표시
         // D-22(로컬 11/24 #1167): 데이터베이스 지역 — 연결 주소의 호스트에서 지역 조각만(예: 'aws-ap-southeast-1'). 주소·계정·비밀번호는 내보내지 않음
         dbRegion: dbRegionOf(process.env.DATABASE_URL),
+        // #292: 풀러 주소(-pooler)를 쓰는지·인스턴스당 연결 수(값·주소는 안 보임)
+        dbPooler: (() => { try { return new URL(process.env.DATABASE_URL ?? '').hostname.includes('-pooler'); } catch { return null; } })(),
+        dbPoolMax: Number(process.env.DB_POOL_MAX ?? 5),
         attendanceLocation: (() => { const v = (process.env.ATTENDANCE_LOCATION_ONLY ?? '').split(',').map((x) => x.trim()).filter(Boolean); return v.length ? `only:${v.length}${v.includes('default') ? '+default' : ''}` : 'all'; })(),
 
       },

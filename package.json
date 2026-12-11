@@ -4,7 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000",
+    "prebuild": "node scripts/patch-postgres.mjs",
     "build": "next build",
+    "postinstall": "node scripts/patch-postgres.mjs",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
     "lint": "next lint",

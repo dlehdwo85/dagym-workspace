@@ -6,6 +6,7 @@ import { HttpError, unauthorized, badRequest, forbidden } from './errors';
 import { logError } from './log';
 import { aiScope } from './ai/consent';
 import { describeZod } from './zod-ko';
+import { isDbBusy, isDbLoginBusy, DB_RETRY_WAITS } from './dbBusy';
 import type { SessionUser } from './types';
 
 type Ctx<P> = { req: NextRequest; user: SessionUser; params: P };
@@ -49,6 +50,12 @@ export function errorResponse(e: unknown, req?: NextRequest) {
   if (/DATABASE_URL/.test(err?.message ?? '')) {
     return NextResponse.json({ error: { code: 'not_configured', message: '운영 설정이 아직 끝나지 않았습니다: 데이터베이스가 연결되지 않았습니다. 관리자에게 문의하세요.' } }, { status: 503 });
   }
+  // #292: 연결 몰림 — 흰 오류 대신 '잠시 연결이 몰렸습니다'(503 + 다시 해도 되는지). retryable = 서버가 아무것도 쓰기 전에 막힘
+  if (isDbBusy(err)) {
+    console.error('[api db_busy]', err?.code, err?.message, req?.method, req?.nextUrl.pathname); // DB 에 오류 기록을 쓰지 않음 — 몰린 연결에 더 얹지 않게(런타임 로그로만)
+    const retryable = !MUTATING.has(req?.method ?? 'GET') || (err as { beforeWrite?: boolean }).beforeWrite === true;
+    return NextResponse.json({ error: { code: 'db_busy', message: '잠시 연결이 몰렸습니다. 잠시 뒤 다시 시도해 주세요.', detail: { retryable } } }, { status: 503, headers: { 'Retry-After': '2' } });
+  }
   if (['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'CONNECT_TIMEOUT', '28P01', '3D000', '57P01'].includes(err?.code ?? '')) {
     void logError('api', err, { path: req?.nextUrl.pathname, method: req?.method });
     return NextResponse.json({ error: { code: 'db_unavailable', message: '데이터베이스에 연결할 수 없습니다. 잠시 후 다시 시도하고, 계속되면 관리자에게 알려 주세요.' } }, { status: 503 });
@@ -67,8 +74,18 @@ export function handler<P = Record<string, string>>(
 ): (req: NextRequest, ctx: { params: Promise<P> }) => Promise<Response>;
 export function handler<P>(fn: (ctx: any) => Promise<unknown>, opts: Opts = {}) {
   // AI 동의(대표 11/19): 이 요청을 보낸 사람을 적어 둔다 → 바깥 AI 호출 바로 앞(provider·stt)에서 그 사람의 동의를 한 번 더 본다
-  return (req: NextRequest, ctx: { params: Promise<P> }) => aiScope.run({}, () => run(req, ctx));
-  async function run(req: NextRequest, ctx: { params: Promise<P> }) {
+  return (req: NextRequest, ctx: { params: Promise<P> }) => aiScope.run({}, () => withRetry(req, ctx));
+  /** #292 연결 몰림: 읽기(GET)는 통째로, 쓰기는 본 작업(fn)을 시작하기 전에 막혔을 때만 0.3·0.8·1.5초 뒤 다시 */
+  async function withRetry(req: NextRequest, ctx: { params: Promise<P> }) {
+    for (let i = 0; ; i++) {
+      const st = { started: false, err: null as unknown };
+      const res = await run(req, ctx, st);
+      const again = st.err && i < DB_RETRY_WAITS.length && (MUTATING.has(req.method) ? !st.started && isDbLoginBusy(st.err) : isDbBusy(st.err));
+      if (!again) return res;
+      await new Promise((r) => setTimeout(r, DB_RETRY_WAITS[i]));
+    }
+  }
+  async function run(req: NextRequest, ctx: { params: Promise<P> }, st: { started: boolean; err: unknown }) {
     try {
       checkOrigin(req);
       const user = await currentUser();
@@ -104,6 +121,7 @@ export function handler<P>(fn: (ctx: any) => Promise<unknown>, opts: Opts = {}) 
           return NextResponse.json({ error: { code: 'in_progress', message: '같은 요청을 처리 중입니다' } }, { status: 409 });
         }
         try {
+          st.started = true;
           const out = await fn({ req, user, params });
           if (out instanceof Response) return out;
           await sql`update idempotency_keys set status_code = 200, response = ${sql.json(out as never)} where user_id = ${user.id} and key = ${idemKey}`;
@@ -114,11 +132,14 @@ export function handler<P>(fn: (ctx: any) => Promise<unknown>, opts: Opts = {}) 
         }
       }
 
+      st.started = true;
       const out = await fn({ req, user, params });
       if (user) afterRequest(req.method);
       if (out instanceof Response) return out;
       return NextResponse.json(out ?? { ok: true });
     } catch (e) {
+      st.err = e;
+      if (!st.started && e && typeof e === 'object') (e as { beforeWrite?: boolean }).beforeWrite = true; // 본 작업 전 — 같은 요청 키로 다시 보내도 됨
       return errorResponse(e, req);
     }
   }

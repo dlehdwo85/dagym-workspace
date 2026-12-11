@@ -393,6 +393,9 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
   const { user } = useSession();
   const teamHint = useContext(AddTeamCtx);
   const [title, setTitle] = useState('');
+  // #292: 연결이 몰려 화면이 다시 그려져도 쓰던 제목이 남게(이 탭 안에서만). 저장·Esc 하면 지움
+  const draftKey = `wos_draft_add:${projectId ?? ''}:${sectionId ?? ''}:${defaultAssignee ?? ''}:${defaultDue ?? ''}:${collab ? 1 : 0}`;
+  useEffect(() => { try { const d = sessionStorage.getItem(draftKey); if (d) setTitle((cur) => cur || d); } catch {} }, [draftKey]);
   // 묶음 끝 줄은 그 묶음 값(담당자·마감·프로젝트)이 자동으로 들어간다. 지정이 없으면 담당 = 나
   const initAssignee = defaultAssignee === undefined ? user.id : defaultAssignee;
   const [assignees, setAssignees] = useState<string[]>(initAssignee ? [initAssignee] : []);
@@ -410,6 +413,7 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { try { if (title) sessionStorage.setItem(draftKey, title); else if (!busyRef.current) sessionStorage.removeItem(draftKey); } catch {} }, [title, draftKey]);
   const [pickKey, setPickKey] = useState(0);
   const needMore = !!collab && assignees.length < 2;
   const { dir } = useSession();
@@ -430,6 +434,7 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
       const multi = assignees.length > 1;
       const each = multi && multiMode === 'each';
       const r = await api('/api/tasks', { body: { title: autoTitle(t), priority, assigneeId: assignee, ...(each ? { assigneeIds: assignees } : multi ? { coAssigneeIds: assignees.slice(1) } : {}), requestedById: user.id, ...(teamHint ? { teamHint } : {}), dueDate: keepRrule && !due ? todayStr() : due, dueTime: due ? dueTime : null, recurrenceRule: keepRrule, reminderMinutes: remind, projectId: projectId ?? proj?.id ?? null, sectionId: sectionId ?? null, approvalRequired: false /* 대표 11/18: 검토는 완료의 조건이 아님(옛 칸) */, reviewRequired: reviewReq && assignees.some((a) => a !== user.id) /* 대표 12/04: 요청자가 켠 업무만(내가 나에게 주는 업무는 서버가 무시) */ } });
+      try { if (!input.current?.value) sessionStorage.removeItem(draftKey); } catch {}
       markNew(r.id); setRemind(null); setPriority('normal'); setProj(null); setReviewReq(false);
       const who = each ? `${assignees.length}명 각각` : multi ? `${assignees.length}명 함께 담당으로` : assignee ? (assignee === user.id ? '나' : `${taskPeople.find((u) => u.id === assignee)?.name ?? ''}님`) : '담당자 없이';
       toast.ok(`${who}에게 추가됨: ${t}${assignee && assignee !== user.id ? '. 담당자에게 알렸습니다' : assignee ? '. 본인 업무는 마감 때 알려 드립니다' : ''}`, { label: '보기', run: () => showTask(r.id, (h) => router.push(h)) });

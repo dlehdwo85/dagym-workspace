@@ -1,5 +1,6 @@
 import { cookies, headers } from 'next/headers';
 import { db } from './db';
+import { withDbRetry } from './dbBusy';
 import { newToken, sha256 } from './crypto';
 import type { Role, SessionUser } from './types';
 import { superAdmin } from './superAdmin';
@@ -41,13 +42,14 @@ export async function userFromToken(token: string | undefined | null): Promise<S
   if (!token) return null;
   const sql = db();
   const id = sha256(token);
-  const rows = await sql<
+  // #292: 요청마다 처음 DB 에 닿는 곳 — 연결 몰림(server_login_retry 등)이면 짧게 기다렸다 다시(읽기)
+  const rows = await withDbRetry(() => sql<
     { id: string; email: string; name: string; role: Role; status: string; timezone: string; last_seen_at: Date; is_demo: boolean; platform_admin: boolean; tenant: string; kind: string; tstatus: string; persistent: boolean; test_link: boolean | null; is_test: boolean | null }[]
   >`
     select u.id, u.email, u.name, u.role, u.status, u.timezone, s.last_seen_at, u.is_demo, u.platform_admin, u.tenant, t.kind, t.status as tstatus, s.persistent,
       (to_jsonb(s) ->> 'test_link')::boolean as test_link, t.is_test -- #192: 308 마이그레이션 전에 배포돼도 로그인이 깨지지 않게 칸 이름으로 읽음(없으면 null)
     from sessions s join users u on u.id = s.user_id join tenants t on t.id = u.tenant
-    where s.id = ${id} and s.revoked_at is null and s.expires_at > now() and u.status = 'active' and not s.mfa_pending and t.status = 'active'`;
+    where s.id = ${id} and s.revoked_at is null and s.expires_at > now() and u.status = 'active' and not s.mfa_pending and t.status = 'active'`);
   const r = rows[0];
   if (!r) return null;
   if (r.test_link && !r.is_test) return null; // #192 시험 회사 표시를 풀면 그 회사의 1회용 링크 세션은 바로 끝

@@ -34,6 +34,7 @@ import { Assignees, PartBox, coOf, confirmFinishAll, multiOf, partMsg, partsOf }
 import { followUpMsg, useLeadFollowUp } from '@/components/sales/LeadFollowUp';
 import { useResearchAsk } from '@/components/sales/ResearchAsk';
 import { BidInfoBox } from '@/components/sales/BidInfoBox';
+import { WhenNear } from '@/components/WhenNear';
 
 const ACTION_LABEL: Record<string, string> = {
   created: '업무 생성', updated: '수정', review_requested: '검토 요청', approved: '최종 완료 확인', review_rejected: '보완 요청', review_skipped: '검토 없이 완료', completed: '완료',
@@ -157,11 +158,11 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
         stamp.current = r.stamp;
       } catch { /* 오프라인·권한 — 다음 차례에 */ }
     };
-    tick();
+    const first = setTimeout(tick, 2500); // #292 처음 한 번은 상세를 다 받은 뒤에(열 때 몰리는 요청 나눔)
     const h = setInterval(tick, 15_000);
     const onVis = () => { if (document.visibilityState === 'visible') tick(); };
     document.addEventListener('visibilitychange', onVis);
-    return () => { alive = false; clearInterval(h); document.removeEventListener('visibilitychange', onVis); };
+    return () => { alive = false; clearTimeout(first); clearInterval(h); document.removeEventListener('visibilitychange', onVis); };
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 저장 버튼 없이 자동 기록 (WORKIN_AUTOSAVE): 제목은 칸을 벗어나거나 Enter, 설명은 입력을 멈춘 1초 뒤·칸을 벗어날 때
@@ -873,12 +874,12 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
             </div>
           )}
           {!fold.att && salesOn && <SourceFilesButton taskId={id} t={t} attachments={data.attachments} onDone={reload} />}
-          {!fold.att && <TaskMail taskId={id} onChange={reload} draft={mailDraft} onDraftUsed={() => setMailDraft(null)} />}
+          {!fold.att && <WhenNear>{/* #292 보조 칸은 조금 뒤에(업무 열 때 한꺼번에 몰리는 요청 나눔) — 초안이 오면 바로 */}<TaskMail taskId={id} onChange={reload} draft={mailDraft} onDraftUsed={() => setMailDraft(null)} /></WhenNear>}
           {/* V28-1 이 업무의 AI 비서 — 자료·첨부 바로 아래(초안 → 메일·문자 시안 창) */}
           {features.ai && menus?.assistant !== 'none' && (
             <div className="mt-4" data-testid="assist-section">
               <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold"><FoldBtn open={!fold.ai} onClick={() => toggleFold('ai')} label="이 업무의 AI 비서" /></h2>
-              {!fold.ai && <TaskAssist taskId={id} onDraft={(d) => { if (fold.att) toggleFold('att'); setMailDraft(d); }} />}
+              {!fold.ai && <WhenNear><TaskAssist taskId={id} onDraft={(d) => { if (fold.att) toggleFold('att'); setMailDraft(d); }} /></WhenNear>}
             </div>
           )}
         </section>

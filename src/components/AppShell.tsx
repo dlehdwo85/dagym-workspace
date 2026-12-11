@@ -135,6 +135,8 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const [palette, setPalette] = useState(false);
   const [help, setHelp] = useState(false);
   const [createMenu, setCreateMenu] = useState(false);
+  // #290 로컬 확인(12/11): [만들기] 메뉴도 Esc 로 닫힘
+  useEffect(() => { if (!createMenu) return; const h = (e: KeyboardEvent) => { if (e.key === 'Escape') setCreateMenu(false); }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [createMenu]);
   const [userMenu, setUserMenu] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   // 359차: PC 체험 띠(오른쪽 위 고정)가 [+ 만들기]·알림·내 계정을 가리지 않게 — 띠 너비만큼 머리줄 오른쪽을 비움

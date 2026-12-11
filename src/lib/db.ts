@@ -1,4 +1,5 @@
 import postgres from 'postgres';
+import { isDbLoginBusy, withDbRetry } from './dbBusy';
 
 declare global {
   // eslint-disable-next-line no-var
@@ -20,6 +21,15 @@ export function db(): postgres.Sql {
       // date 컬럼은 'YYYY-MM-DD' 문자열 그대로 (시간대 변환으로 하루 밀리는 문제 방지)
       types: { date: { to: 1082, from: [1082], serialize: (x: string) => x, parse: (x: string) => x } },
     });
+    // #292: 트랜잭션 시작(연결 맺기)에서 거절되면 — 안쪽 함수가 아직 한 줄도 안 돌았을 때만 — 0.3·0.8·1.5초 뒤 다시. 쓰기도 중복 없음
+    const sql = globalThis.__workosSql as any;
+    const begin = sql.begin.bind(sql);
+    sql.begin = (...args: any[]) => {
+      const fn = args[args.length - 1];
+      let started = false;
+      const wrapped = (tx: unknown) => { started = true; return fn(tx); };
+      return withDbRetry(() => begin(...args.slice(0, -1), wrapped), (e) => !started && isDbLoginBusy(e));
+    };
   }
   return globalThis.__workosSql;
 }

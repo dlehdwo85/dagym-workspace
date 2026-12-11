@@ -42,6 +42,7 @@ export function autoTeam(teams: TeamRow[], me: string, hint?: string | null, ass
  * 업무 만들기 (HQ_SIMPLIFY): 제목 · 담당자 · 마감일 · 프로젝트 4칸.
  * 관리자 최종 확인은 기본 꺼짐, 소속·브랜드는 프로젝트/내 소속(본사)으로 자동. 자세한 항목은 만든 뒤 상세 패널에서.
  */
+const DRAFT = 'wos_draft_quick';
 export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: { open: boolean; onClose: () => void; defaults?: QuickDefaults; onCreated?: (id: string) => void; switchTo?: { label: string; onClick: () => void } }) {
   const { user, dir } = useSession();
   const T = useTerms(); // 409차: 입력칸 예시는 회사별(다짐은 지금 예시 그대로)
@@ -102,11 +103,14 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
       // V8 9번 · 검수 20: 마지막에 쓴 담당·요청·우선순위·프로젝트·알림을 사용자 단위로 기억(서버). 서버 값이 오기 전엔 이 기기 값
       let last: any = lastSrv.data?.last ?? {};
       if (!lastSrv.data?.last) try { last = JSON.parse(localStorage.getItem('wos_quick_last') ?? '{}'); } catch {}
-      setF({ title: defaults?.title ?? '', ...(defaults?.description ? { description: defaults.description } : {}), multi: false, more: [], dueTime: defaults?.dueTime ?? '', assigneeId: defaults?.assigneeId ?? last.assigneeId ?? user.id, requestedById: last.requestedById ?? user.id,
+      let draft = ''; // #292: 연결 몰림으로 화면이 다시 그려져도 쓰던 제목이 남게(이 탭 안에서만)
+      if (!defaults?.title && !defaults?.parentId) try { draft = sessionStorage.getItem(DRAFT) ?? ''; } catch {}
+      setF({ title: defaults?.title ?? draft, ...(defaults?.description ? { description: defaults.description } : {}), multi: false, more: [], dueTime: defaults?.dueTime ?? '', assigneeId: defaults?.assigneeId ?? last.assigneeId ?? user.id, requestedById: last.requestedById ?? user.id,
         dueDate: defaults?.dueDate ?? '', projectId: defaults?.projectId ?? last.projectId ?? '', priority: last.priority ?? 'normal', rrule: null, remind: last.remind ?? null });
       setTpl(''); setNoAuto(false);
     }
   }, [open, defaults, user.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!open || defaults?.title || defaults?.parentId) return; try { if (f.title?.trim()) sessionStorage.setItem(DRAFT, f.title); else sessionStorage.removeItem(DRAFT); } catch {} }, [open, f.title]); // eslint-disable-line react-hooks/exhaustive-deps
   // 서버의 마지막 설정이 늦게 오면, 아직 손대지 않은 칸만 채운다
   const lastApplied = useRef(false);
   useEffect(() => { if (!open) { lastApplied.current = false; return; } const l = lastSrv.data?.last; if (!l || lastApplied.current) return; lastApplied.current = true;
@@ -216,6 +220,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
       const lastV = { assigneeId: f.assigneeId || null, requestedById: f.requestedById || null, priority: f.priority ?? 'normal', projectId: f.projectId || null, remind: f.remind ?? null };
       try { localStorage.setItem('wos_quick_last', JSON.stringify(lastV)); } catch {}
       api('/api/me/quick-last', { method: 'PUT', body: lastV }).catch(() => {});
+      try { sessionStorage.removeItem(DRAFT); } catch {}
       toast.ok(f.teamId && !multiEach && !together && f.teamMode !== 'tag' ? (f.teamMode === 'each' ? `팀원 ${((r as any).ids ?? [r.id]).length}명에게 각각 만들었습니다` : '팀에 배정했습니다. 팀장에게 알렸습니다') : together ? `${count}명이 함께 담당하는 업무를 만들었습니다. 모두에게 알렸습니다` : count > 1 ? `${((r as any).ids ?? [r.id]).length}명에게 각각 만들었습니다. 각자에게 알렸습니다` : f.assigneeId && f.assigneeId !== user.id ? '업무를 등록했습니다. 담당자에게 알렸습니다' : '업무를 등록했습니다. 본인 업무는 마감 때 알려 드립니다');
       broadcastRefresh(); noteAway(r);
       if (keep && !auto && !defaults?.parentId) { setF((x: any) => ({ ...x, title: '' })); setNoAuto(false); setTpl(''); titleRef.current?.focus(); return; }
@@ -223,7 +228,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
       // 자세한 항목은 만든 뒤 상세에서 — 목록 안(onCreated)이 아니면 상세로 이동
       if (onCreated) onCreated(r.id); else if (!auto) showTask(r.id, (h) => router.push(h)); // #1165: 만든 뒤에도 오른쪽 패널(이어서 자세히 적기 — 지금 화면은 뒤에 그대로)
     } catch (err: any) {
-      if (err.code === 'queued') { toast.info(err.message); onClose(); } else toast.error(err.message);
+      if (err.code === 'queued') { try { sessionStorage.removeItem(DRAFT); } catch {} toast.info(err.message); onClose(); } else toast.error(err.message);
     } finally { setBusy(false); }
   }
 
