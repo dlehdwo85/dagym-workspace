@@ -1550,7 +1550,8 @@ const ListRow = memo(function ListRow({ t, onPatch, onAck, handle, onMove, dragH
             {/* 348차(대표 '아름까지만 검색해도 풀네임 다 보이게'): 어디에 맞았는지 한 줄 — 설명·댓글·체크리스트·첨부·하위 업무, 낱말 전체 */}
             {sq && t.match?.text && <span className="line-clamp-2 basis-full text-xs text-ink-2" data-testid="row-match">{t.match.in}: <Hi text={t.match.text} q={sq} /></span>}
           </span>
-          <span className="min-w-0 max-lg:flex-1 lg:contents"><Meta t={t} onPatch={onPatch} collab={collab} /></span>
+          {/* CI 12/10(390 겹침): 마감·담당 칸이 자리를 차지하면 이 칸이 0 가까이 줄어 상태 칩(줄바꿈 안 함)이 마감 칩 위로 넘침 → 휴대폰은 최소 폭 = 가장 넓은 칩, 모자라면 마감·담당이 다음 줄로 */}
+          <span className="min-w-0 max-lg:min-w-min max-lg:flex-1 lg:contents"><Meta t={t} onPatch={onPatch} collab={collab} /></span>
         </div>
         {onAck && <Button size="sm" variant="secondary" onClick={() => onAck(t)} aria-label={`${t.title} 확인`}>확인</Button>}
         {/* 308차 #866(대표 '마감일·진행상황 위아래 정렬이 좌우로 깨져 보인다'): 오른쪽 열은 고정 폭·왼쪽 맞춤 — 공동 업무 줄은 요청자·우선순위 열 없이 [상태][마감][함께] */}

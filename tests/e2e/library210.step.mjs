@@ -17,7 +17,7 @@ export async function library210({ owner, sql, BASE, FAKE, SHOTS }) {
   execFileSync(path.join(process.cwd(), 'node_modules', 'ffmpeg-static', 'ffmpeg'), ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=duration=4:size=320x180:rate=10', '-c:v', 'libvpx', '-b:v', '200k', webm]);
   await ctl({ anthropicReset: true, anthropicQueue: [organized('현장/영상', 0.9)] });
   const seen = (await (await fetch(FAKE + '/__state')).json()).anthropic.length;
-  await owner.goto(BASE + '/library');
+  await owner.goto(BASE + '/library?root=company'); // CI 12/10: 앞 단계가 기억시킨 다른 뿌리(내 파일·팀)가 아니라 회사 전체에서 — 정리 필요 보기에 남의 시험 파일이 섞이지 않게
   await owner.locator('[data-testid="library-list"], [data-testid="library-empty"]').first().waitFor(); // 화면 준비(목록을 불러옴) 전에 고르면 받는 쪽이 아직 없어 무시됨
   await owner.getByTestId('library-file').setInputFiles([{ name: 'E2E 현장 영상 210.webm', mimeType: 'video/webm', buffer: await readFile(webm) }]);
   await owner.getByTestId('upload-note').filter({ hasText: '→ 현장/영상 으로 정리했어요' }).waitFor({ timeout: 60_000 });

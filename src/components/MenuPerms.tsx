@@ -156,7 +156,8 @@ function LibraryFolders({ roles }: { roles: Role[] }) {
   return (
     <div className="space-y-1.5" data-testid="perm-folders">
       <p className="text-xs text-ink-3">폴더별: 보안 등급(하위 폴더·파일에 상속, 파일은 더 높게만) · 등급별 권한(비워 두면 위 자료실 설정을 따름, 더 넓힐 수는 없음)</p>
-      <table className="w-full text-xs">
+      {/* CI 12/10(390): 역할 열이 많으면 표가 칸 밖으로 넘침 → 표만 가로로 밀어 봄 */}
+      <div className="-mx-1 overflow-x-auto px-1"><table className="w-full min-w-max text-xs">
         <thead><tr className="text-left text-ink-3"><th className="p-1.5">폴더</th><th className="p-1.5">보안 등급</th>{others.map((r) => <th key={r} className="p-1.5">{T.role[r]}</th>)}</tr></thead>
         <tbody className="divide-y divide-line">
           {folders.map((f) => {
@@ -185,7 +186,7 @@ function LibraryFolders({ roles }: { roles: Role[] }) {
             );
           })}
         </tbody>
-      </table>
+      </table></div>
     </div>
   );
 }

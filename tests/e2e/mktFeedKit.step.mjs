@@ -50,16 +50,29 @@ export async function mktFeedKit({ owner, ctx, sql, BASE, SHOTS }) {
   await held.locator(':scope > summary').click();
   const row = held.getByTestId('mkt-held-row').filter({ hasText: 'E2E 피드 보관 글' });
   // 321차: 쓸 사진이 없으면 글자뿐 표지를 새로 붙이지 않고 안내만 → 사진이 있을 때 다시 그려야 새 버전(v3, 사진 틀)
+  // CI 12/10: 전체 실행에서는 앞 단계가 회사 자료실에 사진을 남겨 첫 [다시 그리기]부터 사진 틀로 그려질 수 있음 — 뜬 안내로 갈래를 고름
+  //  #274 (e): 지금 판(v2)이 이미 글자뿐 표지면 사진이 없어도 새 판(v3, 글자 틀)을 붙임 → 그때는 사진을 넣고 한 번 더(v4, 사진 틀)
+  const PHOTO_T = ['photo_fade', 'grid4'];
+  const plainMsg = owner.getByText(/쓸 수 있는 사진이 없어 표지를 다시 그리지 않았습니다/), doneMsg = (n) => owner.getByText(new RegExp(`^새 틀로 다시 그렸습니다\\(v${n}\\) — 틀: `));
   await row.getByTestId('mkt-held-redraw').click();
-  await owner.getByText(/쓸 수 있는 사진이 없어 표지를 다시 그리지 않았습니다/).waitFor({ timeout: 30000 });
-  const [same] = await sql`select current_version from mkt_contents where id = ${hc.id}`;
-  assert.equal(same.current_version, 2, '사진 없으면 새 버전 없음');
-  await seedBrandPhotos(sql, { tenant, ownerId: ctx.ownerId, brandName: 'E2E 피드 브랜드' });
-  await row.getByTestId('mkt-held-redraw').click();
-  await owner.getByText(/^새 틀로 다시 그렸습니다\(v3\) — 틀: /).waitFor({ timeout: 30000 });
+  await plainMsg.or(doneMsg(3)).first().waitFor({ timeout: 30000 });
+  let want = 3;
+  if (await plainMsg.first().isVisible()) {
+    const [same] = await sql`select current_version from mkt_contents where id = ${hc.id}`;
+    assert.equal(same.current_version, 2, '사진 없으면 새 버전 없음');
+  } else {
+    const [v3] = await sql`select current_version, quality from mkt_contents where id = ${hc.id}`;
+    assert.equal(v3.current_version, 3, '다시 그린 새 판');
+    if (!PHOTO_T.includes(v3.quality?.visual?.template)) want = 4; // 글자뿐 판에서 글자뿐 판으로(#274 e)
+  }
+  if (want === 4 || await plainMsg.first().isVisible()) {
+    await seedBrandPhotos(sql, { tenant, ownerId: ctx.ownerId, brandName: 'E2E 피드 브랜드' });
+    await row.getByTestId('mkt-held-redraw').click();
+    await doneMsg(want).waitFor({ timeout: 30000 });
+  }
   const [after] = await sql`select status, current_version, quality from mkt_contents where id = ${hc.id}`;
-  assert.deepEqual([after.status, after.current_version, !!after.quality.held], ['draft', 3, true], '보관 그대로');
-  assert.ok(['photo_fade', 'grid4'].includes(after.quality.visual.template), `사진이 있으면 사진 틀로: ${after.quality.visual.template}`);
+  assert.deepEqual([after.status, after.current_version, !!after.quality.held], ['draft', want, true], '보관 그대로');
+  assert.ok(PHOTO_T.includes(after.quality.visual.template), `사진이 있으면 사진 틀로: ${after.quality.visual.template}`);
   // 휴대폰 폭: 키트 칸 넘침 없음
   await owner.setViewportSize({ width: 390, height: 844 });
   await owner.goto(`${BASE}/s/marketing/automation?view=all`);
