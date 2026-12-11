@@ -5,9 +5,10 @@ import { showTask } from './TaskPanelHost';
 import { PhoneIncoming } from 'lucide-react';
 import { api, broadcastRefresh } from './client';
 import { Button, Field, Modal, cx, inputCls, toast } from './ui';
+import { SITES, SITE_KEYS, type Site } from '@/lib/inquirySites';
 
 const TYPES = ['위탁운영', 'HILINK 플랫폼', '운영 진단·컨설팅', '기타'] as const;
-const EMPTY = { site: 'dagym' as 'dagym' | 'hilink', inquiryType: '위탁운영' as (typeof TYPES)[number], organization: '', name: '', phone: '', email: '', region: '', message: '' };
+const EMPTY = { site: 'dagym' as Site, inquiryType: '위탁운영' as (typeof TYPES)[number], organization: '', name: '', phone: '', email: '', region: '', message: '' };
 
 /** V21 대표번호 전화 문의 등록 → 업무(웹사이트 문의와 같은 담당·단계·알림) */
 export function PhoneInquiryButton({ className }: { className?: string }) {
@@ -30,8 +31,8 @@ export function PhoneInquiryButton({ className }: { className?: string }) {
       <Modal open={open} onClose={() => setOpen(false)} title="전화 문의 등록">
         <form onSubmit={save} className="space-y-3" data-testid="phone-inquiry-form">
           <div className="flex flex-wrap gap-1.5">
-            {(['dagym', 'hilink'] as const).map((s) => <button key={s} type="button" onClick={() => set({ site: s })} aria-pressed={f.site === s}
-              className={cx('rounded-full border px-3 py-1 text-sm', f.site === s ? 'border-brand-600 bg-brand-50 font-medium text-brand-700' : 'border-line hover:bg-slate-50')}>{s === 'dagym' ? '다짐' : '하이링크'} 대표번호</button>)}
+            {SITE_KEYS.map((s) => <button key={s} type="button" onClick={() => set({ site: s })} aria-pressed={f.site === s}
+              className={cx('rounded-full border px-3 py-1 text-sm', f.site === s ? 'border-brand-600 bg-brand-50 font-medium text-brand-700' : 'border-line hover:bg-slate-50')}>{SITES[s].label} 대표번호</button>)}
           </div>
           <Field label="문의 유형"><select className={inputCls} value={f.inquiryType} onChange={(e) => set({ inquiryType: e.target.value as never })}>{TYPES.map((t) => <option key={t}>{t}</option>)}</select></Field>
           <div className="grid gap-3 sm:grid-cols-2">

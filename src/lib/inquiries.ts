@@ -7,6 +7,7 @@ import { notify } from './notifications';
 import { addDays, toSeoulDate } from './time';
 import { tenantOf, type SessionUser } from './types';
 import { homeTeamSql } from './taskAssignees';
+import { SITES, SITE_KEYS, type Site } from './inquirySites';
 
 /**
  * 16차: 다짐·하이링크 웹사이트 문의 → 워크인 업무 자동 등록.
@@ -15,8 +16,6 @@ import { homeTeamSql } from './taskAssignees';
 export const INQUIRY_TENANT = 'default';
 export const INQUIRY_TYPES = ['위탁운영', 'HILINK 플랫폼', '운영 진단·컨설팅', '기타'] as const;
 type InquiryType = (typeof INQUIRY_TYPES)[number];
-const SITES = { dagym: { label: '다짐', tag: '다짐웹' }, hilink: { label: '하이링크', tag: '하이링크웹' } } as const;
-type Site = keyof typeof SITES;
 export const PROJECT_NAME = '웹사이트 문의';
 
 const BASE_STEPS = ['1차 연락 (접수 24시간 이내)', '요구사항 확인·현장 정보 수집', '자료/제안서 발송', '견적', '미팅 일정', '결과 기록 (수주·보류·실패)'];
@@ -120,8 +119,9 @@ export async function receiveInquiry(auth: string | null, raw: unknown) {
 
 type Channel = 'web' | 'phone';
 /** #288(대표 12/10 '문의 사항들은 본사로 배정'): 문의 업무의 부서·팀 = 유형별로 고른 팀(보관 안 됨) → 본사(kind 'hq') → (없으면 호출한 쪽에서 담당자 주 소속) */
-const teamPick = (tx: any, pick: string | null) => tx`coalesce(
+const teamPick = (tx: any, pick: string | null, common: string | null) => tx`coalesce(
     (select id from teams where id = ${pick}::uuid and tenant = ${INQUIRY_TENANT} and not archived),
+    (select id from teams where id = ${common}::uuid and tenant = ${INQUIRY_TENANT} and not archived),
     (select id from teams where tenant = ${INQUIRY_TENANT} and kind = 'hq' and not archived order by created_at limit 1))`;
 /** 문의 1건 → 문의 기록 + 업무(유형별 담당·체크리스트·알림). 웹사이트·전화 문의 공용 */
 async function insertInquiry(sql: ReturnType<typeof db>, a: { site: Site; type: InquiryType; i: InquiryInput; received: Date; tokenId: string | null; channel: Channel; actorId: string | null }) {
@@ -148,10 +148,12 @@ async function insertInquiry(sql: ReturnType<typeof db>, a: { site: Site; type: 
     let [sec] = await tx<{ id: string }[]>`select id from project_sections where project_id = ${proj.id} and name = ${type} limit 1`;
     if (!sec) [sec] = await tx<{ id: string }[]>`insert into project_sections (project_id, name, sort) values (${proj.id}, ${type}, ${INQUIRY_TYPES.indexOf(type)}) returning id`;
     // 유형별 기본 담당자(여러 명, 순서 = 첫 사람이 주 담당). 비활성·다른 회사 사람은 건너뛰고, 아무도 없으면 대표
+    // #291: [이 사이트 + 유형] → [공통 + 유형] 순서. 사이트 쪽이 비어 있으면(담당·팀 각각) 공통 설정을 따른다
     const [setting] = await tx<{ assignee_ids: string[]; mode: string; team_id: string | null }[]>`select assignee_ids, mode, team_id from inquiry_settings where tenant = ${INQUIRY_TENANT} and inquiry_type = ${type}`;
-    const want = setting?.assignee_ids ?? [];
-    const okIds = new Set((await tx<{ id: string }[]>`select id from users where id = any(${want}::uuid[]) and status = 'active' and tenant = ${INQUIRY_TENANT}`).map((r) => r.id));
-    let people = want.filter((x) => okIds.has(x));
+    const [bySite] = await tx<{ assignee_ids: string[]; team_id: string | null }[]>`select assignee_ids, team_id from inquiry_site_settings where tenant = ${INQUIRY_TENANT} and site = ${site} and inquiry_type = ${type}`;
+    const lists = [bySite?.assignee_ids ?? [], setting?.assignee_ids ?? []];
+    const okIds = new Set((await tx<{ id: string }[]>`select id from users where id = any(${lists.flat()}::uuid[]) and status = 'active' and tenant = ${INQUIRY_TENANT}`).map((r) => r.id));
+    let people = lists.map((l) => l.filter((x) => okIds.has(x))).find((l) => l.length) ?? [];
     if (!people.length) people = [ceo.id];
     const each = false; // 280차 #827(대표 10/31 "문의도 2명 이상 체크했을 때 공동 업무로"): 담당이 여럿이면 언제나 공동 업무 1건(주 담당 + 함께 담당) — 예전 '각자' 설정도
     const title = `[${SITES[site].label} ${a.channel === 'phone' ? '전화 ' : ''}문의] ${org}${i.inquiry_type || type !== '기타' ? ` · ${i.inquiry_type || type}` : ''}${i.region ? ` (${i.region})` : ''}`.slice(0, 200);
@@ -166,7 +168,7 @@ async function insertInquiry(sql: ReturnType<typeof db>, a: { site: Site; type: 
           due_date, due_time, tags, created_by, requested_by, sort_order, section_id, assignee_ack_at, batch_id, team_id)
         values (${proj.id}, ${hq.id}, ${site}, ${title}, ${desc}, 'todo', 'high', ${assignee},
           ${due}, '18:00', ${tags}, ${ceo.id}, ${ceo.id}, extract(epoch from now()), ${sec.id}, ${assignee === ceo.id ? new Date() : null}, ${batchId},
-          coalesce(${teamPick(tx, setting?.team_id ?? null)}, ${homeTeamSql(tx, assignee)}, ${homeTeamSql(tx, ceo.id)}))
+          coalesce(${teamPick(tx, bySite?.team_id ?? null, setting?.team_id ?? null)}, ${homeTeamSql(tx, assignee)}, ${homeTeamSql(tx, ceo.id)}))
         returning id`;
       taskIds.push(t.id);
       if (!each) for (const c of people.slice(1)) await tx`insert into task_assignees (task_id, user_id, added_by) values (${t.id}, ${c}, ${ceo.id}) on conflict do nothing`; // 함께 담당(공동 업무)
@@ -258,7 +260,7 @@ function assertInquiryAdmin(u: SessionUser) {
 export async function inquiryAdmin(u: SessionUser) {
   assertInquiryAdmin(u);
   const sql = db();
-  const [tokens, settings, users, recent, teams] = await Promise.all([
+  const [tokens, settings, users, recent, teams, siteRows] = await Promise.all([
     sql`select t.id, t.site, t.name, t.hint, t.created_at, t.last_used_at, t.revoked_at, u.name as created_by_name
       from integration_tokens t left join users u on u.id = t.created_by where t.tenant = ${INQUIRY_TENANT} order by t.revoked_at nulls first, t.created_at desc`,
     sql<{ inquiry_type: string; assignee_ids: string[]; mode: string; team_id: string | null }[]>`select inquiry_type, assignee_ids, mode, team_id from inquiry_settings where tenant = ${INQUIRY_TENANT}`,
@@ -267,12 +269,17 @@ export async function inquiryAdmin(u: SessionUser) {
       from inquiries q left join tasks t on t.id = q.task_id left join users a on a.id = t.assignee_id
       where q.tenant = ${INQUIRY_TENANT} order by q.created_at desc limit 20`,
     sql<{ id: string; name: string; kind: string }[]>`select id, name, kind from teams where tenant = ${INQUIRY_TENANT} and not archived order by (kind = 'hq') desc, name`,
+    sql<{ site: string; inquiry_type: string; assignee_ids: string[]; team_id: string | null }[]>`select site, inquiry_type, assignee_ids, team_id from inquiry_site_settings where tenant = ${INQUIRY_TENANT}`,
   ]);
+  const bySite = Object.fromEntries(SITE_KEYS.map((k) => [k, siteRows.filter((x) => x.site === k)]));
   return { types: INQUIRY_TYPES, tokens, assignees: Object.fromEntries(settings.map((x) => [x.inquiry_type, x.assignee_ids])), modes: Object.fromEntries(settings.map((x) => [x.inquiry_type, x.mode])), teamIds: Object.fromEntries(settings.map((x) => [x.inquiry_type, x.team_id])), teams, users, recent,
+    sites: SITE_KEYS.map((k) => ({ key: k, label: SITES[k].label })), // #291 사이트별(빈 값 = 공통 따름)
+    siteAssignees: Object.fromEntries(SITE_KEYS.map((k) => [k, Object.fromEntries(bySite[k].map((x) => [x.inquiry_type, x.assignee_ids]))])),
+    siteTeamIds: Object.fromEntries(SITE_KEYS.map((k) => [k, Object.fromEntries(bySite[k].map((x) => [x.inquiry_type, x.team_id]))])),
     endpoint: `${process.env.APP_URL ?? ''}/api/integrations/inquiries` };
 }
 
-export const tokenInput = z.object({ site: z.enum(['dagym', 'hilink']), name: z.string().trim().max(60).optional() });
+export const tokenInput = z.object({ site: z.enum(SITE_KEYS), name: z.string().trim().max(60).optional() });
 export async function issueToken(u: SessionUser, i: z.infer<typeof tokenInput>) {
   assertInquiryAdmin(u);
   const raw = `wkin_${newToken(24)}`;
@@ -294,6 +301,7 @@ export const assigneesInput = z.object({
   assignees: z.record(z.enum(INQUIRY_TYPES), z.union([z.array(z.string().uuid()).max(10), z.string().uuid(), z.null()])),
   modes: z.record(z.enum(INQUIRY_TYPES), z.enum(['together', 'each'])).optional(),
   teams: z.record(z.enum(INQUIRY_TYPES), z.string().uuid().nullable()).optional(), // #288 배정 부서·팀(null = 기본: 본사)
+  site: z.enum(SITE_KEYS).nullable().optional(), // #291 없음·null = 공통, 값 = 그 사이트만(빈 값 = 공통 따름)
 });
 export async function setInquiryAssignees(u: SessionUser, i: z.infer<typeof assigneesInput>) {
   assertInquiryAdmin(u);
@@ -306,6 +314,18 @@ export async function setInquiryAssignees(u: SessionUser, i: z.infer<typeof assi
   }
   const teamIds = [...new Set(Object.values(i.teams ?? {}).filter((x): x is string => !!x))];
   if (teamIds.length && (await sql`select id from teams where id = any(${teamIds}::uuid[]) and tenant = ${INQUIRY_TENANT} and not archived`).length !== teamIds.length) throw badRequest('이 회사의 부서·팀만 고를 수 있습니다');
+  if (i.site) { // #291 사이트별 — 등록 방식(mode)은 공통 설정만 쓴다(지금은 늘 공동 업무)
+    for (const [type, list] of Object.entries(lists)) {
+      await sql`insert into inquiry_site_settings (tenant, site, inquiry_type, assignee_ids) values (${INQUIRY_TENANT}, ${i.site}, ${type}, ${list})
+        on conflict (tenant, site, inquiry_type) do update set assignee_ids = excluded.assignee_ids, updated_at = now()`;
+    }
+    for (const [type, team] of Object.entries(i.teams ?? {})) {
+      await sql`insert into inquiry_site_settings (tenant, site, inquiry_type, team_id) values (${INQUIRY_TENANT}, ${i.site}, ${type}, ${team})
+        on conflict (tenant, site, inquiry_type) do update set team_id = excluded.team_id, updated_at = now()`;
+    }
+    await audit(sql, u.id, 'inquiry_settings.site_saved', 'inquiry_settings', null, { site: i.site });
+    return { ok: true };
+  }
   for (const [type, list] of Object.entries(lists)) {
     const mode = i.modes?.[type as InquiryType] ?? 'together';
     await sql`insert into inquiry_settings (tenant, inquiry_type, assignee_id, assignee_ids, mode) values (${INQUIRY_TENANT}, ${type}, ${list[0] ?? null}, ${list}, ${mode})
@@ -320,7 +340,7 @@ export async function setInquiryAssignees(u: SessionUser, i: z.infer<typeof assi
 
 // ---- V21 1장: 대표번호 전화 문의 → 업무(문의 단계 그대로). 다짐 회사 직원 누구나 등록 ----
 export const phoneInquiryInput = z.object({
-  site: z.enum(['dagym', 'hilink']), inquiryType: z.enum(INQUIRY_TYPES), organization: z.string().trim().max(120).optional(),
+  site: z.enum(SITE_KEYS), inquiryType: z.enum(INQUIRY_TYPES), organization: z.string().trim().max(120).optional(),
   name: z.string().trim().max(60).optional(), phone: z.string().trim().max(40).optional(), email: z.string().trim().email('이메일 형식이 아닙니다').max(120).optional().or(z.literal('')),
   region: z.string().trim().max(40).optional(), message: z.string().trim().min(1, '문의 내용을 적어 주세요').max(5000),
 });

@@ -292,12 +292,18 @@ function InquiryLink() {
   const { data, reload } = useApi<any>('/api/platform/inquiries');
   const [shown, setShown] = useState<{ site: string; token: string } | null>(null);
   const [asg, setAsg] = useState<{ a: Record<string, string[]>; m: Record<string, string>; tm: Record<string, string | null> } | null>(null);
+  const [scope, setScope] = useState<string>(''); // #291 '' = 공통, 그 밖 = 사이트(빈 값은 공통 설정 따름)
   if (!data) return null;
-  const cur = asg ?? { a: data.assignees ?? {}, m: data.modes ?? {}, tm: data.teamIds ?? {} };
+  const common = { a: data.assignees ?? {}, m: data.modes ?? {}, tm: data.teamIds ?? {} };
+  const cur = asg ?? (scope ? { a: data.siteAssignees?.[scope] ?? {}, m: {}, tm: data.siteTeamIds?.[scope] ?? {} } : common);
   const hqTeam = (data.teams ?? []).find((x: any) => x.kind === 'hq');
   const setList = (t: string, list: string[]) => setAsg({ ...cur, a: { ...cur.a, [t]: list } });
   const uname = (id: string) => data.users.find((u: any) => u.id === id)?.name ?? '?';
-  const SITE: Record<string, string> = { dagym: '다짐', hilink: '하이링크' };
+  const tname = (id: string | null | undefined) => (data.teams ?? []).find((x: any) => x.id === id)?.name;
+  const SITE: Record<string, string> = Object.fromEntries((data.sites ?? []).map((x: any) => [x.key, x.label]));
+  const pickScope = (s: string) => { if (s === scope) return; if (asg && !confirm('저장하지 않은 담당자·배정 팀 변경이 있습니다. 버리고 바꿀까요?')) return; setAsg(null); setScope(s); };
+  const commonPeople = (t: string) => { const l: string[] = common.a[t] ?? []; return l.length ? `${uname(l[0])}${l.length > 1 ? ` 외 ${l.length - 1}명` : ''}` : '대표'; };
+  const commonTeam = (t: string) => tname(common.tm[t]) ?? (hqTeam ? hqTeam.name : '주 담당자의 주 소속 팀');
   const issue = async (site: string) => {
     try { const r = await api('/api/platform/inquiries/tokens', { body: { site } }); setShown({ site, token: r.token }); reload(); } catch (e: any) { toast.error(e.message); }
   };
@@ -306,7 +312,7 @@ function InquiryLink() {
     try { await api(`/api/platform/inquiries/tokens/${id}`, { method: 'DELETE' }); reload(); toast.ok('폐기했습니다'); } catch (e: any) { toast.error(e.message); }
   };
   const saveAsg = async () => {
-    try { await api('/api/platform/inquiries/assignees', { method: 'PUT', body: { assignees: Object.fromEntries(data.types.map((t: string) => [t, cur.a[t] ?? []])), modes: Object.fromEntries(data.types.map((t: string) => [t, cur.m[t] ?? 'together'])), teams: Object.fromEntries(data.types.map((t: string) => [t, cur.tm[t] ?? null])) } }); setAsg(null); reload(); toast.ok('저장했습니다'); } catch (e: any) { toast.error(e.message); }
+    try { await api('/api/platform/inquiries/assignees', { method: 'PUT', body: { assignees: Object.fromEntries(data.types.map((t: string) => [t, cur.a[t] ?? []])), modes: Object.fromEntries(data.types.map((t: string) => [t, cur.m[t] ?? 'together'])), teams: Object.fromEntries(data.types.map((t: string) => [t, cur.tm[t] ?? null])), site: scope || null } }); setAsg(null); reload(); toast.ok('저장했습니다'); } catch (e: any) { toast.error(e.message); }
   };
   return (
     <section className="rounded-card border border-line bg-white shadow-card" data-testid="inquiry-link">
@@ -334,6 +340,14 @@ function InquiryLink() {
           {!data.tokens.length && <li className="px-2 py-1.5 text-ink-3">발급한 토큰이 없습니다</li>}
         </ul>
         <div>
+          <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="문의 사이트" data-testid="inquiry-scope">
+            <span className="text-ink-2">문의 사이트</span>
+            {[{ key: '', label: '공통' }, ...(data.sites ?? [])].map((x: any) => (
+              <button key={x.key || 'common'} type="button" aria-pressed={scope === x.key} onClick={() => pickScope(x.key)} data-testid={`inquiry-scope-${x.key || 'common'}`}
+                className={cx('rounded-full border px-2.5 py-0.5', scope === x.key ? 'border-brand-600 bg-brand-50 font-medium text-brand-700' : 'border-line hover:bg-slate-50')}>{x.label}</button>
+            ))}
+            <span className="text-ink-3">{scope ? `${SITE[scope]} 문의만 — 비워 둔 칸은 공통 설정을 따릅니다` : '모든 사이트 기본값 — 사이트별로 다르게 하려면 사이트를 고르세요'}</span>
+          </div>
           <h3 className="text-xs font-semibold text-ink-2">유형별 기본 담당자 <span className="font-normal text-ink-3">(여러 명 가능 · 첫 사람이 주 담당 · 비워 두면 대표 · 알림은 전원 · 업무는 배정 부서·팀에 — 기본 본사)</span></h3>
           <div className="mt-1 space-y-2">
             {data.types.map((t: string) => {
@@ -342,7 +356,7 @@ function InquiryLink() {
                 <div key={t} className="rounded border border-line p-2 text-xs" data-testid={`inquiry-asg-${t}`}>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <b className="w-28 shrink-0 font-medium">{t}</b>
-                    {!list.length && <span className="text-ink-3">대표</span>}
+                    {!list.length && <span className="text-ink-3">{scope ? `공통 설정 따름(${commonPeople(t)})` : '대표'}</span>}
                     {list.map((id, k) => (
                       <span key={id} className={cx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5', k === 0 ? 'border-brand-300 bg-brand-50' : 'border-line bg-white')}>
                         {k === 0 && <span className="text-[10px] text-brand-700">주</span>}{uname(id)}
@@ -358,7 +372,7 @@ function InquiryLink() {
                   <label className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     <span className="w-28 shrink-0 text-ink-2">배정 부서·팀</span>
                     <select className={cx(small, 'w-auto max-w-full')} value={cur.tm[t] ?? ''} onChange={(e) => setAsg({ ...cur, tm: { ...cur.tm, [t]: e.target.value || null } })} aria-label={`${t} 배정 부서·팀`} data-testid={`inquiry-team-${t}`}>
-                      <option value="">기본{hqTeam ? ` — ${hqTeam.name}(본사)` : ' — 주 담당자의 주 소속 팀'}</option>
+                      <option value="">{scope ? `공통 설정 따름(${commonTeam(t)})` : `기본${hqTeam ? ` — ${hqTeam.name}(본사)` : ' — 주 담당자의 주 소속 팀'}`}</option>
                       {(data.teams ?? []).map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}
                     </select>
                   </label>

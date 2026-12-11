@@ -19,6 +19,14 @@ export async function platformTabs({ owner, ctx, sql, BASE, SHOTS }) {
   assert.match(await owner.getByTestId('platform-tab-desc').innerText(), /고객 요청함.*문의 답변/); // #1175(a84de69): 고객 요청함이 탭 맨 위
   await owner.getByTestId('customer-requests').waitFor();
   assert.equal(await owner.getByTestId('platform-company-list').count(), 0, '다른 탭 칸은 안 보임');
+  // #291 문의 배정 사이트 고르기 [공통|다짐|하이링크] — 사이트를 고르면 빈 칸은 '공통 설정 따름(…)'
+  const scope = owner.getByTestId('inquiry-scope'); await scope.waitFor();
+  assert.equal(await owner.getByTestId('inquiry-scope-common').getAttribute('aria-pressed'), 'true');
+  await owner.getByTestId('inquiry-scope-hilink').click();
+  assert.equal(await owner.getByTestId('inquiry-scope-hilink').getAttribute('aria-pressed'), 'true');
+  await owner.getByTestId('inquiry-asg-기타').locator('span', { hasText: /^공통 설정 따름\(/ }).first().waitFor();
+  assert.match(await owner.getByTestId('inquiry-team-기타').locator('option').first().innerText(), /^공통 설정 따름\(/);
+  await owner.getByTestId('inquiry-scope-common').click();
   await owner.getByTestId('platform-tab-ai').click();
   await owner.getByTestId('platform-tts').waitFor();
   await owner.getByText('영상 내레이션(목소리 만들기)').first().waitFor();
