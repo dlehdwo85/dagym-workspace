@@ -1,7 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { showTask } from './TaskPanelHost';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { api, broadcastRefresh, useApi } from './client';
 import { Button, Field, Modal, cx, fmtMinutes, inputCls, toast, todayStr } from './ui';
 import { UserSelect } from './pickers';
@@ -138,16 +138,21 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
   const multiTs = useTeamScope(taskPeople, [f.assigneeId, ...(f.more ?? [])], undefined, scope);
   // #293 2차: 제목이 바뀔 때만 인식(다른 칸을 고를 때마다 다시 돌리지 않음) — 제목 칸은 LagInput 이라 이 계산은 글자 입력을 막지 않음
   const projList = projects.data?.projects;
-  const parsed = useMemo(() => ((f.title ?? '').trim().length > 3 ? parseTaskText(f.title, dir.users, todayStr(), projList ?? []) : null), [f.title, dir.users, projList]);
+  // #294 C2(데스크톱 12/12 한글 제목 첫 인식 때 1.9초 멈춤): 인식은 뒤로 미룬 제목으로(치는 글자를 먼저 그림) — 창을 열 때 한 번 미리 돌려 둠
+  const titleLate = useDeferredValue(f.title ?? '');
+  const parsed = useMemo(() => (titleLate.trim().length > 3 ? parseTaskText(titleLate, dir.users, todayStr(), projList ?? []) : null), [titleLate, dir.users, projList]);
+  useEffect(() => { if (open && dir.users.length) parseTaskText('내일 오후 3시 미리 보기', dir.users, todayStr(), projList ?? []); }, [open, dir.users, projList]);
   // 검수 20: 인식 결과는 "적용" 없이 바로 칩에 반영, 저장할 때 제목에서 그 말을 뺀다 (✕ 로 끌 수 있음)
   const [noAuto, setNoAuto] = useState(false);
   const autoKey = !noAuto && parsed && parsed.matched.length ? JSON.stringify([parsed.dueDate, parsed.dueTime, parsed.assigneeId, parsed.priority, parsed.projectId, parsed.rrule]) : '';
   useEffect(() => {
     if (!autoKey || !parsed) return;
-    setF((x: any) => ({ ...x, ...(parsed.dueDate ? { dueDate: parsed.dueDate } : {}), ...(parsed.dueTime ? { dueTime: parsed.dueTime } : {}), ...(parsed.assigneeId ? { assigneeId: parsed.assigneeId } : {}),
-      ...(parsed.priority ? { priority: parsed.priority } : {}), ...(parsed.projectId ? { projectId: parsed.projectId } : {}), ...(parsed.rrule ? { rrule: parsed.rrule } : {}) }));
+    startTransition(() => setF((x: any) => ({ ...x, ...(parsed.dueDate ? { dueDate: parsed.dueDate } : {}), ...(parsed.dueTime ? { dueTime: parsed.dueTime } : {}), ...(parsed.assigneeId ? { assigneeId: parsed.assigneeId } : {}),
+      ...(parsed.priority ? { priority: parsed.priority } : {}), ...(parsed.projectId ? { projectId: parsed.projectId } : {}), ...(parsed.rrule ? { rrule: parsed.rrule } : {}) })));
   }, [autoKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const finalTitle = () => (!noAuto && parsed && parsed.matched.length && parsed.title.trim() ? parsed.title.trim() : f.title.trim());
+  const finalTitle = () => { // #294 C2: 저장할 때는 지금 제목으로 다시 인식(미뤄 둔 인식이 덜 따라왔어도 마지막 글자까지)
+    const p = titleLate === f.title ? parsed : ((f.title ?? '').trim().length > 3 ? parseTaskText(f.title, dir.users, todayStr(), projList ?? []) : null);
+    return !noAuto && p && p.matched.length && p.title.trim() ? p.title.trim() : f.title.trim(); };
   const applyParsed = (p: NonNullable<typeof parsed>) => setF((x: any) => ({ ...x, title: p.title, ...(p.dueDate ? { dueDate: p.dueDate } : {}), ...(p.dueTime ? { dueTime: p.dueTime } : {}),
     ...(p.assigneeId ? { assigneeId: p.assigneeId } : {}), ...(p.priority ? { priority: p.priority } : {}), ...(p.projectId ? { projectId: p.projectId } : {}), ...(p.rrule ? { rrule: p.rrule } : {}) }));
   const [listening, setListening] = useState(false);

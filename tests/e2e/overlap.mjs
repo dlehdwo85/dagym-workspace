@@ -167,10 +167,13 @@ export async function findFixedCovers(page, { maxReport = 20 } = {}) {
     const issues = [];
     const clickables = document.querySelectorAll('a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[role=tab],[role=checkbox],[tabindex="0"]');
     for (const f of floats) {
+      const fDock = !!f.el.closest('[data-dock]');
       for (const el of clickables) {
         if (f.el.contains(el) || el.contains(f.el) || !vis(el)) continue;
         if (getComputedStyle(el).position === 'fixed' || el.closest('[role="dialog"],[role="menu"]')) continue;
         const r0 = el.getBoundingClientRect(); if (r0.width < 4 || r0.height < 4) continue;
+        // #294: 메신저·AI 버튼은 폭 240px 넘는 줄·카드(빈 오른쪽 끝)를 가림으로 안 셈 — useDockHide.ts DOCK_WIDE 와 같은 기준(입력칸은 셈)
+        if (fDock && r0.width > 240 && !el.matches('input,select,textarea')) continue;
         // #290: 옆으로 넘기는 표 등 잘려서 안 보이는 부분은 빼고 봄(보이는 부분만 가림 대상)
         const r = { left: r0.left, top: r0.top, right: r0.right, bottom: r0.bottom };
         for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {

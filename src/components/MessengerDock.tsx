@@ -22,12 +22,10 @@ export function MessengerDock({ aiOpen }: { aiOpen: boolean }) {
   return (
     <>
       {!open && !aiOpen && (
-        <button onClick={() => setOpen(true)} aria-label={`메신저 열기${n ? ` (안 읽은 ${n})` : ''}`} data-testid="msg-dock-open" data-dock data-dock-mode={dock} title={dock === 'mini' ? '메신저' : undefined}
+        <button onClick={() => setOpen(true)} aria-label={`메신저 열기${n ? ` (안 읽은 ${n})` : ''}`} data-testid="msg-dock-open" data-dock data-dock-mode={dock}
           className={`fixed z-40 hidden items-center justify-center rounded-full bg-teal-700 text-white shadow-pop transition-[transform,opacity] duration-200 hover:bg-teal-800 sm:flex ${dockCls(dock, 'msg')}`}>
           <MessageCircle className="size-6" />
-          {n > 0 && (dock === 'mini'
-            ? <span className="absolute -left-0.5 -top-0.5 size-2.5 rounded-full bg-red-500 ring-2 ring-white" data-testid="msg-dock-badge" aria-hidden />
-            : <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-red-500 px-1 text-center text-[11px] font-bold leading-5 text-white" data-testid="msg-dock-badge">{n > 99 ? '99+' : n}</span>)}
+          {n > 0 && <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-red-500 px-1 text-center text-[11px] font-bold leading-5 text-white" data-testid="msg-dock-badge">{n > 99 ? '99+' : n}</span>}
         </button>
       )}
       {open && <DockPanel room={room} jump={jump} setRoom={(id, msg) => { setRoom(id); setJump(msg ?? null); }} onClose={() => { setOpen(false); setRoom(null); setJump(null); unread.reload(); }} onExpand={expand} onRead={unread.reload} />}

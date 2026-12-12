@@ -109,7 +109,7 @@ export function AiDock({ open, onOpenChange, name = 'AI 비서' }: { open: boole
   return (
     <>
       {!open && !hideFab && (
-        <button onClick={() => onOpenChange(true)} aria-label={`${name} 열기`} data-testid="ai-dock-open" data-dock data-dock-mode={dock} title={dock === 'mini' ? name : undefined}
+        <button onClick={() => onOpenChange(true)} aria-label={`${name} 열기`} data-testid="ai-dock-open" data-dock data-dock-mode={dock}
           className={`fixed z-40 hidden items-center justify-center rounded-full border border-line bg-white text-brand-700 shadow-pop transition-[transform,opacity] duration-200 hover:bg-slate-50 sm:flex ${dockCls(dock, 'ai')}`}><span className="flex flex-col items-center leading-none"><MessageSquareText className="size-5" /><span className="dock-label mt-0.5 text-[9px] font-bold">AI</span></span></button>
       )}
       {open && (

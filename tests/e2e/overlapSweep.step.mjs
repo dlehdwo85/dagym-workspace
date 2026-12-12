@@ -104,7 +104,7 @@ export async function overlapSweep({ browser, desk, ctx, sql, BASE, SHOTS }) {
         assert.ok(res.count > 0, '검사기가 일부러 얹은 떠 있는 단추의 가림을 못 잡음');
       } finally { await c.close(); }
     }
-    // #290 버튼 자체 확인: 1024 업무 목록에서 메신저·AI 버튼 자리 바로 밑에 보통(떠 있지 않은) 단추를 놓으면 버튼이 접히거나 숨어 가림 0건
+    // #290·#294 버튼 자체 확인: 1024 업무 목록에서 메신저·AI 버튼 자리 바로 밑에 보통(떠 있지 않은) 작은 단추를 놓으면 버튼이 숨어 가림 0건(#294: 작게 접는 단계 없음)
     {
       const c = await browser.newContext({ viewport: { width: 1024, height: 900 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', reducedMotion: 'reduce', storageState: await desk.storageState() });
       try {
@@ -114,7 +114,7 @@ export async function overlapSweep({ browser, desk, ctx, sql, BASE, SHOTS }) {
         await p.evaluate(() => { const b = document.createElement('button'); b.textContent = '확인'; b.setAttribute('data-testid', 'dock-under-test'); const H = document.documentElement.clientHeight, W = document.documentElement.clientWidth; Object.assign(b.style, { position: 'absolute', left: `${W - 140}px`, top: `${scrollY + H - 70}px`, width: '120px', height: '44px', zIndex: 1 }); document.body.appendChild(b); });
         await p.waitForTimeout(1500);
         const modes = await p.locator('[data-dock]').evaluateAll((els) => els.map((e) => e.getAttribute('data-dock-mode')));
-        assert.ok(modes.length && modes.every((m) => m === 'mini' || m === 'hidden'), `버튼 밑에 단추가 깔렸는데 접히지 않음: ${modes.join(',')}`);
+        assert.ok(modes.length && modes.every((m) => m === 'hidden'), `버튼 밑에 단추가 깔렸는데 숨지 않음: ${modes.join(',')}`);
         const fc = await findFixedCovers(p);
         assert.equal(fc.issues.filter((x) => x.dock).length, 0, `메신저·AI 버튼이 단추를 가림: ${overlapText(fc)}`);
         await p.getByTestId('dock-under-test').click({ trial: true }); // 실제로 누를 수 있어야 함(가리면 실패)

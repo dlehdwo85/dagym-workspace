@@ -66,14 +66,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
   useEffect(() => { requestTour('task'); }, []); // #77 업무 상세를 처음 열 때 안내(본 사람은 안 뜸)
   const [cprog, setCprog] = useState<{ name: string; pct: number; error?: string }[]>([]);
   const projects = useApi<{ projects: any[] }>('/api/projects');
-  const [comment, setComment] = useState('');
-  const commentRef = useRef<HTMLTextAreaElement | null>(null);
-  const sendingRef = useRef(false);
-  const [picked, setPicked] = useState<{ id: string; name: string }[]>([]); // 입력창에는 @이름만, 전송 때 내부 표기로 변환
   const mentionable = useApi<{ users: { id: string; name: string; title: string | null }[] }>(`/api/tasks/${id}/mentionable`);
-  // 300차 #851: 댓글 @ 자동완성 하나로(↑↓·Enter·Tab·첫 줄 기본·한글 조합 중 안전·@전체)
-  const cMention = useMention({ value: comment, set: setComment, users: mentionable.data?.users ?? [], meId: user.id, focus: () => commentRef.current?.focus(),
-    onPick: (u) => { if (u.id !== MENTION_ALL.id) setPicked((p) => (p.some((x) => x.id === u.id) ? p : [...p, { id: u.id, name: u.name }])); } });
   const [sub, setSub] = useState(false);
   const [desc, setDesc] = useState<string | null>(null);
   const [title, setTitle] = useState<string | null>(null);
@@ -100,8 +93,6 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
   }, [mobile]);
   useEffect(() => { const m = () => setMobile(window.innerWidth < 640); m(); window.addEventListener('resize', m); return () => window.removeEventListener('resize', m); }, []);
   const [itemAssignee, setItemAssignee] = useState<string | null>(null);
-  const camRef = useRef<HTMLInputElement>(null);
-  const clipRef = useRef<HTMLInputElement>(null);
   const wide = !inPanel; // V13 11번: 전체 화면(PC)은 2열
   const teamList = useApi<{ teams: { id: string; name: string }[] }>('/api/teams');
   const [details, setDetails] = useState(true);
@@ -240,23 +231,6 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
       reload(); broadcastRefresh();
     } catch (e: any) { toast.error(e.message); if (e.status === 409) reload(); }
   }
-  async function sendComment(e: React.FormEvent) {
-    e.preventDefault();
-    if (sendingRef.current) return;
-    // 대표 실기기: "길면 두 개로 나뉘어 달림" — 휴대폰 한글 자판은 입력 중인 글자가 아직 확정 전이라, 그대로 보내면 마지막 말이 빠졌다가
-    // 지운 입력칸에 다시 들어와 또 등록됨 → 먼저 입력칸에서 빠져 글자를 확정하고, 화면에 실제로 있는 글을 보낸다
-    const el = commentRef.current;
-    if (el && document.activeElement === el) { el.blur(); await new Promise((res) => setTimeout(res, 60)); }
-    const raw = el?.value ?? comment;
-    if (!raw.trim()) return;
-    const body = encodeMentions(raw, picked);
-    sendingRef.current = true;
-    try {
-      await api(`/api/tasks/${id}/comments`, { body: { body }, queueOffline: '댓글' });
-      setComment(''); setPicked([]); reload();
-    } catch (e: any) { if (e.code === 'queued') { toast.info(e.message); setComment(''); setPicked([]); } else toast.error(e.message); }
-    finally { sendingRef.current = false; }
-  }
   async function reject() {
     const note = prompt('보완 요청 내용을 입력하세요');
     if (!note) return;
@@ -390,38 +364,8 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
     ? { label: '검토 요청', run: () => patch({ status: 'review' }, '검토를 요청했습니다') } : null;
 
   // V14 19번 ④: 휴대폰은 댓글 입력줄을 화면 아래에 고정(📎·📷) — 변형(transform)된 부모 영향 없게 body 로 띄운다
-  const autoGrow = (el: HTMLTextAreaElement | null) => { commentRef.current = el; if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 112)}px`; } };
-  const commentFormEl = (
-          <form onSubmit={sendComment} className={cx(!mobile && 'relative', 'mt-4 rounded-card border border-line bg-white focus-within:border-accent-500 focus-within:ring-2 focus-within:ring-accent-500/20',
-            mobile && cx('fixed inset-x-0 mt-0 rounded-none border-x-0 border-b-0 bg-white shadow-[0_-4px_12px_rgba(15,23,42,0.08)]', 'bottom-0 z-[45] pb-[var(--sab)]'))} data-testid="comment-form">
-            {/* V8 7번·300차 #851: "@" 를 치면 이 업무를 볼 수 있는 사람 자동완성(첫 줄 기본 선택, ↑↓·Enter·Tab) */}
-            <MentionList m={cMention} label="멘션 자동완성" testId="mention-suggest" className="left-2" />
-            {/* V14 23번: 휴대폰은 한 줄 — [📎][📷][자동 높이 입력][등록], @ 는 입력 중 자동완성으로만 */}
-            {mobile ? (
-            <div className="flex items-end gap-1 px-1.5 py-1.5">
-              <button type="button" onClick={() => clipRef.current?.click()} className="inline-flex size-9 shrink-0 items-center justify-center rounded-input text-ink-2 active:bg-slate-100" aria-label="파일 첨부"><Paperclip className="size-5" /></button>
-              <button type="button" onClick={() => camRef.current?.click()} className="inline-flex size-9 shrink-0 items-center justify-center rounded-input text-ink-2 active:bg-slate-100" aria-label="사진 찍기"><Camera className="size-5" /></button>
-              <input ref={clipRef} type="file" multiple className="hidden" onChange={async (e) => { if (e.target.files?.length) { await uploadTaskFiles(Array.from(e.target.files), { taskId: id }, setCprog); reload(); broadcastRefresh(); } e.target.value = ''; }} />
-              <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={async (e) => { if (e.target.files?.length) { await uploadTaskFiles(Array.from(e.target.files), { taskId: id }, setCprog); reload(); broadcastRefresh(); } e.target.value = ''; }} />
-              {/* 대표: 댓글도 음성으로 — 말한 글이 입력칸에 들어감(바로 보내지 않음) */}
-              <VoiceButton small value={comment} onChange={setComment} label="음성 입력" />
-              <textarea ref={autoGrow} rows={1} className="block max-h-28 min-h-9 min-w-0 flex-1 resize-none rounded-input border border-line bg-slate-50 px-3 py-[7px] text-sm leading-5 focus:border-accent-500 focus:outline-none focus:ring-0" placeholder="@로 사람 부르기"
-                value={comment} onChange={(e) => setComment(e.target.value)} onKeyDown={(e) => { cMention.onKeyDown(e); }} data-testid="comment-input" aria-label="댓글" />
-              <Button size="sm" type="submit" className="h-9 shrink-0" disabled={!comment.trim()}>등록</Button>
-            </div>
-            ) : (<>
-            <textarea ref={commentRef} className="block w-full resize-none rounded-t-card border-0 bg-transparent px-3 py-2.5 text-sm focus:outline-none focus:ring-0" rows={2} placeholder="댓글 입력 — @로 사람 부르기" value={comment} onChange={(e) => setComment(e.target.value)} data-testid="comment-input"
-              onKeyDown={(e) => { if (cMention.onKeyDown(e)) return; if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement).requestSubmit(); } }} aria-label="댓글" />
-            <div className="flex items-center gap-2 border-t border-line px-2 py-1.5">
-              <VoiceButton small value={comment} onChange={setComment} label="음성 입력" />
-              <span className="hidden text-[11px] text-ink-3 sm:inline" data-testid="mention-hint">@로 사람 부르기 · 이 업무를 볼 수 있는 사람만 · Ctrl+Enter 로 등록</span>
-              <span className="flex-1" />
-              <Button size="sm" type="submit" disabled={!comment.trim()}>등록</Button>
-            </div>
-            </>)}
-          </form>
-  );
-  const commentForm = mobile && typeof document !== 'undefined' ? createPortal(commentFormEl, document.body) : commentFormEl;
+  // #294 C3(데스크톱 12/12): 댓글 칸을 따로 떼어 글자마다 업무 상세 전체를 다시 그리지 않음
+  const commentForm = <CommentForm id={id} mobile={mobile} meId={user.id} users={mentionable.data?.users ?? []} reload={reload} setCprog={setCprog} />;
   return (
     <div className={cx(!inPanel && 'mx-auto max-w-4xl lg:max-w-6xl', 'pb-[calc(4.5rem+var(--sab))] sm:pb-6')} data-testid={inPanel ? 'task-panel-body' : 'task-page'}>
       {fu.node}{rs.node}
@@ -1324,6 +1268,92 @@ function RichText({ text }: { text: string }) {
 }
 
 const REACTIONS = [['👍', '확인했습니다'], ['✅', '완료'], ['🙏', '감사합니다'], ['❤️', '좋아요'], ['😂', '웃음']] as const;
+/** #294 C3(데스크톱 12/12 "댓글 칸도 설명칸과 같은 방식으로"): 입력 글은 이 칸만 가짐 — 글자마다 업무 상세 전체를 다시 그리지 않음 */
+function CommentForm({ id, mobile, meId, users, reload, setCprog }: { id: string; mobile: boolean; meId: string; users: { id: string; name: string; title: string | null }[]; reload: () => void; setCprog: React.Dispatch<React.SetStateAction<{ name: string; pct: number; error?: string }[]>> }) {
+  const [comment, setComment] = useState('');
+  const commentRef = useRef<HTMLTextAreaElement | null>(null);
+  const sendingRef = useRef(false);
+  const [picked, setPicked] = useState<{ id: string; name: string }[]>([]); // 입력창에는 @이름만, 전송 때 내부 표기로 변환
+  // 300차 #851: 댓글 @ 자동완성 하나로(↑↓·Enter·Tab·첫 줄 기본·한글 조합 중 안전·@전체)
+  const cMention = useMention({ value: comment, set: setComment, users, meId, focus: () => commentRef.current?.focus(),
+    onPick: (u) => { if (u.id !== MENTION_ALL.id) setPicked((p) => (p.some((x) => x.id === u.id) ? p : [...p, { id: u.id, name: u.name }])); } });
+  const camRef = useRef<HTMLInputElement>(null);
+  const clipRef = useRef<HTMLInputElement>(null);
+  async function sendComment(e: React.FormEvent) {
+    e.preventDefault();
+    if (sendingRef.current) return;
+    // 대표 실기기: "길면 두 개로 나뉘어 달림" — 휴대폰 한글 자판은 입력 중인 글자가 아직 확정 전이라, 그대로 보내면 마지막 말이 빠졌다가
+    // 지운 입력칸에 다시 들어와 또 등록됨 → 먼저 입력칸에서 빠져 글자를 확정하고, 화면에 실제로 있는 글을 보낸다
+    const el = commentRef.current;
+    if (el && document.activeElement === el) { el.blur(); await new Promise((res) => setTimeout(res, 60)); }
+    const raw = el?.value ?? comment;
+    if (!raw.trim()) return;
+    const body = encodeMentions(raw, picked);
+    sendingRef.current = true;
+    try {
+      await api(`/api/tasks/${id}/comments`, { body: { body }, queueOffline: '댓글' });
+      setComment(''); setPicked([]); reload();
+    } catch (e: any) { if (e.code === 'queued') { toast.info(e.message); setComment(''); setPicked([]); } else toast.error(e.message); }
+    finally { sendingRef.current = false; }
+  }
+  // #294 C3: 휴대폰 칸 높이는 브라우저가 맞춤(field-sizing) — 안 되는 브라우저만 글이 바뀐 뒤 한 번 잼(그릴 때마다 재지 않음)
+  const native = useRef(typeof CSS !== 'undefined' && !!CSS.supports?.('field-sizing', 'content'));
+  // #296(대표 12/12 "댓글 남기는 칸이 좁습니다"): PC 최소 3줄(84px)·쓰는 만큼 240px 까지, 휴대폰은 화면 높이 35% 까지 — 그다음은 칸 안 스크롤
+  const frame = useRef(0);
+  useEffect(() => { const el = commentRef.current; if (native.current || !el) return;
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => { const cap = mobile ? Math.round(window.innerHeight * 0.35) : 240; el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight + 2, cap)}px`; });
+    return () => cancelAnimationFrame(frame.current); }, [comment, mobile]);
+  // #296: 휴대폰은 칸을 누르면 [파일]·[사진]·[음성]을 [+] 하나로 접어 칸을 넓힘([+]를 누르면 위 줄에 펼침)
+  const [focused, setFocused] = useState(false);
+  const [tools, setTools] = useState(false);
+  const keep = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault(); // 단추를 눌러도 칸 초점 유지(키보드 안 내려감)
+  const fileBtns = (
+    <>
+      <button type="button" onPointerDown={keep} onMouseDown={keep} onClick={() => clipRef.current?.click()} className="inline-flex size-9 shrink-0 items-center justify-center rounded-input text-ink-2 active:bg-slate-100" aria-label="파일 첨부"><Paperclip className="size-5" /></button>
+      <button type="button" onPointerDown={keep} onMouseDown={keep} onClick={() => camRef.current?.click()} className="inline-flex size-9 shrink-0 items-center justify-center rounded-input text-ink-2 active:bg-slate-100" aria-label="사진 찍기"><Camera className="size-5" /></button>
+      {/* 대표: 댓글도 음성으로 — 말한 글이 입력칸에 들어감(바로 보내지 않음) */}
+      <span className="contents" onPointerDown={keep} onMouseDown={keep}><VoiceButton small value={comment} onChange={setComment} label="음성 입력" /></span>
+    </>
+  );
+  const compact = mobile && focused;
+  const commentFormEl = (
+          <form onSubmit={sendComment} className={cx(!mobile && 'relative', 'mt-4 rounded-card border border-line bg-white focus-within:border-accent-500 focus-within:ring-2 focus-within:ring-accent-500/20',
+            mobile && cx('fixed inset-x-0 mt-0 rounded-none border-x-0 border-b-0 bg-white shadow-[0_-4px_12px_rgba(15,23,42,0.08)]', 'bottom-0 z-[45] pb-[var(--sab)]'))} data-testid="comment-form">
+            {/* V8 7번·300차 #851: "@" 를 치면 이 업무를 볼 수 있는 사람 자동완성(첫 줄 기본 선택, ↑↓·Enter·Tab) */}
+            <MentionList m={cMention} label="멘션 자동완성" testId="mention-suggest" className="left-2" />
+            {/* V14 23번: 휴대폰은 한 줄 — [📎][📷][자동 높이 입력][등록], @ 는 입력 중 자동완성으로만 · #296: 칸을 누르면 [+] 하나로 접어 칸을 넓힘 */}
+            {mobile ? (
+            <>
+            {compact && tools && <div className="flex items-center gap-1 border-b border-line px-1.5 py-1" data-testid="comment-tools">{fileBtns}</div>}
+            <div className="flex items-end gap-1 px-1.5 py-1.5">
+              {compact
+                ? <button type="button" onPointerDown={keep} onMouseDown={keep} onClick={() => setTools((x) => !x)} aria-expanded={tools} aria-label="첨부·음성 단추 펼치기" data-testid="comment-more"
+                    className={cx('inline-flex size-9 shrink-0 items-center justify-center rounded-input text-ink-2 active:bg-slate-100', tools && 'bg-slate-100')}><Plus className="size-5" /></button>
+                : fileBtns}
+              <input ref={clipRef} type="file" multiple className="hidden" onChange={async (e) => { if (e.target.files?.length) { await uploadTaskFiles(Array.from(e.target.files), { taskId: id }, setCprog); reload(); broadcastRefresh(); } e.target.value = ''; }} />
+              <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={async (e) => { if (e.target.files?.length) { await uploadTaskFiles(Array.from(e.target.files), { taskId: id }, setCprog); reload(); broadcastRefresh(); } e.target.value = ''; }} />
+              <textarea ref={commentRef} rows={1} style={native.current ? { fieldSizing: 'content' } as React.CSSProperties : undefined} className="block max-h-[35dvh] min-h-9 min-w-0 flex-1 resize-none overflow-y-auto rounded-input border border-line bg-slate-50 px-3 py-[7px] text-sm leading-5 focus:border-accent-500 focus:outline-none focus:ring-0" placeholder="@로 사람 부르기"
+                onFocus={() => setFocused(true)} onBlur={(e) => { if (!e.currentTarget.form?.contains(e.relatedTarget as Node | null)) { setFocused(false); setTools(false); } }}
+                value={comment} onChange={(e) => setComment(e.target.value)} onKeyDown={(e) => { cMention.onKeyDown(e); }} data-testid="comment-input" aria-label="댓글" />
+              <Button size="sm" type="submit" className="h-9 shrink-0" disabled={!comment.trim()}>등록</Button>
+            </div>
+            </>
+            ) : (<>
+            <textarea ref={commentRef} className="block max-h-60 min-h-[84px] w-full resize-none overflow-y-auto rounded-t-card border-0 bg-transparent px-3 py-2.5 text-sm focus:outline-none focus:ring-0" rows={3} style={native.current ? { fieldSizing: 'content' } as React.CSSProperties : undefined} placeholder="댓글 입력 — @로 사람 부르기" value={comment} onChange={(e) => setComment(e.target.value)} data-testid="comment-input"
+              onKeyDown={(e) => { if (cMention.onKeyDown(e)) return; if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement).requestSubmit(); } }} aria-label="댓글" />
+            <div className="flex items-center gap-2 border-t border-line px-2 py-1.5">
+              <VoiceButton small value={comment} onChange={setComment} label="음성 입력" />
+              <span className="hidden text-[11px] text-ink-3 sm:inline" data-testid="mention-hint">@로 사람 부르기 · 이 업무를 볼 수 있는 사람만 · Ctrl+Enter 로 등록</span>
+              <span className="flex-1" />
+              <Button size="sm" type="submit" disabled={!comment.trim()}>등록</Button>
+            </div>
+            </>)}
+          </form>
+  );
+  return mobile && typeof document !== 'undefined' ? createPortal(commentFormEl, document.body) : commentFormEl;
+}
+
 /** V13 8번 댓글 한 묶음: 원 댓글 + 답글(접힘 "답글 n개 보기") + 답글 입력 */
 function CommentThread({ c, replies, taskId, meId, mentionable, onChange }: { c: any; replies: any[]; taskId: string; meId: string; mentionable: { id: string; name: string }[]; onChange: () => void }) {
   const [open, setOpen] = useState(() => typeof window !== 'undefined' && replies.some((r) => location.hash === `#c-${r.id}`));
@@ -1478,14 +1508,21 @@ function DescEditor({ initial, minH, live, onSave, onDone }: { initial: string; 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const el = useRef<HTMLTextAreaElement | null>(null);
   const frame = useRef(0);
-  const grow = () => { const t = el.current; if (!t) return; t.style.height = 'auto'; t.style.height = `${Math.max(t.scrollHeight + 2, minH)}px`; };
-  useEffect(() => { grow(); return () => { cancelAnimationFrame(frame.current); if (timer.current) clearTimeout(timer.current); }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // #294 C1(데스크톱 12/12 "설명칸 글자마다 약 110ms"): 높이 맞춤을 글자마다 'auto'로 줄였다 다시 재면 큰 화면 전체를 두 번 다시 배치함
+  // → 브라우저가 스스로 맞추는 field-sizing 을 쓰고, 안 되는 브라우저는 넘칠 때만 늘림(줄이는 것은 글이 줄었을 때만)
+  const native = useRef(typeof CSS !== 'undefined' && !!CSS.supports?.('field-sizing', 'content'));
+  const lastLen = useRef(initial.length);
+  const grow = (full = false) => { const t = el.current; if (!t || native.current) return;
+    const shrink = full || t.value.length < lastLen.current; lastLen.current = t.value.length;
+    if (shrink) { t.style.height = 'auto'; t.style.height = `${Math.max(t.scrollHeight + 2, minH)}px`; }
+    else if (t.scrollHeight > t.clientHeight) t.style.height = `${Math.max(t.scrollHeight + 2, minH)}px`; };
+  useEffect(() => { grow(true); return () => { cancelAnimationFrame(frame.current); if (timer.current) clearTimeout(timer.current); }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const save = (x: string) => { setState('saving'); onSave(x).then(() => setState((s) => (s === 'saving' ? 'saved' : s)), () => setState('error')); };
   return (
     <div>
-      <textarea autoFocus rows={6} ref={el} className={cx(inputCls, 'resize-y leading-relaxed')} style={{ minHeight: minH }} value={v} aria-label="설명"
+      <textarea autoFocus rows={6} ref={el} className={cx(inputCls, 'resize-y leading-relaxed')} style={native.current ? { minHeight: minH, fieldSizing: 'content' } as React.CSSProperties : { minHeight: minH }} value={v} aria-label="설명"
         onChange={(e) => { const x = e.target.value; setV(x); live.current = x; if (state) setState('');
-          cancelAnimationFrame(frame.current); frame.current = requestAnimationFrame(grow);
+          cancelAnimationFrame(frame.current); if (!native.current) frame.current = requestAnimationFrame(() => grow());
           if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => { timer.current = null; save(x); }, 3000); }}
         onBlur={() => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } onDone(v); }} />
       <p className="mt-1 h-4 text-xs text-ink-3" aria-live="polite" data-testid="desc-state">{state === 'saving' ? '저장 중…' : state === 'saved' ? '저장됨' : state === 'error' ? <span className="text-red-600">저장하지 못했습니다. 칸을 벗어나면 다시 저장합니다</span> : '입력하면 자동으로 저장됩니다'}</p>

@@ -76,6 +76,24 @@ export async function typing293({ owner, ctx, BASE, SHOTS }) {
     await dlg.waitFor({ state: 'detached' });
     const found = (await ctx.owner.ok('GET', `/api/tasks?q=${encodeURIComponent('E2E293 등록창')}`)).tasks.map((t) => t.title);
     assert.ok(found.includes(TT), `Enter 저장 = 마지막 글자까지: ${JSON.stringify(found)}`);
+    // #294 C2(데스크톱 12/12 '내일 3시 견적서 보내기 확인'을 치기 시작할 때 1.9초 멈춤): 한글 + 자동 인식(내일·3시)이 처음 도는 때도 긴 멈춤 없음
+    await owner.goto(`${BASE}/tasks?mode=list`); // 저장 뒤 열린 업무 패널 닫기
+    await owner.getByTestId('create-menu').click();
+    await owner.getByRole('menuitem', { name: /^업무/ }).click();
+    const qk = dlg.getByLabel('제목');
+    await qk.waitFor(); await owner.waitForTimeout(800); await qk.focus();
+    await owner.evaluate(() => { window.__lt = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lt.push(Math.round(e.duration)); }).observe({ type: 'longtask' }); } catch {} });
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await owner.evaluate(() => { window.__ev.length = 0; });
+    await qk.pressSequentially('내일 3시 견적서 보내기 확인 E2E294', { delay: 60 });
+    await owner.waitForTimeout(400);
+    const qk2 = await owner.evaluate(() => ({ ev: window.__ev.slice(), lt: window.__lt.slice() }));
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    await dlg.getByText(/자동 인식/).first().waitFor({ timeout: 5000 });
+    const ak = qk2.ev.length ? Math.round(qk2.ev.reduce((x, y) => x + y, 0) / qk2.ev.length) : 0;
+    console.log(`    #294 CPU 1/4 업무 등록 제목(한글·자동 인식): 16ms 넘는 글자 처리 ${qk2.ev.length}번 · 평균 ${ak}ms · 최대 ${Math.round(Math.max(0, ...qk2.ev))}ms · 긴 작업 최대 ${Math.max(0, ...qk2.lt)}ms(${qk2.lt.length}번)`);
+    assert.ok(Math.max(0, ...qk2.ev) < 1000, `한글 제목 첫 자동 인식 때 1초 넘는 멈춤 없음: ${qk2.ev.map(Math.round).join(',')}`);
+    await qk.press('Enter'); await dlg.waitFor({ state: 'detached' });
     // #293 2차-B(대표 12/12 직원 영상 '설명 글자가 5~7초 뒤에 써짐'): 업무 상세 설명 칸 — 치는 동안 설명 칸만 다시 그림,
     // 멈춘 지 3초 뒤 자동 저장(저장 뒤 목록·상세 다시 받기 없음 = 업무 GET 0~2번), 저장은 실제로 됨, 칸을 벗어나면 남은 글까지 저장
     await owner.goto(`${BASE}/tasks/${tid}`);
