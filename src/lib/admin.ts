@@ -21,6 +21,8 @@ export const inviteInput = z.object({
   /** 재정비(10/20): 주 소속(teamIds 중 하나, 비우면 첫 번째) */
   primaryTeamId: zUuid.nullable().optional(),
   spaces: z.array(z.enum(['work', 'sales', 'marketing'])).max(3).optional(),
+  /** #199 ①: 책임자 역할(부서 책임자·현장 관리자)로 초대하면 주 소속 부서·팀의 장으로 — 기본 켬, 그 단위에 이미 장이 있으면 바꾸지 않음 */
+  lead: z.boolean().optional(),
 });
 
 function assertCanGrant(actor: SessionUser, role: Role) {
@@ -91,6 +93,7 @@ export async function inviteUser(actor: SessionUser, i: z.infer<typeof inviteInp
     await (await import('./plans')).assertSeat(demoOnly ? 'demo' : tn, sql);
   }
   const token = newToken();
+  let leadNote: { team: string; teamName: string; set: boolean; keptLead: string | null } | null = null; // #199 ①
   const r = await sql.begin(async (tx) => {
     let userId = existing[0]?.id;
     if (!userId) {
@@ -116,17 +119,24 @@ export async function inviteUser(actor: SessionUser, i: z.infer<typeof inviteInp
     if (teamIds.length) {
       const teams = await tx<{ id: string }[]>`select id from teams where id = any(${teamIds}::uuid[]) and tenant = ${tn} and not archived`;
       if (teams.length !== new Set(teamIds).size) throw badRequest('없는 부서·팀이 포함되어 있습니다');
-      await (await import('./teams')).setUserTeams(tx, tn, userId, teamIds, i.primaryTeamId ?? null); // 재정비: 주 소속 + 겸직, 팀 대화방
+      const r = await (await import('./teams')).setUserTeams(tx, tn, userId, teamIds, i.primaryTeamId ?? null); // 재정비: 주 소속 + 겸직, 팀 대화방
+      if ((i.role === 'dept_lead' || i.role === 'site_manager') && i.lead !== false && r.primaryTeamId) {
+        const [tm] = await tx<{ name: string }[]>`select name from teams where id = ${r.primaryTeamId}`;
+        const teamName = tm?.name ?? '';
+        const [busy] = await tx<{ name: string }[]>`select x.name from team_members m join users x on x.id = m.user_id and x.status in ('active', 'invited') where m.team_id = ${r.primaryTeamId} and m.is_lead and m.user_id <> ${userId} limit 1`;
+        if (busy) leadNote = { team: r.primaryTeamId, teamName, set: false, keptLead: busy.name };
+        else { await tx`update team_members set is_lead = true where team_id = ${r.primaryTeamId} and user_id = ${userId}`; leadNote = { team: r.primaryTeamId, teamName, set: true, keptLead: null }; }
+      }
     }
     // #216: 공간은 팀 기본을 따르고, 초대 때 직접 고른 것이 팀 기본과 다르면 개인 예외로(같으면 예외 없음). 고르지 않으면(다시 보내기 등) 그대로
     if (i.spaces) await (await import('./spaces')).setSpaceChoice(tx, tn, userId, { sales: i.spaces.includes('sales'), marketing: i.spaces.includes('marketing') }, actor.id);
     await syncDemoFlag(tx, [userId]);
     await audit(tx, actor.id, 'user.invite', 'user', userId, { email: i.email, role: i.role, orgUnitIds: i.orgUnitIds }, ip);
-    return { invitationId: inv.id, userId, token, path: `/invite/${token}`, expires: inv.expires_at, resent: prior.n > 0 };
+    return { invitationId: inv.id, userId, token, path: `/invite/${token}`, expires: inv.expires_at, resent: prior.n > 0, lead: leadNote };
   });
   // 대표 11/20 #1083: 이메일로 초대하면 초대 메일을 자동으로 보냄(트랜잭션 밖 — 메일이 늦거나 실패해도 초대는 만들어져 있음)
   const sent = opts.mail === false ? { mail: 'off' as const } : await sendInviteMail(actor, { id: r.invitationId, userId: r.userId, email: i.email, name: i.name, token: r.token, expires: r.expires, resent: r.resent }, sql);
-  return { invitationId: r.invitationId, userId: r.userId, token: r.token, path: r.path, expiresAt: r.expires, ...sent };
+  return { invitationId: r.invitationId, userId: r.userId, token: r.token, path: r.path, expiresAt: r.expires, lead: r.lead, ...sent };
 }
 
 export async function invitationInfo(token: string) {

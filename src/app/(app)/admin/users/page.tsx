@@ -176,7 +176,8 @@ function Users({ onTab, openId, onOpened }: { onTab: (t: Tab) => void; openId?: 
   async function invite(e: React.FormEvent) {
     e.preventDefault();
     if (sameInv.length && !sameOk) { toast.error('같은 이름의 계정이 있습니다 — 다른 사람이면 \'다른 사람입니다\'를 확인하세요'); return; }
-    try { const r = await api('/api/admin/users', { body: inv }); setMailRes({ mail: r.mail, to: inv.email }); setLink(location.origin + r.path); const wc = withContract ? { userId: r.userId as string, name: inv.name as string, email: inv.email as string } : null; setInv(null); reload(); if (wc) setContract(wc); } catch (er: any) { toast.error(er.message); }
+    try { const r = await api('/api/admin/users', { body: inv }); setMailRes({ mail: r.mail, to: inv.email });
+      if (r.lead?.set) toast.ok(`${r.lead.teamName}의 장으로 지정했습니다`); else if (r.lead?.keptLead) toast.ok(`${r.lead.teamName}에는 이미 장(${r.lead.keptLead})이 있어 장은 그대로 두었습니다 — 바꾸려면 부서·팀 탭에서`); setLink(location.origin + r.path); const wc = withContract ? { userId: r.userId as string, name: inv.name as string, email: inv.email as string } : null; setInv(null); reload(); if (wc) setContract(wc); } catch (er: any) { toast.error(er.message); }
   }
   async function save(e: React.FormEvent) {
     e.preventDefault();
