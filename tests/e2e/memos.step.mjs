@@ -11,14 +11,24 @@ export async function memos({ owner, staff, ctx, BASE, SHOTS }) {
   await owner.getByTestId('memos-page').waitFor();
   await owner.getByText('아직 메모가 없습니다').waitFor();
 
-  // 일반 메모(나만)
+  // 일반 메모(나만) — #196 새 메모는 쓴 사람의 주 소속 팀부터 들어가므로 [나만 보기]를 골라야 나만
+  const ppl = owner.waitForResponse((r) => r.url().includes('/api/memos/people'));
   await owner.getByTestId('memo-new-note').click();
   let f = owner.getByTestId('memo-create'); await f.waitFor();
+  const pd = await (await ppl).json(); await owner.waitForTimeout(200);
+  if (pd.defaultTeamId || pd.defaultUnitId) {
+    await f.getByTestId('memo-share-row').first().waitFor();
+    await f.getByTestId('memo-audience').waitFor();
+    await f.getByTestId('memo-share-me').click();
+  }
+  await f.getByTestId('memo-share-only-me').waitFor();
   await f.getByTestId('memo-in-title').fill('대표 개인 메모');
   await f.getByTestId('memo-in-body').fill('직원에게 보이면 안 되는 메모');
   await f.getByTestId('memo-create-go').click();
   await owner.getByTestId('memo-detail').waitFor();
   await owner.keyboard.press('Escape');
+  await owner.getByTestId('memo-row').first().waitFor();
+  assert.ok(!/NaN|undefined/.test(await owner.getByTestId('memo-row').first().innerText()), '목록 줄 날짜가 깨지지 않음(시각 문자열)');
 
   // 주요 메모 + 직원 A 보기 공유
   await owner.getByTestId('memo-new-secret').click();
@@ -33,8 +43,10 @@ export async function memos({ owner, staff, ctx, BASE, SHOTS }) {
   await f.getByTestId('memo-gen-password').click();
   assert.notEqual(await f.getByTestId('memo-in-password').inputValue(), gen, '누를 때마다 새 값');
   await f.getByTestId('memo-in-password').fill('E2E-pass-1135!');
+  if (await f.getByTestId('memo-share-me').isVisible()) await f.getByTestId('memo-share-me').click(); // 기본 팀은 빼고 직원 A 만
   await f.getByTestId('memo-share-add-user').selectOption(ctx.staffA.id); // 같은 회사 사람 목록(이름 + 이메일)에서 직원 A
   assert.equal(await f.getByTestId('memo-share-row').count(), 1);
+  await owner.waitForFunction(() => /나 말고 1명이 볼 수 있습니다[\s\S]*본인 확인/.test(document.querySelector('[data-testid="memo-audience"]')?.textContent ?? ''));
   await owner.screenshot({ path: `${SHOTS}/1135-memo-create.png` });
   await f.getByTestId('memo-create-go').click();
 

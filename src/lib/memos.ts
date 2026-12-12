@@ -23,15 +23,20 @@ async function gate(u: SessionUser) {
   await requireMenu(u, 'memos', 'use');
 }
 
-/** 나의 부서와 그 위 부서들 — 부서에 공유된 메모는 그 부서와 아래 부서 사람 모두가 받는다 */
+/** 나의 부서와 그 위 부서들 — 부서에 공유된 메모는 그 부서와 아래 부서 사람 모두가 받는다.
+ *  #193: 팀(본사·사업부·부서·팀)도 같은 규칙 — 내가 속한 팀과 그 위 팀들 */
 const myUnits = (sql: Sql, u: SessionUser) => sql`with recursive my_units as (
     select o.id, o.parent_id from org_units o join memberships mb on mb.org_unit_id = o.id where mb.user_id = ${u.id} and o.tenant = ${tenantOf(u)}
     union select p.id, p.parent_id from org_units p join my_units c on p.id = c.parent_id
+  ), my_teams as (
+    select t.id, t.parent_id from teams t join team_members tm on tm.team_id = t.id where tm.user_id = ${u.id} and t.tenant = ${tenantOf(u)} and not t.archived
+    union select p.id, p.parent_id from teams p join my_teams c on p.id = c.parent_id
   )`;
+const mine = (sql: Sql, u: SessionUser) => sql`(a.user_id = ${u.id} or a.org_unit_id in (select id from my_units) or a.team_id in (select id from my_teams))`;
 /** 이 메모에서 나의 단계(없으면 null) — 만든 사람은 늘 '고치기' */
 const levelOf = (sql: Sql, u: SessionUser) => sql`(case when m.created_by = ${u.id} then 'edit'
-    when exists (select 1 from memo_access a where a.memo_id = m.id and a.level = 'edit' and (a.user_id = ${u.id} or a.org_unit_id in (select id from my_units))) then 'edit'
-    when exists (select 1 from memo_access a where a.memo_id = m.id and (a.user_id = ${u.id} or a.org_unit_id in (select id from my_units))) then 'view' end)`;
+    when exists (select 1 from memo_access a where a.memo_id = m.id and a.level = 'edit' and ${mine(sql, u)}) then 'edit'
+    when exists (select 1 from memo_access a where a.memo_id = m.id and ${mine(sql, u)}) then 'view' end)`;
 
 async function loadMemo(u: SessionUser, id: string, need: Level = 'view', opts: { deleted?: boolean } = {}) {
   if (!isUuid(id)) throw notFound();
@@ -53,8 +58,8 @@ function cleanUrl(s: string | undefined | null) {
   return v;
 }
 
-const accessItem = z.object({ userId: zUuid.optional(), unitId: zUuid.optional(), level: z.enum(['view', 'edit']) })
-  .refine((x) => !!x.userId !== !!x.unitId, '사람이나 부서 중 하나를 고르세요');
+const accessItem = z.object({ userId: zUuid.optional(), unitId: zUuid.optional(), teamId: zUuid.optional(), level: z.enum(['view', 'edit']) })
+  .refine((x) => [x.userId, x.unitId, x.teamId].filter(Boolean).length === 1, '사람·부서·팀 중 하나를 고르세요');
 type AccessItem = z.infer<typeof accessItem>;
 const secretFields = { username: z.string().max(300).optional(), password: z.string().max(500).optional(), note: z.string().max(5000).optional() };
 export const memoInput = z.object({
@@ -80,6 +85,7 @@ async function cleanAccess(sql: Sql, u: SessionUser, creatorId: string, list: Ac
   const t = tenantOf(u);
   const users = [...new Set(list.filter((x) => x.userId && x.userId !== creatorId).map((x) => x.userId!))];
   const units = [...new Set(list.filter((x) => x.unitId).map((x) => x.unitId!))];
+  const teams = [...new Set(list.filter((x) => x.teamId).map((x) => x.teamId!))];
   if (users.length) {
     const ok = await sql<{ id: string }[]>`select id from users where id = any(${users}) and tenant = ${t} and status in ('active', 'invited') and deleted_at is null`;
     if (ok.length !== users.length) throw badRequest('같은 회사의 사용 중인 사람만 고를 수 있습니다');
@@ -88,18 +94,36 @@ async function cleanAccess(sql: Sql, u: SessionUser, creatorId: string, list: Ac
     const ok = await sql<{ id: string }[]>`select id from org_units where id = any(${units}) and tenant = ${t}`;
     if (ok.length !== units.length) throw badRequest('같은 회사의 부서만 고를 수 있습니다');
   }
-  const out = new Map<string, { userId: string | null; unitId: string | null; level: Level }>();
+  if (teams.length) {
+    const ok = await sql<{ id: string }[]>`select id from teams where id = any(${teams}) and tenant = ${t} and not archived`;
+    if (ok.length !== teams.length) throw badRequest('같은 회사의 부서·팀만 고를 수 있습니다');
+  }
+  const out = new Map<string, AccessRow>();
   for (const x of list) {
     if (x.userId === creatorId) continue;
-    const key = x.userId ? `u:${x.userId}` : `o:${x.unitId}`;
+    const key = x.userId ? `u:${x.userId}` : x.teamId ? `t:${x.teamId}` : `o:${x.unitId}`;
     const prev = out.get(key);
-    if (!prev || (prev.level === 'view' && x.level === 'edit')) out.set(key, { userId: x.userId ?? null, unitId: x.unitId ?? null, level: x.level });
+    if (!prev || (prev.level === 'view' && x.level === 'edit')) out.set(key, { userId: x.userId ?? null, unitId: x.unitId ?? null, teamId: x.teamId ?? null, level: x.level });
   }
   return [...out.values()];
 }
-async function writeAccess(sql: Sql, memoId: string, rows: { userId: string | null; unitId: string | null; level: Level }[]) {
+type AccessRow = { userId: string | null; unitId: string | null; teamId: string | null; level: Level };
+async function writeAccess(sql: Sql, memoId: string, rows: AccessRow[]) {
   await sql`delete from memo_access where memo_id = ${memoId}`;
-  for (const r of rows) await sql`insert into memo_access (memo_id, user_id, org_unit_id, level) values (${memoId}, ${r.userId}, ${r.unitId}, ${r.level})`;
+  for (const r of rows) await sql`insert into memo_access (memo_id, user_id, org_unit_id, team_id, level) values (${memoId}, ${r.userId}, ${r.unitId}, ${r.teamId}, ${r.level})`;
+}
+/** #196: 이 볼 사람 목록이면 만든 사람 말고 몇 명이 보는지(사용 중인 사람) — 주요 메모 저장 전 'n명이 볼 수 있음' 안내 */
+async function audienceOf(sql: Sql, tenant: string, creatorId: string, rows: AccessRow[]) {
+  const users = rows.filter((r) => r.userId).map((r) => r.userId!), units = rows.filter((r) => r.unitId).map((r) => r.unitId!), teams = rows.filter((r) => r.teamId).map((r) => r.teamId!);
+  if (!rows.length) return 0;
+  const [{ n }] = await sql<{ n: number }[]>`with recursive su as (select id from org_units where id = any(${units}::uuid[]) and tenant = ${tenant}
+      union select o.id from org_units o join su on o.parent_id = su.id),
+    st as (select id from teams where id = any(${teams}::uuid[]) and tenant = ${tenant} and not archived
+      union select t.id from teams t join st on t.parent_id = st.id where not t.archived)
+    select count(distinct x.id)::int n from users x where x.tenant = ${tenant} and x.status = 'active' and x.deleted_at is null and x.id <> ${creatorId}
+      and (x.id = any(${users}::uuid[]) or exists (select 1 from memberships mb where mb.user_id = x.id and mb.org_unit_id in (select id from su))
+        or exists (select 1 from team_members tm where tm.user_id = x.id and tm.team_id in (select id from st)))`;
+  return n;
 }
 
 async function unlockedUntil(sql: Sql, u: SessionUser) {
@@ -129,7 +153,8 @@ export async function listMemos(u: SessionUser, q: { kind?: string | null; q?: s
       select m.id, m.kind, m.title, case when m.kind = 'note' then left(m.body, 160) end as preview, m.site_url, m.created_at, m.updated_at, m.deleted_at,
         m.created_by, cu.name as creator_name, ${levelOf(sql, u)} as level,
         (select count(*) filter (where a.user_id is not null) from memo_access a where a.memo_id = m.id)::int as share_users,
-        (select count(*) filter (where a.org_unit_id is not null) from memo_access a where a.memo_id = m.id)::int as share_units
+        (select count(*) filter (where a.org_unit_id is not null) from memo_access a where a.memo_id = m.id)::int as share_units,
+        (select count(*) filter (where a.team_id is not null) from memo_access a where a.memo_id = m.id)::int as share_teams
       from memos m left join users cu on cu.id = m.created_by
       where m.tenant = ${tenantOf(u)} and ${q.deleted ? sql`m.deleted_at is not null` : sql`m.deleted_at is null`}
         and (${kind} = '' or m.kind = ${kind})
@@ -143,13 +168,15 @@ export async function getMemo(u: SessionUser, id: string) {
   await gate(u);
   const m = await loadMemo(u, id);
   const sql = db();
-  const access = await sql<any[]>`select a.user_id, a.org_unit_id, a.level, x.name as user_name, x.status as user_status, o.name as unit_name
-    from memo_access a left join users x on x.id = a.user_id left join org_units o on o.id = a.org_unit_id where a.memo_id = ${m.id} order by a.level desc, coalesce(x.name, o.name)`;
+  const access = await sql<any[]>`select a.user_id, a.org_unit_id, a.team_id, a.level, x.name as user_name, x.status as user_status, o.name as unit_name, tm.name as team_name
+    from memo_access a left join users x on x.id = a.user_id left join org_units o on o.id = a.org_unit_id left join teams tm on tm.id = a.team_id
+    where a.memo_id = ${m.id} order by a.level desc, coalesce(x.name, tm.name, o.name)`;
   const [c] = await sql<{ name: string; updated_at: Date; created_at: Date; updater: string | null }[]>`select cu.name, m.updated_at, m.created_at, uu.name as updater from memos m
     left join users cu on cu.id = m.created_by left join users uu on uu.id = m.updated_by where m.id = ${m.id}`;
   return {
     memo: { id: m.id, kind: m.kind, title: m.title, body: m.kind === 'note' ? m.body : null, siteUrl: m.site_url, createdBy: m.created_by, creatorName: c?.name ?? null, createdAt: c?.created_at, updatedAt: c?.updated_at, updaterName: c?.updater ?? null, level: m.level, isCreator: m.created_by === u.id },
-    access: access.map((a) => ({ userId: a.user_id, unitId: a.org_unit_id, level: a.level, name: a.user_name ?? a.unit_name ?? '(지워짐)', kind: a.user_id ? 'user' : 'unit', inactive: a.user_id ? a.user_status !== 'active' : false })),
+    access: access.map((a) => ({ userId: a.user_id, unitId: a.org_unit_id, teamId: a.team_id, level: a.level, name: a.user_name ?? a.team_name ?? a.unit_name ?? '(지워짐)', kind: a.user_id ? 'user' : a.team_id ? 'team' : 'unit', inactive: a.user_id ? a.user_status !== 'active' : false })),
+    audience: await audienceOf(sql, tenantOf(u), m.created_by, access.map((a) => ({ userId: a.user_id, unitId: a.org_unit_id, teamId: a.team_id, level: a.level }))),
     unlockedUntil: m.kind === 'secret' ? await unlockedUntil(sql, u) : null,
   };
 }
@@ -171,7 +198,7 @@ export async function createMemo(u: SessionUser, i: z.infer<typeof memoInput>, i
     return m.id;
   });
   await audit(sql, u.id, 'memo.create', 'memo', id, { kind: i.kind, title: i.title, shares: access.length }, ip);
-  return { id };
+  return { id, audience: await audienceOf(sql, t, u.id, access) };
 }
 
 export async function updateMemo(u: SessionUser, id: string, i: z.infer<typeof memoUpdateInput>, ip: string | null) {
@@ -204,15 +231,16 @@ export async function setMemoAccess(u: SessionUser, id: string, i: z.infer<typeo
   await gate(u);
   const m = await loadMemo(u, id, 'edit');
   const sql = db();
-  const before = await sql<{ user_id: string | null; org_unit_id: string | null; level: string }[]>`select user_id, org_unit_id, level from memo_access where memo_id = ${m.id}`;
+  const before = await sql<{ user_id: string | null; org_unit_id: string | null; team_id: string | null; level: string }[]>`select user_id, org_unit_id, team_id, level from memo_access where memo_id = ${m.id}`;
   const rows = await cleanAccess(sql, u, m.created_by, i.access);
   // 고치기 권한을 받은 사람이 자기 자신을 빼면 더 이상 고칠 수 없음 — 그래도 허용(본인 선택), 만든 사람은 늘 남음
   await sql.begin((tx) => writeAccess(tx as unknown as Sql, m.id, rows));
-  const key = (x: { user_id?: string | null; org_unit_id?: string | null; userId?: string | null; unitId?: string | null }) => (x.user_id ?? x.userId) ? `u:${x.user_id ?? x.userId}` : `o:${x.org_unit_id ?? x.unitId}`;
+  const key = (x: { user_id?: string | null; org_unit_id?: string | null; team_id?: string | null; userId?: string | null; unitId?: string | null; teamId?: string | null }) =>
+    (x.user_id ?? x.userId) ? `u:${x.user_id ?? x.userId}` : (x.team_id ?? x.teamId) ? `t:${x.team_id ?? x.teamId}` : `o:${x.org_unit_id ?? x.unitId}`;
   const b = new Map(before.map((x) => [key(x), x.level])), a = new Map(rows.map((x) => [key(x), x.level]));
   const added = [...a].filter(([k]) => !b.has(k)).map(([k, l]) => `${k}:${l}`), removed = [...b.keys()].filter((k) => !a.has(k)), changedLv = [...a].filter(([k, l]) => b.has(k) && b.get(k) !== l).map(([k, l]) => `${k}:${l}`);
   await audit(sql, u.id, 'memo.share', 'memo', m.id, { added, removed, changed: changedLv }, ip);
-  return { ok: true, count: rows.length };
+  return { ok: true, count: rows.length, audience: await audienceOf(sql, tenantOf(u), m.created_by, rows) };
 }
 
 /** 본인 확인: 2단계 인증을 켠 사람은 코드, 아니면 비밀번호, 비밀번호가 없는 소셜 계정은 '10분 안에 다시 로그인한 화면' */
@@ -292,11 +320,23 @@ export async function memoPeople(u: SessionUser) {
   await gate(u);
   const sql = db();
   const t = tenantOf(u);
-  const [users, units] = await Promise.all([
+  const [users, units, teams, [mine], [myUnit]] = await Promise.all([
     sql<{ id: string; name: string; email: string }[]>`select id, name, email from users where tenant = ${t} and status = 'active' and deleted_at is null and id <> ${u.id} order by name limit 1000`,
     sql<{ id: string; name: string; parent_id: string | null }[]>`select id, name, parent_id from org_units where tenant = ${t} and active order by sort, name limit 500`,
+    sql<{ id: string; name: string; parent_id: string | null; kind: string }[]>`select id, name, parent_id, kind from teams where tenant = ${t} and not archived order by name limit 500`,
+    // #196 새 메모 기본 공개 = 쓴 사람의 주 소속 팀(없으면 첫 소속 팀 → 부서·조직 단위)
+    sql<{ team_id: string }[]>`select tm.team_id from team_members tm join teams x on x.id = tm.team_id and not x.archived where tm.user_id = ${u.id} and x.tenant = ${t} order by tm.is_primary desc, tm.added_at limit 1`,
+    sql<{ org_unit_id: string }[]>`select mb.org_unit_id from memberships mb join org_units o on o.id = mb.org_unit_id and o.active where mb.user_id = ${u.id} and o.tenant = ${t} order by o.sort limit 1`,
   ]);
-  return { users, units };
+  return { users, units, teams, defaultTeamId: mine?.team_id ?? null, defaultUnitId: mine ? null : (myUnit?.org_unit_id ?? null) };
+}
+
+/** #196 볼 사람을 고르는 동안 '저장하면 n명이 볼 수 있음'(사람 이름은 내지 않음) */
+export const audienceInput = z.object({ access: z.array(accessItem).max(200) });
+export async function memoAudience(u: SessionUser, i: z.infer<typeof audienceInput>) {
+  await gate(u);
+  const sql = db();
+  return { audience: await audienceOf(sql, tenantOf(u), u.id, await cleanAccess(sql, u, u.id, i.access)) };
 }
 
 /** 정기 실행: 휴지통 30일 지난 메모를 완전히 지움(암호문까지) */

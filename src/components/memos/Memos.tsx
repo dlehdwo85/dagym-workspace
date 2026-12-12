@@ -1,24 +1,26 @@
 'use client';
 // #1135 메모 · 주요 메모(대표 11/23 · 설계 docs/research/SECURE_MEMO_DESIGN_2026-11-23.md)
-// 메모마다 볼 사람(사람·부서, 보기/고치기)을 정한다. 기본은 나만. 주요 메모의 아이디·비밀번호·참고는 ●●●● 로 가려 두고,
+// 메모마다 볼 사람(사람·부서·팀, 보기/고치기)을 정한다. #196 새 메모는 쓴 사람의 주 소속 팀부터(나만 보기는 골라야). 주요 메모의 아이디·비밀번호·참고는 ●●●● 로 가려 두고,
 // [보기]·[복사]는 본인 확인(10분) 뒤에만 서버에서 그 칸만 받아 30초 보여 주고 지운다. 복사한 값은 30초 뒤 클립보드를 비운다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArchiveRestore, Copy, Eye, EyeOff, ExternalLink, History, KeyRound, Lock, LockOpen, NotebookPen, Plus, Search, StickyNote, Trash2, Users, Wand } from 'lucide-react';
 import { ApiError, api, useApi } from '@/components/client';
-import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Skeleton, askConfirm, cx, fmtDate, fmtDateTime, inputCls, toast } from '@/components/ui';
+import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Skeleton, askConfirm, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
 
 type Level = 'view' | 'edit';
 type Kind = 'note' | 'secret';
-type Row = { id: string; kind: Kind; title: string; preview: string | null; site_url: string | null; updated_at: string; deleted_at: string | null; creator_name: string | null; level: Level; share_users: number; share_units: number };
-type Access = { userId?: string | null; unitId?: string | null; level: Level; name?: string; kind?: 'user' | 'unit'; inactive?: boolean };
-type Detail = { memo: { id: string; kind: Kind; title: string; body: string | null; siteUrl: string | null; creatorName: string | null; createdAt: string; updatedAt: string; updaterName: string | null; level: Level; isCreator: boolean }; access: Access[]; unlockedUntil: string | null };
+type Row = { id: string; kind: Kind; title: string; preview: string | null; site_url: string | null; updated_at: string; deleted_at: string | null; creator_name: string | null; level: Level; share_users: number; share_units: number; share_teams?: number };
+type Access = { userId?: string | null; unitId?: string | null; teamId?: string | null; level: Level; name?: string; kind?: 'user' | 'unit' | 'team'; inactive?: boolean };
+type Detail = { memo: { id: string; kind: Kind; title: string; body: string | null; siteUrl: string | null; creatorName: string | null; createdAt: string; updatedAt: string; updaterName: string | null; level: Level; isCreator: boolean }; access: Access[]; unlockedUntil: string | null; audience?: number };
 type Status = { secretReady: boolean; unlockedUntil: string | null; method: 'totp' | 'password' | 'relogin'; unlockMinutes: number };
-type People = { users: { id: string; name: string; email: string }[]; units: { id: string; name: string; parent_id: string | null }[] };
+type People = { users: { id: string; name: string; email: string }[]; units: { id: string; name: string; parent_id: string | null }[]; teams?: { id: string; name: string; parent_id: string | null }[]; defaultTeamId?: string | null; defaultUnitId?: string | null };
+/** 서버로 보낼 볼 사람(이름·종류 빼고) */
+const accessBody = (v: Access[]) => v.map((a) => ({ userId: a.userId ?? undefined, unitId: a.unitId ?? undefined, teamId: a.teamId ?? undefined, level: a.level }));
 type Field3 = 'username' | 'password' | 'note';
 const FIELD_LABEL: Record<Field3, string> = { username: '아이디', password: '비밀번호', note: '참고' };
 const SHOW_MS = 30_000;
 
-const shareText = (u: number, o: number) => (u + o === 0 ? '나만' : [u ? `${u}명` : '', o ? `부서 ${o}곳` : ''].filter(Boolean).join(', '));
+const shareText = (u: number, o: number) => (u + o === 0 ? '나만' : [u ? `${u}명` : '', o ? `부서·팀 ${o}곳` : ''].filter(Boolean).join(', '));
 const openUrl = (s: string) => (/^https?:\/\//i.test(s) ? s : `https://${s}`);
 
 /** 본인 확인 상태(남은 시간) — 화면 어디서든 같은 값 */
@@ -49,7 +51,7 @@ export function MemosHome() {
 
   return (
     <div className="mx-auto max-w-3xl" data-testid="memos-page">
-      <PageHeader title="메모" icon={NotebookPen} sub="메모마다 볼 사람을 정합니다. 처음에는 나만 봅니다. 대표·관리자도 공유받지 않으면 보지 못합니다."
+      <PageHeader title="메모" icon={NotebookPen} sub="메모마다 볼 사람을 정합니다. 새 메모는 내 소속 팀이 볼 수 있게 시작하고 [나만 보기]로 바꿀 수 있습니다. 대표·관리자도 공유받지 않으면 보지 못합니다."
         actions={<>
           <Button variant="secondary" onClick={() => setCreate('note')} data-testid="memo-new-note"><Plus />일반 메모</Button>
           <Button onClick={() => setCreate('secret')} disabled={!ready} title={ready ? undefined : '주요 메모 암호화 키가 아직 설정되지 않았습니다'} data-testid="memo-new-secret"><KeyRound />주요 메모</Button>
@@ -81,8 +83,8 @@ export function MemosHome() {
                   <span className="block truncate text-xs text-ink-3">{m.kind === 'secret' ? (m.site_url || '사이트 주소 없음') : (m.preview || '내용 없음')}</span>
                 </span>
                 <span className="shrink-0 text-right text-xs text-ink-3">
-                  <span className="flex items-center justify-end gap-1" data-testid="memo-row-share"><Users className="size-3.5" />{shareText(m.share_users, m.share_units)}</span>
-                  <span className="block">{fmtDate(m.deleted_at ?? m.updated_at)}{m.level === 'view' ? ' · 보기만' : ''}</span>
+                  <span className="flex items-center justify-end gap-1" data-testid="memo-row-share"><Users className="size-3.5" />{shareText(m.share_users, m.share_units + (m.share_teams ?? 0))}</span>
+                  <span className="block">{fmtDateTime(m.deleted_at ?? m.updated_at)}{m.level === 'view' ? ' · 보기만' : ''}</span>
                 </span>
               </button>
               {tab === 'trash' && <div className="-mt-1 flex justify-end px-3 pb-2"><Button size="sm" variant="secondary" data-testid="memo-restore" onClick={async () => {
@@ -265,20 +267,21 @@ function MemoDetail({ id, status, unlock, ensureUnlocked, onClose, onChanged }: 
           <section>
             <div className="mb-1.5 flex items-center justify-between">
               <h3 className="text-sm font-semibold text-ink">볼 사람</h3>
-              {canEdit && share === null && <Button size="sm" variant="secondary" onClick={() => setShare(d.data!.access.map((a) => ({ userId: a.userId, unitId: a.unitId, level: a.level, name: a.name, kind: a.kind })))} data-testid="memo-share-open"><Users />바꾸기</Button>}
+              {canEdit && share === null && <Button size="sm" variant="secondary" onClick={() => setShare(d.data!.access.map((a) => ({ userId: a.userId, unitId: a.unitId, teamId: a.teamId, level: a.level, name: a.name, kind: a.kind })))} data-testid="memo-share-open"><Users />바꾸기</Button>}
             </div>
             {share !== null ? (
-              <ShareEditor value={share} onChange={setShare} onCancel={() => setShare(null)} onSave={async () => {
-                try { await api(`/api/memos/${m.id}/access`, { method: 'PUT', body: { access: share.map((a) => ({ userId: a.userId ?? undefined, unitId: a.unitId ?? undefined, level: a.level })) } }); toast.ok('볼 사람을 바꿨습니다'); setShare(null); d.reload(); onChanged(); }
+              <ShareEditor value={share} secret={m.kind === 'secret'} onChange={setShare} onCancel={() => setShare(null)} onSave={async () => {
+                try { await api(`/api/memos/${m.id}/access`, { method: 'PUT', body: { access: accessBody(share) } }); toast.ok('볼 사람을 바꿨습니다'); setShare(null); d.reload(); onChanged(); }
                 catch (e) { toast.error((e as Error).message); }
               }} />
             ) : (
               <ul className="space-y-1 text-sm" data-testid="memo-access">
                 <li className="flex items-center justify-between rounded-input bg-slate-50 px-2.5 py-1.5"><span>{m.creatorName ?? '만든 사람'} <span className="text-xs text-ink-3">만든 사람</span></span><span className="text-xs text-ink-2">고치기</span></li>
-                {d.data!.access.map((a) => <li key={`${a.kind}:${a.userId ?? a.unitId}`} className="flex items-center justify-between rounded-input bg-slate-50 px-2.5 py-1.5" data-testid="memo-access-row">
-                  <span>{a.name}{a.kind === 'unit' ? <span className="text-xs text-ink-3"> 부서(아래 부서 포함)</span> : null}{a.inactive ? <span className="text-xs text-ink-3"> · 사용 중지</span> : null}</span>
+                {d.data!.access.map((a) => <li key={`${a.kind}:${a.userId ?? a.teamId ?? a.unitId}`} className="flex items-center justify-between rounded-input bg-slate-50 px-2.5 py-1.5" data-testid="memo-access-row">
+                  <span>{a.name}{a.kind === 'unit' ? <span className="text-xs text-ink-3"> 부서(아래 부서 포함)</span> : a.kind === 'team' ? <span className="text-xs text-ink-3"> 부서·팀(아래 팀 포함)</span> : null}{a.inactive ? <span className="text-xs text-ink-3"> · 사용 중지</span> : null}</span>
                   <span className="text-xs text-ink-2">{a.level === 'edit' ? '고치기' : '보기'}</span></li>)}
                 {!d.data!.access.length && <li className="px-1 text-xs text-ink-3">만든 사람만 볼 수 있습니다.</li>}
+                {d.data!.access.length > 0 && d.data!.audience !== undefined && <li className="px-1 text-xs text-ink-3" data-testid="memo-audience-now">만든 사람 말고 {d.data!.audience}명이 볼 수 있습니다.</li>}
               </ul>
             )}
           </section>
@@ -320,24 +323,53 @@ function SecretInputs({ v, set }: { v: { username?: string; password?: string; n
   </>;
 }
 
-function ShareEditor({ value, onChange, onSave, onCancel }: { value: Access[]; onChange: (v: Access[]) => void; onSave?: () => void; onCancel?: () => void }) {
+/**
+ * 볼 사람 고르기. #196(대표 12/04 밤): 새 메모(withDefault)는 쓴 사람의 주 소속 팀이 미리 들어감(없으면 부서·조직 단위) — [나만 보기]를 눌러야 나만.
+ * 고르는 동안 '저장하면 n명이 볼 수 있음'(주요 메모는 눈에 띄게) — 막지 않고 알려만 준다. #193: 부서·팀(teams)도 고를 수 있음
+ */
+function ShareEditor({ value, onChange, onSave, onCancel, withDefault, secret }: { value: Access[]; onChange: (v: Access[]) => void; onSave?: () => void; onCancel?: () => void; withDefault?: boolean; secret?: boolean }) {
   const ppl = useApi<People>('/api/memos/people');
   const users = (ppl.data?.users ?? []).filter((x) => !value.some((a) => a.userId === x.id));
   const units = (ppl.data?.units ?? []).filter((x) => !value.some((a) => a.unitId === x.id));
+  const teams = (ppl.data?.teams ?? []).filter((x) => !value.some((a) => a.teamId === x.id));
   const setLevel = (i: number, level: Level) => onChange(value.map((a, j) => (j === i ? { ...a, level } : a)));
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (!withDefault || seeded.current || !ppl.data) return;
+    seeded.current = true;
+    if (value.length) return;
+    const t = ppl.data.teams?.find((x) => x.id === ppl.data!.defaultTeamId), o = ppl.data.units.find((x) => x.id === ppl.data!.defaultUnitId);
+    if (t) onChange([{ teamId: t.id, level: 'view', name: t.name, kind: 'team' }]);
+    else if (o) onChange([{ unitId: o.id, level: 'view', name: o.name, kind: 'unit' }]);
+  }, [withDefault, ppl.data, value.length, onChange]);
+  const [aud, setAud] = useState<number | null>(null);
+  const bodyKey = JSON.stringify(accessBody(value));
+  useEffect(() => {
+    if (!value.length) { setAud(0); return; }
+    let live = true;
+    const h = setTimeout(() => { api<{ audience: number }>('/api/memos/audience', { body: { access: JSON.parse(bodyKey) } }).then((r) => live && setAud(r.audience), () => live && setAud(null)); }, 250);
+    return () => { live = false; clearTimeout(h); };
+  }, [bodyKey, value.length]);
   return (
     <div className="space-y-2" data-testid="memo-share-editor">
       <ul className="space-y-1 text-sm">
-        {value.map((a, i) => <li key={`${a.userId ?? a.unitId}`} className="flex items-center gap-2 rounded-input bg-slate-50 px-2.5 py-1.5" data-testid="memo-share-row">
-          <span className="min-w-0 flex-1 truncate">{a.name ?? '-'}{a.unitId ? <span className="text-xs text-ink-3"> 부서</span> : null}</span>
+        {value.map((a, i) => <li key={`${a.userId ?? a.teamId ?? a.unitId}`} className="flex items-center gap-2 rounded-input bg-slate-50 px-2.5 py-1.5" data-testid="memo-share-row">
+          <span className="min-w-0 flex-1 truncate">{a.name ?? '-'}{a.unitId ? <span className="text-xs text-ink-3"> 부서</span> : a.teamId ? <span className="text-xs text-ink-3"> 부서·팀</span> : null}</span>
           <select value={a.level} onChange={(e) => setLevel(i, e.target.value as Level)} className="rounded-input border border-line bg-white px-2 py-1 text-xs" aria-label={`${a.name} 단계`} data-testid="memo-share-level">
             <option value="view">보기</option><option value="edit">고치기</option>
           </select>
           <button onClick={() => onChange(value.filter((_, j) => j !== i))} className="rounded px-1.5 text-xs text-ink-3 hover:bg-slate-200" aria-label={`${a.name} 빼기`} data-testid="memo-share-remove">빼기</button>
         </li>)}
-        {!value.length && <li className="px-1 text-xs text-ink-3">아무도 고르지 않으면 나만 봅니다.</li>}
+        {!value.length && <li className="px-1 text-xs text-ink-3" data-testid="memo-share-only-me">나만 봅니다.</li>}
       </ul>
+      {value.length > 0 && aud !== null && <p className={cx('rounded-input px-2.5 py-1.5 text-xs', secret ? 'bg-amber-50 text-amber-900' : 'text-ink-3')} data-testid="memo-audience">
+        저장하면 나 말고 <b>{aud}명</b>이 볼 수 있습니다{secret ? ' — 아이디·비밀번호도 이 사람들이 본인 확인 뒤 열 수 있고, 누가 열었는지 기록됩니다' : ''}.</p>}
       <div className="flex flex-wrap gap-2">
+        {value.length > 0 && <Button variant="secondary" size="sm" onClick={() => onChange([])} data-testid="memo-share-me"><Lock />나만 보기</Button>}
+        {(ppl.data?.teams?.length ?? 0) > 0 && <select value="" onChange={(e) => { const x = teams.find((u) => u.id === e.target.value); if (x) onChange([...value, { teamId: x.id, level: 'view', name: x.name, kind: 'team' }]); }} className={cx(inputCls, 'w-auto min-w-[10rem] flex-1')} aria-label="부서·팀 추가" data-testid="memo-share-add-team">
+          <option value="">+ 부서·팀 추가(아래 팀 포함)</option>
+          {teams.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+        </select>}
         <select value="" onChange={(e) => { const x = users.find((u) => u.id === e.target.value); if (x) onChange([...value, { userId: x.id, level: 'view', name: x.name, kind: 'user' }]); }} className={cx(inputCls, 'w-auto min-w-[10rem] flex-1')} aria-label="사람 추가" data-testid="memo-share-add-user">
           <option value="">+ 사람 추가</option>
           {users.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}
@@ -375,7 +407,7 @@ function MemoCreate({ kind, onClose, onDone }: { kind: Kind; onClose: () => void
   const go = async () => {
     setBusy(true);
     try {
-      const r = await api<{ id: string }>('/api/memos', { body: { kind, title: f.title, ...(kind === 'note' ? { body: f.body } : { siteUrl: f.siteUrl, username: f.username, password: f.password, note: f.note }), access: share.map((a) => ({ userId: a.userId ?? undefined, unitId: a.unitId ?? undefined, level: a.level })) } });
+      const r = await api<{ id: string }>('/api/memos', { body: { kind, title: f.title, ...(kind === 'note' ? { body: f.body } : { siteUrl: f.siteUrl, username: f.username, password: f.password, note: f.note }), access: accessBody(share) } });
       toast.ok('만들었습니다'); onDone(r.id);
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   };
@@ -392,7 +424,7 @@ function MemoCreate({ kind, onClose, onDone }: { kind: Kind; onClose: () => void
         </>}
         <section>
           <h3 className="mb-1.5 text-sm font-semibold text-ink">볼 사람</h3>
-          <ShareEditor value={share} onChange={setShare} />
+          <ShareEditor value={share} onChange={setShare} withDefault secret={kind === 'secret'} />
         </section>
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>취소</Button><Button onClick={go} disabled={busy || !f.title.trim()} data-testid="memo-create-go">만들기</Button></div>
       </div>
