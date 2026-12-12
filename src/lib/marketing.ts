@@ -190,7 +190,7 @@ export async function getContent(u: SessionUser, id: string) {
   const ids = [...new Set(versions.flatMap((v) => v.media_ids as string[]))];
   // 로컬 10/21 02:10: media 는 버전의 media_ids 순서(표지 → 영상)로
   const media = ids.length ? await sql`select id, title, file_name, mime_type, coalesce((vision->>'faces')::boolean, false) as faces from library_files where id = any(${ids}::uuid[]) and tenant = ${tenantOf(u)} and deleted_at is null order by array_position(${ids}::uuid[], id)` : [];
-  const publishJobs = await sql`select j.id, j.provider, j.status, j.version, j.permalink, j.is_test, j.last_error, j.attempts, j.run_after, j.created_at, j.deleted_at, j.checked_at, u.name as requested_by_name, a.label as account from mkt_publish_jobs j left join mkt_publish_accounts a on a.id = j.account_id left join users u on u.id = j.requested_by where j.content_id = ${id} order by j.created_at desc`;
+  const publishJobs = await sql`select j.id, j.provider, j.status, j.version, j.permalink, j.payload->>'note' as note, j.is_test, j.last_error, j.attempts, j.run_after, j.created_at, j.deleted_at, j.checked_at, u.name as requested_by_name, a.label as account from mkt_publish_jobs j left join mkt_publish_accounts a on a.id = j.account_id left join users u on u.id = j.requested_by where j.content_id = ${id} order by j.created_at desc`;
   const decisions = await sql`select d.version, d.decision, d.comment, d.decided_at, u.name as decided_by_name from mkt_decisions d left join users u on u.id = d.decided_by where d.content_id = ${id} order by d.decided_at desc`;
   const st = await (await import('./mktAuto')).settingsOf(tenantOf(u));
   // 대표 10/20 22:30 ② M1: 서버 게시 가능 채널·계정(관리자 [서버로 게시] 버튼) + 회사 자동 게시 설정
@@ -349,9 +349,10 @@ export async function markPublished(u: SessionUser, id: string, i: z.infer<typeo
   await assertSpace(u, 'marketing');
   uuidOr404(id);
   const sql = db();
-  const [c] = await sql<any[]>`select current_version, approved_version, status, is_test, channel from mkt_contents where id = ${id} and tenant = ${tenantOf(u)}`;
+  const [c] = await sql<any[]>`select current_version, approved_version, status, is_test, channel, brand_id from mkt_contents where id = ${id} and tenant = ${tenantOf(u)}`;
   if (!c) throw notFound('콘텐츠를 찾을 수 없습니다');
   if (c.status !== 'approved' || c.approved_version !== c.current_version) throw new HttpError(409, 'not_approved', '승인된 최신 버전만 게시 확인할 수 있습니다');
+  await (await import('./mktChannels')).checkPublishedUrl(tenantOf(u), c, i.url); // 대표 12/13: 브랜드에 저장한 채널 주소가 있으면 그곳 글인지
   // ⑤-1: 수동 게시(네이버 블로그 도우미·직접 올림)도 게시 작업 기록으로 남김 — 같은 콘텐츠·버전은 한 번만. 시험 콘텐츠도 수동 게시 확인은 됨(기록에 시험 표시, 월간 보고·서버 게시에서는 빠짐)
   const provider = c.channel === 'blog' && /(^|\.)blog\.naver\.com$/.test(new URL(i.url).hostname) ? 'naver_blog' : 'manual';
   await sql.begin(async (tx) => {

@@ -1,5 +1,6 @@
 'use client';
 import { Button, btnCls, toast } from '@/components/ui';
+import { useApi } from '@/components/client';
 import { HEAD_LINE, PHOTO_LINE, QUOTE_LINE, layoutBody, publishTitle } from '@/lib/mktText';
 
 const NAVER_WRITE = 'https://blog.naver.com/GoBlogWrite.naver';
@@ -57,7 +58,12 @@ async function shareToApp(caption: string, media: { id: string; title: string }[
  * 네이버 블로그(공식 쓰기 API 없음) + 심사 통과 전의 인스타·페이스북·스레드·유튜브(대표 10/19) — 같은 구조, 채널만 다름.
  * 글 복사 → 사진·영상 순서대로 내려받기(휴대폰은 앱으로 공유) → 작성 화면 열기 → 사람이 올림 → 게시 주소를 붙여 넣어 [게시 확인].
  */
-export function PublishHelper({ channel, title, body: raw, media, published = false }: { channel: string; title: string; body: string; media: { id: string; title: string }[]; published?: boolean }) {
+/** 대표 12/13: 콘텐츠 채널 → 브랜드별 주소 칸(마케팅 › 게시 채널에서 고객이 입력) */
+const LINK_OF: Record<string, string> = { blog: 'naver_blog', naver_blog: 'naver_blog', kakao_channel: 'kakao_channel', naver_place: 'naver_place' };
+export function PublishHelper({ channel, title, body: raw, media, published = false, brandId = null }: { channel: string; title: string; body: string; media: { id: string; title: string }[]; published?: boolean; brandId?: string | null }) {
+  const linkCh = LINK_OF[channel];
+  const links = useApi<{ links: { brandId: string; channel: string; url: string }[] }>(linkCh && brandId ? '/api/marketing/publish/links' : null);
+  const myUrl = links.data?.links.find((l) => l.brandId === brandId && l.channel === linkCh)?.url;
   const naver = channel === 'blog';
   const social = ['instagram', 'facebook', 'threads'].includes(channel);
   const body = layoutBody(channel, raw); // 블로그: 한 문장 한 줄·소제목·인용구·사진 자리는 제 줄(예전 원고도 복사할 때 정리)
@@ -77,6 +83,7 @@ export function PublishHelper({ channel, title, body: raw, media, published = fa
         {naver && photoSpots > 0 && <li data-testid="ph-photo-guide">본문의 &lsquo;[사진 n]&rsquo; 자리마다 n번 사진을 넣고, 그 줄은 사진 설명으로 쓰거나 지웁니다(사진 {photoSpots}장 · 표지는 대표 이미지로).</li>}
         {!published && social && media.length > 0 && isPhone() && <li><Button size="sm" onClick={() => shareToApp(body, media)} data-testid="ph-share">{NAME[channel]} 앱으로 공유</Button> — 글은 자동으로 복사됩니다. 앱에서 붙여 넣고 올리기</li>}
         {!published && w && <li><a href={w.url} target="_blank" rel="noopener" className={btnCls('primary', 'sm')} data-testid={naver ? 'ph-open-naver' : 'ph-open-write'}>{w.label}</a> — 붙여 넣고 사진·영상을 순서대로 올린 뒤 직접 게시</li>}
+        {myUrl && <li><a href={myUrl} target="_blank" rel="noopener" className={btnCls('secondary', 'sm')} data-testid="ph-open-mine">내 채널 열기</a> — 이 브랜드에 저장된 주소{!published ? ' · [게시 확인] 때 이 채널 글인지 확인합니다' : ''}</li>}
         {!published && <li>올린 글 주소를 아래에 붙여 넣고 [게시 확인]</li>}
       </ol>
       {naver && !published && <p className="text-amber-800" data-testid="ph-risk">네이버는 자동 게시를 허용하지 않아 직접 올립니다(프로그램이 대신 로그인·발행하면 약관 위반으로 게재 제한될 수 있음). 같은 글을 여러 블로그에 반복해 올리면 저품질 판정 위험이 있습니다.</p>}

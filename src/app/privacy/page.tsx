@@ -56,8 +56,18 @@ export default async function Privacy({ searchParams }: { searchParams: Promise<
         <li>보유·이용 기간: 위 3번 보유 기간과 같습니다(탈퇴하면 지체 없이 파기 · 공간 삭제는 30일 후 파기 · 출퇴근 좌표 6개월 · 위치정보 이용·제공 사실 확인자료 1년). 위탁 계약이 끝나면 지체 없이 파기합니다.</li>
         <li>거부 방법과 불이익: 서비스는 이 서버에서만 운영되므로 이 국외 이전을 거부하려면 가입하지 않거나 탈퇴(설정 › 계정)하면 되며, 이 경우 서비스를 이용할 수 없습니다. 출퇴근 위치만 거부하려면 위치 이용에 동의하지 않거나 철회(설정 › 출퇴근 위치)하면 되고, 위치 없이 출퇴근 시각만 기록되며 다른 불이익은 없습니다.</li>
       </ul>
-      <H>6. Google 사용자 데이터</H>
+      <H>6. Google·YouTube 사용자 데이터</H>
       <p>Google Calendar 데이터는 사용자가 고른 캘린더를 워크인 캘린더와 동기화하는 목적으로만 쓰며, 광고·판매 등 다른 목적으로 쓰지 않습니다. 설정 화면에서 언제든 연결을 끊을 수 있습니다.</p>
+      <div data-testid="privacy-google-youtube">
+        <p>회사 관리자가 마케팅 › 연결 계정에서 YouTube 채널이나 Google Ads 계정을 연결한 경우(선택) 다음을 처리합니다.</p>
+        <ul className="list-disc pl-5">
+          <li>받는 데이터: 연결한 YouTube 채널 이름·채널 ID, 워크인이 올린 영상의 주소·ID와 공개 상태, Google Ads 광고 성과(노출·클릭·비용·전환)와 계정 상태(정지 여부), 연결 권한(토큰 — 암호화 저장)</li>
+          <li>이용 목적: 회사가 승인한 콘텐츠를 그 회사의 YouTube 채널에 올리기, 게시 확인, 회사의 마케팅 성과 보고. 광고·판매·다른 회사 학습 등 다른 목적으로 쓰지 않고 다른 회사와 공유하지 않습니다.</li>
+          <li>보관·삭제: 연결 계정에서 [끊기]를 누르면 저장된 권한(토큰)을 바로 삭제하고, Google Ads 계정을 끊으면 그 계정의 성과 기록도 함께 삭제합니다. 올린 영상 자체는 YouTube 채널에 남으며 YouTube 스튜디오에서 지울 수 있습니다. 회사 탈퇴·삭제 때 함께 파기합니다. Google 계정의 <a href="https://myaccount.google.com/permissions" className="underline" target="_blank" rel="noopener">보안 › 타사 연결</a>에서도 권한을 철회할 수 있습니다.</li>
+          <li>워크인이 Google API에서 받은 정보를 사용하고 다른 앱으로 전송하는 것은 제한된 사용(Limited Use) 요건을 포함한 <a href="https://developers.google.com/terms/api-services-user-data-policy" className="underline" target="_blank" rel="noopener">Google API 서비스 사용자 데이터 정책</a>을 따릅니다.</li>
+          <li>YouTube 기능을 쓰면 <a href="https://www.youtube.com/t/terms" className="underline" target="_blank" rel="noopener">YouTube 서비스 약관</a>에 동의하는 것으로 보며, Google의 개인정보 처리는 <a href="https://policies.google.com/privacy" className="underline" target="_blank" rel="noopener">Google 개인정보처리방침</a>을 따릅니다.</li>
+        </ul>
+      </div>
       {META_PRIVACY_PARAGRAPHS.length > 0 && <><H>6-2. Meta(페이스북·인스타그램) 연동 시 처리하는 정보</H>{META_PRIVACY_PARAGRAPHS.map((t, i) => <p key={i}>{t}</p>)}</>}
       <div id="data-deletion">
         {deletion && <p className="rounded bg-emerald-50 px-3 py-2 text-sm text-emerald-900" data-testid="deletion-status">Meta 연동 데이터 삭제 요청을 처리했습니다. 확인 코드: <b>{deletion}</b> — 해당 계정으로 연결된 페이지·인스타그램 연결 정보와 토큰을 삭제했습니다.</p>}
@@ -82,7 +92,7 @@ export default async function Privacy({ searchParams }: { searchParams: Promise<
       <H>12. 개인정보 보호책임자</H>
       <p>{b.officer} · 전화 {b.phone} · 이메일 {b.privacyEmail}</p>
       <H>부칙</H>
-      <p data-testid="privacy-revised">이 방침은 2026년 11월 25일 개정·시행합니다(5-2 국외 이전 — 서버 지역·받는 자·항목·보유 기간·거부 방법을 자세히 적음, 9번 출퇴근 좌표 암호화 저장).</p>
+      <p data-testid="privacy-revised">이 방침은 2026년 12월 13일 개정·시행합니다(6번 Google·YouTube 사용자 데이터 — YouTube 게시·Google Ads 성과 연결 시 처리 항목·목적·삭제를 적음). 직전: 2026년 11월 25일 개정(5-2 국외 이전 — 서버 지역·받는 자·항목·보유 기간·거부 방법을 자세히 적음, 9번 출퇴근 좌표 암호화 저장).</p>
     </LegalDoc>
   );
 }

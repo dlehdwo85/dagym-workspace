@@ -152,6 +152,7 @@ async function ytToken(a: Acc) {
   await db()`update mkt_publish_accounts set token_enc = ${encrypt(j.access_token)}, expires_at = ${exp}, status = 'active', last_error = null where id = ${a.id}`;
   return String(j.access_token);
 }
+export const YT_PRIVATE_NOTE = '유튜브 감사 전: 비공개로 올라감 — 유튜브 스튜디오에서 공개로 바꾸거나, 워크인 앱 감사가 끝난 뒤부터 공개로 올라갑니다';
 async function publishYt(a: Acc, c: any, media: Awaited<ReturnType<typeof mediaOf>>, job: Job) {
   const v = media.find((m) => m.video); if (!v) throw new Error('유튜브는 영상 파일이 필요합니다');
   const tk = await ytToken(a); const p = { ...(job.payload ?? {}) };
@@ -168,7 +169,9 @@ async function publishYt(a: Acc, c: any, media: Awaited<ReturnType<typeof mediaO
   catch (e: any) { throw new Ambiguous(`업로드 중 끊김: ${String(e?.message ?? e).slice(0, 120)}`); }
   const j: any = await up.json().catch(() => ({}));
   if (!up.ok) { if (up.status >= 500) throw new Retry(`${up.status}`); throw new Error(`${up.status} ${String(j?.error?.message ?? '').slice(0, 300)}`); }
-  const id = String(j.id); return { externalId: id, permalink: `https://youtu.be/${id}` };
+  // 로컬 12/13: 감사 전 구글 프로젝트에서 올린 영상은 유튜브가 '비공개'로 바꿈 — 오류가 아니라 안내(감사 통과 뒤 공개로 올라감)
+  const want = c.privacy ?? 'public'; const got = String(j?.status?.privacyStatus ?? '');
+  const id = String(j.id); return { externalId: id, permalink: `https://youtu.be/${id}`, ...(got === 'private' && want !== 'private' ? { note: YT_PRIVATE_NOTE } : {}) };
 }
 const savePayload = (jobId: string, p: any) => db()`update mkt_publish_jobs set payload = ${db().json(p as never)}, updated_at = now() where id = ${jobId}`;
 
@@ -270,7 +273,7 @@ async function runOne(job: Job) {
   if (c.is_test) return fail('시험 콘텐츠', true);
   if (!a) return fail('연결 계정이 없습니다(끊김) — 다시 연결 뒤 [다시 시도]', true);
   await sql`update mkt_publish_jobs set status = 'running', updated_at = now() where id = ${job.id}`;
-  let res: { externalId: string; permalink: string } | null = null;
+  let res: { externalId: string; permalink: string; note?: string } | null = null;
   try {
     const media = await mediaOf(job.tenant, (c.media_ids ?? []) as string[]);
     if (job.status === 'verify') { res = await verifyJob(a, c); if (!res) return fail(`게시 확인 실패 — 매체에서 같은 글을 찾지 못했습니다(중복 방지로 다시 올리지 않음). 매체 앱에서 확인 뒤 [게시 확인] 또는 [다시 시도]`, true); }
@@ -288,12 +291,13 @@ async function runOne(job: Job) {
     return fail(msg, !(e instanceof Retry));
   }
   await sql.begin(async (tx) => {
-    await tx`update mkt_publish_jobs set status = 'done', external_post_id = ${res!.externalId}, permalink = ${res!.permalink}, attempts = ${job.attempts + 1}, last_error = null, updated_at = now() where id = ${job.id}`;
+    await tx`update mkt_publish_jobs set status = 'done', external_post_id = ${res!.externalId}, permalink = ${res!.permalink}, attempts = ${job.attempts + 1}, last_error = null,
+      payload = case when ${res!.note ?? null}::text is null then payload else payload || jsonb_build_object('note', ${res!.note ?? null}::text) end, updated_at = now() where id = ${job.id}`;
     // 첫 성공이 게시 주소·게시됨 상태(여러 채널이면 나머지는 게시 기록에)
     await tx`update mkt_contents set status = 'published', published_url = case when published_deleted_at is not null then ${res!.permalink} else coalesce(published_url, ${res!.permalink}) end, published_at = case when published_deleted_at is not null then now() else coalesce(published_at, now()) end, published_deleted_at = null, updated_at = now() where id = ${c.id} and status <> 'canceled'`;
   });
-  await (await import('./mktAuto')).mktNotify(sql, { tenant: job.tenant, brand_id: c.brand_id, is_test: c.is_test, created_by: c.created_by }, job.requested_by, { userIds: [job.requested_by, c.created_by], type: 'review_result', title: `게시 완료 — ${PROVIDER_LABEL[a.provider]}: ${String(c.title).slice(0, 40)}`, body: res.permalink, link: res.permalink, entityType: 'mkt_publish_job', entityId: job.id, dedupeKey: `mktpub:done:${job.id}`, push: false }).catch(() => {});
-  return { status: 'done', permalink: res.permalink };
+  await (await import('./mktAuto')).mktNotify(sql, { tenant: job.tenant, brand_id: c.brand_id, is_test: c.is_test, created_by: c.created_by }, job.requested_by, { userIds: [job.requested_by, c.created_by], type: 'review_result', title: `게시 완료 — ${PROVIDER_LABEL[a.provider]}: ${String(c.title).slice(0, 40)}`, body: res.note ? `${res.note}\n${res.permalink}` : res.permalink, link: res.permalink, entityType: 'mkt_publish_job', entityId: job.id, dedupeKey: `mktpub:done:${job.id}`, push: false }).catch(() => {});
+  return { status: 'done', permalink: res.permalink, ...(res.note ? { note: res.note } : {}) };
 }
 async function runJobs(ids: string[]) {
   const sql = db(); const out: any[] = [];

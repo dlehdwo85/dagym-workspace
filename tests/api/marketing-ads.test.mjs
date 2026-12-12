@@ -7,7 +7,7 @@ import { createHmac } from 'node:crypto';
 import { BASE, bootstrap, resetDb, startServer, testDb } from '../helpers.mjs';
 
 const PORT = 3218;
-let srv, ctx, sql, fake, hits = [], gads403 = false, metaFail = false, noAdsRead = false;
+let srv, ctx, sql, fake, hits = [], gads403 = false, metaFail = false, noAdsRead = false, gSuspended = false;
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
 before(async () => {
   fake = http.createServer(async (req, res) => {
@@ -38,6 +38,7 @@ before(async () => {
     // 로컬 12/13: 메타 '앱 호출 막힘'(code 200) + 토큰 검사(debug_token: 앱 삭제 190/458)
     if (metaFail && u.pathname.startsWith('/graph/act_998877/')) return send(400, { error: { message: 'Cannot call API for app meta-app on behalf of user fb-user-77', type: 'OAuthException', code: 200, fbtrace_id: 'x' } });
     if (u.pathname === '/graph/debug_token') return send(200, { data: { app_id: 'meta-app', is_valid: false, expires_at: 0, data_access_expires_at: 1765000000, scopes: ['ads_read'], granular_scopes: [{ scope: 'ads_read', target_ids: ['111', '998877'] }], error: { code: 190, subcode: 458, message: 'The user has not authorized application meta-app.' } } });
+    if (u.pathname === '/graph/act_998877' && u.searchParams.get('fields') === 'account_status') return send(200, { account_status: 1 });
     if (u.pathname === '/graph/me/adaccounts') return send(200, { data: [{ account_id: '998877', name: '우리 메타 광고' }] });
     if (u.pathname === '/graph/act_998877/insights' && u.searchParams.get('level') === 'ad') return send(200, { data: [{ date_start: today, ad_id: '5501', ad_name: '가을 리드 영상 A', adset_name: '30대 여성', campaign_id: '55', campaign_name: '가을 리드', impressions: '2000', clicks: '40', spend: '30000', account_currency: 'KRW', actions: [{ action_type: 'lead', value: '3' }] }] });
     if (u.pathname === '/graph/act_998877/insights') return send(200, { data: [{ date_start: today, campaign_id: '55', campaign_name: '가을 리드', impressions: '2000', clicks: '40', spend: '30000', account_currency: 'KRW', actions: [{ action_type: 'lead', value: '3' }, { action_type: 'link_click', value: '40' }] }] });
@@ -50,6 +51,7 @@ before(async () => {
       details: [{ '@type': 'type.googleapis.com/google.ads.googleads.v22.errors.GoogleAdsFailure', errors: [{ errorCode: { authorizationError: 'DEVELOPER_TOKEN_NOT_APPROVED' }, message: 'The developer token is only approved for use with test accounts.' }] }] } });
     if (u.pathname === '/gads/customers/1112223333/googleAds:search') {
       const q = String((() => { try { return JSON.parse(body).query; } catch { return ''; } })());
+      if (/FROM customer\b/.test(q)) return send(200, { results: [{ customer: { status: gSuspended ? 'SUSPENDED' : 'ENABLED' } }] }); // 대표 12/13: 매체에서 정지된 계정
       if (/FROM keyword_view/.test(q)) return send(200, { results: [{ segments: { date: today }, campaign: { id: '77', name: '검색 캠페인' }, adGroup: { name: '브랜드 그룹' }, adGroupCriterion: { criterionId: '9001', keyword: { text: '워크인 업무앱' } }, metrics: { impressions: '300', clicks: '8', costMicros: '9000000000', conversions: 1 }, customer: { currencyCode: 'KRW' } }] });
       if (/FROM ad_group_ad/.test(q)) return send(200, { results: [{ segments: { date: today }, campaign: { id: '77', name: '검색 캠페인' }, adGroup: { name: '브랜드 그룹' }, adGroupAd: { ad: { id: '8001', name: '', type: 'RESPONSIVE_SEARCH_AD' } }, metrics: { impressions: '500', clicks: '10', costMicros: '12000000000', conversions: 1.5 }, customer: { currencyCode: 'KRW' } }] });
       return send(200, { results: [{ segments: { date: today }, campaign: { id: '77', name: '검색 캠페인' }, metrics: { impressions: '500', clicks: '10', costMicros: '12000000000', conversions: 1.5 }, customer: { currencyCode: 'KRW' } }] });
@@ -132,6 +134,17 @@ test('Meta·Google OAuth 연결 → 계정 등록·성과', async () => {
   const [gerr] = await sql`select status, last_error from mkt_ad_accounts where provider = 'google'`;
   assert.match(gerr.last_error ?? '', /authorizationError=DEVELOPER_TOKEN_NOT_APPROVED/, JSON.stringify(gerr));
   assert.match(gerr.last_error, /기본\(Basic\) 액세스/);
+  // 대표 12/13: 구글에서 정지된 계정(본인 인증 등)은 '연결됨' 대신 '정지됨' — 성과 읽기는 돼도 매체 상태로 표시, 홈 연결 점검도 고객 말로
+  gSuspended = true;
+  await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
+  { const g = (await ctx.owner.ok('GET', '/api/marketing/ads?days=7')).accounts.find((a) => a.provider === 'google');
+    assert.equal(g.platform_status, 'suspended', JSON.stringify(g)); assert.match(g.platform_label, /정지/);
+    const h = (await ctx.owner.ok('GET', '/api/marketing/overview')).channels.find((c) => c.key === 'ads_google');
+    assert.equal(h.state, 'broken'); assert.match(h.plain, /정지/);
+    assert.equal((await ctx.owner.ok('GET', '/api/marketing/ads?days=7')).accounts.find((a) => a.provider === 'meta').platform_status, null, '메타 정상(1) = 표시 없음'); }
+  gSuspended = false;
+  await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
+  assert.equal((await ctx.owner.ok('GET', '/api/marketing/ads?days=7')).accounts.find((a) => a.provider === 'google').platform_status, null, '풀리면 표시도 사라짐');
   // 로컬 12/13 메타 동기화 실패: 메타 오류 코드·안내·토큰 검사를 남기고, 마지막 성공 시각은 그대로, 잔액은 '오래된 값'
   const meta = ov.accounts.find((a) => a.provider === 'meta');
   assert.ok(meta.last_ok_at, '성공한 읽기는 마지막 성공 시각을 남김');
