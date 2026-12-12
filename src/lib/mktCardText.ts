@@ -244,15 +244,17 @@ export function ctaPoints(titles: string[], points: string[], seen: string[] = t
  *  장 본문을 지금 규칙으로 — 번호·기호만 있는 줄은 다음 내용 줄과 한 줄로(내용이 없으면 뺌), 내용이 모두 비었으면 게시 글의 번호 목록(2줄 이상)으로 채움,
  *  '…'로 잘린 줄은 게시 글에서 그 줄을 찾아 온 문장으로(wholeTitle — 40자 넘으면 자연스러운 끊김에서, '…' 없이).
  */
-export const BARE_ITEM = /^\s*(?:\d{1,2}[.)]|0\d|[①-⑳]|[-•·▪▶■□✔✓☑])\s*$/u;
-export const brokenBody = (body: string | null | undefined) => String(body ?? '').split('\n').some((l) => l.trim() && (BARE_ITEM.test(l) || /…\s*$/.test(l)));
+export const BARE_ITEM = /^\s*(?:\d{1,2}\s*[.)]?|0\d|[①-⑳]|[-•·▪▶■□✔✓☑])\s*[.,:]?\s*$/u; // 로컬 12/13 2차: 점 없는 '1' 한 칸도
+// 로컬 12/13 2차(다짐 65114d02 3장: 한 줄 안에 '체크할 것 1. 2.'처럼 번호만 이어 쓴 본문 — 목록 틀이 '1.'·'2.' 빈 칸으로 그림): 줄 안 번호 앞에서도 나눠 봄
+const piecesOf = (body: string | null | undefined) => String(body ?? '').split('\n').flatMap((l) => l.split(/\s+(?=(?:\d{1,2}[.)]|[①-⑳])(?:\s|$))/)).map((l) => l.trim()).filter(Boolean);
+export const brokenBody = (body: string | null | undefined) => piecesOf(body).some((l) => BARE_ITEM.test(l) || /…\s*$/.test(l));
 export function tidyBody(body: string, post: string, taken: string[] = []): string {
-  const lines = String(body ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const lines = piecesOf(body);
   const bare = lines.filter((l) => BARE_ITEM.test(l)).length;
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
-    if (BARE_ITEM.test(l)) { const nx = lines[i + 1]; if (nx && !BARE_ITEM.test(nx)) { out.push(`${l} ${/…\s*$/.test(nx) ? wholeTitle(nx, post) : nx}`); i++; } continue; }
+    if (BARE_ITEM.test(l)) { const nx = lines[i + 1]; if (nx && !BARE_ITEM.test(nx)) { out.push(`${l.replace(/^(\d{1,2})\s*[.)]?\s*[.,:]?$/, '$1.')} ${/…\s*$/.test(nx) ? wholeTitle(nx, post) : nx}`); i++; } continue; }
     out.push(/…\s*$/.test(l) ? wholeTitle(l, post) : l);
   }
   if (bare >= 2 && out.length < 2 && post) { // 목록이 통째로 빠진 장: 게시 글의 첫 번호 목록(다른 장이 쓴 줄은 건너뜀)

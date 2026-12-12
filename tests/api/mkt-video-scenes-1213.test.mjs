@@ -20,6 +20,14 @@ test('자막 기능 낱말 ↔ 화면 캡처: 맞는 캡처만 그 줄에 · 없
   const meet = [{ id: 'meet', text: '회의록 — 판교 카페 3D 시안 리뷰' }];
   assert.deepEqual(S.assignScenes(['홍보 시안은 AI가 먼저 써 둡니다', '키트 등록, 시안, 승인함, 게시 순서면 끝'], meet, 0), [null, null]);
   assert.deepEqual(S.assignScenes(['회의록은 자동으로 남습니다'], meet, 0), [{ cap: 'meet' }]);
+  // 로컬 12/13 2차(v5): 설명에 '홍보 영상용'이 들어간 화상회의·결재·계약서 캡처가 홍보 줄에 붙던 것 · 기능을 아는 캡처가 섞이면 모르는 캡처도 기능 줄엔 안 씀
+  const v5 = [{ id: 'call', text: '워크인 홍보 영상용 화면 화상 회의 예정 회의 판교 카페 시안 공유' }, { id: 'pay', text: '워크인 홍보 영상용 화면 결재 지출결의 구매' },
+    { id: 'doc', text: '워크인 홍보 영상용 화면 인테리어 공사 계약서' }];
+  const lines5 = ['홍보 시안은 AI가 먼저 써 둡니다', '게시는 사람이 승인한 뒤에 나가고요', '키트 등록, 시안, 승인함, 게시 순서면 끝', '하루가 가벼워집니다'];
+  assert.deepEqual(S.assignScenes(lines5, v5, 0), [null, null, null, { cap: 'call' }], '홍보 줄 셋은 글자 카드, 기능 없는 줄만 캡처');
+  assert.deepEqual(S.assignScenes(lines5.slice(0, 1), [...v5, { id: 'ok', text: '워크인 마케팅 승인함 화면' }], 0), [{ cap: 'ok' }]);
+  assert.deepEqual(S.assignScenes(['출입 기록을 봅니다'], [{ id: 'u', text: '하이링크 앱 화면 1' }], 0), [{ cap: 'u' }], '캡처가 모두 무슨 화면인지 모르면 예전처럼');
+  assert.deepEqual(S.assignScenes(['출입 기록을 봅니다'], [{ id: 'u', text: '하이링크 앱 화면 1' }, { id: 'r', text: '예약 화면' }], 0), [null], '아는 캡처가 섞이면 모르는 캡처는 기능 줄에 안 씀');
 });
 
 test('기능 낱말 없는 줄: 캡처 먼저, 다 쓰면 실사 · 소재가 모자라면 글자 카드를 고르게 섞음(뒤에 몰리지 않게)', () => {

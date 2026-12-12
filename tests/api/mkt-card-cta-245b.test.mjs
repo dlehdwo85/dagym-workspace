@@ -33,4 +33,9 @@ test('마케팅 운영 12/13 2차 ④: 옛 장 글 고치기 — 번호만 남�
   assert.equal(T.tidyBody('본사 점검은 매주 한 번, 담당 매니저가 직접…', post), '본사 점검은 매주 한 번, 담당 매니저가 직접 갑니다', '잘린 줄 = 게시 글의 온 문장(40자 넘으면 자연스러운 끊김)');
   assert.ok(!/…/.test(T.tidyBody('1.\n본사 점검은 매주 한 번, 담당 매니저가 직접…', post)));
   assert.equal(T.fitLine('짧은 줄'), '짧은 줄');
+  // 로컬 12/13 2차: 한 줄 안에 번호만 이어 쓴 본문 · 점 없는 '1' 한 칸
+  assert.equal(T.brokenBody('계약 전 이것만 확인하세요 1. 2.'), true); assert.equal(T.brokenBody('1\n시설 점검'), true);
+  assert.equal(T.brokenBody('가격은 3.5만 원입니다'), false); assert.equal(T.brokenBody('1. 시설 점검 2. 강사 교체'), false);
+  assert.equal(T.tidyBody('계약 전 이것만 확인하세요 1. 2.', post), '계약 전 이것만 확인하세요\n1. 시설 점검은 누가 얼마나 자주 오나요?\n2. 강사 교체 때 공백 없이 이어지나요?\n3. 매달 운영 보고서를 받나요?');
+  assert.equal(T.tidyBody('1\n시설 점검 주기', post), '1. 시설 점검 주기');
 });
