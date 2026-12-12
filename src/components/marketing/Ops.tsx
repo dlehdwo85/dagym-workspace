@@ -2,7 +2,7 @@
 import { Sunrise } from 'lucide-react';
 import Link from 'next/link';
 import { useTerms } from '@/components/session';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, useApi } from '@/components/client';
 import { Button, ErrorBox, Skeleton, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
 import { RevenueGoal } from './RevenueGoal';
@@ -116,6 +116,8 @@ export function ProposalCard({ p, kinds, canEdit, onChange }: { p: Proposal; kin
   // 휴대폰(sm 미만)은 긴 상자(제안 조치·근거)를 '자세히'로 접음 — 제목·요약·배지·승인 단추는 그대로
   const [more, setMore] = useState(() => typeof window === 'undefined' || window.matchMedia('(min-width: 640px)').matches);
   const hasMore = !!(p.body?.items?.length || p.body?.rationale);
+  // codex 리뷰 12/13: 휴대폰에서 접힌 채 PC 폭으로 넓히면 요약 줄이 숨어 못 펼침 → 640px 이상이 되면 펼침
+  useEffect(() => { const m = window.matchMedia('(min-width: 640px)'); const on = () => { if (m.matches) setMore(true); }; m.addEventListener('change', on); return () => m.removeEventListener('change', on); }, []);
   return (
     <article className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="ops-card" data-kind={p.kind} data-status={p.status}>
       <div className="flex flex-wrap items-center gap-1.5 text-[11px]"><span className="rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-800" data-testid="ops-card-kind">{kinds[p.kind] ?? p.kind}</span>{(p.version ?? 1) > 1 && <span className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800" data-testid="ops-card-version">v{p.version} 반려 반영</span>}
