@@ -45,4 +45,22 @@ export async function mktText1181({ owner, ctx, sql, BASE, SHOTS }) {
   assert.match(await owner.getByTestId('mkt-detail-redraw').innerText(), /다시 그리기/);
   assert.equal(await owner.getByTestId('mkt-detail-draw').count(), 0);
   await owner.screenshot({ path: `${SHOTS}/243-detail-redraw.png`, fullPage: false });
+
+  // #245 (가)(데스크톱 12/08: '빈 사진 칸 0칸'과 '카드뉴스 3~5장 필요'가 서로 다른 말 — 카드는 2장뿐): 장 수가 모자란 피드는 '지금 n장 — m장 더 필요' 한 말
+  const two = [String(after.media_ids[0]), String(after.media_ids[0])];
+  const [{ tenant, created_by: by }] = await sql`select tenant, created_by from mkt_contents where id = ${blog.id}`;
+  const [feed] = await sql`insert into mkt_contents (tenant, title, channel, kind, scheduled_at, status, current_version, created_by, brand_id, quality)
+    values (${tenant}, 'E2E 두 장 피드', 'instagram', 'feed', now() + interval '3 days', 'changes', 1, ${by}, ${brand}, ${sql.json({ passed: false, issues: ['피드는 카드뉴스 3~5장(표지 포함)이 붙어야 승인 요청됩니다'] })}) returning id`;
+  await sql`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${feed.id}, 1, ${'E2E 두 장 피드\n본문입니다.'}, ${two}, 'E2E', ${by})`;
+  await owner.goto(`${BASE}/s/marketing/approvals`);
+  await owner.getByTestId('mkt-approvable-count').waitFor();
+  if (await owner.getByTestId('mkt-brand-tabs').waitFor({ timeout: 5000 }).then(() => true, () => false)) await owner.getByTestId('mkt-brand-tabs').getByRole('button', { name: /^E2E 글시안 브랜드/ }).click();
+  const fr = owner.getByTestId('mkt-photo-need-row').filter({ hasText: 'E2E 두 장 피드' });
+  await fr.waitFor();
+  assert.match(await fr.innerText(), /카드뉴스 지금 2장 — 1장 더 필요\(표지 포함 3~5장\)/);
+  await fr.getByTestId('mkt-photo-need-open').click();
+  await owner.getByTestId('mkt-detail-photo-need').waitFor();
+  assert.match(await owner.getByTestId('mkt-detail-photo-need').innerText(), /사진 필요: 카드뉴스 지금 2장 — 1장 더 필요/);
+  assert.match(await owner.getByTestId('mkt-quality').innerText(), /카드뉴스 3~5장\(표지 포함\)이 붙어야 승인 요청됩니다 — 지금 2장, 1장 더 필요/, '위쪽 검사 줄도 같은 말');
+  await owner.screenshot({ path: `${SHOTS}/245-feed-pages-short.png`, fullPage: false });
 }

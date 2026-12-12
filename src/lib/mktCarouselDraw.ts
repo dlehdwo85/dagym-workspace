@@ -100,7 +100,15 @@ const bodySize = (b: string) => { const n = [...b.replace(/\n/g, '')].length; re
 /** 줄 = 낱말(띄어쓰기 단위) 칸을 이어 놓고 넘치면 다음 줄로 — satori keep-all 은 문장부호를 낱말과 따로 떼어
  *  줄 끝에 자리가 모자라면 '?'·'!' 만 다음 줄 맨 앞에 혼자 보낸다(로컬 10/24 08:40 '…있으시죠 / ?') */
 export const lines = (s: string, size: number, center = false) => s.split('\n').map((l) => l.trim()).filter(Boolean)
-  .map((l) => h({ width: '100%', flexWrap: 'wrap', justifyContent: center ? 'center' : 'flex-start', columnGap: Math.round(size * 0.26) }, l.split(/\s+/).map((w) => h({}, w))));
+  .map((l) => h({ width: '100%', flexWrap: 'wrap', justifyContent: center ? 'center' : 'flex-start', columnGap: Math.round(size * 0.26) }, words(l).map((w) => h({}, w))));
+/** 12/03 C3 한 글자 꾸밈말 · #245 (나)(데스크톱 12/08 표지 '…프로그램, 몇 / 개였나요?'): 수 묻는 말·수 관형사(몇·두·세·네·약·총·매)도 — 뒤 낱말과 한 칸으로 묶어 줄 끝에 홀로 남지 않게 */
+export const GLUE = new Set(['또', '한', '더', '안', '못', '새', '첫', '이', '그', '저', '각', '옛', '꼭', '늘', '곧', '잘', '다', '왜', '꽤', '좀', '몇', '두', '세', '네', '약', '총', '매']);
+/** 줄 안 낱말 칸 — GLUE 낱말은 뒤 낱말과 한 칸(그 사이에서 줄을 바꾸지 않음). 줄 수 세기(wrapCount)·그리기(lines·rows)가 같은 칸을 씀 */
+export function words(l: string): string[] {
+  const out: string[] = [];
+  for (const w of l.split(/\s+/).filter(Boolean)) { const last = out[out.length - 1]; if (last !== undefined && GLUE.has(last.split(' ').pop()!)) out[out.length - 1] = `${last} ${w}`; else out.push(w); }
+  return out;
+}
 
 /** 사진 자리: clean = 위쪽 둥근 틀, box·bold = 장 전체 */
 const frameOf = (t: DrawOpts['template'], hh = H) => (t === 'clean' ? { x: PAD, y: hh > H ? 330 : 190, w: W - PAD * 2, h: hh > H ? 760 : 560, r: 28 } : { x: 0, y: 0, w: W, h: hh, r: 0 });

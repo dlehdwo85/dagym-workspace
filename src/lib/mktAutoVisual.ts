@@ -1293,6 +1293,11 @@ export async function nearUsed(c: Pick<Content, 'id' | 'tenant' | 'brand_id'>): 
 const APP_RE = /(앱|어플|애플리케이션|화면|알림|푸시|예약|모바일|등록|신청|조회|웹|홈페이지|대시보드|관리자\s*페이지|캘린더|달력|일정\s*(관리|공유|등록|확인)|체크리스트|점검표|결재|전자\s*계약|서명|메신저|대화방|화상\s*회의|회의록|자료실|업무\s*(목록|등록|배정|요청|관리|보드))/g;
 const DEVICE_RE = /(단말기|게이트|출입문|출입|입장|키오스크|인식기|리더기|얼굴\s*인식|설치|장비|기기)/g;
 export const appScene = (s: string) => { const a = (s.match(APP_RE) ?? []).length; const d = (s.match(DEVICE_RE) ?? []).length; return a > 0 && a >= d; };
+/** #245 (다) 캡처·글에 나오는 앱 기능 — 캡처의 기능이 글에 없으면 다른 기능 화면(뒤로) */
+const SHOT_FEATURES: [string, RegExp][] = [['meet', /화상\s*회의|영상\s*회의|화상\s*통화|회의/], ['approval', /결재|품의/], ['booking', /예약/], ['access', /출입|얼굴\s*(인식|등록)/],
+  ['calendar', /캘린더|달력|일정/], ['chat', /메신저|대화방|채팅/], ['board', /업무\s*보드|칸반|보드/], ['library', /자료실/], ['check', /체크리스트|점검/],
+  ['contract', /전자\s*계약|서명/], ['attendance', /근태|출퇴근|출근|퇴근/], ['payroll', /급여|월급/], ['minutes', /회의록/]];
+export const shotFeatures = (s: string) => SHOT_FEATURES.filter(([, re]) => re.test(s)).map(([k]) => k);
 /** 화면 캡처끼리는 다 나오는 말 — 이것만 겹치면 맞음으로 안 셈 */
 const SHOT_GENERIC = new Set(['화면', '화면입니다', '캡처', '스크린샷', 'screenshot', 'screen', '영상', '앱', '어플', '모바일', '휴대폰', '스마트폰', '노트북', 'pc', '웹', '페이지', '이미지', '버튼', '메뉴', '목록', '표시', '표시된', '보여주는', '보여줍니다', '나타난', '인터페이스', 'ui', 'app']);
 type ShotRow = { id: string; title: string; description: string | null; folder: string; tags: string[]; vision: unknown };
@@ -1308,24 +1313,32 @@ async function shotRows(tenant: string): Promise<ShotRow[]> {
   return rows.filter((r) => !markedSkip(r.tags) && demoShot(r));
 }
 /** 글(text)과 낱말이 하나라도 맞는 캡처를 맞는 수 순으로 n장 — 이 브랜드 것만(브랜드가 둘 이상이면 이름이 든 것만, 다른 브랜드 이름이 든 것·다른 회사 화면은 뺌) · 세로/가로는 파일을 열어 봄 */
-async function matchShots(tenant: string, rows: ShotRow[], o: { brand: string; others: string[]; rule: PhotoRule; text: string; exclude?: Set<string>; n?: number }): Promise<ShotHit[]> {
+async function matchShots(tenant: string, rows: ShotRow[], o: { brand: string; others: string[]; rule: PhotoRule; text: string; body?: string; exclude?: Set<string>; n?: number }): Promise<ShotHit[]> {
   const own = o.rule.own.length ? o.rule.own : o.brand ? [o.brand] : [];
   const brandWords = words([o.brand, ...o.others, ...own].join(' '));
   const keep = (w: string) => !brandWords.has(w) && !GENERIC_WORDS.has(w) && !SHOT_GENERIC.has(w);
   const want = [...words(o.text)].filter(keep);
-  if (!want.length) return [];
+  const wantSet = new Set(want); const more = o.body ? [...words(o.body)].filter((w) => keep(w) && !wantSet.has(w)) : [];
+  if (!want.length && !more.length) return [];
   const near = (a: string, b: string) => a === b || (a.length >= 2 && b.length >= 2 && (a.startsWith(b) || b.startsWith(a)));
-  const scored: { r: ShotRow; hit: number; k: number }[] = [];
+  const told = shotFeatures(`${o.text} ${o.body ?? ''}`);
+  const scored: { r: ShotRow; hit: number; score: number; k: number }[] = [];
   rows.forEach((r, k) => {
     if (o.exclude?.has(r.id)) return;
     if (o.others.some((x) => photoHas(r, x))) return;
     if (o.rule.strict && !own.some((x) => photoHas(r, x))) return;
     if (photoWarn(r, o.rule.ours ?? own)) return; // 다른 회사 화면 등
-    const ws = [...words(`${r.title} ${r.folder} ${(r.tags ?? []).join(' ')} ${r.description ?? ''} ${visionText(r.vision)}`)].filter(keep);
+    const txt = `${r.title} ${r.folder} ${(r.tags ?? []).join(' ')} ${r.description ?? ''} ${visionText(r.vision)}`;
+    const ws = [...words(txt)].filter(keep);
     const hit = want.filter((t) => ws.some((w) => near(t, w))).length;
-    if (hit) scored.push({ r, hit, k });
+    // #245 (다)(데스크톱 12/08 워크인 '오늘 켜 둔 프로그램, 몇 개였나요?' 표지에 화상회의 화면): 표지 글(2점) + 본문 낱말(1점)로 고르고,
+    //  캡처에 보이는 기능(화상 회의·결재·예약 …)이 글 어디에도 없으면 -3 — 글과 같은 기능 화면이 먼저, 다른 기능 화면은 낱말 하나 겹친 정도로는 안 씀
+    const bodyHit = more.filter((t) => ws.some((w) => near(t, w))).length;
+    const feats = shotFeatures(txt); const off = feats.length > 0 && !feats.some((f) => told.includes(f));
+    const score = hit * 2 + Math.min(bodyHit, 4) - (off ? 3 : 0);
+    if ((hit || bodyHit >= 2) && score > 0) scored.push({ r, hit: hit + bodyHit, score, k });
   });
-  scored.sort((a, b) => b.hit - a.hit || a.k - b.k);
+  scored.sort((a, b) => b.score - a.score || a.k - b.k);
   const { libBytes } = await import('./mktVideo'); const sharp = (await import('sharp')).default;
   const out: ShotHit[] = [];
   for (const x of scored) {
@@ -1401,7 +1414,7 @@ async function drawTemplated(c: Content, body: string, a: { kit: import('./mktFe
   const screenBrand = rule.src === 'screen';
   const appCover = screenBrand || (rule.src === 'scenes' && appScene(coverTxt));
   const sRows = appCover || a.kit.templates.includes('phone') || a.kit.templates.includes('laptop') ? await shotRows(c.tenant) : [];
-  const matched = sRows.length ? await matchShots(c.tenant, sRows, { brand: a.brand, others: a.others, rule, text: coverTxt, exclude: a.opts.exclude, n: 3 }) : [];
+  const matched = sRows.length ? await matchShots(c.tenant, sRows, { brand: a.brand, others: a.others, rule, text: coverTxt, body, exclude: a.opts.exclude, n: 3 }) : [];
   const forceShot = appCover && matched.length > 0 && !keep?.length; // 글만 고친 수정본(쓰던 사진 그대로)은 예외
   const held = { id: null as string | null, why: null as HoldWhy | null };
   const why = new Map<string, PickWhy>(); // #224 ①②: 사람이 고른 사진을 표지에 못 쓴 까닭(시안 기록·수정 검사에)
@@ -1908,7 +1921,10 @@ async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boole
   // #276(데스크톱 12/10 ed03ae42: 다시 그리기에 표지·⑤만 바뀌고 3·4·5장은 그대로): 다시 그리기는 표지를 다른 틀로 고르므로 d.template 대신 브랜드 키트가 면 배치형인지로 봄
   const panelKit = opts.redraw && c.kind !== 'story' && (d.template === 'panel' || (await brandDraw(c)).kit.templates.includes('panel'));
   const full = panelKit && Array.isArray(c.quality?.pages) && (c.quality.pages as CardPage[]).length > 0 && (v?.media_ids?.length ?? 0) > 1
-    ? await (async () => { const pages = JSON.parse(JSON.stringify(c.quality.pages)) as CardPage[]; const ids = await drawPages(c, pages, { actor: u, exclude: coverIds }); return { ids, note: ` · 장 ${ids.length}장도 다시 그림(글 그대로 · 장마다 그 장 글과 맞는 사진) ${photoNote(pages)}`.trimEnd(), pages }; })()
+    ? await (async () => { let pages = JSON.parse(JSON.stringify(c.quality.pages)) as CardPage[];
+      // #245 (가)(데스크톱 12/08 워크인 피드 v2: 면 배치형 [다른 틀로 다시 그리기]가 옛 장 1장만 다시 그려 카드 2장 그대로): 장이 모자라면 처음 제작과 같은 규칙(본문 줄·핵심·행동 장)으로 채워 3~5장
+      if (c.kind === 'feed' && pages.length < PAGES_MIN - 1) pages = pagesOf(c.kind, pages, v?.body ?? '', await contactOf(c), c.quality?.card?.points ?? []);
+      const ids = await drawPages(c, pages, { actor: u, exclude: coverIds }); return { ids, note: ` · 장 ${ids.length}장도 다시 그림(글 그대로 · 장마다 그 장 글과 맞는 사진) ${photoNote(pages)}`.trimEnd(), pages }; })()
     : null;
   // #257(대표 12/08 '시안 열어 보면 2장밖에 없거나 관련 없는 사진'): 예전 규칙(303차 — 맞는 사진이 없는 장을 뺌)으로 2장이 된 피드나 '관련 약함' 사진이 깔린 피드는
   //  [다시 그리기]가 표지만이 아니라 장도 지금 규칙으로 다시 그림 — 장 3~5장(글 그대로, 모자라면 본문 줄·행동 장으로 채움), 맞는 실사가 없는 장은 브랜드 색 글 카드(생성을 켰으면 1장 생성 자리)

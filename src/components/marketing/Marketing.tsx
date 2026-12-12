@@ -22,7 +22,7 @@ import { QualityPanel, type QReport } from './QualityPanel';
 import { ChannelPreview } from './ChannelPreview';
 import { AssignDialog } from '@/components/AssigneePicker';
 import { MODE_HINT, MODE_LABEL, ModeChip, ModeToggle, type Mode } from './ModeToggle';
-import { photoNeeded, photoNeedLabel, textOk } from '@/lib/mktMediaRules';
+import { FEED_PAGE_RULE, pagesShort, photoNeeded, photoNeedLabel, STORY_FRAME_RULE, textOk } from '@/lib/mktMediaRules';
 
 const C = '#7C3AED';
 export const CHANNELS: Record<string, string> = { instagram: '인스타그램', facebook: '페이스북', threads: '스레드', blog: '블로그', youtube: '유튜브', naver_place: '네이버 플레이스', other: '기타' };
@@ -232,7 +232,7 @@ function ContentDetail({ id, onClose, onChange }: { id: string; onClose: () => v
           </div>
         ) : <button type="button" className="text-xs underline text-ink-2" onClick={() => { setFixBrand(c.brand_id ?? ''); setFixAt(c.scheduled_at ? new Date(new Date(c.scheduled_at).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''); setFixOpen(true); }} data-testid="mkt-fix-open">브랜드·게시 예정 바로잡기</button>)}
         {/* 올리기 전 검사에 걸린 줄은 아래 글 품질 칸에 따로 — 여기선 나머지만 */}
-        {c.quality?.passed === false && issuesLeft.length > 0 && <p className="rounded-input bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="mkt-quality">{c.auto ? '품질 검사: ' : ''}{issuesLeft.join(' · ')}</p>}
+        {c.quality?.passed === false && issuesLeft.length > 0 && <p className="rounded-input bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="mkt-quality">{c.auto ? '품질 검사: ' : ''}{issuesLeft.map((x) => { const sh = (x === FEED_PAGE_RULE || x === STORY_FRAME_RULE) ? pagesShort({ ...c, media_count: v?.media_ids?.length ?? null }) : null; return sh ? `${x} — 지금 ${sh.have}${sh.unit}, ${sh.more}${sh.unit} 더 필요` : x; }).join(' · ')}</p>}
         {data.qualityReport && <QualityPanel r={data.qualityReport as QReport} channel={c.channel} busy={qBusy}
           onMode={data.canDecide && c.status !== 'published' ? (m) => fix({ mode: m }) : undefined}
           onPolish={data.canDecide && !['published', 'canceled', 'approved'].includes(c.status) && v?.body ? polish : undefined}
@@ -244,7 +244,7 @@ function ContentDetail({ id, onClose, onChange }: { id: string; onClose: () => v
           <div className="mt-2 flex flex-wrap gap-1.5">{v.media_ids.length ? v.media_ids.map((m: string) => <a key={m} href={`/api/library/${m}/download?inline=1`} target="_blank" rel="noopener" className="rounded-full bg-violet-50 px-2 py-0.5 text-xs text-violet-800 underline">{titleOf(m)}</a>) : <span className="text-xs text-amber-700">{textOk(c.channel) ? `사진 없음 — ${c.channel === 'threads' ? '스레드' : '기타(광고 문구 등)'}는 글만으로도 승인됩니다` : c.channel === 'blog' ? '사진 없음 — 블로그는 표지·본문 사진을 붙여야 승인됩니다' : '시안 없음 — 승인 불가'}</span>}</div>
           {(data.media ?? []).some((m: any) => m.faces && v.media_ids.includes(m.id)) && <p className="mt-2 rounded-input border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="content-face-warning">얼굴이 나온 실사 사진이 있습니다 — 촬영·게시 동의를 받은 사진인지 확인한 뒤 승인해 주세요.</p>}</div>
         {!!data.photoRecord?.length && <PhotoRecord rows={data.photoRecord} />}
-        {data.fill && (data.fill.status || data.fill.empty > 0 || (data.fill as FillView).canRedo || (data.fill as FillView).canRenew || (data.fill as FillView).compare) && <FillBox id={id} f={data.fill as FillView} onDone={() => { reload(); onChange(); }} />}
+        {data.fill && (data.fill.status || data.fill.empty > 0 || (data.fill as FillView).canRedo || (data.fill as FillView).canRenew || (data.fill as FillView).compare) && <FillBox id={id} f={data.fill as FillView} short={pagesShort({ ...c, media_count: v?.media_ids?.length ?? null })} onDone={() => { reload(); onChange(); }} />}
         {/* 로컬 QA 10/24 ⑥: 릴스·쇼츠 컷 대본 — 영상 만들 때만 쓰고 게시 글(캡션)에는 안 들어감 */}
         {!!c.quality?.script?.length && <div className="rounded-input border border-line p-3 text-xs" data-testid="mkt-script"><p className="font-medium text-ink-2">대본(컷) <span className="font-normal text-ink-3">영상 제작용 — 게시 글에는 안 들어감</span></p>
           <ol className="mt-1 list-decimal space-y-0.5 pl-5">{(c.quality.script as string[]).map((l, k) => <li key={k}>{l}</li>)}</ol></div>}
@@ -262,7 +262,7 @@ function ContentDetail({ id, onClose, onChange }: { id: string; onClose: () => v
         {data.canDecide && !['published', 'canceled'].includes(c.status) && (
           <div className="flex flex-wrap gap-2 text-xs">
             {c.quality?.failed && c.status === 'draft' && <p className="basis-full text-red-700" data-testid="mkt-failed-note">제작 실패: {c.quality.failed.reason ?? '원고 형식 오류'} — 본문에 넣지 않았습니다{(c.quality.failed.n ?? 1) >= 2 ? '. 자동으로는 다시 만들지 않으니 [AI 다시 만들기]를 눌러 주세요' : '. 2시간 뒤 자동으로 한 번 더 만듭니다'}</p>}
-            {photoNeeded(c) && <p className="basis-full text-amber-900" data-testid="mkt-detail-photo-need">사진 필요: {photoNeedLabel(c)} — {canDrawVisual(c) ? '[다시 그리기]·[지금 만들기]는 자료실 사진으로 서버가 다시 그립니다(크레딧 0). 쓸 사진이 없으면 ' : ''}아래 [수정본 올리기]에서 사진을 직접 붙이면 승인 대기로 올라갑니다.</p>}
+            {photoNeeded(c) && <p className="basis-full text-amber-900" data-testid="mkt-detail-photo-need">사진 필요: {photoNeedLabel({ ...c, media_count: v?.media_ids?.length ?? null })} — {canDrawVisual(c) ? '[다시 그리기]·[지금 만들기]는 자료실 사진으로 서버가 다시 그립니다(크레딧 0). 쓸 사진이 없으면 ' : ''}아래 [수정본 올리기]에서 사진을 직접 붙이면 승인 대기로 올라갑니다.</p>}
             <DetailDraw c={c} mediaIds={v?.media_ids ?? []} onDone={() => { reload(); onChange(); }} />
             {VIDEO_KINDS.includes(c.kind ?? '') && !['approved', 'published', 'canceled'].includes(c.status) && <VideoRefill id={id} onDone={() => { reload(); onChange(); }} />}
             {c.auto && c.status !== 'approved' && <Button size="sm" variant="secondary" onClick={() => auto('regen')} data-testid="mkt-regen">AI 다시 만들기</Button>}
@@ -447,7 +447,9 @@ function ApprovalList({ contents, canDecide, plain, onOpen, onDone, simple = fal
   const byWhen = (a: CardContent, b: CardContent) => String(a.scheduled_at ?? '9999').localeCompare(String(b.scheduled_at ?? '9999'));
   const batchWait = plain ? [] : list.filter((c) => c.status === 'draft' && c.quality?.batch && !c.quality.batch.released).sort(byWhen); // 267차 #795 묶음 올리는 때를 기다리는 원고
   const drafts = plain ? [] : list.filter((c) => c.status === 'draft' && !c.quality?.held && !(c.quality?.batch && !c.quality.batch.released)).sort(byWhen);
-  const held = plain ? [] : list.filter((c) => c.status === 'draft' && c.quality?.held).sort(byWhen); // #544 브랜드 템플릿 전 자동 시안 = 초안 보관(승인 숫자·승인함 위쪽에 안 올림)
+  // #245(대표 12/08 홍보 순위 1위 신규 브랜드·워크인·하이링크 > 2위 다짐·바디랩): 초안 보관은 브랜드 순위(광고 순위) 먼저, 같은 순위는 게시 시각 순
+  const rankOf = (c: CardContent) => (typeof c.brand_priority === 'number' ? c.brand_priority : 1e9);
+  const held = plain ? [] : list.filter((c) => c.status === 'draft' && c.quality?.held).sort((a, b) => rankOf(a) - rankOf(b) || byWhen(a, b)); // #544 브랜드 템플릿 전 자동 시안 = 초안 보관(승인 숫자·승인함 위쪽에 안 올림)
   const emptyBrands = plain ? [] : (allBrands.data?.brands ?? []).map((b) => b.name).filter((n) => !contents.some((c) => c.brand === n && ['draft', 'pending', 'changes', 'hold', 'approved'].includes(c.status)));
   // #516·#455: 시안 없이는 승인할 수 없는 글은 '승인할 시안' 수에서 빼고 따로(빨간 칸 — [지금 만들기])
   const ready = plain ? list : list.filter((c) => c.status === 'pending' && !needsVisual(c));
@@ -924,7 +926,7 @@ type FillView = { status: string | null; reason: string | null; total: number; m
   /** #260 지금 시안의 AI 사진 수·[사진 전부 새로]·워크인(화면 브랜드)·모델 비교 */ ai?: number; screen?: boolean; canRenew?: boolean; canCompare?: boolean; shots?: number; genModel?: string | null;
   compare?: { status: string; where: string; topic: string; credits: number | null; reason: string | null; refKind: string | null; ref?: string | null; items: { label: string; status: string; fileId: string | null; check: string | null; ok: boolean | null }[] } | null };
 const FILL_KO: Record<string, string> = { generating: '만드는 중', done: '채움', failed: '못 만듦', skipped: '건너뜀', stale: '붙이지 않음', none: '빈 칸 없음' };
-function FillBox({ id, f, onDone }: { id: string; f: FillView; onDone: () => void }) {
+function FillBox({ id, f, short, onDone }: { id: string; f: FillView; short?: ReturnType<typeof pagesShort>; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   async function go(action: 'start' | 'check' | 'redo' | 'renew' | 'compare') {
     // #227 예전 방식 생성 사진은 자료실에 남고(쓰지 않음) 시안에서만 빠짐 — 새 사진은 크레딧이 듦
@@ -946,7 +948,7 @@ function FillBox({ id, f, onDone }: { id: string; f: FillView; onDone: () => voi
   }
   return (
     <div className="rounded-input border border-line p-3 text-xs" data-testid="mkt-fill" data-status={f.status ?? ''}>
-      <p className="text-ink-2"><b>빈 사진 칸 {f.empty}칸</b>{f.status ? ` · ${f.edit ? '실사 편집' : '실사 참고 생성'}: ${FILL_KO[f.status] ?? f.status}` : ''}{f.status === 'generating' ? ` (${f.made}/${f.total}장)` : ''}{f.status === 'done' ? ` ${f.made}장${f.credits ? ` · 크레딧 ${f.credits}` : ''}` : ''}</p>
+      <p className="text-ink-2"><b>빈 사진 칸 {f.empty}칸</b>{short && <span data-testid="mkt-fill-short"> · 장 수는 따로: 지금 {short.have}{short.unit} — {short.more}{short.unit} 더 필요(빈 칸이 아니라 장이 모자람)</span>}{f.status ? ` · ${f.edit ? '실사 편집' : '실사 참고 생성'}: ${FILL_KO[f.status] ?? f.status}` : ''}{f.status === 'generating' ? ` (${f.made}/${f.total}장)` : ''}{f.status === 'done' ? ` ${f.made}장${f.credits ? ` · 크레딧 ${f.credits}` : ''}` : ''}</p>
       {f.reason && <p className="mt-0.5 text-ink-3" data-testid="mkt-fill-reason">{f.reason}</p>}
       {/* #281 ⓑ 검사에 걸려 버린 생성 사진도 크레딧이 듦 */}
       {!!f.rejected && <p className="mt-0.5 text-ink-3" data-testid="mkt-fill-rejected">검사에 걸려 버린 사진 {f.rejected}장{f.rejectedCredits ? ` · 크레딧 ${f.rejectedCredits}` : ''} (자료실에 &apos;쓰지않음&apos;으로 남음)</p>}

@@ -23,11 +23,21 @@ export function photoNeeded(c: { status: string; channel?: string | null; qualit
   return issues.some((x) => MEDIA_RULES.includes(x) || x === PLAIN_ISSUE || x === VISUAL_ISSUE_IMAGE);
 }
 /** 사진 필요 사유를 짧게(카드 한 줄) */
-export function photoNeedLabel(c: { quality?: { issues?: unknown } | null }) {
+/** #245 (가)(데스크톱 12/08: '빈 사진 칸 0칸'과 '카드뉴스 3~5장 필요'가 함께 나와 서로 다른 말 — 카드는 2장뿐): 붙은 장 수를 알면 '지금 n장 — m장 더 필요'를 한 말로 */
+export function pagesShort(c: { kind?: string | null; channel?: string | null; quality?: { issues?: unknown } | null; media_count?: number | null }) {
+  const issues = Array.isArray(c.quality?.issues) ? (c.quality!.issues as unknown[]).map(String) : [];
+  const rule = issues.includes(FEED_PAGE_RULE) ? 'feed' : issues.includes(STORY_FRAME_RULE) ? 'story' : null;
+  if (!rule || typeof c.media_count !== 'number') return null;
+  const more = Math.max(0, 3 - c.media_count);
+  return more ? { have: c.media_count, more, unit: rule === 'story' ? '프레임' : '장' } : null;
+}
+export function photoNeedLabel(c: { kind?: string | null; channel?: string | null; quality?: { issues?: unknown } | null; media_count?: number | null }) {
   const issues = Array.isArray(c.quality?.issues) ? (c.quality!.issues as unknown[]).map(String) : [];
   const x = issues.find((i) => MEDIA_RULES.includes(i) || i === PLAIN_ISSUE || i === VISUAL_ISSUE_IMAGE);
   if (!x) return '';
   if (x === PLAIN_ISSUE) return '표지 사진 필요(단색 바탕 + 글자뿐)';
   if (x === VISUAL_ISSUE_IMAGE) return '시안 이미지 필요';
+  const sh = pagesShort(c);
+  if (sh) return `${x === STORY_FRAME_RULE ? '스토리' : '카드뉴스'} 지금 ${sh.have}${sh.unit} — ${sh.more}${sh.unit} 더 필요(표지 포함 3~5${sh.unit})`;
   return x.replace(/이 붙어야 승인 요청됩니다$|을 붙여야 승인 요청됩니다$/, ' 필요');
 }

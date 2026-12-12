@@ -223,8 +223,8 @@ function wrapCount(M: Meter, s: string, size: number, width: number, o: FitOpts)
   const gap = Math.round(size * 0.26); const ls = lsOf(size, o); let n = 0;
   for (const l of s.split('\n').map((x) => x.trim()).filter(Boolean)) {
     let cur = -1; n++;
-    for (const w of l.split(/\s+/)) {
-      const ww = (M(w, o.bold ?? true) * size + ls * [...w].length) * 1.03; // 3% 여유(글꼴 차이)
+    for (const w of D.words(l)) { // #245 (나) 그리기(rows)와 같은 낱말 칸 — 묶은 칸은 칸 안 띄어쓰기 폭까지
+      const ww = (w.split(' ').reduce((a, x, i) => a + (i ? gap : 0) + M(x, o.bold ?? true) * size + ls * [...x].length, 0)) * 1.03; // 3% 여유(글꼴 차이)
       if (ww > width) return Infinity;
       if (cur < 0) cur = ww; else if (cur + gap + ww <= width) cur += gap + ww; else { n++; cur = ww; }
     }
@@ -252,7 +252,7 @@ export function fitTo(M: Meter, s: string, width: number, lines: number, max: nu
 }
 /** 12/03 로컬 C3: 줄 수는 그대로 두고 줄 길이를 고르게 — ① 한 글자 꾸밈말(또·한·더·안·못·새·첫…)은 뒤 낱말과 붙여 줄 끝에 홀로 남지 않게
  *  ② 가장 긴 줄이 가장 짧아지는 자리에서 끊고 ③ 같은 길이면 쉼표·조사(은·는·이·가·을·를·에·도·로…) 뒤에서 끊음. '…'로 자른 글·이미 줄을 나눈 글은 그대로 */
-const GLUE = new Set(['또', '한', '더', '안', '못', '새', '첫', '이', '그', '저', '각', '옛', '꼭', '늘', '곧', '잘', '다', '왜', '꽤', '좀']);
+const GLUE = D.GLUE; // #245 그리기·줄 세기와 같은 묶음
 const SOFT_END = /[,，.!?…은는이가을를에도로와과만서고면요죠데게께의]$/;
 export function balance(M: Meter, f: Fitted, width: number, o: FitOpts = {}): Fitted {
   if (f.lines < 2 || f.lines > 4 || f.text.includes('\n') || f.text.endsWith('…')) return f;
@@ -364,7 +364,7 @@ const abs = (style: Record<string, unknown>, kids: unknown) => h({ position: 'ab
 const root = (H: number, kids: unknown[]) => h({ position: 'relative', width: W, height: H, fontFamily: 'Pretendard', overflow: 'hidden' }, kids.filter(Boolean));
 /** 낱말 줄바꿈(카드뉴스와 같음) */
 const rows = (s: string, size: number, o: { center?: boolean } = {}) => s.split('\n').map((l) => l.trim()).filter(Boolean)
-  .map((l) => h({ width: '100%', flexWrap: 'wrap', justifyContent: o.center ? 'center' : 'flex-start', columnGap: Math.round(size * 0.26) }, l.split(/\s+/).map((w) => h({}, w))));
+  .map((l) => h({ width: '100%', flexWrap: 'wrap', justifyContent: o.center ? 'center' : 'flex-start', columnGap: Math.round(size * 0.26) }, D.words(l).map((w) => h({}, w))));
 /** #271 제목 = Pretendard 800 · 자간 -0.03em · 줄 간격 1.2(본문형 큰 글은 lh 를 따로) — 만든 제목 덩어리는 TITLES 에 적어 두고 핵심 낱말 색칠(markKeyword)이 찾음 */
 const TITLES = new WeakSet<object>();
 const titleEl = (s: string, size: number, color: string, fam: string, o: { center?: boolean; lh?: number } = {}) => {

@@ -1173,7 +1173,8 @@ async function produceDue(tenant: string, actorId: string | undefined, budgetMs:
     const due = await db()<any[]>`select * from mkt_contents where tenant = ${tenant} and auto and status = 'draft' and produced_at is null and produce_at <= now()
       and (${!noVideo} or coalesce(kind, '') not in ('reels', 'shorts', 'video'))
       ${opt.sampleOnly ? db()`and (quality->>'sample' = 'true' or (rule_id is null and title like '%시안 세트%'))` : db()`and true`} -- 170차: 일시정지 중에는 시안 세트 칸만(예전 세트는 제목으로)
-      and not exists (select 1 from mkt_production_requests q where q.content_id = mkt_contents.id and q.kind = 'topic' and q.status = 'open') order by produce_at limit 5`;
+      and not exists (select 1 from mkt_production_requests q where q.content_id = mkt_contents.id and q.kind = 'topic' and q.status = 'open')
+      order by (produce_at at time zone 'Asia/Seoul')::date, (select b.ad_priority from mkt_brands b where b.id = mkt_contents.brand_id) nulls last, produce_at limit 5`; // #245(대표 12/08 홍보 순위 1위 신규 브랜드·워크인·하이링크 > 2위 다짐·바디랩): 같은 날 칸은 브랜드 순위(마케팅 › 브랜드 '광고 순위') 먼저
     const start = Date.now(); const produced: any[] = []; let k = 0;
     for (; k < due.length; k++) {
       const c = due[k];
