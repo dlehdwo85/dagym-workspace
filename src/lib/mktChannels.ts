@@ -88,12 +88,91 @@ export async function listChannels(u: SessionUser) {
         leads: a.provider === 'meta_fb' ? { scopes: hasLeadScopes(a.scopes), on: !!a.lead_on, subscribed: !!a.lead_sub, webhookAt: (a.lead_webhook ?? null) as string | null, error: (a.lead_error ?? null) as string | null } : null }));
       // 운영 방식: 도우미(사람이 올리고 [게시 확인]) / 자동(심사 통과 + 연결됨)
       const mode = ['meta', 'threads', 'google'].includes(c.kind) && accounts.length ? 'auto' : c.kind === 'later' ? 'later' : 'helper'; // M1: 연결되면 서버 게시(개발 모드 앱은 앱 역할 계정만)
-      return { key: c.key, label: c.label, note: c.note, kind: c.kind, enabled: sets.get(c.key) ?? c.on, connectable: c.kind !== 'helper' && c.kind !== 'later', ready: kindReady(c.kind), mode, accounts };
+      // 대표 12/13: 상태 뱃지 3가지 — 자동 게시 / 게시 도우미(사람이 올림) / 플랫폼 준비 중(켜면 도우미로 운영 · 준비가 끝나면 [연결]이 열림)
+      const ready = kindReady(c.kind);
+      const badge: 'auto' | 'helper' | 'pending' = mode === 'auto' ? 'auto' : c.kind === 'helper' || ready ? 'helper' : 'pending';
+      const hint = badge === 'auto' ? '연결한 계정으로 워크인이 게시합니다' : badge === 'pending' ? (c.kind === 'later' ? '준비 중 — 켜 두면 열리는 대로 알려 드립니다' : '플랫폼 준비 중 — 켜면 게시 도우미(글 복사·사진 내려받기·앱 열기)로 운영하고, 준비가 끝나면 [연결]이 열립니다')
+        : c.kind === 'helper' ? '공식 게시 연동이 없는 채널 — 게시 도우미로 직접 올리고 [게시 확인]' : '[연결]하면 자동 게시 — 연결 전에는 게시 도우미로 올립니다';
+      return { key: c.key, label: c.label, note: c.note, kind: c.kind, enabled: sets.get(c.key) ?? c.on, connectable: c.kind !== 'helper' && c.kind !== 'later', ready, mode, badge, hint, accounts };
     }),
     // 기술 정보는 플랫폼 관리자(슈퍼 계정)에게만 — 고객 화면에는 숨김
-    tech: u.platformAdmin ? { metaCallback: callback(), metaAdsCallback: `${appUrl()}/api/marketing/ads/callback/meta`, metaDeletion: `${appUrl()}/api/marketing/publish/meta/data-deletion`, metaScopes: META_PUBLISH_SCOPES, metaReady: metaReady(), metaLive: metaLive(),
+    links: (await sql<{ brand_id: string; channel: string; url: string }[]>`select brand_id, channel, url from mkt_channel_links where tenant = ${t} order by channel`).map((r) => ({ brandId: r.brand_id, channel: r.channel, url: r.url })),
+    tech: u.platformAdmin ? { platform: platformReadiness(), metaCallback: callback(), metaAdsCallback: `${appUrl()}/api/marketing/ads/callback/meta`, metaDeletion: `${appUrl()}/api/marketing/publish/meta/data-deletion`, metaScopes: META_PUBLISH_SCOPES, metaReady: metaReady(), metaLive: metaLive(),
       metaWebhook: `${appUrl()}/api/marketing/meta/webhook`, metaWebhookToken: !!process.env.META_WEBHOOK_VERIFY_TOKEN, leadScopes: META_LEAD_SCOPES } : null,
   };
+}
+
+/** 대표 12/13 ③ 플랫폼 관리자(슈퍼 계정): 채널별 플랫폼 준비 상태 — 환경 값 있음/없음(값은 안 보임)·라이브·콜백 주소. 고객 화면에는 없음 */
+export function platformReadiness() {
+  const has = (k: string) => !!process.env[k];
+  const env = (...ks: string[]) => ks.map((k) => ({ name: k, set: has(k) }));
+  return [
+    { key: 'meta', label: '인스타그램·페이스북(Meta)', env: env('META_APP_ID', 'META_APP_SECRET', 'META_WEBHOOK_VERIFY_TOKEN'), live: !metaDevMode(), publishLive: metaLive(), callback: callback(),
+      next: !metaReady() ? 'Meta 앱 ID·시크릿 넣기' : metaDevMode() ? '앱 심사 → 라이브 모드(META_APP_LIVE_MODE=1) — 지금은 앱 역할 계정만 연결' : !metaLive() ? '게시 권한 심사 통과 뒤 META_PUBLISH_LIVE=1' : '준비 끝' },
+    { key: 'threads', label: '스레드', env: env('THREADS_APP_ID', 'THREADS_APP_SECRET'), live: threadsReady(), publishLive: threadsReady(), callback: callback('threads'),
+      next: threadsReady() ? '준비 끝(앱 심사 상태는 Meta 대시보드에서 확인)' : 'Meta 앱에 Threads 제품 추가·심사(threads_basic·threads_content_publish) → 열쇠 값 넣기' },
+    { key: 'youtube', label: '유튜브', env: env('YT_CLIENT_ID', 'YT_CLIENT_SECRET'), live: ytReady(), publishLive: ytReady(), callback: callback('youtube'),
+      next: ytReady() ? '준비 끝(동의 화면 검증 상태는 Google Cloud 에서 확인)' : 'Google Cloud 업로드용 OAuth 클라이언트(youtube.upload)·동의 화면 검증 → 열쇠 값 넣기' },
+    { key: 'tiktok', label: '틱톡', env: env('TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET'), live: false, publishLive: false, callback: callback('tiktok'), next: '게시 코드 없음 — 앱 감사(Content Posting API) 뒤 개발' },
+    { key: 'ads_google', label: 'Google Ads(성과 읽기)', env: env('GOOGLE_ADS_CLIENT_ID', 'GOOGLE_ADS_CLIENT_SECRET', 'GOOGLE_ADS_DEVELOPER_TOKEN'), live: has('GOOGLE_ADS_DEVELOPER_TOKEN'), publishLive: false, callback: `${appUrl()}/api/marketing/ads/callback/google`, next: '개발자 토큰 기본 접근 승인 확인' },
+    { key: 'ads_meta', label: 'Meta 광고(성과 읽기)', env: env('META_APP_ID', 'META_APP_SECRET'), live: !metaDevMode(), publishLive: false, callback: `${appUrl()}/api/marketing/ads/callback/meta`, next: metaDevMode() ? 'ads_read 고급 접근 심사 → 라이브 모드' : '준비 끝' },
+  ];
+}
+
+/** 대표 12/13 ② 게시 도우미 채널의 브랜드별 주소 — 고객이 입력. [채널 열기]·[게시 확인] 주소 검사에 씀 */
+export const HELPER_LINK_CHANNELS = ['naver_blog', 'kakao_channel', 'naver_place'] as const;
+export type HelperLinkChannel = typeof HELPER_LINK_CHANNELS[number];
+const LINK_RULE: Record<HelperLinkChannel, { host: RegExp; example: string }> = {
+  naver_blog: { host: /^(m\.)?blog\.naver\.com$/, example: 'https://blog.naver.com/아이디' },
+  kakao_channel: { host: /^pf\.kakao\.com$/, example: 'https://pf.kakao.com/_xxxxx' },
+  naver_place: { host: /^(m\.)?(place|map)\.naver\.com$|^naver\.me$|^(m\.)?pcmap\.place\.naver\.com$/, example: 'https://m.place.naver.com/place/1234567 또는 업체 번호' },
+};
+/** 주소 다듬기 — 그 채널 주소가 아니면 쉬운 말로 400. 네이버 플레이스는 업체 번호(숫자)만 넣어도 됨 */
+export function normalizeLink(channel: HelperLinkChannel, raw: string): string {
+  const v = raw.trim();
+  if (channel === 'naver_place' && /^\d{5,12}$/.test(v)) return `https://m.place.naver.com/place/${v}`;
+  let x: URL; try { x = new URL(/^https?:\/\//i.test(v) ? v : `https://${v}`); } catch { throw badRequest(`주소 형식이 아닙니다 — 예: ${LINK_RULE[channel].example}`); }
+  if (!LINK_RULE[channel].host.test(x.hostname.toLowerCase())) throw badRequest(`${PUBLISH_CHANNELS.find((c) => c.key === channel)!.label} 주소가 아닙니다 — 예: ${LINK_RULE[channel].example}`);
+  if (channel === 'naver_blog' && !linkKey(channel, x.toString())) throw badRequest('블로그 아이디가 들어간 주소를 넣어 주세요 — 예: https://blog.naver.com/아이디');
+  if (channel === 'kakao_channel' && !linkKey(channel, x.toString())) throw badRequest('채널 주소(pf.kakao.com/_로 시작)를 넣어 주세요');
+  x.hash = ''; return x.toString().replace(/\/$/, '');
+}
+/** 같은 채널인지 가리는 열쇠 — 블로그 아이디 · 카카오 채널 _id · 플레이스 업체 번호(없으면 null) */
+export function linkKey(channel: string, url: string): string | null {
+  let x: URL; try { x = new URL(url); } catch { return null; }
+  const seg = x.pathname.split('/').filter(Boolean);
+  if (channel === 'naver_blog') return (x.searchParams.get('blogId') ?? (seg[0] && !/\.naver$/i.test(seg[0]) ? seg[0] : null))?.toLowerCase() ?? null;
+  if (channel === 'kakao_channel') return seg[0]?.startsWith('_') ? seg[0] : null;
+  if (channel === 'naver_place') return x.pathname.match(/\/(\d{5,12})(?:\/|$)/)?.[1] ?? x.searchParams.get('id') ?? null;
+  return null;
+}
+export async function listChannelLinks(u: SessionUser) {
+  await assertSpace(u, 'marketing');
+  return { links: (await db()<{ brand_id: string; channel: string; url: string }[]>`select brand_id, channel, url from mkt_channel_links where tenant = ${tenantOf(u)} order by channel`).map((r) => ({ brandId: r.brand_id, channel: r.channel, url: r.url })) };
+}
+export const linkInput = z.object({ brandId: zUuid, channel: z.enum(HELPER_LINK_CHANNELS), url: z.string().trim().max(300).nullable() });
+export async function setChannelLink(u: SessionUser, i: z.infer<typeof linkInput>) {
+  await assertSpace(u, 'marketing'); adminOnly(u);
+  const sql = db(); const t = tenantOf(u);
+  const [b] = await sql`select id from mkt_brands where id = ${i.brandId} and tenant = ${t}`;
+  if (!b) throw notFound('브랜드를 찾을 수 없습니다'); // 다른 회사 브랜드는 404
+  if (!i.url) { await sql`delete from mkt_channel_links where brand_id = ${i.brandId} and channel = ${i.channel} and tenant = ${t}`; return { ok: true, url: null }; }
+  const url = normalizeLink(i.channel, i.url);
+  await sql`insert into mkt_channel_links (brand_id, channel, tenant, url, updated_by) values (${i.brandId}, ${i.channel}, ${t}, ${url}, ${u.id})
+    on conflict (brand_id, channel) do update set url = excluded.url, updated_by = excluded.updated_by, updated_at = now()`;
+  await audit(sql, u.id, 'mkt.channel_link', 'mkt_brand', i.brandId, { channel: i.channel }).catch(() => {});
+  return { ok: true, url };
+}
+/** 게시 확인 주소 검사: 그 브랜드에 저장한 채널 주소가 있으면 같은 블로그·채널·업체인지 — 아니면 쉬운 말 */
+export async function checkPublishedUrl(tenant: string, c: { brand_id: string | null; channel: string }, url: string) {
+  const channel = c.channel === 'blog' ? 'naver_blog' : c.channel === 'naver_place' ? 'naver_place' : c.channel === 'kakao_channel' ? 'kakao_channel' : null;
+  if (!channel || !c.brand_id) return;
+  const [l] = await db()<{ url: string }[]>`select url from mkt_channel_links where brand_id = ${c.brand_id} and channel = ${channel} and tenant = ${tenant}`;
+  if (!l) return;
+  const want = linkKey(channel, l.url), got = linkKey(channel, url);
+  const host = (s: string) => { try { return new URL(s).hostname.replace(/^m\./, ''); } catch { return ''; } };
+  const label = PUBLISH_CHANNELS.find((x) => x.key === channel)!.label;
+  if (want ? want !== got : host(l.url) !== host(url)) throw badRequest(`이 브랜드에 저장한 ${label}(${l.url})의 글 주소가 아닙니다 — 그곳에 올린 글 주소를 붙여 넣어 주세요(주소가 바뀌었으면 연결 계정에서 고쳐 주세요)`);
 }
 
 export const channelToggle = z.object({ channel: z.enum(PUBLISH_CHANNELS.map((c) => c.key) as [ChannelKey, ...ChannelKey[]]), enabled: z.boolean() });
@@ -293,7 +372,7 @@ export async function metaDataDeletion(signedRequest: string) {
  * connect = 홈에서 바로 누르는 [연결]: href(OAuth 시작) · 'naver_form'(입력 창) · null(준비 중 — 그동안 게시 도우미). 기술 값은 없음.
  * signup = 계정이 없을 때 만들기 안내 주소(채널 연결 3단계 카드).
  */
-export type HomeChannel = { key: string; label: string; kind: 'publish' | 'ads' | 'helper'; state: 'connected' | 'broken' | 'none' | 'helper'; account: string | null; error: string | null;
+export type HomeChannel = { key: string; label: string; kind: 'publish' | 'ads' | 'helper'; state: 'connected' | 'broken' | 'none' | 'helper'; account: string | null; error: string | null; plain?: string | null;
   connect: string | null; pending: string | null; signup: string; ask: string };
 const SIGNUP: Record<string, [string, string]> = {
   instagram: ['https://www.instagram.com/accounts/emailsignup/', '인스타그램 비즈니스(또는 크리에이터) 계정이 있나요?'],
@@ -305,14 +384,26 @@ const SIGNUP: Record<string, [string, string]> = {
   ads_naver: ['https://searchad.naver.com/', '네이버 검색광고 계정이 있나요?'],
   ads_google: ['https://ads.google.com/', 'Google Ads 계정이 있나요?'],
 };
+/** 연결 점검 결과 — 고객 말(기술 원문 없이) */
+export function plainConn(a: { status: string; last_error: string | null; platform_status?: string | null }): string {
+  if (a.platform_status) return PLATFORM_PLAIN[a.platform_status] ?? '매체 쪽 계정에 문제가 있습니다 — 매체 화면에서 확인해 주세요';
+  const e = String(a.last_error ?? '');
+  if (/ads_read|권한|permission|scope|\b(200|10)\b/i.test(e)) return '권한이 빠졌습니다 — [다시 연결]을 눌러 모든 항목을 허용해 주세요';
+  if (/만료|expired|invalid|\b190\b|\b46[0-9]\b|\b458\b|invalid_grant|unauthorized|401/i.test(e)) return '연결이 끊겼습니다(로그인 만료·비밀번호 변경 등) — [다시 연결]을 눌러 주세요';
+  if (/한도|rate|limit|\b(4|17|613)\b|429/i.test(e)) return '매체 호출 한도에 걸렸습니다 — 잠시 뒤 다시 불러옵니다';
+  return '연결에 문제가 있습니다 — [다시 연결]을 눌러 주세요';
+}
+const PLATFORM_PLAIN: Record<string, string> = { suspended: '계정 정지됨 — 매체 광고 화면에서 사유(신원·결제 확인 등)를 확인해 주세요', closed: '매체에서 해지된 계정입니다', unpaid: '결제 문제로 광고가 멈춤', review: '매체가 계정을 검토 중입니다' };
 export async function homeChannels(u: SessionUser): Promise<HomeChannel[]> {
   const sql = db(); const t = tenantOf(u); const full = seesInternals(u); // #602: 토큰 오류 원인·앱 심사 상태는 슈퍼관리자·내부 테넌트만
   const { AD_PROVIDERS, providerReady } = await import('./marketingAds');
   const sets = new Map((await sql<{ channel: string; enabled: boolean }[]>`select channel, enabled from mkt_channel_settings where tenant = ${t}`).map((r) => [r.channel, r.enabled]));
-  const pubs = await sql<{ provider: string; label: string; status: string; last_error: string | null }[]>`select provider, label, status, last_error from mkt_publish_accounts where tenant = ${t} and status <> 'disconnected' order by created_at`;
-  const ads = await sql<{ provider: string; label: string; status: string; last_error: string | null }[]>`select provider, label, status, last_error from mkt_ad_accounts where tenant = ${t} and status <> 'disconnected' order by created_at`;
-  const pick = (rows: typeof pubs, providers: string[]) => { const r = rows.filter((a) => providers.includes(a.provider)); const bad = r.find((a) => a.status === 'error');
-    return { state: (bad ? 'broken' : r.length ? 'connected' : 'none') as HomeChannel['state'], account: (bad ?? r[0])?.label ?? null, error: full ? (bad?.last_error ?? null) : null }; };
+  const pubs = await sql<{ provider: string; label: string; status: string; last_error: string | null; platform_status: string | null }[]>`select provider, label, status, last_error, null::text as platform_status from mkt_publish_accounts where tenant = ${t} and status <> 'disconnected' order by created_at`;
+  const ads = await sql<{ provider: string; label: string; status: string; last_error: string | null; platform_status: string | null }[]>`select provider, label, status, last_error, platform_status from mkt_ad_accounts where tenant = ${t} and status <> 'disconnected' order by created_at`;
+  // 대표 12/13: 연결 점검 결과를 고객 말로(권한 빠짐 → 다시 연결 · 계정 정지됨) — 매체에서 정지된 계정도 '연결됨' 대신 문제로. 원문 오류는 슈퍼관리자·내부 테넌트만
+  const pick = (rows: typeof pubs, providers: string[]) => { const r = rows.filter((a) => providers.includes(a.provider)); const bad = r.find((a) => a.status === 'error' || !!a.platform_status);
+    return { state: (bad ? 'broken' : r.length ? 'connected' : 'none') as HomeChannel['state'], account: (bad ?? r[0])?.label ?? null,
+      error: bad ? (full && bad.status === 'error' ? bad.last_error : plainConn(bad)) : null, plain: bad ? plainConn(bad) : null }; };
   const pend = (why: string) => (full ? why : '준비 중 — 그동안 게시 도우미(복사·열기)');
   const out: HomeChannel[] = [];
   for (const k of ['instagram', 'facebook', 'threads', 'youtube'] as ChannelKey[]) {
@@ -326,7 +417,7 @@ export async function homeChannels(u: SessionUser): Promise<HomeChannel[]> {
   }
   for (const k of ['naver_blog', 'kakao_channel'] as ChannelKey[]) {
     const c = PUBLISH_CHANNELS.find((x) => x.key === k)!;
-    out.push({ key: k, label: c.label, kind: 'helper', state: (sets.get(k) ?? c.on) ? 'helper' : 'none', account: null, error: null, connect: null, pending: '공식 쓰기 API 없음 — 게시 도우미(복사·열기)', signup: SIGNUP[k][0], ask: SIGNUP[k][1] });
+    out.push({ key: k, label: c.label, kind: 'helper', state: (sets.get(k) ?? c.on) ? 'helper' : 'none', account: null, error: null, plain: null, connect: null, pending: '공식 쓰기 API 없음 — 게시 도우미(복사·열기)', signup: SIGNUP[k][0], ask: SIGNUP[k][1] });
   }
   for (const p of ['naver', 'google'] as const) {
     out.push({ key: `ads_${p}`, label: AD_PROVIDERS[p], kind: 'ads', ...pick(ads, [p]), connect: p === 'naver' ? 'naver_form' : providerReady(p) ? `/api/marketing/ads/connect/${p}` : null,

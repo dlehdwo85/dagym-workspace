@@ -317,12 +317,18 @@ export function qualityCheck(body: string, brief: string, s: MktSettings, banned
 
 // ---------------- 정기 실행 ----------------
 /** 규칙 → 앞으로 14일 게시 칸(초안) 만들기 — 같은 규칙·시각은 한 번만 */
+/** 대표 12/13: 끈 채널(연결 계정 › 게시 채널 '사용 안 함')의 칸은 자동 제작하지 않음 — 다시 켜면 그때 제작 */
+export const channelOnSql = () => db()`not exists (select 1 from mkt_channel_settings cs where cs.tenant = mkt_contents.tenant and not cs.enabled
+  and cs.channel = (case when mkt_contents.channel = 'blog' then 'naver_blog' else mkt_contents.channel end))`;
 export async function planSlots(tenant: string, days = 14) {
   const sql = db(); const s = await settingsOf(tenant);
   // 먼저 만든 규칙이 먼저(아래 하루 2건 검사에서 늦게 만든 규칙의 칸이 빠짐)
   const rules = await sql<any[]>`select r.*, b.name as brand, coalesce(b.test_mode, false) as test from mkt_rules r left join mkt_brands b on b.id = r.brand_id where r.tenant = ${tenant} and r.active order by r.created_at, r.id`;
+  // 대표 12/13: 연결 계정에서 끈 채널은 새 제작 칸을 만들지 않음(직접 끈 채널만 — 설정이 없는 채널은 예전처럼)
+  const off = new Set((await sql<{ channel: string }[]>`select channel from mkt_channel_settings where tenant = ${tenant} and not enabled`).map((x) => x.channel));
   let made = 0;
   for (const r of rules) for (let k = 0; k <= days; k++) {
+    if (off.has(r.channel === 'blog' ? 'naver_blog' : r.channel)) break;
     if (s.video_pause && VIDEO_KINDS.includes(r.kind)) break; // 요청 C §3-1: 영상 자동 제작 중단 — 릴스·쇼츠·생성 영상 칸은 만들지 않음
     let date = ymd(new Date(Date.now() + k * DAY));
     if (r.interval_days) { // 대표 10/20 6): n일마다(시작일부터) — 요일 대신
@@ -1172,6 +1178,7 @@ async function produceDue(tenant: string, actorId: string | undefined, budgetMs:
     const noVideo = (await settingsOf(tenant)).video_pause; // 요청 C §3-1: 영상 자동 제작 중단(릴스·쇼츠·생성 영상 칸은 두고 만들지 않음 — 다시 켜면 그때 제작)
     const due = await db()<any[]>`select * from mkt_contents where tenant = ${tenant} and auto and status = 'draft' and produced_at is null and produce_at <= now()
       and (${!noVideo} or coalesce(kind, '') not in ('reels', 'shorts', 'video'))
+      and ${channelOnSql()}
       ${opt.sampleOnly ? db()`and (quality->>'sample' = 'true' or (rule_id is null and title like '%시안 세트%'))` : db()`and true`} -- 170차: 일시정지 중에는 시안 세트 칸만(예전 세트는 제목으로)
       and not exists (select 1 from mkt_production_requests q where q.content_id = mkt_contents.id and q.kind = 'topic' and q.status = 'open')
       order by (produce_at at time zone 'Asia/Seoul')::date, (select b.ad_priority from mkt_brands b where b.id = mkt_contents.brand_id) nulls last, produce_at limit 5`; // #245(대표 12/08 홍보 순위 1위 신규 브랜드·워크인·하이링크 > 2위 다짐·바디랩): 같은 날 칸은 브랜드 순위(마케팅 › 브랜드 '광고 순위') 먼저

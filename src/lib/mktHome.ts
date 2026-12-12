@@ -210,7 +210,7 @@ export async function nightAssistantTick() {
     // 예전엔 이 확인이 없어, 일시정지 전에 잡힌 칸(3일 안 게시)을 밤마다 3건씩 만들 수 있었다(화면 안내는 '밤사이 제작도 멈춤'이었음 — mktStatus)
     if (await autoPaused(tenant)) { out.push({ tenant, due: 0, paused: true }); continue; }
     const due = await sql<any[]>`select * from mkt_contents where tenant = ${tenant} and auto and status = 'draft' and produced_at is null and not is_test
-      and scheduled_at between now() and now() + interval '3 days' and not coalesce(quality ? 'failed', false)
+      and scheduled_at between now() and now() + interval '3 days' and not coalesce(quality ? 'failed', false) and ${(await import('./mktAuto')).channelOnSql()}
       and not exists (select 1 from mkt_production_requests q where q.content_id = mkt_contents.id and q.kind = 'topic' and q.status = 'open') order by scheduled_at limit 3`;
     out.push({ tenant, due: due.length });
     if (!due.length) continue;

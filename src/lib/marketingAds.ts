@@ -268,6 +268,9 @@ export async function syncAccount(a: Acc, days = daysBack(7)) {
     let settings: number | null = null;
     if (a.provider === 'naver') try { settings = (await (await import('./adSettingsLog')).recordNaverSettings(a, camps, snap)).wrote; } catch (e) { await logError('ads.settings_log', e).catch(() => {}); }
     await sql`update mkt_ad_accounts set status = 'active', last_sync_at = now(), last_ok_at = now(), last_error = null where id = ${a.id}`;
+    // 대표 12/13(로컬: 구글 광고 '하이링크' 계정이 11/17부터 신원 확인 미완료로 일시중지인데 '연결됨'으로만 보임): 매체 쪽 계정 상태를 따로 읽음 — 못 읽으면 그대로
+    const ps = await platformStatusOf(a, sec).catch(() => undefined);
+    if (ps !== undefined) await sql`update mkt_ad_accounts set platform_status = ${ps}, platform_status_at = now() where id = ${a.id}`;
     return { id: a.id, rows: rows.length, items, ...(settings !== null ? { settings } : {}), ...(itemError ? { itemError } : {}) };
   } catch (e: any) {
     // 로컬 12/13: 메타는 토큰 검사 결과를 붙여 원인(만료·앱 삭제·권한)을 바로 가림. last_ok_at(마지막 성공)은 그대로 둠
@@ -278,6 +281,29 @@ export async function syncAccount(a: Acc, days = daysBack(7)) {
     return { id: a.id, error: String(e?.message ?? e).slice(0, 200) };
   }
 }
+/** 매체 쪽 계정 상태: null = 정상 · 'suspended'(정지) · 'closed'(해지) · 'unpaid'(결제 문제) · 'review'(검토 중) · undefined = 못 읽음(그대로 둠).
+ *  구글: customer.status(SUSPENDED·CANCELED·CLOSED) · 메타: account_status(2 비활성·3/8/9 결제·7 검토·100/101 해지). 네이버는 읽지 않음 */
+export async function platformStatusOf(a: Acc, sec: any): Promise<string | null | undefined> {
+  if (a.provider === 'google') {
+    const access = await googleAccess(sec.refresh);
+    const r: any = await getJson(`${GADS()}/customers/${a.external_id.replace(/-/g, '')}/googleAds:search`, { method: 'POST', headers: gHeaders(access), body: JSON.stringify({ query: 'SELECT customer.status FROM customer LIMIT 1' }) });
+    const st = String(r?.results?.[0]?.customer?.status ?? '');
+    return !st ? undefined : st === 'ENABLED' ? null : st === 'SUSPENDED' ? 'suspended' : st === 'CANCELED' || st === 'CLOSED' ? 'closed' : undefined;
+  }
+  if (a.provider === 'meta') {
+    const r: any = await getJson(`${GRAPH()}/act_${a.external_id}?${new URLSearchParams({ fields: 'account_status', access_token: String(sec.token ?? '') })}`);
+    const n = Number(r?.account_status);
+    return !Number.isFinite(n) || !n ? undefined : n === 1 ? null : n === 2 ? 'suspended' : n === 7 ? 'review' : n === 100 || n === 101 ? 'closed' : [3, 8, 9].includes(n) ? 'unpaid' : undefined;
+  }
+  return undefined;
+}
+/** 고객 말: 매체 쪽 계정 상태 */
+export const PLATFORM_STATUS_LABEL: Record<string, string> = {
+  suspended: '계정 정지됨(매체에서 일시중지 — 신원·결제 확인 등) — 매체 광고 화면에서 사유를 확인해 주세요',
+  closed: '매체에서 해지된 계정입니다 — 다른 계정을 연결해 주세요',
+  unpaid: '결제 문제로 광고가 멈춤 — 매체 광고 화면 › 결제에서 확인해 주세요',
+  review: '매체가 계정을 검토 중입니다 — 끝날 때까지 광고가 나가지 않을 수 있습니다',
+};
 /** #411: 매체 잔액 읽기 — 네이버 비즈머니(GET /billing/bizmoney), Meta 는 지출 상한(spend_cap)이 있을 때 상한−지출, 구글은 API 로 선불 잔액을 읽을 수 없어 null(직접 입력) */
 export async function readBalance(a: Acc): Promise<{ balance: number; currency: string } | null> {
   const sec = a.secret_enc ? JSON.parse(decrypt(a.secret_enc)) : {};
@@ -362,8 +388,8 @@ export async function adsOverview(u: SessionUser, q: { days?: number; month?: st
   const n = [7, 14, 30, 90].includes(Number(q.days)) ? Number(q.days) : 7;
   const today = ymd(new Date());
   const from = month ? `${month}-01` : daysBack(n)[0]; const to = month ? lastDayOf(month) : today;
-  const accounts = await sql`select a.id, a.provider, a.external_id, a.label, a.status, a.last_sync_at, a.last_ok_at, a.last_error, b.name as brand from mkt_ad_accounts a left join mkt_brands b on b.id = a.brand_id
-    where a.tenant = ${t} order by a.provider, a.label`;
+  const accounts = (await sql<any[]>`select a.id, a.provider, a.external_id, a.label, a.status, a.last_sync_at, a.last_ok_at, a.last_error, a.platform_status, b.name as brand from mkt_ad_accounts a left join mkt_brands b on b.id = a.brand_id
+    where a.tenant = ${t} order by a.provider, a.label`).map((a) => ({ ...a, platform_label: a.platform_status ? PLATFORM_STATUS_LABEL[a.platform_status] ?? null : null }));
   // 221차 #531: 브랜드는 캠페인 단위(직접 지정 > 계정 브랜드 > 캠페인 이름) — 여러 브랜드가 같이 쓰는 계정도 브랜드로 나뉨
   const cb = await adCampaignBrands(sql, t); const EB = campBrandExpr(sql);
   const base = (f = from, tt = to) => sql`from mkt_ad_stats s join mkt_ad_accounts a on a.id = s.account_id ${campBrandJoin(sql, cb)} left join mkt_brands b on b.id = ${EB} where a.tenant = ${t} and s.day between ${f}::date and ${tt}::date

@@ -10,7 +10,7 @@ import { Button, ErrorBox, Field, Modal, PendingButton, Skeleton, btnCls, cx, fm
 
 const C = '#7C3AED';
 const P_COLOR: Record<string, string> = { naver: '#03C75A', google: '#4285F4', meta: '#1877F2' };
-type Acc = { id: string; provider: string; external_id: string; label: string; status: string; last_sync_at: string | null; last_ok_at?: string | null; last_error: string | null; brand: string | null };
+type Acc = { id: string; provider: string; external_id: string; label: string; status: string; last_sync_at: string | null; last_ok_at?: string | null; last_error: string | null; brand: string | null; platform_status?: string | null; platform_label?: string | null };
 type Src = 'manual' | 'account' | 'name' | null;
 type Camp = { account_id: string; provider: string; label: string; campaign_id: string; campaign_name: string; currency: string; impressions: number; clicks: number; cost: number; conversions: number;
   brand?: string | null; brand_id?: string | null; brand_source?: Src; auto_brand_id?: string | null; auto_source?: Src };
@@ -361,7 +361,8 @@ export function Connections() {
         <div className="mb-2 flex items-center gap-2"><h2 className="text-sm font-semibold">광고 계정(성과 읽기)</h2>{data.canEdit && !!data.accounts.length && <Button size="sm" variant="secondary" className="ml-auto" onClick={sync} disabled={busy} data-testid="ads-sync">{busy ? '불러오는 중…' : '다시 불러오기'}</Button>}</div>
         <ul className="divide-y divide-line text-sm">{data.accounts.map((a) => (
           <li key={a.id} className="flex flex-wrap items-center gap-2 py-2" data-testid="ads-account"><span className="size-2 rounded-full" style={{ background: P_COLOR[a.provider] }} /><span className="font-medium">{a.label}</span>
-            <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', a.status === 'error' ? 'bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-800')}>{a.status === 'error' ? '읽기 실패' : '연결됨'}</span>
+            <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', a.status === 'error' || a.platform_status ? 'bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-800')} data-testid="ads-account-state">{a.status === 'error' ? '읽기 실패' : a.platform_status === 'suspended' ? '정지됨' : a.platform_status === 'closed' ? '해지됨' : a.platform_status === 'unpaid' ? '결제 문제' : a.platform_status === 'review' ? '검토 중' : '연결됨'}</span>
+            {a.platform_label && <span className="w-full break-words text-xs text-red-700" data-testid="ads-account-platform">{a.platform_label}</span>}
             <span className="text-xs text-ink-2">{data.providers.find((p) => p.key === a.provider)?.label} · {a.external_id}{a.brand ? ` · ${a.brand}` : ''} · {a.status === 'error' ? <span data-testid="ads-account-lastok">마지막 성공 <b className="text-red-700">{a.last_ok_at ? fmtDateTime(a.last_ok_at) : '없음'}</b>{a.last_sync_at ? ` · 마지막 시도 ${fmtDateTime(a.last_sync_at)}` : ''}</span> : a.last_sync_at ? `읽은 시각 ${fmtDateTime(a.last_sync_at)}` : '아직 안 읽음'}</span>
             {a.status === 'error' && <span className="w-full break-words text-xs text-red-700" title={a.last_error ?? undefined} data-testid="ads-account-error">{plainConnErr(a.last_error)}</span>}
             {data.canEdit && <Button size="sm" variant="secondary" className="ml-auto" onClick={() => remove(a)}>끊기</Button>}</li>))}
@@ -391,11 +392,64 @@ export function Connections() {
   );
 }
 
-type Ch = { key: string; label: string; note: string; kind: string; enabled: boolean; connectable: boolean; ready: boolean; mode: 'helper' | 'auto' | 'later';
+type Ch = { key: string; label: string; note: string; kind: string; enabled: boolean; connectable: boolean; ready: boolean; mode: 'helper' | 'auto' | 'later'; badge?: 'auto' | 'helper' | 'pending'; hint?: string;
   accounts: { id: string; provider: string; label: string; status: string; lastError: string | null; warnings: string[]; brandId: string | null; brand: string | null; shared: boolean;
     leads: { scopes: boolean; on: boolean; subscribed: boolean; webhookAt: string | null; error: string | null } | null }[] };
-type ChData = { canEdit: boolean; metaDevMode: boolean; channels: Ch[]; tech: { metaCallback: string; metaAdsCallback: string; metaDeletion: string; metaScopes: string[]; metaReady: boolean; metaLive: boolean; metaWebhook: string; metaWebhookToken: boolean; leadScopes: string[] } | null };
+type PlatformRow = { key: string; label: string; env: { name: string; set: boolean }[]; live: boolean; publishLive: boolean; callback: string; next: string };
+type ChData = { canEdit: boolean; metaDevMode: boolean; channels: Ch[]; links?: { brandId: string; channel: string; url: string }[]; tech: { platform?: PlatformRow[]; metaCallback: string; metaAdsCallback: string; metaDeletion: string; metaScopes: string[]; metaReady: boolean; metaLive: boolean; metaWebhook: string; metaWebhookToken: boolean; leadScopes: string[] } | null };
 const CONNECT_URL: Record<string, string> = { meta: '/api/marketing/publish/connect/meta', threads: '/api/marketing/publish/connect/threads', google: '/api/marketing/publish/connect/youtube' };
+
+const HELPER_LINK: Record<string, { label: string; ph: string }> = {
+  naver_blog: { label: '블로그 주소', ph: 'https://blog.naver.com/아이디' },
+  kakao_channel: { label: '채널 주소', ph: 'https://pf.kakao.com/_xxxxx' },
+  naver_place: { label: '플레이스 주소 또는 업체 번호', ph: 'https://m.place.naver.com/place/1234567 또는 1234567' },
+};
+/** 대표 12/13: 게시 도우미 채널의 브랜드별 주소 — 고객이 입력. 게시 도우미 [내 채널 열기]·[게시 확인] 주소 검사(그 채널 글인지)에 씀 */
+function ChannelLinks({ channel, links, brands, canEdit, onSaved }: { channel: string; links: { brandId: string; channel: string; url: string }[]; brands: { id: string; name: string }[]; canEdit: boolean; onSaved: () => void }) {
+  const [edit, setEdit] = useState<Record<string, string>>({}); const [busy, setBusy] = useState<string | null>(null);
+  const spec = HELPER_LINK[channel];
+  if (!brands.length) return null;
+  async function save(brandId: string, url: string | null) {
+    setBusy(brandId);
+    try { const r = await api<{ url: string | null }>('/api/marketing/publish/links', { method: 'PUT', body: { brandId, channel, url } }); toast.ok(r.url ? `저장했습니다 — ${r.url}` : '지웠습니다'); setEdit((e) => { const n = { ...e }; delete n[brandId]; return n; }); onSaved(); }
+    catch (e: any) { toast.error(e.message); } finally { setBusy(null); }
+  }
+  return (
+    <div className="mt-1 space-y-1 rounded-input bg-slate-50 px-2 py-1.5 text-xs" data-testid="channel-links" data-channel={channel}>
+      <p className="text-[11px] text-ink-3">브랜드별 {spec.label} — 게시 도우미의 [내 채널 열기]와 [게시 확인] 주소 검사에 씁니다</p>
+      {brands.map((b) => { const cur = links.find((l) => l.brandId === b.id && l.channel === channel)?.url ?? ''; const v = edit[b.id] ?? cur;
+        return <div key={b.id} className="flex flex-wrap items-center gap-1.5" data-testid="channel-link" data-brand={b.name}>
+          <span className="w-24 shrink-0 truncate font-medium">{b.name}</span>
+          {canEdit ? <>
+            <input className={cx(inputCls, 'h-7 min-w-0 flex-1 py-0 text-xs')} value={v} placeholder={spec.ph} onChange={(e) => setEdit((x) => ({ ...x, [b.id]: e.target.value }))} aria-label={`${b.name} ${spec.label}`} data-testid="channel-link-input" />
+            <Button size="sm" variant="secondary" disabled={busy === b.id || v.trim() === cur || !v.trim()} onClick={() => save(b.id, v)} data-testid="channel-link-save">저장</Button>
+            {cur && <Button size="sm" variant="secondary" disabled={busy === b.id} onClick={() => save(b.id, null)}>지우기</Button>}
+          </> : cur ? <a href={cur} target="_blank" rel="noopener" className="break-all underline">{cur}</a> : <span className="text-ink-3">없음</span>}
+        </div>; })}
+    </div>
+  );
+}
+
+/** 대표 12/13: '처음 시작' 순서 — 채널 켜기·연결 → 계정 브랜드 지정 → 시험 게시. 고객 회사가 혼자 따라 할 수 있게 */
+function StartSteps({ data }: { data: ChData }) {
+  const on = data.channels.filter((c) => c.enabled);
+  const accs = on.flatMap((c) => c.accounts);
+  const s1 = on.some((c) => c.accounts.length > 0 || (data.links ?? []).some((l) => l.channel === c.key));
+  const s2 = accs.length > 0 && accs.every((a) => a.shared || a.brandId);
+  const steps = [
+    { done: s1, t: '채널 켜기·연결', d: '쓰는 채널만 켜고, [연결]이 열린 채널은 연결합니다. 블로그·카카오 채널·플레이스는 브랜드별 주소를 넣습니다. 광고는 아래 광고 계정에서 네이버는 키 입력, 구글·메타는 [연결].' },
+    { done: s2, t: '계정마다 브랜드 지정', d: '연결한 계정(광고 계정 포함)에 브랜드 또는 공용을 고릅니다. 지정 전에는 게시·집계 대상에서 빠집니다.' },
+    { done: false, t: '시험 게시', d: '콘텐츠 하나를 승인한 뒤 [지금 게시](연결 채널) 또는 게시 도우미로 올리고, 올린 글 주소를 붙여 [게시 확인]을 누릅니다.' },
+  ];
+  return (
+    <details className="mt-2 rounded-input border border-line p-2 text-xs text-ink-2" data-testid="publish-start" open={!s1 || !s2}>
+      <summary className="cursor-pointer font-medium text-ink">처음 시작 — 3단계</summary>
+      <ol className="mt-1 space-y-1">{steps.map((x, i) => <li key={i} className="flex gap-2" data-testid="publish-start-step" data-done={x.done ? '1' : '0'}>
+        <span className={cx('mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold', x.done ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-ink-2')}>{x.done ? '✓' : i + 1}</span>
+        <span><b className="text-ink">{x.t}</b> — {x.d}</span></li>)}</ol>
+    </details>
+  );
+}
 
 /**
  * ⑤-2 게시 채널(대표 결정 10/19: 모든 채널 직접 연동, 구독형 미사용). 채널마다 켜기/끄기 + [연결] 하나.
@@ -424,12 +478,14 @@ function PublishChannels() {
     <section className="rounded-card border border-line bg-white p-3 shadow-card" data-testid="publish-channels">
       <h2 className="text-sm font-semibold">게시 채널</h2>
       <p className="mt-0.5 text-[11px] text-ink-3">쓰는 채널만 켜 두세요. 연결한 채널은 승인된 글을 <b>워크인 서버가 게시</b>합니다(콘텐츠 상세 [지금 게시] 또는 자동 제작 설정 “자동 게시”). 연결 전에는 <b>게시 도우미</b>(글 복사·사진 내려받기·앱 열기 → 올린 뒤 주소 붙여 [게시 확인])로 올립니다. 연결해 두면 플랫폼 심사가 끝나는 대로 워크인에서 바로 게시됩니다.</p>
+      <StartSteps data={data} />
       <ul className="mt-2 divide-y divide-line text-sm">{data.channels.map((c) => (
         <li key={c.key} className={cx('py-2', !c.enabled && 'opacity-60')} data-testid="publish-channel" data-channel={c.key}>
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{c.label}</span>
-            <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', !c.enabled ? 'bg-slate-100 text-ink-3' : c.mode === 'auto' ? 'bg-violet-50 text-violet-800' : c.mode === 'later' ? 'bg-slate-100 text-ink-2' : 'bg-emerald-50 text-emerald-800')} data-testid="publish-channel-mode">
-              {!c.enabled ? '꺼짐' : c.mode === 'auto' ? '자동 게시' : c.mode === 'later' ? '준비 중' : '게시 도우미'}</span>
+            {/* 대표 12/13: 상태 뱃지 3가지 — 자동 게시 / 게시 도우미(사람이 올림) / 플랫폼 준비 중(켜면 도우미로 운영) */}
+            <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', !c.enabled ? 'bg-slate-100 text-ink-3' : (c.badge ?? c.mode) === 'auto' ? 'bg-violet-50 text-violet-800' : (c.badge === 'pending' || c.mode === 'later') ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800')} data-testid="publish-channel-mode" title={c.hint}>
+              {!c.enabled ? '꺼짐' : (c.badge ?? c.mode) === 'auto' ? '자동 게시' : c.badge === 'pending' || c.mode === 'later' ? '플랫폼 준비 중(켜면 게시 도우미)' : '게시 도우미(사람이 올림)'}</span>
             {c.accounts.length > 0 && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800">연결됨 {c.accounts.length}</span>}
             <span className="ml-auto flex items-center gap-2">
               {data.canEdit && c.enabled && c.connectable && (c.ready && CONNECT_URL[c.kind]
@@ -442,7 +498,8 @@ function PublishChannels() {
                 <input type="checkbox" className="size-4 accent-brand-600" checked={c.enabled} onChange={() => toggle(c)} aria-label={`${c.label} 사용`} data-testid="publish-channel-toggle" />{c.enabled ? '사용 중' : '사용 안 함'}</label>}
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-ink-3">{c.note}</p>
+          <p className="mt-0.5 text-xs text-ink-3">{c.note}{c.enabled && c.hint ? <span className="block text-ink-2" data-testid="publish-channel-hint">{c.hint}</span> : null}</p>
+          {c.enabled && HELPER_LINK[c.key] && <ChannelLinks channel={c.key} links={data.links ?? []} brands={brands.data?.brands ?? []} canEdit={data.canEdit} onSaved={reload} />}
           {c.accounts.map((a) => (
             <div key={a.id} className="mt-1 rounded-input bg-slate-50 px-2 py-1 text-xs" data-testid="publish-account">
               <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{a.label}</span>{a.status === 'error' && <span className="text-red-700" title={a.lastError ?? undefined} data-testid="publish-account-error">{plainConnErr(a.lastError)}</span>}
@@ -469,7 +526,11 @@ function PublishChannels() {
           <p className="mt-1 text-ink-3">연결한 뒤 안 된 항목이 있으면 그 항목만 이곳에 안내합니다.</p></details>
       )}
       {data.tech && (
-        <details className="mt-2 rounded-input bg-slate-50 p-2 text-[11px] text-ink-2" data-testid="publish-tech"><summary className="cursor-pointer font-medium">플랫폼 관리자: Meta 앱 설정 값</summary>
+        <details className="mt-2 rounded-input bg-slate-50 p-2 text-[11px] text-ink-2" data-testid="publish-tech"><summary className="cursor-pointer font-medium">플랫폼 관리자: 채널별 플랫폼 준비 상태 · Meta 앱 설정 값</summary>
+          {!!data.tech.platform?.length && <div className="mt-1 overflow-x-auto"><table className="w-full min-w-[560px] text-left" data-testid="platform-readiness"><thead><tr className="text-ink-3"><th className="py-0.5 pr-2 font-medium">채널</th><th className="pr-2 font-medium">환경 값</th><th className="pr-2 font-medium">라이브</th><th className="pr-2 font-medium">콜백 주소</th><th className="font-medium">다음 할 일</th></tr></thead>
+            <tbody>{data.tech.platform.map((r) => <tr key={r.key} className="border-t border-line align-top" data-testid="platform-row" data-key={r.key}><td className="py-0.5 pr-2 font-medium">{r.label}</td>
+              <td className="pr-2">{r.env.map((e) => <span key={e.name} className={cx('mr-1 inline-block rounded px-1', e.set ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800')}>{e.name} {e.set ? '있음' : '없음'}</span>)}</td>
+              <td className="pr-2">{r.live ? '예' : '아니오'}{r.publishLive ? ' · 자동 게시 켜짐' : ''}</td><td className="pr-2"><code className="select-all break-all rounded bg-white px-1">{r.callback}</code></td><td>{r.next}</td></tr>)}</tbody></table></div>}
           <ul className="mt-1 space-y-0.5">
             <li>상태: 앱 ID {data.tech.metaReady ? '있음' : '없음(META_APP_ID/SECRET 넣으면 [연결] 열림)'} · 자동 게시 {data.tech.metaLive ? '켜짐' : '꺼짐(앱 심사 통과 후 META_PUBLISH_LIVE=1)'}</li>
             <li data-testid="publish-tech-oauth">유효한 OAuth 리디렉션 URI(두 주소 모두 등록) — 게시·리드 광고 <code className="select-all break-all rounded bg-white px-1">{data.tech.metaCallback}</code> · 광고 계정 <code className="select-all break-all rounded bg-white px-1">{data.tech.metaAdsCallback}</code></li>

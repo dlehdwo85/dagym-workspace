@@ -170,6 +170,17 @@ export async function marketing({ owner, BASE, sql, SHOTS }) {
   await owner.getByTestId('ads-callbacks-meta').getByText(/\/api\/marketing\/publish\/callback\/meta/).waitFor({ state: 'attached' }); // 로컬 10/23 #448: Meta OAuth 리디렉션 URI 두 개 다
   for (const re of [/\/api\/marketing\/publish\/callback\/meta/, /\/api\/marketing\/ads\/callback\/meta/]) await owner.getByTestId('publish-tech-oauth').getByText(re).waitFor({ state: 'attached' });
   await owner.getByTestId('publish-tech').getByText(/\/api\/marketing\/publish\/meta\/data-deletion/).waitFor({ state: 'attached' });
+  // 대표 12/13: 처음 시작 3단계 · 플랫폼 준비 상태 표(슈퍼관리자) · 게시 도우미 채널 브랜드별 주소
+  assert.equal(await owner.getByTestId('publish-start-step').count(), 3);
+  await owner.getByTestId('platform-readiness').locator('[data-key="meta"]').waitFor({ state: 'attached' });
+  const blogLinks = owner.getByTestId('channel-links').and(owner.locator('[data-channel="naver_blog"]'));
+  if (await blogLinks.count()) {
+    const row = blogLinks.getByTestId('channel-link').first();
+    await row.getByTestId('channel-link-input').fill('blog.naver.com/e2e_blog');
+    await row.getByTestId('channel-link-save').click();
+    await owner.getByText('저장했습니다 — https://blog.naver.com/e2e_blog').waitFor();
+    assert.equal(await row.getByTestId('channel-link-input').inputValue(), 'https://blog.naver.com/e2e_blog');
+  }
   const thRow = owner.getByTestId('publish-channel').and(owner.locator('[data-channel="threads"]'));
   await thRow.getByTestId('publish-channel-mode').filter({ hasText: '꺼짐' }).waitFor();
   await thRow.getByTestId('publish-channel-toggle').check();

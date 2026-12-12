@@ -254,7 +254,7 @@ export function MarketingHome() {
         <button type="button" onClick={() => setCfg(true)} className="inline-flex items-center gap-1 rounded-input px-2 py-1 text-xs text-ink-2 hover:bg-slate-100" aria-label="홈 카드 구성" data-testid="mkt-home-config"><Settings2 className="size-4" />카드 구성</button></div>
       {broken.map((c) => (
         <div key={c.key} className="flex flex-wrap items-center gap-2 rounded-card border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="mkt-broken-banner">
-          <span className="min-w-0 flex-1"><b>{c.label}</b> 연결이 끊겼습니다{c.account ? ` (${c.account})` : ''}</span>
+          <span className="min-w-0 flex-1"><b>{c.label}</b>{c.account ? ` (${c.account})` : ''} — <span data-testid="mkt-broken-reason">{c.plain ?? '연결이 끊겼습니다'}</span></span>
           {data.canEdit && <ConnectButton ch={c} onNaver={() => setNaver(true)} label="다시 연결" />}
         </div>))}
       {started ? <MktStartNext r={started} onClose={() => { setStarted(null); setNextClosed(true); }} />

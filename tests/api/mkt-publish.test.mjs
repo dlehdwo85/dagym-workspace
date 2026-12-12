@@ -7,7 +7,7 @@ import { BASE, bootstrap, resetDb, startServer, testDb, tick } from '../helpers.
 
 const PORT = 3227;
 let srv, ctx, sql, fake, calls = [], seq = 0, failPublish = false, hangPublish = false, recent = [], deletedPosts = new Set();
-let thMe = { id: 'th-9', username: 'dagym_threads' }; // #445 다른 스레드 계정 연결 시험용
+let thMe = { id: 'th-9', username: 'dagym_threads' }, ytPrivate = false; // #445 다른 스레드 계정 연결 시험용
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
 before(async () => {
   fake = http.createServer(async (req, res) => {
@@ -43,7 +43,7 @@ before(async () => {
     if (p === '/goauth/token') { const b = Object.fromEntries(new URLSearchParams(body)); return send(200, { access_token: `yt-access-${++seq}`, refresh_token: b.grant_type === 'authorization_code' ? 'yt-refresh' : undefined, expires_in: 3600, scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly' }); }
     if (p === '/yt/channels') return send(200, { items: [{ id: 'UC-dagym', snippet: { title: '다짐 TV' } }] });
     if (req.method === 'POST' && p === '/ytupload/videos') return send(200, {}, { location: `http://localhost:${PORT}/ytupload/session-${++seq}` });
-    if (req.method === 'PUT' && p.startsWith('/ytupload/session-')) return send(200, { id: `vid-${++seq}` });
+    if (req.method === 'PUT' && p.startsWith('/ytupload/session-')) return send(200, { id: `vid-${++seq}`, status: { privacyStatus: ytPrivate ? 'private' : 'public' } }); // 감사 전 프로젝트 = 비공개로 바뀜
     send(404, { error: { message: `nope ${req.method} ${p}` } });
   }).listen(PORT);
   await resetDb();
@@ -199,6 +199,16 @@ test('유튜브: 영상 재개 업로드(토큰 refresh → 세션 → PUT) → 
   assert.ok(calls.find((c) => c.path === '/goauth/token' && c.body.includes('refresh_token')), 'refresh 로 새 토큰');
   const up = calls.find((c) => c.path === '/ytupload/videos'); assert.ok(up && JSON.parse(up.body).snippet.title.includes('#Shorts'));
   assert.ok(calls.find((c) => c.method === 'PUT' && c.path.startsWith('/ytupload/session-')), '영상 PUT');
+  assert.equal(r.ran[0].note, undefined, '공개로 올라가면 안내 없음');
+  // 로컬 12/13: 감사 전 구글 프로젝트 → 유튜브가 비공개로 바꿈 = 오류 아님, '감사 전: 비공개로 올라감' 안내
+  ytPrivate = true;
+  const pid = await approved({ channel: 'youtube', kind: 'shorts', mediaIds: [P.vid], title: '감사 전 쇼츠' });
+  const rp = await ctx.owner.ok('POST', `/api/marketing/contents/${pid}/publish/server`, {});
+  ytPrivate = false;
+  assert.equal(rp.ran[0].status, 'done'); assert.match(rp.ran[0].note, /유튜브 감사 전: 비공개로 올라감/);
+  const det = await ctx.owner.ok('GET', `/api/marketing/contents/${pid}`);
+  assert.match(det.publishJobs[0].note, /비공개로 올라감/); assert.equal(det.publishJobs[0].last_error, null);
+  assert.equal((await sql`select count(*)::int n from notifications where title like '게시 완료%' and body like '%비공개로 올라감%'`)[0].n > 0, true, '완료 알림에도 안내');
   const bad = await approved({ channel: 'youtube', mediaIds: [P.img], title: '영상 없음' });
   const r2 = await ctx.owner.ok('POST', `/api/marketing/contents/${bad}/publish/server`, {});
   assert.equal(r2.ran[0].status, 'failed'); assert.match(r2.ran[0].error, /영상 파일/);
