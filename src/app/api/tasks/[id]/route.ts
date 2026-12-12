@@ -5,16 +5,19 @@ import { dispatchPending } from '@/lib/push';
 import { syncTaskBlocksSoon } from '@/lib/google/hooks';
 import { remindersChanged } from '@/lib/push';
 import { affectedByEvent, affectedByTask } from '@/lib/reminders';
+import { db } from '@/lib/db';
+import { taskStamp } from '@/lib/taskBatch';
 import { deletePickedEvents, deletePlan, pickEvents, picksFrom, syncCalendars } from '@/lib/taskEventDelete';
 
 export const GET = handler<{ id: string }>(async ({ user, params }) => {
+  const stamp = await taskStamp(db(), params.id).catch(() => null); // #794: 상세를 읽기 '전' 바뀜 표시 — 그 뒤 바뀐 것은 다음 차례에 다시 읽음(권한은 아래 상세에서, 실패하면 값 안 줌)
   const d = await getTaskDetail(user, params.id);
   // V12 6번: 담당자가 업무를 열면 자동으로 "확인 완료" + 요청자 알림
   if ((d.task as any).assignee_id === user.id && !(d.task as any).assignee_ack_at && await markAcked(user, params.id)) {
     (d.task as any).assignee_ack_at = new Date().toISOString();
     after(() => dispatchPending().catch(() => {}));
   }
-  return d;
+  return { ...d, stamp };
 });
 
 export const PATCH = handler<{ id: string }>(async ({ req, user, params }) => {

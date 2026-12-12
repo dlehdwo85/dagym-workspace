@@ -44,6 +44,8 @@ export async function batch794({ staff, ctx, sql, BASE, SHOTS }) {
   await mate.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await staff.screenshot({ path: `${SHOTS}/261-batch-share-attach.png` });
   // 열어 둔 화면: 박직원이 새 댓글 → 15초 안에 보임(새로 고침 없이)
+  // CI 12/12: 연 지 2.5초 안에 달린 댓글도 보여야 함 — 예전엔 열고 2.5초 뒤 처음 물은 값을 기준으로 삼아 그 사이 댓글을 끝내 못 봄(이제 기준 = 상세 응답의 stamp)
+  assert.equal(await staff.evaluate(() => document.visibilityState), 'visible', '보고 있는 화면');
   await b.ok('POST', `/api/tasks/${B}/comments`, { body: 'E2E 실시간 확인 댓글' });
   await staff.getByText('E2E 실시간 확인 댓글').waitFor({ timeout: 25_000 });
   await staff.getByText('E2E 실시간 확인 댓글').evaluate((el) => el.scrollIntoView({ block: 'center' }));

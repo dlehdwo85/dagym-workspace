@@ -149,12 +149,13 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
         stamp.current = r.stamp;
       } catch { /* 오프라인·권한 — 다음 차례에 */ }
     };
-    const first = setTimeout(tick, 2500); // #292 처음 한 번은 상세를 다 받은 뒤에(열 때 몰리는 요청 나눔)
+    // CI 12/12: 기준은 상세 응답의 stamp(아래 효과) — 예전처럼 열고 2.5초 뒤 처음 물어 기준을 잡으면 그 사이 달린 댓글을 끝내 못 봄
     const h = setInterval(tick, 15_000);
     const onVis = () => { if (document.visibilityState === 'visible') tick(); };
     document.addEventListener('visibilitychange', onVis);
-    return () => { alive = false; clearTimeout(first); clearInterval(h); document.removeEventListener('visibilitychange', onVis); };
+    return () => { alive = false; clearInterval(h); document.removeEventListener('visibilitychange', onVis); };
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (data?.stamp) stamp.current = data.stamp; }, [data?.stamp]);
 
   // 저장 버튼 없이 자동 기록 (WORKIN_AUTOSAVE): 제목은 칸을 벗어나거나 Enter, 설명은 입력을 멈춘 3초 뒤(#293 2차, 예전 1초)·칸을 벗어날 때
   // #293 2차(대표 12/12 직원 영상 '설명 글자가 5~7초 뒤에 써짐'): 글자는 설명 칸(DescEditor)만 다시 그리고, 자동 저장 뒤에는

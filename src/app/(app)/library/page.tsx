@@ -252,6 +252,8 @@ export default function LibraryPage() {
   // #179 올릴 곳 = 지금 보고 있는 뿌리·폴더(따로 고르지 않음) — 새 폴더·이름 바꾸기·새 문서도 지금 뿌리. 검색 결과(여러 뿌리가 섞임)에서 옮기면 자료마다 제 뿌리 안에서 폴더만 바뀜
   const destOf = (v: string) => (v.startsWith('team:') ? { scope: 'team' as const, teamId: v.slice(5) } : v === 'mine' ? { scope: 'mine' as const } : {});
   const scopeBody = rootsOn ? destOf(curRoot) : {};
+  // CI 12/12: 본사 단위가 있으면 서버는 '자리를 안 정한' 새 파일을 본사로 보냄(#251) — 회사 전체를 보고 올리는(쓸 수 있는) 대표·관리자는 '올라갈 곳: 회사 전체' 그대로 가게 명시
+  const newBody = rootsOn && curRoot === 'company' && rootInfo?.write ? { scope: 'company' as const } : scopeBody;
   // #191·#197 다른 뿌리로 옮기기(폴더 통째로·회사 공통 전체·고른 자료) — 대표·관리자, 회사 공통·부서·팀 뿌리에서, 옮길 다른 뿌리가 있을 때
   const manage = !!data?.manage; // #221(대표 12/05): '올리기'는 파일 올리기만 — 폴더 만들기·옮기기·이름 바꾸기·새 문서·AI 정리 확인은 '자료 정리'
   const tidy = manage || (curRoot === 'mine' && !query); // 내 파일(나만 보는 곳)은 자기 정리
@@ -340,7 +342,7 @@ export default function LibraryPage() {
       }
       setBusy(`${list.length > 1 ? `${n + 1}/${list.length} ` : ''}${file.name} 올리는 중…`);
       try {
-        const meta = { fileName: file.name, mimeType: file.type || 'application/octet-stream', size: file.size, folder: to, contentHash: await fileHash(file), space: libSpace === 'all' ? 'work' : libSpace, ...scopeBody };
+        const meta = { fileName: file.name, mimeType: file.type || 'application/octet-stream', size: file.size, folder: to, contentHash: await fileHash(file), space: libSpace === 'all' ? 'work' : libSpace, ...newBody };
         let skipped = false;
         const r = await api('/api/library', { body: meta }).catch(async (e: any) => {
           if (e.code === 'duplicate' && tree) { skipped = true; return null; } // #284 폴더째: 같은 내용 파일은 묻지 않고 건너뜀
@@ -433,7 +435,7 @@ export default function LibraryPage() {
       if (dlg.kind === 'new') { const p = cur ? `${cur}/${v}` : v; await api('/api/library/folders', { body: { path: p, ...scopeBody } }); setCur(p); }
       if (dlg.kind === 'rename') { const to = parentOf(cur) ? `${parentOf(cur)}/${v}` : v; const r = await api('/api/library/folders', { method: 'PATCH', body: { from: cur, to, ...scopeBody } }); setCur(to); toast.ok(`이름을 바꿨습니다 (자료 ${r.moved}개)`); }
       if (dlg.kind === 'move') await move([...sel], v);
-      if (dlg.kind === 'doc') { const r = await api('/api/library/docs', { body: { title: dlg.value.trim(), folder: cur, space: libSpace === 'all' ? 'work' : libSpace, ...scopeBody } }); setDlg(null); router.push(r.link); return; }
+      if (dlg.kind === 'doc') { const r = await api('/api/library/docs', { body: { title: dlg.value.trim(), folder: cur, space: libSpace === 'all' ? 'work' : libSpace, ...newBody } }); setDlg(null); router.push(r.link); return; }
       setDlg(null); reload();
     } catch (er: any) { toast.error(er.message); }
   }

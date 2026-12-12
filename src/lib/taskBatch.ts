@@ -85,3 +85,19 @@ export async function notifyTaskFile(sql: Sql, u: SessionUser, taskId: string, n
       link: `/tasks/${tid}#attach-section`, entityType: 'task', entityId: tid, actorId: u.id, dedupeKey: `task_file:${key}`, meta: { kind: 'attachment', fromTask: taskId } });
   }
 }
+
+/**
+ * 대표 #794: 열어 둔 업무 상세의 가벼운 '바뀜 표시'(댓글·반응·첨부·체크리스트·업무 수정, 같이 받은 업무 포함).
+ * CI 12/12: 상세 응답에도 같은 값을 실어 화면이 '받은 내용 기준'으로 비교 — 열고 2.5초 안에 달린 댓글을 놓치던 것 막음. 권한 확인은 부르는 쪽에서.
+ */
+export async function taskStamp(sql: Sql, taskId: string): Promise<string> {
+  const ids = [taskId, ...(await batchMateIds(sql, taskId))];
+  const [r] = await sql<{ s: string }[]>`select md5(concat_ws('|',
+      (select concat(count(*), max(greatest(c.created_at, c.edited_at, c.deleted_at))) from comments c where c.task_id = any(${ids}::uuid[])),
+      (select concat(count(*), max(r.created_at)) from comment_reactions r join comments c on c.id = r.comment_id where c.task_id = any(${ids}::uuid[])),
+      (select concat(count(*), max(greatest(a.created_at, a.updated_at))) from attachments a where a.task_id = any(${ids}::uuid[]) and a.deleted_at is null and a.upload_status = 'ready'),
+      (select concat(count(*), sum(case when ci.done then 1 else 0 end), max(ci.done_at), md5(string_agg(ci.text, ',' order by ci.id))) from task_checklist_items ci where ci.task_id = any(${ids}::uuid[])),
+      (select string_agg(concat(t.id, t.version, t.status), ',' order by t.id) from tasks t where t.id = any(${ids}::uuid[]))
+    )) as s`;
+  return r.s;
+}

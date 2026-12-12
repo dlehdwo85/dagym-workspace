@@ -32,6 +32,7 @@ describe('각자 1건씩 묶음 공유', () => {
 
   test('댓글: B 업무 댓글이 A 상세에 한 흐름(시간순)으로 · A 담당에게 자기 업무 링크로 알림 · 답글·반응은 A 에서 · 남의 댓글 수정 403', async () => {
     const stamp0 = (await ctx.staffA.client.ok('GET', `/api/tasks/${A}/stamp`)).stamp;
+    assert.equal((await ctx.staffA.client.ok('GET', `/api/tasks/${A}`)).stamp, stamp0, 'CI 12/12: 상세 응답에도 같은 바뀜 표시(화면은 받은 내용 기준으로 비교)');
     await ctx.staffA.client.ok('POST', `/api/tasks/${A}/comments`, { body: 'A: 강남점 점검 시작합니다' });
     const cB = (await ctx.staffB.client.ok('POST', `/api/tasks/${B}/comments`, { body: 'B: 판교 점검표 양식 어디 있나요?' })).id;
     const dA = await ctx.staffA.client.ok('GET', `/api/tasks/${A}`);

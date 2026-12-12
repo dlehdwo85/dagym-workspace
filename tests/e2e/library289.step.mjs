@@ -21,6 +21,10 @@ export async function library289({ owner, sql, BASE, FAKE, SHOTS }) {
   await writeFile(path.join(top, 'E2E289 notes.xml'), '<n/>');
 
   await owner.setViewportSize({ width: 1366, height: 900 });
+  // CI 12/12: 본사 단위가 있는 회사(전체 실행에서는 앞 단계가 본사를 만듦)에서도 '올라갈 곳: 회사 전체'면 회사 전체로 올라가야 함 — 여기서 본사를 갖춰 혼자 돌려도 같은 조건
+  const [hq0] = await sql`select id from teams where tenant = 'default' and kind = 'hq' and not archived`;
+  const hqMade = hq0 ? null : (await sql`insert into teams (tenant, name, kind) values ('default', 'E2E본사289', 'hq') returning id`)[0].id;
+  try {
   await ctl({ anthropicReset: true, anthropicQueue: [stay(), stay(), stay()] });
   await owner.goto(BASE + '/library?root=company'); // CI 전체 실행: 앞 단계가 기억시킨 뿌리(내 파일·팀) 대신 회사 전체로
   await owner.locator('[data-testid="library-list"], [data-testid="library-empty"]').first().waitFor();
@@ -40,6 +44,7 @@ export async function library289({ owner, sql, BASE, FAKE, SHOTS }) {
   assert.match(txt, /3개 올림/, txt); assert.match(txt, /6개 뺌\(프로그램·시스템 파일\)/, txt);
   const got = (await sql`select file_name from library_files where file_name like 'E2E289 %' and deleted_at is null order by 1`).map((r) => r.file_name);
   assert.deepEqual(got, ['E2E289 memo.txt', 'E2E289 notes.xml', 'E2E289 report.txt'], '문서만 올라감(문서 옆 .xml 포함)');
+  assert.deepEqual((await sql`select distinct scope from library_files where file_name like 'E2E289 %' and deleted_at is null`).map((r) => r.scope), ['company'], '회사 전체를 보고 올리면 회사 전체(본사가 있어도)');
 
   // 모두 올리기를 고르면 프로그램 파일도 올라가되 AI 정리 안 함(organize_status skipped)
   await owner.getByTestId('library-tree-result').locator('button').click();
@@ -88,7 +93,10 @@ export async function library289({ owner, sql, BASE, FAKE, SHOTS }) {
   assert.equal((await sql`select count(*)::int n from library_files where file_name like 'E2E289 stop%' and deleted_at is null and upload_status = 'ready'`)[0].n, 1);
   await owner.screenshot({ path: `${SHOTS}/289-upload-stopped.png` });
 
-  await sql`update library_files set deleted_at = now() where file_name like 'E2E289 %' and deleted_at is null`;
-  await ctl({ anthropicReset: true });
-  await rm(root, { recursive: true, force: true });
+  } finally {
+    await sql`update library_files set deleted_at = now() where file_name like 'E2E289 %' and deleted_at is null`;
+    if (hqMade) await sql`update teams set archived = true where id = ${hqMade}`;
+    await ctl({ anthropicReset: true });
+    await rm(root, { recursive: true, force: true });
+  }
 }
