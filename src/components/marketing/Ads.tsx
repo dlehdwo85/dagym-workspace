@@ -14,7 +14,7 @@ type Acc = { id: string; provider: string; external_id: string; label: string; s
 type Src = 'manual' | 'account' | 'name' | null;
 type Camp = { account_id: string; provider: string; label: string; campaign_id: string; campaign_name: string; currency: string; impressions: number; clicks: number; cost: number; conversions: number;
   brand?: string | null; brand_id?: string | null; brand_source?: Src; auto_brand_id?: string | null; auto_source?: Src };
-type Balance = { id: string; provider: string; label: string; balance: number; currency: string; source: 'manual' | 'api'; checked_at: string; pace: number; days: number | null; level: 'ok' | 'warn' | 'action'; link: string; how: string; guard?: boolean; stale?: boolean };
+type Balance = { id: string; provider: string; label: string; note?: string | null; balance: number; currency: string; source: 'manual' | 'api'; checked_at: string; pace: number; days: number | null; level: 'ok' | 'warn' | 'action'; link: string; how: string; guard?: boolean; stale?: boolean };
 type Item = { provider: string; label: string; brand: string | null; item_id: string; item_name: string; campaign_name: string; adgroup_name: string; currency: string; impressions: number; clicks: number; cost: number; conversions: number };
 type Data = { days: number; accounts: Acc[]; balances?: Balance[]; lowBalanceKrw?: number; totals: { impressions: number; clicks: number; cost: number; conversions: number }; campaigns: Camp[]; keywords?: Item[]; creatives?: Item[];
   daily: { day: string; clicks: number; cost: number; conversions: number }[]; providers: { key: string; label: string; ready: boolean }[]; canEdit: boolean; callbacks: { meta: string; google: string; metaPublish?: string } | null };
@@ -349,7 +349,9 @@ export function Connections() {
   const [busy, setBusy] = useState(false);
   const { data, error, reload } = useApi<Data>('/api/marketing/ads?days=7');
   const msg = connectMsg(sp);
-  async function sync() { setBusy(true); try { const r = await api<{ results: { error?: string }[] }>('/api/marketing/ads/sync', { body: {} }); const bad = r.results.filter((x) => x.error).length; bad ? toast.error(`${bad}개 계정을 읽지 못했습니다`) : toast.ok('최근 7일 성과를 다시 불러왔습니다'); reload(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } }
+  async function sync() { setBusy(true); try { const r = await api<{ results: { error?: string }[]; balances?: { read: number; failed: { label: string; reason: string }[] } }>('/api/marketing/ads/sync', { body: {} }); const bad = r.results.filter((x) => x.error).length; bad ? toast.error(`${bad}개 계정을 읽지 못했습니다`) : toast.ok('최근 7일 성과를 다시 불러왔습니다');
+    // 로컬 12/13: 잔액도 함께 읽음 — 못 읽은 잔액은 까닭을 알림(매체 잔액 줄에도 남음)
+    for (const f of r.balances?.failed ?? []) toast.info(`잔액 못 읽음${f.label ? ` · ${f.label}` : ''}: ${f.reason}`); reload(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } }
   async function remove(a: Acc) { if (!confirm(`${a.label} 연결을 끊을까요? 모은 성과도 함께 지워집니다.`)) return; try { await api(`/api/marketing/ads/accounts/${a.id}`, { method: 'DELETE' }); reload(); } catch (e: any) { toast.error(e.message); } }
   if (error) return <ErrorBox error={error} retry={reload} />;
   if (!data) return <Skeleton rows={5} />;
@@ -594,6 +596,7 @@ function Balances({ rows, min, canEdit, onChange }: { rows: Balance[]; min: numb
           <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', b.level === 'action' ? 'bg-red-50 text-red-800' : b.level === 'warn' ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800')} data-testid="ads-balance-days">{b.days === null ? '지출 기록 없음' : `약 ${b.days}일분`}{b.pace ? ` · 하루 ${n0(b.pace)}원` : ''}</span>
           <span className="text-xs text-ink-3">{b.source === 'api' ? '매체 조회' : '직접 입력'} {fmtDateTime(b.checked_at)}</span>
           {b.stale && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800" data-testid="ads-balance-stale">오래된 값 — 매체에서 새로 못 읽음</span>}
+          {b.source === 'api' && b.note && <span className="basis-full text-xs text-amber-800" data-testid="ads-balance-note">새로 못 읽은 까닭: {b.note}</span>}
           {b.link && <a href={b.link} target="_blank" rel="noopener noreferrer" className="text-xs underline" style={{ color: C }}>충전 페이지</a>}
           {canEdit && <button type="button" className="text-xs text-ink-3 underline" onClick={() => setF({ provider: b.provider, label: b.label, balanceKrw: String(Math.round(b.balance)) })}>고치기</button>}
           {/* 402차 #1028: 끊기면 안 되는 계정 — 남은 날 14·7·3일 아래·잔액 0 에 대표 메일 */}

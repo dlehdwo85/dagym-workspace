@@ -26,7 +26,7 @@ export const PROVIDERS = Object.keys(RECHARGE_LINKS);
 /** 322차 #897(대표 11/02 00:0x): 잔액 알림 기준 기본값(원) — 회사 설정 low_balance_krw 로 바꿈 */
 export const LOW_BALANCE_DEFAULT_KRW = 10000;
 const won = (n: number) => `${Math.round(n).toLocaleString('ko-KR')}원`;
-export type BalanceRow = { id: string; provider: string; label: string; account_id: string | null; balance: number; currency: string; source: 'manual' | 'api'; checked_at: string; pace: number; days: number | null; level: 'ok' | 'warn' | 'action'; link: string; how: string;
+export type BalanceRow = { id: string; provider: string; label: string; account_id: string | null; note?: string | null; balance: number; currency: string; source: 'manual' | 'api'; checked_at: string; pace: number; days: number | null; level: 'ok' | 'warn' | 'action'; link: string; how: string;
   /** 402차 #1028 끊기면 안 되는 계정(남은 날 14·7·3일·잔액 0 에 대표 메일) */ guard: boolean; guard_stage: number | null; guard_on: string | null;
   /** 로컬 12/13: 매체 조회 값이 오래됨(하루 넘게 못 읽음 또는 연결 계정 읽기 실패) — 화면에 '오래된 값' 표시 */ stale: boolean };
 /** 끊김 방지 메일 단계(남은 날) — 이 날수 아래로 내려갈 때마다 메일. 3일 아래와 잔액 0 은 채워질 때까지 하루 1번 다시 */
@@ -53,7 +53,7 @@ function paceOf(r: { provider: string; label: string; account_id: string | null 
 }
 export async function balancesView(tenant: string): Promise<BalanceRow[]> {
   const accs = await paceByAccount(tenant);
-  const rows = await db()<any[]>`select b.id, b.provider, b.label, b.account_id, b.balance_krw::float8 as balance, b.currency, b.source, b.checked_at, b.guard, b.guard_stage, b.guard_on::text as guard_on,
+  const rows = await db()<any[]>`select b.id, b.provider, b.label, b.account_id, b.balance_krw::float8 as balance, b.currency, b.source, b.checked_at, b.note, b.guard, b.guard_stage, b.guard_on::text as guard_on,
       (b.source = 'api' and (b.checked_at < now() - interval '24 hours' or coalesce(a.status = 'error', false))) as stale
     from mkt_ad_balances b left join mkt_ad_accounts a on a.id = b.account_id where b.tenant = ${tenant} order by b.provider, b.label`;
   return rows.map((r) => {
