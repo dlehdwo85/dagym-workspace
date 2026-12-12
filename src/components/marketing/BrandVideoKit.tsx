@@ -47,14 +47,14 @@ export function BrandVideoKit({ brand, onSaved }: { brand: { id: string; name: s
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex items-center gap-1.5"><span>로고</span>{v.logoFileId ? <><img src={`/api/library/${v.logoFileId}/download?inline=1`} alt="" className="h-8 max-w-24 rounded bg-slate-50 object-contain" /><button type="button" className="underline" onClick={() => save({ logoFileId: null })}>빼기</button></>
           : <MediaPick value={[]} onChange={(m) => { const f = m.at(-1); if (f) save({ logoFileId: f.id }); }} label="자료실에서 로고 고르기" />}</div>
-        <div className="flex items-center gap-1.5"><span>자막 글꼴</span>{v.fontFileId ? <><span className="rounded-full bg-violet-50 px-2 py-0.5 text-violet-800">브랜드 글꼴</span><button type="button" className="underline" onClick={() => save({ fontFileId: null })}>기본 글꼴로</button></>
+        <div className="flex items-center gap-1.5"><span>자막 글꼴</span>{v.fontFileId ? <><span className="rounded-full bg-brand-50 px-2 py-0.5 text-brand-800">브랜드 글꼴</span><button type="button" className="underline" onClick={() => save({ fontFileId: null })}>기본 글꼴로</button></>
           : <><span className="text-ink-3">Noto Sans KR Bold</span><MediaPick value={[]} onChange={(m) => { const f = m.at(-1); if (f) save({ fontFileId: f.id }); }} label="글꼴 파일(OTF·TTF) 고르기" /></>}</div>
       </div>
       {/* 209차 #666 ⑤ 출연진 고정: 주인공 사진으로 장면마다 첫 사진 → 영상(같은 사람이 모든 장면에) */}
       <div className="flex flex-wrap items-center gap-1.5" data-testid="brand-video-cast">
         <span>주인공</span>
         {v.castFileId ? <><img src={`/api/library/${v.castFileId}/download?inline=1`} alt="" className="size-8 rounded-full bg-slate-50 object-cover" />
-          <span className="rounded-full bg-violet-50 px-2 py-0.5 text-violet-800" data-testid="brand-video-cast-kind-label">{v.castKind === 'real' ? `실존 인물 · 광고 사용 동의${v.castConsentAt ? ` ${v.castConsentAt.slice(0, 10)}` : ''}` : '생성 인물'}</span>
+          <span className="rounded-full bg-brand-50 px-2 py-0.5 text-brand-800" data-testid="brand-video-cast-kind-label">{v.castKind === 'real' ? `실존 인물 · 광고 사용 동의${v.castConsentAt ? ` ${v.castConsentAt.slice(0, 10)}` : ''}` : '생성 인물'}</span>
           <button type="button" className="underline" onClick={() => save({ castFileId: null, castKind: null })}>빼기</button></>
           : <>
             <select className={cx(sm, 'w-auto')} value={castKind} onChange={(e) => { setCastKind(e.target.value as 'generated' | 'real'); setConsent(false); }} aria-label={`${brand.name} 주인공 종류`} data-testid="brand-video-cast-kind"><option value="generated">생성 인물(AI로 만든 사람)</option><option value="real">실존 인물</option></select>

@@ -119,7 +119,7 @@ export function AdReview() {
         {open.length ? <ul className="mt-1 space-y-2" data-testid="review-suggestions">
           {open.map((s) => <li key={s.id} className="rounded-input border border-line p-2 text-xs" data-testid="review-sug">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className={cx('rounded px-1.5 py-0.5 text-[11px] font-medium', s.source === 'ai' ? 'bg-indigo-50 text-indigo-800' : 'bg-slate-100 text-ink-2')}>{s.source === 'ai' ? 'AI' : '규칙'}</span>
+              <span className={cx('rounded px-1.5 py-0.5 text-[11px] font-medium', s.source === 'ai' ? 'bg-blue-50 text-blue-800' : 'bg-slate-100 text-ink-2')}>{s.source === 'ai' ? 'AI' : '규칙'}</span>
               <span className="text-[11px] text-ink-3">{CONF[s.confidence]}</span>
               {s.recalc && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900" data-testid="review-recalc">계획 바뀜 — 다시 계산 필요</span>}
               {s.need_check && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">{s.evidence?.[0]?.includes('이 제안은 반대 방향') ? '확인 필요(사람이 정한 값과 반대)' : '확인 필요(추적 덜 됨)'}</span>}
@@ -186,7 +186,7 @@ export function AdReview() {
               {x.read ? <><div className="text-ink-3">{x.on === false ? '꺼짐 · ' : ''}하루 {x.dailyBudget == null ? '읽지 못함' : x.dailyBudget ? won(x.dailyBudget) : '제한 없음'}</div>
                 <div className="text-ink-3">{x.groups ? `입찰가 ${x.bidMin === x.bidMax ? won(x.bidMin!) : `${won(x.bidMin!)}~${won(x.bidMax!)}`}` : '입찰가 읽지 못함'}</div></>
                 : null}
-              {x.changes > 0 && <div className="text-indigo-800">바뀜 {x.changes}{x.byWorkin ? `(워크인 ${x.byWorkin})` : ''}</div>}</td>)}
+              {x.changes > 0 && <div className="text-blue-800">바뀜 {x.changes}{x.byWorkin ? `(워크인 ${x.byWorkin})` : ''}</div>}</td>)}
           </tr>)}</tbody></table></div>}
 
       <div className="mt-3"><h3 className="text-xs font-semibold">설정값 바뀐 기록</h3>

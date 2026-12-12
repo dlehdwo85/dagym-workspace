@@ -48,10 +48,10 @@ export function ChannelSetup({ channels, onNaver }: { channels: HomeCh[]; onNave
   const [key, setKey] = useState(list[0]?.key ?? ''); const [has, setHas] = useState<boolean | null>(null);
   const ch = list.find((c) => c.key === key);
   return (
-    <section className="rounded-card border-2 border-violet-300 bg-white p-4 shadow-card" data-testid="mkt-channel-setup">
+    <section className="rounded-card border-2 border-brand-300 bg-white p-4 shadow-card" data-testid="mkt-channel-setup">
       <h2 className="text-base font-bold">채널 연결 3단계</h2>
       <p className="text-xs text-ink-2">연결한 채널은 승인한 시안을 워크인에서 바로 게시하고, 연결 전에는 게시 도우미(복사·열기)로 올립니다.</p>
-      <div className="mt-2 flex flex-wrap gap-1.5">{list.map((c) => <button key={c.key} type="button" onClick={() => { setKey(c.key); setHas(null); }} className={cx('rounded-full border px-2.5 py-1 text-xs', key === c.key ? 'border-violet-500 bg-violet-50 font-semibold text-violet-800' : 'border-line')} data-testid="setup-channel">{c.label}</button>)}</div>
+      <div className="mt-2 flex flex-wrap gap-1.5">{list.map((c) => <button key={c.key} type="button" onClick={() => { setKey(c.key); setHas(null); }} className={cx('rounded-full border px-2.5 py-1 text-xs', key === c.key ? 'border-brand-500 bg-brand-50 font-semibold text-brand-800' : 'border-line')} data-testid="setup-channel">{c.label}</button>)}</div>
       {ch && <ol className="mt-3 space-y-2 text-sm">
         <li data-testid="setup-step-1"><span className="font-semibold">1.</span> {ch.ask}
           <span className="ml-2 inline-flex gap-1"><Button size="sm" variant={has === true ? 'primary' : 'secondary'} onClick={() => setHas(true)} data-testid="setup-yes">있어요</Button><Button size="sm" variant={has === false ? 'primary' : 'secondary'} onClick={() => setHas(false)} data-testid="setup-no">없어요</Button></span></li>
@@ -129,7 +129,7 @@ function NewContent({ onClose, onDone, date }: { onClose: () => void; onDone: ()
         <div className="space-y-1.5" data-testid="mkt-ai">
           <Button type="button" size="sm" variant="secondary" onClick={draft} disabled={aiBusy} data-testid="mkt-ai-draft">{aiBusy ? 'AI 가 쓰는 중…' : 'AI 로 캡션 초안 3개'}</Button>
           {ai && <ul className="space-y-1.5">{ai.captions.map((c, n) => (
-            <li key={n}><button type="button" className="w-full whitespace-pre-wrap rounded-input border border-violet-200 bg-violet-50/40 p-2 text-left text-xs hover:border-violet-400" data-testid="mkt-ai-pick"
+            <li key={n}><button type="button" className="w-full whitespace-pre-wrap rounded-input border border-brand-200 bg-brand-50/40 p-2 text-left text-xs hover:border-brand-400" data-testid="mkt-ai-pick"
               onClick={() => { setF({ ...f, body: ai.hashtags.length ? `${c}\n\n${ai.hashtags.map((h) => `#${h}`).join(' ')}` : c }); setAi(null); }}>{c}</button></li>))}
             <li className="text-[11px] text-ink-3">초안을 누르면 본문에 넣습니다(해시태그 포함). 사실·가격은 꼭 확인하세요.</li></ul>}
         </div>
@@ -241,7 +241,7 @@ function ContentDetail({ id, onClose, onChange }: { id: string; onClose: () => v
         {v && <ChannelPreview channel={c.channel} kind={c.kind} brand={c.brand} handle={c.handle} logo={c.brand_logo} color={c.brand_color} title={c.title} body={v.body} media={v.media_ids} info={(data.media ?? []).map((m: any) => ({ id: m.id, mime: m.mime_type }))} />}
         {!v ? <p className="rounded-input bg-slate-50 p-3 text-xs text-ink-3">아직 만든 시안이 없습니다{c.auto && c.produce_at ? ` — 제작 예정 ${fmtDateTime(c.produce_at)}` : ''}</p> : <>
         <div className="rounded-input bg-slate-50 p-3"><p className="mb-1 text-xs text-ink-3">v{v.version} · {v.created_by_name}{v.note ? ` · ${v.note}` : ''}</p><p className="whitespace-pre-wrap">{v.body || '(본문 없음)'}</p>
-          <div className="mt-2 flex flex-wrap gap-1.5">{v.media_ids.length ? v.media_ids.map((m: string) => <a key={m} href={`/api/library/${m}/download?inline=1`} target="_blank" rel="noopener" className="rounded-full bg-violet-50 px-2 py-0.5 text-xs text-violet-800 underline">{titleOf(m)}</a>) : <span className="text-xs text-amber-700">{textOk(c.channel) ? `사진 없음 — ${c.channel === 'threads' ? '스레드' : '기타(광고 문구 등)'}는 글만으로도 승인됩니다` : c.channel === 'blog' ? '사진 없음 — 블로그는 표지·본문 사진을 붙여야 승인됩니다' : '시안 없음 — 승인 불가'}</span>}</div>
+          <div className="mt-2 flex flex-wrap gap-1.5">{v.media_ids.length ? v.media_ids.map((m: string) => <a key={m} href={`/api/library/${m}/download?inline=1`} target="_blank" rel="noopener" className="rounded-full bg-brand-50 px-2 py-0.5 text-xs text-brand-800 underline">{titleOf(m)}</a>) : <span className="text-xs text-amber-700">{textOk(c.channel) ? `사진 없음 — ${c.channel === 'threads' ? '스레드' : '기타(광고 문구 등)'}는 글만으로도 승인됩니다` : c.channel === 'blog' ? '사진 없음 — 블로그는 표지·본문 사진을 붙여야 승인됩니다' : '시안 없음 — 승인 불가'}</span>}</div>
           {(data.media ?? []).some((m: any) => m.faces && v.media_ids.includes(m.id)) && <p className="mt-2 rounded-input border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="content-face-warning">얼굴이 나온 실사 사진이 있습니다 — 촬영·게시 동의를 받은 사진인지 확인한 뒤 승인해 주세요.</p>}</div>
         {!!data.photoRecord?.length && <PhotoRecord rows={data.photoRecord} />}
         {data.fill && (data.fill.status || data.fill.empty > 0 || (data.fill as FillView).canRedo || (data.fill as FillView).canRenew || (data.fill as FillView).compare) && <FillBox id={id} f={data.fill as FillView} short={pagesShort({ ...c, media_count: v?.media_ids?.length ?? null })} onDone={() => { reload(); onChange(); }} />}
@@ -250,10 +250,10 @@ function ContentDetail({ id, onClose, onChange }: { id: string; onClose: () => v
           <ol className="mt-1 list-decimal space-y-0.5 pl-5">{(c.quality.script as string[]).map((l, k) => <li key={k}>{l}</li>)}</ol></div>}
         {/* #545: 수정본이면 이전 버전과 나란히(시안·글, 바뀐 줄 표시) — 열 때만 불러옴 */}
         {data.versions.length > 1 && <div data-testid="mkt-detail-compare">
-          <button type="button" onClick={() => setCmp(!cmp)} className="text-xs font-medium text-violet-700 underline" aria-expanded={cmp} data-testid="mkt-detail-compare-toggle">{cmp ? '비교 접기' : `이전 버전(v${v.revision?.from ?? data.versions[1].version})과 나란히 비교`}{v.revision?.request ? ` — ${requestLabel(v.revision)}: ${v.revision.request}` : ''}</button>
+          <button type="button" onClick={() => setCmp(!cmp)} className="text-xs font-medium text-brand-700 underline" aria-expanded={cmp} data-testid="mkt-detail-compare-toggle">{cmp ? '비교 접기' : `이전 버전(v${v.revision?.from ?? data.versions[1].version})과 나란히 비교`}{v.revision?.request ? ` — ${requestLabel(v.revision)}: ${v.revision.request}` : ''}</button>
           {cmp && <VersionCompare id={id} from={v.revision?.from ?? data.versions[1].version} to={v.version} />}</div>}
         {data.canDecide && !['published', 'canceled'].includes(c.status) && (
-          <div className="space-y-2 rounded-input border border-violet-200 p-3" data-testid="mkt-decide">
+          <div className="space-y-2 rounded-input border border-brand-200 p-3" data-testid="mkt-decide">
             <input className={inputCls} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="수정 요청·보류는 이유를 적어 주세요" aria-label="결정 메모" />
             <div className="flex flex-wrap gap-2"><Button onClick={() => act('approve')} disabled={acting} data-testid="mkt-approve">승인</Button><Button variant="secondary" onClick={() => act('changes')} disabled={acting} data-testid="mkt-changes">{acting ? 'AI 가 고치는 중…' : '수정 요청'}</Button><Button variant="secondary" onClick={() => act('hold')} disabled={acting} data-testid="mkt-hold">보류</Button></div>
             {c.auto && <p className="text-[11px] text-ink-3">자동 제작 글은 수정 요청을 적으면 AI 가 글과 시안을 함께 고친 수정본을 바로 다시 올립니다(횟수 제한 없음 · 회사 월 AI 예산 안에서, 같은 요청이 2번 연속 반영 안 되면 멈춤 · 마케팅 크레딧 0 — AI 이미지·영상 다시는 제작 요청 카드).</p>}
@@ -282,10 +282,10 @@ function ContentDetail({ id, onClose, onChange }: { id: string; onClose: () => v
         {((c.status === 'approved' && c.approved_version === c.current_version) || c.status === 'published') && <PublishHelper published={c.status === 'published'} brandId={c.brand_id ?? null} channel={c.channel} title={c.title} body={v.body} media={v.media_ids.map((m: string) => ({ id: m, title: titleOf(m) }))} />}
         {data.canDecide && c.brand_id && ['approved', 'published'].includes(c.status) && <ExampleSave id={id} saved={!!c.is_example} onDone={reload} />}
         {((c.status === 'approved') || (c.status === 'published' && c.published_deleted_at)) && c.approved_version === c.current_version && data.publish?.canServer && (
-          <div className="rounded-input border border-violet-200 bg-violet-50/40 p-3" data-testid="mkt-server-publish">
+          <div className="rounded-input border border-brand-200 bg-brand-50/40 p-3" data-testid="mkt-server-publish">
             <p className="text-xs text-ink-2">연결된 계정으로 워크인 서버가 올립니다 — 대상 계정(기본: 이 브랜드 계정 + 공용){data.publish.targets.some((t: any) => !t.accounts.length) && <span className="ml-1 text-amber-800">· {data.publish.targets.filter((t: any) => !t.accounts.length).map((t: any) => t.label).join('·')}은 계정 없음</span>}</p>
-            <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid="mkt-publish-targets">{targetAccs.map((a) => <label key={a.id} className={cx('inline-flex min-h-[32px] cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs', pickedIds.includes(a.id) ? 'border-violet-400 bg-white font-medium' : 'border-line bg-white text-ink-3')}>
-              <input type="checkbox" className="size-4 accent-violet-600" checked={pickedIds.includes(a.id)} onChange={(e) => setPicked({ ...picked, [a.id]: e.target.checked })} data-testid="mkt-publish-target" />{a.channel} {a.label}{a.shared ? ' · 공용' : a.brand ? ` · ${a.brand}` : ''}</label>)}</div>
+            <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid="mkt-publish-targets">{targetAccs.map((a) => <label key={a.id} className={cx('inline-flex min-h-[32px] cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs', pickedIds.includes(a.id) ? 'border-brand-400 bg-white font-medium' : 'border-line bg-white text-ink-3')}>
+              <input type="checkbox" className="size-4 accent-brand-600" checked={pickedIds.includes(a.id)} onChange={(e) => setPicked({ ...picked, [a.id]: e.target.checked })} data-testid="mkt-publish-target" />{a.channel} {a.label}{a.shared ? ' · 공용' : a.brand ? ` · ${a.brand}` : ''}</label>)}</div>
             <div className="mt-2 flex flex-wrap gap-2"><Button size="sm" onClick={() => serverPublish(false)} disabled={pubBusy} data-testid="mkt-server-publish-now">지금 게시</Button>
               {c.scheduled_at && new Date(c.scheduled_at) > new Date() && <Button size="sm" variant="secondary" onClick={() => serverPublish(true)} disabled={pubBusy} data-testid="mkt-server-publish-at">예정 시각에 게시</Button>}
               {data.publish.autoPublish && <span className="self-center text-[11px] text-emerald-800">자동 게시 켜짐 — 예정 시각이 되면 올라갑니다</span>}</div>
@@ -318,9 +318,9 @@ type Inbox = { counts: { contents: number; proposals: number; budget: number; go
 type InboxBrief = { id: string; kind: string; channel: string; purpose: string; message: string; status: string; quantity: number; due_date: string | null; created_at: string; brand: string | null; created_by_name: string | null; summary_ko: string | null; model: string | null };
 /** 요청 C §3-5(대표 10/25 22:20 '운영 제안도 같은 승인함에'): 기본 탭 '전체' = 콘텐츠 + 운영 제안·광고·월 목표·제작 의뢰를 한 화면에(종류 배지 색으로 구분), 나머지 탭은 종류별 */
 const INBOX_TABS: [string, string][] = [['all', '전체'], ['contents', '콘텐츠'], ['proposals', '운영 제안'], ['budget', '광고 예산'], ['concepts', '광고 컨셉'], ['ads', '광고 초안'], ['goals', '월 목표'], ['briefs', '제작 의뢰']];
-const KIND_BADGE: Record<string, { badge: string; border: string }> = { contents: { badge: 'bg-emerald-100 text-emerald-800 border-emerald-300', border: 'border-emerald-400' }, proposals: { badge: 'bg-violet-100 text-violet-800 border-violet-300', border: 'border-violet-400' },
+const KIND_BADGE: Record<string, { badge: string; border: string }> = { contents: { badge: 'bg-emerald-100 text-emerald-800 border-emerald-300', border: 'border-emerald-400' }, proposals: { badge: 'bg-brand-100 text-brand-800 border-brand-300', border: 'border-brand-400' },
   budget: { badge: 'bg-orange-100 text-orange-800 border-orange-300', border: 'border-orange-400' }, concepts: { badge: 'bg-orange-100 text-orange-800 border-orange-300', border: 'border-orange-400' }, ads: { badge: 'bg-orange-100 text-orange-800 border-orange-300', border: 'border-orange-400' },
-  goals: { badge: 'bg-sky-100 text-sky-800 border-sky-300', border: 'border-sky-400' }, briefs: { badge: 'bg-slate-100 text-ink-2 border-line', border: 'border-slate-300' } };
+  goals: { badge: 'bg-blue-100 text-blue-800 border-blue-300', border: 'border-blue-400' }, briefs: { badge: 'bg-slate-100 text-ink-2 border-line', border: 'border-slate-300' } };
 const KindBadge = ({ k, n }: { k: string; n?: number }) => <span className={cx('rounded-full border px-2 py-0.5 text-[11px] font-semibold', KIND_BADGE[k]?.badge)} data-testid={`mkt-kind-badge-${k}`}>{INBOX_TABS.find(([x]) => x === k)?.[1] ?? k}{n ? ` ${n}건` : ''}</span>;
 export function Approvals() {
   const sp = useSearchParams();
@@ -342,7 +342,7 @@ export function Approvals() {
           <AiAsk space="marketing" examples={AI_ASK_EXAMPLES.mktContents} compact /><Button onClick={() => setNw(true)} data-testid="mkt-new-open">새 콘텐츠</Button></span></div>
       {!DAY_LABEL[day] && <div className="chip-row flex gap-1 overflow-x-auto pb-0.5" role="tablist" data-testid="mkt-inbox-tabs">{INBOX_TABS.map(([k, l]) => { const n = k === 'all' ? inbox.data?.total ?? 0 : counts ? counts[k as keyof Inbox['counts']] : 0; return (
         <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-testid={`mkt-inbox-tab-${k}`} data-count={n}
-          className={cx('shrink-0 rounded-full border px-3 py-1 text-xs', tab === k ? 'border-violet-600 bg-violet-50 font-semibold text-violet-800' : 'border-line bg-white text-ink-2')}>{l}{n ? <span className={cx('ml-1 rounded-full px-1.5 text-[10px] font-semibold', tab === k ? 'bg-violet-600 text-white' : 'bg-orange-100 text-orange-800')} data-testid={`mkt-inbox-count-${k}`}>{n}</span> : null}</button>); })}</div>}
+          className={cx('shrink-0 rounded-full border px-3 py-1 text-xs', tab === k ? 'border-brand-600 bg-brand-50 font-semibold text-brand-800' : 'border-line bg-white text-ink-2')}>{l}{n ? <span className={cx('ml-1 rounded-full px-1.5 text-[11px] font-semibold', tab === k ? 'bg-brand-600 text-white' : 'bg-orange-100 text-orange-800')} data-testid={`mkt-inbox-count-${k}`}>{n}</span> : null}</button>); })}</div>}
       {(data as any)?.paused && <p className="rounded-input border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800" data-testid="mkt-paused-banner">자동 생성 일시정지 중 — 대표가 디벨롭한 방향을 승인할 때까지 정기 칸·자동 시안·운영 제안 카드를 만들지 않습니다(운영실 › 자동 제작 설정에서 끔).</p>}
       {(tab === 'contents' || tab === 'all' || DAY_LABEL[day]) && <>
         {/* 요청 C §3-5: 대표(회사 소유자) 화면은 카드에 [승인]·[수정 요청] 두 단추만(simple) · '전체' 탭에서는 콘텐츠 묶음에 초록 띠 */}
@@ -421,7 +421,7 @@ function BriefDecisionCard({ b, canEdit, onChange }: { b: InboxBrief; canEdit: b
   }
   return (
     <article className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="inbox-brief" data-status={b.status}>
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px]"><span className="rounded-full bg-violet-50 px-2 py-0.5 font-semibold text-violet-800">{b.status === 'failed' ? '생성 실패 — 다시' : '프롬프트 준비'}</span>{b.brand && <span className="text-ink-2">{b.brand}</span>}<span className="text-ink-3">{channelLabel(b.channel)} · {b.kind} · {b.quantity}건{b.due_date ? ` · 마감 ${b.due_date}` : ''} · {b.created_by_name ?? ''} {fmtDateTime(b.created_at)}</span></div>
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px]"><span className="rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-800">{b.status === 'failed' ? '생성 실패 — 다시' : '프롬프트 준비'}</span>{b.brand && <span className="text-ink-2">{b.brand}</span>}<span className="text-ink-3">{channelLabel(b.channel)} · {b.kind} · {b.quantity}건{b.due_date ? ` · 마감 ${b.due_date}` : ''} · {b.created_by_name ?? ''} {fmtDateTime(b.created_at)}</span></div>
       <h3 className="mt-1.5 text-sm font-bold">{b.message}</h3>
       {b.summary_ko && <p className="mt-1 whitespace-pre-wrap text-xs text-ink-2">{b.summary_ko.slice(0, 300)}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -467,7 +467,7 @@ function ApprovalList({ contents, canDecide, plain, onOpen, onDone, simple = fal
   return (
     <div className="space-y-3">
       {brands.length > 1 && <div className="flex flex-wrap gap-1.5" data-testid="mkt-brand-tabs">{['', ...brands].map((b) => (
-        <button key={b || 'all'} type="button" onClick={() => setBrand(b)} className={cx('rounded-full border px-3 py-1 text-xs', brand === b ? 'border-violet-600 bg-violet-50 font-semibold text-violet-800' : 'border-line bg-white')}>
+        <button key={b || 'all'} type="button" onClick={() => setBrand(b)} className={cx('rounded-full border px-3 py-1 text-xs', brand === b ? 'border-brand-600 bg-brand-50 font-semibold text-brand-800' : 'border-line bg-white')}>
           {b || '전체'} {contents.filter((c) => (!b || c.brand === b) && c.status === 'pending' && !needsVisual(c)).length}</button>))}</div>}
       {!plain && <p className="text-sm" data-testid="mkt-approvable-count">승인할 시안 <b className="text-orange-700">{ready.length}건</b>{(photoNeed.length > 0 || noVisual.length > 0) && <span className="ml-1 text-ink-2" data-testid="mkt-approvable-more">· {[photoNeed.length ? `사진 필요 ${photoNeed.length}건` : '', noVisual.length ? `시안 없음 ${noVisual.length}건` : ''].filter(Boolean).join(' · ')} — 아래에서 사진·시안을 붙이면 승인할 수 있습니다</span>}{rule && <span className="ml-2 text-xs text-ink-2" data-testid="mkt-deadline-rule">승인 마감 {rule}</span>}</p>}
       {!plain && <BatchBoxes list={list} onOpen={onOpen} />}
@@ -487,14 +487,14 @@ function ApprovalList({ contents, canDecide, plain, onOpen, onDone, simple = fal
           {!moreApproved && approvedWait.length > 10 && <Button variant="secondary" className="w-full" onClick={() => setMoreApproved(true)} data-testid="mkt-approved-more">{approvedWait.length - 10}건 더 보기</Button>}</div></details>}
       {approvedPast.length > 0 && <Fold className="rounded-card border border-line bg-white p-3 text-sm" testId="mkt-approved-past"><summary className="cursor-pointer font-medium text-ink-2">승인됨 · 예정 지남 {approvedPast.length}건 — 열어서 “브랜드·게시 예정 바로잡기”로 재배치</summary>
         <div className="mt-2 space-y-2">{approvedPast.slice(0, 30).map((c) => <ApprovalCard key={c.id} c={c} canDecide={canDecide} simple={simple} onDone={onDone} onOpen={() => onOpen(c.id)} />)}</div></Fold>}
-      {batchWait.length > 0 && <details className="rounded-card border border-sky-200 bg-sky-50/40 p-3 text-sm" data-testid="mkt-batch-wait"><summary className="cursor-pointer font-medium text-sky-900">묶음 준비 중 {batchWait.length}건 — {batchInfo ? `${batchInfo.dow}요일 ${batchInfo.hour}:00에` : '정해진 때에'} 한 주 게시분을 한 번에 승인함으로 올립니다</summary>
+      {batchWait.length > 0 && <details className="rounded-card border border-blue-200 bg-blue-50/40 p-3 text-sm" data-testid="mkt-batch-wait"><summary className="cursor-pointer font-medium text-blue-900">묶음 준비 중 {batchWait.length}건 — {batchInfo ? `${batchInfo.dow}요일 ${batchInfo.hour}:00에` : '정해진 때에'} 한 주 게시분을 한 번에 승인함으로 올립니다</summary>
         <ul className="mt-2 divide-y divide-line text-xs">{batchWait.slice(0, 30).map((c) => <li key={c.id} className="flex flex-wrap items-center gap-2 py-1.5" data-testid="mkt-batch-wait-row"><button type="button" className="min-w-0 flex-1 truncate text-left font-medium hover:underline" onClick={() => onOpen(c.id)}>{c.title}</button>
           <span className="text-ink-2">{whenLabel(c.scheduled_at)}</span>{c.brand && <BrandChip name={c.brand} color={c.brand_color ?? null} />}</li>)}</ul></details>}
       {drafts.length > 0 && <details className="rounded-card border border-line bg-white p-3 text-sm" data-testid="mkt-drafts"><summary className="cursor-pointer font-medium text-ink-2">예정(초안) {drafts.length}건 — 제작 예정, 시안이 오면 승인 대기로</summary>
         <ul className="mt-2 divide-y divide-line text-xs">{drafts.slice(0, 30).map((c) => <li key={c.id} className="flex flex-wrap items-center gap-2 py-1.5" data-testid="mkt-draft"><button type="button" className="min-w-0 flex-1 truncate text-left font-medium hover:underline" onClick={() => onOpen(c.id)}>{c.title}</button><span className="text-ink-3">{[c.brand, channelLabel(c.channel, c.kind), whenLabel(c.scheduled_at), c.auto ? '자동 제작' : null].filter(Boolean).join(' · ')}</span>
           {c.quality?.failed && <span className="rounded bg-red-100 px-1.5 py-0.5 font-medium text-red-800" data-testid="mkt-draft-failed">제작 실패{(c.quality.failed.n ?? 1) >= 2 ? ' — 열어서 [AI 다시 만들기]' : ' — 2시간 뒤 다시 만듦'}</span>}</li>)}</ul></details>}
       {emptyBrands.length > 0 && <p className="rounded-card border border-dashed border-amber-300 bg-amber-50/40 px-3 py-2 text-xs text-amber-900" data-testid="mkt-brand-empty">제작 예정 없음: <b>{emptyBrands.join(' · ')}</b> — <Link href="/s/marketing/automation?view=rules" className="font-medium underline">자동 제작 규칙</Link>을 켜거나 <Link href="/s/marketing/ops" className="font-medium underline">운영실</Link>에서 제작을 의뢰하세요.</p>}
-      {held.length > 0 && <Fold className="rounded-card border border-violet-200 bg-violet-50/30 p-3 text-sm" testId="mkt-held"><summary className="cursor-pointer font-medium text-violet-900">초안 보관 — 자동 시안 {held.length}건(승인함에 올리지 않음)</summary>
+      {held.length > 0 && <Fold className="rounded-card border border-brand-200 bg-brand-50/30 p-3 text-sm" testId="mkt-held"><summary className="cursor-pointer font-medium text-brand-900">초안 보관 — 자동 시안 {held.length}건(승인함에 올리지 않음)</summary>
         <p className="mt-1 text-xs text-ink-2">자동 시안 초안 보관이 켜져 있어 정기·밤사이 자동 제작 시안은 초안으로 둡니다. 쓸 만한 것만 [승인 요청]으로 올리세요. 브랜드 키트에 피드 틀을 정한 브랜드는 [새 틀로 다시 그리기] 뒤 올리면 됩니다.</p>
         <TrashPicker list={held.slice(0, 20)} canDecide={canDecide} onDone={onDone} testId="mkt-held" render={(c) => <div className="space-y-1" data-testid="mkt-held-row"><ApprovalCard c={c} canDecide={canDecide} simple={simple} onDone={onDone} onOpen={() => onOpen(c.id)} />
           {canDecide && <div className="flex flex-wrap gap-2">{c.brand_templates && c.quality?.visual?.by === 'server' && <HeldRedraw id={c.id} onDone={onDone} />}<HeldSubmit id={c.id} onDone={onDone} /></div>}</div>} />
@@ -524,13 +524,13 @@ function BatchBoxes({ list, onOpen }: { list: CardContent[]; onOpen: (id: string
     const days = [...new Set(rows.map(dayOf))];
     const dayLabel = (d: string) => (d ? `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일(${'일월화수목금토'[new Date(`${d}T12:00:00+09:00`).getUTCDay()]})` : '날짜 없음');
     return (
-      <details key={w} open className="rounded-card border border-violet-200 bg-violet-50/30 p-3 text-sm" data-testid="mkt-batch-box">
-        <summary className="cursor-pointer font-medium text-violet-900">{md(w)}~{md(end(w))} 게시 묶음 {rows.length}건 · 승인 {done}/{rows.length}
-          <span className="ml-1 font-normal text-violet-800" data-testid="mkt-batch-days">({days.map((d) => `${dayLabel(d)} ${rows.filter((c) => dayOf(c) === d).length}건`).join(' · ')})</span></summary>
+      <details key={w} open className="rounded-card border border-brand-200 bg-brand-50/30 p-3 text-sm" data-testid="mkt-batch-box">
+        <summary className="cursor-pointer font-medium text-brand-900">{md(w)}~{md(end(w))} 게시 묶음 {rows.length}건 · 승인 {done}/{rows.length}
+          <span className="ml-1 font-normal text-brand-800" data-testid="mkt-batch-days">({days.map((d) => `${dayLabel(d)} ${rows.filter((c) => dayOf(c) === d).length}건`).join(' · ')})</span></summary>
         <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[22rem] text-left text-xs"><thead className="text-ink-3"><tr><th className="py-1 pr-2 font-normal">게시</th><th className="py-1 pr-2 font-normal">브랜드</th><th className="py-1 pr-2 font-normal">채널</th><th className="py-1 pr-2 font-normal">제목</th><th className="py-1 font-normal">상태</th></tr></thead>
           {days.map((d) => { const dr = rows.filter((c) => dayOf(c) === d); const dd = dr.filter((c) => c.status === 'approved' || c.status === 'published').length;
             return <tbody key={d} className="divide-y divide-line" data-testid="mkt-batch-day">
-              <tr><th colSpan={5} className="bg-violet-100/60 px-1 py-1 text-left font-medium text-violet-900" data-testid="mkt-batch-day-head">{dayLabel(d)} 게시 {dr.length}건 · 승인 {dd}/{dr.length}</th></tr>
+              <tr><th colSpan={5} className="bg-brand-100/60 px-1 py-1 text-left font-medium text-brand-900" data-testid="mkt-batch-day-head">{dayLabel(d)} 게시 {dr.length}건 · 승인 {dd}/{dr.length}</th></tr>
               {dr.map((c) => <tr key={c.id} data-testid="mkt-batch-row"><td className="whitespace-nowrap py-1 pr-2 tabular-nums">{whenLabel(c.scheduled_at)}</td><td className="py-1 pr-2">{c.brand ?? '-'}</td><td className="whitespace-nowrap py-1 pr-2">{channelLabel(c.channel)}</td>
                 <td className="max-w-[14rem] truncate py-1 pr-2"><button type="button" className="truncate text-left hover:underline" onClick={() => onOpen(c.id)}>{c.title}</button></td><td className="whitespace-nowrap py-1">{STATE[c.status]}</td></tr>)}
             </tbody>; })}</table></div>
@@ -675,11 +675,11 @@ function VideoRefill({ id, onDone }: { id: string; onDone: () => void }) {
     {list && <div className="basis-full space-y-2 rounded-input border border-line p-2" data-testid="mkt-video-screen-list">
       <p className="text-[11px] text-ink-3">자료실 &apos;영상 화면 캡처&apos;에서 장면에 넣을 화면을 고르세요(최대 6장, 고른 차례대로 가운데 장면에 들어갑니다 · 남는 장면은 실사·그래픽 카드)</p>
       {list.length ? <ul className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-6">{list.map((f) => { const k = pick.indexOf(f.id); return <li key={f.id}>
-        <button type="button" onClick={() => toggle(f.id)} aria-pressed={k >= 0} className={cx('relative block w-full overflow-hidden rounded-input border text-left', k >= 0 ? 'border-violet-500 ring-2 ring-violet-300' : 'border-line')} data-testid="mkt-video-screen-pick">
+        <button type="button" onClick={() => toggle(f.id)} aria-pressed={k >= 0} className={cx('relative block w-full overflow-hidden rounded-input border text-left', k >= 0 ? 'border-brand-500 ring-2 ring-brand-300' : 'border-line')} data-testid="mkt-video-screen-pick">
           <img src={`/api/library/${f.id}/download?inline=1`} alt="" loading="lazy" className="aspect-[9/16] w-full bg-slate-50 object-cover" />
-          {k >= 0 && <span className="absolute left-1 top-1 rounded-full bg-violet-600 px-1.5 text-[10px] font-semibold text-white">{k + 1}</span>}
-          <span className="block truncate px-1 py-0.5 text-[10px] text-ink-2" title={f.title}>{f.title}</span>
-          <span className="flex flex-wrap gap-1 px-1 pb-1 text-[10px]">{f.mine && <span className="text-violet-700">이 브랜드</span>}{f.now ? <span className="text-ink-3">지금 영상</span> : f.used ? <span className="text-ink-3">쓴 적 있음</span> : null}</span>
+          {k >= 0 && <span className="absolute left-1 top-1 rounded-full bg-brand-600 px-1.5 text-[11px] font-semibold text-white">{k + 1}</span>}
+          <span className="block truncate px-1 py-0.5 text-[11px] text-ink-2" title={f.title}>{f.title}</span>
+          <span className="flex flex-wrap gap-1 px-1 pb-1 text-[11px]">{f.mine && <span className="text-brand-700">이 브랜드</span>}{f.now ? <span className="text-ink-3">지금 영상</span> : f.used ? <span className="text-ink-3">쓴 적 있음</span> : null}</span>
         </button></li>; })}</ul>
         : <p className="text-[11px] text-amber-800" data-testid="mkt-video-screen-empty">자료실 &apos;영상 화면 캡처&apos; 폴더에 화면이 없습니다 — 화면을 올린 뒤 다시 열어 주세요</p>}
       <div className="flex flex-wrap gap-2"><Button size="sm" disabled={busy || !pick.length} onClick={() => go(pick)} data-testid="mkt-video-screens-go">{busy ? '만드는 중…' : `고른 화면 ${pick.length}장으로 다시 만들기 · 0크레딧`}</Button>
@@ -815,7 +815,7 @@ export function ContentCalendar() {
     <div className="space-y-3" data-testid="mkt-calendar" data-view={view}>
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-xl font-bold" style={{ color: C }}>콘텐츠 캘린더</h1>
-        <span className="inline-flex overflow-hidden rounded-input border border-line text-xs">{(['week', 'month'] as const).map((v) => <button key={v} type="button" onClick={() => setView(v)} className={cx('px-2.5 py-1', view === v ? 'bg-violet-600 font-semibold text-white' : 'bg-white text-ink-2')} data-testid={`mkt-cal-view-${v}`}>{v === 'week' ? '주' : '월'}</button>)}</span>
+        <span className="inline-flex overflow-hidden rounded-input border border-line text-xs">{(['week', 'month'] as const).map((v) => <button key={v} type="button" onClick={() => setView(v)} className={cx('px-2.5 py-1', view === v ? 'bg-brand-600 font-semibold text-white' : 'bg-white text-ink-2')} data-testid={`mkt-cal-view-${v}`}>{v === 'week' ? '주' : '월'}</button>)}</span>
         {view === 'week' && <span className="inline-flex overflow-hidden rounded-input border border-line text-xs">{(['brand', 'channel'] as const).map((v) => <button key={v} type="button" onClick={() => setAxis(v)} className={cx('px-2.5 py-1', axis === v ? 'bg-slate-700 font-semibold text-white' : 'bg-white text-ink-2')} data-testid={`mkt-cal-axis-${v}`}
           title={v === 'brand' ? (base ? '줄마다 브랜드 하나(다짐·하이링크…) — 브랜드별로 한 주에 무엇이 나가는지 볼 때' : '줄마다 브랜드 하나 — 브랜드별로 한 주에 무엇이 나가는지 볼 때') : '줄마다 채널 하나(인스타그램·페이스북·블로그…) — 채널별로 빈 날을 찾을 때'} aria-label={v === 'brand' ? '줄 기준: 브랜드' : '줄 기준: 채널'}>{v === 'brand' ? '줄 = 브랜드' : '줄 = 채널'}</button>)}</span>}
         <select className={cx(inputCls, 'h-8 w-auto py-0 text-xs')} value={brand} onChange={(e) => setBrand(e.target.value)} aria-label="브랜드" data-testid="mkt-cal-brand"><option value="">브랜드 전체</option>{brandOptions.map((b) => <option key={b} value={b}>{b}</option>)}<option value="none">브랜드 없음</option></select>
@@ -825,13 +825,13 @@ export function ContentCalendar() {
         <div className="overflow-x-auto rounded-card border border-line bg-white shadow-card" data-testid="mkt-week">
           <div className="grid min-w-[880px] text-xs" style={{ gridTemplateColumns: '7rem repeat(7, minmax(0, 1fr))' }}>
             <div className="sticky left-0 z-10 border-b border-r border-line bg-slate-50 p-1.5 text-[11px] text-ink-3">{axis === 'brand' ? '브랜드' : '채널'}</div>
-            {week.map((d, i) => <div key={d} className={cx('border-b border-line p-1.5 text-center', d === today ? 'bg-violet-50 font-semibold text-violet-800' : 'bg-slate-50 text-ink-2')} data-testid={`mkt-week-col-${d}`} data-today={d === today ? '1' : undefined}>{'일월화수목금토'[i]} <span className="tabular-nums">{Number(d.slice(8))}</span>{d === today && <span className="ml-1 rounded bg-violet-600 px-1 text-[10px] text-white">오늘</span>}</div>)}
+            {week.map((d, i) => <div key={d} className={cx('border-b border-line p-1.5 text-center', d === today ? 'bg-brand-50 font-semibold text-brand-800' : 'bg-slate-50 text-ink-2')} data-testid={`mkt-week-col-${d}`} data-today={d === today ? '1' : undefined}>{'일월화수목금토'[i]} <span className="tabular-nums">{Number(d.slice(8))}</span>{d === today && <span className="ml-1 rounded bg-brand-600 px-1 text-[11px] text-white">오늘</span>}</div>)}
             {rows.map((r) => (
               <Fragment key={r.key || '__none'}>
                 <div className="sticky left-0 z-10 flex items-start gap-1.5 border-b border-r border-line bg-white p-1.5 font-medium" data-testid={`mkt-week-row-${r.key || 'none'}`}><i className="mt-1 inline-block size-2 shrink-0 rounded-full" style={{ background: r.color }} /><span className="truncate">{r.label}</span></div>
                 {week.map((d) => { const items = inCell(r.key, d); const cell = `${r.key || 'none'}|${d}`;
                   return (
-                    <div key={d} className={cx('min-h-16 border-b border-line p-1', d === today && 'bg-violet-50/40', dragOver === cell && 'bg-violet-100 ring-2 ring-inset ring-violet-400')} data-testid={`mkt-week-cell-${r.key || 'none'}-${d}`}
+                    <div key={d} className={cx('min-h-16 border-b border-line p-1', d === today && 'bg-brand-50/40', dragOver === cell && 'bg-brand-100 ring-2 ring-inset ring-brand-400')} data-testid={`mkt-week-cell-${r.key || 'none'}-${d}`}
                       onDragOver={(e) => { if (canEdit) { e.preventDefault(); setDragOver(cell); } }} onDragLeave={() => setDragOver((v) => (v === cell ? null : v))}
                       onDrop={(e) => { e.preventDefault(); setDragOver(null); const id = e.dataTransfer.getData('text/plain'); if (id) move(id, d); }}
                       onDoubleClick={(e) => { if (e.target === e.currentTarget) setNw(d); }} title={canEdit ? '빈 곳 두 번 클릭 = 새 콘텐츠 · 카드를 끌어다 놓으면 날짜 이동' : undefined}>
@@ -840,15 +840,15 @@ export function ContentCalendar() {
                           <div key={c.id} className={cx('relative mb-1 rounded-input border border-line bg-white p-1 shadow-sm', c.status === 'published' && 'opacity-70', canEdit && c.status !== 'published' && 'cursor-grab')} draggable={canEdit && c.status !== 'published'}
                             onDragStart={(e) => { e.dataTransfer.setData('text/plain', c.id); e.dataTransfer.effectAllowed = 'move'; }} data-testid="mkt-week-card" data-id={c.id} data-status={c.status}>
                             <button type="button" onClick={() => setOpen(c.id)} className="flex w-full items-start gap-1.5 text-left">
-                              {thumb ? <MediaThumb src={`/api/library/${thumb.id}/download?inline=1`} mime={thumb.mime} className="size-10 shrink-0 rounded object-cover" /> : <span className="flex size-10 shrink-0 items-center justify-center rounded bg-slate-100 text-[10px] text-ink-3">{c.media_count ? '시안' : '없음'}</span>}
+                              {thumb ? <MediaThumb src={`/api/library/${thumb.id}/download?inline=1`} mime={thumb.mime} className="size-10 shrink-0 rounded object-cover" /> : <span className="flex size-10 shrink-0 items-center justify-center rounded bg-slate-100 text-[11px] text-ink-3">{c.media_count ? '시안' : '없음'}</span>}
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-[11px] font-medium" title={c.title}>{c.is_test ? '[시험] ' : ''}{c.title}</span>
-                                <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px]"><span className="inline-block size-1.5 rounded-full" style={{ background: CH_COLOR[c.channel] }} /><span className={cx('rounded px-1', STATUS_TONE[c.status] ?? 'bg-slate-100')}>{STATUS[c.status] ?? c.status}</span></span>
+                                <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px]"><span className="inline-block size-1.5 rounded-full" style={{ background: CH_COLOR[c.channel] }} /><span className={cx('rounded px-1', STATUS_TONE[c.status] ?? 'bg-slate-100')}>{STATUS[c.status] ?? c.status}</span></span>
                               </span>
                             </button>
                             {canEdit && c.status !== 'published'
-                              ? <button type="button" onClick={() => setMoving(mv ? null : { id: c.id, date: dayOf(c), time: hmK(c.scheduled_at!) })} className="mt-0.5 text-[10px] tabular-nums text-violet-700 hover:underline" data-testid="mkt-card-move" title="날짜·시각 옮기기">{hmK(c.scheduled_at!)} ✎</button>
-                              : <span className="mt-0.5 block text-[10px] tabular-nums text-ink-3">{hmK(c.scheduled_at!)}</span>}
+                              ? <button type="button" onClick={() => setMoving(mv ? null : { id: c.id, date: dayOf(c), time: hmK(c.scheduled_at!) })} className="mt-0.5 text-[11px] tabular-nums text-brand-700 hover:underline" data-testid="mkt-card-move" title="날짜·시각 옮기기">{hmK(c.scheduled_at!)} ✎</button>
+                              : <span className="mt-0.5 block text-[11px] tabular-nums text-ink-3">{hmK(c.scheduled_at!)}</span>}
                             {mv && moving && <div className="absolute left-0 top-full z-20 mt-0.5 flex w-56 flex-wrap items-center gap-1 rounded-input border border-line bg-white p-1.5 shadow-card" data-testid="mkt-move-box" onClick={(e) => e.stopPropagation()}>
                               <input type="date" className={cx(inputCls, 'h-7 flex-1 px-1 py-0 text-[11px]')} value={moving.date} onChange={(e) => setMoving({ ...moving, date: e.target.value })} aria-label="게시 날짜" data-testid="mkt-move-date" />
                               <input type="time" className={cx(inputCls, 'h-7 w-20 px-1 py-0 text-[11px]')} value={moving.time} onChange={(e) => setMoving({ ...moving, time: e.target.value })} aria-label="게시 시각" data-testid="mkt-move-time" />
@@ -867,7 +867,7 @@ export function ContentCalendar() {
           {'일월화수목금토'.split('').map((d) => <div key={d} className="bg-slate-50 py-1 text-center font-medium text-ink-2">{d}</div>)}
           {Array.from({ length: first }, (_, i) => <div key={`b${i}`} className="min-h-20 bg-white" />)}
           {Array.from({ length: last }, (_, i) => i + 1).map((d) => (
-            <div key={d} className={cx('min-h-20 bg-white p-1', `${month}-${String(d).padStart(2, '0')}` === today && 'bg-violet-50/40')} data-testid={`mkt-day-${d}`}>
+            <div key={d} className={cx('min-h-20 bg-white p-1', `${month}-${String(d).padStart(2, '0')}` === today && 'bg-brand-50/40')} data-testid={`mkt-day-${d}`}>
               <button type="button" className="text-[11px] text-ink-3 hover:underline" onClick={() => setNw(`${month}-${String(d).padStart(2, '0')}`)} aria-label={`${m}월 ${d}일 새 콘텐츠`}>{d}</button>
               {byDay(d).map((c) => <button key={c.id} type="button" onClick={() => setOpen(c.id)} className={cx('mt-0.5 block w-full truncate rounded px-1 text-left text-[11px] text-white', c.status === 'published' && 'opacity-60')} style={{ background: CH_COLOR[c.channel] }} title={`${c.title} · ${STATUS[c.status]}`}>{c.status === 'approved' ? '✓ ' : c.status === 'pending' ? '… ' : ''}{c.title}</button>)}
             </div>))}
@@ -1002,9 +1002,9 @@ function PhotoRecord({ rows }: { rows: PhotoRow[] }) {
       <ul className="mt-2 space-y-1">{rows.map((r, k) => (
         <li key={k} className="flex flex-wrap items-baseline gap-x-1.5" data-testid="mkt-photo-row" data-photo={r.id ?? ''}>
           <b className="shrink-0">{r.where}</b>
-          {r.id ? <a href={`/api/library/${r.id}/download?inline=1`} target="_blank" rel="noopener" className="break-all text-violet-800 underline">{r.title ?? '(지워진 사진)'}</a> : <span className="text-ink-3">색 바탕</span>}
+          {r.id ? <a href={`/api/library/${r.id}/download?inline=1`} target="_blank" rel="noopener" className="break-all text-brand-800 underline">{r.title ?? '(지워진 사진)'}</a> : <span className="text-ink-3">색 바탕</span>}
           {r.id && r.folder && <span className="text-ink-3">({r.folder}{r.space && r.space !== 'marketing' ? ` · ${SPACE_KO[r.space] ?? r.space}` : ''})</span>}
-          {r.scene && <span className="rounded bg-sky-50 px-1 text-sky-800">영상 장면</span>}
+          {r.scene && <span className="rounded bg-blue-50 px-1 text-blue-800">영상 장면</span>}
           {r.gen && <span className="rounded bg-amber-50 px-1 text-amber-800" data-testid="mkt-photo-gen">AI 생성(실사 참고)</span>}
           {r.face === 'dropped' && <span className="rounded bg-red-50 px-1 text-red-800" data-testid="mkt-photo-face-dropped">뺌 — 얼굴</span>}
           {r.fix.length > 0 && <span className="rounded bg-emerald-50 px-1 text-emerald-800" data-testid="mkt-photo-fix">보정: {r.fix.join('·')}</span>}
@@ -1012,7 +1012,7 @@ function PhotoRecord({ rows }: { rows: PhotoRow[] }) {
           <span className="basis-full pl-0.5 text-ink-3">{r.why}</span>
           {r.ref && <span className="basis-full pl-0.5" data-testid="mkt-photo-ref" data-kind={r.ref.kind}>
             <span className="text-ink-2">{r.ref.kind === 'edit' ? '고쳐 쓴 원본' : r.ref.kind === 'look' ? '참고한 현장 사진' : '참고한 실사'}: </span>
-            {r.ref.id ? <a href={`/api/library/${r.ref.id}/download?inline=1`} target="_blank" rel="noopener" className="break-all text-violet-800 underline">{r.ref.title ?? '(지워진 사진)'}</a> : <span className="text-ink-3">{r.ref.hidden ? '부서·팀 자료(볼 권한 없음)' : '(지워진 사진)'}</span>}
+            {r.ref.id ? <a href={`/api/library/${r.ref.id}/download?inline=1`} target="_blank" rel="noopener" className="break-all text-brand-800 underline">{r.ref.title ?? '(지워진 사진)'}</a> : <span className="text-ink-3">{r.ref.hidden ? '부서·팀 자료(볼 권한 없음)' : '(지워진 사진)'}</span>}
             {r.ref.team && r.ref.id && <span className="ml-1 text-ink-3">(부서·팀 자료)</span>}
           </span>}
         </li>))}</ul>

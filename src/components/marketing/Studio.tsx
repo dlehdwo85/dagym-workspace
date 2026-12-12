@@ -34,7 +34,7 @@ function estLabel(m: { kind: string; credits: number; usd?: number | null }, qua
 }
 type Brief = { id: string; brand: string | null; brand_id: string | null; channel: string; kind: string; purpose: string; mode?: string | null; message: string; refs: any; tone: string | null; quantity: number; due_date: string | null; status: string; prompt: any; content_id: string | null; est_credits: number; result: any; error: string | null; created_by_name: string | null; created_at: string; content_status: string | null; open_requests: number ; progress?: Progress | null };
 type View = { briefs: Brief[]; brands: { id: string; name: string; tone: string | null }[]; recent: { id: string; title: string; channel: string }[]; kinds: Record<string, { label: string; aspect: string; px: string; media: string }>; purposes: Record<string, string>; canGenerate: boolean; pricing?: 'credits' | 'usd'; usdKrw?: number; provider: 'higgsfield' | 'card'; models: { id: string; kind: string; name: string; credits: number; ref?: boolean }[] ; video?: { tts: { ready: boolean; provider: string | null }; captures: number; bgm: number } };
-const STATUS: Record<string, [string, string]> = { queued: ['대기', 'bg-slate-100 text-ink-2'], prompting: ['프롬프트 작성 중', 'bg-sky-50 text-sky-800'], ready: ['프롬프트 준비', 'bg-violet-50 text-violet-800'], generating: ['생성 중', 'bg-amber-50 text-amber-800'], review: ['승인 대기', 'bg-orange-50 text-orange-800'], published: ['게시됨', 'bg-emerald-50 text-emerald-800'], rejected: ['반려', 'bg-red-50 text-red-800'], failed: ['실패', 'bg-red-50 text-red-800'] };
+const STATUS: Record<string, [string, string]> = { queued: ['대기', 'bg-slate-100 text-ink-2'], prompting: ['프롬프트 작성 중', 'bg-blue-50 text-blue-800'], ready: ['프롬프트 준비', 'bg-brand-50 text-brand-800'], generating: ['생성 중', 'bg-amber-50 text-amber-800'], review: ['승인 대기', 'bg-orange-50 text-orange-800'], published: ['게시됨', 'bg-emerald-50 text-emerald-800'], rejected: ['반려', 'bg-red-50 text-red-800'], failed: ['실패', 'bg-red-50 text-red-800'] };
 const labelOf = (b: Brief) => (b.content_status === 'published' ? STATUS.published : b.content_status === 'changes' && b.status === 'review' ? ['수정 요청', 'bg-slate-100 text-ink-2'] : STATUS[b.status] ?? [b.status, 'bg-slate-100 text-ink-2']);
 
 type SceneP = { k: number; seconds: number; line: string; status: string; screen: boolean; regens: number; qa: { checked: boolean; ok: boolean; issues: string[] } | null; beat?: string | null; kf?: string | null; castOff?: boolean };
@@ -56,8 +56,8 @@ function CheckChips({ c }: { c: Checks }) {
 /** #454 영상 진행: 단계 · 장면 칩(상태·검수) · 사람 검수 필요 · 알림(내레이션 키·배경음) · 완성 영상 */
 function VideoProgress({ p }: { p: Progress }) {
   return (
-    <div className="mt-2 space-y-1.5 rounded-input border border-violet-100 bg-violet-50/30 p-2 text-xs" data-testid="studio-video" data-stage={p.stage}>
-      <div className="font-semibold text-violet-900" data-testid="studio-video-stage">{p.label}{p.cast === 'ref' && <span className="ml-1.5 rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-normal text-violet-800" data-testid="studio-cast">출연진 고정</span>}</div>
+    <div className="mt-2 space-y-1.5 rounded-input border border-brand-100 bg-brand-50/30 p-2 text-xs" data-testid="studio-video" data-stage={p.stage}>
+      <div className="font-semibold text-brand-900" data-testid="studio-video-stage">{p.label}{p.cast === 'ref' && <span className="ml-1.5 rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-normal text-brand-800" data-testid="studio-cast">출연진 고정</span>}</div>
       {p.reuse && <div className="text-ink-2">이미 만든 영상을 새로 만들지 않고 다시 합성합니다(생성 크레딧 0)</div>}
       {p.variants.map((v) => <div key={v.n} className="flex flex-wrap items-center gap-1">{p.variants.length > 1 && <span className="text-ink-3">{v.n + 1}편</span>}
         {v.scenes.map((s) => <span key={s.k} title={s.line} className={cx('rounded-full px-2 py-0.5', s.qa && !s.qa.ok ? 'bg-red-50 text-red-800' : SC[s.status] ?? 'bg-red-50 text-red-800')} data-testid="studio-scene" data-status={s.status} data-beat={s.beat ?? ''}>
@@ -75,7 +75,7 @@ function VideoProgress({ p }: { p: Progress }) {
 type ReuseRow = { ledgerId: number; contentId: string; title: string; brand: string | null; at: string; credits: number; status: 'ready' | 'failed' | 'working' | 'done' | 'published' | 'deleted' | 'missing';
   reason: string | null; plan: 'scenes' | 'clip' | null; videos: number; scenes: number | null; seconds: number | null; lines: string[]; fileId: string | null; endCta: string | null; reuseBriefId: string | null };
 type ReuseView = { rows: ReuseRow[]; ready: number; narration: boolean; bgm: number };
-const RS: Record<ReuseRow['status'], [string, string]> = { ready: ['다시 합성 가능', 'bg-violet-50 text-violet-800'], failed: ['지난번 실패', 'bg-red-50 text-red-800'], working: ['다시 합성 중', 'bg-amber-50 text-amber-800'],
+const RS: Record<ReuseRow['status'], [string, string]> = { ready: ['다시 합성 가능', 'bg-brand-50 text-brand-800'], failed: ['지난번 실패', 'bg-red-50 text-red-800'], working: ['다시 합성 중', 'bg-amber-50 text-amber-800'],
   done: ['다시 합성됨', 'bg-emerald-50 text-emerald-800'], published: ['이미 게시', 'bg-slate-100 text-ink-2'], deleted: ['휴지통', 'bg-slate-100 text-ink-2'], missing: ['영상 없음', 'bg-slate-100 text-ink-2'] };
 const planText = (r: ReuseRow) => r.plan === 'scenes' ? `장면 ${r.scenes}개를 그대로 다시 합성${r.videos > 1 ? ` · ${r.videos}편` : ''}${r.seconds ? ` · 약 ${r.seconds}초` : ''}`
   : r.plan === 'clip' ? `한 편을 장면 ${r.scenes ?? 1}개로 나눠 자막 한 줄씩${r.videos > 1 ? ` · ${r.videos}편` : ''}${r.seconds ? ` · 약 ${r.seconds}초` : ' · 길이는 합성 때 맞춤'}` : r.reason ?? '';
@@ -95,8 +95,8 @@ function ReuseBox({ onStarted, stamp }: { onStarted: () => void; stamp: unknown 
   }
   const can = data.rows.filter((r) => r.status === 'ready' || r.status === 'failed');
   return (
-    <details className="rounded-card border border-violet-200 bg-white p-3 text-sm shadow-card" data-testid="studio-reuse" open={can.length > 0}>
-      <summary className="cursor-pointer font-semibold text-violet-900">이번 달 만든 영상 다시 합성 <span className="font-normal text-ink-2" data-testid="reuse-count">— {data.rows.length}편 중 {can.length}편 가능</span></summary>
+    <details className="rounded-card border border-brand-200 bg-white p-3 text-sm shadow-card" data-testid="studio-reuse" open={can.length > 0}>
+      <summary className="cursor-pointer font-semibold text-brand-900">이번 달 만든 영상 다시 합성 <span className="font-normal text-ink-2" data-testid="reuse-count">— {data.rows.length}편 중 {can.length}편 가능</span></summary>
       <p className="mt-1.5 text-xs text-ink-2">이미 만든 영상을 새로 만들지 않고 새 방식(한국어 자막 · 끝 화면 전화{data.narration ? ' · 내레이션' : ''}{data.bgm ? ' · 배경음' : ''})으로 다시 합성합니다. 생성 크레딧은 들지 않습니다. 결과는 새 버전으로 승인함에 올라가고 원래 영상은 이전 버전에 남습니다.</p>
       {!data.narration && <p className="mt-1 text-xs text-amber-800" data-testid="reuse-no-narration">내레이션 키가 없어 자막만 넣습니다(플랫폼 운영 › 영상 내레이션).</p>}
       <ul className="mt-2 divide-y divide-line">{data.rows.map((r) => {
@@ -155,7 +155,7 @@ export function Studio() {
       {/* M3 글 줄이기: 설명은 한 줄 + [어떻게 만들어지나요] 접기 — 의뢰 폼(핵심 동작)이 먼저 */}
       <details className="text-xs text-ink-2" data-testid="studio-intro"><summary className="cursor-pointer">핵심 메시지 한 줄을 적고 [의뢰하기] → 프롬프트 확인 → [생성] <span className="text-ink-3">· 어떻게 만들어지나요</span></summary>
         <p className="mt-1">AI 마케터가 <b>경력 30년 마케터·아트디렉터</b>로 생성 프롬프트(영문)·한글 의도 요약·참고 사진·자막을 씁니다. 확인한 뒤 [생성]을 누르면 {data.provider === 'higgsfield' ? 'Higgsfield 로 만들어 자료실에 저장하고' : '제작 요청 카드(프롬프트·참고 사진 포함)로 넘어가 만든 뒤'} 승인 대기에 올라갑니다. 크레딧은 월 한도 안에서.</p></details>
-      <form onSubmit={submit} className="space-y-3 rounded-card border border-violet-200 bg-violet-50/30 p-4" data-testid="studio-form">
+      <form onSubmit={submit} className="space-y-3 rounded-card border border-brand-200 bg-brand-50/30 p-4" data-testid="studio-form">
         <div className="grid gap-2 sm:grid-cols-4">
           <Field label="브랜드"><select className={inputCls} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value, tone: '' })} aria-label="브랜드" data-testid="studio-brand"><option value="">(없음)</option>{data.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
           <Field label="채널 · 종류"><select className={inputCls} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })} aria-label="종류" data-testid="studio-kind">{Object.entries(data.kinds).map(([k, v]) => <option key={k} value={k}>{v.label} ({v.px})</option>)}</select></Field>
@@ -201,8 +201,8 @@ function BriefCard({ b, view, onChange }: { b: Brief; view: View; onChange: () =
     <li className="rounded-card border border-line bg-white p-3 text-sm shadow-card" data-testid="studio-brief" data-status={b.status}>
       <div className="flex flex-wrap items-center gap-1.5">
         <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', sc)} data-testid="studio-status">{sl}</span>
-        {b.brand && <span className="rounded-full bg-violet-600 px-2 py-0.5 text-[11px] font-semibold text-white">{b.brand}</span>}
-        <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] text-violet-800">{spec?.label ?? b.kind} · {view.purposes[b.purpose] ?? b.purpose}</span>
+        {b.brand && <span className="rounded-full bg-brand-600 px-2 py-0.5 text-[11px] font-semibold text-white">{b.brand}</span>}
+        <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] text-brand-800">{spec?.label ?? b.kind} · {view.purposes[b.purpose] ?? b.purpose}</span>
         <ModeChip mode={b.mode} />
         {b.result?.provider === 'reuse' && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800" data-testid="studio-reuse-chip">기존 영상 다시 합성</span>}
         <b className="min-w-0 flex-1 truncate">{b.message}</b>
@@ -211,10 +211,10 @@ function BriefCard({ b, view, onChange }: { b: Brief; view: View; onChange: () =
       {b.error && <p className="mt-1 text-xs text-red-700">{b.error}</p>}
       {b.progress && <VideoProgress p={b.progress} />}
       {pr && !edit && b.result?.provider !== 'reuse' && <details className="mt-2 text-xs" open={ACTIVE.has(b.status)} data-testid="studio-prompt-box"><summary className="cursor-pointer text-ink-2">프롬프트·자막{ACTIVE.has(b.status) ? '' : ' 보기'}</summary><div className="mt-1 grid gap-2 md:grid-cols-2" data-testid="studio-prompt">
-        <div className="rounded-input bg-slate-50 p-2"><div className="flex items-center justify-between font-semibold text-ink-2">생성 프롬프트(EN){pr.source === 'ai' ? <span className="font-normal text-ink-3">AI 마케터</span> : pr.source === 'user' ? <span className="font-normal text-ink-3">직접 고침</span> : <span className="font-normal text-ink-3">기본</span>}<button type="button" onClick={() => copy(pr.promptEn)} className="inline-flex items-center gap-0.5 text-violet-700" aria-label="프롬프트 복사"><Copy size={12} />복사</button></div>
-          <p className="mt-1 whitespace-pre-wrap text-ink" data-testid="studio-prompt-en">{pr.promptEn}</p>{pr.negativeEn && <p className="mt-1 text-ink-3">피할 것: {pr.negativeEn}</p>}{pr.model && <p className="mt-1 text-ink-3">모델 {pr.model} · {pr.aspect}</p>}{designUsed(pr.design) && <p className="mt-1 text-violet-800" data-testid="studio-design-used">{designUsed(pr.design)}</p>}{pr.check && <PromptCheckBox c={pr.check as PCheck} />}
+        <div className="rounded-input bg-slate-50 p-2"><div className="flex items-center justify-between font-semibold text-ink-2">생성 프롬프트(EN){pr.source === 'ai' ? <span className="font-normal text-ink-3">AI 마케터</span> : pr.source === 'user' ? <span className="font-normal text-ink-3">직접 고침</span> : <span className="font-normal text-ink-3">기본</span>}<button type="button" onClick={() => copy(pr.promptEn)} className="inline-flex items-center gap-0.5 text-brand-700" aria-label="프롬프트 복사"><Copy size={12} />복사</button></div>
+          <p className="mt-1 whitespace-pre-wrap text-ink" data-testid="studio-prompt-en">{pr.promptEn}</p>{pr.negativeEn && <p className="mt-1 text-ink-3">피할 것: {pr.negativeEn}</p>}{pr.model && <p className="mt-1 text-ink-3">모델 {pr.model} · {pr.aspect}</p>}{designUsed(pr.design) && <p className="mt-1 text-brand-800" data-testid="studio-design-used">{designUsed(pr.design)}</p>}{pr.check && <PromptCheckBox c={pr.check as PCheck} />}
           {pr.genRef?.id && <GenRefLine id={pr.genRef.id} title={pr.genRef.title} weight={pr.genRef.weight} masked={pr.genRef.masked} used={b.result?.ref?.id === pr.genRef.id} />}</div>
-        <div className="space-y-1.5"><div className="rounded-input bg-violet-50/50 p-2"><div className="font-semibold text-violet-800">한글 의도 요약</div><p className="mt-0.5 whitespace-pre-wrap">{pr.summaryKo || '—'}</p></div>
+        <div className="space-y-1.5"><div className="rounded-input bg-brand-50/50 p-2"><div className="font-semibold text-brand-800">한글 의도 요약</div><p className="mt-0.5 whitespace-pre-wrap">{pr.summaryKo || '—'}</p></div>
           <div className="rounded-input border border-line p-2"><div className="font-semibold text-ink-2">자막·카피</div><p className="mt-0.5 whitespace-pre-wrap">{pr.caption || '—'}</p>
             {pr.quality && <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="studio-quality"><ScoreChip label="사람다움" score={pr.quality.human.score} pass={pr.quality.human.pass} />{pr.quality.hook && <ScoreChip label="훅" score={pr.quality.hook.score} pass={pr.quality.hook.pass} />}
               {(pr.quality.human.issues ?? []).length > 0 && <span className="text-ink-3">{pr.quality.human.issues.join(' · ')}</span>}{pr.quality.hook && !pr.quality.hook.pass && pr.quality.hook.fails?.length > 0 && <span className="text-amber-800">{pr.quality.hook.fails.join(' · ')}</span>}</div>}</div>

@@ -49,7 +49,7 @@ export function BrandVoice({ brand, onSaved }: { brand: { id: string; name: stri
         {ex.map((x, k) => <textarea key={k} className={cx(inputCls, 'min-h-14 text-xs')} value={x} maxLength={1500} placeholder={`예시 글 ${k + 1}`} aria-label={`예시 글 ${k + 1}`} data-testid="voice-example"
           onChange={(e) => { const next = [...ex]; next[k] = e.target.value; setV({ ...v, examples: next.filter((y, i) => y || i < next.length - 1) }); }} />)}
       </div>
-      {from && <p className="mt-1 text-violet-800" data-testid="voice-draft-note">AI 초안 — 최근 글 {from.length}개({from.slice(0, 3).join(', ')}{from.length > 3 ? ' 등' : ''})에서 뽑았습니다. 확인하고 저장하면 다음 원고부터 씁니다.</p>}
+      {from && <p className="mt-1 text-brand-800" data-testid="voice-draft-note">AI 초안 — 최근 글 {from.length}개({from.slice(0, 3).join(', ')}{from.length > 3 ? ' 등' : ''})에서 뽑았습니다. 확인하고 저장하면 다음 원고부터 씁니다.</p>}
       <div className="mt-2 flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={draft} disabled={busy} data-testid="voice-draft">잘 된 글로 말투 만들기</Button><Button size="sm" onClick={save} disabled={busy} data-testid="voice-save">저장</Button></div>
     </details>
   );

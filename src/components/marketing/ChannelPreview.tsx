@@ -26,7 +26,7 @@ function Avatar({ logo, color, name, size = 32, ring = false }: { logo?: string 
 /** 앞에서 n글자(이모지가 반으로 잘리지 않게) */
 const cut = (s: string, n: number) => { const a = Array.from(s); return a.length > n ? a.slice(0, Math.max(0, n)).join('').trimEnd() : s; };
 /** 글 안 #해시태그·@멘션 색 + 접힌 글 끝에 '... 더 보기'(실제 앱처럼 글에 붙여서) — 앞 clamp 줄·한 줄 약 28자까지 */
-function Rich({ text, clamp, lead, more, onMore, tag = 'text-sky-800' }: { text: string; clamp: number; lead?: string; more: boolean; onMore: () => void; tag?: string }) {
+function Rich({ text, clamp, lead, more, onMore, tag = 'text-blue-800' }: { text: string; clamp: number; lead?: string; more: boolean; onMore: () => void; tag?: string }) {
   const full = text.trim();
   const short = cut(full.split('\n').slice(0, clamp).join('\n').trimEnd(), clamp * 28 - (lead ? lead.length + 1 : 0));
   const long = short.length < full.length;
@@ -61,7 +61,7 @@ export function Slides({ media, info, aspect, fit = false, dots = 'below', count
   if (!media.length) return <Empty className={cx('w-full', aspect)} />;
   const go = (k: number) => { const el = ref.current; if (!el) return; const n = Math.max(0, Math.min(media.length - 1, k)); el.scrollTo({ left: n * el.clientWidth, behavior: 'smooth' }); setI(n); };
   const Dots = () => <div className={cx('flex justify-center gap-1', dots === 'over' ? 'absolute inset-x-0 bottom-2' : 'py-2')} data-testid={`${tid}-dots`}>
-    {media.map((m, k) => <span key={m + k} className={cx('size-1.5 rounded-full', k === i ? (dots === 'over' ? 'bg-white' : 'bg-sky-500') : (dots === 'over' ? 'bg-white/50' : 'bg-slate-300'))} />)}</div>;
+    {media.map((m, k) => <span key={m + k} className={cx('size-1.5 rounded-full', k === i ? (dots === 'over' ? 'bg-white' : 'bg-blue-500') : (dots === 'over' ? 'bg-white/50' : 'bg-slate-300'))} />)}</div>;
   return (
     <div>
       <div className="group relative">
@@ -152,7 +152,7 @@ export function ChannelPreview(p: PreviewProps) {
       <div className="flex items-center gap-2 px-3 py-2"><Avatar logo={p.logo} color={p.color} name={name} size={36} />
         <div className="min-w-0"><b className="block truncate text-[13px]">{name}</b><span className="flex items-center gap-1 text-[11px] text-ink-3">방금 · <Globe2 className="size-3" /></span></div>
         <MoreHorizontal className="ml-auto size-5 text-ink-3" /></div>
-      <div className="px-3 pb-2"><Rich text={p.body} clamp={3} more={more} onMore={toggle} tag="text-sky-700" /></div>
+      <div className="px-3 pb-2"><Rich text={p.body} clamp={3} more={more} onMore={toggle} tag="text-blue-700" /></div>
       {!m.length ? <Empty className="aspect-square w-full" /> : m.length === 1 ? cell(m[0], 'max-h-[420px] w-full [&_img]:max-h-[420px]', 0)
         : m.length === 2 ? <div className="grid grid-cols-2 gap-0.5" data-testid="mkt-preview-grid">{m.map((id, k) => cell(id, 'aspect-square', k))}</div>
         : <div className="grid grid-cols-2 gap-0.5" data-testid="mkt-preview-grid">{cell(m[0], 'col-span-2 aspect-video', 0)}{cell(m[1], 'aspect-square', 1)}{cell(m[2], 'aspect-square', 2)}</div>}
@@ -166,7 +166,7 @@ export function ChannelPreview(p: PreviewProps) {
       <div className="flex flex-col items-center"><Avatar logo={p.logo} color={p.color} name={name} size={34} /><span className="mt-1 w-0.5 flex-1 rounded bg-slate-200" /></div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 text-[13px]"><b>{name}</b><span className="text-ink-3">방금</span><MoreHorizontal className="ml-auto size-4 text-ink-3" /></div>
-        <div className="mt-0.5"><Rich text={p.body} clamp={6} more={more} onMore={toggle} tag="text-sky-700" /></div>
+        <div className="mt-0.5"><Rich text={p.body} clamp={6} more={more} onMore={toggle} tag="text-blue-700" /></div>
         {p.media.length > 0 && <div className="mt-2 flex gap-1.5 overflow-x-auto [scrollbar-width:none]" data-testid="mkt-preview-slides" data-count={p.media.length}>
           {p.media.map((m, k) => <div key={m + k} className={cx('shrink-0 overflow-hidden rounded-xl bg-black', p.media.length === 1 ? 'w-full' : 'w-[72%]')} data-testid="mkt-preview-slide"><MediaFull src={src(m)} mime={mimeOf(p.info, m)} className="aspect-[4/5] w-full object-cover" alt="" /></div>)}</div>}
         <div className="mt-2 flex gap-4 text-ink-2"><Heart className="size-[18px]" /><MessageCircle className="size-[18px]" /><Repeat2 className="size-[18px]" /><Send className="size-[18px]" /></div>
@@ -178,6 +178,6 @@ export function ChannelPreview(p: PreviewProps) {
     <div className="flex items-center gap-2 px-3 py-2"><Avatar logo={p.logo} color={p.color} name={name} size={30} ring /><b className="truncate text-[13px]">{name}</b><MoreHorizontal className="ml-auto size-5" /></div>
     <Slides media={p.media} info={p.info} aspect="aspect-[4/5]" fit />
     <div className={cx('flex items-center gap-3.5 px-3', p.media.length > 1 ? 'pb-1' : 'py-2')} data-testid="mkt-preview-actions"><Heart className="size-6" /><MessageCircle className="size-6" /><Send className="size-6" /><Bookmark className="ml-auto size-6" /></div>
-    <div className="px-3 pb-3"><Rich text={p.body} clamp={2} lead={name} more={more} onMore={toggle} tag="text-sky-800" /><p className="mt-1 text-[10px] uppercase text-ink-3">방금</p></div>
+    <div className="px-3 pb-3"><Rich text={p.body} clamp={2} lead={name} more={more} onMore={toggle} tag="text-blue-800" /><p className="mt-1 text-[11px] uppercase text-ink-3">방금</p></div>
   </div>);
 }

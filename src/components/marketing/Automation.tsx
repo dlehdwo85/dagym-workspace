@@ -147,12 +147,12 @@ export function Automation() {
 
       {/* 대표 10/20 15:40 (#103): 이번 달 남은 제작 n건 + 초과 안내 */}
       {show('now') && data.production && (
-        <section className={cx('rounded-card border p-3 shadow-card', data.production.over ? 'border-red-200 bg-red-50/40' : 'border-violet-200 bg-violet-50/30')} data-testid="auto-production">
+        <section className={cx('rounded-card border p-3 shadow-card', data.production.over ? 'border-red-200 bg-red-50/40' : 'border-brand-200 bg-brand-50/30')} data-testid="auto-production">
           <div className="flex flex-wrap items-center gap-2 text-sm"><b>이번 달 남은 제작</b>
             {und ? <span className="text-ink-2" data-testid="auto-plan-undecided">{iosApp ? '사진·영상 생성은 회사 관리자에게 문의하세요 — 글은 회사 AI 예산 안에서 만듭니다' : '요금제 미정 — 글은 회사 AI 예산 안에서 만들고, 사진·영상 생성은 요금제를 정한 뒤에 합니다'}</span>
               : data.production.leftCredits === null ? <span className="text-ink-2">{iosApp ? '남은 제작 수는 회사 관리자에게 문의하세요' : '마케팅 제작 요금제를 고르면 남은 제작 수가 보입니다'}</span> : <span className="tabular-nums" data-testid="auto-production-left">남은 양 {(data.production.monthlyCredits ?? 0) > 0 ? Math.max(0, Math.round((data.production.leftCredits / (data.production.monthlyCredits ?? 1)) * 100)) : 0}% → 이미지 <b>{data.production.images}장</b> 또는 영상 <b>{data.production.videos}편</b>{data.production.videosLeft !== null && ` · 생성 영상 ${data.production.videosLeft}편`}{data.production.regensLeft !== null && ` · 재생성 ${data.production.regensLeft}회`}</span>}
             {/* 대표 10/27 ⑤: 요금제 고르기·한도는 사용량·요금제 화면 한곳에서 — 여기는 제작만 */}
-            <span className="ml-auto text-xs text-ink-3">{!iosApp && (data.production.planLabel ? `${data.production.planLabel} 요금제` : und ? '요금제 미정' : '요금제 없음')}{ed && !inApp && <> · <Link href="/admin/usage#mkt-plan" className="font-semibold text-violet-700 underline" data-testid="auto-plan-link">요금제 보기·바꾸기</Link></>}</span></div>
+            <span className="ml-auto text-xs text-ink-3">{!iosApp && (data.production.planLabel ? `${data.production.planLabel} 요금제` : und ? '요금제 미정' : '요금제 없음')}{ed && !inApp && <> · <Link href="/admin/usage#mkt-plan" className="font-semibold text-brand-700 underline" data-testid="auto-plan-link">요금제 보기·바꾸기</Link></>}</span></div>
           {data.production.weekly.length > 0 && <div className="mt-1 flex flex-wrap gap-1.5 text-xs" data-testid="auto-production-weekly">{data.production.weekly.map((w) => <span key={w.kind} className={cx('rounded-full border px-2 py-0.5', w.used >= w.limit ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-line bg-white')}>이번 주 {w.label} {w.used}/{w.limit}</span>)}</div>}
           {data.production.overMessage && <p className="mt-1 text-xs text-red-800" data-testid="auto-production-over">{inApp ? '이번 달 제작 크레딧을 모두 썼습니다 — 회사 관리자에게 문의하세요.' : data.production.overMessage}</p>}
           {/* 270차 #809(대표 '슈퍼관리자는 무한인데 AI 영상 월 2편?'): 우리 회사(내부)는 요금제 숫자 대신 월 실제 비용 한도(원)로 — 비우면 요금제 숫자 그대로 */}
@@ -220,8 +220,8 @@ export function Automation() {
       {show('rules') && <section className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="auto-rules">
         <h2 className="text-sm font-semibold">게시 규칙 <span className="font-normal text-ink-3">— 기본값: 브랜드마다 2~3일에 한 묶음(유튜브 쇼츠 1 · 인스타 릴스 1 · 블로그 1 · 인스타+페이스북 게시물 1 · 인스타+페이스북 스토리 1)</span></h2>
         <p className="mt-1 text-xs text-ink-2" data-testid="auto-rules-daycap">같은 브랜드·채널·형식(피드·릴스·블로그·스토리 따로)은 하루 2건까지 — 3시간 넘게 띄우고, 규칙이 겹쳐 넘치는 칸은 만들지 않습니다(먼저 만든 규칙 우선). 같은 날 같은 주제·같은 사진은 쓰지 않습니다.</p>
-        {ed && <form onSubmit={addBundle} className="mt-2 flex flex-wrap items-center gap-2 rounded-input border border-violet-200 bg-violet-50/40 p-2 text-sm" data-testid="auto-bundle-form">
-          <span className="text-xs font-medium text-violet-800">묶음 규칙 만들기</span>
+        {ed && <form onSubmit={addBundle} className="mt-2 flex flex-wrap items-center gap-2 rounded-input border border-brand-200 bg-brand-50/40 p-2 text-sm" data-testid="auto-bundle-form">
+          <span className="text-xs font-medium text-brand-800">묶음 규칙 만들기</span>
           <select className={cx(inputCls, 'h-8 !w-auto')} value={bundle.brandId} onChange={(e) => setBundle({ ...bundle, brandId: e.target.value })} aria-label="묶음 브랜드"><option value="">브랜드 없음</option>{data.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
           <select className={cx(inputCls, 'h-8 !w-auto')} value={bundle.mode} onChange={(e) => setBundle({ ...bundle, mode: e.target.value as 'interval' | 'weekdays' })} aria-label="묶음 방식" data-testid="auto-bundle-mode"><option value="interval">n일마다</option><option value="weekdays">요일 지정</option></select>
           {bundle.mode === 'interval' ? <>
@@ -229,7 +229,7 @@ export function Automation() {
             <input type="date" className={cx(inputCls, 'h-8 !w-auto')} value={bundle.startDate} onChange={(e) => setBundle({ ...bundle, startDate: e.target.value })} aria-label="시작일" />
             <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={bundle.skipWeekend} onChange={(e) => setBundle({ ...bundle, skipWeekend: e.target.checked })} data-testid="auto-bundle-skip-weekend" />주말 건너뛰기(다음 평일)</label>
           </> : <span className="flex flex-wrap items-center gap-1">{DOW.map((d, k) => <button key={d} type="button" onClick={() => setBundle({ ...bundle, weekdays: bundle.weekdays.includes(k) ? bundle.weekdays.filter((x) => x !== k) : [...bundle.weekdays, k].sort() })}
-            className={cx('size-7 rounded-full border text-xs', bundle.weekdays.includes(k) ? 'border-violet-600 bg-violet-600 text-white' : 'border-line bg-white')} aria-pressed={bundle.weekdays.includes(k)} data-testid={`auto-bundle-dow-${k}`}>{d}</button>)}</span>}
+            className={cx('size-7 rounded-full border text-xs', bundle.weekdays.includes(k) ? 'border-brand-600 bg-brand-600 text-white' : 'border-line bg-white')} aria-pressed={bundle.weekdays.includes(k)} data-testid={`auto-bundle-dow-${k}`}>{d}</button>)}</span>}
           <span className="flex flex-wrap items-center gap-1 text-xs" data-testid="auto-bundle-times">{BUNDLE_KINDS.map((k) => <label key={k} className={cx('flex items-center gap-0.5', !bundle.kinds.includes(k) && 'opacity-50')}>
             {/* 270차 #808: 묶음에 넣을 종류 고르기(스토리 빼기 등) */}
             <input type="checkbox" checked={bundle.kinds.includes(k)} onChange={(e) => setBundle({ ...bundle, kinds: e.target.checked ? BUNDLE_KINDS.filter((x) => x === k || bundle.kinds.includes(x)) : bundle.kinds.filter((x) => x !== k) })} aria-label={`${KIND[k]} 넣기`} data-testid={`auto-bundle-kind-${k}`} />{KIND[k]}<input type="time" className={cx(inputCls, 'h-7 !w-auto px-1')} value={bundle.times[k]} onChange={(e) => setBundle({ ...bundle, times: { ...bundle.times, [k]: e.target.value } })} aria-label={`${KIND[k]} 시각`} data-testid={`auto-bundle-time-${k}`} /></label>)}</span>
@@ -238,7 +238,7 @@ export function Automation() {
         {ed && bundleGroups(data.rules).map((g) => <BundleTimes key={g.key} bundleKey={g.key} brand={g.brand} rules={g.rules} onDone={reload} />)}
         <ul className="mt-2 divide-y divide-line text-sm">{data.rules.map((r) => (
           <li key={r.id} className={cx('flex flex-wrap items-center gap-2 py-2', !r.active && 'opacity-50')} data-testid="auto-rule">
-            <span className="font-medium">{r.brand ?? '브랜드 없음'}</span><span className="text-xs text-ink-2">{CHANNELS[r.channel as keyof typeof CHANNELS]}{(r.cross_channels ?? []).length ? `+${(r.cross_channels as string[]).map((c) => CROSS[c] ?? c).join('·')}` : ''} · {KIND[r.kind]} · {r.interval_days ? `${r.interval_days}일마다(${r.anchor_date ?? ''}부터${r.skip_weekend ? '·주말 건너뜀' : ''})` : (r.weekdays as number[]).map((d) => DOW[d]).join('·')} {r.post_time}{r.topic_hint ? ` · ${r.topic_hint}` : ''}{r.bundle_key && <span className="ml-1 rounded-full bg-violet-50 px-1.5 text-[10px] text-violet-700">묶음</span>}</span>
+            <span className="font-medium">{r.brand ?? '브랜드 없음'}</span><span className="text-xs text-ink-2">{CHANNELS[r.channel as keyof typeof CHANNELS]}{(r.cross_channels ?? []).length ? `+${(r.cross_channels as string[]).map((c) => CROSS[c] ?? c).join('·')}` : ''} · {KIND[r.kind]} · {r.interval_days ? `${r.interval_days}일마다(${r.anchor_date ?? ''}부터${r.skip_weekend ? '·주말 건너뜀' : ''})` : (r.weekdays as number[]).map((d) => DOW[d]).join('·')} {r.post_time}{r.topic_hint ? ` · ${r.topic_hint}` : ''}{r.bundle_key && <span className="ml-1 rounded-full bg-brand-50 px-1.5 text-[11px] text-brand-700">묶음</span>}</span>
             {!ed && <ModeChip mode={r.mode} />}
             {ed && <span className="ml-auto flex flex-wrap items-center gap-1.5"><ModeToggle value={asMode(r.mode)} testId="auto-rule-row-mode" onChange={async (m) => { try { await api(`/api/marketing/auto/rules/${r.id}`, { method: 'PATCH', body: { mode: m } }); toast.ok(m === 'ad' ? '광고형으로 — 아직 안 만든 칸도 광고형으로 만듭니다' : '콘텐츠형으로 — 아직 안 만든 칸도 콘텐츠형으로 만듭니다'); reload(); } catch (e: any) { toast.error(e.message); } }} />
               <Button size="sm" variant="secondary" onClick={async () => { await api(`/api/marketing/auto/rules/${r.id}`, { method: 'PATCH', body: { active: !r.active } }); reload(); }}>{r.active ? '멈춤' : '켜기'}</Button>
@@ -301,10 +301,10 @@ export function Automation() {
           <li key={q.id} className={cx('rounded-input border p-3 text-sm', q.status === 'needs_approval' ? 'border-amber-300 bg-amber-50' : 'border-line')} data-testid="auto-request">
             <div className="flex flex-wrap items-center gap-2"><b>{REQ[q.kind]}</b><span className="text-xs text-ink-2">{q.title} · {q.scheduled_at ? fmtDateTime(q.scheduled_at) : ''}{q.kind !== 'topic' && ` · 예상 ${q.est_credits}크레딧`}</span>
               {q.status === 'needs_approval' && <span className="text-xs font-semibold text-amber-800">{q.reason}</span>}</div>
-            {q.brief_id && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] text-violet-800" data-testid="auto-req-brief">제작의뢰실</span>}
+            {q.brief_id && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] text-brand-800" data-testid="auto-req-brief">제작의뢰실</span>}
             {/* M3 글 줄이기: 의뢰 내용은 3줄까지 — [전체 보기]로 펼침(글자는 그대로 있어 복사·검색 가능) */}
             {q.brief && <><p className={cx('mt-1 whitespace-pre-wrap text-xs text-ink-2', !openBrief.has(q.id) && 'line-clamp-3')} data-testid="auto-req-brief-text">{openBrief.has(q.id) || q.brief.length <= 180 ? q.brief : `${q.brief.slice(0, 160)}…`}</p>{/* #275 데스크톱 12/09 재측정: 3줄 접기는 화면에서만 가려져 글자 수(13,645자)가 그대로 — 접힌 동안은 앞 160자만 그림 */}
-              {q.brief.split('\n').length > 3 || q.brief.length > 180 ? <button type="button" className="text-[11px] text-violet-700 underline" onClick={() => setOpenBrief((x) => { const n = new Set(x); if (n.has(q.id)) n.delete(q.id); else n.add(q.id); return n; })} data-testid="auto-req-brief-more">{openBrief.has(q.id) ? '접기' : '전체 보기'}</button> : null}</>}
+              {q.brief.split('\n').length > 3 || q.brief.length > 180 ? <button type="button" className="text-[11px] text-brand-700 underline" onClick={() => setOpenBrief((x) => { const n = new Set(x); if (n.has(q.id)) n.delete(q.id); else n.add(q.id); return n; })} data-testid="auto-req-brief-more">{openBrief.has(q.id) ? '접기' : '전체 보기'}</button> : null}</>}
             {q.ref_ids?.length > 0 && <div className="mt-2" data-testid="auto-req-refs"><p className="text-xs font-medium text-ink-2">참고 사진 {q.ref_ids.length}장 — 영상 장면의 바탕으로 넘깁니다</p>
               <ul className="mt-1 flex flex-wrap gap-1.5">{q.ref_ids.map((r: string) => (
                 <li key={r}><a href={`/api/library/${r}/download?inline=1`} target="_blank" rel="noreferrer" className="block size-16 overflow-hidden rounded-input border border-line bg-canvas"><img src={`/api/library/${r}/download?inline=1`} alt="참고 사진" loading="lazy" className="size-full object-cover" /></a></li>))}</ul></div>}
@@ -358,9 +358,9 @@ function BundleTimes({ bundleKey, brand, rules, onDone }: { bundleKey: string; b
   return (
     <div className="mt-2 rounded-input border border-line p-2 text-xs" data-testid="bundle-group" data-brand={brand}>
       <button type="button" className="flex w-full items-center gap-2 text-left" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="bundle-group-toggle">
-        <span className="rounded-full bg-violet-50 px-1.5 text-[10px] text-violet-700">묶음</span><b>{brand}</b>
+        <span className="rounded-full bg-brand-50 px-1.5 text-[11px] text-brand-700">묶음</span><b>{brand}</b>
         <span className="text-ink-2">{first.interval_days ? `${first.interval_days}일마다${first.skip_weekend ? '·주말 건너뜀' : ''}` : (first.weekdays as number[]).map((d) => DOW[d]).join('·')} · {BUNDLE_KINDS.map((k) => `${KIND[k]} ${(rules.find((r) => r.kind === k)?.post_time ?? '').slice(0, 5)}`).join(' · ')}</span>
-        <span className="ml-auto text-violet-700">{open ? '닫기' : '시각·요일 한 번에 바꾸기'}</span>
+        <span className="ml-auto text-brand-700">{open ? '닫기' : '시각·요일 한 번에 바꾸기'}</span>
       </button>
       {open && (
         <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="bundle-edit">
@@ -369,7 +369,7 @@ function BundleTimes({ bundleKey, brand, rules, onDone }: { bundleKey: string; b
             <select className={cx(inputCls, 'h-7 !w-auto')} value={intervalDays} onChange={(e) => setIntervalDays(Number(e.target.value))} aria-label="주기"><option value={2}>2일마다</option><option value={3}>3일마다</option></select>
             <label className="flex items-center gap-1"><input type="checkbox" checked={skipWeekend} onChange={(e) => setSkipWeekend(e.target.checked)} data-testid="bundle-skip-weekend" />주말 건너뛰기</label>
           </> : <span className="flex flex-wrap items-center gap-1">{DOW.map((d, k) => <button key={d} type="button" onClick={() => setWeekdays(weekdays.includes(k) ? weekdays.filter((x) => x !== k) : [...weekdays, k].sort())}
-            className={cx('size-6 rounded-full border text-[11px]', weekdays.includes(k) ? 'border-violet-600 bg-violet-600 text-white' : 'border-line bg-white')} aria-pressed={weekdays.includes(k)} data-testid={`bundle-dow-${k}`}>{d}</button>)}</span>}
+            className={cx('size-6 rounded-full border text-[11px]', weekdays.includes(k) ? 'border-brand-600 bg-brand-600 text-white' : 'border-line bg-white')} aria-pressed={weekdays.includes(k)} data-testid={`bundle-dow-${k}`}>{d}</button>)}</span>}
           {BUNDLE_KINDS.map((k) => <label key={k} className="flex items-center gap-0.5">{KIND[k]}<input type="time" className={cx(inputCls, 'h-7 !w-auto px-1')} value={times[k]} onChange={(e) => setTimes({ ...times, [k]: e.target.value })} aria-label={`${KIND[k]} 시각`} data-testid={`bundle-time-${k}`} /></label>)}
           <Button size="sm" onClick={save} disabled={busy} data-testid="bundle-save">저장(제작 전 칸도 옮김)</Button>
         </div>
@@ -519,7 +519,7 @@ function CostCap({ prod, canEdit, onSaved }: { prod: { costCapKrw: number | null
     try { await api('/api/marketing/auto', { method: 'PUT', body: { costCapKrw: n } }); toast.ok(n === null ? '비용 한도를 비웠습니다. 요금제 숫자로 막습니다' : `이미지·영상 생성 월 한도를 ${won(n)}으로 정했습니다`); onSaved(); } catch (e: any) { toast.error(e.message); }
   }
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2 rounded-input border border-sky-200 bg-sky-50/60 px-2 py-1.5 text-xs text-sky-900" data-testid="auto-cost-cap">
+    <div className="mt-2 flex flex-wrap items-center gap-2 rounded-input border border-blue-200 bg-blue-50/60 px-2 py-1.5 text-xs text-blue-900" data-testid="auto-cost-cap">
       <span>우리 회사(내부) · 이번 달 이미지·영상 생성 약 <b className="tabular-nums" data-testid="auto-cost-used">{won(prod.monthGenKrwMin)}~{won(prod.monthGenKrw)}</b>
         {prod.costCapKrw === null ? ' · 비용 한도 없음(요금제 숫자로 막는 중)' : <> / 한도 <b className="tabular-nums">{won(prod.costCapKrw)}</b>(요금제 숫자 대신)</>}</span>
       {canEdit && <span className="ml-auto flex items-center gap-1"><input className={cx(inputCls, 'h-7 !w-28 px-2 text-right')} inputMode="numeric" placeholder="비우면 요금제" value={v} onChange={(e) => setV(e.target.value)} aria-label="월 비용 한도(원)" data-testid="auto-cost-cap-input" />원

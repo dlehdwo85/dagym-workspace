@@ -23,7 +23,7 @@ type Item = { id: string; brand_id: string | null; brand_name: string | null; pr
 type View = { items: Item[]; brands: { id: string; name: string; color: string | null; hasLogo: boolean }[]; patterns: Record<Pattern, string>; templates: Record<Template, string>; canDecide: boolean; userId: string; aiEnabled: boolean };
 type Topic = { pattern: Pattern; topic: string; why: string; a: string; b: string; score: number };
 const KIND: Record<Slide['kind'], string> = { cover: '표지', body: '본문', table: '표', cta: '마지막(CTA)' };
-const STATUS: Record<string, [string, string]> = { draft: ['초안', 'bg-slate-100 text-ink-2'], sent: ['승인 요청함', 'bg-violet-50 text-violet-800'], canceled: ['취소', 'bg-slate-100 text-ink-3'] };
+const STATUS: Record<string, [string, string]> = { draft: ['초안', 'bg-slate-100 text-ink-2'], sent: ['승인 요청함', 'bg-brand-50 text-brand-800'], canceled: ['취소', 'bg-slate-100 text-ink-3'] };
 const CONTENT: Record<string, string> = { pending: '승인 대기', approved: '승인됨', changes: '수정 요청', hold: '보류', published: '게시됨' };
 const PH = /\{\{[^}]*\}\}/;
 const slideUrl = (it: Pick<Item, 'id' | 'updated_at'>, n: number) => `/api/marketing/carousels/${it.id}/slides/${n}?v=${encodeURIComponent(it.updated_at)}`;
@@ -80,8 +80,8 @@ export function CarouselStudio() {
           {topics?.aiError && <span className="text-xs text-amber-800" data-testid="carousel-ai-error">AI 를 쓰지 못해 기본 주제로 — {topics.aiError}</span>}
         </div>
         {topics && <div className="grid gap-2 sm:grid-cols-2" data-testid="carousel-topics">{topics.list.map((t) => (
-          <button key={t.pattern} type="button" onClick={() => pick(t)} className={cx('rounded-input border p-2.5 text-left text-sm transition-colors', f.topic === t.topic ? 'border-violet-400 bg-violet-50' : 'border-line hover:bg-slate-50')} data-testid="carousel-topic" data-pattern={t.pattern} aria-pressed={f.topic === t.topic}>
-            <div className="flex items-center gap-1.5"><span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-800">{data.patterns[t.pattern]}</span><ScoreChip label="훅" score={t.score} pass={t.score >= 40} testId="carousel-topic-score" /></div>
+          <button key={t.pattern} type="button" onClick={() => pick(t)} className={cx('rounded-input border p-2.5 text-left text-sm transition-colors', f.topic === t.topic ? 'border-brand-400 bg-brand-50' : 'border-line hover:bg-slate-50')} data-testid="carousel-topic" data-pattern={t.pattern} aria-pressed={f.topic === t.topic}>
+            <div className="flex items-center gap-1.5"><span className="rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-semibold text-brand-800">{data.patterns[t.pattern]}</span><ScoreChip label="훅" score={t.score} pass={t.score >= 40} testId="carousel-topic-score" /></div>
             <div className="mt-1 font-semibold">{t.topic}</div>{t.why && <div className="mt-0.5 text-xs text-ink-2">{t.why}</div>}
           </button>))}</div>}
         <div className="grid gap-2 sm:grid-cols-[1fr_180px]">
@@ -184,14 +184,14 @@ function Editor({ it, view, reload }: { it: Item; view: View; reload: () => Prom
             <ScoreChip label="표지 훅" score={it.check.score.score} pass={it.check.score.pass} testId="carousel-score" />
             {it.source === 'template' && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800">AI 없이 만든 빈 틀</span>}
             {it.input.changes && <span className="text-xs text-ink-2" data-testid="carousel-changes">최근 AI 수정: {it.input.changes}</span>}
-            {designUsed(it.input.design) && <span className="text-xs text-violet-800" data-testid="carousel-design-used">{designUsed(it.input.design)}</span>}
+            {designUsed(it.input.design) && <span className="text-xs text-brand-800" data-testid="carousel-design-used">{designUsed(it.input.design)}</span>}
           </div>
           {(it.check.score.fails.length > 0 || (it.check.score.notes?.length ?? 0) > 0) && <p className="text-xs text-amber-800">{[...it.check.score.fails, ...(it.check.score.notes ?? [])].join(' · ')}</p>}
           {(holes.length > 0 || capHole) && <p className="rounded-input bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="carousel-placeholders">채울 곳 {'{{ }}'}: {[...holes.map((k) => `${k}장`), ...(capHole ? ['본문'] : [])].join(' · ')} — 채워야 이미지로 만들 수 있습니다</p>}
           {it.check.banned.length > 0 && <p className="rounded-input bg-red-50 px-2 py-1 text-xs text-red-800" data-testid="carousel-banned">금지어: {it.check.banned.join(', ')}</p>}
           <Field label="주제(표지 질문)"><input className={inputCls} value={d.topic} maxLength={80} onChange={(e) => set({ topic: e.target.value })} data-testid="carousel-edit-topic" /></Field>
           <ol className="space-y-2">{d.slides.map((s, k) => (
-            <li key={k} className={cx('rounded-input border p-2.5', cur === k ? 'border-violet-300 bg-violet-50/40' : 'border-line')} onFocus={() => setSel(k)} onClick={() => setSel(k)} data-testid="carousel-slide" data-kind={s.kind}>
+            <li key={k} className={cx('rounded-input border p-2.5', cur === k ? 'border-brand-300 bg-brand-50/40' : 'border-line')} onFocus={() => setSel(k)} onClick={() => setSel(k)} data-testid="carousel-slide" data-kind={s.kind}>
               <div className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-ink-2"><span>{k + 1}장 · {KIND[s.kind]}</span>
                 {k > 0 && k < n - 1 && <span className="ml-auto flex gap-0.5">
                   <button type="button" className="rounded p-1 hover:bg-slate-100 disabled:opacity-30" disabled={k <= 1} onClick={() => move(k, -1)} aria-label={`${k + 1}장 위로`} data-testid="carousel-slide-up"><ArrowUp size={14} /></button>
@@ -223,7 +223,7 @@ function Editor({ it, view, reload }: { it: Item; view: View; reload: () => Prom
           <img src={slideUrl(it, Math.min(cur, it.slides.length - 1) + 1)} alt={`${cur + 1}장 미리보기`} className="aspect-[4/5] w-full max-w-[340px] rounded-input border border-line bg-slate-100 object-cover" data-testid="carousel-preview" />
           {dirty && <p className="text-xs text-amber-800" data-testid="carousel-dirty">고친 내용은 [저장]하면 그림에 반영됩니다</p>}
           <div className="flex gap-1.5 overflow-x-auto pb-1">{it.slides.map((_, k) => (
-            <img key={`${k}-${it.updated_at}`} src={slideUrl(it, k + 1)} alt={`${k + 1}장`} loading="lazy" onClick={() => setSel(k)} className={cx('h-[70px] w-14 shrink-0 cursor-pointer rounded border bg-slate-100 object-cover', cur === k ? 'border-violet-500 ring-2 ring-violet-300' : 'border-line')} data-testid="carousel-thumb" />))}</div>
+            <img key={`${k}-${it.updated_at}`} src={slideUrl(it, k + 1)} alt={`${k + 1}장`} loading="lazy" onClick={() => setSel(k)} className={cx('h-[70px] w-14 shrink-0 cursor-pointer rounded border bg-slate-100 object-cover', cur === k ? 'border-brand-500 ring-2 ring-brand-300' : 'border-line')} data-testid="carousel-thumb" />))}</div>
           <p className="text-[11px] text-ink-3">1080×1350 · 제목 굵게·본문 보통 · 가운데 {view.brands.find((b) => b.id === it.brand_id)?.hasLogo ? '로고' : '브랜드 이름'} · 마지막 장 검정 바탕 CTA</p>
         </aside>
       </div>

@@ -25,7 +25,7 @@ function useAiAgreed() {
   return st;
 }
 
-const chip = (on: boolean) => cx('min-h-[36px] rounded-full border px-3 text-sm', on ? 'border-violet-500 bg-violet-50 font-semibold text-violet-800' : 'border-line bg-white text-ink-2 hover:border-violet-300');
+const chip = (on: boolean) => cx('min-h-[36px] rounded-full border px-3 text-sm', on ? 'border-brand-500 bg-brand-50 font-semibold text-brand-800' : 'border-line bg-white text-ink-2 hover:border-brand-300');
 
 export function MktStart({ brandName, trial, onDone }: { brandName: string; trial?: StartTrial; onDone: (r: StartRes) => void }) {
   const [refs, setRefs] = useState(['', '', '']);
@@ -47,10 +47,10 @@ export function MktStart({ brandName, trial, onDone }: { brandName: string; tria
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   }
   return (
-    <section className="rounded-card border-2 border-violet-300 bg-white p-4 shadow-card" data-testid="mkt-start" data-mkt-start="form">
+    <section className="rounded-card border-2 border-brand-300 bg-white p-4 shadow-card" data-testid="mkt-start" data-mkt-start="form">
       <h2 className="text-base font-bold">마케팅 시작하기</h2>
       <p className="text-xs text-ink-2">세 가지만 넣으면 브랜드 설정과 게시 일정(주 2회)을 만들어 둡니다. 나머지는 나중에 고칠 수 있습니다.</p>
-      {trialLine(trial) && <p className="mt-1 text-xs font-medium text-violet-700" data-testid="mkt-start-trial">{trialLine(trial)}</p>}
+      {trialLine(trial) && <p className="mt-1 text-xs font-medium text-brand-700" data-testid="mkt-start-trial">{trialLine(trial)}</p>}
       <ol className="mt-3 space-y-4">
         <li>
           <div className="text-sm font-semibold">1. 참고할 업체 <span className="font-normal text-ink-3">(선택, 3곳까지)</span></div>
@@ -113,7 +113,7 @@ export function MktStartNext({ r, onClose }: { r: StartRes; onClose: () => void 
   }
   const needAi = aiSt !== null && aiSt !== 'agreed';
   return (
-    <section className="rounded-card border-2 border-violet-300 bg-white p-4 shadow-card" data-testid="mkt-start-next" data-mkt-start="next">
+    <section className="rounded-card border-2 border-brand-300 bg-white p-4 shadow-card" data-testid="mkt-start-next" data-mkt-start="next">
       <h2 className="text-base font-bold">준비됐습니다 — 다음 할 일</h2>
       <p className="text-xs text-ink-2">브랜드 「{r.brandName}」 · 게시 일정 {r.rules}개{r.ai === 'filled' ? ' · 브랜드 키트는 AI 가 채웠습니다' : ' · 브랜드 키트는 기본값입니다(자세히 고치기는 자동 제작 › 브랜드)'}</p>
       <ol className="mt-2 space-y-2 text-sm">

@@ -135,11 +135,11 @@ export function MktPhotos() {
                   {it.noBrand && it.ad && <span className={cx(chip, 'bg-red-50 text-red-700')} title="브랜드가 둘 이상이라 사진에 브랜드 이름(폴더·태그·설명)이 있어야 그 브랜드 시안에 씁니다" data-testid="photo-nobrand">브랜드 이름 없음 — 시안에 안 씀</span>}
                   {!!it.brands?.length && <span className={cx(chip, 'bg-slate-100 text-ink-2')} data-testid="photo-brands">{it.brands.join('·')}</span>}
                   {it.warn && !it.ad && <span className={cx(chip, 'bg-red-50 text-red-700')} title="이런 사진은 사람이 [광고에 씀]으로 고르기 전에는 시안에 쓰지 않습니다" data-testid="photo-warn">{WARN[it.warn]}</span>}
-                  {it.scene && <span className={cx(chip, 'bg-sky-50 text-sky-800')} data-testid="photo-scene">영상 장면</span>}
+                  {it.scene && <span className={cx(chip, 'bg-blue-50 text-blue-800')} data-testid="photo-scene">영상 장면</span>}
                   {it.gen && <span className={cx(chip, 'bg-amber-50 text-amber-800')} title="같은 브랜드 실사를 참고로 AI 가 만든 사진 — 실사가 모자랄 때만 쓰고, 사진 기록에 '생성'으로 남습니다" data-testid="photo-gen">AI 생성</span>}
                   {it.regen && REGEN[it.regen.status] && (it.regen.status === 'done' && it.regen.fileId
                     ? <a href={`/api/library/${it.regen.fileId}/download?inline=1`} target="_blank" rel="noopener" className={cx(chip, 'bg-emerald-50 text-emerald-800 underline')} data-testid="photo-regen-state">다시 만든 사진 보기</a>
-                    : <span className={cx(chip, it.regen.status === 'failed' ? 'bg-red-50 text-red-700' : 'bg-violet-50 text-violet-700')} data-testid="photo-regen-state">{REGEN[it.regen.status]}</span>)}
+                    : <span className={cx(chip, it.regen.status === 'failed' ? 'bg-red-50 text-red-700' : 'bg-brand-50 text-brand-700')} data-testid="photo-regen-state">{REGEN[it.regen.status]}</span>)}
                   {it.space !== 'marketing' && <span className={cx(chip, 'bg-slate-100 text-ink-2')} title="마케팅 공간 밖 사진 — AI 가 실사·홍보물 아님·얼굴 없음으로 본 것만 씁니다" data-testid="photo-space">{SPACE[it.space] ?? it.space}</span>}
                   {!v && <span className={cx(chip, 'bg-slate-100 text-ink-3')}>설명 아직</span>}
                   {v && !ok(v) && <span className={cx(chip, 'bg-amber-100 text-amber-800')} title={v.error}>설명 못 함</span>}
@@ -148,7 +148,7 @@ export function MktPhotos() {
                     {v.quality === 'poor' && <span className={cx(chip, 'bg-amber-50 text-amber-800')}>흐림·어두움</span>}
                     {!!smallLong(v) && <span className={cx(chip, 'bg-amber-50 text-amber-800')} title="원본 긴 변이 1,600px 보다 작은 사진(카카오톡으로 줄여 받은 사진 등) — 시안 사진 고르기에서 뒤로 두고, 같은 장면의 큰 원본이 있으면 그것을 씁니다" data-testid="photo-small">작은 원본 {smallLong(v).toLocaleString()}px</span>}</>}
                   {it.cover ? <span className={cx(chip, 'bg-emerald-50 text-emerald-700')} data-testid="photo-cover">시안 바탕 가능</span>
-                    : !it.body ? <span className={cx(chip, 'bg-red-50 text-red-700')} data-testid="photo-skip">쓰지 않음</span> : <span className={cx(chip, 'bg-violet-50 text-violet-700')}>블로그 본문 가능</span>}
+                    : !it.body ? <span className={cx(chip, 'bg-red-50 text-red-700')} data-testid="photo-skip">쓰지 않음</span> : <span className={cx(chip, 'bg-brand-50 text-brand-700')}>블로그 본문 가능</span>}
                 </div>
                 {ok(v) && !!v.tags.length && <div className="mt-1 break-words text-ink-3">{v.tags.map((t) => `#${t}`).join(' ')}</div>}
                 {data.canEdit && (
@@ -163,7 +163,7 @@ export function MktPhotos() {
                     <option value="">브랜드 지정…</option>{data.brandList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>)}
                 {data.canEdit && data.regen?.ready && !it.gen && ok(v) && !v.faces && it.regen?.status !== 'generating' && (
-                  <button type="button" className={cx('mt-1 text-[11px] underline disabled:opacity-50', v.quality === 'poor' ? 'font-medium text-violet-800' : 'text-ink-3')} disabled={!!busy} onClick={() => regen(it)} data-testid="photo-regen">
+                  <button type="button" className={cx('mt-1 text-[11px] underline disabled:opacity-50', v.quality === 'poor' ? 'font-medium text-brand-800' : 'text-ink-3')} disabled={!!busy} onClick={() => regen(it)} data-testid="photo-regen">
                     {busy === `regen:${it.id}` ? '요청하는 중…' : `AI로 다시 만들기${data.regen.credits ? ` · 크레딧 ${data.regen.credits}` : ''}`}</button>)}
               </li>);
           })}</ul>

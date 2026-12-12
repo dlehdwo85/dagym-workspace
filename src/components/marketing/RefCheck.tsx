@@ -83,7 +83,7 @@ export function RefCheck() {
                             {!it ? <span className="text-ink-3">—</span>
                               : it.ok === null ? <Minus className="mx-auto size-4 text-ink-3" aria-label="대조 안 함" />
                                 : it.ok ? <Check className="mx-auto size-4 text-green-600" aria-label="통과" /> : <X className="mx-auto size-4 text-red-600" aria-label="미통과" />}
-                            {it && it.ok !== true && <div className="mx-auto mt-0.5 max-w-[110px] text-[10px] leading-tight text-ink-3">{it.detail}</div>}
+                            {it && it.ok !== true && <div className="mx-auto mt-0.5 max-w-[110px] text-[11px] leading-tight text-ink-3">{it.detail}</div>}
                           </td>
                         );
                       })}

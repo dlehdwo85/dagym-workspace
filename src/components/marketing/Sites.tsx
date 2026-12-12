@@ -35,7 +35,7 @@ export function Sites() {
         <span className="text-xs text-ink-2">브랜드(사이트)마다 주 단위 — 이번 주 {md(data.thisWeek.from)}~{md(data.thisWeek.to)}</span>
         <span className="ml-auto flex gap-1">{[4, 8, 12].map((w) => <Button key={w} size="sm" variant={weeks === w ? 'primary' : 'secondary'} onClick={() => setWeeks(w)}>{w}주</Button>)}</span>
       </div>
-      <section className="rounded-card border border-violet-200 bg-violet-50/40 p-3 shadow-card" data-testid="sites-summary">
+      <section className="rounded-card border border-brand-200 bg-brand-50/40 p-3 shadow-card" data-testid="sites-summary">
         <div className="mb-1 flex items-center gap-2"><h2 className="text-sm font-semibold">이번 주 요약 <span className="text-xs font-normal text-ink-3">(주간 보고용)</span></h2>
           <Button size="sm" variant="secondary" className="ml-auto" onClick={async () => { try { await navigator.clipboard.writeText(data.summary.join('\n')); toast.ok('복사했습니다'); } catch { toast.error('복사하지 못했습니다'); } }} data-testid="sites-copy">복사</Button></div>
         <ul className="space-y-0.5 text-sm">{data.summary.map((s, i) => <li key={i}>{s}</li>)}{!data.summary.length && <li className="text-ink-3">브랜드가 없습니다 — 마케팅 설정에서 브랜드를 만들어 주세요.</li>}</ul>

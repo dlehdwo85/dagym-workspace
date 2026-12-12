@@ -73,8 +73,8 @@ function MatrixForm({ brands, aiEnabled, onClose, onDone }: { brands: View['bran
         </div>
         <Field label="제품·서비스(한 줄)"><input className={inputCls} value={product} maxLength={120} onChange={(e) => setProduct(e.target.value)} placeholder="예: 중소기업 회계·세무 대행" data-testid="concept-product" /></Field>
         <div><span className="mb-1 block text-xs font-medium text-ink-2">구매자 역할(최대 6) — 결정권자·실무자·영향자</span>
-          <div className="flex flex-wrap items-center gap-1.5">{roles.map((r) => <span key={r} className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-xs text-violet-800" data-testid="concept-role">{r}
-            <button type="button" className="text-violet-500 hover:text-violet-900" onClick={() => setRoles(roles.filter((x) => x !== r))} aria-label={`${r} 빼기`}>×</button></span>)}
+          <div className="flex flex-wrap items-center gap-1.5">{roles.map((r) => <span key={r} className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs text-brand-800" data-testid="concept-role">{r}
+            <button type="button" className="text-brand-500 hover:text-brand-900" onClick={() => setRoles(roles.filter((x) => x !== r))} aria-label={`${r} 빼기`}>×</button></span>)}
             {roles.length < 6 && <span className="flex items-center gap-1"><span className="w-44"><input className={cx(inputCls, 'h-8 py-1 text-xs')} value={role} maxLength={30} onChange={(e) => setRole(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); addRole(); } }} placeholder="예: 경영지원 팀장" data-testid="concept-role-input" /></span>
               <Button size="sm" variant="secondary" onClick={addRole} disabled={!role.trim()} data-testid="concept-role-add">추가</Button></span>}</div></div>
@@ -121,10 +121,10 @@ export function ConceptSetCard({ s, canDecide, userId, maxRevisions, onChange }:
   return (
     <article className="rounded-card border border-line bg-white p-3" data-testid="concept-set" data-status={s.status} data-version={s.version}>
       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-        <span className="rounded-full bg-violet-50 px-2 py-0.5 font-semibold text-violet-800">{s.brand ?? '회사 전체'}</span>
+        <span className="rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-800">{s.brand ?? '회사 전체'}</span>
         <span className={cx('rounded-full px-2 py-0.5 font-semibold', sc)} data-testid="concept-set-status">{sl}</span>
         {s.version > 1 && <span className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">v{s.version}</span>}
-        {s.input?.variantOf && <span className="rounded-full bg-sky-50 px-2 py-0.5 text-sky-800" data-testid="concept-variant-of">새 각도 · «{s.input.variantOf.hook}»</span>}
+        {s.input?.variantOf && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-blue-800" data-testid="concept-variant-of">새 각도 · «{s.input.variantOf.hook}»</span>}
         <span className="text-ink-3">{s.source === 'ai' ? 'AI 마케터' : '기본 조합(AI 없이)'} · {s.created_by_name ?? ''} · {fmtDateTime(s.created_at)}</span>
       </div>
       <h3 className="mt-1 text-sm font-bold" data-testid="concept-set-product">{s.product}</h3>
@@ -133,9 +133,9 @@ export function ConceptSetCard({ s, canDecide, userId, maxRevisions, onChange }:
       <div className="mt-2 overflow-x-auto"><table className="min-w-full border-collapse text-[11px]" data-testid="concept-grid">
         <thead><tr><th className="border border-line bg-slate-50 px-1.5 py-1 text-left font-medium text-ink-2">상황 \ 역할</th>{roles.map((r) => <th key={r} className="whitespace-nowrap border border-line bg-slate-50 px-1.5 py-1 font-medium">{r}</th>)}</tr></thead>
         <tbody>{sits.map((x) => (<tr key={x}><th className="whitespace-nowrap border border-line px-1.5 py-1 text-left font-medium">{x}</th>{roles.map((r) => { const cs = s.concepts.filter((c) => c.role === r && c.situation === x); const ad = cs.filter((c) => c.decision === 'adopted').length;
-          return <td key={r} className={cx('border border-line px-1.5 py-1 text-center', ad ? 'bg-emerald-100 font-semibold text-emerald-900' : cs.length ? 'bg-violet-50 text-violet-900' : 'text-ink-3')} data-testid="concept-cell">{cs.length ? `${cs.length}${ad ? ` · 채택 ${ad}` : ''}` : '·'}</td>; })}</tr>))}</tbody></table></div>
+          return <td key={r} className={cx('border border-line px-1.5 py-1 text-center', ad ? 'bg-emerald-100 font-semibold text-emerald-900' : cs.length ? 'bg-brand-50 text-brand-900' : 'text-ink-3')} data-testid="concept-cell">{cs.length ? `${cs.length}${ad ? ` · 채택 ${ad}` : ''}` : '·'}</td>; })}</tr>))}</tbody></table></div>
       <ul className="mt-2 space-y-1.5">{s.concepts.map((c) => { const b = brief(c.id); const on = pick.includes(c.id); return (
-        <li key={c.id} className={cx('rounded-input border p-2 text-xs', c.decision === 'adopted' ? 'border-emerald-300 bg-emerald-50/40' : on ? 'border-violet-400 bg-violet-50/50' : 'border-line', c.decision === 'rejected' && 'opacity-60')} data-testid="concept-item" data-id={c.id} data-decision={c.decision ?? ''}>
+        <li key={c.id} className={cx('rounded-input border p-2 text-xs', c.decision === 'adopted' ? 'border-emerald-300 bg-emerald-50/40' : on ? 'border-brand-400 bg-brand-50/50' : 'border-line', c.decision === 'rejected' && 'opacity-60')} data-testid="concept-item" data-id={c.id} data-decision={c.decision ?? ''}>
           <div className="flex items-start gap-2">
             {pending && canDecide && <input type="checkbox" className="mt-1" checked={on} disabled={!on && pick.length >= MAX_PICK} onChange={() => toggle(c.id)} aria-label={`${c.hook} 채택`} data-testid="concept-pick" />}
             <div className="min-w-0 flex-1">

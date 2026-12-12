@@ -22,7 +22,7 @@ type Report = { id: string; kind: 'manual' | 'weekly'; week: string | null; bran
   result: { hookTypes: Partial<Record<HookType, number>>; facts: string[]; common: string[]; structure: string[]; scripts: Script[]; note?: string } };
 type View = { items: Ref[]; reports: Report[]; brands: { id: string; name: string }[]; hookTypes: Record<HookType, string>; platforms: Record<string, string>; formats: Record<string, string>; longRunDays: number;
   canDecide: boolean; userId: string; aiEnabled: boolean; sttEnabled: boolean };
-const HT_CLS: Record<HookType, string> = { question: 'bg-sky-50 text-sky-800', price: 'bg-amber-50 text-amber-800', skit: 'bg-fuchsia-50 text-fuchsia-800', compare: 'bg-violet-50 text-violet-800', number: 'bg-emerald-50 text-emerald-800', empathy: 'bg-rose-50 text-rose-800', other: 'bg-slate-100 text-ink-2' };
+const HT_CLS: Record<HookType, string> = { question: 'bg-blue-50 text-blue-800', price: 'bg-amber-50 text-amber-800', skit: 'bg-rose-50 text-rose-800', compare: 'bg-brand-50 text-brand-800', number: 'bg-emerald-50 text-emerald-800', empathy: 'bg-rose-50 text-rose-800', other: 'bg-slate-100 text-ink-2' };
 const studioHref = (s: Script, brandId: string | null) => `/s/marketing/automation?tab=studio&kind=reels&mode=ad&purpose=inquiry${brandId ? `&brand=${brandId}` : ''}&message=${encodeURIComponent([s.hook, ...s.lines, s.cta].join(' ').slice(0, 300))}`;
 
 export function AdRefBox() {
@@ -64,7 +64,7 @@ export function AdRefBox() {
       <p className="mt-1 text-xs text-ink-2">광고 라이브러리·게시물 링크를 붙이거나 영상을 올리면 대본을 받아 쓰고 첫 문장 유형(질문·가격·상황극·비교…)을 나눕니다. 워크인은 남의 사이트를 긁지 않습니다(링크는 사람이 붙이고 서버는 열어 보지 않음). 오래 돌린 광고·같은 업체가 여러 번 돌린 광고가 “팔리는 광고”일 가능성이 큽니다. 2개 이상 골라 [공통 구조 분석] → 우리 대본 3안. 월요일마다 지난주에 새로 넣은 광고가 3개 이상이면 자동으로 묶어 분석합니다.</p>
       {!data ? <Skeleton rows={2} /> : <>
         {items.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5" role="tablist">{([['all', `전체 ${items.length}`], ['star', `참고 ★ ${items.filter((r) => r.starred).length}`], ...(Object.keys(data.hookTypes) as HookType[]).filter((k) => counts[k]).map((k) => [k, `${data.hookTypes[k]} ${counts[k]}`])] as [string, string][]).map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={filter === k} onClick={() => setFilter(k as typeof filter)} className={cx('rounded-full border px-2.5 py-0.5 text-xs', filter === k ? 'border-violet-400 bg-violet-50 font-semibold text-violet-800' : 'border-line text-ink-2')} data-testid="adref-filter" data-type={k}>{l}</button>))}</div>}
+          <button key={k} type="button" role="tab" aria-selected={filter === k} onClick={() => setFilter(k as typeof filter)} className={cx('rounded-full border px-2.5 py-0.5 text-xs', filter === k ? 'border-brand-400 bg-brand-50 font-semibold text-brand-800' : 'border-line text-ink-2')} data-testid="adref-filter" data-type={k}>{l}</button>))}</div>}
         {!items.length && <p className="mt-2 rounded-input border border-dashed border-line p-4 text-center text-xs text-ink-3" data-testid="adref-empty">아직 넣은 광고가 없습니다 — [광고 넣기]로 광고 라이브러리 링크나 영상을 넣어 보세요</p>}
         <ul className="mt-2 divide-y divide-line">{shown.map((r) => {
           const ht = r.hook_type ?? 'other'; const long = (r.days ?? 0) >= data.longRunDays;
@@ -103,8 +103,8 @@ export function AdRefBox() {
               </div>}
             </li>);
         })}</ul>
-        {picked.length > 0 && <div className="sticky bottom-2 mt-2 flex flex-wrap items-end gap-2 rounded-input border border-violet-200 bg-violet-50 p-2 shadow-card" data-testid="adref-selected" data-dock-hide>
-          <span className="self-center text-xs font-semibold text-violet-900">고른 광고 {picked.length}개</span>
+        {picked.length > 0 && <div className="sticky bottom-2 mt-2 flex flex-wrap items-end gap-2 rounded-input border border-brand-200 bg-brand-50 p-2 shadow-card" data-testid="adref-selected" data-dock-hide>
+          <span className="self-center text-xs font-semibold text-brand-900">고른 광고 {picked.length}개</span>
           <Field label="우리 브랜드" className="min-w-[120px]"><select className={cx(inputCls, 'py-1')} value={rep.brandId} onChange={(e) => setRep({ ...rep, brandId: e.target.value })} data-testid="adref-report-brand"><option value="">브랜드 없음</option>{data.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
           <Field label="광고할 제품·서비스(선택)" className="min-w-0 flex-1"><input className={cx(inputCls, 'py-1')} value={rep.product} maxLength={120} onChange={(e) => setRep({ ...rep, product: e.target.value })} data-testid="adref-report-product" /></Field>
           <Button size="sm" disabled={picked.length < 2 || !!busy} onClick={report} data-testid="adref-report-go">{busy === 'report' ? '분석 중…' : '공통 구조 분석 → 우리 대본 3안'}</Button>
@@ -129,7 +129,7 @@ function ReportCard({ p, view, open }: { p: Report; view: View; open: boolean })
         {r.common.length > 0 && <div><div className="font-semibold">공통점</div><ul className="list-disc pl-4" data-testid="adref-report-common">{r.common.map((c) => <li key={c}>{c}</li>)}</ul></div>}
         {r.structure.length > 0 && <div><div className="font-semibold">공통 구조</div><ol className="list-decimal pl-4" data-testid="adref-report-structure">{r.structure.map((c) => <li key={c}>{c}</li>)}</ol></div>}
         {r.scripts.length > 0 && <div className="grid gap-2 md:grid-cols-3">{r.scripts.map((s, k) => (
-          <div key={k} className="rounded-input border border-violet-100 bg-violet-50/40 p-2" data-testid="adref-script">
+          <div key={k} className="rounded-input border border-brand-100 bg-brand-50/40 p-2" data-testid="adref-script">
             <div className="flex items-center gap-1.5"><span className="font-semibold">{k + 1}안 {s.title}</span><ScoreChip label="광고형" score={s.score} pass={s.pass} /></div>
             <p className="mt-1 font-semibold text-ink">{s.hook}</p>
             <ul className="mt-0.5 space-y-0.5 text-ink-2">{s.lines.map((l, j) => <li key={j}>{l}</li>)}</ul>

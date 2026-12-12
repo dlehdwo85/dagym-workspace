@@ -81,8 +81,8 @@ export function BrandKitAi({ brand, catalog, onSaved }: { brand: KitBrand; catal
   const sm = cx(inputCls, 'h-8 py-0 text-xs'); const ta = cx(inputCls, 'min-h-16 text-xs');
   const count = Object.values(pick).filter(Boolean).length + (kicker ? 1 : 0);
   const row = (k: string, label: string, cur: string, body: React.ReactNode, note?: string) => (
-    <div key={k} className={cx('grid gap-1 rounded-input border px-2 py-1.5 sm:grid-cols-[10rem_1fr]', pick[k] ? 'border-violet-300 bg-violet-50/40' : 'border-line')} data-testid={`kit-ai-row-${k}`}>
-      <label className="flex cursor-pointer items-start gap-1.5 font-medium text-ink"><input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-violet-600" checked={!!pick[k]} onChange={(e) => setPick({ ...pick, [k]: e.target.checked })} data-testid={`kit-ai-pick-${k}`} />{label}</label>
+    <div key={k} className={cx('grid gap-1 rounded-input border px-2 py-1.5 sm:grid-cols-[10rem_1fr]', pick[k] ? 'border-brand-300 bg-brand-50/40' : 'border-line')} data-testid={`kit-ai-row-${k}`}>
+      <label className="flex cursor-pointer items-start gap-1.5 font-medium text-ink"><input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-brand-600" checked={!!pick[k]} onChange={(e) => setPick({ ...pick, [k]: e.target.checked })} data-testid={`kit-ai-pick-${k}`} />{label}</label>
       <div className="min-w-0 space-y-1">{body}
         <p className="break-words text-ink-3">지금: {cur.trim() ? short(cur) : '비어 있음'}</p>
         {note && <p className="text-amber-800">{note}</p>}</div>
@@ -99,7 +99,7 @@ export function BrandKitAi({ brand, catalog, onSaved }: { brand: KitBrand; catal
     s.docs.length > 0 && `자료실 문서 ${s.docs.length}개(${s.docs.map((x) => x.title).join(', ')})`, s.photos > 0 && `사진 설명 ${s.photos}장`, s.logo && '로고'].filter(Boolean).join(' · ');
   const vv = d.voice; const setV = (patch: Partial<VoiceD>) => setD({ ...d, voice: { ...vv, ...patch } });
   return (
-    <div className="grid gap-2 rounded-input border border-violet-200 bg-white p-3 text-xs sm:col-span-4 sm:ml-[8.5rem]" data-testid="brand-kit-ai-panel">
+    <div className="grid gap-2 rounded-input border border-brand-200 bg-white p-3 text-xs sm:col-span-4 sm:ml-[8.5rem]" data-testid="brand-kit-ai-panel">
       <p className="font-medium text-ink">{brand.name} — AI 키트 초안 <span className="font-normal text-ink-3">· 근거: {src}</span></p>
       {res.dropped.length > 0 && <div className="rounded-input bg-amber-50 px-2 py-1.5 text-amber-900" data-testid="kit-ai-dropped"><p className="font-medium">재료에서 확인하지 못해 뺀 것</p>
         <ul className="list-disc pl-4">{res.dropped.map((x) => <li key={x}>{x}</li>)}</ul></div>}
@@ -140,8 +140,8 @@ export function BrandKitAi({ brand, catalog, onSaved }: { brand: KitBrand; catal
       {d.kickers.length > 0 && <div className="rounded-input border border-line px-2 py-1.5" data-testid="kit-ai-kickers">
         <p className="font-medium text-ink">표지 머리말 후보 <span className="font-normal text-ink-3">— 고르지 않으면 지금처럼 AI 가 글마다 다르게 붙입니다. 하나를 고르면 모든 표지에 고정됩니다.</span></p>
         <div className="mt-1 flex flex-wrap gap-1.5">
-          <button type="button" className={cx('rounded-full border px-2.5 py-1', !kicker ? 'border-violet-400 bg-violet-50 text-violet-900' : 'border-line')} aria-pressed={!kicker} onClick={() => setKicker('')} data-testid="kit-ai-kicker-none">고정하지 않음(AI 가 글마다)</button>
-          {d.kickers.map((k) => <button key={k} type="button" className={cx('rounded-full border px-2.5 py-1', kicker === k ? 'border-violet-400 bg-violet-50 text-violet-900' : 'border-line')} aria-pressed={kicker === k} onClick={() => setKicker(k)} data-testid="kit-ai-kicker">{k}</button>)}
+          <button type="button" className={cx('rounded-full border px-2.5 py-1', !kicker ? 'border-brand-400 bg-brand-50 text-brand-900' : 'border-line')} aria-pressed={!kicker} onClick={() => setKicker('')} data-testid="kit-ai-kicker-none">고정하지 않음(AI 가 글마다)</button>
+          {d.kickers.map((k) => <button key={k} type="button" className={cx('rounded-full border px-2.5 py-1', kicker === k ? 'border-brand-400 bg-brand-50 text-brand-900' : 'border-line')} aria-pressed={kicker === k} onClick={() => setKicker(k)} data-testid="kit-ai-kicker">{k}</button>)}
         </div></div>}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" onClick={save} disabled={!!busy || !count} data-testid="kit-ai-save">{busy === 'save' ? '저장 중…' : `고른 칸 저장 (${count}칸)`}</Button>

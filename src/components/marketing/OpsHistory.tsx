@@ -49,7 +49,7 @@ export function OpsHistory() {
       {!data.keys.length ? <p className="rounded-card border border-line bg-white p-4 text-sm text-ink-3">옮겨 온 기록이 없습니다</p> : (
         <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{data.keys.map((k) => (
           <li key={k.key}><button type="button" onClick={() => { setKey(k.key); setOffset(0); }} data-testid="ops-key"
-            className={cx('w-full rounded-card border bg-white p-3 text-left shadow-card hover:border-violet-300', key === k.key ? 'border-violet-500' : 'border-line')}>
+            className={cx('w-full rounded-card border bg-white p-3 text-left shadow-card hover:border-brand-300', key === k.key ? 'border-brand-500' : 'border-line')}>
             <span className="flex items-baseline gap-2"><b className="text-sm">{KEY_INFO[k.key]?.[0] ?? k.key}</b><span className="text-xs text-ink-2">{k.count.toLocaleString('ko-KR')}건</span></span>
             <span className="mt-0.5 block text-[11px] text-ink-3">→ {KEY_INFO[k.key]?.[1] ?? '자리 미정'}</span></button></li>))}</ul>
       )}
@@ -100,7 +100,7 @@ function ConvertPanel() {
     } catch (er: any) { toast.error(er instanceof SyntaxError ? 'JSON 형식이 아닙니다' : er.message); } finally { setBusy(false); }
   }
   return (
-    <section className="rounded-card border border-violet-200 bg-violet-50/40 p-3 text-sm" data-testid="ops-convert">
+    <section className="rounded-card border border-brand-200 bg-brand-50/40 p-3 text-sm" data-testid="ops-convert">
       <DropZone onFile={(f) => void uploadAssetMap(f)} accept=".json,application/json" acceptLabel="JSON" disabled={busy} label="여기에 놓으면 자산 주소 목록(JSON)을 올립니다" testid="ops-asset-map-drop">
       <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">워크인 화면으로 옮기기</h2>
         <span className="text-xs text-ink-2">게시물·일일 항목 → 콘텐츠 캘린더(결정 기록 포함), 요청 → 승인 대기 아래 &lsquo;이전 요청 기록&rsquo;</span>

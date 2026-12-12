@@ -29,7 +29,7 @@ export function TimingTable({ t, visuals, secs, beats }: { t: Timing; visuals?: 
       <div className="font-medium text-ink-2">장면 구성 <span className="font-normal text-ink-3">{has ? `장면 ${secs!.reduce((a, x) => a + x, 0)}초(끝 화면 따로) · 대사 읽는 시간 ${t.total}초` : `전체 ${t.total}초 · 첫 장면 3초·한 장면 4초 안`}</span></div>
       <table className="mt-1 w-full text-left text-[11px]"><tbody>{t.rows.map((r, k) => { const tight = has && r.sec > (secs![k] ?? 0) - 0.3; return (
         <tr key={k} className={cx('border-t border-line align-top', (has ? tight : r.over) && 'bg-red-50 text-red-800')} data-testid="quality-timing-row" data-over={(has ? tight : r.over) || undefined}>
-          <td className="w-20 py-0.5 pr-2 font-mono tabular-nums">{has ? `장면 ${k + 1}` : `${r.from.toFixed(1)}~${r.to.toFixed(1)}초`}{beats?.[k] && <span className="block font-sans text-violet-700" data-testid="quality-timing-beat">{beats[k]}</span>}</td>
+          <td className="w-20 py-0.5 pr-2 font-mono tabular-nums">{has ? `장면 ${k + 1}` : `${r.from.toFixed(1)}~${r.to.toFixed(1)}초`}{beats?.[k] && <span className="block font-sans text-brand-700" data-testid="quality-timing-beat">{beats[k]}</span>}</td>
           <td className="py-0.5">{r.line}{visuals?.[k] && <span className="block text-ink-3">{visuals[k]}</span>}</td>
           <td className="w-20 py-0.5 text-right tabular-nums">{has ? `${r.sec} / ${secs![k]}초` : `${r.sec}초`}</td></tr>); })}</tbody></table>
       {t.warnings.length > 0 && <ul className="mt-1 space-y-0.5 text-amber-800" data-testid="quality-timing-warn">{t.warnings.map((w) => <li key={w}>· {w}</li>)}</ul>}

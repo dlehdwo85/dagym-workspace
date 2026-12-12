@@ -23,8 +23,8 @@ type View = { roles: RoleView[]; ideas: Idea[]; today: string; brands: { id: str
 
 const C = '#7C3AED';
 const ICON: Record<Role, LucideIcon> = { planner: Lightbulb, designer: Palette, researcher: Search, adsetter: Rocket, budget: Wallet, responder: Headset, reporter: BarChart3 };
-const MEM_KIND: Record<Mem['kind'], [string, string]> = { adopt: ['채택', 'bg-emerald-50 text-emerald-800'], reject: ['반려', 'bg-red-50 text-red-700'], edit: ['수정 요청', 'bg-amber-50 text-amber-800'], note: ['대표 메모', 'bg-violet-50 text-violet-800'] };
-const REC_DOT: Record<string, string> = { done: 'bg-emerald-500', working: 'bg-sky-500', skipped: 'bg-slate-300', error: 'bg-red-500' };
+const MEM_KIND: Record<Mem['kind'], [string, string]> = { adopt: ['채택', 'bg-emerald-50 text-emerald-800'], reject: ['반려', 'bg-red-50 text-red-700'], edit: ['수정 요청', 'bg-amber-50 text-amber-800'], note: ['대표 메모', 'bg-brand-50 text-brand-800'] };
+const REC_DOT: Record<string, string> = { done: 'bg-emerald-500', working: 'bg-blue-500', skipped: 'bg-slate-300', error: 'bg-red-500' };
 const REJECT_CHIPS = ['이미 한 주제', '우리 고객과 안 맞음', '시기가 아님'];
 /** 받침에 맞는 조사(기획 담당을 · 광고 리서처를) */
 const josa = (w: string, pair: '을를' | '이가') => { const c = w.trim().slice(-1).charCodeAt(0); return `${w}${c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 !== 0 ? pair[0] : pair[1]}`; };
@@ -91,7 +91,7 @@ function IdeaCard({ x, data, busy, call }: { x: Idea; data: View; busy: string |
     <div className={cx('rounded-input border p-2.5 text-xs', x.status === 'adopted' ? 'border-emerald-300 bg-emerald-50/40' : x.status === 'rejected' || x.status === 'expired' ? 'border-line bg-slate-50 opacity-70' : 'border-line bg-white')}
       data-testid="team-idea" data-id={x.id} data-status={x.status} data-format={x.format}>
       <div className="flex flex-wrap items-center gap-1">
-        <span className="rounded-full bg-violet-50 px-1.5 py-0.5 text-[11px] font-medium text-violet-800">{data.formats[x.format] ?? x.format}</span>
+        <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-800">{data.formats[x.format] ?? x.format}</span>
         {x.score !== null && <ScoreChip label="첫 문장" score={x.score} pass={x.pass} />}
       </div>
       <p className="mt-1 text-sm font-semibold leading-snug" data-testid="team-idea-title">{x.title}</p>
@@ -158,14 +158,14 @@ function RoleCard({ r, data, busy, team }: { r: RoleView; data: View; busy: stri
   return (
     <div className={cx('flex flex-col rounded-card border bg-white p-3 shadow-card', r.enabled ? 'border-line' : 'border-dashed border-slate-300')} data-testid="team-role" data-role={r.key} data-on={r.enabled ? '1' : '0'}>
       <div className="flex items-start gap-2">
-        <span className={cx('flex size-8 shrink-0 items-center justify-center rounded-input', r.enabled ? 'bg-violet-50 text-violet-700' : 'bg-slate-100 text-ink-3')}><Icon className="size-4" /></span>
+        <span className={cx('flex size-8 shrink-0 items-center justify-center rounded-input', r.enabled ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-ink-3')}><Icon className="size-4" /></span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5"><b className="text-sm">{r.name}</b><span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] text-ink-2">{r.schedule}</span></div>
           <p className="mt-0.5 text-xs text-ink-2">{r.job}</p>
         </div>
         {r.mode === 'toggle' && data.canDecide
           ? <button type="button" role="switch" aria-checked={r.enabled} aria-label={`${r.name} ${r.enabled ? '끄기' : '켜기'}`} disabled={!!busy} data-testid="team-role-toggle"
-              className={cx('relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50', r.enabled ? 'bg-violet-600' : 'bg-slate-300')}
+              className={cx('relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50', r.enabled ? 'bg-brand-600' : 'bg-slate-300')}
               onClick={() => team({ action: 'toggle', role: r.key, enabled: !r.enabled }, `toggle:${r.key}`, () => `${josa(r.name, '을를')} ${r.enabled ? '껐습니다' : '켰습니다'}`)}>
               <span className={cx('absolute top-0.5 size-5 rounded-full bg-white shadow transition-all', r.enabled ? 'left-[22px]' : 'left-0.5')} /></button>
           : <span className={cx('shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium', r.enabled ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-ink-3')} data-testid="team-role-state">{state}</span>}
@@ -178,7 +178,7 @@ function RoleCard({ r, data, busy, team }: { r: RoleView; data: View; busy: stri
       </div>
       {r.key === 'planner' && data.canDecide && data.brands.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-1 text-[11px]" data-testid="team-planner-brands"><span className="text-ink-3">주제 낼 브랜드</span>
         {data.brands.map((b) => <button key={b.id} type="button" aria-pressed={b.planned} disabled={!!busy} data-testid="team-planner-brand" data-id={b.id}
-          className={cx('rounded-full border px-2 py-0.5', b.planned ? 'border-violet-400 bg-violet-50 text-violet-800' : 'border-line text-ink-3')}
+          className={cx('rounded-full border px-2 py-0.5', b.planned ? 'border-brand-400 bg-brand-50 text-brand-800' : 'border-line text-ink-3')}
           onClick={() => { const cur = data.brands.filter((x) => x.planned).map((x) => x.id); const next = b.planned ? cur.filter((x) => x !== b.id) : [...cur, b.id];
             team({ action: 'brands', brandIds: next.length === data.brands.length ? [] : next.length ? next : [b.id] }, `brands:${b.id}`); }}>{b.name}</button>)}</div>}
       <details className="mt-2 text-xs"><summary className="cursor-pointer text-ink-2">레시피 {r.recipe.length}단계</summary>

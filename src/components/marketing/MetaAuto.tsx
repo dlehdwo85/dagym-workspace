@@ -24,7 +24,7 @@ type Change = { id: string; plan_id: string | null; kind: string; before: any; a
 type Data = { canEdit: boolean; cap: { monthlyCap: number } | null; monthSpend: number; today: string; minTotalCap: number; cta: string[]; leadCta: string[];
   accounts: { id: string; label: string }[]; pages: { id: string; label: string; brand: string | null; brand_id: string | null; leads: boolean }[]; brands: { id: string; name: string }[]; plans: MetaPlanRow[]; changes: Change[] };
 
-const STATUS: Record<string, [string, string]> = { draft: ['세팅안', 'bg-slate-100 text-ink-2'], creating: ['만드는 중', 'bg-sky-50 text-sky-800'], created: ['광고 초안 · 승인 대기', 'bg-amber-50 text-amber-900'],
+const STATUS: Record<string, [string, string]> = { draft: ['세팅안', 'bg-slate-100 text-ink-2'], creating: ['만드는 중', 'bg-blue-50 text-blue-800'], created: ['광고 초안 · 승인 대기', 'bg-amber-50 text-amber-900'],
   active: ['집행 중', 'bg-emerald-50 text-emerald-800'], paused: ['꺼짐', 'bg-slate-100 text-ink-2'], failed: ['만들기 실패', 'bg-red-50 text-red-800'], archived: ['반려·보관', 'bg-slate-100 text-ink-3'] };
 const CTA_LABEL: Record<string, string> = { SIGN_UP: '가입하기', APPLY_NOW: '신청하기', LEARN_MORE: '더 알아보기', GET_QUOTE: '견적 받기', SUBSCRIBE: '구독하기', DOWNLOAD: '다운로드', CONTACT_US: '문의하기', BOOK_NOW: '예약하기' };
 const KIND: Record<string, string> = { create: 'Meta 에 꺼진 초안 만듦', enable: '켜기(집행)', pause: '끄기', budget: '하루 예산 변경', auto_pause: '자동 일시정지', approve: '반려' };
@@ -72,7 +72,7 @@ export function MetaDraftCard({ r, canEdit, onChange }: { r: MetaPlanRow; canEdi
   return (
     <article className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="meta-draft">
       <div className="flex flex-wrap items-center gap-1.5 text-[11px]"><span className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-900">광고 초안 · Meta 에 꺼진 채로 만듦</span>
-        {r.brand && <span className="rounded-full bg-violet-50 px-2 py-0.5 font-medium text-violet-800">{r.brand}</span>}<span className="text-ink-3">{r.account_label} · {r.created_by_name ?? ''} · {fmtDateTime(r.created_at)}</span></div>
+        {r.brand && <span className="rounded-full bg-brand-50 px-2 py-0.5 font-medium text-brand-800">{r.brand}</span>}<span className="text-ink-3">{r.account_label} · {r.created_by_name ?? ''} · {fmtDateTime(r.created_at)}</span></div>
       <h3 className="mt-1.5 text-sm font-bold">{r.name}</h3>
       <MetaPlanSummary p={r.plan} />
       <div className="mt-2 flex flex-wrap gap-3"><MetaCreativePreview r={r} />
@@ -125,7 +125,7 @@ export function MetaAuto() {
         const st = p.external?.stats;
         return (
           <li key={p.id} className={cx('rounded-input border border-line p-2 text-sm', p.status === 'archived' && 'opacity-60')} data-testid="meta-plan" data-status={p.status}>
-            <div className="flex flex-wrap items-center gap-2"><b>{p.name}</b>{p.brand && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800">{p.brand}</span>}
+            <div className="flex flex-wrap items-center gap-2"><b>{p.name}</b>{p.brand && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-800">{p.brand}</span>}
               <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', cls)} data-testid="meta-plan-status">{label}</span>
               <span className="text-xs text-ink-3">{p.account_label} · {p.page_label ?? ''}</span></div>
             <MetaPlanSummary p={p.plan} />
@@ -155,7 +155,7 @@ export function MetaAuto() {
       })}{!data.plans.length && <li className="text-xs text-ink-3">아직 메타 광고 세팅안이 없습니다</li>}</ul>
       {data.changes.length > 0 && <details className="mt-2 text-xs" data-testid="meta-changes"><summary className="cursor-pointer text-ink-2">메타 광고 변경 기록 {data.changes.length}건</summary>
         <ul className="mt-1 divide-y divide-line">{data.changes.map((c) => (
-          <li key={c.id} className="flex flex-wrap items-center gap-2 py-1"><span className="text-ink-3">{fmtDateTime(c.created_at)}</span><b>{KIND[c.kind] ?? c.kind}</b>{c.money_up && <span className="rounded-full bg-amber-50 px-1.5 text-[10px] text-amber-800">돈 나가는 변경</span>}
+          <li key={c.id} className="flex flex-wrap items-center gap-2 py-1"><span className="text-ink-3">{fmtDateTime(c.created_at)}</span><b>{KIND[c.kind] ?? c.kind}</b>{c.money_up && <span className="rounded-full bg-amber-50 px-1.5 text-[11px] text-amber-800">돈 나가는 변경</span>}
             <span>{data.plans.find((p) => p.id === c.plan_id)?.name ?? ''} {changeDesc(c)}</span><span className="text-ink-3">{c.actor_name ?? (c.kind === 'auto_pause' ? '워크인 자동' : '')}</span>
             {c.status === 'failed' && <span className="break-words text-red-700">실패: {c.error}</span>}</li>))}</ul></details>}
       {form && <MetaPlanForm d={data} edit={form === true ? undefined : form} onClose={() => setForm(false)} onDone={reload} />}

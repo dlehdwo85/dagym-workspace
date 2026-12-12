@@ -88,7 +88,7 @@ export function GoalCard({ g, canEdit, today, onChange }: { g: Goal; canEdit: bo
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{(['posts', 'inquiries', 'adBudget', 'revenue'] as const).map((k) => <Field key={k} label={{ posts: '게시(건)', inquiries: '문의(건)', adBudget: '광고비(원)', revenue: '매출 목표(원)' }[k]}><input className={inputCls} inputMode="numeric" value={f.goals.targets[k] ?? ''} onChange={(e) => setF({ ...f, goals: { ...f.goals, targets: { ...f.goals.targets, [k]: e.target.value === '' ? null : Number(e.target.value.replace(/[^0-9]/g, '')) } } })} aria-label={k} data-testid={`goal-t-${k}`} /></Field>)}</div>
           </div> : <>
             <ol className="list-decimal space-y-0.5 pl-5 text-sm" data-testid="goal-objectives">{(g.goals.objectives ?? []).filter(Boolean).map((o, i) => <li key={i}>{o}</li>)}</ol>
-            {g.goals.message && <p className="mt-2 rounded-input bg-violet-50/50 px-2.5 py-1.5 text-sm"><b className="text-violet-800">핵심 메시지</b> {g.goals.message}</p>}
+            {g.goals.message && <p className="mt-2 rounded-input bg-brand-50/50 px-2.5 py-1.5 text-sm"><b className="text-brand-800">핵심 메시지</b> {g.goals.message}</p>}
             {!!g.goals.channels?.length && <p className="mt-1 text-[11px] text-ink-3">채널: {g.goals.channels.join(' · ')}</p>}
           </>}
         </div>
@@ -101,14 +101,14 @@ export function GoalCard({ g, canEdit, today, onChange }: { g: Goal; canEdit: bo
       <h3 className="mt-4 text-sm font-semibold">주간 주제 달력 <span className="font-normal text-ink-3">묶음 규칙 자동 제작이 그 주 주제를 씁니다</span></h3>
       <ol className="mt-1.5 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-5" data-testid="goal-weeks">{(edit ? f.weekly : g.weekly).map((w, i) => {
         const now = w.from <= today && today <= w.to; const rv = g.reviews?.find((r) => r.week === w.week);
-        return <li key={w.week} className={cx('rounded-input border p-2 text-xs', now ? 'border-violet-400 bg-violet-50/40' : 'border-line')} data-testid="goal-week" data-now={now || undefined}>
+        return <li key={w.week} className={cx('rounded-input border p-2 text-xs', now ? 'border-brand-400 bg-brand-50/40' : 'border-line')} data-testid="goal-week" data-now={now || undefined}>
           <div className="flex justify-between font-semibold"><span>{w.week}주</span><span className="font-normal text-ink-3">{w.from.slice(5).replace('-', '/')}~{w.to.slice(5).replace('-', '/')}</span></div>
           {edit ? <><input className={cx(inputCls, 'mt-1 h-8 py-1 text-xs')} value={w.topic} onChange={(e) => setWeek(i, { topic: e.target.value })} maxLength={200} aria-label={`${w.week}주 주제`} data-testid={`goal-week-topic-${w.week}`} />
-            <div className="mt-1 flex flex-wrap gap-1">{KINDS.map((k) => <label key={k} className={cx('rounded-full border px-1.5 py-0.5', w.kinds.includes(k) ? 'border-violet-300 bg-violet-50 text-violet-800' : 'border-line text-ink-3')}><input type="checkbox" className="sr-only" checked={w.kinds.includes(k)} onChange={(e) => setWeek(i, { kinds: e.target.checked ? [...w.kinds, k] : w.kinds.filter((x) => x !== k) })} />{k}</label>)}</div>
+            <div className="mt-1 flex flex-wrap gap-1">{KINDS.map((k) => <label key={k} className={cx('rounded-full border px-1.5 py-0.5', w.kinds.includes(k) ? 'border-brand-300 bg-brand-50 text-brand-800' : 'border-line text-ink-3')}><input type="checkbox" className="sr-only" checked={w.kinds.includes(k)} onChange={(e) => setWeek(i, { kinds: e.target.checked ? [...w.kinds, k] : w.kinds.filter((x) => x !== k) })} />{k}</label>)}</div>
             <input className={cx(inputCls, 'mt-1 h-8 py-1 text-xs')} value={w.note ?? ''} onChange={(e) => setWeek(i, { note: e.target.value })} placeholder="메모" maxLength={300} aria-label={`${w.week}주 메모`} /></>
             : <><p className="mt-1 font-medium">{w.topic}</p>{!!w.kinds?.length && <p className="text-[11px] text-ink-3">{w.kinds.join(' · ')}</p>}{w.note && <p className="text-[11px] text-ink-2">{w.note}</p>}
               {rv && <p className="mt-1 rounded bg-slate-50 p-1 text-[11px] text-ink-2" data-testid="goal-week-review">리뷰: {rv.summary}</p>}
-              {g.status === 'approved' && w.to >= today && <Link href={`/s/marketing/automation?tab=studio&message=${encodeURIComponent(w.topic)}&kind=${encodeURIComponent((w.kinds ?? [])[0] === 'blog' ? 'blog_cover' : (w.kinds ?? [])[0] ?? 'feed')}&week=${w.week}${g.brand_id ? `&brand=${g.brand_id}` : ''}&due=${w.from}`} className="mt-1 inline-block text-[11px] font-medium text-violet-700 underline" data-testid="goal-week-brief">제작 의뢰</Link>}</>}
+              {g.status === 'approved' && w.to >= today && <Link href={`/s/marketing/automation?tab=studio&message=${encodeURIComponent(w.topic)}&kind=${encodeURIComponent((w.kinds ?? [])[0] === 'blog' ? 'blog_cover' : (w.kinds ?? [])[0] ?? 'feed')}&week=${w.week}${g.brand_id ? `&brand=${g.brand_id}` : ''}&due=${w.from}`} className="mt-1 inline-block text-[11px] font-medium text-brand-700 underline" data-testid="goal-week-brief">제작 의뢰</Link>}</>}
         </li>; })}</ol>
       {g.closing && <p className="mt-3 rounded-input border border-emerald-200 bg-emerald-50/50 px-3 py-2 text-sm" data-testid="goal-closing"><b className="text-emerald-800">월말 결산</b> {g.closing.summary}</p>}
     </section>

@@ -24,8 +24,8 @@ export const formatLabel = (channel: string, kind?: string | null) => (kind ? KI
 /** 상태 색: 주황 = 대표 할 일 · 파랑 = 진행 · 초록 = 완료 · 빨강 = 실패/지연 · 회색 = 기타 */
 export const STATUS_CHIP: Record<string, [string, string]> = {
   pending: ['승인 대기', 'bg-orange-50 text-orange-800 border-orange-200'], changes: ['수정 요청', 'bg-slate-100 text-ink-2 border-line'], hold: ['보류', 'bg-slate-100 text-ink-2 border-line'],
-  approved: ['승인됨', 'bg-sky-50 text-sky-800 border-sky-200'], published: ['게시됨', 'bg-emerald-50 text-emerald-800 border-emerald-200'], draft: ['초안', 'bg-slate-100 text-ink-2 border-line'],
-  late: ['지연', 'bg-red-50 text-red-800 border-red-200'], failed: ['실패', 'bg-red-50 text-red-800 border-red-200'], planned: ['예정', 'bg-sky-50 text-sky-800 border-sky-200'],
+  approved: ['승인됨', 'bg-blue-50 text-blue-800 border-blue-200'], published: ['게시됨', 'bg-emerald-50 text-emerald-800 border-emerald-200'], draft: ['초안', 'bg-slate-100 text-ink-2 border-line'],
+  late: ['지연', 'bg-red-50 text-red-800 border-red-200'], failed: ['실패', 'bg-red-50 text-red-800 border-red-200'], planned: ['예정', 'bg-blue-50 text-blue-800 border-blue-200'],
 };
 export const StatusChip = ({ s }: { s: string }) => { const [l, c] = STATUS_CHIP[s] ?? [s, 'bg-slate-100 text-ink-2 border-line']; return <span className={cx('rounded-full border px-2 py-0.5 text-[11px] font-medium', c)} data-testid="mkt-status-chip">{l}</span>; };
 export const BrandChip = ({ name, color }: { name: string | null; color?: string | null }) => name ? <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold text-white" style={{ background: color || '#7C3AED' }} data-testid="mkt-brand-chip">{name}</span> : null;
@@ -85,8 +85,8 @@ export function WhyBox({ r, compact }: { r?: CardContent['rationale']; compact?:
   // M2(데스크톱 12/09 라1): 이 글의 목적(누구에게·무엇을·읽고 할 일)을 먼저 — 회사 게시 건수 목표(목표 지표)는 글 카드에 안 보임 · 예전 글은 이달 목표·핵심 메시지
   const rows: [string, string | null | undefined][] = r.aim ? [['누구에게', r.aim.who], ['무엇을', r.aim.what], ['읽고 할 일', r.aim.act]] : [['이달 목표', r.purpose], ['핵심 메시지', r.message]];
   return (<>{qa}
-    <div className={cx('rounded-input border border-violet-100 bg-violet-50/40 px-2.5 py-1.5 text-xs', compact ? 'mt-2' : '')} data-testid="mkt-why">
-      <div className="font-semibold text-violet-800">왜 이 글인가{r.week ? <span className="ml-1 font-normal text-ink-3">{r.week}주{r.topic ? ` · ${r.topic}` : ''}</span> : r.topic ? <span className="ml-1 font-normal text-ink-3">{r.topic}</span> : null}{r.topic && r.topicFrom && TOPIC_FROM[r.topicFrom] && <span className="ml-1 rounded-full bg-white px-1.5 text-[10px] font-normal text-ink-3" data-testid="mkt-why-topic-from">{TOPIC_FROM[r.topicFrom]}</span>}</div>
+    <div className={cx('rounded-input border border-brand-100 bg-brand-50/40 px-2.5 py-1.5 text-xs', compact ? 'mt-2' : '')} data-testid="mkt-why">
+      <div className="font-semibold text-brand-800">왜 이 글인가{r.week ? <span className="ml-1 font-normal text-ink-3">{r.week}주{r.topic ? ` · ${r.topic}` : ''}</span> : r.topic ? <span className="ml-1 font-normal text-ink-3">{r.topic}</span> : null}{r.topic && r.topicFrom && TOPIC_FROM[r.topicFrom] && <span className="ml-1 rounded-full bg-white px-1.5 text-[11px] font-normal text-ink-3" data-testid="mkt-why-topic-from">{TOPIC_FROM[r.topicFrom]}</span>}</div>
       {r.why && <p className="mt-0.5 text-ink">{r.why}</p>}
       <dl className="mt-0.5 grid grid-cols-[4.5rem_1fr] gap-x-2 gap-y-0 text-[11px] text-ink-2" data-testid={r.aim ? 'mkt-why-aim' : undefined}>{rows.filter(([, v]) => v).map(([k, v]) => [<dt key={k} className="text-ink-3">{k}</dt>, <dd key={k + 'v'}>{v}</dd>])}</dl>
     </div></>
@@ -190,10 +190,10 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
     <article className={cx('rounded-card border bg-white p-3 text-sm shadow-card', late ? 'border-2 border-red-500' : 'border-line')} data-testid="approval-card" data-late={late || undefined}>
       <div className="flex flex-wrap items-center gap-1.5">
         <BrandChip name={c.brand} color={c.brand_color} />
-        <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800" data-testid="mkt-channel-label">{channelLabel(c.channel, c.kind)}</span>
+        <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-800" data-testid="mkt-channel-label">{channelLabel(c.channel, c.kind)}</span>
         <ModeChip mode={c.mode} />
         <StatusChip s={c.status} />
-        {auditing && <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800" data-testid="approval-auditing" title="표지·장·본문 사진이 글과 맞는지 AI 가 대조하는 중 — 끝나면 승인할 시안에 올라옵니다">AI 사진·글 대조 중</span>}
+        {auditing && <span className="rounded-full border border-brand-200 bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-800" data-testid="approval-auditing" title="표지·장·본문 사진이 글과 맞는지 AI 가 대조하는 중 — 끝나면 승인할 시안에 올라옵니다">AI 사진·글 대조 중</span>}
         {!auditing && c.audit_skipped && <span className="rounded-full border border-line bg-slate-50 px-2 py-0.5 text-[11px] text-ink-2" data-testid="approval-audit-skipped" title={`AI 사진·글 대조를 건너뜀 — ${c.audit_skipped}`}>AI 대조 건너뜀 · {c.audit_skipped.startsWith('영상') ? '영상' : c.audit_skipped.startsWith('사진 없음') ? '사진 없음' : c.audit_skipped.split(/[—(]/)[0].trim().slice(0, 12)}</span>}
         {!auditing && c.audit_ok && <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800" data-testid="approval-audit-ok" title="표지·장·본문 사진이 글과 맞는지 AI 가 대조해 통과한 판">AI 대조 통과</span>}
         {late && <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-800" data-testid="approval-late-chip">게시일 지남</span>}
@@ -203,9 +203,9 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
         {/* #545: '수정본 v3 — 반영한 요청: …'(AI 수정본은 반영한 요청을 버전에, 사람이 올린 수정본은 마지막 수정 요청 메모로) */}
         {(!!c.reapprove_from || !!c.revision?.request) && <span className={cx('max-w-full truncate rounded-full px-2 py-0.5 text-[11px] font-medium', c.revision?.check?.status === 'unmet' ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-800')} data-testid="mkt-reapprove"
           title={[req, c.revision?.check?.detail].filter(Boolean).join(' — ') || undefined}>수정본 v{c.current_version}{req ? ` — ${requestLabel(c.revision)}: ${req}${requestNote(c.revision) ? ` · ${requestNote(c.revision)}` : ''}` : ` (v${c.reapprove_from} 수정 요청)`}</span>}
-        {c.revision?.ai && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800" data-testid="mkt-ai-revision">AI 수정 {c.revision.n}번째{c.revision.parts?.length ? ` · ${partsLabel(c.revision.parts)}` : ''}</span>}
+        {c.revision?.ai && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-800" data-testid="mkt-ai-revision">AI 수정 {c.revision.n}번째{c.revision.parts?.length ? ` · ${partsLabel(c.revision.parts)}` : ''}</span>}
         {/* 요청 C §3-6: 수정본은 원래 게시일 그대로 — 승인 마감이 지나 다음 슬롯으로 옮긴 글만 '원래 m/d → m/d' */}
-        {c.quality?.rescheduled && c.scheduled_at && <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800" data-testid="approval-rescheduled" title="승인 마감이 지나 다음 슬롯으로 옮겼습니다">원래 {md(c.quality.rescheduled.from)} → {md(c.scheduled_at)}</span>}
+        {c.quality?.rescheduled && c.scheduled_at && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-800" data-testid="approval-rescheduled" title="승인 마감이 지나 다음 슬롯으로 옮겼습니다">원래 {md(c.quality.rescheduled.from)} → {md(c.scheduled_at)}</span>}
         {done && <span className="ml-auto text-xs font-semibold text-emerald-700" data-testid="approval-done">{done}</span>}
       </div>
       <button type="button" onClick={onOpen} className="mt-1 block text-left font-semibold hover:underline" data-testid="mkt-row">{c.title}</button>
@@ -224,10 +224,10 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
         <span>자료실의 현장 사진 3~6장이나 앱 화면 녹화에 자막·끝 화면을 붙입니다</span>
         {recs && <ul className="w-full space-y-1 rounded-input border border-line p-1.5" data-testid="approval-screen-list">
           {recs.map((f) => <li key={f.id}><button type="button" className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-slate-50" onClick={() => pickRec(f.id)} disabled={slide} data-testid="approval-screen-pick">
-            <span className="min-w-0 flex-1 truncate">{f.title}</span>{f.mine && <span className="shrink-0 text-violet-700">이 브랜드</span>}{f.used && <span className="shrink-0 text-ink-3">쓴 적 있음</span>}<span className="shrink-0 text-ink-3">{f.at.slice(5, 10).replace('-', '/')}</span></button></li>)}
+            <span className="min-w-0 flex-1 truncate">{f.title}</span>{f.mine && <span className="shrink-0 text-brand-700">이 브랜드</span>}{f.used && <span className="shrink-0 text-ink-3">쓴 적 있음</span>}<span className="shrink-0 text-ink-3">{f.at.slice(5, 10).replace('-', '/')}</span></button></li>)}
           {!recs.length && <li className="px-2 py-1 text-ink-3" data-testid="approval-screen-empty">자료실 &apos;마케팅/화면 녹화&apos;에 녹화 파일이 없습니다. 로컬 PC 녹화 실행기로 올려 주세요</li>}
         </ul>}</div>}
-      {unprocessed && canDecide && !done && <div className="mt-1 flex flex-wrap items-center gap-2 rounded-input border border-violet-200 bg-violet-50 px-2 py-1.5 text-[11px] text-violet-900" data-testid="approval-revise-pending">
+      {unprocessed && canDecide && !done && <div className="mt-1 flex flex-wrap items-center gap-2 rounded-input border border-brand-200 bg-brand-50 px-2 py-1.5 text-[11px] text-brand-900" data-testid="approval-revise-pending">
         <span className="min-w-0 flex-1">수정 요청이 아직 AI 수정본으로 만들어지지 않았습니다{c.last_decision?.comment ? ` — "${c.last_decision.comment.slice(0, 60)}"` : ''}</span>
         <Button size="sm" onClick={() => act('revise')} disabled={!!acting} data-testid="approval-revise-now">{acting === 'revise' ? 'AI 가 고치는 중…' : 'AI 수정본 만들기'}</Button></div>}
       {media.length > 0 && !showMedia && <p className="mt-2 text-[11px] text-ink-3" data-testid="approval-media-later">시안 {media.length}장</p>}
@@ -236,8 +236,8 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
           {/* 요청 C §3-5(대표 10/25 22:20 '승인함에서 전체 장을 넘겨 보기'): 카드뉴스·스토리 프레임·블로그 사진을 카드 안에서 손가락·화살표로 넘김(한 장짜리는 썸네일만) */}
           {media.length > 1 && <div className="mx-auto mb-2 max-w-[280px]" data-testid="approval-pages" data-count={media.length}><Slides media={media} info={c.media_info ?? []} aspect={c.kind === 'story' || c.kind === 'reels' || c.kind === 'shorts' ? 'aspect-[9/16]' : c.channel === 'blog' ? 'aspect-square' : 'aspect-[4/5]'} dots="below" tid="approval-pages" /></div>}
           <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:thin]">{media.map((m, k) => (
-            <button key={m} type="button" onClick={() => { setIdx(k); setFull(true); }} className={cx('relative size-20 shrink-0 overflow-hidden rounded-input border', k === 0 ? 'border-violet-400' : 'border-line')} aria-label={`시안 ${k + 1} 크게 보기`}>
-              <MediaThumb src={`/api/library/${m}/download?inline=1`} mime={mimeOf(c.media_info, m)} poster={isVideoMime(mimeOf(c.media_info, m)) && posterFrom(c.media_info, m) ? `/api/library/${posterFrom(c.media_info, m)}/download?inline=1` : null} className="size-full object-cover" />{k === 0 && <span className="absolute left-0 top-0 rounded-br bg-violet-600 px-1 text-[10px] text-white">표지</span>}
+            <button key={m} type="button" onClick={() => { setIdx(k); setFull(true); }} className={cx('relative size-20 shrink-0 overflow-hidden rounded-input border', k === 0 ? 'border-brand-400' : 'border-line')} aria-label={`시안 ${k + 1} 크게 보기`}>
+              <MediaThumb src={`/api/library/${m}/download?inline=1`} mime={mimeOf(c.media_info, m)} poster={isVideoMime(mimeOf(c.media_info, m)) && posterFrom(c.media_info, m) ? `/api/library/${posterFrom(c.media_info, m)}/download?inline=1` : null} className="size-full object-cover" />{k === 0 && <span className="absolute left-0 top-0 rounded-br bg-brand-600 px-1 text-[11px] text-white">표지</span>}
             </button>))}</div>
           <p className="mt-0.5 text-[11px] text-ink-3">{media.length}장 — 옆으로 넘겨 보기</p>
           {/* #615 ④(대표 10/25): 얼굴이 나온 실사 사진이 붙은 글은 승인 전에 촬영·게시 동의 확인 */}
@@ -252,15 +252,15 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
           {noVisual && <p className="text-xs font-bold text-red-800" data-testid="approval-no-media-band">시안 없음 — 글만으로는 승인할 수 없습니다</p>}
           <p className="text-xs text-ink-2">{c.production ? `${c.production.kind.includes('video') ? '영상' : '이미지'} 제작 요청이 열려 있습니다${c.production.status === 'needs_approval' ? ' (한도 승인 대기)' : ''} — 붙으면 여기에 보입니다` : c.auto && !c.produced_at && c.produce_at ? `AI 제작 예정 ${fmtDateTime(c.produce_at)}` : textOk(c.channel) ? `${c.channel === 'threads' ? '스레드' : '기타(광고 문구 등)'}는 글만으로 승인할 수 있습니다 — 사진은 선택` : drawable ? '[지금 만들기]를 누르면 브랜드 키트·자료실 사진으로 바로 그려 붙입니다(크레딧 0)' : '아직 시안이 없습니다 — 상세에서 수정본에 사진을 붙여 주세요'}</p>
           {noVisual && !done && (drawable ? <Button size="sm" onClick={() => makeNow()} disabled={making} data-testid="approval-make-visual">{making ? '그리는 중…' : '지금 만들기'}</Button>
-            : VIDEO_KINDS.includes(c.kind ?? '') ? <Link href="/s/marketing/automation" className="inline-block text-xs font-medium text-violet-700 underline" data-testid="approval-production-link">제작 요청 카드 보기</Link> : null)}
+            : VIDEO_KINDS.includes(c.kind ?? '') ? <Link href="/s/marketing/automation" className="inline-block text-xs font-medium text-brand-700 underline" data-testid="approval-production-link">제작 요청 카드 보기</Link> : null)}
         </div>
       </div>}
       {/* #497 R06 ⑥: 상세와 같은 '실제 게시 화면' 틀을 카드에서도(기본 접힘 — 승인함 길이 유지) */}
-      {(media.length > 0 || c.body) && <button type="button" onClick={() => setLook(!look)} className="mt-1 inline-flex items-center gap-0.5 text-xs font-medium text-violet-700" aria-expanded={look} data-testid="approval-look">
+      {(media.length > 0 || c.body) && <button type="button" onClick={() => setLook(!look)} className="mt-1 inline-flex items-center gap-0.5 text-xs font-medium text-brand-700" aria-expanded={look} data-testid="approval-look">
         {look ? <><ChevronUp size={14} aria-hidden />게시 화면 접기</> : <><ChevronDown size={14} aria-hidden />게시 화면으로 보기</>}</button>}
       {look && <div className="mt-2"><ChannelPreview channel={c.channel} kind={c.kind} brand={c.brand} handle={c.handle} logo={c.brand_logo} color={c.brand_color} title={c.title} body={c.body ?? ''} media={media} info={c.media_info ?? []} /></div>}
       {/* #545: 수정본이면 이전 버전과 나란히(시안·글, 바뀐 줄 표시) */}
-      {!simple && !!from && c.current_version > 1 && <button type="button" onClick={() => setCmp(!cmp)} className="ml-3 mt-1 inline-flex items-center gap-0.5 text-xs font-medium text-violet-700" aria-expanded={cmp} data-testid="approval-compare">
+      {!simple && !!from && c.current_version > 1 && <button type="button" onClick={() => setCmp(!cmp)} className="ml-3 mt-1 inline-flex items-center gap-0.5 text-xs font-medium text-brand-700" aria-expanded={cmp} data-testid="approval-compare">
         {cmp ? <><ChevronUp size={14} aria-hidden />비교 접기</> : <><ChevronDown size={14} aria-hidden />이전 버전(v{from})과 나란히 비교</>}</button>}
       {cmp && !!from && <VersionCompare id={c.id} from={from} to={c.current_version} />}
       {issues.length > 0 && <p className="mt-1 rounded-input bg-amber-50 px-2 py-1 text-[11px] text-amber-800" data-testid="approval-issues">{issues.join(' · ')}</p>}
@@ -268,7 +268,7 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
       {/* 대표 재지적 10/20 18:45 ①: 본문은 2줄(PC 4줄)만 보이고 [더보기] 글자 버튼(아이콘+글자)으로 펼침 — 전에는 줄임표(…)만 보여 누를 수 있는지 몰랐음 */}
       {c.body && <div className="mt-2 text-xs">
         <p className={cx('whitespace-pre-wrap text-ink', !bodyOpen && 'line-clamp-2 md:line-clamp-4')} data-testid="approval-body">{c.body}</p>
-        <button type="button" onClick={() => setBodyOpen(!bodyOpen)} className="mt-0.5 inline-flex items-center gap-0.5 font-medium text-violet-700" aria-expanded={bodyOpen} data-testid="approval-body-more">{bodyOpen ? <><ChevronUp size={14} aria-hidden />접기</> : <><ChevronDown size={14} aria-hidden />더보기</>}</button>
+        <button type="button" onClick={() => setBodyOpen(!bodyOpen)} className="mt-0.5 inline-flex items-center gap-0.5 font-medium text-brand-700" aria-expanded={bodyOpen} data-testid="approval-body-more">{bodyOpen ? <><ChevronUp size={14} aria-hidden />접기</> : <><ChevronDown size={14} aria-hidden />더보기</>}</button>
       </div>}
       {c.version_note && bodyOpen && <p className="mt-1 text-xs text-ink-2">제작 메모: {c.version_note}</p>}
       {d && d.version === c.current_version && <p className="mt-1 text-[11px] text-ink-3" data-testid="mkt-decision-line">{({ approve: '승인', changes: '수정 요청', hold: '보류' } as Record<string, string>)[d.decision] ?? d.decision} · {kst(d.at, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })} KST{d.by ? ` · ${d.by}` : ''}{d.comment ? ` · 메모: ${d.comment}` : ''}{c.published_url ? <> · <a href={c.published_url} target="_blank" rel="noopener" className="underline">게시물 열기</a></> : null}</p>}

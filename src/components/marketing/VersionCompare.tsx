@@ -27,7 +27,7 @@ export function VersionCompare({ id, from, to }: { id: string; from?: number | n
   const mime = (m: string) => data.media.find((x) => x.id === m)?.mime_type ?? null;
   const cols = [{ v: a, label: '수정 요청 전', other: B, side: 'old' }, { v: b, label: '수정본', other: A, side: 'new' }] as const;
   return (
-    <div className="mt-2 rounded-input border border-violet-200 bg-violet-50/30 p-2 text-xs" data-testid="version-compare">
+    <div className="mt-2 rounded-input border border-brand-200 bg-brand-50/30 p-2 text-xs" data-testid="version-compare">
       <div className="grid grid-cols-2 gap-2">
         {cols.map(({ v, label, other, side }) => (
           <div key={side} className="min-w-0" data-testid={`compare-${side}`}>

@@ -59,14 +59,14 @@ function HomeChat() {
     } catch (er: any) { if (er?.name !== 'AbortError') toast.error(er.message); } finally { setBusy(false); }
   }
   return (
-    <section className="rounded-card border border-violet-200 bg-white p-3 shadow-card" data-testid="mkt-home-chat">
+    <section className="rounded-card border border-brand-200 bg-white p-3 shadow-card" data-testid="mkt-home-chat">
       <form onSubmit={ask} className="flex items-center gap-2">
         <MessageSquareText className="size-5 shrink-0 text-ink-3" aria-hidden />
         <input className={cx(inputCls, 'min-w-0 flex-1')} value={text} onChange={(e) => setText(e.target.value)} placeholder={`${HOME_AI_LABEL} — 예: 이번 주 인스타 게시 뭐 남았어?`} aria-label={HOME_AI_LABEL} data-testid="mkt-home-ask" maxLength={2000} />
         <Button type="submit" size="sm" disabled={busy || !text.trim()} data-testid="mkt-home-ask-send">{busy ? '생각 중…' : '묻기'}</Button>
       </form>
       {last && (
-        <div className="mt-2 rounded-input bg-violet-50/50 p-2 text-sm" data-testid="mkt-home-answer">
+        <div className="mt-2 rounded-input bg-brand-50/50 p-2 text-sm" data-testid="mkt-home-answer">
           <div className="text-xs text-ink-3">Q. {last.q}</div>
           <div className="mt-1 whitespace-pre-wrap">{last.a}</div>
           <Link href="/assistant?space=marketing" className="mt-1 inline-block text-xs font-medium" style={{ color: C }}>{HOME_AI_LABEL}에서 이어서</Link>
@@ -109,9 +109,9 @@ function CardSettings({ home, onClose, onDone }: { home: Home; onClose: () => vo
 
 const Thumb = ({ media, mime, channel, size = 'size-14' }: { media: string | null; mime?: string | null; channel: string; size?: string }) => media
   ? <MediaThumb src={`/api/library/${media}/download?inline=1`} mime={mime} className={cx(size, 'shrink-0 rounded-input object-cover')} />
-  : <span className={cx(size, 'flex shrink-0 items-center justify-center rounded-input text-[10px] font-bold text-white')} style={{ background: CH_COLOR[channel] ?? CH_COLOR.other }}>{channelLabel(channel).slice(0, 4)}</span>;
+  : <span className={cx(size, 'flex shrink-0 items-center justify-center rounded-input text-[11px] font-bold text-white')} style={{ background: CH_COLOR[channel] ?? CH_COLOR.other }}>{channelLabel(channel).slice(0, 4)}</span>;
 
-const STATE: Record<string, [string, string]> = { waiting: ['대기', 'bg-slate-100 text-ink-2'], running: ['실행 중', 'bg-sky-50 text-sky-800'], done: ['완료', 'bg-emerald-50 text-emerald-800'] };
+const STATE: Record<string, [string, string]> = { waiting: ['대기', 'bg-slate-100 text-ink-2'], running: ['실행 중', 'bg-blue-50 text-blue-800'], done: ['완료', 'bg-emerald-50 text-emerald-800'] };
 
 /**
  * ⑥ 마케팅 홈(시안 DESIGN_HOME_SIDEBAR 10/20 · 대표 승인 10/20 오후, 영업 홈과 같은 밀도). 위 → 아래:
@@ -148,17 +148,17 @@ export function MarketingHome() {
     chat: <HomeChat key="chat" />,
     kpi: <div key="kpi" className="space-y-2"><StatStrip cols={4} testid="mkt-home-kpi" items={kpi.map(([l, v, sub, href]) => ({ label: l, value: v, sub, href, color: C, testid: 'mkt-kpi' }))} /> {/* D-03: 같은 모양 카드 4개 → 숫자 줄 */}
       {/* 대표 10/20 15:40 (#103): 이번 달 남은 제작 n건 · 초과 안내 */}
-      {data.production && data.production.leftCredits !== null && <Link href="/s/marketing/automation" className={cx('block rounded-card border p-3 text-sm shadow-card hover:border-violet-300', data.production.over ? 'border-red-200 bg-red-50/40' : 'border-line bg-white')} data-testid="mkt-home-production">
+      {data.production && data.production.leftCredits !== null && <Link href="/s/marketing/automation" className={cx('block rounded-card border p-3 text-sm shadow-card hover:border-brand-300', data.production.over ? 'border-red-200 bg-red-50/40' : 'border-line bg-white')} data-testid="mkt-home-production">
         <b>이번 달 남은 제작</b> <span className="tabular-nums">이미지 {data.production.images}장 또는 영상 {data.production.videos}편 <span className="text-xs text-ink-3">(남은 양 {(data.production.monthlyCredits ?? 0) > 0 ? Math.max(0, Math.round((data.production.leftCredits / (data.production.monthlyCredits ?? 1)) * 100)) : 0}%{!inApp && data.production.planLabel ? ` · ${data.production.planLabel}` : ''})</span></span>
         {data.production.overMessage && <div className="mt-1 text-xs text-red-800">{inApp ? '이번 달 제작 크레딧을 모두 썼습니다 — 회사 관리자에게 문의하세요.' : data.production.overMessage}</div>}</Link>}
       {/* 대표 10/20 18:00 ②: 이번 달 목표 n/m 막대(승인된 목표) — 없으면 [목표 만들기] */}
-      {data.goal ? <Link href="/s/marketing/goals" className="block rounded-card border border-line bg-white p-3 shadow-card hover:border-violet-300" data-testid="mkt-home-goal">
+      {data.goal ? <Link href="/s/marketing/goals" className="block rounded-card border border-line bg-white p-3 shadow-card hover:border-brand-300" data-testid="mkt-home-goal">
         <div className="flex flex-wrap items-center gap-2 text-sm"><b>이번 달 목표</b>{data.goal.status === 'pending' && <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-orange-800">초안 — 승인 필요</span>}
           <span className="text-xs text-ink-2">{data.goal.objectives[0] ?? ''}</span>{data.goal.weekTopic && <span className="ml-auto text-xs text-ink-3">{data.goal.week}주 주제 · {data.goal.weekTopic}</span>}</div>
         <div className="mt-2 grid gap-2 sm:grid-cols-3 text-xs">{([['게시', data.goal.posts.done, data.goal.posts.target, '건'], ['문의', data.goal.inquiries.done, data.goal.inquiries.target, '건'], ['광고비', data.goal.adCost.spent, data.goal.adCost.budget, '원']] as [string, number, number | null, string][]).map(([l, d, t, u]) => (
           <div key={l}><div className="flex justify-between"><span className="text-ink-2">{l}</span><span className="tabular-nums" data-testid={`mkt-goal-${l}`}>{u === '원' ? d.toLocaleString('ko-KR') : d}{t ? `/${u === '원' ? t.toLocaleString('ko-KR') : t}` : ''}{u}</span></div>
             <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: `${t ? Math.min(100, Math.round((d / t) * 100)) : 0}%`, background: C }} /></div></div>))}</div>
-      </Link> : data.canEdit ? <Link href="/s/marketing/goals" className="block rounded-card border border-dashed border-line p-3 text-center text-xs text-ink-2 hover:border-violet-300" data-testid="mkt-home-goal-none">이번 달 운영 목표가 없습니다 — AI 초안 만들기</Link> : null}
+      </Link> : data.canEdit ? <Link href="/s/marketing/goals" className="block rounded-card border border-dashed border-line p-3 text-center text-xs text-ink-2 hover:border-brand-300" data-testid="mkt-home-goal-none">이번 달 운영 목표가 없습니다 — AI 초안 만들기</Link> : null}
       {/* 대표 10/20 20:00 ③ 월 매출 목표 vs 실적(영업 계약 + 워크인 결제) */}
       <RevenueGoal canEdit={data.canEdit} />
     </div>,
@@ -187,7 +187,7 @@ export function MarketingHome() {
           {q.canNight && <Button size="sm" variant="secondary" disabled={busy === q.id} onClick={() => act({ action: 'night', kind: q.kind, id: q.id }, q.id, '오늘 밤 22시에 실행합니다')} data-testid="mkt-queue-night"><Moon className="size-3.5" />밤에</Button>}
         </li>))}</ul>
         : <p className="mt-1 text-xs text-ink-3">기다리는 AI 작업이 없습니다. 자동 제작 규칙, 광고 개선안, 문서 작업, 문자/견적 시안이 여기에 모입니다.</p>}
-      {data.night.length > 0 && <div className="mt-3 rounded-input border border-violet-200 bg-violet-50/40 p-2 text-sm" data-testid="mkt-home-night">
+      {data.night.length > 0 && <div className="mt-3 rounded-input border border-brand-200 bg-brand-50/40 p-2 text-sm" data-testid="mkt-home-night">
         <div className="font-semibold"><Moon className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />밤사이 결과 <span className="font-normal text-ink-3">{data.night.length}건</span></div>
         <ul className="mt-1 space-y-0.5 text-xs">{data.night.map((n) => <li key={n.id}><Link href={n.kind === 'doc' ? '/assistant?space=marketing' : `/s/marketing/approvals?c=${n.id}`} className="hover:underline">{n.title}</Link></li>)}</ul>
       </div>}
@@ -196,7 +196,7 @@ export function MarketingHome() {
     week: <section key="week" className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="mkt-home-week">
       <h2 className="flex items-center justify-between text-base font-bold"><span>② 이번 주 게시</span><Link href="/s/marketing/calendar" className="text-xs font-medium" style={{ color: C }}>콘텐츠 캘린더</Link></h2>
       <div className="mt-2 grid grid-cols-7 gap-1">{data.week.map((d, i) => (
-        <Link key={d.day} href="/s/marketing/calendar" className={cx('rounded-input border p-1.5 text-center', i === 0 ? 'border-violet-300 bg-violet-50/40' : 'border-line')} data-testid="mkt-week-day" title={d.posts.map((p) => p.title).join('\n')}>
+        <Link key={d.day} href="/s/marketing/calendar" className={cx('rounded-input border p-1.5 text-center', i === 0 ? 'border-brand-300 bg-brand-50/40' : 'border-line')} data-testid="mkt-week-day" title={d.posts.map((p) => p.title).join('\n')}>
           <div className="text-[11px] text-ink-2">{i === 0 ? '오늘' : `${dayShort(d.day)}(${wd(d.day)})`}</div>
           <div className="mt-1 flex min-h-[14px] flex-wrap justify-center gap-0.5">{d.posts.map((p) => <span key={p.id} className={cx('size-2.5 rounded-full', p.status === 'published' ? 'ring-1 ring-emerald-500 ring-offset-1' : '')} style={{ background: CH_COLOR[p.channel] ?? CH_COLOR.other }} data-testid="mkt-week-row" />)}</div>
         </Link>))}</div>

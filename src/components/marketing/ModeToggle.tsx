@@ -23,4 +23,4 @@ export function ModeToggle({ value, onChange, testId = 'mode-toggle', disabled }
 
 /** 목록·카드: 광고형만 표시(콘텐츠형이 기본이라 칩을 달지 않음) */
 export const ModeChip = ({ mode }: { mode?: string | null }) =>
-  mode === 'ad' ? <span className="whitespace-nowrap rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium text-sky-800" title={MODE_HINT.ad} data-testid="mode-chip-ad">광고형</span> : null;
+  mode === 'ad' ? <span className="whitespace-nowrap rounded-full border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-blue-800" title={MODE_HINT.ad} data-testid="mode-chip-ad">광고형</span> : null;

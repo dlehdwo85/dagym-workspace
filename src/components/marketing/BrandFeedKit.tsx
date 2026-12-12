@@ -47,8 +47,8 @@ export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string;
             <option value="">직접 고르기</option>{catalog.styles.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
           <span className="text-ink-3">고르면 그 성격의 틀이 켜집니다 — 아래에서 하나씩 켜고 끌 수 있어요</span></label>
         <fieldset className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3" data-testid="brand-feed-templates"><legend className="mb-1 text-ink-2">쓸 틀(돌려 씀 — 최근 3개 게시물과 같은 틀·같은 사진은 빼고)</legend>
-          {catalog.templates.map((t) => <label key={t.id} className={cx('flex cursor-pointer items-start gap-2 rounded-input border px-2 py-1.5', chosen.has(t.id) ? 'border-violet-300 bg-violet-50/50' : 'border-line')}>
-            <input type="checkbox" className="mt-0.5 size-4 accent-violet-600" checked={chosen.has(t.id)} onChange={() => toggle(t.id)} data-testid={`brand-feed-t-${t.id}`} />
+          {catalog.templates.map((t) => <label key={t.id} className={cx('flex cursor-pointer items-start gap-2 rounded-input border px-2 py-1.5', chosen.has(t.id) ? 'border-brand-300 bg-brand-50/50' : 'border-line')}>
+            <input type="checkbox" className="mt-0.5 size-4 accent-brand-600" checked={chosen.has(t.id)} onChange={() => toggle(t.id)} data-testid={`brand-feed-t-${t.id}`} />
             <span className="min-w-0"><b className="font-medium text-ink">{t.label}</b><span className="block text-ink-3">{t.desc}{t.need ? ` · ${t.need}` : ''}</span></span></label>)}
         </fieldset>
         <div className="flex flex-wrap items-center gap-3" data-testid="brand-feed-palette">{PALETTE.map(([k, label]) => <label key={k} className="flex items-center gap-1">{label}
@@ -60,7 +60,7 @@ export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string;
           <input className={sm} value={f.kicker ?? ''} maxLength={16} onChange={(e) => setF({ ...f, kicker: e.target.value })} placeholder="표지 머리말 — 비우면 AI 가 글마다" title="채우면 모든 표지에 이 머리말로 고정 · 비우면 AI 가 글마다 다르게(게시 시각이 가까운 글과 안 겹치게)" aria-label={`${brand.name} 피드 머리말`} data-testid="brand-feed-kicker" />
         </div>
         <label className="flex items-start gap-2 text-ink-2">
-          <input type="checkbox" className="mt-0.5 size-4 accent-violet-600" checked={!!f.hideBrands} onChange={(e) => setF({ ...f, hideBrands: e.target.checked })} data-testid="brand-feed-hide-brands" />
+          <input type="checkbox" className="mt-0.5 size-4 accent-brand-600" checked={!!f.hideBrands} onChange={(e) => setF({ ...f, hideBrands: e.target.checked })} data-testid="brand-feed-hide-brands" />
           <span>사진 속 다른 업체 이름·로고 안 보이게 — 보이는 사진은 원본을 시안에 넣지 않고 [보정본으로 다시 만들기]에서 그 글자를 지운 사본으로 넣습니다(우리 브랜드 표기는 그대로)</span>
         </label>
         {/* #271 (나) 대표 12/09 '카드 글씨체가 광고용으로 적합한지' — 제목 글씨체(본문은 늘 Pretendard 보통) */}
@@ -99,7 +99,7 @@ export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string;
               {Object.entries(EDIT_MODELS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             </select></label>
           <label className="flex items-center gap-2">
-            <input type="checkbox" className="size-4 accent-violet-600" checked={!!f.retouchTwoStep} onChange={(e) => setF({ ...f, retouchTwoStep: e.target.checked })} data-testid="brand-feed-retouch-two-step" />
+            <input type="checkbox" className="size-4 accent-brand-600" checked={!!f.retouchTwoStep} onChange={(e) => setF({ ...f, retouchTwoStep: e.target.checked })} data-testid="brand-feed-retouch-two-step" />
             <span>강하게 보정은 2단계로(지울 것을 먼저 지운 뒤 광고 리뉴얼(강))</span></label>
           {/* #260(대표 12/09 '실사랑 거리가 너무 멉니다'): 빈 사진 칸 생성 모델 — 고르면 그 브랜드 실제 시설 사진을 참고 이미지로 넣어 글 장면을 새로 */}
           <label className="flex flex-wrap items-center gap-2"><span>빈 칸 생성 모델</span>

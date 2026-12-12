@@ -33,8 +33,8 @@ export function RevenueGoal({ color = '#7C3AED', canEdit, month }: { color?: str
           <Button size="sm" onClick={save} disabled={busy} data-testid="revenue-save">저장</Button><Button size="sm" variant="secondary" onClick={() => setEdit(false)}>취소</Button></span>}
         {!canEdit && !data.target && <span className="ml-auto text-[11px] text-ink-3">관리자가 목표를 정하면 보입니다</span>}
       </div>
-      {canEdit && data.suggest?.options?.length && (showSuggest || !data.target) ? <div className="mt-2 rounded-input border border-violet-200 bg-violet-50/40 p-2 text-xs" data-testid="revenue-suggest">
-        <div className="flex flex-wrap items-center gap-1.5"><b className="text-violet-800">AI 추천</b>{data.suggest.options.map((o) => <button key={o.key} type="button" title={o.rationale} onClick={() => { setV(String(o.target)); setEdit(true); setShowSuggest(false); }} className="rounded-full border border-violet-300 bg-white px-2.5 py-0.5 tabular-nums hover:bg-violet-100" data-testid={`revenue-option-${o.key}`}>{o.label} {won(o.target)}</button>)}
+      {canEdit && data.suggest?.options?.length && (showSuggest || !data.target) ? <div className="mt-2 rounded-input border border-brand-200 bg-brand-50/40 p-2 text-xs" data-testid="revenue-suggest">
+        <div className="flex flex-wrap items-center gap-1.5"><b className="text-brand-800">AI 추천</b>{data.suggest.options.map((o) => <button key={o.key} type="button" title={o.rationale} onClick={() => { setV(String(o.target)); setEdit(true); setShowSuggest(false); }} className="rounded-full border border-brand-300 bg-white px-2.5 py-0.5 tabular-nums hover:bg-brand-100" data-testid={`revenue-option-${o.key}`}>{o.label} {won(o.target)}</button>)}
           <span className="text-[11px] text-ink-3">고르면 입력칸에 채워집니다 — 확인·수정 후 [저장]</span></div>
         {/* #264-2 M1b 다4: 휴대폰(390)에서는 계산 근거 띠를 접어 둠 — [계산 근거 보기]로 펼침, 넓은 화면은 그대로 */}
         <p className="mt-1 hidden text-[11px] text-ink-2 sm:block">{data.suggest.summary}</p>

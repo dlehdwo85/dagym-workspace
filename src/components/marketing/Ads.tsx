@@ -158,7 +158,7 @@ function BrandCards({ rows, total, brands, onPick }: { rows: BrandSum[]; total: 
     <section data-testid="ads-brand-cards">
       <h2 className="mb-1.5 text-sm font-semibold">브랜드별 <span className="text-xs font-normal text-ink-3">광고비 순 · 누르면 그 브랜드만</span></h2>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{rows.map((r) => (
-        <button key={r.brand_id ?? 'none'} type="button" onClick={() => onPick(r.brand_id ?? 'none')} className={cx('rounded-card border bg-white p-2.5 text-left shadow-card hover:border-violet-400', r.brand_id ? 'border-line' : 'border-amber-300 bg-amber-50/40')} data-testid="ads-brand-card" data-brand={r.brand}>
+        <button key={r.brand_id ?? 'none'} type="button" onClick={() => onPick(r.brand_id ?? 'none')} className={cx('rounded-card border bg-white p-2.5 text-left shadow-card hover:border-brand-400', r.brand_id ? 'border-line' : 'border-amber-300 bg-amber-50/40')} data-testid="ads-brand-card" data-brand={r.brand}>
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-ink-2"><span className="size-2 shrink-0 rounded-full" style={{ background: brands.find((b) => b.id === r.brand_id)?.color ?? NONE_COLOR }} /><span className="truncate">{r.brand}</span></span>
           <span className="mt-0.5 block text-base font-bold tabular-nums" style={{ color: C }}>{won(r.cost)}</span>
           <span className="block text-[11px] text-ink-3">클릭 {n0(r.clicks)} · 전환 {n0(r.conversions)}{total ? ` · ${Math.round((r.cost / total) * 100)}%` : ''}</span>
@@ -220,7 +220,7 @@ function MonthAnalysis({ month, analysis, canEdit, onChange }: { month: string; 
   async function run(force = false) { setBusy('run'); try { onChange(await api<Analysis>('/api/marketing/ads/analysis', { body: { month, force } })); } catch (e: any) { toast.error(e.message); } finally { setBusy(''); } }
   async function card() { setBusy('card'); try { const r = await api<{ id: string; created: boolean }>('/api/marketing/ads/analysis/card', { body: { month } }); toast.ok(r.created ? '승인함에 분석 카드를 보냈습니다' : '이미 승인 대기 중인 카드가 있습니다'); if (analysis) onChange({ ...analysis, cardId: r.id }); } catch (e: any) { toast.error(e.message); } finally { setBusy(''); } }
   return (
-    <section className="rounded-card border border-violet-200 bg-violet-50/40 p-3 shadow-card" data-testid="ads-analysis">
+    <section className="rounded-card border border-brand-200 bg-brand-50/40 p-3 shadow-card" data-testid="ads-analysis">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-semibold" style={{ color: C }}>AI 마케터 월 분석 · {monthLabel(month)}</h2>
         {analysis && <span className="text-[11px] text-ink-3">{analysis.source === 'ai' ? 'AI 분석' : '숫자 기준 기본 분석'} · {fmtDateTime(analysis.generatedAt)}</span>}
@@ -289,7 +289,7 @@ export function Ads() {
       {/* 대표 10/20 14:10 ③: 브랜드 필터 · 네이버/구글/메타 분리 · CSV */}
       <div className="flex flex-wrap items-center gap-1.5 text-xs" data-testid="ads-filters">
         <select className={cx(inputCls, 'h-8 w-auto py-0 text-xs')} value={brand} onChange={(e) => setBrand(e.target.value)} aria-label="브랜드" data-testid="ads-brand"><option value="">브랜드 전체</option>{(data.brands ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}<option value="none">(브랜드 없음)</option></select>
-        {[{ key: '', label: '매체 전체' }, ...data.providers.map((x) => ({ key: x.key, label: x.label }))].map((x) => <button key={x.key || 'all'} type="button" onClick={() => setProvider(x.key)} className={cx('rounded-full border px-2.5 py-1', provider === x.key ? 'border-violet-600 bg-violet-50 font-semibold text-violet-800' : 'border-line bg-white')} data-testid={`ads-provider-${x.key || 'all'}`}>{x.key && <span className="mr-1 inline-block size-2 rounded-full" style={{ background: P_COLOR[x.key] }} />}{x.label}</button>)}
+        {[{ key: '', label: '매체 전체' }, ...data.providers.map((x) => ({ key: x.key, label: x.label }))].map((x) => <button key={x.key || 'all'} type="button" onClick={() => setProvider(x.key)} className={cx('rounded-full border px-2.5 py-1', provider === x.key ? 'border-brand-600 bg-brand-50 font-semibold text-brand-800' : 'border-line bg-white')} data-testid={`ads-provider-${x.key || 'all'}`}>{x.key && <span className="mr-1 inline-block size-2 rounded-full" style={{ background: P_COLOR[x.key] }} />}{x.label}</button>)}
         <Button size="sm" variant="secondary" className="ml-auto" onClick={() => { const lbl = data.month ?? `${data.from}_${data.to}`; if (tab === 'campaign') toCsv(data.campaigns, lbl); else toCsvItems(tab, (tab === 'keyword' ? data.keywords : data.creatives) ?? [], lbl); }} disabled={!(tab === 'campaign' ? data.campaigns.length : ((tab === 'keyword' ? data.keywords : data.creatives) ?? []).length)} data-testid="ads-csv">CSV 내려받기</Button>
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{cards.map(([l, v, d]) => <div key={l} className="rounded-card border border-line bg-white p-3 shadow-card" data-testid="ads-card"><div className="text-xs text-ink-2">{l}</div><div className="mt-1 text-lg font-bold tabular-nums" style={{ color: C }}>{v}</div>{d && <div className="mt-0.5 text-[11px]">{d}</div>}</div>)}</div>
@@ -305,7 +305,7 @@ export function Ads() {
         <section className="rounded-card border border-line bg-white p-3 shadow-card"><h2 className="mb-2 text-sm font-semibold">날짜별 광고비</h2>
           <div className="flex h-24 items-end gap-1">{data.daily.map((d) => <div key={d.day} className="flex-1 rounded-t" style={{ height: `${Math.max(3, (d.cost / max) * 100)}%`, background: C, opacity: 0.75 }} title={`${d.day} · ${won(d.cost)} · 클릭 ${n0(d.clicks)} · 전환 ${n0(d.conversions)}`} />)}</div>
           {/* ③ 날짜 라벨: 8개 안팎으로 간격을 두고 MM-DD(요일) */}
-          <div className="mt-1 flex gap-1 text-[10px] text-ink-3" data-testid="ads-daily-labels">{data.daily.map((d, i) => <span key={d.day} className="flex-1 truncate text-center">{i % step === 0 || i === data.daily.length - 1 ? `${d.day.slice(5)}(${WD[new Date(`${d.day}T12:00:00+09:00`).getUTCDay()]})` : ''}</span>)}</div></section>
+          <div className="mt-1 flex gap-1 text-[11px] text-ink-3" data-testid="ads-daily-labels">{data.daily.map((d, i) => <span key={d.day} className="flex-1 truncate text-center">{i % step === 0 || i === data.daily.length - 1 ? `${d.day.slice(5)}(${WD[new Date(`${d.day}T12:00:00+09:00`).getUTCDay()]})` : ''}</span>)}</div></section>
       )}
       {trend.length > 0 && (
         <section className="rounded-card border border-line bg-white p-3 shadow-card" data-testid="ads-trend"><h2 className="mb-2 text-sm font-semibold">캠페인 추이 <span className="text-xs font-normal text-ink-3">광고비 상위 {trend.length}개 · 날짜별 광고비</span></h2>
@@ -315,7 +315,7 @@ export function Ads() {
       )}
       {/* #98 ③: 캠페인 / 키워드 / 소재 표 전환(같은 기간·브랜드·매체 필터, CSV 는 보이는 표) */}
       <div className="flex flex-wrap items-center gap-1.5 text-xs" data-testid="ads-tabs">{([['campaign', '캠페인', data.campaigns.length], ['keyword', '키워드', data.keywords?.length ?? 0], ['ad', '소재', data.creatives?.length ?? 0]] as const).map(([k, l, n]) => (
-        <button key={k} type="button" onClick={() => setTab(k)} className={cx('rounded-full border px-2.5 py-1', tab === k ? 'border-violet-600 bg-violet-50 font-semibold text-violet-800' : 'border-line bg-white text-ink-2')} data-testid={`ads-tab-${k}`}>{l} <span className="text-ink-3">{n}</span></button>))}
+        <button key={k} type="button" onClick={() => setTab(k)} className={cx('rounded-full border px-2.5 py-1', tab === k ? 'border-brand-600 bg-brand-50 font-semibold text-brand-800' : 'border-line bg-white text-ink-2')} data-testid={`ads-tab-${k}`}>{l} <span className="text-ink-3">{n}</span></button>))}
         <span className="text-[11px] text-ink-3">키워드·소재는 네이버(키워드·소재)·구글(키워드·광고)·Meta(광고) 매일 아침 동기화</span></div>
       {tab === 'campaign' && <section className="overflow-x-auto rounded-card border border-line bg-white shadow-card">
         {data.campaigns.some((c) => !c.brand_id) && <p className="border-b border-line bg-amber-50 px-3 py-1.5 text-xs text-amber-900" data-testid="ads-camp-unbranded">브랜드가 정해지지 않은 캠페인 {data.campaigns.filter((c) => !c.brand_id).length}개{data.canEdit ? ' — 브랜드 칸에서 골라 주세요' : ' — 관리자가 브랜드를 정할 수 있습니다'}</p>}
@@ -484,7 +484,7 @@ function PublishChannels() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{c.label}</span>
             {/* 대표 12/13: 상태 뱃지 3가지 — 자동 게시 / 게시 도우미(사람이 올림) / 플랫폼 준비 중(켜면 도우미로 운영) */}
-            <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', !c.enabled ? 'bg-slate-100 text-ink-3' : (c.badge ?? c.mode) === 'auto' ? 'bg-violet-50 text-violet-800' : (c.badge === 'pending' || c.mode === 'later') ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800')} data-testid="publish-channel-mode" title={c.hint}>
+            <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', !c.enabled ? 'bg-slate-100 text-ink-3' : (c.badge ?? c.mode) === 'auto' ? 'bg-brand-50 text-brand-800' : (c.badge === 'pending' || c.mode === 'later') ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800')} data-testid="publish-channel-mode" title={c.hint}>
               {!c.enabled ? '꺼짐' : (c.badge ?? c.mode) === 'auto' ? '자동 게시' : c.badge === 'pending' || c.mode === 'later' ? '플랫폼 준비 중(켜면 게시 도우미)' : '게시 도우미(사람이 올림)'}</span>
             {c.accounts.length > 0 && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800">연결됨 {c.accounts.length}</span>}
             <span className="ml-auto flex items-center gap-2">
@@ -509,7 +509,7 @@ function PublishChannels() {
                     <option value="">미지정(게시 안 함)</option><option value="shared">공용(모든 브랜드)</option>{(brands.data?.brands ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
                   : <span className="text-[11px] text-ink-3">{a.shared ? '공용' : a.brand ?? '브랜드 미지정'}</span>}
                 {!a.shared && !a.brandId && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800" data-testid="publish-account-unassigned">브랜드를 지정하세요 — 지정 전엔 게시 대상에서 제외</span>}
-                {a.leads?.on && <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800" data-testid="publish-account-leads">리드 광고 받는 중{a.leads.webhookAt ? ` · 웹후크 ${fmtDateTime(a.leads.webhookAt)}` : ''}</span>}
+                {a.leads?.on && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-800" data-testid="publish-account-leads">리드 광고 받는 중{a.leads.webhookAt ? ` · 웹후크 ${fmtDateTime(a.leads.webhookAt)}` : ''}</span>}
                 {data.canEdit && <Button size="sm" variant="secondary" className="ml-auto" onClick={() => remove(a.id, a.label)}>끊기</Button>}</div>
               {a.warnings.map((w, k) => <p key={k} className="mt-0.5 text-amber-800" data-testid="publish-warning">확인 필요: {w}</p>)}
               {a.leads?.on && a.leads.error && <p className="mt-0.5 text-amber-800" data-testid="publish-leads-error">리드 광고: {a.leads.error}</p>}
@@ -599,7 +599,7 @@ function Balances({ rows, min, canEdit, onChange }: { rows: Balance[]; min: numb
           {/* 402차 #1028: 끊기면 안 되는 계정 — 남은 날 14·7·3일 아래·잔액 0 에 대표 메일 */}
           {canEdit ? <label className="ml-auto inline-flex items-center gap-1 text-xs text-ink-2" title="남은 날이 14일·7일·3일 아래로 내려가거나 잔액이 0원이 되면 회사 대표에게 메일을 보냅니다(3일 아래부터는 채워질 때까지 하루 한 번)">
             <input type="checkbox" checked={!!b.guard} disabled={busy} onChange={(e) => guard(b, e.target.checked)} data-testid="ads-balance-guard" />끊김 방지 메일</label>
-            : b.guard ? <span className="ml-auto rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800" data-testid="ads-balance-guard-on">끊김 방지 메일 켜짐</span> : null}</li>))}</ul>
+            : b.guard ? <span className="ml-auto rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-800" data-testid="ads-balance-guard-on">끊김 방지 메일 켜짐</span> : null}</li>))}</ul>
         : <p className="mt-2 text-xs text-ink-3" data-testid="ads-balance-empty">아직 잔액 기록이 없습니다 — 네이버·Meta 는 다음 동기화 때 자동으로 읽고, {base ? '구글 선불·Higgsfield 는' : '구글 선불은'} 직접 입력하세요.</p>}
     </div>
   );
