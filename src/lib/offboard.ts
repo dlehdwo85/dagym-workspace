@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { db } from './db';
+import { db, type Sql } from './db';
 import { badRequest, forbidden, notFound } from './errors';
 import { audit } from './log';
 import { tenantOf, type SessionUser } from './types';
@@ -53,9 +53,16 @@ export async function leaveUser(actor: SessionUser, id: string, i: z.infer<typeo
     await audit(tx, actor.id, 'user.leave', 'user', id, { date, name: cur.name, teams: leftTeams.map((t) => t.path) }, ip);
   });
   if (i.toUserId && i.items?.length) handover = await doHandover(actor, id, { toUserId: i.toUserId, items: i.items }, ip);
+  await clearBranchPeople(sql, id); // #297: 넘기지 않은 지점 보고 작성·검토 담당은 비움(퇴사자가 담당으로 남지 않게)
   // #1135 2단계: 그 사람이 볼 수 있던 주요 메모 → 맡을 사람별 '비밀번호 바꾸기' 업무(값은 넣지 않음). 실패해도 퇴사 처리는 끝난 것으로
   const passwordTasks = await memoMod.passwordChangeTasks(actor, { id, name: cur.name }, seenSecrets, i.toUserId ?? null, ip).catch(() => ({ tasks: 0, memos: seenSecrets.length, failed: true }));
   return { ok: true, leftAt: date, rejoinUntil: plusDays(date, 30), handover, passwordTasks };
+}
+
+/** #297 지점 보고 작성·검토 담당에서 빼기 */
+async function clearBranchPeople(sql: Sql, id: string) {
+  await sql`update branch_sites set writer_user_id = null where writer_user_id = ${id}`;
+  await sql`update branch_sites set reviewer_user_id = null where reviewer_user_id = ${id}`;
 }
 
 /** #215 퇴사 당시 소속 팀 — 주 소속 먼저, '부서 › 팀' 경로까지(보관한 팀 빼고) */
@@ -100,13 +107,19 @@ const ITEMS: Record<string, { label: string; count: (sql: ReturnType<typeof db>,
       if (moved.length) await sql`delete from memo_access where user_id = ${to} and memo_id = any(${moved.map((r) => r.id)})`; // 만든 사람은 늘 고치기 — 따로 둔 줄은 정리
       return moved.length;
     } },
+  // #297(로컬 31da8e6 5번): 지점 보고 작성·검토 담당 — 넘기면 받는 사람이 그 현장 담당, 안 넘기면 퇴사 처리 끝에 비움
+  branch: { label: '지점 보고 작성·검토 담당', count: async (sql, id) => n(await sql`select ((select count(*) from branch_sites where writer_user_id = ${id}) + (select count(*) from branch_sites where reviewer_user_id = ${id}))::int as n`),
+    move: async (sql, id, to) => {
+      const a = n(await sql`with u as (update branch_sites set writer_user_id = ${to} where writer_user_id = ${id} and tenant = (select tenant from users where id = ${to}) returning 1) select count(*)::int as n from u`);
+      return a + n(await sql`with u as (update branch_sites set reviewer_user_id = ${to} where reviewer_user_id = ${id} and tenant = (select tenant from users where id = ${to}) returning 1) select count(*)::int as n from u`);
+    } },
   projects: { label: '프로젝트 책임', count: async (sql, id) => n(await sql`select count(*)::int as n from projects where owner_id = ${id} and not archived`),
     move: async (sql, id, to) => n(await sql`with u as (update projects set owner_id = ${to} where owner_id = ${id} and not archived returning 1) select count(*)::int as n from u`) },
 };
 const n = (r: { n: number }[]) => Number(r[0]?.n ?? 0);
 
 /** #215 퇴사자 표 '아직 넘기지 않은 자료' — 사람별 남은 항목(짧은 이름·개수). 목록 화면용(권한 검사는 부르는 쪽) */
-const SHORT: Record<string, string> = { tasks: '업무', requested: '요청한 업무', collab: '참여 업무', recurring: '반복 업무', approvals: '결재', leads: '영업', events: '일정', contacts: '연락처', memos: '메모', projects: '프로젝트' };
+const SHORT: Record<string, string> = { tasks: '업무', requested: '요청한 업무', collab: '참여 업무', recurring: '반복 업무', approvals: '결재', leads: '영업', events: '일정', contacts: '연락처', memos: '메모', projects: '프로젝트', branch: '지점 보고 담당' };
 export async function leftItemCounts(ids: string[]): Promise<Record<string, { key: string; label: string; count: number }[]>> {
   const sql = db();
   return Object.fromEntries(await Promise.all(ids.map(async (id) => [id, (await Promise.all(Object.entries(ITEMS).map(async ([key, it]) => ({ key, label: SHORT[key] ?? it.label, count: await it.count(sql, id) })))).filter((x) => x.count > 0)] as const)));
@@ -118,7 +131,7 @@ export async function handoverSummary(actor: SessionUser, id: string) {
   const [u] = await sql<{ name: string; status: string; left_at: string | null; rejoin_until: string | null; handover_to: string | null }[]>`select name, status, left_at::text, rejoin_until::text, handover_to from users where id = ${id}`;
   if (!u) throw notFound('사용자가 없습니다');
   const items = [];
-  for (const [key, it] of Object.entries(ITEMS)) items.push({ key, label: it.label, count: await it.count(sql, id) });
+  for (const [key, it] of Object.entries(ITEMS)) { const c = await it.count(sql, id); if (key !== 'branch' || c > 0) items.push({ key, label: it.label, count: c }); } // #297 지점 보고 담당은 맡은 사람만
   const candidates = await sql<{ id: string; name: string; title: string | null }[]>`select id, name, title from users where tenant = ${tenantOf(actor)} and status = 'active' and id <> ${id} and not is_demo order by name`;
   return { user: { id, ...u, canRejoin: u.status === 'left' && !!u.rejoin_until && u.rejoin_until >= ymd(new Date()) }, items, candidates };
 }
@@ -175,7 +188,7 @@ async function deleteTarget(actor: SessionUser, id: string, sql: ReturnType<type
     (status = 'invited' or (status = 'disabled' and password_hash is null and last_login_at is null)) as never_joined from users where id = ${id} and deleted_at is null`;
   if (!u) throw notFound('사용자가 없습니다');
   const items: { key: string; label: string; count: number }[] = [];
-  for (const [key, it] of Object.entries(ITEMS)) { const c = await it.count(sql, id); if (c > 0) items.push({ key, label: it.label, count: c }); }
+  for (const [key, it] of Object.entries(ITEMS)) { if (key === 'branch') continue; /* #297 지우면 비움 — 막지 않음 */ const c = await it.count(sql, id); if (c > 0) items.push({ key, label: it.label, count: c }); }
   const blockers: string[] = [];
   if (!isAdmin(actor)) blockers.push('계정 삭제는 대표·관리자만 할 수 있습니다');
   if (actor.support) blockers.push('지원(대신 보기) 중에는 계정을 지울 수 없습니다');
@@ -216,6 +229,7 @@ export async function deleteUser(actor: SessionUser, id: string, ip: string | nu
     await tx`delete from team_view_grants where user_id = ${id}`;
     await tx`delete from memberships where user_id = ${id}`;
     await tx`delete from user_sites where user_id = ${id}`; // #212 담당 현장
+    await clearBranchPeople(tx, id); // #297 지점 보고 작성·검토 담당
     await audit(tx, actor.id, 'user.delete', 'user', id, { name: u.name, email: u.email, status: u.status, role: u.role }, ip);
   });
   return { ok: true };

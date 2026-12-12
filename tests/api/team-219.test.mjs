@@ -1,6 +1,6 @@
 // #219(데스크톱 12/05 · 대표) 팀 화면에서 만든 업무 = 그 팀 · 남에게 주는 업무 = 담당자 주 소속 · 현장 관리는 사용자 관리에서
 // ② teamHint(화면에서 고른 팀): 넣을 수 있으면 그 팀, 못 넣으면 조용히 기본 규칙(403 없음) · 다른 회사 팀은 무시 · 직접 고른 부서가 우선
-// ③ /api/admin/sites: 대표·관리자만(직원 403·404, 다른 회사 404) · 현장마다 담당 직원 · 작성·검토 담당은 그대로 · 퇴사자 배정 기록은 남김 ·
+// ③ /api/admin/sites: 대표·관리자만(직원 403·404, 다른 회사 404) · 현장마다 담당 직원 · 작성·검토 담당은 그대로 · 퇴사자 배정 기록은 남김 · #297 보고 작성·검토 담당도 현장 줄에서(같은 회사·재직만, 보낸 칸만 바꿈, 퇴사하면 비움·넘기기) ·
 //    다른 회사 사람·심사용 계정 400 · 숨긴 현장 배정은 그대로 · 보고 화면 저장(줄임 이름 안 보냄)은 줄임 이름을 지우지 않음
 // 보안(새는 길): 현장 담당이 돼도 다른 팀 업무가 열리지 않음 · teamHint 로 남의 팀에 끼워 넣을 수 없음
 // 부서·팀·현장 이름은 모두 지어낸 이름
@@ -156,4 +156,44 @@ test('③ 퇴사자 배정 기록은 남김 · 숨긴 현장 배정은 그대로
   const d = await ctx.owner.ok('PUT', '/api/admin/sites', { sites: [...g.sites.map((x) => ({ id: x.id, name: x.name, shortName: x.short_name, hidden: false })), { name: '새 현장219', userIds: [ctx.staffB.id] }] });
   const n = d.sites.find((x) => x.name === '새 현장219');
   assert.ok(n && n.userIds.includes(ctx.staffB.id), '새 현장과 담당을 한 번에');
+});
+
+test('#297 지점 보고 작성·검토 담당 = 사용자 관리 현장 줄에서 저장 · 보고 화면과 같은 값 · 보낸 칸만 · 막힘 · 퇴사하면 비움/넘기기', async () => {
+  const g0 = await ctx.owner.ok('GET', '/api/admin/sites');
+  const base = g0.sites.map((x) => ({ id: x.id, name: x.name, shortName: x.short_name, hidden: x.hidden, userIds: x.userIds }));
+  const C0 = (await sql`select writer_user_id, reviewer_user_id from branch_sites where id = ${C}`)[0];
+  const put = (c, ext) => c.req('PUT', '/api/admin/sites', { sites: base.map((x) => ({ ...x, ...(ext[x.id] ?? {}) })) });
+  assert.equal((await put(ctx.owner, { [A]: { writerUserId: ctx.staffA.id, reviewerUserId: ctx.managerA.id }, [B]: { writerUserId: null, reviewerUserId: ctx.ownerId } })).status, 200);
+  const g = await ctx.owner.ok('GET', '/api/admin/sites');
+  const pick = (s, id) => s.find((x) => x.id === id);
+  assert.deepEqual([pick(g.sites, A).writerUserId, pick(g.sites, A).reviewerUserId, pick(g.sites, B).writerUserId, pick(g.sites, B).reviewerUserId], [ctx.staffA.id, ctx.managerA.id, null, ctx.ownerId]);
+  const rs = (await ctx.owner.ok('GET', '/api/branch-reports/setup')).sites;
+  assert.deepEqual([pick(rs, A).writer_user_id, pick(rs, A).reviewer_user_id, pick(rs, B).reviewer_user_id], [ctx.staffA.id, ctx.managerA.id, ctx.ownerId], '보고 화면과 같은 값');
+  assert.deepEqual((await sql`select writer_user_id, reviewer_user_id from branch_sites where id = ${C}`)[0], C0, '칸을 안 보낸 현장은 그대로');
+  assert.ok((await sql`select 1 from audit_logs where action = 'branch_report.people'`).length >= 1, '감사 기록');
+  // 막힘: 다른 회사 사람 · 직원·현장 관리자
+  const otherId = (await other.ok('GET', '/api/auth/me')).user.id;
+  assert.equal((await put(ctx.owner, { [A]: { writerUserId: otherId } })).status, 400, '다른 회사 사람은 담당 불가');
+  for (const c of [ctx.staffA.client, ctx.managerA.client]) assert.ok([403, 404].includes((await put(c, { [A]: { writerUserId: ctx.staffB.id } })).status));
+  assert.equal((await sql`select writer_user_id from branch_sites where id = ${A}`)[0].writer_user_id, ctx.staffA.id, '막힌 요청은 그대로');
+  // 퇴사: 넘기지 않으면 비움 · 넘기기에 고르면 받는 사람에게
+  const mk = async (email, name) => {
+    const inv = await ctx.owner.ok('POST', '/api/admin/users', { email, name, role: 'staff', orgUnitIds: [ctx.hq] });
+    await new Client(name).ok('POST', `/api/invitations/${inv.path.split('/').pop()}/accept`, { password: 'pass-297-abcd', ai: true });
+    return inv.userId;
+  };
+  const u1 = await mk('w1@site-297.test', '보고담당297'), u2 = await mk('w2@site-297.test', '보고검토297');
+  assert.equal((await put(ctx.owner, { [B]: { writerUserId: u1, reviewerUserId: u2 }, [C]: { writerUserId: u2, reviewerUserId: u1 } })).status, 200);
+  const ho = await ctx.owner.ok('GET', `/api/admin/users/${u1}/handover`);
+  assert.ok(ho.items.some((x) => x.key === 'branch' && x.count === 2), `넘길 일 목록에 지점 보고 담당 2: ${JSON.stringify(ho.items)}`);
+  assert.ok(!(await ctx.owner.ok('GET', `/api/admin/users/${ctx.staffB.id}/handover`)).items.some((x) => x.key === 'branch'), '안 맡은 사람은 항목 안 보임');
+  await ctx.owner.ok('POST', `/api/admin/users/${u1}/leave`, {});
+  const after1 = await sql`select id, writer_user_id, reviewer_user_id from branch_sites where id = any(${[B, C]}::uuid[])`;
+  assert.ok(after1.every((r) => r.writer_user_id !== u1 && r.reviewer_user_id !== u1), '퇴사자는 작성·검토 담당에서 빠짐');
+  assert.equal(after1.find((r) => r.id === B).reviewer_user_id, u2, '다른 사람 담당은 그대로');
+  await ctx.owner.ok('POST', `/api/admin/users/${u2}/handover`, { toUserId: ctx.staffB.id, items: ['branch'] });
+  await ctx.owner.ok('POST', `/api/admin/users/${u2}/leave`, {});
+  const after2 = await sql`select id, writer_user_id, reviewer_user_id from branch_sites where id = any(${[B, C]}::uuid[])`;
+  assert.equal(after2.find((r) => r.id === B).reviewer_user_id, ctx.staffB.id, '넘기기 = 받는 사람이 검토 담당');
+  assert.equal(after2.find((r) => r.id === C).writer_user_id, ctx.staffB.id, '넘기기 = 받는 사람이 작성 담당');
 });

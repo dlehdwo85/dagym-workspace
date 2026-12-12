@@ -64,7 +64,7 @@ export function BranchReports() {
     <div className="space-y-3" data-testid="branch-reports">
       <ReportTabs />
       <PageHeader title="고객사 보고(지점)" sub={(mode === 'weekly' ? "고객사(단지)에 내는 지점 주간 보고입니다. 지점 관리자의 주간보고 글로 AI 가 초안을 만들고, 담당이 고쳐서 제출합니다 — 숫자는 글에 있는 것만, 모르면 '확인 필요'" : '고객사(단지)에 내는 월간 보고입니다. 그 달 제출된 주간보고로 월간 업무 보고서(중요업무·진행사항·차월 목표)와 시설별 이용 현황을 만듭니다 — 이용 인원·미완료는 주간보고 그대로')} actions={h.admin ? <Button size="sm" variant="secondary" onClick={() => setSetup(true)} data-testid="branch-setup-open"><Settings2 />보고 지점</Button> : undefined} />
-      {!h.sites.length ? <Empty title="아직 보고 지점이 없습니다">{h.admin ? '[보고 지점]에서 지점 이름을 한 번에 붙여 넣고 작성 담당·검토 담당을 고르세요.' : '관리자에게 내 지점의 작성 담당 지정을 요청하세요.'}</Empty> : <>
+      {!h.sites.length ? <Empty title="아직 보고 지점이 없습니다">{h.admin ? <>지점(현장)과 작성 담당·검토 담당은 <a href="/admin/users?tab=teams#sites" className="font-medium text-brand-700 underline" data-testid="branch-empty-link">사용자 관리 › 부서·팀 › 현장</a>에서 정합니다.</> : '관리자에게 내 지점의 작성 담당 지정을 요청하세요.'}</Empty> : <>
         <div className="inline-flex rounded-input border border-line bg-white p-0.5 text-sm" role="tablist" data-testid="branch-mode">
           {(['weekly', 'monthly'] as const).map((m) => <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={cx('rounded-[6px] px-3 py-1', mode === m ? 'bg-brand-700 text-white' : 'text-ink-2 hover:bg-slate-50')} data-testid={`branch-mode-${m}`}>{m === 'weekly' ? '주간' : '월간'}</button>)}
         </div>
@@ -457,36 +457,25 @@ function MonthlySubmitted({ r, rv, canReopen, onChange, onEvidence }: { r: any; 
   );
 }
 
-/** 보고 지점(관리자): 지점마다 작성 담당(자기 지점만)·검토 담당(전체)만 고름.
- *  #219(대표 12/05 '담당자별 운영 현장은 보고가 아니라 사용자 관리에서'): 현장 추가·이름·줄임 이름·숨김·순서·지우기·담당 직원은 [사용자 관리 › 부서·팀 › 현장] — 여기서는 목록을 읽기만 */
-type SiteRow = { id: string; name: string; hidden: boolean; writer: string; reviewer: string };
+/** 보고 지점(관리자): 지점마다 작성 담당(자기 지점만)·검토 담당(전체)을 읽기만.
+ *  #219(대표 12/05): 현장 추가·이름·줄임 이름·숨김·순서·지우기·담당 직원은 [사용자 관리 › 부서·팀 › 현장].
+ *  #297(대표 12/12 승인 '옮겨 주세요', 로컬 31da8e6): 작성·검토 담당 고르기도 그쪽으로 — 여기서는 고르는 칸 없이 보여 주고 링크만 */
 function Setup({ onClose }: { onClose: () => void }) {
   const s = useApi<{ sites: any[]; users: { id: string; name: string; title: string | null }[] }>('/api/branch-reports/setup');
-  const [rows, setRows] = useState<SiteRow[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { if (s.data && !rows) setRows(s.data.sites.map((x) => ({ id: x.id, name: x.name, hidden: x.hidden, writer: x.writer_user_id ?? '', reviewer: x.reviewer_user_id ?? '' }))); }, [s.data, rows]);
-  const set = (id: string, p: Partial<SiteRow>) => setRows((rows ?? []).map((r) => (r.id === id ? { ...r, ...p } : r)));
-  const save = async () => {
-    if (!rows) return; setBusy(true);
-    // 이름·숨김은 받은 그대로 다시 보냄(줄임 이름은 안 보내면 그대로) — 바꾸는 것은 작성·검토 담당뿐
-    try { await api('/api/branch-reports/setup', { method: 'PUT', body: { sites: rows.map((r) => ({ id: r.id, name: r.name, hidden: r.hidden, writerUserId: r.writer || null, reviewerUserId: r.reviewer || null })) } }); toast.ok('저장했습니다'); onClose(); }
-    catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
-  };
-  const person = (v: string, on: (v: string) => void, label: string) => <select className={cx(inputCls, 'h-8 w-36 py-1 text-[13px]')} value={v} onChange={(e) => on(e.target.value)} aria-label={label}>
-    <option value="">{label} 없음</option>{s.data!.users.map((p) => <option key={p.id} value={p.id}>{p.name}{p.title ? ` ${p.title}` : ''}</option>)}</select>;
+  const nameOf = (id: string | null) => (id ? s.data?.users.find((p) => p.id === id)?.name ?? '(목록에 없는 사람)' : null);
   return (
     <Modal open onClose={onClose} title="보고 지점" wide>
-      {!s.data || !rows ? <Loading /> : <div className="space-y-3 text-sm" data-testid="branch-setup">
+      {!s.data ? <Loading /> : <div className="space-y-3 text-sm" data-testid="branch-setup">
         <p className="rounded-input border border-line bg-slate-50 px-3 py-2 text-xs text-ink-2" data-testid="branch-setup-moved">
-          현장 추가·이름·줄임 이름·숨김·순서와 현장별 담당 직원은 <a href="/admin/users?tab=teams#sites" className="font-medium text-brand-700 underline" data-testid="branch-setup-link">사용자 관리 › 부서·팀 › 현장</a>에서 바꿉니다. 여기서는 지점 보고 작성 담당(자기 지점만)과 검토 담당(모든 지점)만 고릅니다.
+          지점 보고 작성 담당(자기 지점만)·검토 담당(모든 지점)과 현장 추가·이름·숨김·순서·담당 직원은 <a href="/admin/users?tab=teams#sites" className="font-medium text-brand-700 underline" data-testid="branch-setup-link">사용자 관리 › 부서·팀 › 현장</a>에서 바꿉니다. 여기서는 보기만 합니다.
         </p>
-        {!rows.length ? <p className="text-xs text-ink-3">아직 지점이 없습니다 — 사용자 관리 › 부서·팀 › 현장에서 추가하세요.</p> : <ul className="max-h-[50vh] divide-y divide-line overflow-auto rounded-input border border-line">{rows.map((r) => (
-          <li key={r.id} className="flex flex-wrap items-center gap-2 px-2 py-1.5" data-testid="branch-setup-site" data-name={r.name}>
+        {!s.data.sites.length ? <p className="text-xs text-ink-3">아직 지점이 없습니다 — 사용자 관리 › 부서·팀 › 현장에서 추가하세요.</p> : <ul className="max-h-[50vh] divide-y divide-line overflow-auto rounded-input border border-line">{s.data.sites.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-2 py-1.5" data-testid="branch-setup-site" data-name={r.name}>
             <span className={cx('min-w-[140px] flex-1 truncate text-[13px]', r.hidden && 'text-ink-3')}>{r.name}{r.hidden ? ' (숨김)' : ''}</span>
-            {person(r.writer, (v) => set(r.id, { writer: v }), '작성 담당')}
-            {person(r.reviewer, (v) => set(r.id, { reviewer: v }), '검토 담당')}
+            <span className="text-xs text-ink-2" data-testid="branch-setup-writer">작성 담당 <b className="font-medium text-ink">{nameOf(r.writer_user_id) ?? '없음'}</b></span>
+            <span className="text-xs text-ink-2" data-testid="branch-setup-reviewer">검토 담당 <b className="font-medium text-ink">{nameOf(r.reviewer_user_id) ?? '없음'}</b></span>
           </li>))}</ul>}
-        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>닫기</Button><Button onClick={save} disabled={busy} data-testid="branch-setup-save">저장</Button></div>
+        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>닫기</Button><a href="/admin/users?tab=teams#sites" className="inline-flex h-9 items-center rounded-input bg-brand-600 px-3.5 text-sm font-semibold text-white hover:bg-brand-700" data-testid="branch-setup-go">사용자 관리에서 바꾸기</a></div>
       </div>}
     </Modal>
   );

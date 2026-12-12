@@ -6,15 +6,16 @@ import { useSession } from '@/components/session';
 import { Button, cx, inputCls, refreshBadges, toast } from '@/components/ui';
 import { suggestShort } from '@/lib/siteLabel';
 
-type Site = { id: string; name: string; short_name: string | null; short: string; hidden: boolean; reports: number; userIds: string[] };
+type Site = { id: string; name: string; short_name: string | null; short: string; hidden: boolean; reports: number; userIds: string[]; writerUserId?: string | null; reviewerUserId?: string | null };
 type Person = { id: string; name: string; title: string | null };
-type Row = { key: string; id?: string; name: string; short: string; hidden: boolean; reports: number; userIds: string[] };
-const toRows = (sites: Site[]): Row[] => sites.map((x) => ({ key: x.id, id: x.id, name: x.name, short: x.short_name ?? '', hidden: x.hidden, reports: x.reports, userIds: x.userIds }));
+type Row = { key: string; id?: string; name: string; short: string; hidden: boolean; reports: number; userIds: string[]; writer: string; reviewer: string };
+const toRows = (sites: Site[]): Row[] => sites.map((x) => ({ key: x.id, id: x.id, name: x.name, short: x.short_name ?? '', hidden: x.hidden, reports: x.reports, userIds: x.userIds, writer: x.writerUserId ?? '', reviewer: x.reviewerUserId ?? '' }));
 
 /**
  * #219(대표 12/05 '담당자별 운영 현장을 고르는 게 보고에서 진행되면 안 됨 — 사용자 관리에서'): 사용자 관리 › 부서·팀 › 현장.
  * 현장 추가·이름·줄임 이름·숨김·순서·지우기 + 현장마다 담당 직원. 현장(지점 보고)을 쓰는 회사에만 보임.
- * 담당 현장은 이름 옆 표시·담당자 고르기 순서에만 쓰고 보는 권한과는 상관없음. 지점 보고 작성·검토 담당은 보고 화면 [보고 지점]에 그대로.
+ * 담당 현장은 이름 옆 표시·담당자 고르기 순서에만 쓰고 보는 권한과는 상관없음.
+ * #297(대표 12/12 승인 '옮겨 주세요'): 지점 보고 작성 담당(자기 지점만 봄)·검토 담당(모든 지점)도 현장 줄에서 — 보고 화면 [보고 지점]은 읽기만. 작성 담당 후보는 그 현장 담당 직원이 맨 위.
  */
 export function SitesSection() {
   const { features } = useSession();
@@ -39,20 +40,36 @@ export function SitesSection() {
     const have = new Set(rows.map((r) => r.name.replace(/\s+/g, '')));
     const fresh = Array.from(new Set(add.split(/\n|,|·/).map((x) => x.trim().replace(/\s+/g, ' ')).filter(Boolean))).filter((n) => !have.has(n.replace(/\s+/g, '')));
     if (!fresh.length) { toast.error('새로 넣을 이름이 없습니다(이미 있음)'); return; }
-    edit([...rows, ...fresh.map((name, k) => ({ key: `n${Date.now()}${k}`, name, short: '', hidden: false, reports: 0, userIds: [] }))]); setAdd('');
+    edit([...rows, ...fresh.map((name, k) => ({ key: `n${Date.now()}${k}`, name, short: '', hidden: false, reports: 0, userIds: [], writer: '', reviewer: '' }))]); setAdd('');
   };
   const save = async () => {
     setBusy(true);
     try {
-      const d = await api<{ sites: Site[]; users: Person[] }>('/api/admin/sites', { method: 'PUT', body: { sites: rows.map((r) => ({ id: r.id, name: r.name.trim(), shortName: r.short.trim() || null, hidden: r.hidden, userIds: r.userIds })) } });
+      const d = await api<{ sites: Site[]; users: Person[] }>('/api/admin/sites', { method: 'PUT', body: { sites: rows.map((r) => ({ id: r.id, name: r.name.trim(), shortName: r.short.trim() || null, hidden: r.hidden, userIds: r.userIds, writerUserId: r.writer || null, reviewerUserId: r.reviewer || null })) } });
       s.setData(d); setRows(toRows(d.sites)); setDirty(false); refreshBadges(); toast.ok('현장을 저장했습니다');
     } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   };
   const nameOf = (id: string) => users.find((p) => p.id === id)?.name;
+  const label = (p: Person) => `${p.name}${p.title ? ` ${p.title}` : ''}`;
+  /** #297 지점 보고 작성·검토 담당 1명(비워 둘 수 있음) — first(그 현장 담당 직원)가 맨 위 묶음. 퇴사 등으로 목록에 없는 사람이 들어 있으면 그 이름도 보임 */
+  const pick = (r: Row, k: 'writer' | 'reviewer', title: string, first: string[]) => {
+    const top = users.filter((p) => first.includes(p.id)); const rest = users.filter((p) => !first.includes(p.id));
+    return (
+      <label className="flex min-w-0 items-center gap-1.5 text-xs text-ink-2"><span className="shrink-0 whitespace-nowrap">{title}</span>
+        <select className={cx(inputCls, 'h-8 w-40 py-0 text-xs')} value={r[k]} onChange={(e) => set(r.key, { [k]: e.target.value } as Partial<Row>)} aria-label={`${r.name} ${title}`} data-testid={`site-${k}`}>
+          <option value="">없음</option>
+          {r[k] && !users.some((p) => p.id === r[k]) && <option value={r[k]}>(목록에 없는 사람)</option>}
+          {top.length > 0 ? <><optgroup label="이 현장 담당">{top.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}</optgroup>
+            <optgroup label="그 밖">{rest.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}</optgroup></>
+            : rest.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}
+        </select>
+      </label>
+    );
+  };
   return (
     <section ref={box} id="sites" className="mt-4 scroll-mt-20 rounded-card border border-line bg-white p-3 shadow-card" data-testid="sites-admin">
       <h2 className="text-base font-semibold">현장</h2>
-      <p className="mt-0.5 text-xs text-ink-3">현장마다 담당 직원을 고릅니다. 담당 현장은 이름 옆 표시와 담당자 고르기 순서에만 쓰고, 보는 권한은 부서·팀 그대로입니다. 지점 보고 작성·검토 담당은 [보고 › 보고 지점]에서 고릅니다.</p>
+      <p className="mt-0.5 text-xs text-ink-3">현장마다 담당 직원과 지점 보고 작성·검토 담당을 고릅니다. 담당 현장은 이름 옆 표시와 담당자 고르기 순서에만 쓰고, 보는 권한은 부서·팀 그대로입니다. 보고 작성 담당은 자기 지점 보고만, 검토 담당은 모든 지점 보고를 봅니다.</p>
       {!rows.length ? <p className="mt-3 text-sm text-ink-3">아직 현장이 없습니다. 아래에서 추가하세요.</p> : (
         <ul className="mt-3 divide-y divide-line rounded-input border border-line">
           {rows.map((r, k) => {
@@ -78,6 +95,10 @@ export function SitesSection() {
                     : <button type="button" onClick={() => edit(rows.filter((x) => x.key !== r.key))} aria-label={`${r.name} 빼기`} className="inline-flex size-9 items-center justify-center text-ink-3 hover:text-red-600" data-testid="site-delete"><Trash2 className="size-4" /></button>}
                 </div>
                 {!isOpen && people.length > 0 && <p className="mt-1 truncate pl-8 text-xs text-ink-3" data-testid="site-people-names">{people.join(', ')}</p>}
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 pl-8" data-testid="site-report-people">
+                  {pick(r, 'writer', '보고 작성 담당', r.userIds)}
+                  {pick(r, 'reviewer', '보고 검토 담당', [])}
+                </div>
                 {isOpen && (
                   <div className="mt-2 flex flex-wrap gap-1.5 pl-8" data-testid="site-people">
                     {users.map((p) => { const on2 = r.userIds.includes(p.id); return (

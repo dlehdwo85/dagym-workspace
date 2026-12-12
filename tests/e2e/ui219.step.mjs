@@ -104,6 +104,21 @@ export async function ui219({ owner, ctx, sql, BASE, SHOTS }) {
         assert.deepEqual((await sql`select user_id from user_sites where site_id = ${sites[0]}`).map((r) => r.user_id).sort(), [ctx.staffA.id, ctx.managerA.id].sort(), '③ 현장 담당 저장');
         await row.getByTestId('site-people-toggle').click(); // 접으면 이름 줄
         await row.getByTestId('site-people-names').filter({ hasText: '이직원' }).waitFor();
+        // #297(대표 12/12 승인): 지점 보고 작성·검토 담당도 현장 줄에서 — 작성 담당 후보는 그 현장 담당 직원이 맨 위
+        const top = await row.getByTestId('site-writer').evaluate((el) => [...el.querySelectorAll('optgroup')].map((g) => g.label + ':' + [...g.querySelectorAll('option')].map((o) => o.textContent).join(',')));
+        assert.ok(top[0]?.startsWith('이 현장 담당:') && /이직원/.test(top[0]) && /최매니저/.test(top[0]), `작성 담당 후보 맨 위 = 이 현장 담당: ${top.join(' | ')}`);
+        const row2 = sa.locator(`[data-testid="site-row"][data-name="${SN[1]}"]`);
+        await row2.getByTestId('site-writer').selectOption({ label: '이직원' });
+        await row2.getByTestId('site-reviewer').selectOption({ value: ctx.managerA.id });
+        const before = await sql`select id, short_name, hidden from branch_sites where tenant = 'default' order by sort`;
+        await sa.getByTestId('sites-save').click();
+        for (let k = 0; k < 40 && !(await sql`select writer_user_id from branch_sites where id = ${sites[1]}`)[0].writer_user_id; k++) await owner.waitForTimeout(150);
+        const bw = (await sql`select writer_user_id, reviewer_user_id from branch_sites where id = ${sites[1]}`)[0];
+        assert.deepEqual([bw.writer_user_id, bw.reviewer_user_id], [ctx.staffA.id, ctx.managerA.id], '#297 현장 줄 [저장] 한 번 = 작성·검토 담당 저장');
+        assert.deepEqual(await sql`select id, short_name, hidden from branch_sites where tenant = 'default' order by sort`, before, '담당만 바꾸면 현장 목록 그대로');
+        assert.equal((await sql`select count(*)::int n from user_sites where site_id = ${sites[0]}`)[0].n, 2, '담당 직원 그대로');
+        await clean('현장 보고 담당(1366)');
+        await owner.screenshot({ path: `${SHOTS}/297-sites-report-people-1366.png` });
       } else {
         await row.getByTestId('site-people-names').waitFor();
         await clean('현장(390)');
@@ -115,23 +130,28 @@ export async function ui219({ owner, ctx, sql, BASE, SHOTS }) {
     await owner.goto(`${BASE}/admin/users`);
     await owner.getByTestId('users').locator('tr', { hasText: '이직원' }).getByTestId('user-sites').filter({ hasText: '가나' }).first().waitFor();
 
-    // 보고 화면 [보고 지점]: 작성·검토 담당만 + 옮긴 곳 안내(현장 이름 칸·줄임 이름 칸 없음)
+    // 보고 화면 [보고 지점]: #297 고르는 칸 0개 — 작성·검토 담당을 읽기만 + 사용자 관리 링크(값은 사용자 관리와 같음)
     await owner.goto(`${BASE}/branch-reports`);
     await owner.getByTestId('branch-setup-open').click();
     const bs = owner.getByTestId('branch-setup'); await bs.waitFor();
     await bs.getByTestId('branch-setup-moved').waitFor();
     assert.equal(await bs.getByTestId('branch-setup-link').getAttribute('href'), '/admin/users?tab=teams#sites');
-    assert.equal(await bs.getByTestId('branch-setup-short').count(), 0, '줄임 이름 칸은 사용자 관리로 옮김');
+    assert.equal(await bs.locator('select, input').count(), 0, '#297 보고 화면에는 고르기 칸 0개');
+    assert.equal(await bs.getByTestId('branch-setup-save').count(), 0, '저장 단추 없음');
     const srow = bs.locator(`[data-testid="branch-setup-site"][data-name="${SN[1]}"]`); await srow.waitFor();
-    await srow.getByLabel('작성 담당').selectOption({ label: '이직원' });
+    await srow.getByTestId('branch-setup-writer').filter({ hasText: '이직원' }).waitFor();
+    await srow.getByTestId('branch-setup-reviewer').filter({ hasText: '최매니저' }).waitFor();
     await clean('보고 지점(1366)');
+    await owner.waitForTimeout(400); // 열리는 움직임이 끝난 뒤 찍음
     await owner.screenshot({ path: `${SHOTS}/219-5-branch-setup.png` });
-    const before = await sql`select id, short_name, hidden from branch_sites where tenant = 'default' order by sort`;
-    await bs.getByTestId('branch-setup-save').click();
-    await bs.waitFor({ state: 'detached' });
-    assert.equal((await sql`select writer_user_id from branch_sites where id = ${sites[1]}`)[0].writer_user_id, ctx.staffA.id, '작성 담당 저장');
-    assert.deepEqual(await sql`select id, short_name, hidden from branch_sites where tenant = 'default' order by sort`, before, '보고 화면 저장이 현장 목록(줄임 이름·숨김)을 바꾸지 않음');
-    assert.equal((await sql`select count(*)::int n from user_sites where site_id = ${sites[0]}`)[0].n, 2, '담당 직원 그대로');
+    await owner.keyboard.press('Escape'); await bs.waitFor({ state: 'detached' });
+    // 사람 편집 ①: 그 사람이 작성·검토 담당인 현장(읽기만)
+    await owner.goto(`${BASE}/admin/users`);
+    await owner.getByTestId('users').locator('tr').filter({ hasText: ctx.staffA.email }).getByRole('button', { name: '편집' }).click();
+    const ped = owner.getByRole('dialog', { name: '사람 설정' }); await ped.waitFor();
+    await ped.getByTestId('edit-report-writer').filter({ hasText: SN[1] }).waitFor();
+    await owner.keyboard.press('Escape');
+    await owner.goto(`${BASE}/branch-reports`);
     await bs.getByTestId('branch-setup-link').count(); // (닫힌 뒤)
     await owner.setViewportSize({ width: 390, height: 844 });
     await owner.getByTestId('branch-setup-open').click();

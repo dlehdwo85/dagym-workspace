@@ -113,7 +113,7 @@ function Sec({ id, n, title, hint, children }: { id: string; n: string; title: s
 
 function Users({ onTab, openId, onOpened }: { onTab: (t: Tab) => void; openId?: string | null; onOpened?: () => void }) {
   const T = useTerms(); // 범용화 2단계: 회사별 용어(다짐은 지금 표현 그대로)
-  const { user, dir, menus, tenant } = useSession(); const multiSite = useMultiSite();
+  const { user, dir, menus, tenant, features } = useSession(); const multiSite = useMultiSite();
   const badgeKo = (tenant?.roleBadge ?? 'en') === 'ko'; // 데스크톱 12/05: 한글 배지면 배지 글자 = 권한 이름 → 권한 칸에 한 번만
   const canEdit = (menus?.admin_users ?? 'none') === 'edit'; // V14 7번: 조회만이면 읽기 전용
   const { data, error, loading, reload } = useApi<{ users: any[] }>('/api/admin/users');
@@ -124,6 +124,8 @@ function Users({ onTab, openId, onOpened }: { onTab: (t: Tab) => void; openId?: 
   const [link, setLink] = useState('');
   const [mailRes, setMailRes] = useState<{ mail: string; to: string } | null>(null); // 대표 11/20 #1083: 방금 만든 초대의 메일 결과(보냄·못 보냄)
   const [edit, setEdit] = useState<any>(null);
+  // #297 지점 보고 작성·검토 담당(읽기만 — 바꾸기는 [부서·팀 › 현장]) · 지점 보고를 쓰는 회사·관리자만
+  const reportSites = useApi<{ sites: { id: string; name: string; hidden: boolean; writerUserId?: string | null; reviewerUserId?: string | null }[] }>(edit && features.branchReport && (user.role === 'owner' || user.role === 'admin') ? '/api/admin/sites' : null);
   // 데스크톱 12/05: [권한 묶음] 탭 '사람 설정에서 고치기' → 이 사람 설정을 열고 ⑤ 메뉴 권한으로
   useEffect(() => {
     if (!openId || !data) return;
@@ -395,6 +397,14 @@ function Users({ onTab, openId, onOpened }: { onTab: (t: Tab) => void; openId?: 
                     <input type="checkbox" className="sr-only" checked={on} onChange={() => setEdit({ ...edit, siteIds: on ? cur.filter((y) => y !== x.id) : sites.map((y) => y.id).filter((y) => y === x.id || cur.includes(y)) })} />{x.name}</label>); })}</div>
                 {cur.length > 0 && <p className="mt-1 text-[11px] text-ink-3">이름 옆에는 &lsquo;{siteLabel(siteRefs(cur))}&rsquo;로 보입니다 — 현장 목록·줄임 이름은 [부서·팀] 탭 아래 &lsquo;현장&rsquo;에서 고칩니다</p>}
               </fieldset>); })()}
+            {(() => { const rs = (reportSites.data?.sites ?? []).filter((x) => x.writerUserId === edit.id || x.reviewerUserId === edit.id); return rs.length > 0 && (
+              <div className="rounded-input border border-line bg-slate-50 px-2.5 py-1.5 text-xs text-ink-2" data-testid="edit-report-sites">
+                <b className="font-medium text-ink">지점 보고</b>{' '}
+                {rs.filter((x) => x.writerUserId === edit.id).length > 0 && <span data-testid="edit-report-writer">작성 담당: {rs.filter((x) => x.writerUserId === edit.id).map((x) => x.name).join(', ')}</span>}
+                {rs.some((x) => x.writerUserId === edit.id) && rs.some((x) => x.reviewerUserId === edit.id) && ' · '}
+                {rs.filter((x) => x.reviewerUserId === edit.id).length > 0 && <span data-testid="edit-report-reviewer">검토 담당: {rs.filter((x) => x.reviewerUserId === edit.id).map((x) => x.name).join(', ')}</span>}
+                <span className="text-ink-3"> — 바꾸기는 [부서·팀] 탭 아래 &lsquo;현장&rsquo;</span>
+              </div>); })()}
           </Sec>
           <Sec id="teams" n="②" title="소속" hint="주 소속 + 겸직 · 부서·팀의 기본 공간을 따라갑니다">
             <fieldset data-testid="edit-teams"><legend className="sr-only">소속</legend>
