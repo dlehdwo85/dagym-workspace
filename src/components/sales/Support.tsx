@@ -1,5 +1,6 @@
 'use client';
 import { dtf } from '@/lib/dtf';
+import { DebouncedInput } from '@/components/DebouncedInput';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -181,7 +182,7 @@ export function Support() {
         <h1 className="text-xl font-bold" style={{ color: C }}>지원사업</h1>
         <span className="text-xs text-ink-2">정부·지자체 지원사업 공고를 우리 회사 기준으로 걸러 봅니다</span>
         <span className="ml-auto flex flex-wrap gap-1.5">
-          <input className={cx(inputCls, 'h-8 w-40 py-1 text-sm')} value={q} onChange={(e) => setQ(e.target.value)} placeholder="찾기" aria-label="공고 찾기" data-testid="support-search" />
+          <DebouncedInput className={cx(inputCls, 'h-8 w-40 py-1 text-sm')} value={q} onValue={setQ} placeholder="찾기" aria-label="공고 찾기" data-testid="support-search" />
           {data?.canEdit && data.aiOn && data.pendingCount > 0 && <Button size="sm" variant="secondary" disabled={busy === 'top'} onClick={() => setBulk(true)} data-testid="support-analyze-top"><ListChecks className="size-3.5" aria-hidden />{busy === 'top' ? '판단 중…' : '공고 여러 건 AI 판단'}</Button>}
           <Button size="sm" onClick={() => setAdding(true)} data-testid="support-add"><Plus className="size-3.5" aria-hidden />직접 추가</Button>
         </span>

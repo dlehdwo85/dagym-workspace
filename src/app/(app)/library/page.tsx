@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MediaFull, MediaThumb } from '@/components/MediaView';
+import { DebouncedInput } from '@/components/DebouncedInput';
 import { useBackClose } from '@/components/backClose';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, BookmarkMinus, BookmarkPlus, Building2, Check, ChevronDown, ChevronRight, Download, ExternalLink, FilePenLine, FileSpreadsheet, FileText, Folder, FolderCheck, FolderInput, FolderPlus, FolderSymlink, FolderTree, FolderUp, Image as ImageIcon, LayoutGrid, Library, List, Loader2, Lock, MoreHorizontal, Pencil, Search, ShieldAlert, Trash2, Undo2, Upload, User, Users, X } from 'lucide-react';
@@ -205,7 +206,7 @@ export default function LibraryPage() {
   useBackClose(!!viewer, () => setViewer(null), ['file', viewer?.id ?? '']);
   const scrolledTo = useRef<string | null>(null);
   useEffect(() => { if (!hi || !data || scrolledTo.current === hi) return; const el = document.querySelector(`[data-file="${hi}"]`); if (el) { scrolledTo.current = hi; el.scrollIntoView({ block: 'center' }); } }, [hi, data]);
-  useEffect(() => { const t = setTimeout(() => setQuery(q.trim()), 300); return () => clearTimeout(t); }, [q]);
+  useEffect(() => { const t = setTimeout(() => setQuery(q.trim()), 100); return () => clearTimeout(t); }, [q]); // #293: 칸이 0.2초 묶어 보냄 → 합 0.3초 그대로
   useEffect(() => { setSel(new Set()); }, [cur, query, flt]); // 필터를 바꾸면 안 보이게 된 자료가 선택된 채 남지 않게
   useEffect(() => { if (review && data && !data.review) setReview(false); }, [review, data]); // 210차: 다 확인하면 '정리 필요' 보기에서 나옴
   const canUpload = RANK[data?.level ?? 'edit'] >= RANK.edit && (rootInfo ? rootInfo.write : true); // 부서·팀 뿌리는 그 구성원·대표·관리자만 올림(보기만 되는 뿌리는 단추를 숨김)
@@ -712,7 +713,7 @@ export default function LibraryPage() {
             </nav>
             <label className="relative w-full sm:w-56">
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
-              <input className={cx(inputCls, 'h-9 pl-9')} placeholder="자료 검색" title="제목·태그·본문에서 찾습니다" value={q} onChange={(e) => setQ(e.target.value)} aria-label="자료 검색" />
+              <DebouncedInput className={cx(inputCls, 'h-9 pl-9')} placeholder="자료 검색" title="제목·태그·본문에서 찾습니다" value={q} onValue={setQ} aria-label="자료 검색" />
             </label>
             <select className={cx(inputCls, 'h-9 !w-auto')} value={listSort ? `${listSort.key}:${listSort.dir}` : 'rel'} onChange={(e) => (query ? setQSort(e.target.value === 'rel' ? null : parseSort(e.target.value)) : setSort(parseSort(e.target.value)))} aria-label="정렬" data-testid="lib-sort">
               {query && <option value="rel">관련도 (검색)</option>}

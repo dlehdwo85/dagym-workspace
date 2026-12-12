@@ -1,11 +1,12 @@
 // V14 44번: PC 업무 줄 선택 체크박스 = 왼쪽 고정 홈(여백 12px 안팎)·세로 가운데·마우스 올려도 제목 안 움직임·체크박스와 제목 간격 좁게
+import { taskSearch } from './taskSearch.mjs';
 import assert from 'node:assert/strict';
 export async function v1444({ owner, ctx, BASE, SHOTS }) {
   const id = (await ctx.owner.ok('POST', '/api/tasks', { title: '체크박스 자리 시험', assigneeId: ctx.ownerId, approvalRequired: false })).id;
   try {
     await owner.setViewportSize({ width: 1400, height: 900 });
     await owner.goto(`${BASE}/tasks?mode=list`);
-    await owner.getByLabel('업무 검색').fill('체크박스 자리');
+    await taskSearch(owner, '체크박스 자리');
     const row = owner.locator(`[data-row="${id}"]`);
     await row.waitFor();
     const title = row.locator('a[data-open-task]').first();

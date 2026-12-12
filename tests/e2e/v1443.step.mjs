@@ -1,4 +1,5 @@
 // V14 43번: 업무 목록 왼쪽 동그라미 없음, 상태 칩 = 버튼(테두리·▾·32px↑, 처음엔 "눌러서 상태 바꾸기"), 메뉴 맨 위 [✓ 완료] → 완료·(#508) 맨 아래 '완료됨'에서 되돌리기, 남의 업무는 잠김 표시, "확인 완료" 문구 없음
+import { taskSearch } from './taskSearch.mjs';
 import assert from 'node:assert/strict';
 export async function v1443({ browser, desk, ctx, BASE, SHOTS, sql }) {
   const mine = (await ctx.owner.ok('POST', '/api/tasks', { title: '상태칩 버튼 시험', assigneeId: ctx.ownerId, approvalRequired: false })).id;
@@ -7,7 +8,7 @@ export async function v1443({ browser, desk, ctx, BASE, SHOTS, sql }) {
   const m = await mc.newPage();
   try {
     await m.goto(`${BASE}/tasks?mode=list`);
-    await m.getByLabel('업무 검색').fill('상태칩');
+    await taskSearch(m, '상태칩');
     const row = m.locator(`[data-row="${mine}"]`);
     const chip = row.getByTestId('row-status-chip').filter({ visible: true });
     await chip.waitFor();

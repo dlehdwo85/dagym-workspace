@@ -1,5 +1,6 @@
 'use client';
 import { dtf } from '@/lib/dtf';
+import { DebouncedInput } from '@/components/DebouncedInput';
 import { useBackClose } from '@/components/backClose';
 import { replaceUrl, useUrlState } from '@/components/urlState';
 import { useSearchParams } from 'next/navigation';
@@ -43,7 +44,7 @@ function Head({ title, meta, children }: { title: string; meta?: { syncedAt: str
   );
 }
 function Search({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return <input className={cx(inputCls, 'h-8 w-48 py-1 text-sm')} value={value} onChange={(e) => onChange(e.target.value)} placeholder="찾기" aria-label="찾기" />;
+  return <DebouncedInput className={cx(inputCls, 'h-8 w-48 py-1 text-sm')} value={value} onValue={onChange} placeholder="찾기" aria-label="찾기" />; // #293: 글자 입력과 목록 다시 그리기 떼기
 }
 function Raw({ row }: { row: any }) {
   return <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-0.5 text-xs">{Object.entries(row ?? {}).filter(([k]) => k !== '__id').flatMap(([k, v]) => [<dt key={k} className="truncate font-mono text-ink-3">{k}</dt>, <dd key={k + ':v'} className="break-all">{v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd>])}</dl>;

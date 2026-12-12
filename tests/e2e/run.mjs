@@ -1,5 +1,6 @@
 // 실제 브라우저(Chromium) 사용자 시나리오 검증. 화면 증거를 docs/screens/ 에 저장한다.
 // 실행: node tests/e2e/run.mjs   (사전: npm run build, PostgreSQL 실행)
+import { taskSearch } from './taskSearch.mjs';
 import { chromium, devices } from 'playwright';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -147,6 +148,7 @@ import { aiSystem1004 } from './aiSystem1004.step.mjs';
 import { trash241 } from './trash241.step.mjs';
 import { movein759 } from './movein759.step.mjs';
 import { hub764 } from './hub764.step.mjs';
+import { typing293 } from './typing293.step.mjs';
 import { eventAssign386 } from './eventAssign386.step.mjs';
 import { bid246 } from './bid246.step.mjs';
 import { support249 } from './support249.step.mjs';
@@ -513,7 +515,7 @@ await step('B-1 목록에서 업무를 오른쪽 패널로 열기 → URL /tasks
   await owner.goto(BASE + '/tasks?mode=list');
   await owner.getByRole('button', { name: '이번 주' }).click().catch(() => {});
   await owner.getByRole('button', { name: '전체', exact: true }).click();
-  await owner.getByLabel('업무 검색').fill('보기 전환');
+  await taskSearch(owner, '보기 전환');
   const link = owner.locator(`[data-task-id="${t3}"] a[data-open-task]`).first();
   await link.waitFor();
   await link.click();
@@ -538,7 +540,7 @@ await step('V37 4 뒤로가기: 목록 → 업무 A(패널) → 하위 업무 B 
   const b = await ctx.owner.ok('POST', '/api/tasks', { title: '뒤로가기 하위 업무', assigneeId: ctx.ownerId, parentId: a.id, orgUnitId: ctx.siteA, approvalRequired: false });
   await owner.goto(BASE + '/tasks?mode=list');
   await owner.getByRole('button', { name: '전체', exact: true }).click();
-  await owner.getByLabel('업무 검색').fill('뒤로가기 상위');
+  await taskSearch(owner, '뒤로가기 상위');
   const link = owner.locator(`[data-task-id="${a.id}"] a[data-open-task]`).first();
   await link.waitFor();
   await link.click();
@@ -797,7 +799,7 @@ await step('U-0b·U-0c 검증 오류는 항목 이름과 한국어로, 연결 �
 await step('목록: 상태 칩 [✓ 완료]로 완료 → 목록에서 바로 빠지고(접힌 완료됨 칸 없음) 안내 [완료 보기] → 완료 칩에서 되돌리기(334차 #917) (V14 43번: 왼쪽 동그라미 없음), 필터 칩 표시·해제, 상단 검색(Ctrl K 버튼)', async () => {
   const id = (await ctx.owner.ok('POST', '/api/tasks', { title: '원형 체크 시험', orgUnitId: ctx.siteA, approvalRequired: false })).id;
   await owner.goto(BASE + '/tasks?mode=list');
-  await owner.getByLabel('업무 검색').fill('원형 체크');
+  await taskSearch(owner, '원형 체크');
   const row = owner.locator(`[data-task-id="${id}"]`);
   assert.equal(await row.getByTestId('check-circle').count(), 0, '왼쪽 완료 동그라미 없음');
   await row.getByTestId('row-status-chip').filter({ visible: true }).click();
@@ -806,7 +808,7 @@ await step('목록: 상태 칩 [✓ 완료]로 완료 → 목록에서 바로 �
   await owner.waitForTimeout(500);
   assert.equal((await ctx.owner.ok('GET', `/api/tasks/${id}`)).task.status, 'done');
   // 348차: 검색 중엔 완료 업무도 결과에 남음 → 검색어를 지우면 목록에서 빠짐(334차)
-  await owner.getByLabel('업무 검색').fill('');
+  await taskSearch(owner, '');
   await owner.locator(`[data-row="${id}"]`).waitFor({ state: 'detached' });
   assert.equal(await owner.getByTestId('done-fold').count(), 0, '334차: 접힌 완료됨 칸도 없음(#508 칸은 끝)');
   assert.equal(await owner.getByRole('button', { name: '되돌리기', exact: true }).count(), 0, '안내에는 되돌리기 없음');
@@ -820,7 +822,7 @@ await step('목록: 상태 칩 [✓ 완료]로 완료 → 목록에서 바로 �
   await owner.getByText('다시 진행 중으로 바꿨습니다').waitFor();
   await owner.locator(`[data-row="${id}"]`).waitFor({ state: 'detached' });
   assert.equal((await ctx.owner.ok('GET', `/api/tasks/${id}`)).task.status, 'in_progress', '다시 진행 중으로');
-  await owner.goto(BASE + '/tasks?mode=list'); await owner.getByLabel('업무 검색').fill('원형 체크'); await owner.locator(`[data-row="${id}"]`).waitFor(); // 다시 목록에
+  await owner.goto(BASE + '/tasks?mode=list'); await taskSearch(owner, '원형 체크'); await owner.locator(`[data-row="${id}"]`).waitFor(); // 다시 목록에
   assert.equal(await owner.getByTestId('done-fold').count(), 0, '목록에 접힌 칸 없음');
   // API(로컬 11/02 관찰): ?status=open 에 완료가 섞이지 않음
   for (const st of ['on_hold', 'done']) await ctx.owner.ok('PATCH', `/api/tasks/${id}`, { status: st, version: (await ctx.owner.ok('GET', `/api/tasks/${id}`)).task.version });
@@ -828,7 +830,7 @@ await step('목록: 상태 칩 [✓ 완료]로 완료 → 목록에서 바로 �
   await ctx.owner.ok('PATCH', `/api/tasks/${id}`, { status: 'todo', version: (await ctx.owner.ok('GET', `/api/tasks/${id}`)).task.version });
   // #508 후속(로컬 10/23 운영) → 334차: 반복 업무 완료 → 다음 회차 → '완료' 칩 보기의 상태 칩으로 되돌리기 → 손대지 않은 다음 회차도 같이 휴지통(안내) · 안내는 4초 넘게 그대로(새로고침 신호에도 다시 그려지지 않음)
   const rid = (await ctx.owner.ok('POST', '/api/tasks', { title: '원형 체크 반복', orgUnitId: ctx.siteA, dueDate: addDays(today, 1), recurrenceRule: 'FREQ=WEEKLY', approvalRequired: false })).id;
-  await owner.reload(); await owner.getByLabel('업무 검색').fill('원형 체크');
+  await owner.reload(); await taskSearch(owner, '원형 체크');
   await owner.locator(`[data-task-id="${rid}"]`).getByTestId('row-status-chip').filter({ visible: true }).click();
   await owner.getByTestId('status-quick').click();
   const doneToast = owner.getByTestId('toast').filter({ hasText: '완료로 옮겼습니다' }); await doneToast.waitFor();
@@ -957,7 +959,7 @@ await step('모바일 밀기: 기본 꺼짐·짧은/세로 밀기 무시, 켜면
   const id = (await ctx.staffA.client.ok('POST', '/api/tasks', { title: '밀어서 완료 시험', orgUnitId: ctx.siteA, assigneeId: ctx.staffA.id, approvalRequired: false })).id;
   await staff.evaluate(() => localStorage.setItem('wos_task_group', 'assignee')); // V14 34번: 휴대폰 기본 마감별 — 뜬 뒤 묶기가 바뀌지 않게 고정
   await staff.goto(BASE + '/tasks?mode=list');
-  await staff.getByLabel('업무 검색').fill('밀어서');
+  await taskSearch(staff, '밀어서');
   const row = staff.locator(`[data-row="${id}"]`);
   await row.waitFor();
   const drag = async (steps, dy = 0) => {
@@ -971,7 +973,7 @@ await step('모바일 밀기: 기본 꺼짐·짧은/세로 밀기 무시, 켜면
   await drag([60, 120, 200, 260]);
   assert.notEqual(await status(), 'done', '기본 꺼짐: 길게 밀어도 그대로');
   await staff.evaluate(() => localStorage.setItem('wos_swipe_done', '1'));
-  await staff.reload(); await staff.getByLabel('업무 검색').fill('밀어서'); await row.waitFor();
+  await staff.reload(); await taskSearch(staff, '밀어서'); await row.waitFor();
   await drag([15, 30]);
   assert.notEqual(await status(), 'done', '가로 30px 는 무시');
   await drag([20, 40, 60], 150);
@@ -980,7 +982,7 @@ await step('모바일 밀기: 기본 꺼짐·짧은/세로 밀기 무시, 켜면
   await drag([w * 0.2, w * 0.4, w * 0.5]);
   await staff.getByText('완료로 옮겼습니다').waitFor(); // 334차: 완료는 목록에 남지 않고 '완료' 칩에서
   assert.equal(await status(), 'done');
-  await staff.getByLabel('업무 검색').fill(''); // 348차: 검색 중엔 완료 업무도 결과에 남음 → 검색어를 지우면
+  await taskSearch(staff, ''); // 348차: 검색 중엔 완료 업무도 결과에 남음 → 검색어를 지우면
   await row.waitFor({ state: 'detached' }); // 목록에서 바로 빠짐
   await staff.getByRole('button', { name: '완료 보기' }).click();
   const back = staff.locator(`[data-row="${id}"]`).first(); await back.waitFor();
@@ -2699,7 +2701,7 @@ await step('V36 1·2 근무 상태: 휴가 중인 사람 아바타에 회색 점
   assert.equal(r.ids.length, 2); assert.equal(r.away[0].id, ctx.staffA.id);
   await owner.goto(BASE + '/tasks?mode=list');
   await owner.getByRole('button', { name: '전체', exact: true }).click();
-  await owner.getByLabel('업무 검색').fill('E2E 휴가자 포함');
+  await taskSearch(owner, 'E2E 휴가자 포함');
   const dot = owner.locator(`[data-task-id="${r.ids[0]}"] [data-presence="leave"]`).first();
   await dot.waitFor();
   assert.match(await dot.getAttribute('title'), /휴가 ~/);
@@ -2936,7 +2938,7 @@ await step('대표 10/22 #427 PC 목록: 상태 칸 왼쪽 정렬(308차 #866) �
     for (const rid of [id, late]) {
       await owner.setViewportSize({ width: w, height: 900 });
       await owner.goto(BASE + '/tasks?mode=list');
-      await owner.getByLabel('업무 검색').fill('상태 칩 겹침');
+      await taskSearch(owner, '상태 칩 겹침');
       const r = owner.locator(`[data-task-id="${rid}"]`); await r.waitFor();
       const dc = await r.getByTestId('due-cell').boundingBox(), dp = await r.getByTestId('due-cell').locator('[data-testid="due-picker"]').boundingBox();
       const sc = await r.getByTestId('status-cell').locator('[data-testid^="row-status"]').first().boundingBox();
@@ -2956,7 +2958,7 @@ await step('대표 10/22 #427 PC 목록: 상태 칸 왼쪽 정렬(308차 #866) �
   for (const w of [1280, 1440, 1920]) {
     await owner.setViewportSize({ width: w, height: 900 });
     await owner.goto(BASE + '/tasks?mode=list');
-    await owner.getByLabel('업무 검색').fill('상태 칩 겹침');
+    await taskSearch(owner, '상태 칩 겹침');
     const row = owner.locator(`[data-task-id="${id}"]`); await row.waitFor();
     const cell = row.getByTestId('status-cell'), due = row.getByTestId('due-cell');
     const [c, d] = [await cell.boundingBox(), await due.boundingBox()];
@@ -3360,6 +3362,7 @@ await step('382차 #1004 자동 수집 AI(회사 한도 밖): 플랫폼 운영 �
 await step('241차 지운 일정(로컬 10/28 19:20 일정 사라짐): 캘린더 [지운 일정] → 지운 사람·때 → [되살리기] · 미리보기에서 지우면 안내 [되돌리기] · 휴대폰 칩 줄', () => trash241({ owner, ctx, sql, BASE, SHOTS }));
 await step('#759 2026년 입주 목록(대표 10/28 최우선): [올해 입주] 건수·가까운 순·아파트만 · 달 칩 · 더 보기(100건 넘게) · K-apt 준공·입주 단지 칸 → 허브 · 휴대폰 폭', () => movein759({ owner, ctx, sql, BASE, SHOTS }));
 await step('#764·#765 영업기회 허브 [전체] 한 번에 찾기(입찰·신규 단지·시설 → 상세) · 입찰 [대상 아님] 한 번·[되돌리기] · 휴대폰 탭 한 줄', () => hub764({ owner, ctx, sql, BASE, SHOTS }));
+await step('#293 글자 입력 지연(대표 12/12): 업무 검색·업무 추가 제목을 치는 동안 떠 있는 버튼 밑 검사 0회 · 검색은 멈춘 뒤 한 번 · 칸을 벗어나면 다시 검사', () => typing293({ owner, ctx, BASE, SHOTS }));
 await step('246차 #770·#773·#774 묶인 입찰 업무 미리보기 [완료] · [대상 아님] 달마다 묶음·지난 것 접힘·사유 칩 · 공간 배지 공간 색 네모·첫 화면 한 줄', () => bid246({ owner, ctx, sql, BASE, SHOTS }));
 await step('249차 #781·#782·#784 지원사업 정렬·마감·종류 칩(다시 열어도 그대로) · 규칙상 맞음 · AI 판단 전(건당 약 n원) · [여러 건 AI 판단] 창 · 프로필 빈칸 안내 · 휴대폰 폭', () => support249({ owner, ctx, sql, BASE, FAKE, SHOTS, tick }));
 await step('252차 #786 입찰 참가자격: 목록 한 줄(공고문 절에서 뽑은 요건) → 원문 · 입찰 방식 따로 · 못 찾음 이유 · 상세 원문·[공고문 다시 읽기] · 휴대폰 폭', () => elig252({ owner, ctx, sql, BASE, SHOTS }));

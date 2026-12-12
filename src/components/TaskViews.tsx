@@ -1,5 +1,6 @@
 'use client';
 import { maybeAskReview } from './appReview';
+import { DebouncedInput } from './DebouncedInput';
 import { dtf } from '@/lib/dtf';
 import { SPACE_META } from './spaceMeta';
 import { PhoneInquiryButton } from './PhoneInquiry';
@@ -500,7 +501,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
         <input ref={kbProxy} aria-hidden tabIndex={-1} className="pointer-events-none fixed left-0 top-0 h-0 w-0 opacity-0" />
         <div className="relative min-w-[160px] flex-1 sm:max-w-xs">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
-          <input className={cx(inputCls, 'h-9 pl-8')} placeholder="제목·설명·댓글·첨부 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="업무 검색" />
+          <DebouncedInput className={cx(inputCls, 'h-9 pl-8')} placeholder="제목·설명·댓글·첨부 검색" value={q} onValue={setQ} aria-label="업무 검색" />
         </div>
         <div className="relative">
           <Button variant="secondary" onClick={() => setMoreMenu(!moreMenu)} aria-expanded={moreMenu} aria-label="업무 더보기 메뉴" data-testid="tasks-more"><MoreHorizontal /></Button>

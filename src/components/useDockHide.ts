@@ -7,6 +7,8 @@ import { useSyncExternalStore } from 'react';
  * - #290(대표 12/11 "위치 그대로 두고 확인 버튼만 최대한 겹치지 않도록"): 버튼 자리 밑에 누를 것(단추·링크·입력칸·업무 줄)이 깔리면
  *   화면 오른쪽 끝의 작은 단추로 접고(mini), 그 자리에도 누를 것이 있으면 숨김(hidden). 창(대화상자)·메뉴·[선택] 뒤 묶음 막대가 열려 있어도 숨김.
  *   위치(오른쪽 아래)는 그대로 — 밑이 비면 원래 크기로 돌아옴.
+ * - #293(대표 12/12 '글자를 치면 한참 뒤에 써진다'): 1초마다 검사하던 것을 없애고 스크롤이 멈출 때·창 크기·화면이 바뀐 뒤(0.4초 묶음)에만.
+ *   입력칸에 커서가 있는 동안은 밑 검사(elementsFromPoint)를 하지 않음(창이 열렸는지만 봄 — 가벼움). 검사 점은 16px 간격 + 끝줄.
  */
 export type DockMode = 'full' | 'mini' | 'hidden';
 
@@ -23,12 +25,24 @@ const visible = (el: Element) => {
   const r = h.getBoundingClientRect(); return r.width > 0 && r.height > 0;
 };
 
+/** 검사 점: 3px 부터 16px 간격 + 끝(s-3) — 예전 7px 간격(48px 자리 49점)을 16점으로 */
+const gridPts = (s: number) => { const a: number[] = []; for (let d = 3; d < s - 3; d += 16) a.push(d); a.push(s - 3); return a; };
+
+/** 입력칸·글 상자·편집 칸에 커서가 있는지 */
+const editing = () => {
+  const a = document.activeElement as HTMLElement | null;
+  if (!a || a === document.body) return false;
+  if (a.isContentEditable || a.tagName === 'TEXTAREA') return true;
+  return a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|reset|range|color|file|image)$/i.test((a as HTMLInputElement).type);
+};
+
 /** 버튼 자리 밑에 누를 것이 깔렸는지 — 자리 안 여러 점에서 버튼을 뺀 맨 위 요소를 봄 */
 function covered(spots: { r: number; b: number; s: number }[]) {
   const W = document.documentElement.clientWidth, H = document.documentElement.clientHeight;
   for (const { r, b, s } of spots) {
     const x0 = W - r - s, y0 = H - b - s;
-    for (let dx = 3; dx < s; dx += 7) for (let dy = 3; dy < s; dy += 7) {
+    const pts = gridPts(s);
+    for (const dx of pts) for (const dy of pts) {
       const under = document.elementsFromPoint(x0 + dx, y0 + dy).find((e) => !e.closest('[data-dock]'));
       if (!under || under === document.body || under === document.documentElement) continue;
       const c = under.closest(CLICKABLE);
@@ -39,6 +53,7 @@ function covered(spots: { r: number; b: number; s: number }[]) {
 }
 
 let mode: DockMode = 'full';
+let coverMode: DockMode = 'full'; // 마지막 밑 검사 결과(입력 중에는 이것을 그대로 씀)
 let scrollHidden = false;
 const subs = new Set<() => void>();
 let stop: (() => void) | null = null;
@@ -49,7 +64,8 @@ function compute() {
   if (window.innerWidth >= 640) { // 휴대폰은 버튼 자체가 없음
     const overlay = [...document.querySelectorAll(OVERLAY)].some(visible);
     if (overlay || scrollHidden) next = 'hidden';
-    else if (covered(FULL)) next = covered(MINI) ? 'hidden' : 'mini';
+    else if (editing()) next = coverMode; // #293: 치는 동안은 밑 검사 안 함 — 칸을 벗어나면(focusout) 다시 봄
+    else next = coverMode = covered(FULL) ? (covered(MINI) ? 'hidden' : 'mini') : 'full';
   }
   // html 에는 data-dock-state(data-dock 로 하면 html 전체가 '버튼 안'으로 잡혀 밑 검사가 늘 비어 보임)
   if (next !== mode) { mode = next; document.documentElement.dataset.dockState = next; subs.forEach((f) => f()); }
@@ -57,7 +73,9 @@ function compute() {
 
 function start() {
   let last = window.scrollY, t: ReturnType<typeof setTimeout> | null = null;
-  const soon = () => { if (!t) t = setTimeout(() => { t = null; compute(); }, 120); };
+  // 스크롤 멈춤·창 크기·칸 벗어남은 0.15초, 화면 바뀜(MutationObserver)은 0.4초 묶음 — 먼저 잡힌 쪽 시각으로 한 번
+  const later = (ms: number) => () => { if (!t) t = setTimeout(() => { t = null; compute(); }, ms); };
+  const soon = later(150), onMut = later(400);
   const onScroll = () => {
     const y = window.scrollY;
     const nearEnd = window.innerHeight + y >= document.documentElement.scrollHeight - 120;
@@ -65,13 +83,15 @@ function start() {
     else if (y > last + 4) scrollHidden = true;
     last = y; if (scrollHidden) compute(); soon(); // 숨길 때는 바로(가벼움), 밑에 깔린 것 검사는 멈춘 뒤 한 번
   };
-  const mo = new MutationObserver(soon);
+  const mo = new MutationObserver(onMut);
   mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'hidden', 'class', 'aria-expanded'] });
-  const iv = setInterval(() => { if (document.visibilityState !== 'hidden') compute(); }, 1000);
+  const onVis = () => { if (document.visibilityState !== 'hidden') soon(); };
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('resize', soon);
+  document.addEventListener('focusout', soon);
+  document.addEventListener('visibilitychange', onVis);
   compute();
-  return () => { mo.disconnect(); clearInterval(iv); if (t) clearTimeout(t); window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', soon); };
+  return () => { mo.disconnect(); if (t) clearTimeout(t); window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', soon); document.removeEventListener('focusout', soon); document.removeEventListener('visibilitychange', onVis); };
 }
 
 function subscribe(f: () => void) {
