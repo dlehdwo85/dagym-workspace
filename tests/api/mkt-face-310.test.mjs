@@ -270,6 +270,18 @@ test('⑦ 표지: 사람 없는 사진 먼저 · 쓸 사진이 없으면 목록�
   assert.equal(rb.quality.pages[t].body, '1. 입구 옆 안내 데스크', '번호 줄 + 내용 줄 = 한 줄, 끝 빈 번호는 뺌');
   assert.notEqual(String(rb.media_ids[t + 1]), String(ra.media_ids[t + 1]), '그 장은 다시 그림');
   assert.ok(!rb.quality.visual.plain, '표지 표시도 그대로');
+  // 로컬 12/13 3차(다짐 65114d02 원문: 장 글은 깨끗한데 옛 그리기 규칙으로 그린 글 카드 장 — 그림에만 빈 칸): 옛 글 규칙(tr) 글 카드 장도 표지 그대로 + 장만 새 판
+  const pg2 = rb.quality.pages.map((p) => ({ ...p })); const { photoId: _p, tr: _t, ...plainPage } = pg2[t];
+  pg2[t] = { ...plainPage, body: '1. 운영 단계가 정해져 있는가\n2. 본사 관리와 점검 주기', card: true };
+  await sql`update mkt_contents set quality = jsonb_set(quality, '{pages}', ${sql.json(pg2)}::jsonb) where id = ${a}`;
+  const rk2 = await ctx.owner.ok('POST', `/api/marketing/contents/${a}/visual`, { redraw: true });
+  assert.equal(rk2.coverKept, true, JSON.stringify(rk2));
+  const rc = await cur(a);
+  assert.equal(rc.current_version, rb.current_version + 1, '새 판'); assert.equal(String(rc.media_ids[0]), String(ra.media_ids[0]), '표지 파일 그대로');
+  assert.notEqual(String(rc.media_ids[t + 1]), String(rb.media_ids[t + 1]), '옛 규칙 글 카드 장을 다시 그림');
+  // 지금 규칙으로 그린 뒤엔 고칠 곳 없음 → 예전처럼 건너뜀
+  const rk3 = await ctx.owner.ok('POST', `/api/marketing/contents/${a}/visual`, { redraw: true });
+  assert.equal(rk3.skipped, true, JSON.stringify(rk3)); assert.equal((await cur(a)).current_version, rc.current_version);
 });
 
 // #258(데스크톱 12/08 b46e6add·1cd10c3b): 예전 규칙으로 2장(표지 + 검정 행동 장)이 된 피드 — 표지에 쓸 사진이 없어도 [다시 그리기]가 '건너뜀'으로 끝나지 않고

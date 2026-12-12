@@ -1988,7 +1988,10 @@ async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boole
     const material = await (await import('./mktMaterials')).needMaterial(c).catch(() => null);
     // 로컬 12/13(다짐 체크리스트 65114d02: 표지에 쓸 사진이 없어 '건너뜀' → 글 장 고치기(빈 '1.'·'2.')까지 통째로 빠짐): 글 장을 다시 그렸으면
     //  표지는 지금 그대로(keep) 두고 장만 바꾼 새 판으로 붙임 — 글자뿐 표지를 새로 올리지 않는 규칙은 그대로
-    const broken = oldPages.some((p) => /…\s*$/.test(p.title ?? '') || brokenBody(p.body)); // 고칠 글 장이 있을 때만(그 밖엔 예전처럼 건너뜀)
+    // 고칠 글 장이 있을 때만(그 밖엔 예전처럼 건너뜀): 글이 깨진 장 · 로컬 12/13 3차(다짐 65114d02: 장 글은 깨끗한데 v1 그림에 빈 '1.'·'2.' 칸 —
+    //  옛 그리기 규칙이 남긴 그림)처럼 옛 글 규칙(tr)으로 그린 글 카드 장
+    const broken = oldPages.some((p) => /…\s*$/.test(p.title ?? '') || brokenBody(p.body)
+      || (p.role !== 'cta' && !p.photoId && !p.screen && (!!p.card || p.need === 'gen' || p.need === 'capture') && p.tr !== TEXT_RULES));
     const tail = act?.n ? act.tail : full?.ids.length ? full.ids : null;
     if (broken && tail?.length && v?.media_ids?.length) {
       const k = await attachVisual(c, String(v.media_ids[0]), `시안 다시 그리기(서버·크레딧 0) — ${u.name} · 표지는 그대로(쓸 사진 없음)${after.note}`, u.id, null, true, tail, { keep: true, tail: true, pages: act?.n ? act.pages : full!.pages });
