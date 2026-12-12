@@ -321,10 +321,27 @@ const IMMEDIATE_CATEGORY = /주민\s*운동\s*시설의\s*위탁|커뮤니티/;
  *  발주 기관 이름의 '공사'(한국토지주택공사·○○도시공사 등)는 공사가 아님 · 다짐이 함께 맞은 공고(운영·위탁 낱말)는 그대로 */
 export const PARTNER_NOTE = '면허 업체 협력 필요';
 const ORG_GONGSA = /(?:주택|도시|토지|도로|철도|수자원|전력|가스|관광|공항|항만|교통|농어촌|석유|광물|에너지|개발)\s*공사/g;
+/** 출입·예약 시스템 사업(fit_business) 공고인지 — 면허 협력·면허 표시가 같은 기준 */
+const sysRow = (r: { fit_business?: unknown } | null | undefined) => String(r?.fit_business ?? '') === '하이링크';
 export function partnerNeed(r: { fit_business?: unknown; title?: unknown; bid_category?: unknown; license_limit?: unknown; industry_code?: unknown } | null | undefined): string | null {
-  if (String(r?.fit_business ?? '') !== '하이링크') return null;
+  if (!sysRow(r)) return null;
   const t = `${r?.title ?? ''} ${r?.bid_category ?? ''} ${r?.license_limit ?? ''} ${r?.industry_code ?? ''}`.replace(ORG_GONGSA, ' ');
   return /공사/.test(t) ? PARTNER_NOTE : null;
+}
+/** #246(데스크톱 12/08 대표 — 정보통신공사업 면허가 없어 면허 업체와 협업): 시스템 사업 공고 줄에 단독 참가 가능 여부 한 말 —
+ *  공고문 본문 '참가자격' 절(eligibility.text)·업종 제한 칸에 정보통신공사업이 있으면 '정보통신공사업 면허 필요', 다른 ○○공사업이면 그 이름 + 면허 필요,
+ *  참가자격 절을 읽었고 공사업 조건이 없으며 제목·분류에도 공사가 없으면 '공사 없음(면허 조건 없음)'. 참가자격을 아직 못 읽었으면 표시 없음(추측 안 함) */
+export const NO_WORKS_NOTE = '공사 없음(면허 조건 없음)';
+export const ICT_LICENSE_NOTE = '정보통신공사업 면허 필요';
+export function licenseNeed(r: { fit_business?: unknown; title?: unknown; bid_category?: unknown; license_limit?: unknown; industry_code?: unknown; eligibility?: { text?: unknown } | null } | null | undefined): string | null {
+  if (!sysRow(r)) return null;
+  const el = String(r?.eligibility?.text ?? '');
+  const all = `${el} ${r?.license_limit ?? ''} ${r?.industry_code ?? ''}`.replace(ORG_GONGSA, ' ');
+  if (/정보\s*통신\s*공사업/.test(all)) return ICT_LICENSE_NOTE;
+  const m = all.match(/([가-힣]{2,8})\s*공사업(?!\s*법)/);
+  if (m) return `${m[1]}공사업 면허 필요`;
+  const head = `${r?.title ?? ''} ${r?.bid_category ?? ''}`.replace(ORG_GONGSA, ' ');
+  return el.trim() && !/공사/.test(head) ? NO_WORKS_NOTE : null;
 }
 export function initialClassification(row: { title?: unknown; bid_category?: unknown; task_scope?: unknown; fit_business?: unknown; source_type?: unknown }): string {
   if (row.source_type === 'vendor_recruit') return '중장기 영업리드'; // #476 후속 d(로컬 10/23): 협력사 모집은 등록 준비 — 즉시 검토로 두지 않음

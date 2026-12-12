@@ -5,7 +5,7 @@ import { badRequest, notFound } from '../errors';
 import { tenantOf, type SessionUser } from '../types';
 import { type BizCat, bizKey, listBizCats, matchBiz } from './bizCats';
 import { vendorDateOk } from './collectors/vendorRules';
-import { aptContext, initialClassification, isAwardResult, matchFit, onbidSale, partnerNeed, zonedKst } from './collectors/procurement';
+import { aptContext, initialClassification, isAwardResult, matchFit, licenseNeed, onbidSale, partnerNeed, zonedKst } from './collectors/procurement';
 import { aiOf, aiRank, preJudge } from './prespecJudge';
 import { groupNotices, isCancel, oneCardPerNotice, plainTitle, prespecMains, renoticeKey, settledWork, skipLinks } from './noticeGroups';
 import { noticeUrl, searchHint } from './sourceLink';
@@ -169,6 +169,7 @@ const notice = (r: any, cats: BizCat[] = []) => { const m = matchBiz(r, cats); r
   vendorRecruit: /vendor_recruit|협력사/.test(String(pick(r, 'source_type', 'notice_type', 'bid_category', 'source') ?? '')),
   noticeNo: pick(r, 'source_external_id', 'notice_no', 'bid_no', 'external_id'), noticeType: pick(r, 'notice_type', 'bid_category'), fitBusiness: pick(r, 'fit_business'),
   partner: partnerNeed(r), // #752 하이링크 공사 공고 — '면허 업체 협력 필요'
+  license: licenseNeed(r), // #246 하이링크 공고 — 참가자격 절로 '공사 없음(면허 조건 없음)' / '정보통신공사업 면허 필요'
   estimated: pick(r, 'estimated_amount', 'estimated_price', 'presumed_price', 'base_amount'), contractMethod: pick(r, 'contract_method', 'award_method', 'bid_system', 'contract_type'), contractPeriod: pick(r, 'contract_period', 'contract_term', 'service_period'),
   address: pick(r, 'office_address', 'address'), fax: pick(r, 'office_fax', 'fax'), salesPoint: pick(r, 'sales_point'), qualificationGap: pick(r, 'qualification_gap'),
   // 239차(#743·#744): 참가 조건 한 줄·펼치기 표·현장설명(종류·일시·장소) — K-apt 상세 칸·나라장터 API 칸에서(파일 안 열고)

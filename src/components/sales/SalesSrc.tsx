@@ -1617,6 +1617,8 @@ function BidCard({ n, onOpen, onChange, canWrite }: { n: any; onOpen?: () => voi
         <BizBadges items={n.businesses} testid="bid-business" />
         {cat && <span className={cx('hidden rounded-full px-2 py-0.5 text-[11px] font-medium md:inline', CAT_CLS[String(cat)] ?? 'bg-slate-100 text-ink-2')} title={n.clsAuto ? '분류 칸이 비어 온 공고 — 수집 규칙으로 채워 보여 줌(직접 고르면 그 값)' : undefined} data-cls-auto={n.clsAuto ? '1' : undefined}>{String(cat)}</span>}
         {n.partner && <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[11px] font-medium text-orange-800" title="공사 공고 — 면허를 가진 업체와 함께 참가를 준비합니다" data-testid="bid-partner">{n.partner}</span>}
+        {/* #246 시스템 사업 단독 참가 가능 여부 — 공고문 참가자격 절로(못 읽었으면 표시 없음) */}
+        {n.license && <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', n.license === '공사 없음(면허 조건 없음)' ? 'bg-emerald-50 text-emerald-800' : 'bg-orange-50 text-orange-800')} title={n.license === '공사 없음(면허 조건 없음)' ? '공고문 참가자격에 공사업 면허 조건이 없고 제목·분류에도 공사가 없음 — 면허 없이 단독 참가 가능(원문 확인)' : '공고문 참가자격·업종 제한에 이 면허가 있음 — 면허 업체와 협업해 참가'} data-testid="bid-license">{n.license}</span>}
         {/* 259차: 마감이 API 입찰 마감이 아님 — 공동수급협정 마감(임시)·공고문에서 읽은 제출 마감 · 개찰은 따로 */}
         {n.deadlineSrc === 'agreement' && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800" title="나라장터에 입찰 마감 칸이 없는 공고(협상·직찰) — 공동수급협정 마감을 임시 마감으로 둠" data-testid="bid-deadline-src">공동수급협정 마감 — 입찰 마감 아님 · 공고문 확인</span>}
         {n.deadlineSrc === 'doc' && <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800" title={n.deadlineLabel ?? undefined} data-testid="bid-deadline-src">공고문에서 읽은 제출 마감 · 원문 확인</span>}
