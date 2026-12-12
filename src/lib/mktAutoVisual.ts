@@ -1013,23 +1013,25 @@ const safeTitle = (c: Pick<Content, 'title'>) => c.title.replace(/^\s*\[시험\]
 /** 310차 보완(로컬 11/01 운영: [다시 그리기]는 표지만 새로 그려 행동 장 '저장해 두세요'가 검정 단색 그대로): 사진 없는 행동 장(카드뉴스 cta·스토리 마지막 프레임)만
  *  같은 글·같은 사진으로 다시 그려 흐린 사진 바탕을 깖(AI 비용 0). 흐릴 사진이 하나도 없으면(표지·장 모두 사진 없음) 그대로 — 그런 글은 장 수 규칙으로 이미 보류 */
 /** #276 글 카드 글 규칙 판 — 글 카드·문의 카드 글 규칙(fixCount·quotePlan·ctaBodyParts 등)을 바꾸면 올림 → [다시 그리기]가 옛 장만 다시 그림 */
-export const TEXT_RULES = 281; // 281: 답 목록 순서대로 찾기·잘린 답은 온전한 문장 · 277: 줄어든 목록 되살리기·짧은 본문 크게 · 278: 개수 없는 답 목록도 글 전체 개수만큼 · 279: 번호 없는 문장 줄 답도
+export const TEXT_RULES = 282; // 282(#245 로컬 12/13): 잘린 장 제목 되살리기·행동 장 요점 칸 되풀이 없음 · 281: 답 목록 순서대로 찾기·잘린 답은 온전한 문장 · 277: 줄어든 목록 되살리기·짧은 본문 크게 · 278: 개수 없는 답 목록도 글 전체 개수만큼 · 279: 번호 없는 문장 줄 답도
 export async function redrawActionPages(c: Content & { quality?: any }, pages: CardPage[], tail: string[], actor?: SessionUser | null): Promise<{ tail: string[]; pages: CardPage[]; n: number; cards?: number; texts?: number }> {
   const none = { tail, pages, n: 0 };
   if (!pages.length || pages.length !== tail.length) return none;
   const story = c.kind === 'story';
   // #276(데스크톱 12/10 ed03ae42: [다시 그리기]에 3장 '네 가지'↔3칸·4장 한 문단·5장 '다짐' 한 낱말 그대로): 사진·캡처 없는 글 카드 장(글·구조 장·문의 카드)도 지금 글 규칙으로 다시 그림(같은 글·0원)
   const textCard = (p: CardPage) => !p.photoId && !p.screen && (!!p.card || !!p.ctaCard || p.need === 'gen' || p.need === 'capture') && p.tr !== TEXT_RULES; // 이미 지금 규칙으로 그린 장은 그대로
-  const idx = pages.map((p, k) => (textCard(p) || (!p.photoId && !p.back && !p.ctaCard && (p.role === 'cta' || (story && k === pages.length - 1)))) ? k : -1).filter((k) => k >= 0);
+  // #245(로컬 12/13 v8: 키트 틀 [다른 틀로 다시 그리기]가 표지만 다시 그려 2장 화면 캡처 장의 잘린 제목 '…결재는 종이로…'가 그대로): 제목이 '…'로 잘린 장은 사진·캡처 장도 다시 그림(drawPages 가 게시 글로 되살림)
+  const cutTitle = (p: CardPage) => /…\s*$/.test(p.title ?? '');
+  const idx = pages.map((p, k) => (textCard(p) || cutTitle(p) || (!p.photoId && !p.back && !p.ctaCard && (p.role === 'cta' || (story && k === pages.length - 1)))) ? k : -1).filter((k) => k >= 0);
   // #259(데스크톱 12/08 워크인 a1e08f1c: 흐릴 사진이 없는 화면 브랜드는 검정 행동 장 그대로): 사진이 하나도 없어도 cta 장은 브랜드 문의 카드로 다시 그림
-  if (!idx.length || !(pages.some((p) => p.photoId) || c.quality?.visual?.photoId || idx.some((k) => pages[k].role === 'cta' || textCard(pages[k])))) return none;
+  if (!idx.length || !(pages.some((p) => p.photoId) || c.quality?.visual?.photoId || idx.some((k) => pages[k].role === 'cta' || textCard(pages[k]) || cutTitle(pages[k])))) return none;
   const copy: CardPage[] = pages.map((p) => ({ ...p }));
   const ids = await drawPages(c, copy, { actor, keep: true, only: new Set(idx) });
-  const done = idx.filter((k) => (copy[k].back || copy[k].ctaCard || textCard(pages[k])) && ids[k]);
+  const done = idx.filter((k) => (copy[k].back || copy[k].ctaCard || textCard(pages[k]) || (cutTitle(pages[k]) && !cutTitle(copy[k]))) && ids[k]);
   const fresh = idx.filter((k) => ids[k] && !done.includes(k)); // 다시 그렸지만 여전히 단색이면 그 파일은 지움(예전 파일 그대로)
   if (fresh.length) { const sql = db(); await sql`update library_files set deleted_at = now() where id in ${sql(fresh.map((k) => ids[k]))} and tenant = ${c.tenant}`.catch(() => {}); }
   if (!done.length) return none;
-  return { tail: tail.map((id, k) => (done.includes(k) ? ids[k] : id)), pages: copy.map((p, k) => (done.includes(k) ? p : pages[k])), n: done.length, cards: done.filter((k) => copy[k].ctaCard).length, texts: done.filter((k) => textCard(pages[k]) && pages[k].role !== 'cta').length };
+  return { tail: tail.map((id, k) => (done.includes(k) ? ids[k] : id)), pages: copy.map((p, k) => (done.includes(k) ? p : pages[k])), n: done.length, cards: done.filter((k) => copy[k].ctaCard).length, texts: done.filter((k) => (textCard(pages[k]) || cutTitle(pages[k])) && pages[k].role !== 'cta').length };
 }
 /** 303차 #869: drawPages 가 사진이 없어 뺀 장 수(그 pages 배열 기준) — 판 메모에 '사진 없는 장 n장 뺌' */
 const droppedPages = new WeakMap<CardPage[], number>();

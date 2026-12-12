@@ -13,7 +13,7 @@ type Row = { id: string; kind: Kind; title: string; preview: string | null; site
 type Access = { userId?: string | null; unitId?: string | null; teamId?: string | null; level: Level; name?: string; kind?: 'user' | 'unit' | 'team'; inactive?: boolean };
 type Detail = { memo: { id: string; kind: Kind; title: string; body: string | null; siteUrl: string | null; creatorName: string | null; createdAt: string; updatedAt: string; updaterName: string | null; level: Level; isCreator: boolean }; access: Access[]; unlockedUntil: string | null; audience?: number };
 type Status = { secretReady: boolean; unlockedUntil: string | null; method: 'totp' | 'password' | 'relogin'; unlockMinutes: number };
-type People = { users: { id: string; name: string; email: string }[]; units: { id: string; name: string; parent_id: string | null }[]; teams?: { id: string; name: string; parent_id: string | null }[]; defaultTeamId?: string | null; defaultUnitId?: string | null };
+type People = { users: { id: string; name: string; email: string }[]; units: { id: string; name: string; parent_id: string | null }[]; teams?: { id: string; name: string; parent_id: string | null }[]; defaultTeamId?: string | null; defaultWide?: string | null; defaultUnitId?: string | null };
 /** 서버로 보낼 볼 사람(이름·종류 빼고) */
 const accessBody = (v: Access[]) => v.map((a) => ({ userId: a.userId ?? undefined, unitId: a.unitId ?? undefined, teamId: a.teamId ?? undefined, level: a.level }));
 type Field3 = 'username' | 'password' | 'note';
@@ -325,6 +325,7 @@ function SecretInputs({ v, set }: { v: { username?: string; password?: string; n
 
 /**
  * 볼 사람 고르기. #196(대표 12/04 밤): 새 메모(withDefault)는 쓴 사람의 주 소속 팀이 미리 들어감(없으면 부서·조직 단위) — [나만 보기]를 눌러야 나만.
+ * 로컬 12/13: 주 소속이 회사 전체를 덮는 맨 위 단위(본사 아래 모든 팀)면 미리 넣지 않고 나만 보기로 시작(안내 한 줄).
  * 고르는 동안 '저장하면 n명이 볼 수 있음'(주요 메모는 눈에 띄게) — 막지 않고 알려만 준다. #193: 부서·팀(teams)도 고를 수 있음
  */
 function ShareEditor({ value, onChange, onSave, onCancel, withDefault, secret }: { value: Access[]; onChange: (v: Access[]) => void; onSave?: () => void; onCancel?: () => void; withDefault?: boolean; secret?: boolean }) {
@@ -360,7 +361,7 @@ function ShareEditor({ value, onChange, onSave, onCancel, withDefault, secret }:
           </select>
           <button onClick={() => onChange(value.filter((_, j) => j !== i))} className="rounded px-1.5 text-xs text-ink-3 hover:bg-slate-200" aria-label={`${a.name} 빼기`} data-testid="memo-share-remove">빼기</button>
         </li>)}
-        {!value.length && <li className="px-1 text-xs text-ink-3" data-testid="memo-share-only-me">나만 봅니다.</li>}
+        {!value.length && <li className="px-1 text-xs text-ink-3" data-testid="memo-share-only-me">나만 봅니다.{withDefault && ppl.data?.defaultWide ? <span className="ml-1" data-testid="memo-share-wide-note">기본 소속({ppl.data.defaultWide})이 회사 전체라 나만 보기로 시작합니다 — 볼 사람은 아래에서 고르세요.</span> : null}</li>}
       </ul>
       {value.length > 0 && aud !== null && <p className={cx('rounded-input px-2.5 py-1.5 text-xs', secret ? 'bg-amber-50 text-amber-900' : 'text-ink-3')} data-testid="memo-audience">
         저장하면 나 말고 <b>{aud}명</b>이 볼 수 있습니다{secret ? ' — 아이디·비밀번호도 이 사람들이 본인 확인 뒤 열 수 있고, 누가 열었는지 기록됩니다' : ''}.</p>}

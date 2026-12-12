@@ -216,6 +216,27 @@ test('#276 [다시 그리기] 면 배치형이 아닌 브랜드도 사진 없는
   for (const k of cards) assert.equal(d.media_ids[k + 1], c.media_ids[k + 1], `${k + 2}장: 이미 지금 규칙이면 다시 안 그림`);
 });
 
+test('#245 후속(로컬 12/13 v8): 키트 틀 [다시 그리기]도 제목이 \'…\'로 잘려 저장된 장은 다시 그림 — 게시 글의 온 줄로', async () => {
+  const other = (await ctx.owner.ok('POST', '/api/marketing/brands', { name: '본사시험셋' })).id;
+  const full = '업무는 메신저로 받고, 결재는 종이로 올리고 계신가요';
+  const [c0] = await sql`insert into mkt_contents (tenant, title, channel, kind, scheduled_at, status, current_version, created_by, auto, produced_at, brand_id, quality)
+    values ('default', '오늘 켜 둔 프로그램, 몇 개였나요?', 'instagram', 'feed', now() + interval '3 days', 'pending', 1, ${ctx.ownerId}, true, now(), ${other}, ${sql.json({ passed: true, issues: [], pages: [
+      { role: 'problem', title: '업무는 메신저로 받고, 결재는 종이로…', body: '프로그램을 몇 개씩 오갑니다.' },
+      { role: 'cta', title: '한 화면에서 끝내 보세요', body: '본사시험셋' }], card: CARD })}) returning id`;
+  await sql`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${c0.id}, 1, ${`오늘 켜 둔 프로그램, 몇 개였나요?\n${full}\n프로그램을 몇 개씩 오갑니다.`}, ${[]}, 'AI 자동 제작', ${ctx.ownerId})`;
+  await ctx.owner.ok('POST', `/api/marketing/contents/${c0.id}/visual`, {});
+  const a = await now(c0.id);
+  const k = a.quality.pages.findIndex((x) => x.role === 'problem');
+  assert.equal(a.quality.pages[k].title, full, '처음 그릴 때도 게시 글의 온 줄로');
+  // 예전 시안처럼: 저장된 제목이 잘려 있고 다른 장은 지금 규칙 판(다시 그릴 것 없음)
+  await sql`update mkt_contents set quality = jsonb_set(quality, ${sql.array(['pages', String(k), 'title'])}, ${sql.json('업무는 메신저로 받고, 결재는 종이로…')}) where id = ${c0.id}`;
+  await ctx.owner.ok('POST', `/api/marketing/contents/${c0.id}/visual`, { redraw: true });
+  const c = await now(c0.id);
+  assert.equal(c.quality.pages[k].title, full, `다시 그리기에서 잘린 제목 되살림 — ${c.note}`);
+  assert.notEqual(c.media_ids[k + 1], a.media_ids[k + 1], `${k + 2}장 새로 그림 — ${c.note}`);
+  assert.equal(c.media_ids.length, a.media_ids.length, '장 수 그대로');
+});
+
 test('#277 글 카드 장 목록이 제목 개수보다 적으면 게시 글 목록으로 되살려 그림(제목 그대로) · 2장 짧은 본문 장도 그려짐', async () => {
   const other = (await ctx.owner.ok('POST', '/api/marketing/brands', { name: '본사시험둘' })).id;
   const [c0] = await sql`insert into mkt_contents (tenant, title, channel, kind, scheduled_at, status, current_version, created_by, auto, produced_at, brand_id, quality)

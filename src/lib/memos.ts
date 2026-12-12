@@ -328,7 +328,17 @@ export async function memoPeople(u: SessionUser) {
     sql<{ team_id: string }[]>`select tm.team_id from team_members tm join teams x on x.id = tm.team_id and not x.archived where tm.user_id = ${u.id} and x.tenant = ${t} order by tm.is_primary desc, tm.added_at limit 1`,
     sql<{ org_unit_id: string }[]>`select mb.org_unit_id from memberships mb join org_units o on o.id = mb.org_unit_id and o.active where mb.user_id = ${u.id} and o.tenant = ${t} order by o.sort limit 1`,
   ]);
-  return { users, units, teams, defaultTeamId: mine?.team_id ?? null, defaultUnitId: mine ? null : (myUnit?.org_unit_id ?? null) };
+  // 로컬 12/13(대표처럼 주 소속이 맨 위 '본사'이고 그 아래에 모든 팀이 있으면 기본이 사실상 전 직원): 기본 단위가 회사 전체를 덮으면 미리 넣지 않음 → '나만 보기'로 시작
+  //  (defaultWide = 그 단위 이름 — 화면이 '기본 소속이 회사 전체라 나만 보기로 시작' 안내). 주 소속이 팀·부서면 #196 그대로
+  const coversAll = <R extends { id: string; parent_id: string | null }>(rows: R[], id: string | null | undefined) => {
+    const top = id ? rows.find((r) => r.id === id) : undefined; if (!top || top.parent_id || rows.length < 2) return false;
+    const by = new Map(rows.map((r) => [r.id, r])); const under = (r: R) => { for (let x: R | undefined = r, n = 0; x && n < 50; x = x.parent_id ? by.get(x.parent_id) : undefined, n++) if (x.id === top.id) return true; return false; };
+    return rows.every(under);
+  };
+  const teamId = mine?.team_id ?? null; const unitId = mine ? null : (myUnit?.org_unit_id ?? null);
+  const wideTeam = coversAll(teams, teamId); const wideUnit = coversAll(units, unitId);
+  const defaultWide = wideTeam ? teams.find((x) => x.id === teamId)?.name ?? null : wideUnit ? units.find((x) => x.id === unitId)?.name ?? null : null;
+  return { users, units, teams, defaultTeamId: wideTeam ? null : teamId, defaultUnitId: wideUnit ? null : unitId, defaultWide };
 }
 
 /** #196 볼 사람을 고르는 동안 '저장하면 n명이 볼 수 있음'(사람 이름은 내지 않음) */

@@ -22,6 +22,7 @@ export async function memos({ owner, staff, ctx, BASE, SHOTS }) {
     await f.getByTestId('memo-share-me').click();
   }
   await f.getByTestId('memo-share-only-me').waitFor();
+  if (pd.defaultWide) await f.getByTestId('memo-share-wide-note').getByText('회사 전체라 나만 보기로 시작').waitFor(); // 로컬 12/13: 주 소속이 회사 전체(맨 위 단위)면 미리 안 넣음
   await f.getByTestId('memo-in-title').fill('대표 개인 메모');
   await f.getByTestId('memo-in-body').fill('직원에게 보이면 안 되는 메모');
   await f.getByTestId('memo-create-go').click();

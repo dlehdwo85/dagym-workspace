@@ -22,7 +22,12 @@ test('볼 사람 고르기 정보: 부서·팀 목록 + 내 주 소속 팀(기�
   assert.equal(p.defaultTeamId, T['영업1팀']);
   assert.ok(p.teams.some((t) => t.id === T['마케팅부']));
   const own = await ctx.owner.ok('GET', '/api/memos/people');
-  assert.equal(own.defaultTeamId, T['본사'], '대표 = 본사(틀이 만든 장)');
+  // 로컬 12/13: 대표 주 소속 = 본사(틀이 만든 장)인데 본사 아래에 모든 팀 → 기본이 전 직원이 되므로 미리 넣지 않음(나만 보기로 시작)
+  assert.equal(own.defaultTeamId, null, '회사 전체를 덮는 맨 위 단위는 기본으로 안 넣음');
+  assert.equal(own.defaultWide, '본사');
+  assert.equal(p.defaultWide, null, '팀 소속은 그대로');
+  const mgr = await ctx.managerA.client.ok('GET', '/api/memos/people');
+  assert.equal(mgr.defaultTeamId, T['영업부'], '부서 소속도 그대로(회사 전체 아님)');
 });
 
 test('팀에 공유: 그 팀과 아래 팀 구성원이 봄 · 옆 팀·공유 안 한 위 단위는 못 봄 · 숫자', async () => {
