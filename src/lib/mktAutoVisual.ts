@@ -1986,6 +1986,17 @@ async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boole
   if (opts.redraw && d.plain && plainCoverOf(c) && !rebuilt && !wasPlain) {
     await sql`update library_files set deleted_at = now() where id = ${d.fileId} and tenant = ${c.tenant}`.catch(() => {});
     const material = await (await import('./mktMaterials')).needMaterial(c).catch(() => null);
+    // 로컬 12/13(다짐 체크리스트 65114d02: 표지에 쓸 사진이 없어 '건너뜀' → 글 장 고치기(빈 '1.'·'2.')까지 통째로 빠짐): 글 장을 다시 그렸으면
+    //  표지는 지금 그대로(keep) 두고 장만 바꾼 새 판으로 붙임 — 글자뿐 표지를 새로 올리지 않는 규칙은 그대로
+    const broken = oldPages.some((p) => /…\s*$/.test(p.title ?? '') || brokenBody(p.body)); // 고칠 글 장이 있을 때만(그 밖엔 예전처럼 건너뜀)
+    const tail = act?.n ? act.tail : full?.ids.length ? full.ids : null;
+    if (broken && tail?.length && v?.media_ids?.length) {
+      const k = await attachVisual(c, String(v.media_ids[0]), `시안 다시 그리기(서버·크레딧 0) — ${u.name} · 표지는 그대로(쓸 사진 없음)${after.note}`, u.id, null, true, tail, { keep: true, tail: true, pages: act?.n ? act.pages : full!.pages });
+      if (k) {
+        await audit(sql, u.id, 'mkt.visual_redraw', 'mkt_content', id, { version: k.version, skipped: 'cover' }).catch(() => {});
+        return { version: k.version, status: k.status, coverKept: true as const, message: `쓸 수 있는 사진이 없어 표지는 그대로 두고, 글 장만 지금 규칙으로 다시 그렸습니다(v${k.version}) — 표지 사진은 자료 요청을 기다립니다` };
+      }
+    }
     await audit(sql, u.id, 'mkt.visual_redraw', 'mkt_content', id, { skipped: 'plain' }).catch(() => {});
     return { skipped: true as const, reason: 'plain' as const, message: '쓸 수 있는 사진이 없어 표지를 다시 그리지 않았습니다(글자뿐 표지는 올리지 않음) — 지금 시안 그대로 두고 자료 요청을 기다립니다', material };
   }

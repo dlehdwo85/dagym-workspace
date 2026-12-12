@@ -641,8 +641,8 @@ function DetailDraw({ c, mediaIds, onDone }: { c: { id: string; status: string; 
     if (force && !window.confirm('지금 붙은 시안 대신 자료실 사진으로 표지를 새로 그립니다(크레딧 0). 지금 시안은 이전 판으로 남습니다. 그릴까요?')) return;
     setBusy(true);
     try {
-      const r = await api<{ version?: number; status?: string; template?: string | null; skipped?: boolean; message?: string }>(`/api/marketing/contents/${c.id}/visual`, { body: force ? { force: true } : redraw ? { redraw: true } : {} });
-      if (r.skipped) toast.info(r.message ?? '쓸 수 있는 사진이 없어 다시 그리지 않았습니다');
+      const r = await api<{ version?: number; status?: string; template?: string | null; skipped?: boolean; coverKept?: boolean; message?: string }>(`/api/marketing/contents/${c.id}/visual`, { body: force ? { force: true } : redraw ? { redraw: true } : {} });
+      if (r.skipped || r.coverKept) toast.info(r.message ?? '쓸 수 있는 사진이 없어 다시 그리지 않았습니다');
       else toast.ok(`${redraw || force ? '다시 그렸습니다' : '시안을 그렸습니다'}(v${r.version})${r.template ? ` — 틀: ${r.template}` : ''}${r.status === 'pending' ? ' — 승인 대기로 올라갔습니다' : r.status === 'changes' ? ' — 아직 사진이 더 필요합니다' : ''}`);
       onDone();
     } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
@@ -692,8 +692,8 @@ function HeldRedraw({ id, onDone }: { id: string; onDone: () => void }) {
   return <Button size="sm" variant="secondary" disabled={busy} data-testid="mkt-held-redraw" onClick={async () => {
     setBusy(true);
     try {
-      const r = await api<{ version?: number; template?: string | null; photo?: string | null; skipped?: boolean; message?: string }>(`/api/marketing/contents/${id}/visual`, { body: { redraw: true } });
-      if (r.skipped) toast.info(r.message ?? '쓸 수 있는 사진이 없어 다시 그리지 않았습니다'); // 321차: 글자뿐 표지는 새로 붙이지 않음
+      const r = await api<{ version?: number; template?: string | null; photo?: string | null; skipped?: boolean; coverKept?: boolean; message?: string }>(`/api/marketing/contents/${id}/visual`, { body: { redraw: true } });
+      if (r.skipped || r.coverKept) toast.info(r.message ?? '쓸 수 있는 사진이 없어 다시 그리지 않았습니다'); // 321차: 글자뿐 표지는 새로 붙이지 않음
       else toast.ok(`새 틀로 다시 그렸습니다(v${r.version})${r.template ? ` — 틀: ${r.template}` : ''}`);
       onDone();
     }

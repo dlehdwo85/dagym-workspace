@@ -144,7 +144,9 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
   // #516 (c): 시안 없는 카드 [지금 만들기] = 서버가 브랜드 키트·자료실 사진으로 그려 새 버전(크레딧 0) → 승인 대기
   async function makeNow(redraw = false) {
     setMaking(true);
-    try { const r = await api<{ version: number; photo: string | null; template?: string | null }>(`/api/marketing/contents/${c.id}/visual`, { body: redraw ? { redraw: true } : {} });
+    try { const r = await api<{ version?: number; photo?: string | null; template?: string | null; skipped?: boolean; coverKept?: boolean; message?: string }>(`/api/marketing/contents/${c.id}/visual`, { body: redraw ? { redraw: true } : {} });
+      // 로컬 12/13: 건너뛴 까닭(쓸 사진 없음)을 알림으로 — 예전엔 'v undefined' 성공 알림이거나 아무것도 안 보임
+      if (r.skipped || r.coverKept) { toast.info(r.message ?? '쓸 수 있는 사진이 없어 다시 그리지 않았습니다'); onDone(); return; }
       toast.ok(`시안을 ${redraw ? '다시 ' : ''}그려 붙였습니다(v${r.version}) — ${[r.template ? `틀: ${r.template}` : '', r.photo ? `사진: ${r.photo}` : '브랜드 색 바탕'].filter(Boolean).join(' · ')}`); onDone(); }
     catch (e: any) { toast.error(e.message); }
     finally { setMaking(false); }

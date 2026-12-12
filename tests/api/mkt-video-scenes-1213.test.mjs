@@ -16,9 +16,13 @@ test('자막 기능 낱말 ↔ 화면 캡처: 맞는 캡처만 그 줄에 · 없
   assert.deepEqual(out2, [{ photo: 0 }]);
   assert.deepEqual(S.assignScenes(['홍보 시안은 AI가 먼저 써 둡니다'], [{ id: 'lib', text: '자료실 파일 목록' }], 0), [null], '맞는 소재가 없으면 그래픽 카드');
   assert.deepEqual(S.topicsOf('출입 명단, 아직 손으로 지우세요?'), ['출입']);
+  // 로컬 12/13(워크인 쇼츠 v4): 회의록 화면의 '3D 시안 리뷰'가 '홍보 시안' 자막·'시안, 승인함' 자막에 붙던 것 — 회의 화면이라 건너뜀
+  const meet = [{ id: 'meet', text: '회의록 — 판교 카페 3D 시안 리뷰' }];
+  assert.deepEqual(S.assignScenes(['홍보 시안은 AI가 먼저 써 둡니다', '키트 등록, 시안, 승인함, 게시 순서면 끝'], meet, 0), [null, null]);
+  assert.deepEqual(S.assignScenes(['회의록은 자동으로 남습니다'], meet, 0), [{ cap: 'meet' }]);
 });
 
-test('기능 낱말 없는 줄: 캡처·실사 번갈아 · 소재가 모자라면 글자 카드를 고르게 섞음(뒤에 몰리지 않게)', () => {
+test('기능 낱말 없는 줄: 캡처 먼저, 다 쓰면 실사 · 소재가 모자라면 글자 카드를 고르게 섞음(뒤에 몰리지 않게)', () => {
   const lines = ['하루가 바쁘신가요', '한 번에 끝납니다', '손이 덜 갑니다', '실수가 줄어듭니다', '시간이 남습니다', '팀이 편해집니다'];
   const out = S.assignScenes(lines, [{ id: 'a', text: 'x' }, { id: 'b', text: 'y' }], 1);
   const has = out.map((m) => !!m);

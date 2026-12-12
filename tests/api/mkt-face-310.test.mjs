@@ -257,6 +257,19 @@ test('⑦ 표지: 사람 없는 사진 먼저 · 쓸 사진이 없으면 목록�
   assert.equal(ra.quality.visual.photoId ?? ra.quality.visual.photoIds?.[0], door, '지금 표지 그대로'); assert.ok(!ra.quality.visual.plain);
   assert.equal(ra.status, 'pending');
   assert.equal((await sql`select count(*)::int n from library_files where folder like '마케팅/자동 시안%' and deleted_at is null and meta->>'contentId' = ${a}`)[0].n, (await sql`select count(*)::int n from library_files where folder like '마케팅/자동 시안%' and meta->>'contentId' = ${a}`)[0].n - 1, '안 붙인 그림은 지움');
+  // 로컬 12/13(다짐 체크리스트 65114d02): 표지는 건너뛰어도 고칠 글 장(빈 '1.'·'2.')이 있으면 표지 그대로 + 글 장만 고친 새 판 · 까닭은 안내로
+  const pg = ra.quality.pages; const t = pg.findIndex((p) => p.role !== 'cta');
+  assert.ok(t >= 0, JSON.stringify(pg.map((p) => p.role)));
+  pg[t] = { ...pg[t], body: '1.\n입구 옆 안내 데스크\n2.' };
+  await sql`update mkt_contents set quality = jsonb_set(quality, '{pages}', ${sql.json(pg)}::jsonb) where id = ${a}`;
+  const rk = await ctx.owner.ok('POST', `/api/marketing/contents/${a}/visual`, { redraw: true });
+  assert.equal(rk.coverKept, true, JSON.stringify(rk)); assert.match(rk.message, /표지는 그대로 두고, 글 장만/);
+  const rb = await cur(a);
+  assert.equal(rb.current_version, ra.current_version + 1, '새 판');
+  assert.equal(String(rb.media_ids[0]), String(ra.media_ids[0]), '표지 파일 그대로');
+  assert.equal(rb.quality.pages[t].body, '1. 입구 옆 안내 데스크', '번호 줄 + 내용 줄 = 한 줄, 끝 빈 번호는 뺌');
+  assert.notEqual(String(rb.media_ids[t + 1]), String(ra.media_ids[t + 1]), '그 장은 다시 그림');
+  assert.ok(!rb.quality.visual.plain, '표지 표시도 그대로');
 });
 
 // #258(데스크톱 12/08 b46e6add·1cd10c3b): 예전 규칙으로 2장(표지 + 검정 행동 장)이 된 피드 — 표지에 쓸 사진이 없어도 [다시 그리기]가 '건너뜀'으로 끝나지 않고
