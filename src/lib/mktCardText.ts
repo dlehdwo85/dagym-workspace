@@ -23,6 +23,8 @@ export function splitSentences(s: string): string[] {
 /** 문장 끝(마침표·물음표 등) 또는 서술 어미로 끝나는 줄 — 아니면 명사 조각('본사 5개 전문 부서 관리') */
 const ENDED = /[.?!…。]["'”’)]*$|(?:다|요|죠|까|네|니다|세요|시오|어요|아요)["'”’)]*$/;
 export const isFragment = (s: string) => !ENDED.test(s.trim());
+/** 다음 줄로 이어지는 끝말(조사·연결 어미) — 명사로 흔히 끝나는 '고·서·도·과·가' 한 글자는 뺌 */
+export const GOES_ON = /(?:는|은|으로|로|를|을|에|에서|에게|며|면|지만|는데|은데|해서|아서|어서|라서|니까|려고|하고|되고|있고|없고|않고|이고|부터|까지|처럼|보다)[,]?$/;
 export type QuotePlan = { list: boolean; lead: string; items: string[] };
 /** 말풍선 장 본문 → 목록이면 (앞 문장 + 번호 칸들), 아니면 문장 그대로 한 덩어리
  * #274 (b)(데스크톱 12/09 ed03ae42 4장: 줄 셋이 구두점 없이 '…8단계 본사 5개 전문 부서 관리 본사 운영 담당 매주 점검' 한 문단): 줄마다 짧은 명사 조각이면 목록으로,
@@ -61,7 +63,8 @@ export function quotePlan(body: string, max = 4): QuotePlan {
   const items = ss.filter(isItem).map((s) => s.replace(ITEM_MARK, '').trim());
   if (items.length >= 2) return { list: true, lead: ss.filter((s) => !isItem(s)).join(' ').trim(), items: items.slice(0, max) };
   if (ss.length >= 2 && ss.length <= max && ss.every((x) => isFragment(x) && [...x].length <= 32)) return { list: true, lead: '', items: ss };
-  return { list: false, lead: (ss.length >= 2 ? ss.map((x) => (isFragment(x) ? `${x}.` : x)) : ss).join(' ').trim(), items: [] };
+  // 로컬 12/13 4차(다짐 65114d02 v2 2장 '시설 사진과 인력 소개로는. / 운영 이후…'): 줄이 이어지는 말(는·은·로·를·에·면·지만·하고…)로 끝나면 마침표 없이 다음 줄과 이음
+  return { list: false, lead: (ss.length >= 2 ? ss.map((x, i) => (isFragment(x) && !(i < ss.length - 1 && GOES_ON.test(x)) ? `${x}.` : x)) : ss).join(' ').trim(), items: [] };
 }
 
 /** #274 (a)(데스크톱 12/09 3장 제목 '이 네 가지를 물으세요'인데 목록 3개): 제목의 개수 말(두~다섯 가지·n가지·n개)을 실제 칸 수로 */

@@ -38,4 +38,8 @@ test('마케팅 운영 12/13 2차 ④: 옛 장 글 고치기 — 번호만 남�
   assert.equal(T.brokenBody('가격은 3.5만 원입니다'), false); assert.equal(T.brokenBody('1. 시설 점검 2. 강사 교체'), false);
   assert.equal(T.tidyBody('계약 전 이것만 확인하세요 1. 2.', post), '계약 전 이것만 확인하세요\n1. 시설 점검은 누가 얼마나 자주 오나요?\n2. 강사 교체 때 공백 없이 이어지나요?\n3. 매달 운영 보고서를 받나요?');
   assert.equal(T.tidyBody('1\n시설 점검 주기', post), '1. 시설 점검 주기');
+  // 로컬 12/13 4차: 줄바꿈 자리에 마침표가 붙어 문장이 끊기던 것
+  const q = T.quotePlan('시설 사진과 인력 소개로는\n운영 이후 차이가 안 보입니다');
+  assert.equal(q.lead, '시설 사진과 인력 소개로는 운영 이후 차이가 안 보입니다');
+  assert.equal(T.quotePlan('본사 5개 전문 부서 관리\n본사 운영 담당이 매주 현장을 점검합니다').lead, '본사 5개 전문 부서 관리. 본사 운영 담당이 매주 현장을 점검합니다', '명사 조각은 예전처럼 마침표');
 });
