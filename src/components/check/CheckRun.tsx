@@ -9,6 +9,7 @@ import { api, useApi } from '@/components/client';
 import { useMultiSite, useSession, useTerms } from '@/components/session';
 import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Skeleton, askConfirm, cx, inputCls, toast } from '@/components/ui';
 import { shrinkImage } from '@/components/shrink';
+import { BackBar } from '@/components/BackBar';
 import { DropZone } from '@/components/upload';
 import { FOLLOWUP_TAG } from '@/lib/check/tags';
 
@@ -185,6 +186,8 @@ export function RoundScreen({ id }: { id: string }) {
   const r = data.round; const mineOpen = !r.endedAt && r.checkerId === sess.user.id; const adhoc = r.kind === 'adhoc';
   return (
     <div className="mx-auto max-w-2xl pb-24" data-testid="check-round">
+      {/* #203(대표 12/05): 사이드바에 없는 하위 화면 — '← 이전 화면' + 점검 › 이 회차 */}
+      <BackBar fallback="/check?tab=run" crumbs={[{ label: '점검', href: '/check?tab=run' }, { label: `${r.orgUnitName} 점검` }]} />
       <PageHeader title={`${r.orgUnitName} 점검`} sub={`${r.courseName ?? r.kindLabel + ' 점검'} · ${r.endedAt ? '끝낸 점검' : `${data.done}${adhoc ? '' : `/${data.total}`}개 적음`}${r.checkerName ? ` · ${r.checkerName}` : ''}`} icon={ClipboardCheck} />
       <div className="mb-3 flex gap-1.5 text-xs" data-testid="check-round-count">
         <span className="rounded-full bg-green-100 px-2 py-0.5 font-medium text-green-800">양호 {data.count.ok}</span><span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800">보완 필요 {data.count.fix}</span><span className="rounded-full bg-slate-100 px-2 py-0.5 text-ink-2">해당 없음 {data.count.na}</span>
@@ -200,6 +203,8 @@ export function RoundScreen({ id }: { id: string }) {
       </div>
       {mineOpen && (
         <div data-dock-hide className="fixed inset-x-0 bottom-[calc(var(--sab)+64px)] z-30 px-3 sm:bottom-4"><div className="mx-auto flex max-w-2xl justify-end">
+          {/* #203: 항목마다 바로 저장되므로 나가도 적은 것은 남음 — 끝내기 전에 잠시 나갈 때 */}
+          <Button variant="secondary" className="mr-2 h-11 px-4 shadow-pop" onClick={() => { toast.ok('적은 내용은 저장돼 있습니다 — 점검 목록에서 이어서 하세요'); router.push('/check?tab=run'); }} data-testid="check-round-leave">저장하고 나가기</Button>
           <Button className="h-11 px-5 shadow-pop" disabled={!data.done} onClick={() => setFinish(true)} data-testid="check-finish-open">점검 끝내기</Button></div></div>
       )}
       {finish && <FinishSheet data={data} onClose={() => setFinish(false)} onDone={() => router.push('/check?tab=run')} />}

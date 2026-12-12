@@ -41,6 +41,13 @@ export async function checkRun({ owner, ctx, BASE, SHOTS }) {
   await owner.waitForFunction(() => /보완 필요 1/.test(document.querySelector('[data-testid=check-round-count]')?.textContent ?? ''));
   await fit('점검 화면');
   await owner.screenshot({ path: `${SHOTS}/check-round-mobile.png` });
+  // #203: 하위 화면 '← 이전 화면' + 경로 · [저장하고 나가기] → 점검 목록 → 다시 열면 적은 것 그대로
+  assert.match(await owner.getByTestId('back-bar').innerText(), /점검/);
+  const roundUrl = owner.url();
+  await owner.getByTestId('check-round-leave').click();
+  await owner.waitForURL(/\/check\?tab=run/);
+  await owner.goto(roundUrl);
+  await owner.waitForFunction(() => /보완 필요 1/.test(document.querySelector('[data-testid=check-round-count]')?.textContent ?? ''));
   // 끝내기: 담당자 지정 → 보완 요청 업무
   await owner.getByTestId('check-finish-open').click();
   const fin = owner.getByTestId('check-finish');
