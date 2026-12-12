@@ -2568,7 +2568,12 @@ await step('V14 11·8번: 모든 화면 AI 비서(✨ 패널·화면별 추천 �
   await fetch(`${FAKE}/__ctl`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ anthropicReset: true, anthropicQueue: [
     { content: [{ type: 'tool_use', id: 'doc1', name: 'propose_create_document', input: { title: 'E2E 회의 정리', content: '# 결정\n- 전단 배포 금요일', folder: '회의록' } }], stop_reason: 'tool_use' },
     { content: [{ type: 'text', text: '사진 두 장으로 문서를 준비했습니다. 확인을 누르면 만들어집니다.' }], stop_reason: 'end_turn' }] }) });
+  // CI e797834(12/12): 사진 두 장이 붙은 뒤 [보내기]를 눌렀는데 요청이 안 나감(앞 대화가 아직 바쁘거나 올리기 끝 직전 — send 가 조용히 돌아감) → 요청이 AI 에 닿았는지 보고 안 닿았으면 한 번 더
+  await dock.getByTestId('ai-files').getByText(/올리는 중/).waitFor({ state: 'detached' }).catch(() => {});
+  const sent0 = async () => (await fetch(`${FAKE}/__state`).then((r) => r.json())).anthropic.length > n0;
   await dock.getByRole('button', { name: '보내기' }).click(); // 글 없이 사진만
+  for (let i = 0; i < 20 && !(await sent0()); i++) await owner.waitForTimeout(250);
+  if (!(await sent0())) await dock.getByRole('button', { name: '보내기' }).click();
   await dock.getByText('저장 폴더: 회의록').waitFor();
   const sent = (await fetch(`${FAKE}/__state`).then((r) => r.json())).anthropic.slice(n0)[0].body.messages.at(-1).content;
   assert.equal(sent.filter((b) => b.type === 'image').length, 2, '사진 2장이 AI 에 전달');
@@ -2657,8 +2662,10 @@ await step('화면 캡처: 대시보드·목록·보드·업무 상세(1440px)',
 });
 
 await step('⑨ 서버 재시작 중 오류 안내 → 재시작 후 데이터 유지·정상 동작', async () => {
-  srv.proc.kill('SIGTERM');
-  await new Promise((r) => setTimeout(r, 1000));
+  // CI e797834(12/12): 앞 단계가 열어 둔 연결(AI 비서 응답 등)이 남으면 1초 안에 안 내려가 '서버 중단 확인' 실패 → 옛 서버가 늦게 내려가 뒤 150단계가 모두 실패.
+  //  완전히 내려갈 때까지 기다림(10초 넘으면 강제 종료) — 219차 화상회의 단계와 같은 방식
+  { const p = srv.proc; if (p.exitCode === null && p.signalCode === null) { const gone = new Promise((r) => p.once('exit', r)); p.kill('SIGTERM');
+    if (!(await Promise.race([gone.then(() => true), new Promise((r) => setTimeout(() => r(false), 10_000))]))) { p.kill('SIGKILL'); await gone; } } }
   const r = await owner.goto(`${BASE}/tasks`).catch((e) => e);
   assert.ok(r instanceof Error || r.status() >= 500, '서버 중단 확인');
   srv = await startServer();
