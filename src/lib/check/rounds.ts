@@ -18,6 +18,7 @@ import { notify } from '../notifications';
 import { addDays, todaySeoul } from '../time';
 import { tenantOf, type SessionUser } from '../types';
 import { CYCLES, METHODS } from './guide';
+import { EXTRA_STEP } from './roundCopy';
 import { itemPhotos } from './photos';
 
 const uuid = z.string().uuid();
@@ -178,6 +179,10 @@ export async function getRound(u: SessionUser, id: string) {
       const its = items.filter((x) => !x.place_type_ids.length);
       if (its.length) steps.push({ placeTypeId: null, name: '공간 없이 보는 항목', items: its.map((x) => view(x, null)) });
     }
+    // #203(대표 12/05): 코스에 없는 항목을 점검 중에 찾아서 더한 것 — 맨 아래 '점검 중 더한 항목' 묶음
+    const shown = new Set(steps.flatMap((s) => s.items.map((x) => `${x.id}:${s.placeTypeId ?? ''}`)));
+    const extra = results.filter((x) => byId.has(x.item_id) && !shown.has(`${x.item_id}:${x.place_type_id ?? ''}`)).map((x) => view(byId.get(x.item_id)!, x.place_type_id ?? null));
+    if (extra.length) steps.push({ placeTypeId: null, name: EXTRA_STEP, items: extra });
   } else {
     // 수시 점검: 적은 것만 한 묶음으로
     const its = results.map((x) => byId.get(x.item_id) && view(byId.get(x.item_id)!, x.place_type_id ?? null)).filter((x): x is ReturnType<typeof view> => !!x);
@@ -218,6 +223,22 @@ export async function saveResult(u: SessionUser, roundId: string, i: z.infer<typ
   const [row] = await sql<{ id: string }[]>`insert into chk_results (tenant, round_id, item_id, item_version, item_title, pass_criteria, place_type_id, verdict, memo, by_user)
     values (${t}, ${roundId}, ${it.id}, ${it.version}, ${it.title}, ${it.pass_criteria}, ${pt}, ${i.verdict}, ${i.memo ?? null}, ${u.id}) returning id`;
   return { id: row.id, verdict: i.verdict };
+}
+
+/** #203(대표 12/05 '항목 추가/빼기'): 적은 결과 빼기 — 점검이 끝나기 전, 점검자 본인만. 코스 항목은 '안 적음'으로 돌아가고, 더한 항목은 목록에서 빠짐(결과 사진도 함께) */
+export async function removeResult(u: SessionUser, roundId: string, resultId: string) {
+  await requireMenu(u, 'check_run', 'use');
+  if (!isUuid(resultId)) throw notFound();
+  const sql = db(); const t = tenantOf(u);
+  const r = await loadRound(u, roundId, sql);
+  if (r.ended_at) throw conflict('이미 끝낸 점검입니다');
+  if (r.checker_id !== u.id) throw conflict('점검을 시작한 사람만 고칠 수 있습니다');
+  return sql.begin(async (tx) => {
+    const [x] = await tx<{ id: string }[]>`delete from chk_results where id = ${resultId} and round_id = ${roundId} and tenant = ${t} returning id`;
+    if (!x) throw notFound();
+    await tx`delete from chk_photos where tenant = ${t} and owner_kind = 'result' and owner_id = ${resultId}`;
+    return { ok: true };
+  });
 }
 
 // ---------------- 끝내기 → 보완 요청 ----------------

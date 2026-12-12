@@ -13,6 +13,7 @@ import { shrinkImage } from '@/components/shrink';
 import { BackBar } from '@/components/BackBar';
 import { DropZone } from '@/components/upload';
 import { FOLLOWUP_TAG } from '@/lib/check/tags';
+import { EXTRA_STEP } from '@/lib/check/roundCopy';
 // #203: 회차 화면에서 항목·가이드 고치기 — 가이드 편집 창은 누를 때만 불러옴(CheckGuide 가 이 파일을 가져오므로 위에서 바로 가져오지 않음)
 const QuickItemEditor = dynamic(() => import('./CheckGuide').then((m) => m.QuickItemEditor), { ssr: false });
 
@@ -183,7 +184,7 @@ const VBTN: Record<string, string> = { ok: 'border-green-600 bg-green-600 text-w
 export function RoundScreen({ id }: { id: string }) {
   const sess = useSession(); const router = useRouter();
   const { data, error, reload } = useApi<Round>(`/api/check/rounds/${id}`);
-  const [finish, setFinish] = useState(false); const [editItem, setEditItem] = useState<string | null>(null);
+  const [finish, setFinish] = useState(false); const [editItem, setEditItem] = useState<string | null>(null); const [adding, setAdding] = useState(false);
   if (error) return <ErrorBox error={error} retry={reload} />;
   if (!data) return <Skeleton rows={8} />;
   const r = data.round; const mineOpen = !r.endedAt && r.checkerId === sess.user.id; const adhoc = r.kind === 'adhoc';
@@ -198,11 +199,14 @@ export function RoundScreen({ id }: { id: string }) {
         <span className="rounded-full bg-green-100 px-2 py-0.5 font-medium text-green-800">양호 {data.count.ok}</span><span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800">보완 필요 {data.count.fix}</span><span className="rounded-full bg-slate-100 px-2 py-0.5 text-ink-2">해당 없음 {data.count.na}</span>
       </div>
       {adhoc && mineOpen && <AdhocAdd roundId={id} onAdded={reload} />}
+      {/* #203(대표 12/05 '항목 추가/빼기'): 코스 점검 중에도 코스에 없는 항목을 찾아 더함 → 맨 아래 '점검 중 더한 항목' */}
+      {!adhoc && mineOpen && (adding ? <AdhocAdd roundId={id} onAdded={() => { reload(); setAdding(false); toast.ok('맨 아래 「점검 중 더한 항목」에 더했습니다'); }} />
+        : <button type="button" onClick={() => setAdding(true)} className="mb-3 inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline" data-testid="check-round-add-open"><Plus className="size-4" aria-hidden />코스에 없는 항목 더하기</button>)}
       <div className="space-y-3">
         {data.steps.map((s) => (
-          <section key={s.placeTypeId ?? 'general'} className={box} data-testid="check-step">
+          <section key={`${s.placeTypeId ?? 'general'}:${s.name}`} className={box} data-testid="check-step">
             <h2 className="flex items-center justify-between border-b border-line bg-slate-50 px-3 py-2 text-sm font-semibold">{s.name}<span className="text-xs font-normal text-ink-3">{s.items.filter((i) => i.result).length}/{s.items.length}</span></h2>
-            {!s.items.length ? <p className="p-3 text-sm text-ink-3">위에서 항목을 찾아 적어 주세요.</p> : <ul className="divide-y divide-line">{s.items.map((it) => <ItemCard key={it.id} roundId={id} placeTypeId={s.placeTypeId} it={it} data={data} editable={mineOpen} onSaved={reload} onEdit={guideEdit ? () => setEditItem(it.id) : undefined} />)}</ul>}
+            {!s.items.length ? <p className="p-3 text-sm text-ink-3">위에서 항목을 찾아 적어 주세요.</p> : <ul className="divide-y divide-line">{s.items.map((it) => <ItemCard key={it.id} roundId={id} placeTypeId={s.placeTypeId} it={it} data={data} editable={mineOpen} onSaved={reload} onEdit={guideEdit ? () => setEditItem(it.id) : undefined} extra={adhoc || s.name === EXTRA_STEP} />)}</ul>}
           </section>
         ))}
       </div>
@@ -239,7 +243,7 @@ function AdhocAdd({ roundId, onAdded }: { roundId: string; onAdded: () => void }
     </div>
   );
 }
-function ItemCard({ roundId, placeTypeId, it, data, editable, onSaved, onEdit }: { roundId: string; placeTypeId: string | null; it: RItem; data: Round; editable: boolean; onSaved: () => void; onEdit?: () => void }) {
+function ItemCard({ roundId, placeTypeId, it, data, editable, onSaved, onEdit, extra }: { roundId: string; placeTypeId: string | null; it: RItem; data: Round; editable: boolean; onSaved: () => void; onEdit?: () => void; extra?: boolean }) {
   const [more, setMore] = useState(false); const [memo, setMemo] = useState(it.result?.memo ?? ''); const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => setMemo(it.result?.memo ?? ''), [it.result?.memo]);
@@ -253,6 +257,13 @@ function ItemCard({ roundId, placeTypeId, it, data, editable, onSaved, onEdit }:
     setBusy(true);
     try { for (const raw of Array.from(files)) { const f = await shrinkImage(raw); await api(`/api/check/rounds/${roundId}/results/${it.result.id}/photos`, { body: { fileName: f.name || 'photo.jpg', mimeType: /^image\/(jpeg|png|webp)$/.test(f.type) ? f.type : 'image/jpeg', data: await fileData(f) } }); } onSaved(); }
     catch (e: any) { toast.error(e.message); } finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
+  }
+  // #203: 적은 것 빼기 — 코스 항목은 '안 적음'으로, 더한 항목은 목록에서 빠짐(사진·메모가 있으면 한 번 묻기)
+  async function clear() {
+    const res = it.result; if (!res) return;
+    if ((res.photos.length || res.memo) && !(await askConfirm(`${it.title}에 적은 ${res.photos.length ? '사진·' : ''}메모를 함께 지울까요?`, { title: extra ? '이 항목 빼기' : '적은 것 지우기', ok: extra ? '빼기' : '지우기', danger: true }))) return;
+    setBusy(true);
+    try { await api(`/api/check/rounds/${roundId}/results/${res.id}`, { method: 'DELETE' }); onSaved(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
   const v = it.result?.verdict;
   return (
@@ -287,6 +298,7 @@ function ItemCard({ roundId, placeTypeId, it, data, editable, onSaved, onEdit }:
             {it.result.photos.map((p) => <a key={p.id} href={`/api/check/photos/${p.id}`} target="_blank" rel="noreferrer"><img src={`/api/check/photos/${p.id}`} alt={`${it.title} 점검 사진`} className="size-14 rounded-input border border-line object-cover" loading="lazy" data-testid="check-round-photo" /></a>)}
             {editable && it.result.photos.length < 6 && (<><input ref={fileRef} type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={(e) => addPhoto(e.target.files)} data-testid="check-round-photo-input" />
               <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className="inline-flex h-9 items-center gap-1 rounded-input border border-line px-2.5 text-xs font-medium text-ink-2 hover:bg-slate-50">{busy ? <Loader2 className="size-3.5 animate-spin" /> : <Camera className="size-3.5" />}사진</button></>)}
+            {editable && <button type="button" disabled={busy} onClick={clear} className="ml-auto inline-flex h-9 items-center px-1.5 text-xs text-ink-3 hover:text-red-700 hover:underline" data-testid="check-round-result-clear">{extra ? '이 항목 빼기' : '적은 것 지우기'}</button>}
           </div>
         </div>
       )}

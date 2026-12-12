@@ -58,6 +58,14 @@ export async function checkRun({ owner, ctx, BASE, SHOTS }) {
   await owner.waitForURL(/\/check\?tab=run/);
   await owner.goto(roundUrl);
   await owner.waitForFunction(() => /보완 필요 1/.test(document.querySelector('[data-testid=check-round-count]')?.textContent ?? ''));
+  // #203: 적은 것 지우기(코스 항목은 안 적음으로) → 다시 양호 · 코스 점검에도 [코스에 없는 항목 더하기] 칸
+  const door2 = owner.getByTestId('check-round-item').filter({ hasText: '출입구 바닥' }).first();
+  await door2.getByTestId('check-round-result-clear').click();
+  await owner.waitForFunction(() => /양호 0/.test(document.querySelector('[data-testid=check-round-count]')?.textContent ?? ''));
+  await door2.getByTestId('check-verdict-ok').click();
+  await owner.waitForFunction(() => /양호 1/.test(document.querySelector('[data-testid=check-round-count]')?.textContent ?? ''));
+  await owner.getByTestId('check-round-add-open').click();
+  await owner.getByTestId('check-adhoc-search').waitFor();
   // 끝내기: 담당자 지정 → 보완 요청 업무
   await owner.getByTestId('check-finish-open').click();
   const fin = owner.getByTestId('check-finish');
