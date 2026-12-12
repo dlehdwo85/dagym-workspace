@@ -187,7 +187,7 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
   const d = c.last_decision;
   const req = c.revision?.request ?? c.reapprove_comment ?? null; const from = c.revision?.from ?? c.reapprove_from ?? null; // #545
   return (
-    <article className={cx('rounded-card border bg-white p-3 text-sm shadow-card', late ? 'border-2 border-red-500' : 'border-line')} data-testid="approval-card" data-late={late || undefined}>
+    <article className="rounded-card border border-line bg-white p-3 text-sm shadow-card" data-testid="approval-card" data-late={late || undefined}>
       <div className="flex flex-wrap items-center gap-1.5">
         <BrandChip name={c.brand} color={c.brand_color} />
         <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-800" data-testid="mkt-channel-label">{channelLabel(c.channel, c.kind)}</span>
@@ -209,8 +209,9 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
         {done && <span className="ml-auto text-xs font-semibold text-emerald-700" data-testid="approval-done">{done}</span>}
       </div>
       <button type="button" onClick={onOpen} className="mt-1 block text-left font-semibold hover:underline" data-testid="mkt-row">{c.title}</button>
-      <p className="text-xs text-ink-2">{whenLabel(c.scheduled_at)} 게시{c.deadline && !['published'].includes(c.status) && <> · <span className={late ? 'font-bold text-red-600' : ''} data-testid="mkt-deadline">{late ? '게시일 지남 — 승인하면 가장 가까운 빈 게시 칸으로' : deadlineLabel(c.deadline, c.scheduled_at)}</span></>}</p>
-      {late && ['pending', 'changes'].includes(c.status) && <p className="mt-1 rounded-input border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-medium text-red-800" data-testid="approval-late-band">게시일 지남(원래 {whenLabel(c.scheduled_at)}) — {c.status === 'pending' ? '승인하면 가장 가까운 빈 게시 칸으로 옮겨 게시합니다' : '수정본이 올라오면 가장 가까운 빈 게시 칸으로 옮깁니다'}</p>}
+      {/* 디자인 검수 12/13: '게시일 지남'은 한 번만 — 아래 한 줄(approval-late-band)이 있으면 머리줄에는 다시 적지 않음 */}
+      <p className="text-xs text-ink-2">{whenLabel(c.scheduled_at)} 게시{c.deadline && !['published'].includes(c.status) && !(late && ['pending', 'changes'].includes(c.status)) && <> · <span className={late ? 'font-bold text-red-600' : ''} data-testid="mkt-deadline">{late ? '게시일 지남 — 승인하면 가장 가까운 빈 게시 칸으로' : deadlineLabel(c.deadline, c.scheduled_at)}</span></>}</p>
+      {late && ['pending', 'changes'].includes(c.status) && <p className="mt-1 text-xs font-medium text-red-700" data-testid="approval-late-band">게시일 지남(원래 {whenLabel(c.scheduled_at)}) — {c.status === 'pending' ? '승인하면 가장 가까운 빈 게시 칸으로 옮겨 게시합니다' : '수정본이 올라오면 가장 가까운 빈 게시 칸으로 옮깁니다'}</p>}
       {regenAsk && <div className="mt-1 rounded-input border border-amber-300 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-900" data-testid="approval-regen-ask">
         <p className="font-semibold">{c.production!.kind === 'regen_video' ? '영상' : 'AI 이미지'} 다시 만들기 — 승인해야 제작합니다</p>
         {c.production!.reason && <p className="mt-0.5" data-testid="approval-regen-reason">{c.production!.reason}</p>}
@@ -274,8 +275,11 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
       {d && d.version === c.current_version && <p className="mt-1 text-[11px] text-ink-3" data-testid="mkt-decision-line">{({ approve: '승인', changes: '수정 요청', hold: '보류' } as Record<string, string>)[d.decision] ?? d.decision} · {kst(d.at, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })} KST{d.by ? ` · ${d.by}` : ''}{d.comment ? ` · 메모: ${d.comment}` : ''}{c.published_url ? <> · <a href={c.published_url} target="_blank" rel="noopener" className="underline">게시물 열기</a></> : null}</p>}
       {canAct && (mode === 'idle' ? (
         <div className="mt-2 flex flex-wrap gap-2">
-          {c.status !== 'approved' && !noVisual && <Button size="sm" onClick={() => decide('approve')} data-testid="card-approve">{c.reapprove_from ? `수정본 v${c.current_version} 승인` : '승인'}</Button>}
-          <Button size="sm" variant="secondary" onClick={() => setMode('changes')} data-testid="card-changes">{c.status === 'approved' ? '게시 전 수정 요청' : '수정 요청'}</Button>
+          {/* 디자인 검수 12/13: 휴대폰은 [승인]·[수정 요청]을 카드 맨 아래 전체 폭 두 칸(44px), sm 이상은 전과 같음 */}
+          <div className={cx('order-last grid w-full gap-2 sm:order-none sm:flex sm:w-auto', c.status !== 'approved' && !noVisual ? 'grid-cols-2' : 'grid-cols-1')}>
+          {c.status !== 'approved' && !noVisual && <Button size="sm" className="h-11 w-full sm:h-8 sm:w-auto" onClick={() => decide('approve')} data-testid="card-approve">{c.reapprove_from ? `수정본 v${c.current_version} 승인` : '승인'}</Button>}
+          <Button size="sm" variant="secondary" className="h-11 w-full sm:h-8 sm:w-auto" onClick={() => setMode('changes')} data-testid="card-changes">{c.status === 'approved' ? '게시 전 수정 요청' : '수정 요청'}</Button>
+          </div>
           {/* #516 후속: 서버가 그린 시안이 어색하면(바탕 글자 겹침 등) 브랜드 색 바탕으로 무료로 다시 그림(블로그는 대표 이미지만) */}
           {!simple && c.status !== 'approved' && media.length > 0 && c.quality?.visual?.by === 'server' && drawable && <Button size="sm" variant="secondary" onClick={() => makeNow(true)} disabled={making} data-testid="card-redraw">{making ? '그리는 중…' : c.brand_templates ? '다른 틀로 다시 그리기' : '브랜드 색으로 다시 그리기'}</Button>}
           {!simple && admin && c.status !== 'approved' && media.length > 0 && c.quality?.visual?.by === 'server' && drawable && rt?.status !== 'running' && <span className="inline-flex items-center gap-1">

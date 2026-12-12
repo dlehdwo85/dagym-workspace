@@ -56,7 +56,7 @@ export function Ops() {
     <div className="mx-auto max-w-5xl space-y-4" data-testid="mkt-ops">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-xl font-bold" style={{ color: C }}>운영 계획 <span className="text-sm font-normal text-ink-2">AI 마케터</span></h1>
-        <Link href="/s/marketing/team" className="text-xs text-ink-2 underline" data-testid="ops-team-link">AI 마케팅팀(역할·일정·기억)</Link>
+        <Link href="/s/marketing/team" className="inline-flex min-h-10 items-center text-xs text-ink-2 underline sm:min-h-0" data-testid="ops-team-link">AI 마케팅팀(역할·일정·기억)</Link>
         <select className={cx(inputCls, 'h-8 w-auto py-0 text-sm')} value={data?.month ?? ''} onChange={(e) => setMonth(e.target.value)} aria-label="달" data-testid="ops-month">{(data?.months ?? []).map((m) => <option key={m} value={m}>{mk(m)}</option>)}</select>
         {data?.canEdit && <Button size="sm" variant="secondary" className="ml-auto" onClick={weekly} disabled={busy} data-testid="ops-weekly">주간 제안 만들기</Button>}
         {data?.canEdit && <Button size="sm" onClick={propose} disabled={busy} data-testid="ops-propose">AI 마케터 제안 받기</Button>}
@@ -113,16 +113,22 @@ export function ProposalCard({ p, kinds, canEdit, onChange }: { p: Proposal; kin
     try { const r = await api<{ revised?: { version: number } | null }>(`/api/marketing/ops/proposals/${p.id}`, { method: 'PATCH', body }); toast.ok(r?.revised ? `수정을 요청했습니다 — AI 가 사유를 반영한 v${r.revised.version} 를 다시 올렸습니다` : msg); setReject(false); onChange(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
   const ex = p.executed ?? {};
+  // 휴대폰(sm 미만)은 긴 상자(제안 조치·근거)를 '자세히'로 접음 — 제목·요약·배지·승인 단추는 그대로
+  const [more, setMore] = useState(() => typeof window === 'undefined' || window.matchMedia('(min-width: 640px)').matches);
+  const hasMore = !!(p.body?.items?.length || p.body?.rationale);
   return (
     <article className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="ops-card" data-kind={p.kind} data-status={p.status}>
       <div className="flex flex-wrap items-center gap-1.5 text-[11px]"><span className="rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-800" data-testid="ops-card-kind">{kinds[p.kind] ?? p.kind}</span>{(p.version ?? 1) > 1 && <span className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800" data-testid="ops-card-version">v{p.version} 반려 반영</span>}
         <span className={cx('rounded-full px-2 py-0.5 font-semibold', sc)} data-testid="ops-card-status">{sl}</span>{!!p.same && <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-ink-2" data-testid="ops-card-same" title="같은 알림이 여러 번 올라와 가장 최근 것 하나만 보입니다 — 결정하면 묶인 카드도 함께 닫힙니다">같은 알림 {p.same + 1}건 묶음</span>}<span className="text-ink-3">{p.source === 'ai' ? 'AI 마케터' : p.source === 'template' ? '기본 카드(AI 없이)' : '직접'} · {fmtDateTime(p.created_at)}</span></div>
       <h3 className="mt-1.5 text-sm font-bold" data-testid="ops-card-title">{p.title}</h3>
       <p className="mt-1 text-sm text-ink-1">{p.summary}</p>
-      <ul className="mt-2 space-y-1.5 text-xs">{(p.body?.items ?? []).map((it, i) => <li key={i} className="rounded-input border border-line p-2"><b>{it.title}</b> <span className="text-ink-2">{it.detail}</span>
+      {hasMore && <details className="mt-2" open={more} onToggle={(e) => setMore((e.currentTarget as HTMLDetailsElement).open)} data-testid="ops-card-more">
+        <summary className="inline-flex min-h-10 cursor-pointer items-center text-xs font-medium text-ink-2 underline sm:hidden">{more ? '접기' : `자세히${p.body?.items?.length ? ` · 제안 ${p.body.items.length}개` : ''}${p.body?.rationale ? ' · 근거' : ''}`}</summary>
+      <ul className="space-y-1.5 text-xs">{(p.body?.items ?? []).map((it, i) => <li key={i} className="rounded-input border border-line p-2"><b>{it.title}</b> <span className="text-ink-2">{it.detail}</span>
         <div className="mt-0.5 text-[11px] text-ink-3">{it.expected ? `기대: ${it.expected}` : ''}{it.cost ? ` · 비용: ${it.cost}` : ''}</div></li>)}</ul>
-      {p.body?.link && <a href={p.body.link} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 rounded-input border border-brand-300 bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-800" data-testid="ops-card-link">충전 페이지 열기 ↗</a>}
       {p.body?.rationale && <p className="mt-2 rounded-input bg-brand-50/50 px-2.5 py-1.5 text-[11px] text-ink-2" data-testid="ops-card-why"><b className="text-brand-800">근거</b> {p.body.rationale}</p>}
+      </details>}
+      {p.body?.link && <a href={p.body.link} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-10 items-center gap-1 rounded-input border border-brand-300 bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-800 sm:min-h-0" data-testid="ops-card-link">충전 페이지 열기 ↗</a>}
       {p.revision_note && <p className="mt-2 rounded-input border border-amber-200 bg-amber-50/50 px-2.5 py-1.5 text-[11px] text-ink-2" data-testid="ops-card-revision"><b className="text-amber-800">수정 요청 사유 → 반영한 점</b> {p.revision_note}</p>}
       {p.decision_note && <p className="mt-1 text-[11px] text-ink-2">결정 메모: {p.decision_note}</p>}
       {p.status !== 'pending' && p.decided_by_name && <p className="mt-1 text-[11px] text-ink-3">{p.decided_by_name} · {p.decided_at ? fmtDateTime(p.decided_at) : ''}{ex.briefs?.length ? ` · 제작의뢰 ${ex.briefs.length}건` : ''}{ex.tasks?.length ? ` · 업무 ${ex.tasks.length}건` : ''}</p>}

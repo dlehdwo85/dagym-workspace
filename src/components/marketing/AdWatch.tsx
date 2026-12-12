@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { api, useApi } from '@/components/client';
 import { Button, ErrorBox, Skeleton, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
+import { ScrollX } from './ScrollX';
 
 const won = (n: number) => `${Math.round(n).toLocaleString('ko-KR')}원`;
 type Finding = { kind: 'kw_bid_down' | 'kw_pause' | 'brand_day' | 'cap' | 'brand_under' | 'camp_no_lead'; title: string; detail: string };
@@ -107,23 +108,23 @@ export function AdWatch() {
         {live.caveat && (live.counts.bidDown + live.counts.pause + (live.counts.campNoLead ?? 0) > 0) && <p className="mt-1 text-[11px] text-amber-800" data-testid="ad-watch-caveat">{live.caveat}</p>}
       </div>
 
-      {live.brands.some((b) => b.plan || b.mtd) && <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[420px] text-xs" data-testid="ad-watch-brands">
-        <thead><tr className="text-left text-ink-3"><th className="py-1 font-medium">사업</th><th className="py-1 text-right font-medium">어제</th><th className="py-1 text-right font-medium">하루 계획</th><th className="py-1 text-right font-medium">이번 달</th><th className="py-1 text-right font-medium">월 계획</th></tr></thead>
+      {live.brands.some((b) => b.plan || b.mtd) && <div className="mt-3"><ScrollX><table className="w-full min-w-[420px] text-xs" data-testid="ad-watch-brands">
+        <thead><tr className="text-left text-ink-3"><th className="sticky left-0 z-[1] bg-white py-1 pr-2 font-medium">사업</th><th className="py-1 text-right font-medium">어제</th><th className="py-1 text-right font-medium">하루 계획</th><th className="py-1 text-right font-medium">이번 달</th><th className="py-1 text-right font-medium">월 계획</th></tr></thead>
         <tbody>{live.brands.filter((b) => b.plan || b.mtd).map((b) => <tr key={b.brandId} className="border-t border-line">
-          <td className="py-1">{b.name}</td><td className={cx('py-1 text-right', b.dailyPlan && b.yesterday > b.dailyPlan * s.dayRatio && 'font-semibold text-amber-800')}>{won(b.yesterday)}</td>
+          <td className="sticky left-0 z-[1] bg-white py-1 pr-2">{b.name}</td><td className={cx('py-1 text-right', b.dailyPlan && b.yesterday > b.dailyPlan * s.dayRatio && 'font-semibold text-amber-800')}>{won(b.yesterday)}</td>
           <td className="py-1 text-right text-ink-2">{b.dailyPlan ? won(b.dailyPlan) : '-'}</td><td className="py-1 text-right">{won(b.mtd)}</td>
-          <td className="py-1 text-right text-ink-2">{b.plan ? `${won(b.plan)} (${b.planPct}%)` : '계획 없음'}</td></tr>)}</tbody></table>
+          <td className="py-1 text-right text-ink-2">{b.plan ? `${won(b.plan)} (${b.planPct}%)` : '계획 없음'}</td></tr>)}</tbody></table></ScrollX>
         {live.cap && <p className="mt-1 text-[11px] text-ink-3">회사 이번 달 {won(live.cap.spend)} / 상한 {won(live.cap.cap)} ({live.cap.pct}%) · 이번 달 {live.cap.elapsedPct}% 지남{live.unbranded.mtd ? ` · 사업이 정해지지 않은 광고비 ${won(live.unbranded.mtd)}` : ''}</p>}
       </div>}
 
       <div className="mt-3">
         <h3 className="text-xs font-semibold">지난 주간 보고{W ? ` (${W.from.slice(5).replace('-', '/')}~${W.to.slice(5).replace('-', '/')} · ${fmtDateTime(W.at)} 보냄)` : ''}</h3>
-        {W ? <div className="mt-1 overflow-x-auto"><table className="w-full min-w-[520px] text-xs" data-testid="ad-watch-weekly">
-          <thead><tr className="text-left text-ink-3"><th className="py-1 font-medium">사업</th><th className="py-1 text-right font-medium">광고비</th><th className="py-1 text-right font-medium">클릭</th><th className="py-1 text-right font-medium">문의·신청</th><th className="py-1 text-right font-medium">전환당 비용</th><th className="py-1 text-right font-medium">이번 달 / 계획</th></tr></thead>
+        {W ? <div className="mt-1"><ScrollX><table className="w-full min-w-[520px] text-xs" data-testid="ad-watch-weekly">
+          <thead><tr className="text-left text-ink-3"><th className="sticky left-0 z-[1] bg-white py-1 pr-2 font-medium">사업</th><th className="py-1 text-right font-medium">광고비</th><th className="py-1 text-right font-medium">클릭</th><th className="py-1 text-right font-medium">문의·신청</th><th className="py-1 text-right font-medium">전환당 비용</th><th className="py-1 text-right font-medium">이번 달 / 계획</th></tr></thead>
           <tbody>{[...W.rows, { ...W.total, brandId: 'total', name: '합계' }].map((r) => <tr key={r.brandId ?? 'none'} className={cx('border-t border-line', r.brandId === 'total' && 'font-semibold')}>
-            <td className="py-1">{r.name}</td><td className="py-1 text-right">{won(r.cost)}</td><td className="py-1 text-right">{r.clicks.toLocaleString('ko-KR')}</td>
+            <td className="sticky left-0 z-[1] bg-white py-1 pr-2">{r.name}</td><td className="py-1 text-right">{won(r.cost)}</td><td className="py-1 text-right">{r.clicks.toLocaleString('ko-KR')}</td>
             <td className="py-1 text-right" title={`전화 ${r.calls} · 문의 ${r.inquiries}${r.signups ? ` · 체험 신청 ${r.signups}` : ''}`}>{r.leads}</td><td className="py-1 text-right">{r.cpa ? won(r.cpa) : '-'}</td>
-            <td className="py-1 text-right text-ink-2">{r.plan ? `${won(r.mtd)} / ${won(r.plan)} (${r.planPct}%)` : `${won(r.mtd)} / -`}</td></tr>)}</tbody></table>
+            <td className="py-1 text-right text-ink-2">{r.plan ? `${won(r.mtd)} / ${won(r.plan)} (${r.planPct}%)` : `${won(r.mtd)} / -`}</td></tr>)}</tbody></table></ScrollX>
           <p className="mt-1 text-[11px] text-ink-3">문의 = 전화 기록 + 홈페이지 문의, 신청 = 워크인 체험 신청. 보낸 때 이번 달 {W.pacePct}% 지남.</p></div>
           : <p className="mt-1 text-xs text-ink-3">아직 보낸 주간 보고가 없습니다. 월요일 9시 뒤에 지난주 표가 갑니다.</p>}
       </div>

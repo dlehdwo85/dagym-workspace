@@ -205,7 +205,7 @@ function BriefCard({ b, view, onChange }: { b: Brief; view: View; onChange: () =
         <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] text-brand-800">{spec?.label ?? b.kind} · {view.purposes[b.purpose] ?? b.purpose}</span>
         <ModeChip mode={b.mode} />
         {b.result?.provider === 'reuse' && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800" data-testid="studio-reuse-chip">기존 영상 다시 합성</span>}
-        <b className="min-w-0 flex-1 truncate">{b.message}</b>
+        <b className="line-clamp-2 min-w-0 basis-full break-words sm:flex-1 sm:basis-auto" title={b.message}>{b.message}</b>
         <span className="text-[11px] text-ink-3">{b.created_by_name ?? ''} · {fmtDateTime(b.created_at)}{b.quantity > 1 ? ` · ${b.quantity}장` : ''}{b.due_date ? ` · 마감 ${b.due_date}` : ''}{Number(b.est_credits) ? ` · 예상 ${view.pricing === 'usd' && view.models.find((m) => m.id === (b.prompt?.model ?? '')) ? estLabel(view.models.find((m) => m.id === b.prompt?.model)!, b.quantity, view) : `${b.est_credits}크레딧`}` : ''}</span>
       </div>
       {b.error && <p className="mt-1 text-xs text-red-700">{b.error}</p>}

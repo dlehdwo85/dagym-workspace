@@ -206,11 +206,12 @@ export function MarketingHome() {
       <div className="rounded-card border border-line bg-white p-4 shadow-card">
         <h2 className="flex items-center justify-between text-base font-bold"><span>③ 성과 <span className="text-sm font-normal text-ink-3">최근 7일</span></span><Link href="/s/marketing/ads" className="text-xs font-medium" style={{ color: C }}>자세히</Link></h2>
         <dl className="mt-2 grid grid-cols-3 divide-x divide-line text-sm">{([['광고비', won(cost7)], ['전화·문의', `${calls7}건`], ['문의 1건당', calls7 ? won(cost7 / calls7) : '—']] as [string, string][]).map(([l, v]) => <div key={l} className="px-3 first:pl-0" data-testid="mkt-perf-card"><dt className="text-[11px] text-ink-2">{l}</dt><dd className="text-base font-semibold tabular-nums">{v}</dd></div>)}</dl>{/* D-03: 회색 상자 3개 → 선으로 나눈 숫자 줄 */}
-        <svg viewBox="0 0 140 44" className="mt-2 h-14 w-full" role="img" aria-label="최근 7일 광고비·문의" data-testid="mkt-perf-chart">
-          {data.perf.map((p, i) => <rect key={p.day} x={i * 20 + 4} y={40 - (p.cost / maxCost) * 30} width={12} height={(p.cost / maxCost) * 30} rx={2} fill="#C4B5FD" />)}
-          <polyline points={data.perf.map((p, i) => `${i * 20 + 10},${40 - (p.calls / maxCalls) * 30}`).join(' ')} fill="none" stroke="#7C3AED" strokeWidth={1.5} />
-          {data.perf.map((p, i) => <text key={p.day} x={i * 20 + 10} y={44} fontSize={5} textAnchor="middle" fill="#94A3B8">{dayShort(p.day)}</text>)}
+        {/* 디자인 검수 12/13: 날짜 글자가 SVG 안에서 5px 로 줄어 안 보임 → 그래프는 칸 폭에 맞춰 늘리고 날짜는 아래 HTML 11px(막대 7칸과 같은 7열) */}
+        <svg viewBox="0 0 140 41" preserveAspectRatio="none" className="mt-2 h-14 w-full" role="img" aria-label="최근 7일 광고비·문의" data-testid="mkt-perf-chart">
+          {data.perf.map((p, i) => <rect key={p.day} x={i * 20 + 4} y={40 - (p.cost / maxCost) * 30} width={12} height={(p.cost / maxCost) * 30} rx={1} fill="#C4B5FD" />)}
+          <polyline points={data.perf.map((p, i) => `${i * 20 + 10},${40 - (p.calls / maxCalls) * 30}`).join(' ')} fill="none" stroke="#7C3AED" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
         </svg>
+        <div className="mt-0.5 grid grid-cols-7 text-center text-[11px] tabular-nums text-ink-3" aria-hidden>{data.perf.map((p) => <span key={p.day}>{dayShort(p.day)}</span>)}</div>
       </div>
       <div className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="mkt-home-ads">
         <h2 className="flex items-center justify-between text-base font-bold"><span>광고</span><Link href="/s/marketing/ad-ops" className="text-xs font-medium" style={{ color: C }}>광고 집행</Link></h2>

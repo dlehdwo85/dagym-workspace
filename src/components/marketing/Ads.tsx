@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { BrandBriefs } from './BrandBriefs';
+import { ScrollX } from './ScrollX';
 import { api, useApi } from '@/components/client';
 import { Button, ErrorBox, Field, Modal, PendingButton, Skeleton, btnCls, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
 
@@ -117,15 +118,15 @@ function toCsvItems(kind: 'keyword' | 'ad', rows: Item[], label: string) {
 /** #98 ③ 키워드/소재 표 — 캠페인 아래 단위(네이버 키워드·소재, 구글 키워드·광고, Meta 광고), 광고비 순 */
 function ItemTable({ kind, rows, hasAccounts }: { kind: 'keyword' | 'ad'; rows: Item[]; hasAccounts: boolean }) {
   return (
-    <section className="overflow-x-auto rounded-card border border-line bg-white shadow-card">
-      <table className="w-full min-w-[720px] text-sm" data-testid="ads-items" data-kind={kind}><thead className="bg-slate-50 text-xs text-ink-2"><tr><th className="p-2 text-left">{kind === 'keyword' ? '키워드' : '소재'}</th><th className="p-2 text-left">캠페인 › 광고그룹</th><th className="p-2 text-right">노출</th><th className="p-2 text-right">클릭(CTR)</th><th className="p-2 text-right">광고비</th><th className="p-2 text-right">CPC</th><th className="p-2 text-right">전환</th></tr></thead>
+    <ScrollX className="rounded-card border border-line bg-white shadow-card">
+      <table className="w-full min-w-[720px] text-sm" data-testid="ads-items" data-kind={kind}><thead className="bg-slate-50 text-xs text-ink-2"><tr><th className="sticky left-0 z-[1] bg-slate-50 p-2 text-left">{kind === 'keyword' ? '키워드' : '소재'}</th><th className="p-2 text-left">캠페인 › 광고그룹</th><th className="p-2 text-right">노출</th><th className="p-2 text-right">클릭(CTR)</th><th className="p-2 text-right">광고비</th><th className="p-2 text-right">CPC</th><th className="p-2 text-right">전환</th></tr></thead>
         <tbody>{rows.map((c, i) => (
-          <tr key={`${c.provider}:${c.item_id}:${i}`} className="border-t border-line" data-testid="ads-item-row"><td className="p-2"><span className="mr-1.5 inline-block size-2 rounded-full" style={{ background: P_COLOR[c.provider] }} />{c.item_name || c.item_id}<span className="ml-1 text-xs text-ink-3">{c.label}{c.brand ? ` · ${c.brand}` : ''}</span></td>
+          <tr key={`${c.provider}:${c.item_id}:${i}`} className="border-t border-line" data-testid="ads-item-row"><td className="sticky left-0 z-[1] bg-white p-2"><span className="mr-1.5 inline-block size-2 rounded-full" style={{ background: P_COLOR[c.provider] }} />{c.item_name || c.item_id}<span className="ml-1 text-xs text-ink-3">{c.label}{c.brand ? ` · ${c.brand}` : ''}</span></td>
             <td className="p-2 text-xs text-ink-2">{c.campaign_name}{c.adgroup_name ? ` › ${c.adgroup_name}` : ''}</td>
             <td className="p-2 text-right tabular-nums">{n0(c.impressions)}</td><td className="p-2 text-right tabular-nums">{n0(c.clicks)} <span className="text-ink-3">({pct(c.clicks, c.impressions)})</span></td>
             <td className="p-2 text-right tabular-nums">{won(c.cost, c.currency)}</td><td className="p-2 text-right tabular-nums">{c.clicks ? won(c.cost / c.clicks, c.currency) : '—'}</td><td className="p-2 text-right tabular-nums">{n0(c.conversions)}</td></tr>))}
           {!rows.length && <tr><td colSpan={7} className="p-6 text-center text-ink-3">{hasAccounts ? `이 기간 ${kind === 'keyword' ? '키워드' : '소재'} 성과가 없습니다 — 다음 동기화(매일 아침) 뒤 들어옵니다` : '광고 계정을 연결하면 매일 아침 성과가 들어옵니다'}</td></tr>}</tbody></table>
-    </section>
+    </ScrollX>
   );
 }
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
@@ -139,13 +140,13 @@ function Delta({ now, prev, invert, label = '전월' }: { now: number; prev: num
 }
 function SumTable({ rows, head, testid, label }: { rows: Sum[]; head: string; testid: string; label: (r: any) => string }) {
   return (
-    <section className="overflow-x-auto rounded-card border border-line bg-white shadow-card">
-      <table className="w-full min-w-[520px] text-sm" data-testid={testid}><thead className="bg-slate-50 text-xs text-ink-2"><tr><th className="p-2 text-left">{head}</th><th className="p-2 text-right">노출</th><th className="p-2 text-right">클릭(CTR)</th><th className="p-2 text-right">광고비</th><th className="p-2 text-right">CPC</th><th className="p-2 text-right">전환</th></tr></thead>
+    <ScrollX className="rounded-card border border-line bg-white shadow-card">
+      <table className="w-full min-w-[520px] text-sm" data-testid={testid}><thead className="bg-slate-50 text-xs text-ink-2"><tr><th className="sticky left-0 z-[1] bg-slate-50 p-2 text-left">{head}</th><th className="p-2 text-right">노출</th><th className="p-2 text-right">클릭(CTR)</th><th className="p-2 text-right">광고비</th><th className="p-2 text-right">CPC</th><th className="p-2 text-right">전환</th></tr></thead>
         <tbody>{rows.map((r, i) => (
-          <tr key={i} className="border-t border-line"><td className="p-2">{label(r)}</td><td className="p-2 text-right tabular-nums">{n0(r.impressions)}</td><td className="p-2 text-right tabular-nums">{n0(r.clicks)} <span className="text-ink-3">({pct(r.clicks, r.impressions)})</span></td>
+          <tr key={i} className="border-t border-line"><td className="sticky left-0 z-[1] whitespace-nowrap bg-white p-2">{label(r)}</td><td className="p-2 text-right tabular-nums">{n0(r.impressions)}</td><td className="p-2 text-right tabular-nums">{n0(r.clicks)} <span className="text-ink-3">({pct(r.clicks, r.impressions)})</span></td>
             <td className="p-2 text-right tabular-nums">{won(r.cost)}</td><td className="p-2 text-right tabular-nums">{r.clicks ? won(r.cost / r.clicks) : '—'}</td><td className="p-2 text-right tabular-nums">{n0(r.conversions)}</td></tr>))}
           {!rows.length && <tr><td colSpan={6} className="p-4 text-center text-xs text-ink-3">이달 기록이 없습니다</td></tr>}</tbody></table>
-    </section>
+    </ScrollX>
   );
 }
 
@@ -168,24 +169,24 @@ function BrandCards({ rows, total, brands, onPick }: { rows: BrandSum[]; total: 
   );
 }
 /** 221차 #531: 브랜드 × 매체 표(광고비·클릭) + 합계 */
-function BrandMatrix({ rows, byBrand, byProvider, label }: { rows: (BrandSum & { provider: string })[]; byBrand: BrandSum[]; byProvider: (Sum & { provider: string })[]; label: (p: string) => string }) {
+function BrandMatrix({ rows, byBrand, byProvider, label, brands = [] }: { rows: (BrandSum & { provider: string })[]; byBrand: BrandSum[]; byProvider: (Sum & { provider: string })[]; label: (p: string) => string; brands?: Brand[] }) {
   const provs = byProvider.map((p) => p.provider).filter((p) => rows.some((r) => r.provider === p));
   const cell = (b: string | null, p: string) => rows.find((r) => r.brand_id === b && r.provider === p);
   const tot = byBrand.reduce((a, r) => ({ cost: a.cost + r.cost, clicks: a.clicks + r.clicks, conversions: a.conversions + r.conversions }), { cost: 0, clicks: 0, conversions: 0 });
   return (
-    <section className="overflow-x-auto rounded-card border border-line bg-white shadow-card">
-      <table className="w-full min-w-[560px] text-sm" data-testid="ads-by-brand"><thead className="bg-slate-50 text-xs text-ink-2"><tr><th className="p-2 text-left">브랜드 × 매체</th>
+    <ScrollX className="rounded-card border border-line bg-white shadow-card">
+      <table className="w-full min-w-[560px] text-sm" data-testid="ads-by-brand"><thead className="bg-slate-50 text-xs text-ink-2"><tr><th className="sticky left-0 z-[1] bg-slate-50 p-2 text-left">브랜드 × 매체</th>
         {provs.map((p) => <th key={p} className="p-2 text-right"><span className="mr-1 inline-block size-2 rounded-full" style={{ background: P_COLOR[p] }} />{label(p)}</th>)}<th className="p-2 text-right">합계</th><th className="p-2 text-right">전환(건당)</th></tr></thead>
         <tbody>{byBrand.map((b) => (
-          <tr key={b.brand_id ?? 'none'} className="border-t border-line" data-testid="ads-brand-row" data-brand={b.brand}><td className={cx('p-2', !b.brand_id && 'text-amber-800')}>{b.brand}</td>
+          <tr key={b.brand_id ?? 'none'} className="border-t border-line" data-testid="ads-brand-row" data-brand={b.brand}><td className={cx('sticky left-0 z-[1] bg-white p-2', !b.brand_id && 'text-amber-800')}><span className="mr-1.5 inline-block size-2 rounded-full bg-slate-400" style={{ background: brands.find((x) => x.id === b.brand_id)?.color ?? NONE_COLOR }} />{b.brand}</td>
             {provs.map((p) => { const c = cell(b.brand_id, p); return <td key={p} className="p-2 text-right tabular-nums">{c ? <>{won(c.cost)}<span className="block text-[11px] text-ink-3">클릭 {n0(c.clicks)}</span></> : <span className="text-ink-3">—</span>}</td>; })}
             <td className="p-2 text-right font-semibold tabular-nums">{won(b.cost)}<span className="block text-[11px] font-normal text-ink-3">클릭 {n0(b.clicks)}</span></td>
             <td className="p-2 text-right tabular-nums">{n0(b.conversions)}{b.conversions ? <span className="block text-[11px] text-ink-3">{won(b.cost / b.conversions)}</span> : null}</td></tr>))}
           {!byBrand.length && <tr><td colSpan={provs.length + 3} className="p-4 text-center text-xs text-ink-3">이 기간 기록이 없습니다</td></tr>}</tbody>
-        {byBrand.length > 1 && <tfoot className="border-t-2 border-line bg-slate-50/60 text-xs"><tr><td className="p-2 font-semibold">합계</td>
+        {byBrand.length > 1 && <tfoot className="border-t-2 border-line bg-slate-50/60 text-xs"><tr><td className="sticky left-0 z-[1] bg-slate-50 p-2 font-semibold">합계</td>
           {provs.map((p) => { const x = byProvider.find((r) => r.provider === p); return <td key={p} className="p-2 text-right tabular-nums">{x ? won(x.cost) : '—'}</td>; })}
           <td className="p-2 text-right font-semibold tabular-nums">{won(tot.cost)}</td><td className="p-2 text-right tabular-nums">{n0(tot.conversions)}</td></tr></tfoot>}</table>
-    </section>
+    </ScrollX>
   );
 }
 /** 221차 #531: 브랜드마다 캠페인 이름에서 찾는 낱말(관리자) — 브랜드 이름은 늘 찾음 */
@@ -299,7 +300,7 @@ export function Ads() {
       {brand && <BrandBriefs only={brand} />}
       {data.month && <MonthAnalysis month={data.month} analysis={data.analysis} canEdit={data.canEdit} onChange={(a) => setData({ ...data, analysis: a })} />}
       <SumTable rows={data.byProvider ?? []} head="매체" testid="ads-by-provider" label={(r) => <><span className="mr-1.5 inline-block size-2 rounded-full" style={{ background: P_COLOR[r.provider] }} />{data.providers.find((x) => x.key === r.provider)?.label ?? r.provider}</> as unknown as string} />
-      {!brand && <BrandMatrix rows={data.byBrandProvider ?? []} byBrand={data.byBrand ?? []} byProvider={data.byProvider ?? []} label={(p) => data.providers.find((x) => x.key === p)?.label ?? p} />}
+      {!brand && <BrandMatrix rows={data.byBrandProvider ?? []} byBrand={data.byBrand ?? []} byProvider={data.byProvider ?? []} label={(p) => data.providers.find((x) => x.key === p)?.label ?? p} brands={data.brands ?? []} />}
       {!brand && data.canEdit && (data.brands ?? []).length > 0 && <AliasPanel brands={data.brands} onSaved={reload} />}
       {!!data.daily.length && (
         <section className="rounded-card border border-line bg-white p-3 shadow-card"><h2 className="mb-2 text-sm font-semibold">날짜별 광고비</h2>
@@ -317,20 +318,20 @@ export function Ads() {
       <div className="flex flex-wrap items-center gap-1.5 text-xs" data-testid="ads-tabs">{([['campaign', '캠페인', data.campaigns.length], ['keyword', '키워드', data.keywords?.length ?? 0], ['ad', '소재', data.creatives?.length ?? 0]] as const).map(([k, l, n]) => (
         <button key={k} type="button" onClick={() => setTab(k)} className={cx('rounded-full border px-2.5 py-1', tab === k ? 'border-brand-600 bg-brand-50 font-semibold text-brand-800' : 'border-line bg-white text-ink-2')} data-testid={`ads-tab-${k}`}>{l} <span className="text-ink-3">{n}</span></button>))}
         <span className="text-[11px] text-ink-3">키워드·소재는 네이버(키워드·소재)·구글(키워드·광고)·Meta(광고) 매일 아침 동기화</span></div>
-      {tab === 'campaign' && <section className="overflow-x-auto rounded-card border border-line bg-white shadow-card">
+      {tab === 'campaign' && <ScrollX className="rounded-card border border-line bg-white shadow-card">
         {data.campaigns.some((c) => !c.brand_id) && <p className="border-b border-line bg-amber-50 px-3 py-1.5 text-xs text-amber-900" data-testid="ads-camp-unbranded">브랜드가 정해지지 않은 캠페인 {data.campaigns.filter((c) => !c.brand_id).length}개{data.canEdit ? ' — 브랜드 칸에서 골라 주세요' : ' — 관리자가 브랜드를 정할 수 있습니다'}</p>}
-        <table className="w-full min-w-[820px] text-sm" data-testid="ads-table"><thead className="bg-slate-50 text-xs text-ink-2"><tr><th className="p-2 text-left">캠페인</th><th className="p-2 text-left">브랜드</th><th className="p-2 text-right">노출</th><th className="p-2 text-right">클릭(CTR)</th><th className="p-2 text-right">광고비</th><th className="p-2 text-right">CPC</th><th className="p-2 text-right">전환</th></tr></thead>
+        <table className="w-full min-w-[820px] text-sm" data-testid="ads-table"><thead className="bg-slate-50 text-xs text-ink-2"><tr><th className="sticky left-0 z-[1] bg-slate-50 p-2 text-left">캠페인</th><th className="p-2 text-left">브랜드</th><th className="p-2 text-right">노출</th><th className="p-2 text-right">클릭(CTR)</th><th className="p-2 text-right">광고비</th><th className="p-2 text-right">CPC</th><th className="p-2 text-right">전환</th></tr></thead>
           <tbody>{data.campaigns.map((c) => (
-            <tr key={`${c.account_id}:${c.campaign_id}`} className="border-t border-line" data-testid="ads-camp-row"><td className="p-2"><span className="mr-1.5 inline-block size-2 rounded-full" style={{ background: P_COLOR[c.provider] }} />{c.campaign_name || c.campaign_id}<span className="ml-1 text-xs text-ink-3">{c.label}</span></td>
+            <tr key={`${c.account_id}:${c.campaign_id}`} className="border-t border-line" data-testid="ads-camp-row"><td className="sticky left-0 z-[1] bg-white p-2"><span className="mr-1.5 inline-block size-2 rounded-full" style={{ background: P_COLOR[c.provider] }} />{c.campaign_name || c.campaign_id}<span className="ml-1 text-xs text-ink-3">{c.label}</span></td>
               <td className="p-2 text-xs" data-testid="ads-camp-brand-cell" data-source={c.brand_source ?? ''}>{data.canEdit
-                ? <select className={cx(inputCls, 'h-8 w-40 py-0 text-xs', !c.brand_id && 'border-amber-400 text-amber-900')} value={c.brand_source === 'manual' ? (c.brand_id ?? 'none') : 'auto'} onChange={(e) => setCampBrand(c, e.target.value)} aria-label={`${c.campaign_name || c.campaign_id} 브랜드`} data-testid="ads-camp-brand">
+                ? <select className={cx(inputCls, 'h-8 w-auto min-w-44 py-0 text-xs', !c.brand_id && 'border-amber-400 text-amber-900')} value={c.brand_source === 'manual' ? (c.brand_id ?? 'none') : 'auto'} onChange={(e) => setCampBrand(c, e.target.value)} aria-label={`${c.campaign_name || c.campaign_id} 브랜드`} data-testid="ads-camp-brand">
                     <option value="auto">자동 · {c.auto_brand_id ? `${(data.brands ?? []).find((b) => b.id === c.auto_brand_id)?.name ?? '?'}(${SRC[c.auto_source ?? ''] ?? ''})` : '정하지 않음'}</option>
                     {(data.brands ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}<option value="none">공통(브랜드 없음)</option></select>
                 : c.brand_id ? <>{c.brand}<span className="ml-1 text-ink-3">({SRC[c.brand_source ?? ''] ?? '계정'})</span></> : <span className="text-amber-800">{c.brand_source === 'manual' ? '공통(브랜드 없음)' : '정하지 않음'}</span>}</td>
               <td className="p-2 text-right tabular-nums">{n0(c.impressions)}</td><td className="p-2 text-right tabular-nums">{n0(c.clicks)} <span className="text-ink-3">({pct(c.clicks, c.impressions)})</span></td>
               <td className="p-2 text-right tabular-nums">{won(c.cost, c.currency)}</td><td className="p-2 text-right tabular-nums">{c.clicks ? won(c.cost / c.clicks, c.currency) : '—'}</td><td className="p-2 text-right tabular-nums">{n0(c.conversions)}</td></tr>))}
             {!data.campaigns.length && <tr><td colSpan={7} className="p-6 text-center text-ink-3">{data.accounts.length ? '이 기간 성과가 없습니다' : '광고 계정을 연결하면 매일 아침 성과가 들어옵니다'}</td></tr>}</tbody></table>
-      </section>}
+      </ScrollX>}
       {tab !== 'campaign' && <ItemTable kind={tab} rows={(tab === 'keyword' ? data.keywords : data.creatives) ?? []} hasAccounts={data.accounts.length > 0} />}
       {/* 로컬 검수 10/19: 계정 연결은 설정 › 연결 계정으로 — 여기는 숫자만 */}
       <p className="flex flex-wrap items-center gap-2 text-xs text-ink-2" data-testid="ads-accounts-link">

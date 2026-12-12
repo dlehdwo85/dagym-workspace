@@ -11,6 +11,7 @@ import { useSession, useTerms } from '@/components/session';
 import { useBackClose } from '@/components/backClose';
 import { Button, ErrorBox, Field, Modal, Skeleton, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
 import { PublishHelper } from './PublishHelper';
+import { ScrollX } from './ScrollX';
 import { MediaPick } from './MediaPick';
 import { ApprovalCard, BrandChip, CardMediaGate, canDrawVisual, decideMessage, needsVisual, StatusChip, channelLabel, deadlineLabel, formatLabel, whenLabel, type CardContent, type DecideRevision, WhyBox } from './ApprovalCard';
 import { VersionCompare, requestLabel } from './VersionCompare';
@@ -346,7 +347,7 @@ export function Approvals() {
       {(data as any)?.paused && <p className="rounded-input border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800" data-testid="mkt-paused-banner">자동 생성 일시정지 중 — 대표가 디벨롭한 방향을 승인할 때까지 정기 칸·자동 시안·운영 제안 카드를 만들지 않습니다(운영실 › 자동 제작 설정에서 끔).</p>}
       {(tab === 'contents' || tab === 'all' || DAY_LABEL[day]) && <>
         {/* 요청 C §3-5: 대표(회사 소유자) 화면은 카드에 [승인]·[수정 요청] 두 단추만(simple) · '전체' 탭에서는 콘텐츠 묶음에 초록 띠 */}
-        <div className={cx(tab === 'all' && !DAY_LABEL[day] && 'rounded-card border-l-4 border-emerald-400 pl-3')} data-testid={tab === 'all' && !DAY_LABEL[day] ? 'mkt-inbox-all-contents' : undefined}>
+        <div className={cx(tab === 'all' && !DAY_LABEL[day] && 'border-l-2 border-line pl-3')} data-testid={tab === 'all' && !DAY_LABEL[day] ? 'mkt-inbox-all-contents' : undefined}>
           {tab === 'all' && !DAY_LABEL[day] && <div className="mb-2"><KindBadge k="contents" n={counts?.contents} /></div>}
           {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Skeleton rows={4} /> : <ApprovalList contents={data.contents as unknown as CardContent[]} rule={(data as any).deadlineRule ?? null} batchInfo={(data as any).batch ?? null} canDecide={!!(data as any).canDecide} simple={!!(data as any).isOwner && ops !== '1'} plain={!!DAY_LABEL[day]} onOpen={setOpen} onDone={reloadAll} trash={(data as any).trash ?? 0} />}
           <OpsRequests />
@@ -367,7 +368,7 @@ function InboxAll({ d, onChange }: { d: Inbox; onChange: () => void }) {
   if (!kinds.length) return null;
   return (
     <div className="space-y-3" data-testid="mkt-inbox-all">{kinds.map(([k]) => (
-      <section key={k} className={cx('rounded-card border-l-4 pl-3', KIND_BADGE[k]?.border)} data-testid={`mkt-inbox-all-${k}`}>
+      <section key={k} className="border-l-2 border-line pl-3" data-testid={`mkt-inbox-all-${k}`}>
         <div className="mb-2"><KindBadge k={k} n={d.counts[k as keyof Inbox['counts']]} /></div>
         <InboxTab tab={k} d={d} onChange={onChange} />
       </section>))}</div>
@@ -822,8 +823,10 @@ export function ContentCalendar() {
         <span className="ml-auto flex items-center gap-1"><Button size="sm" variant="secondary" onClick={() => shift(-1)} aria-label={view === 'week' ? '이전 주' : '이전 달'}>‹</Button><button type="button" onClick={goToday} className="min-w-24 text-center text-sm font-medium tabular-nums hover:underline" data-testid="mkt-cal-label" title="오늘로">{label}</button><Button size="sm" variant="secondary" onClick={() => shift(1)} aria-label={view === 'week' ? '다음 주' : '다음 달'}>›</Button></span>
       </div>
       {error ? <ErrorBox error={error} retry={reload} /> : view === 'week' ? (
-        <div className="overflow-x-auto rounded-card border border-line bg-white shadow-card" data-testid="mkt-week">
-          <div className="grid min-w-[880px] text-xs" style={{ gridTemplateColumns: '7rem repeat(7, minmax(0, 1fr))' }}>
+        <div>
+        <p className="mb-1 text-xs text-ink-2 sm:hidden" data-testid="mkt-week-scroll-hint">옆으로 밀면 나머지 요일이 보입니다</p>
+        <ScrollX className="rounded-card border border-line bg-white shadow-card" data-testid="mkt-week">
+          <div className="grid min-w-[560px] grid-cols-[5rem_repeat(7,minmax(0,1fr))] text-xs sm:min-w-[880px] sm:grid-cols-[7rem_repeat(7,minmax(0,1fr))]">
             <div className="sticky left-0 z-10 border-b border-r border-line bg-slate-50 p-1.5 text-[11px] text-ink-3">{axis === 'brand' ? '브랜드' : '채널'}</div>
             {week.map((d, i) => <div key={d} className={cx('border-b border-line p-1.5 text-center', d === today ? 'bg-brand-50 font-semibold text-brand-800' : 'bg-slate-50 text-ink-2')} data-testid={`mkt-week-col-${d}`} data-today={d === today ? '1' : undefined}>{'일월화수목금토'[i]} <span className="tabular-nums">{Number(d.slice(8))}</span>{d === today && <span className="ml-1 rounded bg-brand-600 px-1 text-[11px] text-white">오늘</span>}</div>)}
             {rows.map((r) => (
@@ -840,7 +843,7 @@ export function ContentCalendar() {
                           <div key={c.id} className={cx('relative mb-1 rounded-input border border-line bg-white p-1 shadow-sm', c.status === 'published' && 'opacity-70', canEdit && c.status !== 'published' && 'cursor-grab')} draggable={canEdit && c.status !== 'published'}
                             onDragStart={(e) => { e.dataTransfer.setData('text/plain', c.id); e.dataTransfer.effectAllowed = 'move'; }} data-testid="mkt-week-card" data-id={c.id} data-status={c.status}>
                             <button type="button" onClick={() => setOpen(c.id)} className="flex w-full items-start gap-1.5 text-left">
-                              {thumb ? <MediaThumb src={`/api/library/${thumb.id}/download?inline=1`} mime={thumb.mime} className="size-10 shrink-0 rounded object-cover" /> : <span className="flex size-10 shrink-0 items-center justify-center rounded bg-slate-100 text-[11px] text-ink-3">{c.media_count ? '시안' : '없음'}</span>}
+                              {thumb ? <MediaThumb src={`/api/library/${thumb.id}/download?inline=1`} mime={thumb.mime} className="hidden size-10 shrink-0 rounded object-cover sm:block" /> : <span className="hidden size-10 shrink-0 items-center justify-center rounded bg-slate-100 text-[11px] text-ink-3 sm:flex">{c.media_count ? '시안' : '없음'}</span>}
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-[11px] font-medium" title={c.title}>{c.is_test ? '[시험] ' : ''}{c.title}</span>
                                 <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px]"><span className="inline-block size-1.5 rounded-full" style={{ background: CH_COLOR[c.channel] }} /><span className={cx('rounded px-1', STATUS_TONE[c.status] ?? 'bg-slate-100')}>{STATUS[c.status] ?? c.status}</span></span>
@@ -861,6 +864,7 @@ export function ContentCalendar() {
               </Fragment>))}
             {!rows.length && <div className="col-span-8 p-6 text-center text-ink-3">이 주에 예정된 콘텐츠가 없습니다{canEdit ? ' — 빈 칸을 두 번 클릭하면 새 콘텐츠' : ''}</div>}
           </div>
+        </ScrollX>
         </div>
       ) : (
         <div className="grid grid-cols-7 gap-px overflow-hidden rounded-card border border-line bg-line text-xs">
@@ -873,7 +877,7 @@ export function ContentCalendar() {
             </div>))}
         </div>
       )}
-      <p className="flex flex-wrap gap-2 text-[11px] text-ink-2">{Object.entries(CHANNELS).map(([k, l]) => <span key={k} className="inline-flex items-center gap-1"><span className="size-2 rounded-full" style={{ background: CH_COLOR[k] }} />{l}</span>)}{view === 'week' ? <span>· 카드를 끌어다 놓으면 날짜 이동(관리자) · 시각 ✎ 로 날짜·시각 옮기기 · 게시된 글은 못 옮김</span> : <span>· ✓ 승인 · … 승인 대기</span>}</p>
+      <p className="flex flex-wrap gap-2 text-xs text-ink-2">{Object.entries(CHANNELS).map(([k, l]) => <span key={k} className="inline-flex items-center gap-1"><span className="size-2 rounded-full" style={{ background: CH_COLOR[k] }} />{l}</span>)}{view === 'week' ? <span>· 카드를 끌어다 놓으면 날짜 이동(관리자) · 시각 ✎ 로 날짜·시각 옮기기 · 게시된 글은 못 옮김</span> : <span>· ✓ 승인 · … 승인 대기</span>}</p>
       {open && <ContentDetail id={open} onClose={() => setOpen(null)} onChange={reload} />}
       {nw && <NewContent date={nw} onClose={() => setNw(null)} onDone={reload} />}
     </div>
