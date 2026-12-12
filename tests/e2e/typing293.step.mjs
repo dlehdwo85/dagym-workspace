@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 export async function typing293({ owner, ctx, BASE, SHOTS }) {
   const T = 'E2E293 글자 입력 지연';
-  await ctx.owner.ok('POST', '/api/tasks', { title: T, assigneeId: ctx.ownerId, orgUnitId: ctx.siteA, approvalRequired: false });
+  const tid = (await ctx.owner.ok('POST', '/api/tasks', { title: T, assigneeId: ctx.ownerId, orgUnitId: ctx.siteA, approvalRequired: false })).id;
   const vp0 = owner.viewportSize();
   await owner.setViewportSize({ width: 1366, height: 900 });
   await owner.addInitScript(() => {
@@ -55,6 +55,74 @@ export async function typing293({ owner, ctx, BASE, SHOTS }) {
     await title.pressSequentially('빠른 추가 글자 시험', { delay: 60 });
     assert.equal(await owner.evaluate(() => window.__efp), 0, '업무 추가 제목을 치는 동안 버튼 밑 검사 0회');
     await owner.keyboard.press('Escape');
+    // #293 2차(데스크톱 재측정: 업무 등록 창 제목 평균 101ms): 제목 칸만 바로 그리고 창 전체는 뒤따라 — 치는 동안 밑 검사 0회,
+    // Enter 로 저장하면 마지막 글자까지 그대로 저장(뒤따라 그리기가 덜 끝났어도)
+    await owner.goto(`${BASE}/tasks?mode=list`);
+    await owner.getByTestId('create-menu').click();
+    await owner.getByRole('menuitem', { name: /^업무/ }).click();
+    const dlg = owner.getByRole('dialog', { name: '업무 등록' });
+    const qt = dlg.getByLabel('제목');
+    await qt.waitFor(); await owner.waitForTimeout(800); await qt.focus();
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await owner.evaluate(() => { window.__efp = 0; window.__ev.length = 0; });
+    const TT = 'E2E293 등록창 끝글자확인';
+    await qt.pressSequentially(TT, { delay: 60 });
+    const q2 = await owner.evaluate(() => ({ efp: window.__efp, ev: window.__ev.slice() }));
+    await owner.keyboard.press('Enter');
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    assert.equal(q2.efp, 0, `업무 등록 제목을 치는 동안 버튼 밑 검사 0회: ${q2.efp}`);
+    const a2 = q2.ev.length ? Math.round(q2.ev.reduce((a, b) => a + b, 0) / q2.ev.length) : 0;
+    console.log(`    #293 CPU 1/4 업무 등록 제목: 16ms 넘는 글자 처리 ${q2.ev.length}번 · 평균 ${a2}ms · 최대 ${Math.round(Math.max(0, ...q2.ev))}ms`);
+    await dlg.waitFor({ state: 'detached' });
+    const found = (await ctx.owner.ok('GET', `/api/tasks?q=${encodeURIComponent('E2E293 등록창')}`)).tasks.map((t) => t.title);
+    assert.ok(found.includes(TT), `Enter 저장 = 마지막 글자까지: ${JSON.stringify(found)}`);
+    // #293 2차-B(대표 12/12 직원 영상 '설명 글자가 5~7초 뒤에 써짐'): 업무 상세 설명 칸 — 치는 동안 설명 칸만 다시 그림,
+    // 멈춘 지 3초 뒤 자동 저장(저장 뒤 목록·상세 다시 받기 없음 = 업무 GET 0~2번), 저장은 실제로 됨, 칸을 벗어나면 남은 글까지 저장
+    await owner.goto(`${BASE}/tasks/${tid}`);
+    const panel = owner.getByTestId('task-panel');
+    await panel.getByTestId('desc-view').waitFor();
+    await owner.waitForTimeout(3000); // 첫 '바뀜 표시' 묻기(2.5초)까지 지나감
+    await panel.getByTestId('desc-view').click();
+    const ta = panel.getByLabel('설명', { exact: true });
+    await ta.waitFor();
+    const gets = [];
+    const onGet = (r) => { if (r.method() === 'GET' && r.url().includes('/api/')) gets.push(new URL(r.url()).pathname); };
+    owner.on('request', onGet);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await owner.evaluate(() => { window.__efp = 0; window.__ev.length = 0; });
+    const D1 = 'E2E293 설명 칸 글자 지연 시험';
+    await ta.pressSequentially(D1, { delay: 60 });
+    const d1 = await owner.evaluate(() => ({ efp: window.__efp, ev: window.__ev.slice() }));
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    await panel.getByTestId('desc-state').filter({ hasText: '저장됨' }).waitFor({ timeout: 15_000 });
+    await owner.waitForTimeout(1500);
+    owner.off('request', onGet);
+    const taskGets = gets.filter((g) => g.startsWith('/api/tasks'));
+    const da = d1.ev.length ? Math.round(d1.ev.reduce((a, b) => a + b, 0) / d1.ev.length) : 0;
+    console.log(`    #293 CPU 1/4 설명 칸: 16ms 넘는 글자 처리 ${d1.ev.length}번 · 평균 ${da}ms · 최대 ${Math.round(Math.max(0, ...d1.ev))}ms · 치기~저장 뒤 1.5초 GET ${gets.length}번(업무 ${taskGets.length}번) ${gets.join(' ')}`);
+    assert.equal(d1.efp, 0, `설명을 치는 동안 버튼 밑 검사 0회: ${d1.efp}`);
+    assert.ok(taskGets.length <= 2, `자동 저장 한 번에 업무 GET 2번 이하: ${taskGets.join(' ')}`);
+    assert.equal((await ctx.owner.ok('GET', `/api/tasks/${tid}`)).task.description, D1, '자동 저장이 실제로 저장됨');
+    assert.equal(await ta.inputValue(), D1, '저장 뒤에도 칸 글자 그대로(되돌아가지 않음)');
+    assert.ok(await ta.evaluate((el) => el === document.activeElement), '저장 뒤에도 커서 그대로');
+    // 3초 안에 칸을 벗어나도 남은 글자까지 저장 + 보기 칸에 바로 보임
+    await ta.pressSequentially(' 끝', { delay: 30 });
+    await owner.evaluate(() => document.activeElement?.blur());
+    await panel.getByTestId('desc-view').filter({ hasText: D1 + ' 끝' }).waitFor();
+    let sv = '';
+    for (let i = 0; i < 20 && sv !== D1 + ' 끝'; i++) { await owner.waitForTimeout(250); sv = (await ctx.owner.ok('GET', `/api/tasks/${tid}`)).task.description; }
+    assert.equal(sv, D1 + ' 끝', '칸을 벗어나면 남은 글자까지 저장');
+    // 댓글 칸 글자 처리 시간은 기록만
+    const ci = panel.getByTestId('comment-input').first();
+    await ci.click();
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await owner.evaluate(() => { window.__ev.length = 0; });
+    await ci.pressSequentially('E2E293 댓글 칸 시험', { delay: 60 });
+    const cev = await owner.evaluate(() => window.__ev.slice());
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    const ca = cev.length ? Math.round(cev.reduce((a, b) => a + b, 0) / cev.length) : 0;
+    console.log(`    #293 CPU 1/4 댓글 칸: 16ms 넘는 글자 처리 ${cev.length}번 · 평균 ${ca}ms · 최대 ${Math.round(Math.max(0, ...cev))}ms`);
+    await ci.fill('');
     await owner.screenshot({ path: `${SHOTS}/293-typing.png` }).catch(() => {});
   } finally {
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});

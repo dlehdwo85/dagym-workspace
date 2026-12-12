@@ -11,7 +11,7 @@ import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useInApp } from '@/components/inApp';
 import { showTask } from '@/components/TaskPanelHost';
-import { api, broadcastRefresh, useApi } from '@/components/client';
+import { api, broadcastRefresh, typingInBox, useApi } from '@/components/client';
 import { useSession, useTaskPeople } from '@/components/session';
 import { AlertTriangle, BadgeCheck, Globe2, Bell, Building2, CalendarCheck, CalendarClock, CalendarDays, CalendarPlus, CalendarRange, Camera, Check, ChevronDown, ChevronRight, CircleCheck, Clock, Copy, CornerDownRight, Flag, FolderKanban, Hash, Hourglass, LayoutTemplate, Link2, ListFilter, Lock, Lock as LockIcon, MapPin, Maximize2, Megaphone, Merge, MessageCircle, MessageSquareText, MoreHorizontal, Paperclip, Percent, Plus, Repeat, Rows3, Shapes, ShieldCheck, SmilePlus, Stamp, Tag, Timer, Trash2, Type, type LucideIcon, UserRound, Users, X } from 'lucide-react';
 import { Avatar, Button, personLabel, PriorityTag, DueChip, ErrorBox, Field, IconButton, Modal, Skeleton, STATUS_TONE, StatusBadge, cx, fmtDateTime, fmtMinutes, fmtNum, fmtTimeRange, inputCls, toast, todayStr } from '@/components/ui';
@@ -150,7 +150,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
     stamp.current = null;
     let alive = true;
     const tick = async () => {
-      if (document.visibilityState === 'hidden') return;
+      if (document.visibilityState === 'hidden' || typingInBox()) return; // #293 2차: 설명·댓글을 쓰는 중에는 묻지 않음(칸을 벗어난 뒤 다음 차례에)
       try {
         const r = await api<{ stamp: string }>(`/api/tasks/${id}/stamp`);
         if (!alive) return;
@@ -165,29 +165,31 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
     return () => { alive = false; clearTimeout(first); clearInterval(h); document.removeEventListener('visibilitychange', onVis); };
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 저장 버튼 없이 자동 기록 (WORKIN_AUTOSAVE): 제목은 칸을 벗어나거나 Enter, 설명은 입력을 멈춘 1초 뒤·칸을 벗어날 때
-  const [descState, setDescState] = useState<'' | 'saving' | 'saved' | 'error'>('');
-  const descTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 저장 버튼 없이 자동 기록 (WORKIN_AUTOSAVE): 제목은 칸을 벗어나거나 Enter, 설명은 입력을 멈춘 3초 뒤(#293 2차, 예전 1초)·칸을 벗어날 때
+  // #293 2차(대표 12/12 직원 영상 '설명 글자가 5~7초 뒤에 써짐'): 글자는 설명 칸(DescEditor)만 다시 그리고, 자동 저장 뒤에는
+  //   이 업무 값만 고침(목록·다른 화면 새로 고침 없음) — 칸을 벗어날 때 한 번만 전체 새로 고침
   const descSent = useRef<string | null>(null);
+  const descDirty = useRef(false);
   // 348차(대표 11/03 02:41 캡처 '길게 나와 있던 설명이 누르면 짧아짐 — 그 높이 그대로 두고 수정, 앱·웹'): 보던 칸 높이를 최소로, 글 길이에 맞춰 자동으로 늘어나고(최대 없음) 손으로도 늘릴 수 있게
   const descH = useRef(0);
-  const descGrow = (el: HTMLTextAreaElement | null) => { if (!el) return; el.style.height = 'auto'; el.style.height = `${Math.max(el.scrollHeight + 2, descH.current, 144)}px`; };
   async function saveText(field: 'title' | 'description', value: string) {
-    if (field === 'description') setDescState('saving');
     try {
       await api(`/api/tasks/${id}`, { method: 'PATCH', body: { [field]: value } }); // 글자 입력은 버전 비교 없이(연속 저장 충돌 방지)
-      if (field === 'description') { descSent.current = value; setDescState('saved'); }
+      if (field === 'description') { descSent.current = value; descDirty.current = true; setData((d: any) => (d?.task ? { ...d, task: { ...d.task, description: value } } : d)); return; }
       reload(); broadcastRefresh();
-    } catch (e: any) { if (field === 'description') setDescState('error'); toast.error(`${field === 'title' ? '제목' : '설명'}을 저장하지 못했습니다: ${e.message}`); }
+    } catch (e: any) { toast.error(`${field === 'title' ? '제목' : '설명'}을 저장하지 못했습니다: ${e.message}`); throw e; }
   }
-  const flushDesc = (v: string | null) => { if (descTimer.current) { clearTimeout(descTimer.current); descTimer.current = null; } if (v !== null && v !== (descSent.current ?? data?.task?.description)) saveText('description', v); };
-  // 다른 화면으로 가거나 앱을 닫을 때도 입력 중인 설명을 저장
-  const descRef = useRef<string | null>(null); descRef.current = desc;
+  const saveDesc = async (v: string | null) => { if (v !== null && v !== (descSent.current ?? data?.task?.description)) await saveText('description', v); };
+  const flushDesc = (v: string | null) => saveDesc(v).catch(() => {});
+  /** 칸을 벗어날 때: 남은 글 저장 → 저장한 적 있으면 이때 한 번만 상세·목록 새로 고침 */
+  const closeDesc = (v: string) => { setDesc(null); descRef.current = null; flushDesc(v).then(() => { if (descDirty.current) { descDirty.current = false; broadcastRefresh(); } }); }; // broadcastRefresh 가 이 상세도 다시 읽음
+  // 다른 화면으로 가거나 앱을 닫을 때도 입력 중인 설명을 저장(설명 칸이 지금 글을 여기에 적어 둠)
+  const descRef = useRef<string | null>(null);
   useEffect(() => {
     const h = () => { if (document.visibilityState === 'hidden') flushDesc(descRef.current); };
     const leave = () => flushDesc(descRef.current);
     document.addEventListener('visibilitychange', h); window.addEventListener('pagehide', leave);
-    return () => { document.removeEventListener('visibilitychange', h); window.removeEventListener('pagehide', leave); flushDesc(descRef.current); };
+    return () => { document.removeEventListener('visibilitychange', h); window.removeEventListener('pagehide', leave); flushDesc(descRef.current); if (descDirty.current) broadcastRefresh(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const titleCancel = useRef(false);
   // V8 7번: 멘션 알림을 누르면 그 댓글로 (#c-…)
@@ -656,16 +658,11 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
           {t.sales_ref?.bidInfo && salesOn && <BidInfoBox info={t.sales_ref.bidInfo} />}{/* 335차: 공고 업무 고정 칸(세대수·입찰 마감·현장설명회) */}
           <h2 className="mb-1.5 text-sm font-semibold">설명</h2>
           {desc === null ? (
-            <div className="min-h-[56px] cursor-text rounded-card border border-line bg-slate-50/70 px-3 py-2.5 text-sm leading-relaxed hover:border-slate-300" onClick={(e) => { descH.current = e.currentTarget.offsetHeight; descSent.current = t.description; setDescState(''); setDesc(t.description); }} data-testid="desc-view">
+            <div className="min-h-[56px] cursor-text rounded-card border border-line bg-slate-50/70 px-3 py-2.5 text-sm leading-relaxed hover:border-slate-300" onClick={(e) => { descH.current = e.currentTarget.offsetHeight; descSent.current = t.description; descRef.current = t.description ?? ''; setDesc(t.description ?? ''); }} data-testid="desc-view">
               {t.description ? <RichText text={t.description} /> : <span className="text-ink-3">업무 내용·기준·참고 링크를 적어 주세요 (**굵게**, 링크 자동 연결)</span>}
             </div>
           ) : (
-            <div>
-              <textarea autoFocus rows={6} ref={descGrow} className={cx(inputCls, 'resize-y leading-relaxed')} style={{ minHeight: Math.max(descH.current, 144) }} value={desc} aria-label="설명"
-                onChange={(e) => { const v = e.target.value; setDesc(v); setDescState(''); if (descTimer.current) clearTimeout(descTimer.current); descTimer.current = setTimeout(() => { descTimer.current = null; saveText('description', v); }, 1000); }}
-                onBlur={() => { flushDesc(desc); setDesc(null); }} />
-              <p className="mt-1 h-4 text-xs text-ink-3" aria-live="polite" data-testid="desc-state">{descState === 'saving' ? '저장 중…' : descState === 'saved' ? '저장됨' : descState === 'error' ? <span className="text-red-600">저장하지 못했습니다. 칸을 벗어나면 다시 저장합니다</span> : '입력하면 자동으로 저장됩니다'}</p>
-            </div>
+            <DescEditor initial={desc} minH={Math.max(descH.current, 144)} live={descRef} onSave={saveDesc} onDone={closeDesc} />
           )}
         </section>
 
@@ -1470,5 +1467,28 @@ function SourceFilesButton({ taskId, t, attachments, onDone }: { taskId: string;
         onDone(); broadcastRefresh();
       } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
     }}>{has ? '공고 파일 다시 받기' : '공고 파일 붙이기'}</Button>
+  );
+}
+
+/** #293 2차: 설명 고치기 칸 — 글자는 이 칸만 다시 그림(업무 상세 전체 X). 멈춘 지 3초 뒤 자동 저장, 칸을 벗어나면 바로.
+ *  높이는 글을 칠 때 한 번(다음 그리기 때) 맞춤 — 그릴 때마다 배치 계산을 강제하지 않음 */
+function DescEditor({ initial, minH, live, onSave, onDone }: { initial: string; minH: number; live: React.MutableRefObject<string | null>; onSave: (v: string) => Promise<void>; onDone: (v: string) => void }) {
+  const [v, setV] = useState(initial);
+  const [state, setState] = useState<'' | 'saving' | 'saved' | 'error'>('');
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const el = useRef<HTMLTextAreaElement | null>(null);
+  const frame = useRef(0);
+  const grow = () => { const t = el.current; if (!t) return; t.style.height = 'auto'; t.style.height = `${Math.max(t.scrollHeight + 2, minH)}px`; };
+  useEffect(() => { grow(); return () => { cancelAnimationFrame(frame.current); if (timer.current) clearTimeout(timer.current); }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = (x: string) => { setState('saving'); onSave(x).then(() => setState((s) => (s === 'saving' ? 'saved' : s)), () => setState('error')); };
+  return (
+    <div>
+      <textarea autoFocus rows={6} ref={el} className={cx(inputCls, 'resize-y leading-relaxed')} style={{ minHeight: minH }} value={v} aria-label="설명"
+        onChange={(e) => { const x = e.target.value; setV(x); live.current = x; if (state) setState('');
+          cancelAnimationFrame(frame.current); frame.current = requestAnimationFrame(grow);
+          if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => { timer.current = null; save(x); }, 3000); }}
+        onBlur={() => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } onDone(v); }} />
+      <p className="mt-1 h-4 text-xs text-ink-3" aria-live="polite" data-testid="desc-state">{state === 'saving' ? '저장 중…' : state === 'saved' ? '저장됨' : state === 'error' ? <span className="text-red-600">저장하지 못했습니다. 칸을 벗어나면 다시 저장합니다</span> : '입력하면 자동으로 저장됩니다'}</p>
+    </div>
   );
 }

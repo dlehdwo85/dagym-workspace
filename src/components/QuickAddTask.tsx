@@ -18,6 +18,7 @@ import { DropZone } from './upload';
 import { TimePick } from './DateTimePickers';
 import { useSession, useTaskPeople, useTerms } from './session';
 import { MEETING_WORDS } from './MeetingDialog';
+import { LagInput } from './DebouncedInput';
 
 export interface QuickDefaults { dueTime?: string; projectId?: string; orgUnitId?: string; dueDate?: string; parentId?: string; assigneeId?: string; sectionId?: string; title?: string; description?: string;
   /** #219: 업무 화면에서 고른 팀 — 만들기 창 팀 칸에 미리 채움 */
@@ -135,7 +136,9 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
     return t ? { teamId: t.id, name: t.name, ids: new Set(t.members.map((m) => m.id)) } : null;
   }, [scopeId, tctx, teams.data]);
   const multiTs = useTeamScope(taskPeople, [f.assigneeId, ...(f.more ?? [])], undefined, scope);
-  const parsed = (f.title ?? '').trim().length > 3 ? parseTaskText(f.title, dir.users, todayStr(), projects.data?.projects ?? []) : null;
+  // #293 2차: 제목이 바뀔 때만 인식(다른 칸을 고를 때마다 다시 돌리지 않음) — 제목 칸은 LagInput 이라 이 계산은 글자 입력을 막지 않음
+  const projList = projects.data?.projects;
+  const parsed = useMemo(() => ((f.title ?? '').trim().length > 3 ? parseTaskText(f.title, dir.users, todayStr(), projList ?? []) : null), [f.title, dir.users, projList]);
   // 검수 20: 인식 결과는 "적용" 없이 바로 칩에 반영, 저장할 때 제목에서 그 말을 뺀다 (✕ 로 끌 수 있음)
   const [noAuto, setNoAuto] = useState(false);
   const autoKey = !noAuto && parsed && parsed.matched.length ? JSON.stringify([parsed.dueDate, parsed.dueTime, parsed.assigneeId, parsed.priority, parsed.projectId, parsed.rrule]) : '';
@@ -288,7 +291,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
         )}
         <Field label="제목">
           <span className="flex items-center gap-1.5">
-            <input ref={titleRef} autoFocus className={cx(inputCls, 'h-11 text-base')} value={f.title ?? ''} onChange={(e) => set('title')(e.target.value)} placeholder="무엇을 해야 하나요?" maxLength={200} />
+            <LagInput ref={titleRef} autoFocus className={cx(inputCls, 'h-11 text-base')} value={f.title ?? ''} onValue={set('title')} placeholder="무엇을 해야 하나요?" maxLength={200} />
             <button type="button" onClick={voice} aria-label={listening ? '녹음 멈추기' : '음성으로 입력'} aria-pressed={listening} className={cx('flex size-11 shrink-0 items-center justify-center rounded-input border border-line', listening ? 'animate-pulse bg-red-500 text-white' : 'text-ink-2 hover:bg-slate-50')} data-testid="quick-voice"><Mic className="size-5" /></button>
           </span>
         </Field>
