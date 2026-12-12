@@ -8,7 +8,7 @@ import { ArchivedTeams, TeamDeleteModal } from './TeamRemove';
 import { TeamBundlePick } from './admin/PermBundles';
 import { Avatar, Button, Field, Modal, Skeleton, cx, inputCls, toast } from './ui';
 import { ShareModeButton } from './ShareMode';
-import { GENERIC_ORG, KIND_HINT, KIND_LABEL, LEAD_TITLE, ORG_KINDS, PARENT_KINDS, eulReul, nameKindWarn, topAllowed, type OrgKind } from '@/lib/orgKinds';
+import { KIND_HINT, KIND_LABEL, LEAD_TITLE, ORG_KINDS, ORG_SHAPES, ORG_SHAPE_KEYS, PARENT_KINDS, eulReul, nameKindWarn, shapeLine, topAllowed, type OrgKind, type OrgShapeKey } from '@/lib/orgKinds';
 
 export type Team = { id: string; name: string; color: string; parent_id: string | null; kind: OrgKind; isolated: boolean; default_spaces: string[]; bundle_id?: string | null; bundle_name?: string | null; parent_name: string | null; path: string; depth: number; parent_path: string | null; members: { id: string; name: string; title: string | null; lead: boolean; primary?: boolean }[]; mine: boolean; i_lead: boolean; room_id: string | null };
 const COLORS = ['#0F766E', '#2563EB', '#EA580C', '#7C3AED', '#DB2777', '#16a34a', '#475569'];
@@ -16,8 +16,6 @@ const NAME_EX: Record<OrgKind, string> = { hq: '예: 본사', division: '예: �
 const KIND_CHIP: Record<OrgKind, string> = { hq: 'bg-slate-800 text-white', division: 'bg-violet-50 text-violet-700', dept: 'bg-slate-100 text-ink-2', team: 'bg-brand-50 text-brand-700' };
 /** 위 단위 기본값: 팀은 부서 → 사업부 → 본사, 부서는 사업부 → 본사 → 부서, 사업부는 본사 */
 const PREFER: Record<OrgKind, OrgKind[]> = { hq: [], division: ['hq'], dept: ['division', 'hq', 'dept'], team: ['dept', 'division', 'hq'] };
-/** [일반 기업 조직도로 시작] 미리 보기 한 줄(orgKinds GENERIC_ORG 그대로) */
-const TEMPLATE_LINE = `${GENERIC_ORG.name} › ${(GENERIC_ORG.children ?? []).map((c) => (c.children?.length ? `${c.name}(${c.children.map((x) => x.name).join('·')})` : c.name)).join(' · ')}`;
 
 /**
  * 사용자 관리 → '부서·팀' 탭 — P2 조직 개편(대표 확정 10/26): 본사 › 사업부 › 부서 › 팀 4단.
@@ -71,10 +69,10 @@ export function TeamsTab() {
     if (!confirm(`"${t.name}" ${KIND_LABEL[t.kind]}${eulReul(KIND_LABEL[t.kind])} 보관할까요? (업무는 그대로 남고 조직도 표시만 빠집니다)`)) return;
     try { await api(`/api/teams/${t.id}`, { method: 'PATCH', body: { archived: true } }); reload(); setVer((v) => v + 1); } catch (e: any) { toast.error(e.message); }
   }
-  async function startTemplate() {
-    if (!confirm(`일반 기업 조직도로 시작할까요?\n${TEMPLATE_LINE}\n\n만든 뒤 이름·구성은 바로 고칠 수 있습니다.`)) return;
+  async function startTemplate(k: OrgShapeKey) {
+    if (!confirm(`'${ORG_SHAPES[k].label}' 조직도로 시작할까요?\n${shapeLine(k)}\n\n만든 뒤 이름·구성은 바로 고칠 수 있습니다.`)) return;
     setBusy(true);
-    try { const r = await api('/api/teams/template', { body: {} }); reload(); toast.ok(`조직도 ${r.created}곳을 만들었습니다 — 이름을 바꾸고 사람을 넣으세요`); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+    try { const r = await api('/api/teams/template', { body: { shape: k } }); reload(); toast.ok(`조직도 ${r.created}곳을 만들었습니다 — 이름을 바꾸고 사람을 넣으세요`); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
   /** 맨 위에 있는 사업부·부서(본사로 만들 때 아래로 옮길 후보) */
   const topOthers = (selfId?: string) => all.filter((t) => !t.parent_id && t.id !== selfId && (t.kind === 'division' || t.kind === 'dept'));
@@ -121,9 +119,17 @@ export function TeamsTab() {
           <li className="rounded-card border border-dashed border-line p-6 text-center text-sm text-ink-3" data-testid="org-empty">
             <Network className="mx-auto mb-1 size-6" />
             <p className="font-medium text-ink-2">아직 조직도가 없습니다</p>
-            <p className="mt-1">본사 › 사업부 › 부서 › 팀 순서로 만듭니다. 처음이면 일반 기업 조직도로 시작한 뒤 이름만 바꾸세요.</p>
-            <p className="mt-1 text-xs">{TEMPLATE_LINE}</p>
-            {canEdit && <Button className="mt-3" onClick={startTemplate} disabled={busy} data-testid="org-template">일반 기업 조직도로 시작</Button>}
+            <p className="mt-1">본사 › 사업부 › 부서 › 팀 순서로 만듭니다. 처음이면 우리 회사와 닮은 틀로 시작한 뒤 이름만 바꾸세요.</p>
+            {canEdit && <div className="mt-3 grid gap-2 text-left sm:grid-cols-3" data-testid="org-template">
+              {ORG_SHAPE_KEYS.map((k) => (
+                <button key={k} type="button" onClick={() => startTemplate(k)} disabled={busy} data-testid={`org-template-${k}`}
+                  className="rounded-input border border-line bg-white p-3 hover:bg-slate-50 disabled:opacity-60">
+                  <b className="text-sm text-ink">{ORG_SHAPES[k].label}</b>
+                  <span className="mt-0.5 block text-xs text-ink-2">{ORG_SHAPES[k].hint}</span>
+                  <span className="mt-1 block text-xs text-ink-3">{shapeLine(k)}</span>
+                </button>
+              ))}
+            </div>}
           </li>
         )}
       </ul>

@@ -134,6 +134,7 @@ for (const P of PERSONAS) {
     await ctx.owner.ok('POST', `/api/platform/signups/${tenant}/approve`, {});
     await p.goto(BASE + '/'); await p.getByTestId('onboarding').waitFor({ timeout: 20000 });
     await p.locator('#wos-intro').waitFor({ state: 'hidden', timeout: 8000 }).catch(() => {});
+    await p.getByTestId('ob-org').waitFor(); await snap('온보딩 ⓪ 조직 모양'); await p.getByTestId('onboarding-next').click(); // #190
     await p.getByTestId('ob-mail').waitFor(); await snap('온보딩 ① 연락 채널');
     await p.getByTestId('onboarding-next').click(); await p.getByTestId('ob-invite-send').waitFor(); await snap('온보딩 ② 동료 초대');
     await p.getByTestId('onboarding-next').click(); await p.getByTestId('onboarding-push').waitFor(); await snap('온보딩 ③ 알림');

@@ -123,6 +123,7 @@ await step('운영자 승인 → 환영 메일 → 온보딩 → 첫 화면(빈 
   if (!mailOf(P.email, /환영|승인/)) throw new Error('환영 메일 없음');
   await p.goto(BASE + '/'); await p.getByTestId('onboarding').waitFor({ timeout: 20000 });
   await p.locator('#wos-intro').waitFor({ state: 'hidden', timeout: 8000 }).catch(() => {});
+  await p.getByTestId('ob-org').waitFor(); await look(p, '온보딩 0 조직 모양'); await p.getByTestId('onboarding-next').click(); await p.getByTestId('ob-mail').waitFor();
   await look(p, '온보딩 1 연락 채널');
   await p.getByTestId('onboarding-next').click(); await p.getByTestId('ob-invite-send').waitFor(); await look(p, '온보딩 2 동료 초대');
   await p.getByTestId('onboarding-next').click(); await p.getByTestId('onboarding-push').waitFor(); await look(p, '온보딩 3 알림');

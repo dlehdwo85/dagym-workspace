@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api, useApi } from '@/components/client';
 import { Button, Field, Modal, askConfirm, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
 import { useTerms } from '@/components/session';
+import { shownRoles } from '@/lib/terms';
 import { SameNameWarn, type SameNameUser } from './SameName';
 
 type Req = { id: string; email: string; name: string; via: string; verified: boolean; status: string; created_at: string; decided_at: string | null; by: string | null; reject_reason: string | null; same_name?: number; not_me?: boolean; dup_suspect?: boolean };
@@ -126,7 +127,7 @@ function ApproveModal({ r, teams, onClose, onDone }: { r: Req; teams: { id: stri
         <p className="text-ink-2">{r.email} · {VIA[r.via] ?? r.via}</p>
         <SameNameWarn list={pv?.sameName ?? []} ok={sameOk} onOk={setSameOk} kind="join" testid="join-same" onMerge={(u) => void merge(u)} busy={busy} />
         <Field label="역할"><select className={inputCls} value={role} onChange={(e) => setRole(e.target.value)} data-testid="join-role">
-          {(['staff', 'site_manager', 'dept_lead', 'admin'] as const).map((x) => <option key={x} value={x}>{T.role[x]}</option>)}</select></Field>
+          {shownRoles(T, ['staff', 'site_manager', 'dept_lead', 'admin'] as const, role).map((x) => <option key={x} value={x}>{T.role[x]}</option>)}</select></Field>
         <Field label="부서·팀(선택)"><select className={inputCls} value={team} onChange={(e) => setTeam(e.target.value)} data-testid="join-team"><option value="">고르지 않음(본사 소속)</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
         <div className="grid gap-2 sm:grid-cols-[1fr_9rem]">
           <Field label="직책(선택)" hint="예: 운영팀장 — 사용자 목록·프로필에 보입니다"><input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={50} data-testid="join-title" /></Field>

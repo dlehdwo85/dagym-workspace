@@ -16,6 +16,8 @@ export type Terms = {
   /** 기본 회사(다짐) 사전인지 — 화면이 '다짐은 지금 표현 그대로, 다른 회사만 공통 표현'을 고를 때 쓴다(410차) */
   base: boolean;
   role: Record<Role, string>;
+  /** #190: 이 회사가 쓰지 않는 역할 단계(사람·결재 단계를 고르는 칸에서 숨김 — 지금 그 역할인 사람은 그대로). 기본은 빈 목록 */
+  hidden?: Role[];
   unit: Record<UnitType, string>;
   event: Record<EventKind, string>;
   /** 연락처의 소속 칸 이름 */
@@ -60,7 +62,13 @@ export const TERMS_COMMON: Terms = {
     assistReply: '예: 견적서 첨부해서 거래처 담당자께 회신 써줘', honorific: '김 과장님', contactTags: '고객, 거래처', aiChip: '지난주 완료한 업무 요약해줘', person: '홍길동', profileKey: 'main', upperLead: '부서장' },
 };
 /** 회사가 정한 값(지금은 역할 이름만) */
-export type TermsCustom = { role?: Partial<Record<Role, string>> };
+export type TermsCustom = { role?: Partial<Record<Role, string>>; hide?: Role[] };
+/** #190: 숨길 수 있는 역할 단계 — 대표·관리자·직원은 늘 보인다 */
+export const HIDEABLE_ROLES: Role[] = ['dept_lead', 'site_manager'];
+export const cleanHide = (h: unknown): Role[] => (Array.isArray(h) ? HIDEABLE_ROLES.filter((r) => h.includes(r)) : []);
+/** 고르는 칸에 보일 역할 — 숨긴 단계는 빼되, 지금 고른 값(keep)은 남긴다(예전에 그 역할인 사람을 고칠 때) */
+export const shownRoles = <R extends Role>(T: Pick<Terms, 'hidden'>, roles: readonly R[], keep?: string | null): R[] =>
+  roles.filter((r) => r === keep || !(T.hidden ?? []).includes(r));
 export const ROLE_NAME_MAX = 12;
 /** 역할 이름으로 쓸 수 있는 글자: 한글·영문·숫자·공백·가운뎃점·하이픈, 1~12자 */
 export const roleNameOk = (s: unknown): s is string => typeof s === 'string' && s.trim().length >= 1 && s.trim().length <= ROLE_NAME_MAX && /^[가-힣A-Za-z0-9 ·\-]+$/.test(s.trim());
@@ -69,7 +77,9 @@ export const isBaseTenant = (tenant: string | null | undefined) => !tenant || te
 /** 그 회사의 용어 — 기본 회사는 TERMS_BASE, 다른 회사는 TERMS_COMMON 위에 회사가 정한 역할 이름.
  *  #206(대표 12/05 '다짐도 이름을 바꿀 수 있게 잠금을 풀어 주세요'): 기본 회사도 역할 이름만 회사 설정을 따른다(정하지 않으면 지금 이름 그대로, 다른 낱말은 그대로) */
 export function termsFor(tenant: string | null | undefined, custom?: TermsCustom | null): Terms {
-  const B = isBaseTenant(tenant) ? TERMS_BASE : TERMS_COMMON;
+  const B0 = isBaseTenant(tenant) ? TERMS_BASE : TERMS_COMMON;
+  const hidden = cleanHide(custom?.hide);
+  const B = hidden.length ? { ...B0, hidden } : B0;
   if (!custom?.role) return B;
   const role = { ...B.role };
   for (const r of ROLES) { const v = custom.role[r]; if (roleNameOk(v)) role[r] = v.trim(); }

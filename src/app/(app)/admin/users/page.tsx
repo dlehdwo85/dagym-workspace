@@ -11,7 +11,7 @@ import { useMultiSite, useSession, useTerms } from '@/components/session';
 import { Button, ErrorBox, Field, Loading, Modal, askConfirm, cx, fmtDateTime, inputCls, refreshBadges, toast } from '@/components/ui';
 import { TeamPath, TeamPicker } from '@/components/TeamPicker';
 import { type Role } from '@/lib/types';
-import { ROLES } from '@/lib/terms';
+import { ROLES, shownRoles } from '@/lib/terms';
 import { MenuPermsTab } from '@/components/MenuPerms';
 import { PersonMenusSection } from '@/components/admin/PermBundles';
 import { APP_GET_URL, inviteGuideText } from '@/lib/storeLinks';
@@ -324,7 +324,7 @@ function Users({ onTab, openId, onOpened }: { onTab: (t: Tab) => void; openId?: 
             <Field label="이름"><input className={inputCls} required value={inv.name} onChange={(e) => setInv({ ...inv, name: e.target.value })} /></Field>
             <Field label="회사 이메일"><input type="email" className={inputCls} required value={inv.email} onChange={(e) => setInv({ ...inv, email: e.target.value })} />
               <EmailTypoHint value={inv.email} onFix={(v) => setInv({ ...inv, email: v })} testid="invite-email-typo" /></Field>
-            <Field label="권한"><select className={inputCls} value={inv.role} onChange={(e) => setInv({ ...inv, role: e.target.value })}>{roles.map((r) => <option key={r} value={r}>{T.role[r]}</option>)}</select></Field>
+            <Field label="권한"><select className={inputCls} value={inv.role} onChange={(e) => setInv({ ...inv, role: e.target.value })}>{shownRoles(T, roles, inv.role).map((r) => <option key={r} value={r}>{T.role[r]}</option>)}</select></Field>
             <Field label="직책 (선택)"><input className={inputCls} value={inv.title ?? ''} onChange={(e) => setInv({ ...inv, title: e.target.value })} /></Field>
           </div>
           <SameNameWarn list={sameInv} ok={sameOk} onOk={setSameOk} kind="invite" testid="invite-same" />
@@ -430,7 +430,7 @@ function Users({ onTab, openId, onOpened }: { onTab: (t: Tab) => void; openId?: 
           </Sec>
           <Sec id="role" n="③" title="역할">
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="권한"><select className={inputCls} value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value })}>{roles.map((r) => <option key={r} value={r}>{T.role[r]}</option>)}</select></Field>
+              <Field label="권한"><select className={inputCls} value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value })}>{shownRoles(T, roles, edit.role).map((r) => <option key={r} value={r}>{T.role[r]}</option>)}</select></Field>
             </div>
             <details className="text-xs" hidden={!multiSite}><summary className="cursor-pointer text-slate-600">고급 — 접근 가능한 조직</summary><div className="mt-1"><UnitChecks value={edit.org_unit_ids} onChange={(v) => setEdit({ ...edit, org_unit_ids: v })} /></div></details>
           </Sec>

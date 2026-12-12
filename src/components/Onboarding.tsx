@@ -4,15 +4,16 @@ import { usePathname, useRouter } from 'next/navigation';
 import { BellRing, Check, Copy, Mail, MessageCircle, MessageSquare, Smartphone, UserPlus } from 'lucide-react';
 import { api, useApi } from './client';
 import { enableNativePush, isNativeApp, subscribeWebPush } from './native';
-import { useSession } from './session';
+import { useSession, useTerms } from './session';
 import { kakaoEnabled, shareKakao } from './kakao';
 import { SignupSteps } from './SignupSteps';
 import { useInApp } from './inApp';
 import { useStartHold } from './startHold';
 import { APP_GET_URL } from '@/lib/storeLinks';
+import { ORG_SHAPES, ORG_SHAPE_KEYS, shapeLine, type OrgShapeKey } from '@/lib/orgKinds';
 import { Button, Field, Modal, cx, inputCls, toast } from './ui';
 
-type Status = { email: string; workEmail: string | null; phone: string | null; mailChannel: string | null; kakaoLinked: boolean; people: number; admin: boolean; noPassword?: boolean };
+type Status = { email: string; workEmail: string | null; phone: string | null; mailChannel: string | null; kakaoLinked: boolean; people: number; admin: boolean; noPassword?: boolean; teams?: number };
 
 /**
  * V15 첫 로그인 안내 → V32 3: 회사를 만든 사람에게만(초대 직원은 안 뜸) ③ 연락 채널 → ④ 동료 초대(팀) → 알림 켜기. 각 단계 [나중에] 가능
@@ -26,9 +27,15 @@ export function Onboarding() {
   const [open, setOpen] = useState(true);
   const held = useStartHold(); // #264-2 M1c: 마케팅 시작 카드가 보이는 동안은 미룸
   const onApprovals = (usePathname() ?? '').startsWith('/s/marketing/approvals'); // 데스크톱 12/09 (다): 첫 시안 보러 간 승인함 목록을 가리지 않음 — 다른 화면에서 이어서
-  const steps = s.tenant?.personal ? (['channels', 'push'] as const) : (['channels', 'invite', 'push'] as const);
+  const T = useTerms();
+  // #190: 조직도가 빈 회사(기본 회사 제외)는 먼저 조직 모양(현장 운영형·사무직형·소규모)을 고른다 — 한 번 정한 단계 목록은 열려 있는 동안 그대로
+  const [withOrg, setWithOrg] = useState<boolean | null>(null);
+  useEffect(() => { if (st.data && withOrg === null) setWithOrg(!s.tenant?.personal && !T.base && st.data.admin && (st.data.teams ?? 1) === 0); }, [st.data, withOrg, s.tenant?.personal, T.base]);
+  type Step = 'org' | 'channels' | 'invite' | 'push';
+  const steps: Step[] = s.tenant?.personal ? ['channels', 'push'] : [...(withOrg ? (['org'] as const) : []), 'channels', 'invite', 'push'];
   const [i, setI] = useState(0);
   const step = steps[i];
+  const [shape, setShape] = useState<OrgShapeKey>('office');
   const [reply, setReply] = useState<'signup' | 'other'>('signup');
   const [work, setWork] = useState('');
   const [phone, setPhone] = useState('');
@@ -59,16 +66,33 @@ export function Onboarding() {
     setLinks([...links, ...out]); setEmails(''); setBusy(false);
     if (out.length) { { const failed = out.filter((x) => x.mail === 'failed').length; toast.ok(failed ? `${out.length - failed}명에게 초대 메일을 보냈습니다 · ${failed}명은 메일을 못 보내 링크를 복사해 보내 주세요` : `${out.length}명에게 초대 메일을 보냈습니다`); } api('/api/onboarding', { body: { invited: true } }).catch(() => {}); }
   }
+  async function saveOrg() {
+    setBusy(true);
+    try { const r = await api('/api/teams/template', { body: { shape } }); toast.ok(`'${ORG_SHAPES[shape].label}' 조직도 ${r.created}곳을 만들었습니다 — 이름은 관리 › 부서·팀에서 바꿉니다`); router.refresh(); next(); }
+    catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+  }
   const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => toast.ok('복사했습니다'), () => toast.error('복사하지 못했습니다'));
   async function push() {
     try { if (isNativeApp()) await enableNativePush(); else await subscribeWebPush(); toast.ok('이 기기에서 알림을 받습니다'); } catch (e: any) { toast.error(e.message); }
   }
   const d = st.data;
-  const titles = { channels: '연락 채널 연결', invite: '동료 초대', push: '알림 켜기' };
+  const titles = { org: '우리 회사 조직 모양', channels: '연락 채널 연결', invite: '동료 초대', push: '알림 켜기' };
   return (
     <Modal open={open && !held && !onApprovals} onClose={finish} title={titles[step]}>
       <div className="space-y-4" data-testid="onboarding">
-        {step !== 'push' && <SignupSteps at={step === 'channels' ? 3 : 4} />}
+        {step !== 'push' && <SignupSteps at={step === 'org' ? 2 : step === 'channels' ? 3 : 4} />}
+        {step === 'org' && <>
+          <p className="text-sm text-ink-2">가장 닮은 모양을 고르면 조직도와 쓰는 역할 단계를 함께 맞춰 둡니다. 만든 뒤 이름·구성·역할 이름은 언제든 고칠 수 있습니다.</p>
+          <div className="grid gap-1.5" role="radiogroup" aria-label="조직 모양" data-testid="ob-org">
+            {ORG_SHAPE_KEYS.map((k) => (
+              <button key={k} type="button" role="radio" aria-checked={shape === k} onClick={() => setShape(k)} data-testid={`ob-org-${k}`}
+                className={cx('rounded-input border p-2.5 text-left text-sm', shape === k ? 'border-brand-600 bg-brand-50 ring-1 ring-brand-600' : 'border-line hover:bg-slate-50')}>
+                <b>{ORG_SHAPES[k].label}</b><span className="mt-0.5 block text-xs text-ink-2">{ORG_SHAPES[k].hint}</span>
+                <span className="mt-0.5 block text-xs text-ink-3">{shapeLine(k)}{ORG_SHAPES[k].hide.length > 0 && ` · 숨기는 단계: ${ORG_SHAPES[k].hide.map((r) => T.role[r]).join('·')}`}</span>
+              </button>
+            ))}
+          </div>
+        </>}
         {step === 'channels' && d && <>
           <section className="space-y-2 rounded-card border border-line p-3" data-testid="ob-mail">
             <h3 className="flex items-center gap-1.5 text-sm font-semibold"><Mail className="size-4 text-brand-600" />메일</h3>
@@ -120,7 +144,8 @@ export function Onboarding() {
         </>}
         <div className="flex justify-between gap-2">
           <Button variant="ghost" onClick={next} data-testid="onboarding-later">나중에</Button>
-          {step === 'channels' ? <Button onClick={saveChannels} disabled={busy || !d} data-testid="onboarding-next">저장하고 다음</Button>
+          {step === 'org' ? <Button onClick={saveOrg} disabled={busy} data-testid="onboarding-next">이 모양으로 만들기</Button>
+            : step === 'channels' ? <Button onClick={saveChannels} disabled={busy || !d} data-testid="onboarding-next">저장하고 다음</Button>
             : step === 'invite' ? <Button onClick={next} data-testid="onboarding-next">다음</Button>
             : <Button onClick={finish} data-testid="onboarding-done"><Check />시작하기</Button>}
         </div>

@@ -4,7 +4,8 @@ import { badRequest, forbidden, notFound } from './errors';
 import { audit } from './log';
 import { requireMenu } from './menuPerms';
 import { todaySeoul } from './time';
-import { GENERIC_ORG, KIND_LABEL, LEAD_TITLE, ORG_KINDS, PARENT_KINDS, canParent, eulReul, topAllowed, type OrgKind } from './orgKinds';
+import { GENERIC_ORG, KIND_LABEL, LEAD_TITLE, ORG_KINDS, ORG_SHAPES, PARENT_KINDS, canParent, eulReul, topAllowed, type OrgKind, type OrgShapeKey } from './orgKinds';
+import { applyShape } from './termsServer';
 import type { SessionUser } from './types';
 
 /**
@@ -312,7 +313,7 @@ export async function deleteTeam(u: SessionUser, id: string, i: z.infer<typeof t
  * [일반 기업 조직도로 시작](대표 10/26 16:40 ⑧): 조직이 하나도 없는 회사에만 — 본사(만든 사람이 대표) › 경영지원부(회계팀·총무팀) · 영업부(영업1팀·영업2팀) · 마케팅부.
  * 업종과 상관없는 기본 틀이라 이름·구성은 만든 뒤 바로 고친다. 팀은 격리 꺼짐(회사 안의 작은 회사는 필요한 팀만 켬)
  */
-export async function startGenericOrg(u: SessionUser, ip: string | null) {
+export async function startGenericOrg(u: SessionUser, ip: string | null, shape?: OrgShapeKey) {
   await requireMenu(u, 'admin_users', 'edit');
   const sql = db();
   return sql.begin(async (tx) => {
@@ -329,9 +330,11 @@ export async function startGenericOrg(u: SessionUser, ip: string | null) {
       for (const ch of node.children ?? []) c += await make(ch, id);
       return c;
     };
-    const created = await make(GENERIC_ORG, null);
-    await audit(tx as unknown as Sql, u.id, 'team.template', 'team', null, { template: 'generic', created }, ip);
-    return { ok: true, created };
+    // #190: 틀을 고르면(현장 운영형·사무직형·소규모) 조직도와 함께 쓰지 않는 역할 단계·역할 이름도 정한다. 틀 없이 부르면 예전 '일반 기업 조직도'만
+    const created = await make(shape ? ORG_SHAPES[shape].org : GENERIC_ORG, null);
+    const terms = shape ? await applyShape(tx as unknown as Sql, tenantOf(u), ORG_SHAPES[shape], u.id) : null;
+    await audit(tx as unknown as Sql, u.id, 'team.template', 'team', null, { template: shape ?? 'generic', created, hide: terms?.hide ?? [] }, ip);
+    return { ok: true, created, shape: shape ?? null, hidden: terms?.hide ?? [] };
   });
 }
 

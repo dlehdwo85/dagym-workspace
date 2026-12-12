@@ -31,12 +31,13 @@ export const POST = handler(async ({ req, user }) => {
 export const GET = handler(async ({ user }) => {
   const sql = db(); const t = tenantOf(user);
   const { pickChannel } = await import('@/lib/mailbox');
-  const [[me], [{ n }], [k]] = await Promise.all([
+  const [[me], [{ n }], [k], [{ teams }]] = await Promise.all([
     sql<{ work_email: string | null; phone: string | null; email: string; no_pw: boolean }[]>`select work_email, phone, email, password_hash is null as no_pw from users where id = ${user.id}`,
     sql<{ n: number }[]>`select count(*)::int n from users where tenant = ${t} and status in ('active', 'invited')`,
     sql<{ x: number }[]>`select 1 x from user_identities where user_id = ${user.id} and provider = 'kakao' limit 1`,
+    sql<{ teams: number }[]>`select count(*)::int teams from teams where tenant = ${t} and not archived`, // #190 조직도가 비었으면 '조직 모양 고르기' 단계
   ]);
   return { email: me?.email ?? user.email, workEmail: me?.work_email ?? null, phone: me?.phone ?? null, mailChannel: await pickChannel(t, sql), kakaoLinked: !!k, people: n, noPassword: !!me?.no_pw, // #266 소셜로만 가입(아이폰 앱은 이메일 로그인만)
 
-    admin: ['owner', 'admin'].includes(user.role) };
+    admin: ['owner', 'admin'].includes(user.role), teams };
 });

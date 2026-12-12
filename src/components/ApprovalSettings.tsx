@@ -11,6 +11,7 @@ import { BackBar } from './BackBar';
 import { Button, Empty, Field, Modal, PageHeader, Skeleton, cx, inputCls, toast } from './ui';
 import { UnitSelect } from './pickers';
 import { type Role } from '@/lib/types';
+import { shownRoles } from '@/lib/terms';
 
 export type SettingsTab = 'lines' | 'forms' | 'assign';
 const TABS: [SettingsTab, string][] = [['lines', '결재선'], ['forms', '양식'], ['assign', '팀별 배정']];
@@ -90,7 +91,7 @@ function LinesTab() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={() => setEdit({ name: '', orgUnitId: '', steps: [{ key: key(), label: T.role.site_manager, type: 'role', role: 'site_manager' }, { key: key(), label: T.role.owner, type: 'role', role: 'owner' }], active: true })}><Plus />결재선 만들기</Button>
+        <Button onClick={() => setEdit({ name: '', orgUnitId: '', steps: [...(T.hidden?.includes('site_manager') ? [] : [{ key: key(), label: T.role.site_manager, type: 'role' as const, role: 'site_manager' }]), { key: key(), label: T.role.owner, type: 'role', role: 'owner' }], active: true })}><Plus />결재선 만들기</Button>
         <span className="text-xs text-ink-3">예시로 시작:</span>
         <Button size="sm" variant="secondary" onClick={() => template('one')} data-testid="tpl-one">1단계 · {T.role.owner}만</Button>
         <Button size="sm" variant="secondary" onClick={() => template('two')} data-testid="tpl-two">2단계 · 팀장 → {T.role.owner}</Button>
@@ -169,7 +170,7 @@ function StepRow({ s, i, total, users, set, move, remove }: { s: EStep; i: numbe
         <select className={inputCls + ' h-9 !w-28'} value={s.type} onChange={(e) => setType(e.target.value as EStep['type'])} aria-label={`${n} 결재자 방식`}>
           <option value="lead">소속 장</option><option value="role">역할</option><option value="user">지정 사람</option>
         </select>
-        {s.type === 'role' && <select className={inputCls + ' h-9 min-w-40 flex-1'} value={s.role} onChange={(e) => set({ role: e.target.value })} aria-label={`${n} 역할`}>{ROLES.map((r) => <option key={r} value={r}>{T.role[r as Role]}{r === 'site_manager' || r === 'dept_lead' ? ' (업무 소속·상위 조직)' : ''}</option>)}</select>}
+        {s.type === 'role' && <select className={inputCls + ' h-9 min-w-40 flex-1'} value={s.role} onChange={(e) => set({ role: e.target.value })} aria-label={`${n} 역할`}>{shownRoles(T, ROLES, s.role).map((r) => <option key={r} value={r}>{T.role[r as Role]}{r === 'site_manager' || r === 'dept_lead' ? ' (업무 소속·상위 조직)' : ''}</option>)}</select>}
         {s.type === 'user' && <select className={inputCls + ' h-9 min-w-40 flex-1'} value={s.userId ?? ''} onChange={(e) => set({ userId: e.target.value })} aria-label={`${n} 사람`} required><option value="">선택(본부장처럼 역할에 없는 직책)</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}{u.title ? ` · ${u.title}` : ''}</option>)}</select>}
         {s.type === 'lead' && <select className={inputCls + ' h-9 min-w-40 flex-1'} value={s.up ?? 0} onChange={(e) => set({ up: Number(e.target.value) })} aria-label={`${n} 소속 장`}>{leadUp(T).map((l, k) => <option key={k} value={k}>{l}</option>)}</select>}
         <span className="flex items-center gap-0.5">

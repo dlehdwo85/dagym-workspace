@@ -57,7 +57,11 @@ export async function customerSim({ browser, BASE, SHOTS, sql }) {
     // 149차에서 발견한 버그 되풀이 막기: 첫 화면부터 열린 온보딩 창(포털)이 수화 오류(#418)를 내고 → 실행 애니메이션 덮개가 다시 그려져 영영 안 걷혔음
     await p.locator('#wos-intro').waitFor({ state: 'hidden', timeout: 8000 }); // 재생 뒤 지워지거나(스크립트) 다시 놓여도 html.wi-done 으로 안 보임
     assert.deepEqual(errs.filter((e) => /#418|#423|#425|Hydrat/i.test(e)), [], '첫 화면 수화 오류 없음');
+    // #190: 조직 모양 단계 — [나중에]로 넘기면 조직도·역할 단계는 그대로(아래 역할 이름 시험이 공통 이름 5개를 봄)
+    await p.getByTestId('ob-org').waitFor();
+    await p.getByTestId('onboarding-later').click();
     await p.getByTestId('ob-mail').waitFor();
+    assert.equal((await sql`select count(*)::int n from teams where tenant = ${t.id}`)[0].n, 0, '나중에 = 조직도 안 만듦');
     await shot('284-cust-onboarding-channels.png');
     scanText('온보딩 ③ 연락 채널', await body());
     await p.getByTestId('onboarding-next').click(); // 가입 이메일을 회신 주소로(기본) 저장하고 다음
@@ -267,6 +271,16 @@ export async function customerSim({ browser, BASE, SHOTS, sql }) {
     assert.deepEqual((await roleOpts()).filter((x) => x !== '대표'), ['관리자', '팀 책임자', '점장', '크루'], '바꾼 역할 이름이 화면에 반영');
     await p.goto(BASE + '/admin/company'); await p.getByTestId('role-names-setting').waitFor();
     assert.equal(await p.getByTestId('role-name-site_manager').inputValue(), '점장');
+    // #190 안 쓰는 역할 단계: '점장' 단계를 [안 씀] → 초대 권한 고르기에서 빠짐 → 다시 켬
+    await p.getByTestId('role-hide-site_manager').check(); await p.getByTestId('role-names-save').click();
+    await p.getByText('역할 이름을 저장했습니다').first().waitFor();
+    await p.goto(BASE + '/admin/users'); await p.getByTestId('invite-open').click();
+    await p.waitForFunction(() => [...document.querySelectorAll('select option')].some((o) => o.textContent === '관리자'));
+    assert.deepEqual((await roleOpts()).filter((x) => x !== '대표'), ['관리자', '팀 책임자', '크루'], '안 쓰는 단계는 초대 고르기에서 빠짐');
+    await p.screenshot({ path: `${SHOTS}/190-cust-invite-hidden-role.png` });
+    await p.goto(BASE + '/admin/company'); await p.getByTestId('role-names-setting').waitFor();
+    await p.getByTestId('role-hide-site_manager').uncheck(); await p.getByTestId('role-names-save').click();
+    await p.getByText('역할 이름을 저장했습니다').first().waitFor();
     // ── 7-3) 405차 조직 모델: 새 회사는 지점(조직) 고르기가 없고, 회사 정보에서 "지점이 여러 곳"을 켜면 조직 구성이 열린다
     await p.goto(BASE + '/admin/users'); await p.getByTestId('invite-open').click();
     await p.waitForFunction(() => [...document.querySelectorAll('select option')].some((o) => o.textContent === '관리자'));

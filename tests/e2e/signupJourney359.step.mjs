@@ -81,7 +81,17 @@ export async function signupJourney359({ browser, owner, ctx, sql, BASE, SHOTS }
     await p.goto(BASE + '/');
     await p.getByTestId('onboarding').waitFor({ timeout: 30_000 }); // 승인 뒤 읽기 막음 캐시(15초)가 남아 있을 수 있음
     assert.equal(await p.getByTestId('signup-pending').count(), 0);
+    // #190: 조직도가 빈 새 회사는 먼저 '우리 회사 조직 모양'(현장 운영형·사무직형·소규모)을 고른다
+    await p.getByTestId('ob-org').waitFor();
+    assert.equal(await p.getByTestId('ob-org-office').getAttribute('aria-checked'), 'true', '기본은 사무직형');
+    await p.getByTestId('ob-org-field').click();
+    await shot('190-journey-onboarding-org.png');
+    await p.getByTestId('onboarding-next').click();
     await p.getByTestId('ob-mail').waitFor();
+    const units = await sql`select name, kind from teams where tenant = ${t.id} and not archived order by name`;
+    assert.deepEqual(units.map((x) => x.name).sort(), ['1현장', '2현장', '경영지원팀', '본사', '운영부'].sort(), '현장 운영형 조직도');
+    const [tm] = await sql`select value from app_settings where key = ${'terms:' + t.id}`;
+    assert.equal(tm?.value?.role?.site_manager, '현장 관리자'); assert.deepEqual(tm?.value?.hide ?? [], [], '현장 운영형은 숨기는 단계 없음');
     await shot('310-journey-onboarding-channels.png');
     await p.getByTestId('onboarding-next').click();
     await p.getByTestId('ob-invite-emails').fill('staff@saebyeol.test');

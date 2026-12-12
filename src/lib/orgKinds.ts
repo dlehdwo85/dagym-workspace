@@ -50,3 +50,28 @@ export const GENERIC_ORG: { name: string; kind: OrgKind; children?: { name: stri
     { name: '마케팅부', kind: 'dept' },
   ],
 };
+
+/**
+ * #190 조직 틀 3가지(승인 순서 8): 가입 직후·빈 조직도에서 고른다. 조직도 + 쓰지 않는 역할 단계 + 역할 이름을 함께 정한다.
+ * 기본 회사는 이 틀을 거치지 않는다(이미 조직도가 있고, 첫 로그인 안내에도 이 단계가 없다).
+ *  · 현장 운영형 — 본사가 여러 현장(지점)을 돌린다: 현장 관리자 단계를 쓴다
+ *  · 사무직형 — 부서·팀으로 일한다(지금의 '일반 기업 조직도'): 현장 관리자 단계는 숨김
+ *  · 소규모 — 부서 없이 한 곳: 부서 책임자·현장 관리자 단계 숨김
+ */
+type OrgNode = { name: string; kind: OrgKind; children?: OrgNode[] };
+export type OrgShapeKey = 'field' | 'office' | 'small';
+export const ORG_SHAPES: Record<OrgShapeKey, { label: string; hint: string; org: OrgNode; hide: ('dept_lead' | 'site_manager')[]; role?: { site_manager?: string } }> = {
+  field: { label: '현장 운영형', hint: '본사가 여러 현장·지점을 운영 — 현장마다 관리자를 둡니다',
+    org: { name: '본사', kind: 'hq', children: [{ name: '경영지원팀', kind: 'team' }, { name: '운영부', kind: 'dept', children: [{ name: '1현장', kind: 'team' }, { name: '2현장', kind: 'team' }] }] },
+    hide: [], role: { site_manager: '현장 관리자' } },
+  office: { label: '사무직형', hint: '본사 아래 부서·팀으로 나눠 일하는 회사', org: GENERIC_ORG, hide: ['site_manager'] },
+  small: { label: '소규모', hint: '부서 없이 한 곳에서 함께 일하는 회사', org: { name: '본사', kind: 'hq' }, hide: ['dept_lead', 'site_manager'] },
+};
+export const ORG_SHAPE_KEYS = Object.keys(ORG_SHAPES) as OrgShapeKey[];
+export const isOrgShape = (k: unknown): k is OrgShapeKey => typeof k === 'string' && k in ORG_SHAPES;
+/** 미리 보기 한 줄: '본사 › 경영지원팀 · 운영부(1현장·2현장)' */
+export function shapeLine(k: OrgShapeKey): string {
+  const n = ORG_SHAPES[k].org;
+  const kid = (c: OrgNode): string => (c.children?.length ? `${c.name}(${c.children.map((x) => x.name).join('·')})` : c.name);
+  return n.children?.length ? `${n.name} › ${n.children.map(kid).join(' · ')}` : `${n.name} 한 곳`;
+}
