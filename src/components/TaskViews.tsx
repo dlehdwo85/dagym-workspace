@@ -280,6 +280,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
 
   // 오른쪽 패널
   const [panelId, setPanelId] = useState<string | null>(null);
+  const phone = usePhoneWidth();
   const listUrl = useRef<string | null>(null);
   const panelY = useRef(0); // #535: 휴대폰은 패널이 목록을 덮음 — 닫으면 목록을 연 자리로
   const openTask = useCallback((id: string) => {
@@ -417,6 +418,10 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
 
   return (
     <OpenTaskCtx.Provider value={openTask}>
+    {/* #293 2차(데스크톱 12/12 휴대폰 CPU 1/6 '설명 글자 최대 4.7초'): 휴대폰 폭은 상세가 화면 전체를 덮으므로 뒤 목록을 화면에서 빼고(display:none)
+        상세가 열린 동안 목록 다시 그리기를 멈춤 — 닫으면 그때 한 번 그리고 보던 자리로(#535 keepScroll) */}
+    <div className={panelId ? 'max-sm:hidden' : undefined} data-testid="task-list-wrap">
+    <FreezeWhile frozen={!!panelId && phone}>
     {/* V12 4번: 넓은 화면에서는 패널만큼 목록을 좁혀 칩·마감 열이 가려지지 않게 */}
     <div className="space-y-3">{/* 상세 패널은 늘 목록 위 덮개 — 목록 열·업무 이름이 눌리지 않게(로컬 검수 81·82: 1280~1720px) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -627,6 +632,8 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
           {mode === 'timeline' && <TimelineView tasks={tasks} onPatch={onPatch} />}
         </>
       )}
+    </div>
+    </FreezeWhile>
     </div>
     {exportOpen && <ExportTasks qs={qs} onClose={() => setExportOpen(false)} />}
     <TeamPeopleCtx.Provider value={roster.scope}><QuickAddTask open={quickOpen} onClose={() => setQuickOpen(false)} defaults={{ projectId, assigneeId: filters.assigneeId || undefined, teamId: filters.teamId || undefined }} onCreated={() => { setQuickOpen(false); reload(); }} /></TeamPeopleCtx.Provider>
@@ -2069,3 +2076,18 @@ function BulkBar({ ids, tasks, onClear, onDone }: { ids: string[]; tasks: Task[]
     </div>
   );
 }
+
+/** #293 2차: 휴대폰 폭(640px 미만)인지 — 화면 모양이 아니라 다시 그리기 멈춤에만 씀(첫 그림은 늘 false, 서버 그림과 같음) */
+function usePhoneWidth() {
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 639px)');
+    const on = () => setPhone(mq.matches);
+    on(); mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return phone;
+}
+
+/** #293 2차: frozen 인 동안은 다시 그리지 않음(마지막 그림 유지) — 풀리면 그때 최신으로 한 번 */
+const FreezeWhile = memo(function FreezeWhile({ children }: { frozen: boolean; children: React.ReactNode }) { return <>{children}</>; }, (_prev, next) => next.frozen);

@@ -123,6 +123,34 @@ export async function typing293({ owner, ctx, BASE, SHOTS }) {
     const ca = cev.length ? Math.round(cev.reduce((a, b) => a + b, 0) / cev.length) : 0;
     console.log(`    #293 CPU 1/4 댓글 칸: 16ms 넘는 글자 처리 ${cev.length}번 · 평균 ${ca}ms · 최대 ${Math.round(Math.max(0, ...cev))}ms`);
     await ci.fill('');
+    // 휴대폰 390·CPU 1/6(데스크톱 추가 요청): 상세가 열린 동안 뒤 목록은 화면에서 빠지고(다시 그리기 멈춤) 설명 칸 글자 처리 기록, 닫으면 목록이 다시 보임
+    const mc = await owner.context().browser().newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul', storageState: await owner.context().storageState() });
+    try {
+      const m = await mc.newPage();
+      await m.addInitScript(() => { window.__ev = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (e.name === 'keydown' || e.name === 'keypress' || e.name === 'input') window.__ev.push(e.duration); }).observe({ type: 'event', durationThreshold: 16, buffered: true }); } catch {} });
+      await m.goto(`${BASE}/tasks/${tid}`);
+      const mp = m.getByTestId('task-panel');
+      await mp.getByTestId('desc-view').waitFor();
+      assert.equal(await m.getByTestId('task-list-wrap').isVisible(), false, '휴대폰: 상세가 열린 동안 뒤 목록은 화면에서 빠짐');
+      await m.waitForTimeout(3000);
+      await mp.getByTestId('desc-view').click();
+      const mta = mp.getByLabel('설명', { exact: true });
+      await mta.waitFor();
+      const mcdp = await mc.newCDPSession(m);
+      await mcdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+      await m.evaluate(() => { window.__ev.length = 0; });
+      await mta.pressSequentially(' 휴대폰', { delay: 80 });
+      const mev = await m.evaluate(() => window.__ev.slice());
+      await mcdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+      const ma = mev.length ? Math.round(mev.reduce((a, b) => a + b, 0) / mev.length) : 0;
+      console.log(`    #293 휴대폰 390·CPU 1/6 설명 칸: 16ms 넘는 글자 처리 ${mev.length}번 · 평균 ${ma}ms · 최대 ${Math.round(Math.max(0, ...mev))}ms`);
+      await m.evaluate(() => document.activeElement?.blur());
+      await mp.getByTestId('desc-view').filter({ hasText: '휴대폰' }).waitFor();
+      await mp.getByRole('button', { name: '패널 닫기' }).click();
+      await mp.waitFor({ state: 'detached' });
+      await m.locator('[data-task-id]').first().waitFor({ timeout: 10_000 });
+      assert.ok(await m.getByTestId('task-list-wrap').isVisible(), '상세를 닫으면 목록이 다시 보임');
+    } finally { await mc.close().catch(() => {}); }
     await owner.screenshot({ path: `${SHOTS}/293-typing.png` }).catch(() => {});
   } finally {
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
