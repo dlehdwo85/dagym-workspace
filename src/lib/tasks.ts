@@ -546,6 +546,8 @@ export async function createTask(u: SessionUser, i: TaskInput, opts: { quiet?: b
           (tm.kind in ('dept', 'division')) asc, m.is_primary desc, m.is_lead desc, tm.name limit 1`; // #218: 묶음 단계(부서·본부)보다 팀·본사 → 주 소속 → 장
       if (mine[0]) i.teamId = mine[0].team_id;
     }
+    // #193 '부서는 묶음만': 자동으로 고른 곳(만드는 사람 소속·상위 업무의 부서)이 묶음 부서면 부서 없이 둠 — 직접 고른 묶음 부서만 막음
+    if (i.teamId && await (await import('./deptGroup')).isGroupUnit(sql, tenantOf(u), i.teamId)) i.teamId = undefined;
   }
   if (i.teamId) await assertTeamAssign(u, i.teamId, sql);
 
@@ -1551,11 +1553,13 @@ export async function decideHandoff(u: SessionUser, taskId: string, handoffId: s
 async function assertTeamAssign(u: SessionUser, teamId: string, sql: Sql = db()) {
   const [t] = await sql<{ id: string }[]>`select id from teams where id = ${teamId} and tenant = ${tenantOf(u)} and not archived`;
   if (!t) throw badRequest('팀이 없습니다');
+  await (await import('./deptGroup')).assertTaskTeam(sql, tenantOf(u), teamId); // #193 '부서는 묶음만': 업무는 팀에
   if (!(await canAssignTeam(u, teamId, sql))) throw forbidden('이 팀에 업무를 배정할 권한이 없습니다');
 }
 /** 이 팀에 업무를 넣을 수 있는지(팀 업무 편집 권한, 또는 팀원이면서 조회 이상) — 다른 회사·보관한 팀은 false */
 async function canAssignTeam(u: SessionUser, teamId: string, sql: Sql = db()) {
   if (!(await sql`select 1 from teams where id = ${teamId} and tenant = ${tenantOf(u)} and not archived`).length) return false;
+  if (await (await import('./deptGroup')).isGroupUnit(sql, tenantOf(u), teamId)) return false; // #193 '부서는 묶음만': 자동으로 고를 때 묶음 부서는 건너뜀
   const lv = await teamTaskLevel(u, teamId, sql);
   const member = (await sql`select 1 from team_members where team_id = ${teamId} and user_id = ${u.id}`).length > 0;
   return lv === 'edit' || (member && lv !== 'none');

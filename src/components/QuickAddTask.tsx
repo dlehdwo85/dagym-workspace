@@ -24,7 +24,7 @@ export interface QuickDefaults { dueTime?: string; projectId?: string; orgUnitId
   /** #219: 업무 화면에서 고른 팀 — 만들기 창 팀 칸에 미리 채움 */
   teamId?: string }
 
-type TeamRow = { id: string; name: string; mine: boolean; kind?: string; members: { id: string; primary?: boolean; lead?: boolean }[] };
+type TeamRow = { id: string; name: string; mine: boolean; kind?: string; /** #193 '부서는 묶음만' 묶음 부서 — 업무 팀으로 못 고름 */ group?: boolean; members: { id: string; primary?: boolean; lead?: boolean }[] };
 /** #219(대표 12/05): 만들기 창 팀 자동값 — 화면에서 고른 팀 → 남에게 주면 그 사람의 주 소속 → 내 팀(#218: 묶음 단계 뒤·주 소속·장 먼저).
  *  사람이 직접 고르지 않은 값이라 서버에 '권하는 팀'(teamHint)으로 보내고, 서버가 넣을 수 있는지 다시 본다(못 넣으면 조용히 기본 규칙) */
 export function autoTeam(teams: TeamRow[], me: string, hint?: string | null, assignee?: string | null): string | null {
@@ -69,7 +69,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
   // #219: 업무 화면에서 고른 팀 먼저, 남에게 주면 그 사람의 주 소속 — 담당자를 바꾸면 따라 바뀜
   useEffect(() => {
     if (!open || !teams.data || f.teamTouched || defaults?.parentId) return;
-    const auto = autoTeam(teams.data.teams, user.id, defaults?.teamId, f.assigneeId);
+    const auto = autoTeam(teams.data.teams.filter((t) => !t.group), user.id, defaults?.teamId, f.assigneeId); // #193 묶음 부서는 빼고
     if (auto && (f.teamId !== auto || f.teamMode !== 'tag')) setF((x: any) => (x.teamTouched ? x : { ...x, teamId: auto, teamMode: 'tag' }));
   }, [open, teams.data, f.teamTouched, f.teamId, f.teamMode, f.assigneeId, defaults?.parentId, defaults?.teamId, user.id]);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -395,10 +395,10 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
           </Field>
         )}
         {/* V14 8번: 팀에 배정 — 팀원 모두에게 각각 / 팀장이 담당자 지정 */}
-        {!tpl && (teams.data?.teams.length ?? 0) > 0 && (
+        {!tpl && (teams.data?.teams.filter((t) => !t.group).length ?? 0) > 0 && (
           <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="team-assign">
             <select className="h-8 rounded-input border border-line bg-white px-2 text-xs" value={f.teamId ?? ''} onChange={(e) => setF((x: any) => ({ ...x, teamId: e.target.value || null, teamTouched: true }))} aria-label="팀">
-              <option value="">팀 없음</option>{teams.data!.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              <option value="">팀 없음</option>{teams.data!.teams.filter((t) => !t.group).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
             {f.teamId && <>
               <label className="flex items-center gap-1"><input type="radio" name="teamMode" checked={f.teamMode === 'tag'} onChange={() => setF((x: any) => ({ ...x, teamMode: 'tag', teamTouched: true }))} />소속 팀만(담당 그대로)</label>

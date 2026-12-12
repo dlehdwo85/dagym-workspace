@@ -41,7 +41,9 @@ export async function listTeams(u: SessionUser) {
     const grants = sc.isolated ? new Set<string>() : new Set((await sql<{ team_id: string }[]>`select team_id from team_view_grants where user_id = ${u.id}`).map((r) => r.team_id));
     visible = new Set(teams.filter((t: any) => all !== 'none' || sub.has(t.id) || grants.has(t.id) || (t.mine && own !== 'none')).map((t: any) => t.id));
   }
-  return { teams: teams.map((t: any) => ({ ...t, visible: visible ? visible.has(t.id) : true })) };
+  // #193 '부서는 묶음만'(켠 회사만): 묶음 부서 표시 — 업무의 부서·팀 고르기에서 숨김
+  const groups = await (await import('./deptGroup')).groupUnitIds(sql, tenantOf(u));
+  return { teams: teams.map((t: any) => ({ ...t, visible: visible ? visible.has(t.id) : true, ...(groups.has(t.id) ? { group: true } : {}) })), deptGroupOnly: groups.size > 0 || undefined };
 }
 
 export const teamInput = z.object({
@@ -102,6 +104,7 @@ async function syncMembers(sql: Sql, u: SessionUser, teamId: string, members: z.
     on conflict (team_id, user_id) do update set is_lead = excluded.is_lead`;
   // 재정비: 소속이 하나뿐인 사람은 그곳이 주 소속
   await sql`update team_members m set is_primary = true where m.team_id = ${teamId} and not exists (select 1 from team_members x where x.user_id = m.user_id and x.is_primary)`;
+  await (await import('./deptGroup')).assertGroupMembers(sql, tenantOf(u), { teamId }); // #193 '부서는 묶음만': 묶음 부서에는 장만
   await syncRoom(sql, u, teamId, ids);
 }
 /** 팀 대화방: 없으면 만들고 멤버를 구성원과 같게 */
@@ -276,6 +279,7 @@ export async function deleteTeam(u: SessionUser, id: string, i: z.infer<typeof t
           and not exists (select 1 from team_members y where y.user_id = m.user_id and y.is_primary)`;
         const [room] = await tx<{ id: string }[]>`select id from chat_rooms where team_id = ${to.id}`;
         if (room) await tx`insert into chat_members (room_id, user_id) select ${room.id}, m.user_id from team_members m where m.team_id = ${to.id} on conflict do nothing`;
+        await (await import('./deptGroup')).assertGroupMembers(tx as unknown as Sql, tenantOf(u), { teamId: to.id }); // #193: 묶음 부서로는 사람을 옮기지 않음
       }
       await tx`update tasks set team_id = ${to.id} where team_id = ${id}`;
       await tx`insert into task_teams (task_id, team_id, added_by, created_at) select tt.task_id, ${to.id}, tt.added_by, tt.created_at from task_teams tt join tasks k on k.id = tt.task_id

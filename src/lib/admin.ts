@@ -127,6 +127,7 @@ export async function inviteUser(actor: SessionUser, i: z.infer<typeof inviteInp
         if (busy) leadNote = { team: r.primaryTeamId, teamName, set: false, keptLead: busy.name };
         else { await tx`update team_members set is_lead = true where team_id = ${r.primaryTeamId} and user_id = ${userId}`; leadNote = { team: r.primaryTeamId, teamName, set: true, keptLead: null }; }
       }
+      await (await import('./deptGroup')).assertGroupMembers(tx, tn, { userId }); // #193 '부서는 묶음만': 묶음 부서에는 장만
     }
     // #216: 공간은 팀 기본을 따르고, 초대 때 직접 고른 것이 팀 기본과 다르면 개인 예외로(같으면 예외 없음). 고르지 않으면(다시 보내기 등) 그대로
     if (i.spaces) await (await import('./spaces')).setSpaceChoice(tx, tn, userId, { sales: i.spaces.includes('sales'), marketing: i.spaces.includes('marketing') }, actor.id);
@@ -227,6 +228,7 @@ export async function updateUser(actor: SessionUser, id: string, p: z.infer<type
       const move = () => import('./teams').then((m) => m.setUserTeams(tx, tenantOf(actor), id, p.teamIds!, p.primaryTeamId ?? null));
       // #216 팀 기본 공간이 살아 있으므로 — 관리자가 아니면 소속을 바꿔도 공간은 그대로(개인 예외로 고정)
       if (isAdmin(actor)) await move(); else await sp.keepSpaces(tx, tenantOf(actor), [id], actor.id, move);
+      await (await import('./deptGroup')).assertGroupMembers(tx, tenantOf(actor), { userId: id }); // #193 '부서는 묶음만': 묶음 부서에는 장만
     }
     if (p.spaces && Object.keys(p.spaces).length) {
       if (!isAdmin(actor)) throw forbidden('쓰는 공간은 대표·관리자만 바꿉니다');

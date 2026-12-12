@@ -227,6 +227,7 @@ import { inApp } from './inapp.step.mjs';
 import { iosApp839 } from './iosApp839.step.mjs';
 import { checkGuide } from './checkGuide.step.mjs';
 import { checkRun } from './checkRun.step.mjs';
+import { deptGroup193 } from './deptGroup193.step.mjs';
 import { quickMeeting } from './quickMeeting.step.mjs';
 import { aiConsent } from './aiConsent.step.mjs';
 import { agreements } from './agreements.step.mjs';
@@ -2876,6 +2877,7 @@ await step('#497 R44 AI 비서 답 실시간 출력: 쓰는 중 말풍선(글이
 await step('점검 1단계 점검 가이드(375): 공통 기본 템플릿 · 찾기 · 항목 추가 · 기준 사진 · 직원 공유(2판·개정 이력) · 글자로 복사 · 업종 템플릿 넣기 · 직원은 공유된 양호 기준만', () => checkGuide({ owner, staff, BASE, SHOTS }));
 await step('AI 동의(대표 11/19·애플 5.1.2 · #1087 웹 필수): 들어오면 동의 창(무엇을·어디로·왜·동의하지 않으면) · 나중에 정하기 · 동의 전 AI 는 막힘 → 동의 뒤 답 · 설정에서 끄고 켜기 · 회사 자동 AI 스위치 · 휴대폰 폭', () => aiConsent({ owner, browser, BASE, FAKE, SHOTS }));
 await step('점검 2단계 점검하기·보완 흐름(375): 코스로 점검(양호·보완 필요·메모·사진) → 끝내기 = 보완 요청 업무 → 완료되면 확인 대기 → 다시 보완(새 업무 2차) → 양호 확인 · 수시 점검 · 코스 만들기', () => checkRun({ owner, ctx, BASE, SHOTS }));
+await step("#193 부서는 묶음만(데스크톱 12/04 ⓐ): 팀 탭 [미리보고 켜기] 창(부서장 빠짐·이미 들어간 아래 팀 먼저) → 켜짐 '묶음' 표시 · 업무 등록 창 팀 고르기에서 묶음 부서 빠짐 → 끄기", () => deptGroup193({ owner, ctx, sql, BASE, SHOTS }));
 await step('계약 관리 1단계: 관리 메뉴 [계약 관리] → 등록 → 상세(만료 임박 D-n)·계약서 파일 → 요약 숫자 → 자동 연장은 통보 기한 기준 → 갱신 등록(지난 기간) → 알림 날짜 → 종료 → 390 · 권한 없는 직원은 화면 없음', () => agreements({ owner, staff, ctx, sql, BASE, SHOTS }));
 await step('#1135 메모·주요 메모: 사이드바 [메모] → 일반 메모(나만) → 주요 메모 만들기(직원 A 보기 공유) → ●●●● → [보기]에 본인 확인(틀림 안내 → 맞음) → 그 칸만 보임·남은 시간 → 10분 안 다시 안 물음 → 기록 → 직원 A(390)는 보기만·대표 개인 메모 없음', () => memos({ owner, staff, ctx, BASE, SHOTS }));
 await step('#1129 자료실 › [공개 방식]: 대표만 바꿈(영향 건수 → 확인) → 회사 전체 공유면 다른 지점 업무가 보임 → 업무 \'공개 범위\' 이 부서·팀만이면 다시 안 보임 → 되돌림', () => shareMode({ owner, ctx, sql, BASE, SHOTS }));

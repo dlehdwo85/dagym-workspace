@@ -8,9 +8,10 @@ import { ArchivedTeams, TeamDeleteModal } from './TeamRemove';
 import { TeamBundlePick } from './admin/PermBundles';
 import { Avatar, Button, Field, Modal, Skeleton, cx, inputCls, toast } from './ui';
 import { ShareModeButton } from './ShareMode';
+import { DeptGroupSetting } from './DeptGroupSetting';
 import { KIND_HINT, KIND_LABEL, LEAD_TITLE, ORG_KINDS, ORG_SHAPES, ORG_SHAPE_KEYS, PARENT_KINDS, eulReul, nameKindWarn, shapeLine, topAllowed, type OrgKind, type OrgShapeKey } from '@/lib/orgKinds';
 
-export type Team = { id: string; name: string; color: string; parent_id: string | null; kind: OrgKind; isolated: boolean; default_spaces: string[]; bundle_id?: string | null; bundle_name?: string | null; parent_name: string | null; path: string; depth: number; parent_path: string | null; members: { id: string; name: string; title: string | null; lead: boolean; primary?: boolean }[]; mine: boolean; i_lead: boolean; room_id: string | null };
+export type Team = { id: string; name: string; color: string; /** #193 '부서는 묶음만' 묶음 부서 */ group?: boolean; parent_id: string | null; kind: OrgKind; isolated: boolean; default_spaces: string[]; bundle_id?: string | null; bundle_name?: string | null; parent_name: string | null; path: string; depth: number; parent_path: string | null; members: { id: string; name: string; title: string | null; lead: boolean; primary?: boolean }[]; mine: boolean; i_lead: boolean; room_id: string | null };
 const COLORS = ['#0F766E', '#2563EB', '#EA580C', '#7C3AED', '#DB2777', '#16a34a', '#475569'];
 const NAME_EX: Record<OrgKind, string> = { hq: '예: 본사', division: '예: 플랫폼사업부', dept: '예: 영업부', team: '예: 영업1팀' };
 const KIND_CHIP: Record<OrgKind, string> = { hq: 'bg-slate-800 text-white', division: 'bg-violet-50 text-violet-700', dept: 'bg-slate-100 text-ink-2', team: 'bg-brand-50 text-brand-700' };
@@ -100,6 +101,7 @@ export function TeamsTab() {
                 <span className="size-3 shrink-0 rounded-full" style={{ background: t.color }} />
                 <Link href={`/teams/${t.id}`} className="min-w-0 flex-1 font-semibold hover:underline" data-testid="team-title">{t.parent_path ? <span className="hidden font-normal text-ink-2 sm:inline">{t.parent_path} › </span> : null}{t.name}
                   <span className={cx('ml-1.5 inline-block whitespace-nowrap rounded px-1 text-[11px] font-normal', KIND_CHIP[t.kind] ?? KIND_CHIP.dept)} data-testid="team-kind">{KIND_LABEL[t.kind] ?? '부서'}</span>
+                  {t.group && <span className="ml-1 inline-block whitespace-nowrap rounded bg-slate-100 px-1 text-[11px] font-normal text-ink-2" title="부서는 묶음만: 부서장만 두고 업무는 아래 팀에" data-testid="team-group">묶음</span>}
                   {t.isolated && <span className="ml-1 inline-block whitespace-nowrap rounded bg-amber-50 px-1 text-[11px] font-normal text-amber-800" title="구성원은 자기 팀과 배정된 것만 봅니다">격리</span>}
                   {!lead && <span className="ml-1 inline-block whitespace-nowrap rounded bg-red-50 px-1 text-[11px] font-normal text-red-700" title={`${LEAD_TITLE[t.kind] ?? '장'}을 정해 주세요`} data-testid="team-no-lead">{LEAD_TITLE[t.kind] ?? '장'} 없음</span>}
                   {warn && <span className="ml-1 inline-block whitespace-nowrap rounded bg-amber-50 px-1 text-[11px] font-normal text-amber-800" title={warn} data-testid="team-name-kind">이름·종류 확인</span>}</Link>
@@ -133,6 +135,8 @@ export function TeamsTab() {
           </li>
         )}
       </ul>
+      {/* #193 회사 설정 '부서는 묶음만' — 대표·관리자, 조직이 있을 때 */}
+      {canDelete && all.length > 0 && <DeptGroupSetting onChanged={reload} />}
       {canEdit && <ArchivedTeams targets={all} canDelete={canDelete} version={ver} onChanged={reload} />}
       <TeamDeleteModal unit={del} targets={all} onClose={() => setDel(null)} onDone={() => { reload(); setVer((v) => v + 1); }} onArchive={del ? () => archive(del) : undefined} />
       <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? '부서·팀 편집' : '부서·팀 만들기'}>

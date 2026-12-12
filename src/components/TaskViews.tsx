@@ -2012,8 +2012,8 @@ function teamRoster(teams: TeamRow[], teamId: string, users: DirUser[], hq: Set<
 function BulkBar({ ids, tasks, onClear, onDone }: { ids: string[]; tasks: Task[]; onClear: () => void; onDone: (action: 'patch' | 'done' | 'delete' | 'undo', done: string[]) => void }) {
   const { dir } = useSession();
   const projects = useApi<{ projects: { id: string; name: string }[] }>('/api/projects');
-  const teamsApi = useApi<{ teams: { id: string; name: string; path?: string; visible?: boolean }[] }>('/api/teams'); // #218 부서 옮기기 — 볼 수 있는 부서·팀만
-  const teams = { data: teamsApi.data ? { teams: teamsApi.data.teams.filter((t) => t.visible !== false) } : undefined };
+  const teamsApi = useApi<{ teams: { id: string; name: string; path?: string; visible?: boolean; group?: boolean }[] }>('/api/teams'); // #218 부서 옮기기 — 볼 수 있는 부서·팀만
+  const teams = { data: teamsApi.data ? { teams: teamsApi.data.teams.filter((t) => t.visible !== false && !t.group) } : undefined }; // #193 '부서는 묶음만': 묶음 부서로는 못 옮김
   const [busy, setBusy] = useState(false);
   const byId = new Map(tasks.map((t) => [t.id, t]));
   async function run(action: 'patch' | 'done' | 'delete', patch?: Record<string, unknown>, label?: string) {
