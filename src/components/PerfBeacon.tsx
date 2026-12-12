@@ -1,7 +1,6 @@
 'use client';
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
-import { useReportWebVitals } from 'next/web-vitals';
 import { isInApp } from './inApp';
 
 /**
@@ -18,6 +17,33 @@ export function screenOf(path: string) {
 }
 type Item = { s: string; f?: number; l?: number };
 const IGNORE = /\/api\/public\/perf|\/api\/notifications|\/api\/chat\/unread|\/api\/auth\/me|\/api\/cron\//;
+
+/**
+ * #293 4차(로컬 12/12): 첫 표시(LCP)는 앱이 켜진 동안 딱 한 번만 잰다.
+ * 예전 useReportWebVitals(그릴 때마다 새 함수)는 화면이 다시 그려질 때마다 onCLS·onINP·onLCP… 6종을 window·document 에 새로 붙이고 떼지 않아
+ * 5분 쓰면 처리기가 6만 개를 넘고 글자 입력이 느려졌다. 여기서는 LCP 관찰기 1개 + 끝낼 때 떼는 처리기 3개만 쓴다.
+ */
+let lcpSink: ((ms: number) => void) | null = null;
+let lcpWatching = false;
+function watchLcp() {
+  if (lcpWatching || typeof PerformanceObserver === 'undefined') return;
+  lcpWatching = true;
+  let v = 0; let done = false;
+  let po: PerformanceObserver;
+  try {
+    po = new PerformanceObserver((l) => { for (const e of l.getEntries()) v = Math.max(v, e.startTime); });
+    po.observe({ type: 'largest-contentful-paint', buffered: true });
+  } catch { return; }
+  const end = () => {
+    if (done) return; done = true;
+    try { for (const e of po.takeRecords()) v = Math.max(v, e.startTime); } catch {}
+    po.disconnect();
+    removeEventListener('keydown', end, true); removeEventListener('pointerdown', end, true); document.removeEventListener('visibilitychange', onHide);
+    if (v > 0) lcpSink?.(Math.round(v));
+  };
+  const onHide = () => { if (document.visibilityState === 'hidden') end(); };
+  addEventListener('keydown', end, true); addEventListener('pointerdown', end, true); document.addEventListener('visibilitychange', onHide);
+}
 
 export function PerfBeacon() {
   const path = usePathname();
@@ -39,7 +65,10 @@ export function PerfBeacon() {
     const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
     document.addEventListener('click', onClick, true); window.addEventListener('popstate', onPop);
     document.addEventListener('visibilitychange', onHide); window.addEventListener('pagehide', flush);
-    return () => { document.removeEventListener('click', onClick, true); window.removeEventListener('popstate', onPop); document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flush); };
+    const sink = (ms: number) => push({ s: screenOf(firstPath.current ?? location.pathname), f: ms });
+    lcpSink = sink; watchLcp();
+    return () => { if (lcpSink === sink) lcpSink = null; document.removeEventListener('click', onClick, true); window.removeEventListener('popstate', onPop); document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flush); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     if (typeof PerformanceObserver === 'undefined') return;
@@ -68,6 +97,5 @@ export function PerfBeacon() {
     return finish; // 다음 이동이 오면 지금까지로 마감
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
-  useReportWebVitals((m) => { if (m.name === 'LCP') push({ s: screenOf(firstPath.current ?? location.pathname), f: Math.round(m.value) }); });
   return null;
 }

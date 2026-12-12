@@ -149,6 +149,7 @@ import { trash241 } from './trash241.step.mjs';
 import { movein759 } from './movein759.step.mjs';
 import { hub764 } from './hub764.step.mjs';
 import { typing293 } from './typing293.step.mjs';
+import { leak293 } from './leak293.step.mjs';
 import { eventAssign386 } from './eventAssign386.step.mjs';
 import { bid246 } from './bid246.step.mjs';
 import { support249 } from './support249.step.mjs';
@@ -3363,6 +3364,7 @@ await step('241차 지운 일정(로컬 10/28 19:20 일정 사라짐): 캘린더
 await step('#759 2026년 입주 목록(대표 10/28 최우선): [올해 입주] 건수·가까운 순·아파트만 · 달 칩 · 더 보기(100건 넘게) · K-apt 준공·입주 단지 칸 → 허브 · 휴대폰 폭', () => movein759({ owner, ctx, sql, BASE, SHOTS }));
 await step('#764·#765 영업기회 허브 [전체] 한 번에 찾기(입찰·신규 단지·시설 → 상세) · 입찰 [대상 아님] 한 번·[되돌리기] · 휴대폰 탭 한 줄', () => hub764({ owner, ctx, sql, BASE, SHOTS }));
 await step('#293 글자 입력 지연(대표 12/12): 업무 검색·업무 추가 제목·업무 등록 제목·상세 설명을 치는 동안 떠 있는 버튼 밑 검사 0회 · 검색은 멈춘 뒤 한 번 · 칸을 벗어나면 다시 검사', () => typing293({ owner, ctx, BASE, SHOTS }));
+await step('#293 처리기 누수(로컬 12/12 최우선): 업무를 30번 열고 닫아도 window·document 처리기 증가 100 아래 · 화면 요소 2배 아래', () => leak293({ owner, ctx, BASE, SHOTS }));
 await step('246차 #770·#773·#774 묶인 입찰 업무 미리보기 [완료] · [대상 아님] 달마다 묶음·지난 것 접힘·사유 칩 · 공간 배지 공간 색 네모·첫 화면 한 줄', () => bid246({ owner, ctx, sql, BASE, SHOTS }));
 await step('249차 #781·#782·#784 지원사업 정렬·마감·종류 칩(다시 열어도 그대로) · 규칙상 맞음 · AI 판단 전(건당 약 n원) · [여러 건 AI 판단] 창 · 프로필 빈칸 안내 · 휴대폰 폭', () => support249({ owner, ctx, sql, BASE, FAKE, SHOTS, tick }));
 await step('252차 #786 입찰 참가자격: 목록 한 줄(공고문 절에서 뽑은 요건) → 원문 · 입찰 방식 따로 · 못 찾음 이유 · 상세 원문·[공고문 다시 읽기] · 휴대폰 폭', () => elig252({ owner, ctx, sql, BASE, SHOTS }));

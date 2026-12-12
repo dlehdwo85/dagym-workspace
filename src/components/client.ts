@@ -195,18 +195,19 @@ export function useApi<T = any>(url: string | null, deps: unknown[] = []) {
     // #292: 업무를 연달아 만들면 매번 목록·개수를 다시 부르던 것을 0.4초 묶어 한 번만
     // #293 2차: 설명·댓글처럼 긴 글을 쓰는 칸에 커서가 있는 동안은 미뤘다가 칸을 벗어날 때 한 번(다른 탭 알림 포함)
     let t: ReturnType<typeof setTimeout> | null = null;
-    let waiting = false;
-    const later = () => { waiting = false; setTimeout(h, 0); };
+    let waiting = false; let alive = true;
+    const later = () => { waiting = false; if (alive) setTimeout(h, 0); };
     const h = () => {
       if (t) clearTimeout(t);
       t = setTimeout(() => {
         t = null;
+        if (!alive) return;
         if (typingInBox()) { if (!waiting) { waiting = true; document.addEventListener('focusout', later, { once: true }); } return; }
         load();
       }, 400);
     };
     window.addEventListener('wos-refresh', h);
-    return () => { if (t) clearTimeout(t); window.removeEventListener('wos-refresh', h); document.removeEventListener('focusout', later); };
+    return () => { alive = false; if (t) clearTimeout(t); window.removeEventListener('wos-refresh', h); document.removeEventListener('focusout', later); };
   }, [load]);
   return { data, error, loading, reload: load, setData };
 }
