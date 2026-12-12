@@ -314,8 +314,14 @@ export function metaAccName(a: { account_id?: unknown; name?: unknown; business?
 async function fixMetaLabel(a: Acc, sec: any) {
   const [cur] = await db()<{ label: string }[]>`select label from mkt_ad_accounts where id = ${a.id}`;
   if (!cur || (cur.label !== '' && cur.label !== a.external_id)) return;
-  const r: any = await getJson(`${GRAPH()}/act_${a.external_id}?${new URLSearchParams({ fields: 'account_id,name,business{name}', access_token: String(sec.token ?? '') })}`);
-  await db()`update mkt_ad_accounts set label = ${metaAccName({ ...r, account_id: a.external_id }).slice(0, 60)} where id = ${a.id} and label in ('', external_id)`;
+  // 로컬 12/13 2차: 다른 비즈니스 소유 계정은 business{name} 을 읽을 권한이 없어 요청 전체가 실패 → 이름 채우기가 조용히 건너뛰어졌음.
+  // 비즈니스 이름 → 이름만 → 소유 비즈니스 번호(owner) 순서로 읽고, 다 실패해도 '이름 없는 계정' 표시는 남김
+  const tk = String(sec.token ?? '');
+  const read = (fields: string) => getJson(`${GRAPH()}/act_${a.external_id}?${new URLSearchParams({ fields, access_token: tk })}`).catch(() => null);
+  const r: any = (await read('account_id,name,business{name}')) ?? (await read('account_id,name,owner')) ?? (await read('account_id,name')) ?? {};
+  const owner = !r.business?.name && r.owner && String(r.owner) !== a.external_id ? String(r.owner) : '';
+  const label = String(r.name ?? '').trim() || (owner ? `이름 없는 계정 · 다른 비즈니스(${owner}) ${a.external_id}` : metaAccName({ ...r, account_id: a.external_id }));
+  await db()`update mkt_ad_accounts set label = ${label.slice(0, 60)} where id = ${a.id} and label in ('', external_id)`;
 }
 /** #411: 매체 잔액 읽기 — 네이버 비즈머니(GET /billing/bizmoney), Meta 는 선불 계정이면 결제 수단의 사용 가능 잔액, 아니면 지출 상한(spend_cap)이 있을 때 상한−지출,
  *  구글은 API 로 선불 잔액을 읽을 수 없어 null(직접 입력). 로컬 12/13: 못 읽으면 까닭(reason)을 돌려줘 잔액 줄에 남김 — 조용히 옛 값만 남지 않게 */
@@ -557,7 +563,8 @@ export async function oauthCallback(u: SessionUser, p: string, code: string, sta
       const granted = new Set((perms?.data ?? []).filter((x: any) => x?.status === 'granted').map((x: any) => String(x.permission)));
       if (!granted.has('ads_read')) throw badRequest('광고 읽기 권한(ads_read)을 허락하지 않아 연결하지 않았습니다 — 다시 연결하면서 광고 계정을 고르고 광고 읽기까지 허락해 주세요(기존 연결은 그대로)');
       // 로컬 12/13: 이름이 빈 계정(개인 광고 계정 등)은 번호만 보였음 — 소유 비즈니스 이름을 붙이고, 그것도 없으면 '이름 없는 계정'
-      const accs = await getJson(`${GRAPH()}/me/adaccounts?${new URLSearchParams({ fields: 'account_id,name,business{name}', limit: '50', access_token: token })}`);
+      const list = (fields: string) => getJson(`${GRAPH()}/me/adaccounts?${new URLSearchParams({ fields, limit: '50', access_token: token })}`);
+      const accs = await list('account_id,name,business{name}').catch(() => list('account_id,name')); // 비즈니스 이름을 못 읽는 계정이 섞여도 연결은 되게
       for (const a of accs?.data ?? []) found.push({ id: String(a.account_id), name: metaAccName(a), secret: { token } });
     } else {
       const tok = await getJson(G_TOKEN(), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },

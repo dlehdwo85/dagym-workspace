@@ -41,7 +41,8 @@ before(async () => {
     if (u.pathname === '/graph/act_998877' && u.searchParams.get('fields') === 'account_status') return send(200, { account_status: 1 });
     // 로컬 12/13: 잔액(선불 결제 수단·지출 한도) · 이름 없는 계정
     if (u.pathname === '/graph/act_998877' && /spend_cap/.test(u.searchParams.get('fields') ?? '')) return metaBal ? send(200, metaBal) : send(404, { error: { message: 'nope' } });
-    if (u.pathname === '/graph/act_998877' && /business\{name\}/.test(u.searchParams.get('fields') ?? '')) return metaName ? send(200, metaName) : send(404, { error: { message: 'nope' } });
+    if (u.pathname === '/graph/act_998877' && /business\{name\}/.test(u.searchParams.get('fields') ?? '')) return metaName === 'other-biz' ? send(400, { error: { message: '(#200) Requires business_management permission to manage the object', code: 200 } }) : metaName ? send(200, metaName) : send(404, { error: { message: 'nope' } });
+    if (u.pathname === '/graph/act_998877' && /owner/.test(u.searchParams.get('fields') ?? '') && metaName === 'other-biz') return send(200, { account_id: '998877', name: '', owner: '1295002849332219' });
     if (u.pathname === '/graph/me/adaccounts') return send(200, { data: [{ account_id: '998877', name: '우리 메타 광고' }] });
     if (u.pathname === '/graph/act_998877/insights' && u.searchParams.get('level') === 'ad') return send(200, { data: [{ date_start: today, ad_id: '5501', ad_name: '가을 리드 영상 A', adset_name: '30대 여성', campaign_id: '55', campaign_name: '가을 리드', impressions: '2000', clicks: '40', spend: '30000', account_currency: 'KRW', actions: [{ action_type: 'lead', value: '3' }] }] });
     if (u.pathname === '/graph/act_998877/insights') return send(200, { data: [{ date_start: today, campaign_id: '55', campaign_name: '가을 리드', impressions: '2000', clicks: '40', spend: '30000', account_currency: 'KRW', actions: [{ action_type: 'lead', value: '3' }, { action_type: 'link_click', value: '40' }] }] });
@@ -200,6 +201,11 @@ test('Meta·Google OAuth 연결 → 계정 등록·성과', async () => {
   metaName = { id: 'act_998877', name: '바뀐 이름' };
   await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
   assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '이름 없는 계정 · 다짐 비즈니스 998877', '번호뿐일 때만 채움');
+  // 로컬 12/13 2차: 다른 비즈니스 소유 계정 — 비즈니스 이름을 못 읽어도(권한 없음) 소유 비즈니스 번호로 이름을 채움
+  await sql`update mkt_ad_accounts set label = external_id where id = ${meta.id}`;
+  metaName = 'other-biz';
+  await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
+  assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '이름 없는 계정 · 다른 비즈니스(1295002849332219) 998877');
   metaName = null;
   // 연결 끊기 = 성과도 삭제
   await ctx.owner.ok('DELETE', `/api/marketing/ads/accounts/${meta.id}`);
