@@ -165,6 +165,9 @@ export default function LibraryPage() {
   const roots = data?.roots ?? [];
   const curRoot = reqRoot ?? data?.root ?? 'company';
   const rootInfo = roots.find((r) => r.key === curRoot);
+  // 대표 12/08(#251) "직원전체 파일은 비워둡니다 모든파일은 본사에만 보관합니다" — 업무 공간에 본사가 있으면 회사 전체에서는 올리기·새 문서·새 폴더를 숨기고 본사로 안내(영업·마케팅 공간 회사 공통은 그대로)
+  const hqRoot = rootsOn ? roots.find((r) => r.kind === 'team' && r.unit === 'hq') : undefined;
+  const hqOnly = !!hqRoot && curRoot === 'company' && !vaultOn;
   const rootName = rootInfo?.name ?? (curRoot === 'mine' ? '내 파일' : curRoot === 'company' ? COMPANY_ROOT_NAME : '부서·팀');
   const RootIcon = rootIcon(rootInfo?.kind ?? (curRoot === 'mine' ? 'mine' : curRoot === 'company' ? 'company' : 'team'));
   const pickRoot = (k: string) => {
@@ -209,7 +212,7 @@ export default function LibraryPage() {
   useEffect(() => { const t = setTimeout(() => setQuery(q.trim()), 100); return () => clearTimeout(t); }, [q]); // #293: 칸이 0.2초 묶어 보냄 → 합 0.3초 그대로
   useEffect(() => { setSel(new Set()); }, [cur, query, flt]); // 필터를 바꾸면 안 보이게 된 자료가 선택된 채 남지 않게
   useEffect(() => { if (review && data && !data.review) setReview(false); }, [review, data]); // 210차: 다 확인하면 '정리 필요' 보기에서 나옴
-  const canUpload = RANK[data?.level ?? 'edit'] >= RANK.edit && (rootInfo ? rootInfo.write : true); // 부서·팀 뿌리는 그 구성원·대표·관리자만 올림(보기만 되는 뿌리는 단추를 숨김)
+  const canUpload = RANK[data?.level ?? 'edit'] >= RANK.edit && (rootInfo ? rootInfo.write : true) && !hqOnly; // 부서·팀 뿌리는 그 구성원·대표·관리자만 올림(보기만 되는 뿌리는 단추를 숨김)
 
   // 폴더 나무: 보이는 폴더 + 그 상위 경로
   const folders = data && (!data.roots || (data.root ?? 'company') === curRoot) ? data.folders : []; // 뿌리를 바꾸는 동안 앞 뿌리의 폴더를 보이지 않게
@@ -252,8 +255,6 @@ export default function LibraryPage() {
   // #179 올릴 곳 = 지금 보고 있는 뿌리·폴더(따로 고르지 않음) — 새 폴더·이름 바꾸기·새 문서도 지금 뿌리. 검색 결과(여러 뿌리가 섞임)에서 옮기면 자료마다 제 뿌리 안에서 폴더만 바뀜
   const destOf = (v: string) => (v.startsWith('team:') ? { scope: 'team' as const, teamId: v.slice(5) } : v === 'mine' ? { scope: 'mine' as const } : {});
   const scopeBody = rootsOn ? destOf(curRoot) : {};
-  // CI 12/12: 본사 단위가 있으면 서버는 '자리를 안 정한' 새 파일을 본사로 보냄(#251) — 회사 전체를 보고 올리는(쓸 수 있는) 대표·관리자는 '올라갈 곳: 회사 전체' 그대로 가게 명시
-  const newBody = rootsOn && curRoot === 'company' && rootInfo?.write ? { scope: 'company' as const } : scopeBody;
   // #191·#197 다른 뿌리로 옮기기(폴더 통째로·회사 공통 전체·고른 자료) — 대표·관리자, 회사 공통·부서·팀 뿌리에서, 옮길 다른 뿌리가 있을 때
   const manage = !!data?.manage; // #221(대표 12/05): '올리기'는 파일 올리기만 — 폴더 만들기·옮기기·이름 바꾸기·새 문서·AI 정리 확인은 '자료 정리'
   const tidy = manage || (curRoot === 'mine' && !query); // 내 파일(나만 보는 곳)은 자기 정리
@@ -290,7 +291,7 @@ export default function LibraryPage() {
   // 자료 고치기 창에서 옮길 수 있는 부서·팀 = 내가 올릴 수 있는 뿌리(구성원 · 대표·관리자는 전부) — 영업·마케팅 공간처럼 뿌리 목록이 없으면 내 팀
   const moveTeams: { id: string; path: string }[] = roots.some((r) => r.kind === 'team') ? roots.filter((r) => r.kind === 'team' && r.write).map((r) => ({ id: r.id!, path: r.path })) : (data?.myTeams ?? []).map((t) => ({ id: t.id, path: t.name }));
   async function upload(list0: FileList | File[] | null, folder = cur) {
-    if (!list0 || !list0.length) return;
+    if (!list0 || !list0.length || !canUpload) return; // 올릴 수 없는 곳(본사가 있는 회사 전체 등)은 끌어 놓기·붙여 넣기도 막음
     // #284: 빈 파일·폴더(브라우저가 크기 0 항목으로 넘김)는 서버의 알 수 없는 거절 대신 여기서 빼고 알림
     const all0 = Array.from(list0); const all = all0.filter((f) => f.size > 0);
     if (all.length < all0.length) toast.info(`빈 파일·폴더 ${all0.length - all.length}개는 뺐습니다 — 폴더째 올리려면 폴더를 끌어 놓거나 [폴더 올리기]를 쓰세요`);
@@ -301,6 +302,7 @@ export default function LibraryPage() {
   }
   /** #284 폴더째 올리기 — 놓은·연 폴더 아래에 고른 폴더 이름과 하위 구조를 그대로. 같은 파일은 묻지 않고 건너뜀, 끝에 한 줄 결과 */
   async function uploadTree(t0: Promise<PickedTree> | PickedTree, base = cur) {
+    if (!canUpload) return;
     setBusy('폴더 읽는 중…');
     let t: PickedTree;
     try { t = await t0; } catch (e: any) { setBusy(''); toast.error(`폴더를 읽지 못했습니다 — ${e?.message ?? '이유 모름'}`); return; }
@@ -342,7 +344,7 @@ export default function LibraryPage() {
       }
       setBusy(`${list.length > 1 ? `${n + 1}/${list.length} ` : ''}${file.name} 올리는 중…`);
       try {
-        const meta = { fileName: file.name, mimeType: file.type || 'application/octet-stream', size: file.size, folder: to, contentHash: await fileHash(file), space: libSpace === 'all' ? 'work' : libSpace, ...newBody };
+        const meta = { fileName: file.name, mimeType: file.type || 'application/octet-stream', size: file.size, folder: to, contentHash: await fileHash(file), space: libSpace === 'all' ? 'work' : libSpace, ...scopeBody };
         let skipped = false;
         const r = await api('/api/library', { body: meta }).catch(async (e: any) => {
           if (e.code === 'duplicate' && tree) { skipped = true; return null; } // #284 폴더째: 같은 내용 파일은 묻지 않고 건너뜀
@@ -435,7 +437,7 @@ export default function LibraryPage() {
       if (dlg.kind === 'new') { const p = cur ? `${cur}/${v}` : v; await api('/api/library/folders', { body: { path: p, ...scopeBody } }); setCur(p); }
       if (dlg.kind === 'rename') { const to = parentOf(cur) ? `${parentOf(cur)}/${v}` : v; const r = await api('/api/library/folders', { method: 'PATCH', body: { from: cur, to, ...scopeBody } }); setCur(to); toast.ok(`이름을 바꿨습니다 (자료 ${r.moved}개)`); }
       if (dlg.kind === 'move') await move([...sel], v);
-      if (dlg.kind === 'doc') { const r = await api('/api/library/docs', { body: { title: dlg.value.trim(), folder: cur, space: libSpace === 'all' ? 'work' : libSpace, ...newBody } }); setDlg(null); router.push(r.link); return; }
+      if (dlg.kind === 'doc') { const r = await api('/api/library/docs', { body: { title: dlg.value.trim(), folder: cur, space: libSpace === 'all' ? 'work' : libSpace, ...scopeBody } }); setDlg(null); router.push(r.link); return; }
       setDlg(null); reload();
     } catch (er: any) { toast.error(er.message); }
   }
@@ -667,6 +669,7 @@ export default function LibraryPage() {
               <Lock className="size-3.5" />{rootInfo.downView ? '권한: 아래 부서·팀에 열림 · 닫기' : '권한: 아래 부서·팀에 열기'}</button>)}
           {/* 대표 12/04: 잘못 올리지 않게 '올라갈 곳'을 늘 보여 줌(올릴 수 있는 사람에게만) */}
           {vaultOn ? (vaultInfo?.manager && <span className="min-w-0 max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-xs text-ink-2" title={`보관함 ${vaultInfo.name}`} data-testid="library-dest">올라갈 곳: <b className="font-medium text-ink">보관함 {vaultInfo.name}</b></span>)
+            : hqOnly && hqRoot?.write && !query ? <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-900" data-testid="library-hq-only">파일은 {hqRoot.name}에 올립니다<button type="button" className="hit font-semibold underline" onClick={() => pickRoot(hqRoot.key)} data-testid="library-hq-go">{hqRoot.name} 열기</button></span>
             : canUpload && !query && <span className="min-w-0 max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-xs text-ink-2" title={here} data-testid="library-dest">올라갈 곳: <b className="font-medium text-ink">{here}</b>{whoHere && <> · 보는 사람: {whoHere}</>}</span>}
         </div>
       )}

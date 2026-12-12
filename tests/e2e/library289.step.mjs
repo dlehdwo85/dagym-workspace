@@ -26,8 +26,15 @@ export async function library289({ owner, sql, BASE, FAKE, SHOTS }) {
   const hqMade = hq0 ? null : (await sql`insert into teams (tenant, name, kind) values ('default', 'E2E본사289', 'hq') returning id`)[0].id;
   try {
   await ctl({ anthropicReset: true, anthropicQueue: [stay(), stay(), stay()] });
-  await owner.goto(BASE + '/library?root=company'); // CI 전체 실행: 앞 단계가 기억시킨 뿌리(내 파일·팀) 대신 회사 전체로
+  const hqId = hq0?.id ?? hqMade; const HQ = `team:${hqId}`;
+  // 대표 12/08(#251) 모든 파일은 본사에만 — 회사 전체에서는 올리기·새 문서·폴더째 올리기 대신 '본사에 올립니다 → 본사 열기'
+  await owner.goto(BASE + '/library?root=company');
+  await owner.getByTestId('library-hq-only').waitFor();
+  for (const t of ['library-upload', 'library-upload-dir', 'library-new-doc', 'library-dest']) assert.equal(await owner.getByTestId(t).count(), 0, `회사 전체에 ${t} 없음`);
+  await owner.getByTestId('library-hq-go').click();
+  await owner.waitForURL((u) => u.searchParams.get('root') === HQ);
   await owner.locator('[data-testid="library-list"], [data-testid="library-empty"]').first().waitFor();
+  assert.match(await owner.getByTestId('library-dest').innerText(), /올라갈 곳/);
   await owner.getByTestId('library-upload-dir').waitFor();
 
   // (가) 빼고 올리기(기본)
@@ -44,7 +51,7 @@ export async function library289({ owner, sql, BASE, FAKE, SHOTS }) {
   assert.match(txt, /3개 올림/, txt); assert.match(txt, /6개 뺌\(프로그램·시스템 파일\)/, txt);
   const got = (await sql`select file_name from library_files where file_name like 'E2E289 %' and deleted_at is null order by 1`).map((r) => r.file_name);
   assert.deepEqual(got, ['E2E289 memo.txt', 'E2E289 notes.xml', 'E2E289 report.txt'], '문서만 올라감(문서 옆 .xml 포함)');
-  assert.deepEqual((await sql`select distinct scope from library_files where file_name like 'E2E289 %' and deleted_at is null`).map((r) => r.scope), ['company'], '회사 전체를 보고 올리면 회사 전체(본사가 있어도)');
+  assert.deepEqual((await sql`select distinct scope, team_id from library_files where file_name like 'E2E289 %' and deleted_at is null`).map((r) => [r.scope, r.team_id]), [['team', hqId]], '본사를 보고 올리면 본사');
 
   // 모두 올리기를 고르면 프로그램 파일도 올라가되 AI 정리 안 함(organize_status skipped)
   await owner.getByTestId('library-tree-result').locator('button').click();
@@ -63,7 +70,7 @@ export async function library289({ owner, sql, BASE, FAKE, SHOTS }) {
   // (다) 폴더째 지우기: 'E2E-branch-289' 폴더 → 비어 있지 않음 → 모두 지우기 → [되돌리기]
   await owner.getByTestId('library-tree-result').locator('button').click();
   const base = (await sql`select folder from library_files where file_name = 'E2E289 memo.txt' and deleted_at is null`)[0].folder;
-  await owner.goto(`${BASE}/library?root=company&folder=${encodeURIComponent(base)}`);
+  await owner.goto(`${BASE}/library?root=${HQ}&folder=${encodeURIComponent(base)}`);
   owner.removeAllListeners('dialog'); // 앞 단계(#284)가 남긴 '닫기' 처리기를 걷어 냄
   const acceptOnce = (d) => d.accept(); // 첫 확인("폴더를 지울까요?")은 브라우저 confirm
   owner.once('dialog', acceptOnce);
@@ -81,7 +88,7 @@ export async function library289({ owner, sql, BASE, FAKE, SHOTS }) {
   await sql`update library_files set deleted_at = now() where file_name like 'E2E289 %' and deleted_at is null`;
   const top2 = path.join(root, 'E2E-stop-289'); await mkdir(top2, { recursive: true });
   for (const n of ['1', '2', '3', '4']) await writeFile(path.join(top2, `E2E289 stop${n}.txt`), `stop ${n} 289`);
-  await owner.goto(BASE + '/library?root=company');
+  await owner.goto(`${BASE}/library?root=${HQ}`);
   await owner.getByTestId('library-upload-dir').waitFor();
   await ctl({ anthropicReset: true, anthropicQueue: [stay(5000), stay(), stay(), stay()] });
   await owner.getByTestId('library-dir').setInputFiles(top2);

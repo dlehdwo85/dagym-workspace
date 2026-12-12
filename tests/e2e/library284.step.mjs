@@ -22,7 +22,8 @@ export async function library284({ owner, sql, BASE, FAKE, SHOTS }) {
 
   await owner.setViewportSize({ width: 1366, height: 900 });
   await ctl({ anthropicReset: true, anthropicQueue: [elsewhere, elsewhere, elsewhere, elsewhere] });
-  await owner.goto(BASE + '/library');
+  const [hqR] = await sql`select id from teams where tenant = 'default' and kind = 'hq' and not archived limit 1`; // 대표 12/08(#251): 본사가 있으면 파일은 본사에(회사 전체엔 올리기 없음)
+  await owner.goto(BASE + `/library?root=${hqR ? `team:${hqR.id}` : 'company'}`);
   await owner.locator('[data-testid="library-list"], [data-testid="library-empty"]').first().waitFor();
   // 같은 내용 파일을 먼저 낱개로(다른 이름) — 폴더 올리기 때 확인 창 없이 '이미 있음'으로 건너뛰어야 함
   await owner.getByTestId('library-file').setInputFiles([{ name: 'E2E284 먼저 올린 것.txt', mimeType: 'text/plain', buffer: Buffer.from('이미 있는 내용 284') }]);
