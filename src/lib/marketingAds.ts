@@ -225,15 +225,18 @@ type Acc = { id: string; tenant: string; provider: AdProvider; external_id: stri
  * 로컬 12/13: 메타 읽기 실패 때 토큰을 메타의 토큰 검사(debug_token, 앱 토큰으로 읽기만)로 확인해 원인을 한 줄로 — 유효·만료일·데이터 접근 만료일·ads_read·메타 오류 코드.
  * 토큰·앱 비밀값은 남기지 않음. 검사 자체가 실패하면 null(원래 오류만 남김).
  */
-export async function metaTokenCheck(token: string): Promise<string | null> {
+export async function metaTokenCheck(token: string, actId?: string): Promise<string | null> {
   if (!token || !process.env.META_APP_ID || !process.env.META_APP_SECRET) return null;
   try {
     const r: any = await getJson(`${GRAPH()}/debug_token?${new URLSearchParams({ input_token: token, access_token: `${process.env.META_APP_ID}|${process.env.META_APP_SECRET}` })}`);
     const d = r?.data ?? {}; const when = (t: unknown) => (Number(t) > 0 ? ymd(new Date(Number(t) * 1000)) : '없음');
     const err = d.error ? ` · 메타 ${d.error.code ?? '?'}${d.error.subcode ? `/${d.error.subcode}` : ''} ${String(d.error.message ?? '').slice(0, 80)}` : '';
     const scopes: string[] = Array.isArray(d.scopes) ? d.scopes : [];
+    // 로컬 12/13 2차: 유효한데 ads_read 없음 — 권한은 사용자·앱 단위라 광고 계정별 허락(granular_scopes.target_ids)까지 봄
+    const gs = (Array.isArray(d.granular_scopes) ? d.granular_scopes : []).find((g: any) => g?.scope === 'ads_read');
+    const notThis = actId && gs && Array.isArray(gs.target_ids) && gs.target_ids.length && !gs.target_ids.map(String).includes(String(actId)) ? ' · 이 광고 계정은 허락 목록에 없음' : '';
     const sameApp = d.app_id === undefined ? '' : String(d.app_id) === process.env.META_APP_ID ? '' : ' · 다른 앱의 토큰';
-    return `토큰 검사: ${d.is_valid ? '유효' : '무효'}${err} · 만료 ${when(d.expires_at)} · 데이터 접근 만료 ${when(d.data_access_expires_at)} · ads_read ${scopes.includes('ads_read') ? '있음' : '없음'}${sameApp}`;
+    return `토큰 검사: ${d.is_valid ? '유효' : '무효'}${err} · 만료 ${when(d.expires_at)} · 데이터 접근 만료 ${when(d.data_access_expires_at)} · ads_read ${scopes.includes('ads_read') ? '있음' : '없음'}${notThis} · ads_management ${scopes.includes('ads_management') ? '있음' : '없음'}${sameApp}`;
   } catch (e: any) { return `토큰 검사 못함(${String(e?.message ?? e).slice(0, 80)})`; }
 }
 export async function syncAccount(a: Acc, days = daysBack(7)) {
@@ -269,7 +272,7 @@ export async function syncAccount(a: Acc, days = daysBack(7)) {
   } catch (e: any) {
     // 로컬 12/13: 메타는 토큰 검사 결과를 붙여 원인(만료·앱 삭제·권한)을 바로 가림. last_ok_at(마지막 성공)은 그대로 둠
     let diag: string | null = null;
-    if (a.provider === 'meta' && !(e instanceof SyntaxError)) { try { diag = await metaTokenCheck(String((a.secret_enc ? JSON.parse(decrypt(a.secret_enc)) : {}).token ?? '')); } catch { diag = null; } }
+    if (a.provider === 'meta' && !(e instanceof SyntaxError)) { try { diag = await metaTokenCheck(String((a.secret_enc ? JSON.parse(decrypt(a.secret_enc)) : {}).token ?? ''), a.external_id); } catch { diag = null; } }
     const msg = `${String(e?.message ?? e).slice(0, 380)}${diag ? ` | ${diag}` : ''}`;
     await sql`update mkt_ad_accounts set status = 'error', last_sync_at = now(), last_error = ${msg.slice(0, 600)} where id = ${a.id}`;
     return { id: a.id, error: String(e?.message ?? e).slice(0, 200) };
@@ -494,6 +497,10 @@ export async function oauthCallback(u: SessionUser, p: string, code: string, sta
       const short = await getJson(`${GRAPH()}/oauth/access_token?${new URLSearchParams({ client_id: process.env.META_APP_ID!, client_secret: process.env.META_APP_SECRET!, redirect_uri: callback('meta'), code })}`);
       const long = await getJson(`${GRAPH()}/oauth/access_token?${new URLSearchParams({ grant_type: 'fb_exchange_token', client_id: process.env.META_APP_ID!, client_secret: process.env.META_APP_SECRET!, fb_exchange_token: short.access_token })}`);
       const token = String(long.access_token ?? short.access_token);
+      // 로컬 12/13 2차: 광고 읽기(ads_read)를 빼고 허락하면 저장된 토큰을 덮어쓰지 않고 연결하지 않음(덮어쓰면 기존 계정도 읽기 실패)
+      const perms = await getJson(`${GRAPH()}/me/permissions?${new URLSearchParams({ access_token: token })}`);
+      const granted = new Set((perms?.data ?? []).filter((x: any) => x?.status === 'granted').map((x: any) => String(x.permission)));
+      if (!granted.has('ads_read')) throw badRequest('광고 읽기 권한(ads_read)을 허락하지 않아 연결하지 않았습니다 — 다시 연결하면서 광고 계정을 고르고 광고 읽기까지 허락해 주세요(기존 연결은 그대로)');
       const accs = await getJson(`${GRAPH()}/me/adaccounts?${new URLSearchParams({ fields: 'account_id,name', limit: '50', access_token: token })}`);
       for (const a of accs?.data ?? []) found.push({ id: String(a.account_id), name: String(a.name ?? a.account_id), secret: { token } });
     } else {

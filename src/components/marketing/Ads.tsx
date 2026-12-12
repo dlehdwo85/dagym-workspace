@@ -76,8 +76,12 @@ export function NaverForm({ onClose, onDone }: { onClose: () => void; onDone: ()
 export function plainConnErr(raw: string | null | undefined): string {
   const t = String(raw ?? '');
   // 로컬 12/13: 메타 오류 코드([meta=코드/세부])와 그 안내·토큰 검사 결과가 있으면 그대로(원인 구분용)
-  const mh = t.match(/\[meta=[^\]]+\][^—|]*— ([^|]+)/); const diag = t.match(/\| (토큰 검사[^|]*)/);
-  if (mh) return `${mh[1].trim()}${diag ? ` (${diag[1].trim()})` : ''}`;
+  const mh = t.match(/\[(meta=[^\]]+)\][^—|]*— ([^|]+)/); const diag = t.match(/\| (토큰 검사[^|]*)/);
+  const parts = [mh?.[1].replace('=', ' '), diag?.[1].trim()].filter(Boolean); const tail = parts.length ? ` (${parts.join(' · ')})` : '';
+  if (/광고 읽기 권한\(ads_read\)을 허락하지 않아/.test(t)) return t;
+  // 로컬 12/13 2차: 토큰은 유효한데 광고 읽기 권한만 빠짐 → 정확히 그 안내
+  if (diag && /토큰 검사: 유효/.test(diag[1]) && /ads_read 없음|허락 목록에 없음/.test(diag[1])) return `광고 읽기 권한(ads_read)이 빠졌습니다 — 연결 계정 › [Meta 광고(페이스북·인스타그램) 연결]에서 이 광고 계정을 고르고 광고 읽기까지 허락해 주세요${tail}`;
+  if (mh) return `${mh[2].trim()}${tail}`;
   if (/Cannot call API for app/i.test(t)) return `메타가 이 앱의 호출을 막았습니다(앱 제거·권한 회수·앱 개발 모드 중 하나) — 대표 계정으로 [Meta 광고 연결]을 다시 눌러 주세요${diag ? ` (${diag[1].trim()})` : ''}`;
   if (/access_denied|denied|cancel|not granted|permissions? (were )?not/i.test(t)) return '연결을 취소했거나 권한을 허락하지 않았습니다 — 다시 연결하면서 권한을 모두 허락해 주세요';
   if (/expired|validating access token|session|OAuthException|\b190\b|invalid.?token|revoked/i.test(t)) return '연결이 만료됐습니다 — [다시 연결]을 눌러 주세요';
