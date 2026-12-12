@@ -6,7 +6,7 @@ import { badRequest, forbidden, notFound } from './errors';
 import { tenantOf, type SessionUser } from './types';
 import { PLAIN_ISSUE } from './mktMediaRules';
 import { PHOTO_LINE, repeats } from './mktText';
-import { countOf, fixCount, onTopic, planCore, quotePlan, restoreList } from './mktCardText';
+import { countOf, ctaPoints, fixCount, onTopic, planCore, quotePlan, restoreList, wholeTitle } from './mktCardText';
 import { brandAliases, contactLine, factsOf, otherBrandNames, otherBrands } from './mktQuality';
 import { SMALL_LONG, WARN_LABEL, markedNoText, markedSkip, markedText, photoAction, photoFlags, photoLong as photoLongOf, photoWarn, visionBackdrop, visionGraphic, visionOk, visionText } from './mktPhotos';
 
@@ -1074,6 +1074,12 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
   const { saveGeneratedFile } = await import('./library'); const { libBytes } = await import('./mktVideo');
   // #277(데스크톱 12/10 ed03ae42: 3장 '세 가지'+3칸인데 게시 글·표지·요약 상자는 넷): 장 목록이 제목 개수보다 적으면 게시 글의 그 목록으로 되살리고, 못 찾으면 제목 숫자를 칸 수로(요약 상자도 같은 제목을 씀)
   // #278(데스크톱 4판: 4장 '○○은 이렇게 답합니다' 답 3개 — 질문 넷): 제목에 개수가 없는 목록 장도 글 전체 개수(표지·다른 장 제목)만큼 게시 글의 같은 목록으로 되살림(못 찾으면 그대로)
+  // #245(로컬 12/12 워크인 v7: 2장 제목 '업무는 메신저로 받고, 결재는 종이로…'가 저장된 장 글부터 잘려 있어 장·행동 장 칸 모두 잘린 채): 끝이 '…'인 장 제목은
+  //  게시 글에서 그 줄을 찾아 온 문장으로(40자 안 — 그리기가 두 줄로 나눔) · 못 찾으면 '…'를 떼고 마지막 쉼표 앞까지
+  if (pages.some((p) => /…\s*$/.test(p.title))) {
+    const [v] = await db()<{ body: string }[]>`select body from mkt_versions where content_id = ${c.id} order by version desc limit 1`;
+    for (const p of pages) if (/…\s*$/.test(p.title)) p.title = wholeTitle(p.title, v?.body ?? '');
+  }
   const want = Math.max(countOf(String(c.title ?? '')), ...pages.map((p) => countOf(p.title)));
   const counted = pages.filter((p, k) => (!opts.only || opts.only.has(k)) && (countOf(p.title) >= 2 || (want >= 2 && quotePlan(p.body, 9).list)));
   if (counted.length) {
@@ -1164,7 +1170,7 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
     }
   }
   const safe = safeTitle(c); const n = pages.length + 1; const ids: string[] = [];
-  const pc = panel ? ((await db()<{ card: { left?: string; right?: string; points?: string[] } | null }[]>`select quality->'card' as card from mkt_contents where id = ${c.id}`)[0]?.card ?? null) : null;
+  const pc = (await db()<{ card: { left?: string; right?: string; points?: string[] } | null }[]>`select quality->'card' as card from mkt_contents where id = ${c.id}`)[0]?.card ?? null; // 면 배치 비교·요점 칸 · 그 밖은 행동 장 요점 칸(ctaPoints)
   let compared = false; const pad2 = (x: number) => String(x).padStart(2, '0');
   // 310차(로컬 11/01 ②: 행동 장 '저장해 두세요'가 검정 단색 + 글자 — 대표가 반려한 '배경 단색에 글자 하나 툭'과 같음): 사진을 안 까는 장(행동 장·스토리 마지막 프레임)은
   //  이 글의 다른 장 사진(없으면 표지 사진)을 강하게 흐리고 어둡게 깔아 줌 — 얼굴·글자는 알아볼 수 없고 위 글자는 흰색
@@ -1198,10 +1204,10 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
       if (kind === 'compare') compared = true;
       delete p.back;
       png = await F.renderPanelPage({ kind, tone: kind === 'compare' ? 'dark' : kind === 'cta' ? 'light' : k % 2 ? 'dark' : 'light', page: `${pad2(k + 2)} / ${pad2(n)}`, title: p.title, body: p.body,
-        photo: photo ? fx?.data ?? photo.data : null, screen: shotBuf, left: pc?.left, right: pc?.right, points: pc?.points ?? [] }, { kit, brand, font, H });
+        photo: photo ? fx?.data ?? photo.data : null, screen: shotBuf, left: pc?.left, right: pc?.right, points: kind === 'cta' && pages.filter((q) => q.role !== 'cta').length < 2 ? ctaPoints([], pc?.points ?? [], pages.filter((q, j) => j !== k && q.title).map((q) => q.title)) : pc?.points ?? [] }, { kit, brand, font, H });
     } else if (p.role === 'cta' && !photo && !back) {
       // #257(데스크톱 12/08: 피드 끝 장이 검정 바탕 + 작은 글자뿐 — 대표 '글자뿐 금지'): 깔 사진이 하나도 없는 행동 장은 단색 검정 대신 브랜드 키트 문의 장(포인트 색 큰 제목 + 앞 장 요점 3칸 + 문의 띠)
-      const pts = pages.filter((q, j) => j !== k && q.role !== 'cta' && q.title).map((q) => q.title).slice(0, 3);
+      const pts = ctaPoints(pages.filter((q, j) => j !== k && q.role !== 'cta' && q.title).map((q) => q.title), pc?.points ?? []);
       png = await F.renderPanelPage({ kind: 'cta', tone: 'light', page: `${pad2(k + 2)} / ${pad2(n)}`, title: p.title, body: p.body, photo: null, points: pts }, { kit, brand, font, H }); ctaCard = true;
     } else png = await D.drawSlide({ kind: p.role === 'cta' ? 'cta' : 'body', title: p.title, body: p.body, rows: [], imagePlan: '', imageId: p.photoId ?? null }, k + 1, n, { template: 'bold', color, brand, keyword: '', logo, font, height: H, backdrop: back, titleFont: kit.titleFont }, fx?.data ?? null);
     const f = await saveGeneratedFile(actor, { fileName: `${safe}_${story ? '스토리' : '피드'} ${k + 2}of${n}.jpg`, mime: 'image/jpeg', data: await D.toJpeg(png), title: `${safe} — ${story ? '프레임' : '카드'} ${k + 2}/${n}`, folder: '마케팅/자동 시안',
@@ -1887,7 +1893,22 @@ export async function makeVisualNow(u: SessionUser, id: string, opts: { redraw?:
   // #259(데스크톱 12/08: [다시 그리기] 3건 뒤 크레딧 +13 = 사진 2장 — 응답은 '크레딧 0'): 다시 그리기(무료)는 생성을 시작하지 않음.
   //  생성 자리는 [지금 만들기]·[빈 칸 채우기]·정기 실행(사진 생성 켬 + 자동 일시정지 아님)에서만 채움
   if (!opts.redraw) await M.manualRun(async () => (await import('./mktPhotoGen')).fillAfterManual(id)).catch(() => null);
+  if (r && 'version' in r && r.version) await reauditDrawn(id, r.version).catch(() => null);
   return r;
+}
+/** #245(로컬 12/12: [다른 틀로 다시 그리기] 뒤 v7 승인 카드에 'AI 대조 통과'가 사라짐): 새로 그린 판은 AI 사진·글 대조를 바로 다시 —
+ *  '대조 중' 표시(그동안 [승인] 없음) → 끝나면 '대조 통과' 또는 수정 요청. 예전에는 정기 실행(15~30분)이 돌 때까지 아무 표시가 없었음.
+ *  대조 끔·시험 글·회사 자동 AI 꺼짐이면 하지 않음(정기 실행과 같은 조건) */
+async function reauditDrawn(id: string, version: number) {
+  const PA = await import('./mktPhotoAudit');
+  if (!PA.auditOn()) return;
+  const sql = db();
+  const [c] = await sql<{ tenant: string; is_test: boolean; current_version: number }[]>`select tenant, is_test, current_version from mkt_contents where id = ${id} and deleted_at is null`;
+  if (!c || c.is_test || c.current_version !== version) return;
+  if (!(await (await import('./ai/consent')).companyAiAuto(c.tenant, sql).catch(() => false))) return;
+  await sql`update mkt_contents set quality = coalesce(quality, '{}'::jsonb) || ${sql.json({ photoAudit: { v: 1, at: new Date().toISOString(), version, pending: true } } as never)} where id = ${id} and current_version = ${version}`;
+  const run = async () => { await PA.auditContent(id).catch(() => null); };
+  try { (await import('next/server')).after(run); } catch { void run(); }
 }
 async function makeVisualOnce(u: SessionUser, id: string, opts: { redraw?: boolean; force?: boolean }) {
   await assertSpace(u, 'marketing');

@@ -203,3 +203,37 @@ export function restoreList(title: string, pageBody: string, postBody: string, w
   if (!run) return loose ? plainMore(plan, lines, n) : null;
   return [plan.lead, ...run.slice(0, n).map((x, i) => `${i + 1}. ${x.replace(/#[^\s#]+/g, '').trim()}`)].filter(Boolean).join('\n');
 }
+
+// ── #245(로컬 12/12 워크인 v7: 2장 제목 '업무는 메신저로 받고, 결재는 종이로…'가 장 글부터 잘려 저장 · 3장 '01' 칸 하나에 그 잘린 제목을 되풀이)
+const keyOf = (s: string) => s.replace(/…\s*$/, '').replace(/[\s.,!?·~…]/g, '');
+/** 같은 말인지 — 같거나 한쪽이 다른 쪽을 품거나 앞 12글자(6글자 이상)가 같음 */
+export function sameSay(a: string, b: string) {
+  const x = keyOf(a), y = keyOf(b); if (!x || !y) return false;
+  const n = Math.min(12, [...x].length, [...y].length);
+  return x === y || x.includes(y) || y.includes(x) || (n >= 6 && [...x].slice(0, n).join('') === [...y].slice(0, n).join(''));
+}
+/** 끝이 '…'로 잘린 장 제목 → 게시 글의 그 줄(온 문장 — 40자 안이면 그대로, 길면 40자 안 자연스러운 끊는 곳·띄어쓰기) · 못 찾으면 '…'를 떼고 마지막 쉼표 앞까지 */
+export function wholeTitle(title: string, body: string): string {
+  const head = title.replace(/…\s*$/, '').trim(); const key = keyOf(head);
+  if (!/…\s*$/.test(title) || !key) return title.trim();
+  const line = [...key].length >= 6 ? body.split('\n').map((l) => l.replace(/#[^\s#]+/g, '').replace(/\s+/g, ' ').trim()).find((l) => keyOf(l).startsWith(key) && keyOf(l).length > key.length) : undefined;
+  if (line) {
+    if ([...line].length <= 40) return line;
+    const cut = [...line].slice(0, 41).join('');
+    let at = -1; for (const sep of ['? ', '! ', '. ', ' — ', ': ', ', ']) { const i = cut.lastIndexOf(sep); if (i > at && [...cut.slice(0, i)].length >= 12) at = i + (/^[?!.]/.test(sep) ? 1 : 0); }
+    if (at < 0) { const i = cut.lastIndexOf(' '); if ([...cut.slice(0, Math.max(i, 0))].length >= 16) at = i; }
+    if (at > 0) return line.slice(0, at).replace(/[,\s]+$/, '').trim();
+  }
+  const k = head.lastIndexOf(', '); return k >= 0 && [...head.slice(0, k)].length >= [...head].length * 0.4 ? head.slice(0, k).trim() : head;
+}
+/** 행동 장 요점 칸 — 다른 장 제목이 둘 이상이면 그것(앞 장 요약 3칸까지), 하나뿐이면 그 장과 같은 말을 되풀이하지 않게 글 핵심(card.points)에서 다른 줄로 ·
+ *  두 칸이 안 되면 칸 없이(제목·문장·문의 띠만). 면 배치형은 장이 3장(본문 장 하나)일 때만 titles = [] · seen = 다른 장 제목 */
+export function ctaPoints(titles: string[], points: string[], seen: string[] = titles): string[] {
+  if (titles.length >= 2) return titles.slice(0, 3);
+  const out: string[] = [];
+  for (const x of points.map((z) => String(z ?? '').replace(/\s+/g, ' ').trim()).filter((z) => z && !z.endsWith('…') && [...z].length <= 40)) {
+    if ([...seen, ...out].some((t) => sameSay(t, x))) continue;
+    out.push(x); if (out.length >= 3) break;
+  }
+  return out.length >= 2 ? out : [];
+}
