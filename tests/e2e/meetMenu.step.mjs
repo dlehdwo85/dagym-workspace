@@ -58,7 +58,10 @@ async function screens({ owner, staff, ctx, sql, BASE, SHOTS, browser }) {
     await owner.goto(BASE + '/messages');
     const menu = owner.locator('aside a[href="/meetings"], nav a[href="/meetings"]').first();
     await menu.waitFor(); assert.match(await menu.innerText(), /화상회의/);
+    // 전체 시험 순서(CI 12/12)에서 메시지 화면이 다 그려지기 전에 누른 클릭이 이동 없이 끝난 적이 있음 — 대화 목록이 뜬 뒤 누르고, 10초 안에 안 가면 한 번 더
+    await owner.getByRole('button', { name: '새 대화' }).first().waitFor();
     await menu.click();
+    if (!(await owner.waitForURL((u) => u.pathname === '/meetings', { timeout: 10000 }).then(() => true, () => false))) await menu.click();
     await owner.waitForURL((u) => u.pathname === '/meetings');
     const home = owner.getByTestId('meetings-home'); await home.waitFor();
     // 진행 중 '참여' 띠(직원 A 가 들어와 있는 일정 회의 — 내 일정이라 보임)

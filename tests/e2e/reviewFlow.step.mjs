@@ -87,5 +87,6 @@ export async function reviewFlow({ owner, staff, ctx, sql, BASE, SHOTS }) {
   await staff.screenshot({ path: `${SHOTS}/182-dep-hidden-390.png` });
   // 볼 수 있는 사람(대표)에게는 그대로 이름·링크
   await owner.goto(`${BASE}/tasks/${withDep}`);
-  await owner.locator(`a[href="/tasks/${secretDep}"]`).getByText('직원에게 비공개인 선행 업무').waitFor();
+  // 뒤 업무 목록에도 같은 이름 링크가 보일 수 있어(전체 시험 순서에서는 대표 목록에 이 업무가 있음) 상세 영역 안에서 찾음
+  await owner.getByTestId('plan-area').locator(`a[href="/tasks/${secretDep}"]`).getByText('직원에게 비공개인 선행 업무').waitFor();
 }

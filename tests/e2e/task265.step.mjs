@@ -38,6 +38,8 @@ export async function task265({ browser, ctx, sql, BASE, SHOTS, login }) {
     await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 나팀', pressed: true }).waitFor(); // 팀 목록을 받은 뒤 확정
     assert.equal(await pressed(s, '팀 E2E265 나팀'), 'true', '주 소속 팀 칩이 켜짐');
     assert.equal(await pressed(s, '모든 팀'), 'false');
+    // 칩이 켜진 직후엔 팀으로 거른 목록을 아직 받는 중일 수 있음(느린 기계) — 다시 받은 목록에서 빠질 때까지 기다린 뒤 확인
+    await s.getByText('E2E265 가팀 업무').first().waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
     assert.equal(await s.getByText('E2E265 가팀 업무').count(), 0, '다른 팀 업무는 안 보임');
     assert.match(new URL(s.url()).search, new RegExp(`teamId=${NA}`));
     // 2) [전체]를 누르면 주소에 남아 새로 고침·업무 열고 닫기에도 전체

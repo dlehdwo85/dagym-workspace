@@ -19,7 +19,8 @@ export async function reclass1203({ owner, ctx, sql, BASE, FAKE, SHOTS }) {
   const row = async (id) => (await sql`select folder, needs_review, organize_preview from library_files where id = ${id}`)[0];
 
   await owner.setViewportSize({ width: 1366, height: 900 });
-  await owner.goto(BASE + '/library');
+  // 앞 시험(#179 조직 폴더)이 부서를 만들면 기본 뿌리가 맨 위 부서가 됨 — 이 시험 파일(팀 없음)이 있는 회사 공통 뿌리로 엶
+  await owner.goto(BASE + '/library?root=company');
   await owner.getByTestId('library-review').click();
   await owner.getByTestId('library-review-bar').waitFor();
   // ① 비용 먼저
