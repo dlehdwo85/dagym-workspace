@@ -44,7 +44,10 @@ export async function memos({ owner, staff, ctx, BASE, SHOTS }) {
   await f.getByTestId('memo-gen-password').click();
   assert.notEqual(await f.getByTestId('memo-in-password').inputValue(), gen, '누를 때마다 새 값');
   await f.getByTestId('memo-in-password').fill('E2E-pass-1135!');
-  if (await f.getByTestId('memo-share-me').isVisible()) await f.getByTestId('memo-share-me').click(); // 기본 팀은 빼고 직원 A 만
+  // 대표 12/13 "주요메모만 나만보기로 합니다": 주요 메모는 소속과 상관없이 볼 사람 없이 시작
+  await owner.waitForTimeout(300);
+  assert.equal(await f.getByTestId('memo-share-row').count(), 0, '주요 메모 = 볼 사람 없이 시작');
+  await f.getByTestId('memo-share-secret-note').getByText('주요 메모는 나만 보기로 시작').waitFor();
   await f.getByTestId('memo-share-add-user').selectOption(ctx.staffA.id); // 같은 회사 사람 목록(이름 + 이메일)에서 직원 A
   assert.equal(await f.getByTestId('memo-share-row').count(), 1);
   await owner.waitForFunction(() => /나 말고 1명이 볼 수 있습니다[\s\S]*본인 확인/.test(document.querySelector('[data-testid="memo-audience"]')?.textContent ?? ''));

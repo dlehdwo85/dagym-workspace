@@ -1,6 +1,6 @@
 'use client';
 // #1135 메모 · 주요 메모(대표 11/23 · 설계 docs/research/SECURE_MEMO_DESIGN_2026-11-23.md)
-// 메모마다 볼 사람(사람·부서·팀, 보기/고치기)을 정한다. #196 새 메모는 쓴 사람의 주 소속 팀부터(나만 보기는 골라야). 주요 메모의 아이디·비밀번호·참고는 ●●●● 로 가려 두고,
+// 메모마다 볼 사람(사람·부서·팀, 보기/고치기)을 정한다. #196 새 일반 메모는 쓴 사람의 주 소속 팀부터(나만 보기는 골라야) · 주요 메모는 나만 보기로 시작(대표 12/13). 주요 메모의 아이디·비밀번호·참고는 ●●●● 로 가려 두고,
 // [보기]·[복사]는 본인 확인(10분) 뒤에만 서버에서 그 칸만 받아 30초 보여 주고 지운다. 복사한 값은 30초 뒤 클립보드를 비운다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArchiveRestore, Copy, Eye, EyeOff, ExternalLink, History, KeyRound, Lock, LockOpen, NotebookPen, Plus, Search, StickyNote, Trash2, Users, Wand } from 'lucide-react';
@@ -326,6 +326,7 @@ function SecretInputs({ v, set }: { v: { username?: string; password?: string; n
 /**
  * 볼 사람 고르기. #196(대표 12/04 밤): 새 메모(withDefault)는 쓴 사람의 주 소속 팀이 미리 들어감(없으면 부서·조직 단위) — [나만 보기]를 눌러야 나만.
  * 로컬 12/13: 주 소속이 회사 전체를 덮는 맨 위 단위(본사 아래 모든 팀)면 미리 넣지 않고 나만 보기로 시작(안내 한 줄).
+ * 대표 12/13 "주요메모만 나만보기로 합니다": 주요 메모(secret)는 소속과 상관없이 미리 넣지 않음 — 일반 메모만 위 기본. 기존 메모 볼 사람은 그대로
  * 고르는 동안 '저장하면 n명이 볼 수 있음'(주요 메모는 눈에 띄게) — 막지 않고 알려만 준다. #193: 부서·팀(teams)도 고를 수 있음
  */
 function ShareEditor({ value, onChange, onSave, onCancel, withDefault, secret }: { value: Access[]; onChange: (v: Access[]) => void; onSave?: () => void; onCancel?: () => void; withDefault?: boolean; secret?: boolean }) {
@@ -336,13 +337,13 @@ function ShareEditor({ value, onChange, onSave, onCancel, withDefault, secret }:
   const setLevel = (i: number, level: Level) => onChange(value.map((a, j) => (j === i ? { ...a, level } : a)));
   const seeded = useRef(false);
   useEffect(() => {
-    if (!withDefault || seeded.current || !ppl.data) return;
+    if (!withDefault || secret || seeded.current || !ppl.data) return; // 대표 12/13 "주요메모만 나만보기로 합니다": 주요 메모는 소속과 상관없이 볼 사람 없이 시작
     seeded.current = true;
     if (value.length) return;
     const t = ppl.data.teams?.find((x) => x.id === ppl.data!.defaultTeamId), o = ppl.data.units.find((x) => x.id === ppl.data!.defaultUnitId);
     if (t) onChange([{ teamId: t.id, level: 'view', name: t.name, kind: 'team' }]);
     else if (o) onChange([{ unitId: o.id, level: 'view', name: o.name, kind: 'unit' }]);
-  }, [withDefault, ppl.data, value.length, onChange]);
+  }, [withDefault, secret, ppl.data, value.length, onChange]);
   const [aud, setAud] = useState<number | null>(null);
   const bodyKey = JSON.stringify(accessBody(value));
   useEffect(() => {
@@ -361,7 +362,7 @@ function ShareEditor({ value, onChange, onSave, onCancel, withDefault, secret }:
           </select>
           <button onClick={() => onChange(value.filter((_, j) => j !== i))} className="rounded px-1.5 text-xs text-ink-3 hover:bg-slate-200" aria-label={`${a.name} 빼기`} data-testid="memo-share-remove">빼기</button>
         </li>)}
-        {!value.length && <li className="px-1 text-xs text-ink-3" data-testid="memo-share-only-me">나만 봅니다.{withDefault && ppl.data?.defaultWide ? <span className="ml-1" data-testid="memo-share-wide-note">기본 소속({ppl.data.defaultWide})이 회사 전체라 나만 보기로 시작합니다 — 볼 사람은 아래에서 고르세요.</span> : null}</li>}
+        {!value.length && <li className="px-1 text-xs text-ink-3" data-testid="memo-share-only-me">나만 봅니다.{withDefault && secret ? <span className="ml-1" data-testid="memo-share-secret-note">주요 메모는 나만 보기로 시작합니다 — 함께 볼 사람은 아래에서 고르세요.</span> : withDefault && ppl.data?.defaultWide ? <span className="ml-1" data-testid="memo-share-wide-note">기본 소속({ppl.data.defaultWide})이 회사 전체라 나만 보기로 시작합니다 — 볼 사람은 아래에서 고르세요.</span> : null}</li>}
       </ul>
       {value.length > 0 && aud !== null && <p className={cx('rounded-input px-2.5 py-1.5 text-xs', secret ? 'bg-amber-50 text-amber-900' : 'text-ink-3')} data-testid="memo-audience">
         저장하면 나 말고 <b>{aud}명</b>이 볼 수 있습니다{secret ? ' — 아이디·비밀번호도 이 사람들이 본인 확인 뒤 열 수 있고, 누가 열었는지 기록됩니다' : ''}.</p>}
