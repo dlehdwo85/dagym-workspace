@@ -57,6 +57,30 @@ const ADS_HINT: Record<string, string> = {
   ACTION_NOT_PERMITTED: '이 Google Cloud 프로젝트의 Google Ads API 접근 등급으로는 할 수 없는 요청입니다 — Cloud 콘솔 › Google Ads API › 액세스 수준에서 Explorer(운영 계정) 이상 신청',
   CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION: 'Cloud 프로젝트가 시험 등급이라 운영 광고 계정은 못 읽습니다 — Cloud 콘솔에서 Explorer 등급 신청',
 };
+/**
+ * 로컬 12/13 메타 동기화 실패: 메타 오류는 error.code·error_subcode 로 원인이 갈린다(메시지만으로는 구분 못 함) — `meta=코드/세부` 로 남김.
+ * 190 = 토큰 문제(458 앱 삭제·460 비밀번호 변경·463 기간 만료·467 무효), 200·10 = 권한, 4·17·613 = 요청 한도.
+ */
+export function metaErrorCodes(j: any): string[] {
+  const e = j?.error; if (!e || typeof e !== 'object' || e.code === undefined || typeof e.code !== 'number') return [];
+  return [`meta=${e.code}${e.error_subcode ? `/${e.error_subcode}` : ''}`];
+}
+const META_HINT: Record<string, string> = {
+  '190/458': '대표 페이스북 계정에서 이 앱이 지워졌습니다(설정 › 비즈니스 통합) — 연결 계정에서 [Meta 광고 연결]로 다시 연결',
+  '190/460': '페이스북 비밀번호가 바뀌어 연결이 끊겼습니다 — 다시 연결',
+  '190/463': '연결 기간이 지났습니다 — 다시 연결',
+  '190/464': '페이스북 계정 확인(본인 인증)이 끝나지 않았습니다',
+  '190/467': '연결이 무효가 됐습니다(로그아웃·보안 조치 등) — 다시 연결',
+  '190/492': '연결이 무효가 됐습니다 — 다시 연결',
+  '190': '연결이 만료됐거나 무효입니다 — 다시 연결',
+  '200': '메타가 이 앱의 호출을 막았습니다(앱 제거·권한 회수·앱이 개발 모드·데이터 사용 확인 미완 중 하나) — 아래 토큰 검사 결과로 구분',
+  '10': '광고 읽기 권한(ads_read)이 없습니다 — 권한을 모두 허락하며 다시 연결',
+  '4': '요청 한도에 걸렸습니다 — 다음 정기 실행 때 다시 읽습니다',
+  '17': '요청 한도에 걸렸습니다 — 다음 정기 실행 때 다시 읽습니다',
+  '613': '요청 한도에 걸렸습니다 — 다음 정기 실행 때 다시 읽습니다',
+  '2635': '메타 API 버전이 만료됐습니다 — 개발 확인 필요',
+};
+const metaHint = (c: string) => { const v = c.split('=')[1] ?? ''; return META_HINT[v] ?? META_HINT[v.split('/')[0]]; };
 async function getJson(url: string, init?: RequestInit) {
   const r = await fetch(url, { ...init, signal: AbortSignal.timeout(20000) });
   const text = await r.text();
@@ -65,8 +89,8 @@ async function getJson(url: string, init?: RequestInit) {
     // HTML 오류 페이지는 그대로 보이지 않고 상태·경로만(토큰·쿼리 제외)
     const path = (() => { try { const x = new URL(url); return `${x.host}${x.pathname}`; } catch { return ''; } })();
     const msg = j ? String(j?.error?.message ?? j?.error?.status ?? j?.title ?? j?.message ?? '').slice(0, 200) : (/<html|<!doctype/i.test(text) ? '(HTML 오류 페이지 — 주소·API 버전 확인)' : text.slice(0, 120));
-    const codes = adsErrorCodes(j);
-    const hint = codes.map((c) => ADS_HINT[c.split('=')[1]]).find(Boolean);
+    const codes = [...adsErrorCodes(j), ...(path.startsWith('graph.facebook.com') || url.startsWith(`${metaGraph()}/`) ? metaErrorCodes(j) : [])]; // 구글 오류도 error.code(403)가 있어 메타 주소만
+    const hint = codes.map((c) => (c.startsWith('meta=') ? metaHint(c) : ADS_HINT[c.split('=')[1]])).find(Boolean);
     throw new HttpError(502, 'ads_upstream', `광고 API 오류 ${r.status} ${path} ${msg}${codes.length ? ` [${codes.join(', ')}]` : ''}${hint ? ` — ${hint}` : ''}`.trim(), { status: r.status, codes });
   }
   return j;
@@ -197,6 +221,21 @@ async function googleItems(cid: string, refresh: string, days: string[]): Promis
 
 // ---------------- 동기화 ----------------
 type Acc = { id: string; tenant: string; provider: AdProvider; external_id: string; secret_enc: string | null };
+/**
+ * 로컬 12/13: 메타 읽기 실패 때 토큰을 메타의 토큰 검사(debug_token, 앱 토큰으로 읽기만)로 확인해 원인을 한 줄로 — 유효·만료일·데이터 접근 만료일·ads_read·메타 오류 코드.
+ * 토큰·앱 비밀값은 남기지 않음. 검사 자체가 실패하면 null(원래 오류만 남김).
+ */
+export async function metaTokenCheck(token: string): Promise<string | null> {
+  if (!token || !process.env.META_APP_ID || !process.env.META_APP_SECRET) return null;
+  try {
+    const r: any = await getJson(`${GRAPH()}/debug_token?${new URLSearchParams({ input_token: token, access_token: `${process.env.META_APP_ID}|${process.env.META_APP_SECRET}` })}`);
+    const d = r?.data ?? {}; const when = (t: unknown) => (Number(t) > 0 ? ymd(new Date(Number(t) * 1000)) : '없음');
+    const err = d.error ? ` · 메타 ${d.error.code ?? '?'}${d.error.subcode ? `/${d.error.subcode}` : ''} ${String(d.error.message ?? '').slice(0, 80)}` : '';
+    const scopes: string[] = Array.isArray(d.scopes) ? d.scopes : [];
+    const sameApp = d.app_id === undefined ? '' : String(d.app_id) === process.env.META_APP_ID ? '' : ' · 다른 앱의 토큰';
+    return `토큰 검사: ${d.is_valid ? '유효' : '무효'}${err} · 만료 ${when(d.expires_at)} · 데이터 접근 만료 ${when(d.data_access_expires_at)} · ads_read ${scopes.includes('ads_read') ? '있음' : '없음'}${sameApp}`;
+  } catch (e: any) { return `토큰 검사 못함(${String(e?.message ?? e).slice(0, 80)})`; }
+}
 export async function syncAccount(a: Acc, days = daysBack(7)) {
   const sql = db();
   try {
@@ -225,10 +264,14 @@ export async function syncAccount(a: Acc, days = daysBack(7)) {
     // #239 ① 설정값 기록(네이버: 캠페인·광고 그룹·키워드 — 바뀐 날만) — 실패해도 성과 읽기는 그대로
     let settings: number | null = null;
     if (a.provider === 'naver') try { settings = (await (await import('./adSettingsLog')).recordNaverSettings(a, camps, snap)).wrote; } catch (e) { await logError('ads.settings_log', e).catch(() => {}); }
-    await sql`update mkt_ad_accounts set status = 'active', last_sync_at = now(), last_error = null where id = ${a.id}`;
+    await sql`update mkt_ad_accounts set status = 'active', last_sync_at = now(), last_ok_at = now(), last_error = null where id = ${a.id}`;
     return { id: a.id, rows: rows.length, items, ...(settings !== null ? { settings } : {}), ...(itemError ? { itemError } : {}) };
   } catch (e: any) {
-    await sql`update mkt_ad_accounts set status = 'error', last_sync_at = now(), last_error = ${String(e?.message ?? e).slice(0, 300)} where id = ${a.id}`;
+    // 로컬 12/13: 메타는 토큰 검사 결과를 붙여 원인(만료·앱 삭제·권한)을 바로 가림. last_ok_at(마지막 성공)은 그대로 둠
+    let diag: string | null = null;
+    if (a.provider === 'meta' && !(e instanceof SyntaxError)) { try { diag = await metaTokenCheck(String((a.secret_enc ? JSON.parse(decrypt(a.secret_enc)) : {}).token ?? '')); } catch { diag = null; } }
+    const msg = `${String(e?.message ?? e).slice(0, 380)}${diag ? ` | ${diag}` : ''}`;
+    await sql`update mkt_ad_accounts set status = 'error', last_sync_at = now(), last_error = ${msg.slice(0, 600)} where id = ${a.id}`;
     return { id: a.id, error: String(e?.message ?? e).slice(0, 200) };
   }
 }
@@ -316,7 +359,7 @@ export async function adsOverview(u: SessionUser, q: { days?: number; month?: st
   const n = [7, 14, 30, 90].includes(Number(q.days)) ? Number(q.days) : 7;
   const today = ymd(new Date());
   const from = month ? `${month}-01` : daysBack(n)[0]; const to = month ? lastDayOf(month) : today;
-  const accounts = await sql`select a.id, a.provider, a.external_id, a.label, a.status, a.last_sync_at, a.last_error, b.name as brand from mkt_ad_accounts a left join mkt_brands b on b.id = a.brand_id
+  const accounts = await sql`select a.id, a.provider, a.external_id, a.label, a.status, a.last_sync_at, a.last_ok_at, a.last_error, b.name as brand from mkt_ad_accounts a left join mkt_brands b on b.id = a.brand_id
     where a.tenant = ${t} order by a.provider, a.label`;
   // 221차 #531: 브랜드는 캠페인 단위(직접 지정 > 계정 브랜드 > 캠페인 이름) — 여러 브랜드가 같이 쓰는 계정도 브랜드로 나뉨
   const cb = await adCampaignBrands(sql, t); const EB = campBrandExpr(sql);

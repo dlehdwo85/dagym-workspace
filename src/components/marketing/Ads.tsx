@@ -10,11 +10,11 @@ import { Button, ErrorBox, Field, Modal, PendingButton, Skeleton, btnCls, cx, fm
 
 const C = '#7C3AED';
 const P_COLOR: Record<string, string> = { naver: '#03C75A', google: '#4285F4', meta: '#1877F2' };
-type Acc = { id: string; provider: string; external_id: string; label: string; status: string; last_sync_at: string | null; last_error: string | null; brand: string | null };
+type Acc = { id: string; provider: string; external_id: string; label: string; status: string; last_sync_at: string | null; last_ok_at?: string | null; last_error: string | null; brand: string | null };
 type Src = 'manual' | 'account' | 'name' | null;
 type Camp = { account_id: string; provider: string; label: string; campaign_id: string; campaign_name: string; currency: string; impressions: number; clicks: number; cost: number; conversions: number;
   brand?: string | null; brand_id?: string | null; brand_source?: Src; auto_brand_id?: string | null; auto_source?: Src };
-type Balance = { id: string; provider: string; label: string; balance: number; currency: string; source: 'manual' | 'api'; checked_at: string; pace: number; days: number | null; level: 'ok' | 'warn' | 'action'; link: string; how: string; guard?: boolean };
+type Balance = { id: string; provider: string; label: string; balance: number; currency: string; source: 'manual' | 'api'; checked_at: string; pace: number; days: number | null; level: 'ok' | 'warn' | 'action'; link: string; how: string; guard?: boolean; stale?: boolean };
 type Item = { provider: string; label: string; brand: string | null; item_id: string; item_name: string; campaign_name: string; adgroup_name: string; currency: string; impressions: number; clicks: number; cost: number; conversions: number };
 type Data = { days: number; accounts: Acc[]; balances?: Balance[]; lowBalanceKrw?: number; totals: { impressions: number; clicks: number; cost: number; conversions: number }; campaigns: Camp[]; keywords?: Item[]; creatives?: Item[];
   daily: { day: string; clicks: number; cost: number; conversions: number }[]; providers: { key: string; label: string; ready: boolean }[]; canEdit: boolean; callbacks: { meta: string; google: string; metaPublish?: string } | null };
@@ -75,6 +75,10 @@ export function NaverForm({ onClose, onDone }: { onClose: () => void; onDone: ()
 // #264-2 M1b(데스크톱 다3): Meta·Google 이 돌려준 영어 오류 원문 대신 쉬운 말 + 할 일 — 원문은 마우스를 올리면(title) 보임
 export function plainConnErr(raw: string | null | undefined): string {
   const t = String(raw ?? '');
+  // 로컬 12/13: 메타 오류 코드([meta=코드/세부])와 그 안내·토큰 검사 결과가 있으면 그대로(원인 구분용)
+  const mh = t.match(/\[meta=[^\]]+\][^—|]*— ([^|]+)/); const diag = t.match(/\| (토큰 검사[^|]*)/);
+  if (mh) return `${mh[1].trim()}${diag ? ` (${diag[1].trim()})` : ''}`;
+  if (/Cannot call API for app/i.test(t)) return `메타가 이 앱의 호출을 막았습니다(앱 제거·권한 회수·앱 개발 모드 중 하나) — 대표 계정으로 [Meta 광고 연결]을 다시 눌러 주세요${diag ? ` (${diag[1].trim()})` : ''}`;
   if (/access_denied|denied|cancel|not granted|permissions? (were )?not/i.test(t)) return '연결을 취소했거나 권한을 허락하지 않았습니다 — 다시 연결하면서 권한을 모두 허락해 주세요';
   if (/expired|validating access token|session|OAuthException|\b190\b|invalid.?token|revoked/i.test(t)) return '연결이 만료됐습니다 — [다시 연결]을 눌러 주세요';
   if (/\(#(10|200|3)\)|permission|not authorized|requires|manage_pages|pages_/i.test(t)) return '권한이 모자랍니다 — 페이지 관리자 계정으로 [다시 연결]해 주세요';
@@ -265,6 +269,9 @@ export function Ads() {
   const months = data.months ?? [thisMonth()];
   return (
     <div className="space-y-4" data-testid="mkt-ads">
+      {data.accounts.some((a) => a.status === 'error') && <p className="rounded-input bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status" data-testid="ads-stale-warn">
+        읽기 실패 중인 광고 계정이 있어 아래 숫자가 최신이 아닙니다 — {data.accounts.filter((a) => a.status === 'error').map((a) => `${a.label}(마지막 성공 ${a.last_ok_at ? fmtDateTime(a.last_ok_at) : '없음'})`).join(', ')}.{' '}
+        <Link href="/s/marketing/connections" className="font-medium underline">설정 › 연결 계정에서 확인</Link></p>}
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-xl font-bold" style={{ color: C }}>광고 성과</h1>
         <span className="text-xs text-ink-2">{data.month ? `${monthLabel(data.month)} · 전월(${monthLabel(data.prevMonth)}) 대비` : `최근 ${data.days}일${data.prevFrom ? ` · 이전 기간(${data.prevFrom.slice(5)}~${(data.prevTo ?? '').slice(5)}) 대비` : ''}`}</span>
@@ -351,7 +358,7 @@ export function Connections() {
         <ul className="divide-y divide-line text-sm">{data.accounts.map((a) => (
           <li key={a.id} className="flex flex-wrap items-center gap-2 py-2" data-testid="ads-account"><span className="size-2 rounded-full" style={{ background: P_COLOR[a.provider] }} /><span className="font-medium">{a.label}</span>
             <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', a.status === 'error' ? 'bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-800')}>{a.status === 'error' ? '읽기 실패' : '연결됨'}</span>
-            <span className="text-xs text-ink-2">{data.providers.find((p) => p.key === a.provider)?.label} · {a.external_id}{a.brand ? ` · ${a.brand}` : ''} · {a.last_sync_at ? `읽은 시각 ${fmtDateTime(a.last_sync_at)}` : '아직 안 읽음'}</span>
+            <span className="text-xs text-ink-2">{data.providers.find((p) => p.key === a.provider)?.label} · {a.external_id}{a.brand ? ` · ${a.brand}` : ''} · {a.status === 'error' ? <span data-testid="ads-account-lastok">마지막 성공 <b className="text-red-700">{a.last_ok_at ? fmtDateTime(a.last_ok_at) : '없음'}</b>{a.last_sync_at ? ` · 마지막 시도 ${fmtDateTime(a.last_sync_at)}` : ''}</span> : a.last_sync_at ? `읽은 시각 ${fmtDateTime(a.last_sync_at)}` : '아직 안 읽음'}</span>
             {a.status === 'error' && <span className="w-full break-words text-xs text-red-700" title={a.last_error ?? undefined} data-testid="ads-account-error">{plainConnErr(a.last_error)}</span>}
             {data.canEdit && <Button size="sm" variant="secondary" className="ml-auto" onClick={() => remove(a)}>끊기</Button>}</li>))}
           {!data.accounts.length && <li className="py-2 text-xs text-ink-3">연결된 광고 계정이 없습니다</li>}</ul>
@@ -521,6 +528,7 @@ function Balances({ rows, min, canEdit, onChange }: { rows: Balance[]; min: numb
           <b data-testid="ads-balance-amount">{won(b.balance, b.currency)}</b>
           <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', b.level === 'action' ? 'bg-red-50 text-red-800' : b.level === 'warn' ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800')} data-testid="ads-balance-days">{b.days === null ? '지출 기록 없음' : `약 ${b.days}일분`}{b.pace ? ` · 하루 ${n0(b.pace)}원` : ''}</span>
           <span className="text-xs text-ink-3">{b.source === 'api' ? '매체 조회' : '직접 입력'} {fmtDateTime(b.checked_at)}</span>
+          {b.stale && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800" data-testid="ads-balance-stale">오래된 값 — 매체에서 새로 못 읽음</span>}
           {b.link && <a href={b.link} target="_blank" rel="noopener noreferrer" className="text-xs underline" style={{ color: C }}>충전 페이지</a>}
           {canEdit && <button type="button" className="text-xs text-ink-3 underline" onClick={() => setF({ provider: b.provider, label: b.label, balanceKrw: String(Math.round(b.balance)) })}>고치기</button>}
           {/* 402차 #1028: 끊기면 안 되는 계정 — 남은 날 14·7·3일 아래·잔액 0 에 대표 메일 */}

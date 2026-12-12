@@ -7,7 +7,7 @@ import { createHmac } from 'node:crypto';
 import { BASE, bootstrap, resetDb, startServer, testDb } from '../helpers.mjs';
 
 const PORT = 3218;
-let srv, ctx, sql, fake, hits = [], gads403 = false;
+let srv, ctx, sql, fake, hits = [], gads403 = false, metaFail = false;
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
 before(async () => {
   fake = http.createServer(async (req, res) => {
@@ -35,6 +35,9 @@ before(async () => {
     if (u.pathname === '/graph/me/accounts') return send(200, { data: [
       { id: 'page-1', name: '다짐 본점', access_token: 'page-token-secret-1', tasks: ['MANAGE', 'CREATE_CONTENT'], instagram_business_account: { id: 'ig-1', username: 'dagym_main' } },
       { id: 'page-2', name: '다짐 2호점', access_token: 'page-token-secret-2', tasks: ['ANALYZE'] }] });
+    // 로컬 12/13: 메타 '앱 호출 막힘'(code 200) + 토큰 검사(debug_token: 앱 삭제 190/458)
+    if (metaFail && u.pathname.startsWith('/graph/act_998877/')) return send(400, { error: { message: 'Cannot call API for app meta-app on behalf of user fb-user-77', type: 'OAuthException', code: 200, fbtrace_id: 'x' } });
+    if (u.pathname === '/graph/debug_token') return send(200, { data: { app_id: 'meta-app', is_valid: false, expires_at: 0, data_access_expires_at: 1765000000, scopes: ['ads_read'], error: { code: 190, subcode: 458, message: 'The user has not authorized application meta-app.' } } });
     if (u.pathname === '/graph/me/adaccounts') return send(200, { data: [{ account_id: '998877', name: '우리 메타 광고' }] });
     if (u.pathname === '/graph/act_998877/insights' && u.searchParams.get('level') === 'ad') return send(200, { data: [{ date_start: today, ad_id: '5501', ad_name: '가을 리드 영상 A', adset_name: '30대 여성', campaign_id: '55', campaign_name: '가을 리드', impressions: '2000', clicks: '40', spend: '30000', account_currency: 'KRW', actions: [{ action_type: 'lead', value: '3' }] }] });
     if (u.pathname === '/graph/act_998877/insights') return send(200, { data: [{ date_start: today, campaign_id: '55', campaign_name: '가을 리드', impressions: '2000', clicks: '40', spend: '30000', account_currency: 'KRW', actions: [{ action_type: 'lead', value: '3' }, { action_type: 'link_click', value: '40' }] }] });
@@ -129,8 +132,27 @@ test('Meta·Google OAuth 연결 → 계정 등록·성과', async () => {
   const [gerr] = await sql`select status, last_error from mkt_ad_accounts where provider = 'google'`;
   assert.match(gerr.last_error ?? '', /authorizationError=DEVELOPER_TOKEN_NOT_APPROVED/, JSON.stringify(gerr));
   assert.match(gerr.last_error, /기본\(Basic\) 액세스/);
-  // 연결 끊기 = 성과도 삭제
+  // 로컬 12/13 메타 동기화 실패: 메타 오류 코드·안내·토큰 검사를 남기고, 마지막 성공 시각은 그대로, 잔액은 '오래된 값'
   const meta = ov.accounts.find((a) => a.provider === 'meta');
+  assert.ok(meta.last_ok_at, '성공한 읽기는 마지막 성공 시각을 남김');
+  await sql`insert into mkt_ad_balances (tenant, provider, label, account_id, balance_krw, currency, source, checked_at) select tenant, 'meta', label, id, 150000, 'KRW', 'api', now() from mkt_ad_accounts where id = ${meta.id}`;
+  assert.equal((await ctx.owner.ok('GET', '/api/marketing/ads/balances')).balances.find((b) => b.provider === 'meta').stale, false, '정상 계정·방금 읽은 잔액');
+  const [{ last_ok_at: okBefore }] = await sql`select last_ok_at from mkt_ad_accounts where id = ${meta.id}`; // 위 구글 403 읽기 때 메타는 다시 성공
+  metaFail = true;
+  const sy = await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
+  metaFail = false;
+  assert.ok(sy.results.some((r) => r.id === meta.id && r.error), JSON.stringify(sy));
+  const [merr] = await sql`select status, last_error, last_ok_at, last_sync_at from mkt_ad_accounts where id = ${meta.id}`;
+  assert.equal(merr.status, 'error');
+  assert.match(merr.last_error, /\[meta=200\]/, merr.last_error);
+  assert.match(merr.last_error, /앱의 호출을 막았습니다/);
+  assert.match(merr.last_error, /토큰 검사: 무효 · 메타 190\/458 .* · 만료 없음 · 데이터 접근 만료 \d{4}-\d{2}-\d{2} · ads_read 있음/, merr.last_error);
+  assert.ok(!merr.last_error.includes('meta-secret') && !merr.last_error.includes('meta-long'), '앱 비밀값·토큰은 남기지 않음');
+  assert.equal(new Date(merr.last_ok_at).getTime(), new Date(okBefore).getTime(), '실패는 마지막 성공 시각을 바꾸지 않음');
+  assert.ok(new Date(merr.last_sync_at) > new Date(merr.last_ok_at), '마지막 시도는 갱신');
+  assert.equal((await ctx.owner.ok('GET', '/api/marketing/ads/balances')).balances.find((b) => b.provider === 'meta').stale, true, '읽기 실패 계정의 잔액은 오래된 값');
+  assert.equal(hits.filter((h) => h.path === '/graph/debug_token').length, 1, '토큰 검사는 실패한 메타 계정만');
+  // 연결 끊기 = 성과도 삭제
   await ctx.owner.ok('DELETE', `/api/marketing/ads/accounts/${meta.id}`);
   assert.equal((await sql`select count(*)::int n from mkt_ad_stats where account_id = ${meta.id}`)[0].n, 0);
   assert.equal((await sql`select count(*)::int n from mkt_ad_items where account_id = ${meta.id}`)[0].n, 0, '키워드·소재도 함께 삭제');
