@@ -3,8 +3,10 @@
  * '/tasks/123' → '/tasks', '/calendar?event=x' → '/calendar', '/s/sales/leads?id=y' → '/s/sales/leads'. 서버(SQL)와 화면(메뉴·하단 탭·화면 위 알림 줄)이 같은 기준.
  * 서버 쪽 SQL 은 AREA_SQL_RE 를 regexp_replace 로 쓴다(같은 정규식).
  */
-export const AREA_SQL_RE = '^(/s/[^/]+/[^/]+|/[^/]+).*$';
-const RE = /^(\/s\/[^/]+\/[^/]+|\/[^/]+)/;
+// #200(대표 12/05 '사이드바 알림 숫자 전체 검수'): 관리 화면(/admin/○○)은 사이드바 메뉴가 화면마다 따로라 '/admin' 하나로 묶지 않음
+// — 예전엔 합류 신청 1건이 사용자 관리·운영 상태·사용량 등 관리 메뉴마다 1로 떴음
+export const AREA_SQL_RE = '^(/s/[^/]+/[^/]+|/admin/[^/]+|/[^/]+).*$';
+const RE = /^(\/s\/[^/]+\/[^/]+|\/admin\/[^/]+|\/[^/]+)/;
 /** 링크·주소 → 화면 묶음. 홈('/')·공간 첫 화면('/s', '/s/sales')은 묶음이 아님(null) */
 export function areaOf(href: string | null | undefined): string | null {
   const p = String(href ?? '').split(/[?#]/)[0];
@@ -14,12 +16,12 @@ export function areaOf(href: string | null | undefined): string | null {
 /** 화면 이름(알림 화면 칩·화면 위 알림 줄) — 없으면 '이 화면' */
 export const AREA_LABEL: Record<string, string> = {
   '/tasks': '업무', '/calendar': '캘린더', '/approvals': '결재', '/projects': '프로젝트', '/reports': '보고', '/library': '자료실', '/revenue': '매출', '/quotes': '견적',
-  '/notices': '공지', '/admin': '관리', '/platform': '플랫폼 운영', '/settings': '설정', '/meet': '회의', '/mail': '메일', '/assistant': 'AI 비서', '/help': '도움말',
+  '/notices': '공지', '/admin': '관리', '/admin/users': '사용자 관리', '/admin/usage': '사용량·요금제', '/admin/ops': '운영 상태', '/admin/company': '회사 정보', '/meetings': '회의', '/platform': '플랫폼 운영', '/settings': '설정', '/meet': '회의', '/mail': '메일', '/assistant': 'AI 비서', '/help': '도움말',
   '/s/sales/hub': '영업기회', '/s/sales/leads': '영업 진행', '/s/sales/deals': '제안·계약', '/s/sales/support': '지원사업', '/s/sales/sources': '영업 수집',
   '/s/marketing/approvals': '마케팅 승인함', '/s/marketing/ops': '마케팅 운영', '/s/marketing/ad-ops': '광고 운영', '/s/marketing/automation': '마케팅 자동화',
   '/s/marketing/materials': '마케팅 자료', '/s/marketing/goals': '마케팅 목표', '/s/marketing/report': '마케팅 보고', '/s/marketing/ads': '광고',
 };
-export const areaLabel = (a: string) => AREA_LABEL[a] ?? '이 화면';
+export const areaLabel = (a: string) => AREA_LABEL[a] ?? (a.startsWith('/admin/') ? '관리' : '이 화면');
 /** 주소 검사(알림 화면 ?area=) — 영문·숫자·/·-·_ 만 */
 export const AREA_OK = /^\/[A-Za-z0-9/_-]{1,80}$/;
 
@@ -47,6 +49,8 @@ export const MENU_LABEL: Record<string, string> = {
 export const AREA_ALIAS: Record<string, string> = {
   '/branch-reports': '/reports', '/s/sales/bids': HUB_AREA, '/s/sales/contracts': HUB_AREA, '/s/sales/prospects': HUB_AREA, '/s/sales/regions': HUB_AREA,
   '/s/sales/pipeline': '/s/sales/leads',
+  // #200: 회의 알림 링크는 회의실(/meet/코드)인데 사이드바 메뉴는 회의(/meetings) · 사이드바에 없는 관리 하위 화면 → 그 화면을 여는 관리 메뉴
+  '/meet': '/meetings', '/admin/approvals': '/admin/approval-settings', '/admin/approval-forms': '/admin/approval-settings', '/admin/org': '/admin/users',
 };
 export const menuArea = (a: string | null) => (a ? AREA_ALIAS[a] ?? a : null);
 export function spaceOfArea(a: string): SpaceKey | null {

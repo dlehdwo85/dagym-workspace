@@ -73,3 +73,16 @@ test('마케팅: 승인함 = 승인할 것(시안 + 운영 승인) · 연결 계
   assert.match(sp.summary.work.text, /^(업무|보고|결재|프로젝트|매출) \d+( \+ .+ = \d+)?$/, `업무 탭 설명 '업무 41 + 보고 2 = 43' 형식: ${sp.summary.work.text}`);
   assert.match(sp.summary.marketing.text, /승인함 \d+\(시안 \d+ · 운영 \d+\)/);
 });
+
+test('#200 관리 알림은 그 관리 메뉴에만(합류 신청 → 사용자 관리) · 회의 알림(/meet/코드) → 회의 메뉴', async () => {
+  await sql`delete from notifications where user_id = ${ctx.ownerId}`;
+  await put('/admin/users#join', { type: 'join_request', title: '합류 신청: 시험' });
+  await put('/admin/usage', {}); await put('/admin/usage#ai-people', {});
+  await put('/meet/abc123', { type: 'meeting_start' });
+  const r = await poll();
+  assert.deepEqual([r.counts['/admin/users'], r.counts['/admin/usage'], r.counts['/admin/ops'], r.counts['/admin'], r.counts['/meetings']], [1, 2, undefined, undefined, 1], JSON.stringify(r.counts));
+  assert.equal(r.areas['/admin/users'], 1, '화면 위 알림 줄도 사용자 관리 화면 것만');
+  const only = await ctx.owner.ok('GET', '/api/notifications?area=/admin/usage');
+  assert.equal(only.items.length, 2, '알림 화면 ?area= 도 같은 기준');
+  assert.equal(r.sums.work, 0, '공통·관리 메뉴는 공간 숫자에 넣지 않음');
+});
