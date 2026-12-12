@@ -29,6 +29,16 @@ export async function checkRun({ owner, ctx, BASE, SHOTS }) {
   const door = owner.getByTestId('check-round-item').filter({ hasText: '출입구 바닥' }).first();
   await door.getByText('먼지·물기·이물 없음').click();
   await door.getByTestId('check-round-guide').getByText('매트 아래 · 모서리').waitFor();
+  // #203: 점검하는 그 자리에서 항목·가이드 고치기(가이드 편집 권한) → 저장하면 회차 화면 안내가 바로 바뀜
+  await door.getByTestId('check-round-item-edit').click();
+  const itemForm = owner.getByTestId('check-item-form');
+  await itemForm.getByTestId('check-item-method-note').waitFor();
+  await owner.waitForFunction(() => (document.querySelector('[data-testid=check-item-form] [data-testid=check-item-title]')?.value ?? '') === '출입구 바닥');
+  await itemForm.getByTestId('check-item-method-note').fill('조명을 켜고 바닥 가까이에서 확인');
+  await itemForm.getByTestId('check-item-reason').fill('현장에서 고침');
+  await itemForm.getByTestId('check-item-save').click();
+  await itemForm.waitFor({ state: 'detached' });
+  await door.getByTestId('check-round-guide').getByText('조명을 켜고 바닥 가까이에서 확인').waitFor();
   await door.getByTestId('check-verdict-ok').click();
   await owner.waitForFunction(() => /양호 1/.test(document.querySelector('[data-testid=check-round-count]')?.textContent ?? ''));
   // 화장실: 보완 필요 + 메모 + 사진

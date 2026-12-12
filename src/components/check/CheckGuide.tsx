@@ -128,6 +128,13 @@ function Guide({ canEdit }: { canEdit: boolean }) {
   );
 }
 
+/** #203(대표 12/05): 점검 회차 화면에서 그 자리에서 항목·가이드 고치기 — 같은 편집 창, 저장하면 닫고 회차를 다시 불러옴 */
+export function QuickItemEditor({ id, methods, cycles, onClose, onSaved }: { id: string; methods: Record<string, string>; cycles: Record<string, string>; onClose: () => void; onSaved: () => void }) {
+  const cats = useApi<{ categories: Cat[] }>('/api/check/categories');
+  const pts = useApi<{ placeTypes: PT[] }>('/api/check/place-types');
+  return <ItemEditor id={id} canEdit cats={cats.data?.categories ?? []} pts={pts.data?.placeTypes ?? []} methods={methods} cycles={cycles} onClose={onClose} onSaved={() => onSaved()} />;
+}
+
 // ---------------- 점검 항목 보기·작성 ----------------
 type Form = { title: string; categoryId: string; placeTypeIds: string[]; unitScope: 'all' | 'some'; orgUnitIds: string[]; method: string; methodNote: string; passCriteria: string; blind: string; fixNote: string; dueDays: string; external: boolean;
   cycle: string; basisNote: string; shareStaff: boolean; active: boolean; reason: string };
@@ -199,7 +206,7 @@ function ItemEditor({ id, canEdit, cats, pts, methods, cycles, onClose, onSaved 
               <Field label={C.item.method}>
                 <select className={inputCls} value={f.method} onChange={(e) => set('method', e.target.value)}>{Object.entries(methods).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
               </Field>
-              <Field label={C.item.methodNote}><input className={inputCls} value={f.methodNote} onChange={(e) => set('methodNote', e.target.value)} placeholder={C.item.methodNoteHint} maxLength={500} /></Field>
+              <Field label={C.item.methodNote}><input className={inputCls} value={f.methodNote} onChange={(e) => set('methodNote', e.target.value)} placeholder={C.item.methodNoteHint} maxLength={500} data-testid="check-item-method-note" /></Field>
             </div>
             <Field label={C.item.pass}><textarea className={inputCls} rows={2} value={f.passCriteria} onChange={(e) => set('passCriteria', e.target.value)} placeholder={C.item.passHint} maxLength={1000} data-testid="check-item-pass" /></Field>
             <Field label={C.item.blind} hint={C.item.blindHint}><textarea className={inputCls} rows={2} value={f.blind} onChange={(e) => set('blind', e.target.value)} data-testid="check-item-blind" /></Field>

@@ -3,8 +3,9 @@
 // 보완 확인은 업무의 검토 기능이 아니라 여기서: 담당자가 업무를 [완료]하면 '확인 대기' → [양호 확인] 또는 [다시 보완](같은 담당자에게 새 업무).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { Camera, Check, ChevronDown, ClipboardCheck, Loader2, Play, Plus, Search, Trash2 } from 'lucide-react';
+import { Camera, Check, ChevronDown, ClipboardCheck, Loader2, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { useMultiSite, useSession, useTerms } from '@/components/session';
 import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Skeleton, askConfirm, cx, inputCls, toast } from '@/components/ui';
@@ -12,6 +13,8 @@ import { shrinkImage } from '@/components/shrink';
 import { BackBar } from '@/components/BackBar';
 import { DropZone } from '@/components/upload';
 import { FOLLOWUP_TAG } from '@/lib/check/tags';
+// #203: 회차 화면에서 항목·가이드 고치기 — 가이드 편집 창은 누를 때만 불러옴(CheckGuide 가 이 파일을 가져오므로 위에서 바로 가져오지 않음)
+const QuickItemEditor = dynamic(() => import('./CheckGuide').then((m) => m.QuickItemEditor), { ssr: false });
 
 type Course = { id: string; name: string; orgUnitId: string | null };
 type Followup = { id: string; state: 'requested' | 'waiting' | 'closed' | 'canceled'; roundNo: number; dueDate: string | null; note: string | null; closeNote: string | null; taskId: string | null; orgUnitName: string; itemTitle: string;
@@ -174,16 +177,18 @@ function ExternalSheet({ e, onClose, onDone }: { e: Home['external'][number]; on
 type RItem = { id: string; title: string; categoryName: string | null; method: string; methodNote: string | null; passCriteria: string; blindSpots: string[]; fixAction: { note?: string; dueDays?: number; external?: boolean };
   refPhotos: { id: string }[]; result: { id: string; verdict: 'ok' | 'fix' | 'na'; memo: string | null; photos: { id: string }[] } | null };
 type Round = { round: { id: string; orgUnitId: string; orgUnitName: string; checkerId: string | null; checkerName: string | null; courseName: string | null; kind: string; kindLabel: string; endedAt: string | null };
-  steps: { placeTypeId: string | null; name: string; items: RItem[] }[]; count: { ok: number; fix: number; na: number }; total: number; done: number; methods: Record<string, string>; verdicts: Record<string, string> };
+  steps: { placeTypeId: string | null; name: string; items: RItem[] }[]; count: { ok: number; fix: number; na: number }; total: number; done: number; methods: Record<string, string>; cycles?: Record<string, string>; verdicts: Record<string, string> };
 const VBTN: Record<string, string> = { ok: 'border-green-600 bg-green-600 text-white', fix: 'border-amber-600 bg-amber-500 text-white', na: 'border-slate-500 bg-slate-500 text-white' };
 
 export function RoundScreen({ id }: { id: string }) {
   const sess = useSession(); const router = useRouter();
   const { data, error, reload } = useApi<Round>(`/api/check/rounds/${id}`);
-  const [finish, setFinish] = useState(false);
+  const [finish, setFinish] = useState(false); const [editItem, setEditItem] = useState<string | null>(null);
   if (error) return <ErrorBox error={error} retry={reload} />;
   if (!data) return <Skeleton rows={8} />;
   const r = data.round; const mineOpen = !r.endedAt && r.checkerId === sess.user.id; const adhoc = r.kind === 'adhoc';
+  // #203: 점검하다가 기준이 틀렸거나 바뀌었을 때 그 자리에서 고침 — 가이드 편집 권한이 있고 끝나지 않은 회차만(고치면 판이 올라가고 개정 이력에 남음)
+  const guideEdit = !r.endedAt && sess.menus?.check_guide === 'edit';
   return (
     <div className="mx-auto max-w-2xl pb-24" data-testid="check-round">
       {/* #203(대표 12/05): 사이드바에 없는 하위 화면 — '← 이전 화면' + 점검 › 이 회차 */}
@@ -197,7 +202,7 @@ export function RoundScreen({ id }: { id: string }) {
         {data.steps.map((s) => (
           <section key={s.placeTypeId ?? 'general'} className={box} data-testid="check-step">
             <h2 className="flex items-center justify-between border-b border-line bg-slate-50 px-3 py-2 text-sm font-semibold">{s.name}<span className="text-xs font-normal text-ink-3">{s.items.filter((i) => i.result).length}/{s.items.length}</span></h2>
-            {!s.items.length ? <p className="p-3 text-sm text-ink-3">위에서 항목을 찾아 적어 주세요.</p> : <ul className="divide-y divide-line">{s.items.map((it) => <ItemCard key={it.id} roundId={id} placeTypeId={s.placeTypeId} it={it} data={data} editable={mineOpen} onSaved={reload} />)}</ul>}
+            {!s.items.length ? <p className="p-3 text-sm text-ink-3">위에서 항목을 찾아 적어 주세요.</p> : <ul className="divide-y divide-line">{s.items.map((it) => <ItemCard key={it.id} roundId={id} placeTypeId={s.placeTypeId} it={it} data={data} editable={mineOpen} onSaved={reload} onEdit={guideEdit ? () => setEditItem(it.id) : undefined} />)}</ul>}
           </section>
         ))}
       </div>
@@ -207,6 +212,7 @@ export function RoundScreen({ id }: { id: string }) {
           <Button variant="secondary" className="mr-2 h-11 px-4 shadow-pop" onClick={() => { toast.ok('적은 내용은 저장돼 있습니다 — 점검 목록에서 이어서 하세요'); router.push('/check?tab=run'); }} data-testid="check-round-leave">저장하고 나가기</Button>
           <Button className="h-11 px-5 shadow-pop" disabled={!data.done} onClick={() => setFinish(true)} data-testid="check-finish-open">점검 끝내기</Button></div></div>
       )}
+      {editItem && <QuickItemEditor id={editItem} methods={data.methods} cycles={data.cycles ?? {}} onClose={() => setEditItem(null)} onSaved={() => { setEditItem(null); reload(); }} />}
       {finish && <FinishSheet data={data} onClose={() => setFinish(false)} onDone={() => router.push('/check?tab=run')} />}
       {/* D-01(대표 11/23 '추천대로'): 대표·관리자만 — 시험 점검·잘못 시작한 회차 지우기(휴지통 기록 30일 · 보완 요청 업무는 남음) */}
       {(sess.user.role === 'owner' || sess.user.role === 'admin') && <div className={cx('mt-6 flex justify-end', mineOpen && 'mb-16')}>
@@ -233,7 +239,7 @@ function AdhocAdd({ roundId, onAdded }: { roundId: string; onAdded: () => void }
     </div>
   );
 }
-function ItemCard({ roundId, placeTypeId, it, data, editable, onSaved }: { roundId: string; placeTypeId: string | null; it: RItem; data: Round; editable: boolean; onSaved: () => void }) {
+function ItemCard({ roundId, placeTypeId, it, data, editable, onSaved, onEdit }: { roundId: string; placeTypeId: string | null; it: RItem; data: Round; editable: boolean; onSaved: () => void; onEdit?: () => void }) {
   const [more, setMore] = useState(false); const [memo, setMemo] = useState(it.result?.memo ?? ''); const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => setMemo(it.result?.memo ?? ''), [it.result?.memo]);
@@ -262,6 +268,7 @@ function ItemCard({ roundId, placeTypeId, it, data, editable, onSaved }: { round
           {!!it.blindSpots.length && <p><b className="text-ink">놓치기 쉬운 곳</b> {it.blindSpots.join(' · ')}</p>}
           {it.fixAction?.note && <p><b className="text-ink">보완 시 조치</b> {it.fixAction.note}</p>}
           {!!it.refPhotos.length && <Photos label="기준 사진" srcs={it.refPhotos.map((p) => `/api/check/photos/${p.id}`)} />}
+          {onEdit && <button type="button" onClick={onEdit} className="inline-flex items-center gap-1 pt-0.5 font-medium text-brand-700 hover:underline" data-testid="check-round-item-edit"><Pencil className="size-3.5" aria-hidden />이 항목·가이드 고치기</button>}
         </div>
       )}
       <div className="mt-2 grid grid-cols-3 gap-1.5" role="group" aria-label={`${it.title} 판정`}>

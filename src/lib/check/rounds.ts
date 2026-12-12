@@ -17,7 +17,7 @@ import { menuLevel, requireMenu } from '../menuPerms';
 import { notify } from '../notifications';
 import { addDays, todaySeoul } from '../time';
 import { tenantOf, type SessionUser } from '../types';
-import { METHODS } from './guide';
+import { CYCLES, METHODS } from './guide';
 import { itemPhotos } from './photos';
 
 const uuid = z.string().uuid();
@@ -186,7 +186,7 @@ export async function getRound(u: SessionUser, id: string) {
   const count = { ok: 0, fix: 0, na: 0 }; for (const x of results) count[x.verdict]++;
   const total = r.course_id ? steps.reduce((n, s) => n + s.items.length, 0) : results.length;
   return { round: { id: r.id, orgUnitId: r.org_unit_id, orgUnitName: r.org_unit_name, checkerId: r.checker_id, checkerName: r.checker_name, courseName: r.course_name, kind: r.kind, kindLabel: ROUND_KINDS[r.kind], startedAt: r.started_at, endedAt: r.ended_at },
-    steps, count, total, done: results.length, methods: METHODS, verdicts: VERDICTS };
+    steps, count, total, done: results.length, methods: METHODS, cycles: CYCLES, verdicts: VERDICTS };
 }
 /** 수시 점검에서 항목 찾기(이 곳에 적용되는 사용 중 항목) */
 export async function roundItemSearch(u: SessionUser, id: string, q: string | null) {
