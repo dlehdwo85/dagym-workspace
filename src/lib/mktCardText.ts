@@ -213,17 +213,19 @@ export function sameSay(a: string, b: string) {
   return x === y || x.includes(y) || y.includes(x) || (n >= 6 && [...x].slice(0, n).join('') === [...y].slice(0, n).join(''));
 }
 /** 끝이 '…'로 잘린 장 제목 → 게시 글의 그 줄(온 문장 — 40자 안이면 그대로, 길면 40자 안 자연스러운 끊는 곳·띄어쓰기) · 못 찾으면 '…'를 떼고 마지막 쉼표 앞까지 */
+/** 40자 안이면 그대로, 넘으면 자연스러운 끊김(? ! . — : ,)이나 띄어쓰기에서 '…' 없이 — 끊을 곳이 없으면 null */
+export function fitLine(line: string, n = 40): string | null {
+  if ([...line].length <= n) return line;
+  const cut = [...line].slice(0, n + 1).join('');
+  let at = -1; for (const sep of ['? ', '! ', '. ', ' — ', ': ', ', ']) { const i = cut.lastIndexOf(sep); if (i > at && [...cut.slice(0, i)].length >= 12) at = i + (/^[?!.]/.test(sep) ? 1 : 0); }
+  if (at < 0) { const i = cut.lastIndexOf(' '); if ([...cut.slice(0, Math.max(i, 0))].length >= 16) at = i; }
+  return at > 0 ? line.slice(0, at).replace(/[,\s]+$/, '').trim() : null;
+}
 export function wholeTitle(title: string, body: string): string {
   const head = title.replace(/…\s*$/, '').trim(); const key = keyOf(head);
   if (!/…\s*$/.test(title) || !key) return title.trim();
   const line = [...key].length >= 6 ? body.split('\n').map((l) => l.replace(/#[^\s#]+/g, '').replace(/\s+/g, ' ').trim()).find((l) => keyOf(l).startsWith(key) && keyOf(l).length > key.length) : undefined;
-  if (line) {
-    if ([...line].length <= 40) return line;
-    const cut = [...line].slice(0, 41).join('');
-    let at = -1; for (const sep of ['? ', '! ', '. ', ' — ', ': ', ', ']) { const i = cut.lastIndexOf(sep); if (i > at && [...cut.slice(0, i)].length >= 12) at = i + (/^[?!.]/.test(sep) ? 1 : 0); }
-    if (at < 0) { const i = cut.lastIndexOf(' '); if ([...cut.slice(0, Math.max(i, 0))].length >= 16) at = i; }
-    if (at > 0) return line.slice(0, at).replace(/[,\s]+$/, '').trim();
-  }
+  if (line) { const f = fitLine(line); if (f) return f; }
   const k = head.lastIndexOf(', '); return k >= 0 && [...head.slice(0, k)].length >= [...head].length * 0.4 ? head.slice(0, k).trim() : head;
 }
 /** 행동 장 요점 칸 — 다른 장 제목이 둘 이상이면 그것(앞 장 요약 3칸까지), 하나뿐이면 그 장과 같은 말을 되풀이하지 않게 글 핵심(card.points)에서 다른 줄로 ·
@@ -236,4 +238,30 @@ export function ctaPoints(titles: string[], points: string[], seen: string[] = t
     out.push(x); if (out.length >= 3) break;
   }
   return out.length >= 2 ? out : [];
+}
+/**
+ * 마케팅 운영 12/13 2차 ④(다짐 '위탁 업체 비교 체크리스트' 3장이 '1.'·'2.'만 · 2장 말줄임 '자주…' — 옛 시안이 12/09 규칙 전 장 글로 저장됨):
+ *  장 본문을 지금 규칙으로 — 번호·기호만 있는 줄은 다음 내용 줄과 한 줄로(내용이 없으면 뺌), 내용이 모두 비었으면 게시 글의 번호 목록(2줄 이상)으로 채움,
+ *  '…'로 잘린 줄은 게시 글에서 그 줄을 찾아 온 문장으로(wholeTitle — 40자 넘으면 자연스러운 끊김에서, '…' 없이).
+ */
+export const BARE_ITEM = /^\s*(?:\d{1,2}[.)]|0\d|[①-⑳]|[-•·▪▶■□✔✓☑])\s*$/u;
+export const brokenBody = (body: string | null | undefined) => String(body ?? '').split('\n').some((l) => l.trim() && (BARE_ITEM.test(l) || /…\s*$/.test(l)));
+export function tidyBody(body: string, post: string, taken: string[] = []): string {
+  const lines = String(body ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const bare = lines.filter((l) => BARE_ITEM.test(l)).length;
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (BARE_ITEM.test(l)) { const nx = lines[i + 1]; if (nx && !BARE_ITEM.test(nx)) { out.push(`${l} ${/…\s*$/.test(nx) ? wholeTitle(nx, post) : nx}`); i++; } continue; }
+    out.push(/…\s*$/.test(l) ? wholeTitle(l, post) : l);
+  }
+  if (bare >= 2 && out.length < 2 && post) { // 목록이 통째로 빠진 장: 게시 글의 첫 번호 목록(다른 장이 쓴 줄은 건너뜀)
+    const ps = post.split('\n').map((l) => l.trim());
+    for (let i = 0; i < ps.length; i++) {
+      const run: string[] = [];
+      while (i < ps.length && ITEM_MARK.test(ps[i]) && ps[i].replace(ITEM_MARK, '').trim().length >= 2) run.push(ps[i++].replace(ITEM_MARK, '').trim());
+      if (run.length >= 2 && !run.some((x) => taken.some((t) => keyOf(t).includes(keyOf(x).slice(0, 8))))) return [...out, ...run.slice(0, 4).map((x, k) => `${k + 1}. ${fitLine(x) ?? [...x].slice(0, 40).join('')}`)].slice(0, 4).join('\n');
+    }
+  }
+  return out.join('\n');
 }

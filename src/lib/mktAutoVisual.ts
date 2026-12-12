@@ -6,7 +6,7 @@ import { badRequest, forbidden, notFound } from './errors';
 import { tenantOf, type SessionUser } from './types';
 import { PLAIN_ISSUE } from './mktMediaRules';
 import { PHOTO_LINE, repeats } from './mktText';
-import { countOf, ctaPoints, fixCount, onTopic, planCore, quotePlan, restoreList, wholeTitle } from './mktCardText';
+import { brokenBody, countOf, ctaPoints, fixCount, onTopic, planCore, quotePlan, restoreList, tidyBody, wholeTitle } from './mktCardText';
 import { brandAliases, contactLine, factsOf, otherBrandNames, otherBrands } from './mktQuality';
 import { SMALL_LONG, WARN_LABEL, markedNoText, markedSkip, markedText, photoAction, photoFlags, photoLong as photoLongOf, photoWarn, visionBackdrop, visionGraphic, visionOk, visionText } from './mktPhotos';
 
@@ -1021,7 +1021,8 @@ export async function redrawActionPages(c: Content & { quality?: any }, pages: C
   // #276(데스크톱 12/10 ed03ae42: [다시 그리기]에 3장 '네 가지'↔3칸·4장 한 문단·5장 '다짐' 한 낱말 그대로): 사진·캡처 없는 글 카드 장(글·구조 장·문의 카드)도 지금 글 규칙으로 다시 그림(같은 글·0원)
   const textCard = (p: CardPage) => !p.photoId && !p.screen && (!!p.card || !!p.ctaCard || p.need === 'gen' || p.need === 'capture') && p.tr !== TEXT_RULES; // 이미 지금 규칙으로 그린 장은 그대로
   // #245(로컬 12/13 v8: 키트 틀 [다른 틀로 다시 그리기]가 표지만 다시 그려 2장 화면 캡처 장의 잘린 제목 '…결재는 종이로…'가 그대로): 제목이 '…'로 잘린 장은 사진·캡처 장도 다시 그림(drawPages 가 게시 글로 되살림)
-  const cutTitle = (p: CardPage) => /…\s*$/.test(p.title ?? '');
+  // 마케팅 운영 12/13 2차 ④: 본문에 번호만 남은 줄('1.')·'…'로 잘린 줄이 있는 장도(옛 규칙으로 저장된 장 글) — drawPages 가 지금 규칙으로 고쳐 그림
+  const cutTitle = (p: CardPage) => /…\s*$/.test(p.title ?? '') || brokenBody(p.body);
   const idx = pages.map((p, k) => (textCard(p) || cutTitle(p) || (!p.photoId && !p.back && !p.ctaCard && (p.role === 'cta' || (story && k === pages.length - 1)))) ? k : -1).filter((k) => k >= 0);
   // #259(데스크톱 12/08 워크인 a1e08f1c: 흐릴 사진이 없는 화면 브랜드는 검정 행동 장 그대로): 사진이 하나도 없어도 cta 장은 브랜드 문의 카드로 다시 그림
   if (!idx.length || !(pages.some((p) => p.photoId) || c.quality?.visual?.photoId || idx.some((k) => pages[k].role === 'cta' || textCard(pages[k]) || cutTitle(pages[k])))) return none;
@@ -1081,6 +1082,11 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
   if (pages.some((p) => /…\s*$/.test(p.title))) {
     const [v] = await db()<{ body: string }[]>`select body from mkt_versions where content_id = ${c.id} order by version desc limit 1`;
     for (const p of pages) if (/…\s*$/.test(p.title)) p.title = wholeTitle(p.title, v?.body ?? '');
+  }
+  // 마케팅 운영 12/13 2차 ④(다짐 체크리스트 장 '1.'·'2.'만 · 2장 '자주…'): 번호만 남은 줄은 내용 줄과 한 줄로(목록이 통째로 빠졌으면 게시 글의 번호 목록), 잘린 줄은 온 문장으로
+  if (pages.some((p, k) => (!opts.only || opts.only.has(k)) && brokenBody(p.body))) {
+    const [v] = await db()<{ body: string }[]>`select body from mkt_versions where content_id = ${c.id} order by version desc limit 1`;
+    for (const [k, p] of pages.entries()) if ((!opts.only || opts.only.has(k)) && brokenBody(p.body)) p.body = tidyBody(p.body, v?.body ?? '', pages.filter((q) => q !== p).flatMap((q) => [q.title, ...String(q.body ?? '').split('\n')]));
   }
   const want = Math.max(countOf(String(c.title ?? '')), ...pages.map((p) => countOf(p.title)));
   const counted = pages.filter((p, k) => (!opts.only || opts.only.has(k)) && (countOf(p.title) >= 2 || (want >= 2 && quotePlan(p.body, 9).list)));
@@ -1465,8 +1471,13 @@ async function drawTemplated(c: Content, body: string, a: { kit: import('./mktFe
   const wantsPhoto = a.kit.templates.some((t) => ['photo', 'photos4'].includes(needOf(t) ?? ''));
   const richer = rich.filter((t) => ['photo', 'photos4', 'screen', 'screen_wide', 'prices', 'compare'].includes(needOf(t) ?? ''));
   if (wantsPhoto && richer.length) rich = richer;
-  if (!rich.length) rich = F.COVER_FALLBACK.filter(elig);
   const bias = await refLayouts(c.tenant, c.brand_id); // #235 레퍼런스 보드에서 이 브랜드 참고 게시물이 가까웠던 틀 먼저(같은 쓴 횟수일 때)
+  // 마케팅 운영 12/13 2차 ②(레퍼런스 보드 분석이 표지에 안 쓰임 — 하이링크·워크인 = 큰 실제 앱 화면, 다짐 = 실제 시설 사진 전면 + 2줄 제목, 바디랩 = 강한 단색 + 큰 숫자):
+  //  이 브랜드 레퍼런스가 가까웠던 틀 중 지금 쓸 수 있는 것(사진·화면이 있어야 하는 틀은 그 소재가 있을 때만 · 글자뿐 틀 제외 · [다른 틀로] 뺀 틀 제외)이 있으면 그 틀들 안에서 고름 — 키트에 없어도(키트 색)
+  const refPool = (bias.filter((t) => t in F.FEED_TEMPLATES) as import('./mktFeedTemplates').TemplateId[])
+    .filter((t) => t !== 'panel' && t !== a.opts.notTemplate && F.eligible(t, hints, { photo: ranked.length > 0, photos: four.length, screen: shots.any.length > 0, screenWide: shots.wide.length > 0 }) && !F.plainCover(t, hints));
+  if (refPool.length) rich = refPool;
+  if (!rich.length) rich = F.COVER_FALLBACK.filter(elig);
   const cho = { near: near.map((r) => r.t), usage, seed: `${c.id}:${c.current_version}`, prefer: a.opts.template, avoid: a.opts.notTemplate, bias };
   // #235: 캡처를 쓰는 표지는 면 배치 키트면 면 배치(사진 칸에 기기 틀째 — 브랜드 디자인 그대로), 아니면 휴대폰·노트북 틀(키트에 없어도 키트 색으로)
   const shotPool = [...(shots.tall.length ? ['phone' as const] : []), ...(shots.wide.length ? ['laptop' as const] : [])];

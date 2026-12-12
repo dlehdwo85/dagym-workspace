@@ -160,3 +160,50 @@ export function slideChecks(o: { lines: string[]; title: string; cover: number |
   if (o.endPct !== null && o.endPct < END_PCT_MIN) fails.push(`끝 카드 글자가 작음(짧은 변의 ${o.endPct}%)`);
   return { lines: o.lines.length, cover: o.cover, maxGap: o.maxGap, subPct: o.subPct, endPct: o.endPct, photos: o.photos, cards: o.cards, screens: o.screens, fails };
 }
+
+/**
+ * 마케팅 운영 12/13 2차 ⑤(워크인 쇼츠 9초 자막 '홍보 시안은 AI가 먼저 써 둡니다' ↔ 화면 '자료실 파일 목록'): 자막 줄과 화면 캡처를 기능 낱말로 맞춤.
+ *  줄에 기능 낱말(일정·자료실·홍보 시안·견적…)이 있으면 그 기능이 제목·설명·태그에 든 캡처만 그 줄에 씀 — 맞는 캡처가 없으면 실사, 그것도 없으면 그래픽 카드.
+ *  기능 낱말이 없는 줄은 남은 캡처, 다 쓰면 실사. 소재가 장면 수보다 적으면 글자 카드가 뒤에 몰리지 않게 고르게 섞음(③ '뒤 30%는 글자만').
+ */
+export const FEATURES: { key: string; line: RegExp; cap: RegExp }[] = [
+  { key: '일정', line: /일정|캘린더|달력|약속|스케줄/, cap: /일정|캘린더|달력|스케줄|calendar/i },
+  { key: '업무', line: /업무|할\s?일|작업|프로젝트|담당자/, cap: /업무|할\s?일|작업|프로젝트|task/i },
+  { key: '메모', line: /메모/, cap: /메모|memo/i },
+  { key: '자료실', line: /자료실|파일|문서\s?보관|폴더/, cap: /자료실|파일|폴더|library/i },
+  { key: '견적', line: /견적/, cap: /견적/ },
+  { key: '홍보', line: /홍보|마케팅|시안|카드\s?뉴스|광고|게시물|인스타/, cap: /홍보|마케팅|시안|카드\s?뉴스|광고|게시|marketing/i },
+  { key: '결재', line: /결재|전자\s?결재|품의/, cap: /결재|품의|approval/i },
+  { key: '근태', line: /출근|퇴근|근태|출퇴근/, cap: /출근|퇴근|근태/ },
+  { key: '메신저', line: /메신저|채팅|단톡|대화방/, cap: /메신저|채팅|대화|chat/i },
+  { key: '회의', line: /회의|화상/, cap: /회의|화상|meet/i },
+  { key: '영업', line: /영업|거래처|리드|고객\s?관리/, cap: /영업|거래처|리드|고객|crm/i },
+  { key: '입찰', line: /입찰|공고/, cap: /입찰|공고|bid/i },
+  { key: '출입', line: /출입|얼굴|안면|공동\s?현관|게이트/, cap: /출입|얼굴|안면|현관|게이트/ },
+  { key: '예약', line: /예약/, cap: /예약/ },
+  { key: '주차', line: /주차|차량|방문\s?차/, cap: /주차|차량/ },
+  { key: '관리비', line: /관리비|고지서|이용료/, cap: /관리비|고지|이용료|정산/ },
+];
+export const topicsOf = (s: string) => FEATURES.filter((f) => f.line.test(s)).map((f) => f.key);
+export type MidPick = { cap: string } | { photo: number } | null;
+/** 가운데 줄(첫·끝 빼고)마다 캡처/실사(순번)/없음(그래픽 카드) */
+export function assignScenes(midLines: string[], caps: { id: string; text: string }[], photos: number): MidPick[] {
+  const out: MidPick[] = midLines.map(() => null); const used = new Set<string>(); let pi = 0;
+  const topics = midLines.map(topicsOf);
+  const capKeys = new Map(caps.map((c) => [c.id, FEATURES.filter((f) => f.cap.test(c.text)).map((f) => f.key)]));
+  const fits = (c: { id: string }, keys: string[]) => keys.some((k) => capKeys.get(c.id)!.includes(k));
+  // 맞지 않음 = 줄이 기능을 말하는데 캡처는 다른 기능 화면(무슨 화면인지 모르는 캡처는 예전처럼 씀)
+  const clash = (c: { id: string }, k: number) => topics[k].length > 0 && capKeys.get(c.id)!.length > 0 && !fits(c, topics[k]);
+  // 1) 기능 낱말 줄 ↔ 그 기능 캡처 — 기능이 하나뿐인 줄부터(여러 기능을 말하는 줄이 그 줄의 유일한 캡처를 먼저 가져가지 않게)
+  [...midLines.keys()].sort((x, y) => topics[x].length - topics[y].length || x - y).forEach((k) => {
+    if (!topics[k].length) return; const c = caps.find((z) => !used.has(z.id) && fits(z, topics[k])); if (c) { used.add(c.id); out[k] = { cap: c.id }; } });
+  // 2) 나머지 줄(차례대로): 캡처 먼저(예전 #253 차례 그대로), 다 쓰면 실사 — 맞지 않는 캡처는 건너뜀. 소재가 줄보다 적으면 글자 카드가 뒤에 몰리지 않게 고르게
+  const rest = midLines.map((_, k) => k).filter((k) => !out[k]);
+  const stock = Math.min(rest.length, caps.filter((z) => !used.has(z.id)).length + photos);
+  const slots = stock >= rest.length ? rest : Array.from({ length: stock }, (_, i) => rest[Math.floor(((i + 0.5) * rest.length) / stock)]);
+  slots.forEach((k) => {
+    const c = caps.find((z) => !used.has(z.id) && !clash(z, k));
+    if (c) { used.add(c.id); out[k] = { cap: c.id }; } else if (pi < photos) out[k] = { photo: pi++ };
+  });
+  return out;
+}

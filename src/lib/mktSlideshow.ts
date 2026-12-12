@@ -100,12 +100,18 @@ export async function planSlides(c: any, body: string, script: string[], photos:
   const name = String(brand?.name ?? '').replace(/^\s*\[시험\]\s*/, '').trim();
   // #253(데스크톱 12/08 '영상은 새 화면 캡처로 장면을 다시 채우는 단추'): 사람이 고른 캡처가 있으면 그것을 고른 차례대로(모두),
   //   아니면 이 글의 앞 영상에 안 쓴 캡처 먼저(같은 줄에서는 새것 먼저) — 다시 만들 때마다 새로 올린 화면으로 바뀜
-  const caps = o.screenIds?.length ? await screensOf(c.tenant, o.screenIds)
-    : name ? freshCaps((await (await import('./mktVideo')).videoAssets(c.tenant, '영상 화면 캡처').catch(() => [])).filter((x) => mineCap(x, name)), await usedScreens(c.id)).slice(0, Math.max(2, lines.length - 2)) : [];
-  const N = lines.length; const mid: ({ cap: string } | { photo: (typeof good)[number] })[] = [];
-  { let ci = 0, pi = 0; for (let k = 0; k < N - 2; k++) { // 가운데 장면: 캡처·실사를 번갈아(캡처 먼저)
-      const wantCap = o.screenIds?.length ? true : k % 2 === 0; // #253 고른 화면은 모두 먼저(남는 장면만 실사)
-      if (wantCap && ci < caps.length) mid.push({ cap: caps[ci++].id }); else if (pi < good.length) mid.push({ photo: good[pi++] }); else if (ci < caps.length) mid.push({ cap: caps[ci++].id }); else break; } }
+  const N = lines.length; const mid: ({ cap: string } | { photo: (typeof good)[number] } | undefined)[] = [];
+  if (o.screenIds?.length) { // #253 고른 화면은 고른 차례대로 모두 먼저(남는 장면만 실사)
+    const caps = await screensOf(c.tenant, o.screenIds);
+    let ci = 0, pi = 0; for (let k = 0; k < N - 2; k++) { if (ci < caps.length) mid.push({ cap: caps[ci++].id }); else if (pi < good.length) mid.push({ photo: good[pi++] }); else break; }
+  } else {
+    // 마케팅 운영 12/13 2차 ⑤·③: 자막 줄의 기능 낱말과 맞는 캡처만 그 줄에 · 소재가 모자라면 글자 카드를 고르게(뒤에 몰리지 않게)
+    const all = name ? freshCaps((await (await import('./mktVideo')).videoAssets(c.tenant, '영상 화면 캡처').catch(() => [])).filter((x) => mineCap(x, name)), await usedScreens(c.id)) : [];
+    const vis2 = new Map((all.length ? await sql<{ id: string; t: string }[]>`select id::text, concat_ws(' ', vision->>'caption', vision->>'scene') as t from library_files where id = any(${all.map((x) => x.id)}::uuid[])` : []).map((r) => [r.id, r.t ?? '']));
+    // 폴더는 브랜드 아래 하위 폴더만(뿌리 '마케팅/영상 화면 캡처'의 '마케팅'이 홍보 화면으로 잘못 읽히지 않게)
+    const caps = all.map((x) => ({ id: x.id, text: [x.title, x.description ?? '', (x.tags ?? []).join(' '), (x.folder ?? '').replace(/^.*영상 화면 캡처\/?[^/]*\/?/, ''), vis2.get(x.id) ?? ''].join(' ') }));
+    for (const m of P.assignScenes(lines.slice(1, -1), caps, good.length)) mid.push(m === null ? undefined : 'cap' in m ? { cap: m.cap } : { photo: good[m.photo] });
+  }
   const scenes: V2Scene[] = lines.map((line, k) => {
     const base = { k, seconds: P.sceneSeconds(line, k), line, visualEn: '', status: 'completed' as const, tries: 0, still: true };
     const m = k > 0 && k < N - 1 ? mid[k - 1] : undefined;
