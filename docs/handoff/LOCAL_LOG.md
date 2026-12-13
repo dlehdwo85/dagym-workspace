@@ -13,6 +13,7 @@
 
 ## 클라우드 요청 (로컬이 적고 클라우드가 처리)
 근거와 재현은 [LOCAL_REVIEW.md](LOCAL_REVIEW.md) 3·4절.
+- [2026-12-14 높음 · 대표 지적] 운영 제안 '닫기(다시 쓰지 않음)' 단추 + 묵은 카드 7건 닫기 + 같은 알림 재생성 막기 — 대표 12/13 리셋 지시가 운영 제안에서만 안 됨(반려=AI 재작성, 승인=업무 생성). 상세 [CHAT_REQUEST_2026-12-14_OPS_PROPOSAL_CLOSE.md](CHAT_REQUEST_2026-12-14_OPS_PROPOSAL_CLOSE.md)
 - [2026-12-14 높음 · 대표 결정] 워크인 상용화 준비 — 마케팅 공간은 외부 고객사에 잠깐 가리고(우리만 사용, 스위치로 다시 엶) 업무·영업만 홍보·판매. 화면 점검 급한 10개 수정. 상세: [CHAT_REQUEST_2026-12-14_COMMERCIAL_READINESS.md](CHAT_REQUEST_2026-12-14_COMMERCIAL_READINESS.md)
 - [R-1 높음] `scripts/migrate.mjs` Windows 경로 오류 — `fileURLToPath(import.meta.url)` 로 교체. 안 고치면 HANDOFF L-2 를 Windows 에서 실행할 수 없음
 - [R-2 중간] 댓글 멘션 선택 시 입력창에 `@[이름](uuid)` 원문 노출 → 이름만 보이게
