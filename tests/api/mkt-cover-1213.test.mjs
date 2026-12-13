@@ -1,14 +1,20 @@
 // 로컬 12/13(마케팅 운영 — 대표 '승인 대기물 디자인·글꼴이 마음에 들지 않다'): 시안 표지 손질
 // ① 표지(1장) 제목 110~170px(1080 폭)·2줄 · ② 진한 키트는 밝은 판(바탕·글자 뒤집기)과 번갈아(밝기 기록 tone) · ③ 번호 목록형은 표지로 안 씀(단색 표지로 봄 → 수정 요청 + 자료 요청)
 // ④ 휴대폰 틀 기울임·그림자·겹친 두 대(그림 모양은 운영 [다시 그리기]로 확인) · ⑤ 표지 제목만 Pretendard Black(900)
+// 로컬 12/14(a2e5e0b 다시 그리기 확인): 가 앱 캡처 상태 표시줄(시각·통신사·배터리) 가림 · 나 끝 장 흐린 사진 바탕 없음(문의 카드) · 다 문의 카드 소제목 전화번호는 아래 띠로 · 라 질문·행동 장뿐이면 내용 장 1장
 // 구조 시험(시험 저장소·가짜 AI 없음) — 레퍼런스와 나란히 본 디자인 판정은 운영 마케팅 대화에서
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
+import jitiF from 'jiti';
+import { createRequire } from 'node:module';
 import { bootstrap, ensureTls, resetDb, startServer, testDb } from '../helpers.mjs';
 import { startFakeGoogle } from '../fake-google.mjs';
 
 const D = await import('../../src/lib/mktCarouselDraw.ts');
+{ const sh = createRequire(`${process.cwd()}/x.js`)('sharp'); sh.default ??= sh; } // jiti 로 읽는 그리기 모듈의 `import sharp from 'sharp'`(require 판에 default 없음)
+const jiti = jitiF(`${process.cwd()}/x.js`, { alias: { '@': `${process.cwd()}/src` }, esmResolve: true, interopDefault: true });
+const F = jiti('./src/lib/mktFeedTemplates.ts');
 let srv, ctx, sql, fake; const P = {};
 const cur = async (id) => (await sql`select c.status, c.quality from mkt_contents c where c.id = ${id}`)[0];
 const CARD = { kicker: '', points: ['출입 기록 자동 정리', '시설 예약 한 화면', '공지 읽음 확인'], left: '', right: '', keyword: '', period: '', prices: [] };
@@ -71,4 +77,54 @@ test('③ 번호 목록형은 표지로 안 씀 → 단색 표지(수정 요청 
   const c = await content('덮개짐 공지 읽음 확인', 32);
   await ctx.owner.ok('POST', `/api/marketing/contents/${c}/visual`, {});
   assert.equal((await cur(c)).quality.visual.tone, 'dark', '그다음은 다시 진한 판(번갈아)');
+});
+
+// 가짜 앱 캡처(1179×2556): 상태 표시줄 글자(시각·통신사) + 배터리 칸 → 그 아래 앱 제목
+const shot = (statusTop, titleTop, bg) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1179" height="2556"><rect width="1179" height="2556" fill="${bg}"/>
+${statusTop >= 0 ? `<rect x="60" y="${statusTop + 8}" width="200" height="44" fill="#000"/><rect x="1000" y="${statusTop + 10}" width="110" height="45" fill="#000"/>` : ''}
+<rect x="60" y="${titleTop + 10}" width="640" height="80" fill="#111"/><rect x="40" y="${titleTop + 200}" width="1100" height="600" rx="30" fill="#3B82F6"/></svg>`)).png().toBuffer();
+const inkRows = async (buf, y0, y1) => { const { data, info } = await sharp(buf).raw().toBuffer({ resolveWithObject: true }); let n = 0;
+  for (let y = y0; y < y1; y++) for (let x = 0; x < info.width; x++) { const k = (y * info.width + x) * info.channels; if (data[k] < 60 && data[k + 1] < 60 && data[k + 2] < 60) { n++; break; } } return n; };
+
+test('가 앱 캡처 상태 표시줄(시각·통신사·배터리)은 바탕색으로 가림 — 바로 아래 앱 제목은 그대로 · 표시줄 없는 캡처는 손대지 않음', async () => {
+  for (const [top, title, bg] of [[60, 230, '#F2F2F7'], [20, 140, '#FFFFFF']]) {
+    const src = await shot(top, title, bg); const out = await F.hideStatusBar(src);
+    assert.equal(await inkRows(out, top, top + 60), 0, `표시줄(${top}) 가림`);
+    assert.ok(await inkRows(out, title + 10, title + 90) > 60, `앱 제목(${title}) 남음`);
+  }
+  const plain = await shot(-1, 40, '#FFFFFF');
+  assert.ok((await F.hideStatusBar(plain)).equals(plain), '표시줄 없는 캡처 = 그대로');
+  const wide = await sharp({ create: { width: 1600, height: 1000, channels: 3, background: '#FFFFFF' } }).png().toBuffer();
+  assert.ok((await F.hideStatusBar(wide)).equals(wide), '가로 캡처(노트북) = 그대로');
+});
+
+test('다 문의 카드 소제목의 전화번호는 문장에서 떼어냄(아래 띠로)', () => {
+  const s = '필요할 때 다시 꺼내 보세요 문의 1555-2564';
+  assert.equal(s.replace(F.PHONE_TAIL, '').trim(), '필요할 때 다시 꺼내 보세요');
+  assert.deepEqual('상담 02-123-4567 · 대표번호: 1588 1234'.match(F.PHONE_TAIL).map((x) => x.trim()), ['상담 02-123-4567', '대표번호: 1588 1234']);
+});
+
+test('라·나 질문·행동 장뿐인 3장 글 → [다시 그리기]에 본문 핵심으로 내용 장 1장(표지·질문·내용·행동) · 행동 장은 흐린 사진 바탕 없이 밝은 문의 카드', async () => {
+  const id = await content('덮개짐 본사 점검 이야기', 40);
+  await ctx.owner.ok('POST', `/api/marketing/contents/${id}/visual`, {});
+  const [v] = await sql`select v.version, v.media_ids from mkt_versions v join mkt_contents c on c.id = v.content_id and v.version = c.current_version where c.id = ${id}`;
+  const files = (await sql`select id from library_files where tenant = 'default' and deleted_at is null limit 2`).map((r) => r.id);
+  const body = '덮개짐 본사 점검 이야기\n본사가 매주 시설 상태를 직접 점검합니다.\n5개 부서가 함께 운영 기록을 확인합니다.\n8단계 중 보고·분석 단계를 본사가 맡습니다.\n시설 관리가 궁금하신가요?\n필요할 때 다시 꺼내 보세요 문의 1555-2564';
+  const pages = [{ role: 'problem', title: '시설 관리, 누가 챙기나요?', body: '매번 궁금하셨죠' }, { role: 'cta', title: '저장해 두세요', body: '필요할 때 다시 꺼내 보세요 문의 1555-2564', back: files[0] }];
+  await sql`update mkt_versions set body = ${body}, media_ids = ${[v.media_ids[0], ...files]} where content_id = ${id} and version = ${v.version}`;
+  await sql`update mkt_contents set quality = jsonb_set(quality, '{pages}', ${sql.json(pages)}::jsonb) where id = ${id}`;
+  const r = await ctx.owner.ok('POST', `/api/marketing/contents/${id}/visual`, { redraw: true });
+  assert.ok(!r.skipped, JSON.stringify(r));
+  const c = await cur(id);
+  const ps = c.quality.pages;
+  assert.equal(ps[0].role, 'problem'); assert.equal(ps.at(-1).role, 'cta'); // 가운데 = 내용 장(+ 글 핵심 장 — M3 라4 규칙)
+  const facts = ps.find((p) => p.role === 'solution' && /매주|5개 부서|8단계/.test(`${p.title}\n${p.body}`));
+  assert.ok(facts, `본문 핵심이 내용 장에: ${JSON.stringify(ps)}`);
+  assert.ok(!/1555/.test(`${facts.title}${facts.body}`), '내용 장에 전화번호 없음');
+  const cta = ps.at(-1);
+  assert.ok(cta.ctaCard && !cta.back, `행동 장 = 문의 카드(흐린 사진 바탕 없음): ${JSON.stringify(cta)}`);
+  const [w] = await sql`select v.media_ids from mkt_versions v join mkt_contents c on c.id = v.content_id and v.version = c.current_version where c.id = ${id}`;
+  assert.equal(w.media_ids.length, ps.length + 1, '표지 + 장');
+  const [f] = await sql`select description from library_files where id = ${w.media_ids.at(-1)}`;
+  assert.match(f.description, /브랜드 문의 카드/); assert.doesNotMatch(f.description, /흐린 사진 바탕/);
 });
