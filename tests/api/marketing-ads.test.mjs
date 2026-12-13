@@ -199,20 +199,24 @@ test('Meta·Google OAuth 연결 → 계정 등록·성과', async () => {
   await sql`update mkt_ad_accounts set label = external_id where id = ${meta.id}`;
   metaName = { id: 'act_998877', name: '', business: { id: 'b1', name: '다짐 비즈니스' } };
   await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
-  assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '이름 없는 계정 · 다짐 비즈니스 998877');
+  assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '이름 없는 광고 계정 · 다짐 비즈니스 998877');
   metaName = { id: 'act_998877', name: '바뀐 이름' };
   await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
-  assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '이름 없는 계정 · 다짐 비즈니스 998877', '번호뿐일 때만 채움');
+  assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '바뀐 이름', '우리가 붙인 기본 이름은 메타에 이름이 생기면 바뀜');
+  await sql`update mkt_ad_accounts set label = '우리 메타' where id = ${meta.id}`;
+  metaName = { id: 'act_998877', name: '또 바뀐 이름' };
+  await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
+  assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '우리 메타', '사람이 붙인 이름은 그대로');
   // 로컬 12/13 3차: 이름 안 지은 계정은 Meta 가 이름 칸에 번호를 줌 → 번호는 이름 없음으로 보고 소유 비즈니스 번호로 채움
   await sql`update mkt_ad_accounts set label = external_id where id = ${meta.id}`;
   metaName = 'id-as-name';
   await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
-  assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '이름 없는 계정 · 다른 비즈니스(1295002849332219) 998877');
+  assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '이름 없는 광고 계정 · 비즈니스 1295002849332219 998877');
   // 로컬 12/13 2차: 다른 비즈니스 소유 계정 — 비즈니스 이름을 못 읽어도(권한 없음) 소유 비즈니스 번호로 이름을 채움
   await sql`update mkt_ad_accounts set label = external_id where id = ${meta.id}`;
   metaName = 'other-biz';
   await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
-  assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '이름 없는 계정 · 다른 비즈니스(1295002849332219) 998877');
+  assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '이름 없는 광고 계정 · 비즈니스 1295002849332219 998877');
   metaName = null;
   // 연결 끊기 = 성과도 삭제
   await ctx.owner.ok('DELETE', `/api/marketing/ads/accounts/${meta.id}`);

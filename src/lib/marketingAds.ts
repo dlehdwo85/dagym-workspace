@@ -305,12 +305,13 @@ export const PLATFORM_STATUS_LABEL: Record<string, string> = {
   unpaid: '결제 문제로 광고가 멈춤 — 매체 광고 화면 › 결제에서 확인해 주세요',
   review: '매체가 계정을 검토 중입니다 — 끝날 때까지 광고가 나가지 않을 수 있습니다',
 };
-/** Meta 광고 계정 이름: 이름 → (없으면) '이름 없는 계정 · 비즈니스 이름' → '이름 없는 계정(개인 광고 계정일 수 있음)' — 끝에 번호.
+/** Meta 광고 계정 이름: 이름 → (없으면) '이름 없는 광고 계정 · 비즈니스 이름' → '이름 없는 광고 계정' — 끝에 번호.
  *  로컬 12/13 3차: 이름을 안 지은 계정은 Meta 가 이름 칸에 계정 번호를 그대로 줌 — 번호(act_ 포함)와 같은 이름은 이름 없음으로 봄 */
-const realName = (name: unknown, id: string) => { const n = String(name ?? '').trim(); return n && n !== id && n !== `act_${id}` ? n : ''; };
+// 우리가 붙인 '이름 없는 …' 기본 이름도 이름 없음으로 봄(다음 읽기 때 메타 이름이 생기면 바뀜)
+const realName = (name: unknown, id: string) => { const n = String(name ?? '').trim(); return n && n !== id && n !== `act_${id}` && !n.startsWith('이름 없는 ') ? n : ''; };
 export function metaAccName(a: { account_id?: unknown; name?: unknown; business?: { name?: unknown } | null }) {
   const id = String(a.account_id ?? ''); const n = realName(a.name, id); const biz = String(a.business?.name ?? '').trim();
-  return n || (biz ? `이름 없는 계정 · ${biz} ${id}` : `이름 없는 계정(개인 광고 계정일 수 있음) ${id}`);
+  return n || (biz ? `이름 없는 광고 계정 · ${biz} ${id}` : `이름 없는 광고 계정 ${id}`); // 대표 12/13: 소유를 추측하는 말은 쓰지 않음(대표 비즈니스 계정이었음)
 }
 /** 이름이 비었거나 번호뿐인 Meta 계정 줄만 이름을 다시 읽어 채움(사람이 바꾼 이름은 그대로) */
 async function fixMetaLabel(a: Acc, sec: any) {
@@ -325,9 +326,9 @@ async function fixMetaLabel(a: Acc, sec: any) {
   let label = metaAccName({ ...r, account_id: id });
   if (!realName(r.name, id) && !String(r.business?.name ?? '').trim()) {
     const o: any = await read('owner'); const owner = String(o?.owner ?? '').trim();
-    if (owner && owner !== id) label = `이름 없는 계정 · 다른 비즈니스(${owner}) ${id}`;
+    if (owner && owner !== id) label = `이름 없는 광고 계정 · 비즈니스 ${owner} ${id}`;
   }
-  await db()`update mkt_ad_accounts set label = ${label.slice(0, 60)} where id = ${a.id} and (label in ('', external_id, 'act_' || external_id))`;
+  await db()`update mkt_ad_accounts set label = ${label.slice(0, 60)} where id = ${a.id} and (label in ('', external_id, 'act_' || external_id) or label like '이름 없는 %')`;
 }
 /** #411: 매체 잔액 읽기 — 네이버 비즈머니(GET /billing/bizmoney), Meta 는 선불 계정이면 결제 수단의 사용 가능 잔액, 아니면 지출 상한(spend_cap)이 있을 때 상한−지출,
  *  구글은 API 로 선불 잔액을 읽을 수 없어 null(직접 입력). 로컬 12/13: 못 읽으면 까닭(reason)을 돌려줘 잔액 줄에 남김 — 조용히 옛 값만 남지 않게 */
