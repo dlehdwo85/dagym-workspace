@@ -331,10 +331,34 @@ export async function zoomWide(buf: Buffer, sw: number, sh: number, minScale = 0
   return { data: await sharp(src).extract({ left: best.x, top: best.y, width: cw, height: ch }).png().toBuffer(), zoom: Math.round((iw / cw) * 100) / 100 };
 }
 /** 휴대폰 틀 안 화면: 세로 캡처는 폭에 맞추고 위에서부터(양옆 메뉴·글자가 잘리지 않게, 아래가 남으면 캡처 맨 아래 색) — 가로 캡처만 가운데 잘라 채움 */
-async function screenFit(buf: Buffer, w: number, h: number, r: number) {
+/** 본문 끝·가운데에 붙은 전화번호('문의 1555-2564' · '상담 02-123-4567') */
+export const PHONE_TAIL = /(?:(?:문의|상담|전화|예약|대표\s*번호)\s*[:：]?\s*)?(?:0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}|1[5-9]\d{2}[-.\s]?\d{4})/g;
+/**
+ * 로컬 12/14 가(하이링크 표지 앱 캡처 상태줄에 통신사 이름 'SKT' — 두 번째 지적): 휴대폰 틀에 넣는 세로 캡처는 맨 위 상태줄(시간·통신사·배터리)을 그 줄 바탕색으로 덮음.
+ * 위에서부터 줄마다 왼쪽 끝 색과 다른 점이 있는지 보고 — 위 4% 안에서 시작해 2.5% 안에 끝나는 첫 글자 띠(상태줄 글자)와 그 아래 빈 줄 조금까지. 그런 띠가 없으면 그대로
+ */
+export async function hideStatusBar(buf: Buffer): Promise<Buffer> {
   const sharp = (await import('sharp')).default;
-  const m = await sharp(buf).metadata(); const [iw, ih] = (m.orientation ?? 1) >= 5 ? [m.height ?? 0, m.width ?? 0] : [m.width ?? 0, m.height ?? 0];
-  if (!iw || !ih || iw / ih > 0.75) return cover(buf, w, h, r);
+  const base = await sharp(buf).rotate().png().toBuffer(); const m = await sharp(base).metadata(); const W0 = m.width ?? 0, H0 = m.height ?? 0;
+  if (!W0 || !H0 || W0 / H0 > 0.75) return base;
+  const sw = 240; const sh = Math.round(H0 * sw / W0);
+  const { data, info } = await sharp(base).resize(sw, sh).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const px = (x: number, y: number) => { const k = (y * sw + x) * info.channels; return [data[k], data[k + 1], data[k + 2]]; };
+  const ink = (y: number) => { const b = px(1, y); let n = 0; for (let x = 0; x < sw; x++) { const c = px(x, y); if (Math.abs(c[0] - b[0]) + Math.abs(c[1] - b[1]) + Math.abs(c[2] - b[2]) > 90) n++; } return n >= 2; };
+  const limit = Math.round(sh * 0.09); let y = 0;
+  while (y < limit && !ink(y)) y++;
+  const start = y; if (start >= Math.round(sh * 0.04)) return base;
+  while (y < limit && ink(y)) y++;
+  if (y - start > Math.round(sh * 0.025) || y >= limit) return base; // 큰 제목 등 상태줄이 아닌 것
+  let end = y; while (end < limit && !ink(end) && end - y < Math.round(sh * 0.012)) end++;
+  const band = Math.min(H0, Math.round((end + 1) * H0 / sh)); const [r, g, b] = px(1, 1);
+  return sharp(base).composite([{ input: svg(W0, band, `<rect width="${W0}" height="${band}" fill="rgb(${r},${g},${b})"/>`), left: 0, top: 0 }]).png().toBuffer();
+}
+async function screenFit(buf0: Buffer, w: number, h: number, r: number) {
+  const sharp = (await import('sharp')).default;
+  const m = await sharp(buf0).metadata(); const [iw, ih] = (m.orientation ?? 1) >= 5 ? [m.height ?? 0, m.width ?? 0] : [m.width ?? 0, m.height ?? 0];
+  if (!iw || !ih || iw / ih > 0.75) return cover(buf0, w, h, r);
+  const buf = await hideStatusBar(buf0).catch(() => buf0);
   const img = await sharp(buf).rotate().resize({ width: w }).ensureAlpha().png().toBuffer();
   const rh = (await sharp(img).metadata()).height ?? h;
   let fitted: Buffer;
@@ -769,7 +793,11 @@ export async function renderPanelPage(p0: PanelPage, o: { kit: Kit; brand: strin
     const parts = kit.contact.split(/\s*[·|]\s*/).map((x) => x.trim()).filter(Boolean);
     const digits = parts.map((x) => x.replace(/\D/g, '')).filter((d) => d.length >= 7);
     const isContact = (z: string) => { const d = z.replace(/\D/g, ''); return digits.some((x) => d.includes(x)) || (!!parts[0] && [...parts[0]].length >= 4 && z.includes(parts[0])); };
-    const bodyText = ctaBodyParts(sentencesOf(p.body).filter((z) => !isContact(z)), { brand, header: kit.header, contact: kit.contact }).join(' '); // #274 (c) '다짐' 한 낱말만 남지 않게
+    // 로컬 12/14 다(워크인 끝 장 '필요할 때 다시 꺼내 보세요 문의 1555-2564' 한 줄): 본문 문장 끝에 붙은 전화번호(+ '문의' 같은 말)는 떼어 아래 문의 띠로 — 키트 연락처가 없으면 그 번호가 띠
+    const phones: string[] = [];
+    const sents = sentencesOf(p.body).filter((z) => !isContact(z)).map((z) => z.replace(PHONE_TAIL, (m) => { phones.push(m.trim()); return ' '; }).replace(/\s+/g, ' ').trim()).filter(Boolean);
+    if (!parts.length && phones[0]) parts.push(phones[0]);
+    const bodyText = ctaBodyParts(sents, { brand, header: kit.header, contact: kit.contact }).join(' '); // #274 (c) '다짐' 한 낱말만 남지 않게
     const T = fitB(p.title, w, 2, 104, 56); const B = bodyText ? fitB(bodyText, w, 3, 44, 30) : null;
     const pts = p.points.slice(0, 3); const cw = pts.length ? Math.floor((w - 20 * (pts.length - 1)) / pts.length) : w;
     // 12/03 로컬 C1: 요점 칸 글은 2줄 안에서만(넘쳐 칸 밖으로 나가지 않게) · 칸 높이는 셋 다 같게

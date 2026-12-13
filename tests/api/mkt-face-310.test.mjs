@@ -107,7 +107,7 @@ test('③ 블로그 본문 후보: 얼굴 자리를 모르는 사진은 원고 A
   assert.ok(await cur(id));
 });
 
-test('② 행동 장: 검정 단색 대신 이 글 사진을 흐리고 어둡게 깐 바탕 · 시안 기록·파일 설명에 남김', async () => {
+test('② 행동 장(로컬 12/14 나: 흐린 사진 바탕 없음): 사진 없는 행동 장 = 밝은 브랜드 문의 카드 · 시안 기록·파일 설명·사진 기록에 남김', async () => {
   for (let k = 1; k <= 5; k++) await libFile(`행동짐 시설 ${k}.jpg`, { caption: `행동짐 운동 공간 ${k}`, tags: ['시설'] });
   const id = await slot(P.act, '행동짐 아침 운동', { days: 12 });
   const draft = say({ title: '아침 운동 시작', body: '아침 운동 이야기입니다.\n가볍게 시작해 보세요.', brief: '실사', why: '', hooks: [], keyword: '운동', card: CARD,
@@ -118,23 +118,24 @@ test('② 행동 장: 검정 단색 대신 이 글 사진을 흐리고 어둡게
   const k = pages.findIndex((p) => p.role === 'cta');
   assert.ok(k >= 0, JSON.stringify(pages.map((p) => p.role)));
   const cta = pages[k];
-  assert.ok(!cta.photoId && typeof cta.back === 'string' && pages.some((p) => p.photoId === cta.back), `흐린 바탕 = 이 글 다른 장 사진: ${JSON.stringify(cta)}`);
+  assert.ok(!cta.photoId && !cta.back && cta.ctaCard, `흐린 사진 바탕 없이 문의 카드: ${JSON.stringify(cta)}`);
   const fileId = c.media_ids[k + 1];
   const [f] = await sql`select description, storage_key from library_files where id = ${fileId}`;
-  assert.match(f.description, /행동 장 · 흐린 사진 바탕/);
-  // 그림: 모서리(글자 없는 곳)가 검정이 아님 = 사진 바탕
+  assert.match(f.description, /행동 장 · 브랜드 문의 카드/);
+  assert.doesNotMatch(f.description, /흐린 사진 바탕/);
+  // 그림: 모서리가 밝은 면(검정·어두운 사진 아님)
   const img = await readFile(path.join(tmpdir(), 'workos-test', 'uploads', f.storage_key));
-  const px = await sharp(img).extract({ left: 8, top: 1300, width: 24, height: 24 }).stats();
-  assert.ok(px.channels.slice(0, 3).some((ch) => ch.mean > 14), `바탕이 검정 단색 아님: ${px.channels.map((ch) => Math.round(ch.mean))}`);
+  const px = await sharp(img).extract({ left: 8, top: 600, width: 24, height: 24 }).stats();
+  assert.ok(px.channels.slice(0, 3).every((ch) => ch.mean > 200), `바탕이 밝은 면: ${px.channels.map((ch) => Math.round(ch.mean))}`);
   const rec = await ctx.owner.ok('GET', `/api/marketing/contents/${id}`);
   const rows = rec.photoRecord ?? [];
-  assert.ok(rows.some((r) => /흐리고 어둡게 깐 바탕/.test(r.why)), JSON.stringify(rows.map((r) => r.why)));
+  assert.ok(rows.some((r) => /브랜드 문의 카드/.test(r.why)) && !rows.some((r) => /흐리고 어둡게/.test(r.why)), JSON.stringify(rows.map((r) => r.why)));
 });
 
-test('② 보완: [다시 그리기](표지만 새로)도 예전 검정 행동 장은 흐린 사진 바탕으로 다시 — 나머지 장 파일은 그대로 · AI 비용 0', async () => {
+test('② 보완(로컬 12/14 나): [다시 그리기](표지만 새로)도 예전 흐린 사진 바탕 행동 장은 문의 카드로 다시 — 나머지 장 파일은 그대로 · AI 비용 0', async () => {
   const [c0] = await sql`select id, current_version, quality from mkt_contents where brand_id = ${P.act} and kind = 'feed' order by created_at desc limit 1`;
   const pages = c0.quality.pages; const k = pages.findIndex((p) => p.role === 'cta');
-  delete pages[k].back; // 310차 전에 그린 글처럼(행동 장 검정)
+  delete pages[k].ctaCard; delete pages[k].tr; pages[k].back = pages.find((p) => p.photoId)?.photoId ?? 'x'; // a2e5e0b 전에 그린 글처럼(행동 장 흐린 사진 바탕)
   await sql`update mkt_contents set quality = jsonb_set(quality, '{pages}', ${sql.json(pages)}::jsonb), status = 'pending' where id = ${c0.id}`;
   const before = await cur(c0.id);
   const r = await ctx.owner.ok('POST', `/api/marketing/contents/${c0.id}/visual`, { redraw: true });
@@ -143,10 +144,10 @@ test('② 보완: [다시 그리기](표지만 새로)도 예전 검정 행동 �
   assert.equal(after.media_ids.length, before.media_ids.length, '장 수 그대로');
   assert.notEqual(after.media_ids[0], before.media_ids[0], '표지 새로');
   after.media_ids.slice(1).forEach((id, j) => { if (j === k) assert.notEqual(id, before.media_ids[j + 1], '행동 장 새로'); else assert.equal(id, before.media_ids[j + 1], `${j + 2}장 그대로`); });
-  assert.ok(typeof after.quality.pages[k].back === 'string', JSON.stringify(after.quality.pages[k]));
-  assert.match(after.note, /행동 장 1장 흐린 사진 바탕으로/);
+  assert.ok(!after.quality.pages[k].back && after.quality.pages[k].ctaCard, JSON.stringify(after.quality.pages[k]));
+  assert.match(after.note, /행동 장 1장 다시 그림\(브랜드 문의 카드 1장\)/);
   const [f] = await sql`select description from library_files where id = ${after.media_ids[k + 1]}`;
-  assert.match(f.description, /흐린 사진 바탕/);
+  assert.match(f.description, /브랜드 문의 카드/);
 });
 
 // 314차(로컬 11/01): ④ 사진 영상 장면 기록 — 장면마다 쓴 사진(id·이름)·얼굴 처리(가림 사본/얼굴 없음)·얼굴 때문에 뺀 사진을 사진 기록에 · 첫 장면 표시
