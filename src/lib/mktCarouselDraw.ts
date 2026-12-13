@@ -37,14 +37,15 @@ export function fonts() {
 /** #271(대표 12/09 '본사 카드 글씨체가 광고용으로 적합한지' → 데스크톱 레퍼런스 대조 '나'): 카드 글씨 = Pretendard 고정 굵기(정적 TTF — 변수 글꼴 아님 · OTF 는 너비 재는 fontkit 이 CFF 를 못 읽어 TTF 판) —
  *  제목 800 · 작은 글(머리줄·쪽수·머리말·연락처) 500 · 본문 400, 제목 자간 -0.03em · 줄 간격 1.2~1.25. 한자 등 Pretendard 에 없는 글자는 Noto Sans KR 로 */
 export type TitleFont = 'gothic' | 'serif';
-export const TW = 800, SW = 500, BW = 400;
+/** 로컬 12/13 ⑤ HW = 표지 제목만 900(Pretendard Black, 같은 OFL 집안) */
+export const TW = 800, SW = 500, BW = 400, HW = 900;
 export const tls = (size: number) => -Math.round(size * 0.03);
-let cardP: Promise<{ xb: Buffer; md: Buffer; rg: Buffer }> | null = null;
+let cardP: Promise<{ xb: Buffer; md: Buffer; rg: Buffer; bk: Buffer }> | null = null;
 export function cardFonts() {
   cardP ??= (async () => {
     const dir = join(process.cwd(), 'assets', 'fonts');
-    const [xb, md, rg] = await Promise.all(['ExtraBold', 'Medium', 'Regular'].map((w) => readFile(join(dir, `Pretendard-${w}.ttf`))));
-    return { xb, md, rg };
+    const [xb, md, rg, bk] = await Promise.all(['ExtraBold', 'Medium', 'Regular', 'Black'].map((w) => readFile(join(dir, `Pretendard-${w}.ttf`))));
+    return { xb, md, rg, bk };
   })().catch((e) => { cardP = null; throw e; });
   return cardP;
 }
@@ -58,7 +59,7 @@ type FontPlan = { fam: string; fonts: any[] };
 /** 그리는 차례: 브랜드 글꼴(올린 회사 — 지금처럼 우선) → 명조 제목(브랜드 설정) → Pretendard. 못 읽는 글꼴이면 다음 차례로 */
 export async function cardFontPlans(o: { font: Buffer | null; titleFont?: TitleFont | null }): Promise<FontPlan[]> {
   const [f, c] = await Promise.all([fonts(), cardFonts()]);
-  const base = [{ name: 'Pretendard', data: c.xb, weight: TW, style: 'normal' }, { name: 'Pretendard', data: c.md, weight: SW, style: 'normal' }, { name: 'Pretendard', data: c.rg, weight: BW, style: 'normal' },
+  const base = [{ name: 'Pretendard', data: c.bk, weight: HW, style: 'normal' }, { name: 'Pretendard', data: c.xb, weight: TW, style: 'normal' }, { name: 'Pretendard', data: c.md, weight: SW, style: 'normal' }, { name: 'Pretendard', data: c.rg, weight: BW, style: 'normal' },
     { name: 'Noto Sans KR', data: f.bold, weight: 700, style: 'normal' }, { name: 'Noto Sans KR', data: f.reg, weight: 400, style: 'normal' }];
   const plans: FontPlan[] = [];
   if (o.font) plans.push({ fam: 'Brand', fonts: [{ name: 'Brand', data: o.font, weight: TW, style: 'normal' }, ...base] });

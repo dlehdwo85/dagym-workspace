@@ -852,7 +852,7 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
   // #235 ⓑ 원고가 '[사진 n]' 줄로 고른 사진들(장면 순서) = 본문 사진(표지 바탕으로는 다시 안 씀) · 고른 사진이 없으면 예전처럼 1장
   const V = await import('./mktAutoVisual');
   let mediaIds: string[] = []; let visualNote = ''; let photoId: string | null = null; let bodyIds: string[] = []; let template: string | null = null; let photoIds: string[] = [];
-  let cover: { photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: 'face' | 'raw' | null; need?: import('./mktAutoVisual').NeedKind | null; screenId?: string | null; skipped?: PickSum | null } = {}; // 188차 #621 시안 기록: 표지 사진 보정·영상 장면 · 295차 단색 표지
+  let cover: { tone?: string | null; photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: 'face' | 'raw' | null; need?: import('./mktAutoVisual').NeedKind | null; screenId?: string | null; skipped?: PickSum | null } = {}; // 188차 #621 시안 기록: 표지 사진 보정·영상 장면 · 295차 단색 표지
   if (V.serverVisual({ channel: c.channel, kind })) {
     try { const dv = await V.drawAutoVisual({ ...c, title: f.title, card: d.card }, q.body, d.photos?.length ? { bodyIds: d.photos } : {}); bodyIds = dv.bodyIds; mediaIds = [dv.fileId, ...bodyIds]; photoId = dv.photoId; template = dv.template; photoIds = dv.photoIds; cover = dv;
       visualNote = ` · 시안 서버 그리기(${[dv.templateLabel ? `틀: ${dv.templateLabel}` : '', dv.photoTitle ? `사진: ${dv.photoTitle}` : '브랜드 색 바탕'].filter(Boolean).join(' · ')})` + (dv.bodyTitle ? ` · 본문 사진: ${dv.bodyTitle}` : '') + V.coverNote(dv); }
