@@ -107,7 +107,7 @@ test('③ 블로그 본문 후보: 얼굴 자리를 모르는 사진은 원고 A
   assert.ok(await cur(id));
 });
 
-test('② 행동 장(로컬 12/14 나: 흐린 사진 바탕 없음): 사진 없는 행동 장 = 밝은 브랜드 문의 카드 · 시안 기록·파일 설명·사진 기록에 남김', async () => {
+test('② 행동 장(로컬 12/14 나: 흐린 사진 바탕 없음 · B: 포인트 색 전면): 사진 없는 행동 장 = 브랜드 문의 카드 · 시안 기록·파일 설명·사진 기록에 남김', async () => {
   for (let k = 1; k <= 5; k++) await libFile(`행동짐 시설 ${k}.jpg`, { caption: `행동짐 운동 공간 ${k}`, tags: ['시설'] });
   const id = await slot(P.act, '행동짐 아침 운동', { days: 12 });
   const draft = say({ title: '아침 운동 시작', body: '아침 운동 이야기입니다.\n가볍게 시작해 보세요.', brief: '실사', why: '', hooks: [], keyword: '운동', card: CARD,
@@ -123,10 +123,10 @@ test('② 행동 장(로컬 12/14 나: 흐린 사진 바탕 없음): 사진 없�
   const [f] = await sql`select description, storage_key from library_files where id = ${fileId}`;
   assert.match(f.description, /행동 장 · 브랜드 문의 카드/);
   assert.doesNotMatch(f.description, /흐린 사진 바탕/);
-  // 그림: 모서리가 밝은 면(검정·어두운 사진 아님)
+  // 그림: 모서리가 포인트 색 면(검정·어두운 사진 아님)
   const img = await readFile(path.join(tmpdir(), 'workos-test', 'uploads', f.storage_key));
   const px = await sharp(img).extract({ left: 8, top: 600, width: 24, height: 24 }).stats();
-  assert.ok(px.channels.slice(0, 3).every((ch) => ch.mean > 200), `바탕이 밝은 면: ${px.channels.map((ch) => Math.round(ch.mean))}`);
+  assert.ok(Math.max(...px.channels.slice(0, 3).map((ch) => ch.mean)) > 120, `바탕이 검정·어두운 사진이 아닌 포인트 색 면(12/14 B): ${px.channels.map((ch) => Math.round(ch.mean))}`);
   const rec = await ctx.owner.ok('GET', `/api/marketing/contents/${id}`);
   const rows = rec.photoRecord ?? [];
   assert.ok(rows.some((r) => /브랜드 문의 카드/.test(r.why)) && !rows.some((r) => /흐리고 어둡게/.test(r.why)), JSON.stringify(rows.map((r) => r.why)));
@@ -313,7 +313,7 @@ test('⑦-2 글자뿐 표지 + 2장 피드: [다시 그리기]가 장은 3장 �
     assert.match(f.description, /행동 장 · 브랜드 문의 카드/, '깔 사진 없는 행동 장 = 브랜드 문의 카드');
     const img = await readFile(path.join(tmpdir(), 'workos-test', 'uploads', f.storage_key));
     const px = await sharp(img).extract({ left: 8, top: 600, width: 24, height: 24 }).stats();
-    assert.ok(px.channels.slice(0, 3).every((ch) => ch.mean > 200), `바탕이 검정이 아닌 밝은 면: ${px.channels.map((ch) => Math.round(ch.mean))}`);
+    assert.ok(Math.max(...px.channels.slice(0, 3).map((ch) => ch.mean)) > 120, `바탕이 검정이 아닌 포인트 색 면(12/14 B): ${px.channels.map((ch) => Math.round(ch.mean))}`);
   } else assert.match(f.description, /흐린 사진 바탕/);
 });
 

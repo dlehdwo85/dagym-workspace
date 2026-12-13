@@ -188,7 +188,7 @@ test('2차 ③ 옛 판 화면 캡처 장(상태 표시줄 그대로)은 [다시 
   await ctx.owner.ok('POST', `/api/marketing/contents/${id}/visual`, {});
   const v = await curV(id);
   const [f1] = (await sql`select id from library_files where tenant = 'default' and deleted_at is null and mime_type like 'image/%' and id <> ${cap} limit 1`).map((r) => r.id);
-  const pages = [{ role: 'solution', title: '출입 기록을 앱에서', body: '관리실 일이 줄어듭니다', screen: cap, shot: 'tall' }, { role: 'cta', title: '저장해 두세요', body: '필요할 때 다시 보세요', ctaCard: true, tr: 284 }];
+  const pages = [{ role: 'solution', title: '출입 기록을 앱에서', body: '관리실 일이 줄어듭니다', screen: cap, shot: 'tall' }, { role: 'cta', title: '저장해 두세요', body: '필요할 때 다시 보세요', ctaCard: true, tr: 285 }];
   await sql`update mkt_versions set media_ids = ${[v.media_ids[0], f1, f1]} where content_id = ${id} and version = (select current_version from mkt_contents where id = ${id})`;
   await sql`update mkt_contents set quality = jsonb_set(quality, '{pages}', ${sql.json(pages)}::jsonb) where id = ${id}`;
   await ctx.owner.ok('POST', `/api/marketing/contents/${id}/visual`, { redraw: true });
