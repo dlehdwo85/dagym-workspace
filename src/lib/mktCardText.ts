@@ -6,8 +6,8 @@
  * ⑤ 훅 후보 고르기: 글 제목과 같은 이야기(낱말이 겹치는) 훅 먼저 — 표지 큰 글이 첫 줄(훅)이라 제목·목록과 다른 이야기가 표지에 오르지 않게
  */
 
-/** 번호·기호로 시작하는 줄(목록 한 칸) */
-export const ITEM_MARK = /^\s*(?:\d{1,2}[.)]|0\d(?=\s)|[①-⑳]|[-•·▪▶■□✔✓☑]|(?:첫|둘|셋|넷|다섯)째[,.]?)\s*/u;
+/** 번호·기호로 시작하는 줄(목록 한 칸) · 12/14 소급 검수: '1.5배'의 '1.'은 번호가 아님(소수점 뒤 숫자) */
+export const ITEM_MARK = /^\s*(?:\d{1,2}(?:\.(?!\d)|\))|0\d(?=\s)|[①-⑳]|-(?![\d.])|[•·▪▶■□✔✓☑]|(?:첫|둘|셋|넷|다섯)째[,.]?)\s*/u; // '-30%' 의 마이너스는 기호가 아님
 const INLINE_MARKS = /(?:^|\s)\d{1,2}[.)]\s/g;
 
 /** 문장 나누기(숫자 뒤 마침표에서는 안 나눔 · 번호만 남은 조각은 다음 문장에 붙임) — mktFeedTemplates.sentencesOf 와 같은 규칙 */
@@ -69,10 +69,15 @@ export function quotePlan(body: string, max = 4): QuotePlan {
 
 /** #274 (a)(데스크톱 12/09 3장 제목 '이 네 가지를 물으세요'인데 목록 3개): 제목의 개수 말(두~다섯 가지·n가지·n개)을 실제 칸 수로 */
 const KO_NUM = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱'];
+/** 12/14 소급 검수: 제목에서 칸 수로 고치는 '목록 개수 말' — '가지'만(개·곳·단계는 '전국 50개 단지'·'네 곳 운영'·'5단계 인증' 같은 사실이라 손대지 않음),
+ *  7 이하, 앞에 숫자·글자가 붙지 않은 것('105가지'의 '05', '열두 가지'의 '두' 아님) */
+const LIST_COUNT = /(?<![\d.가-힣])(한|두|세|네|다섯|여섯|일곱|[1-7])(\s*)(가지)/g;
 export function fixCount(title: string, n: number): string {
   if (n < 2 || n >= KO_NUM.length) return title;
-  return title.replace(/(한|두|세|네|다섯|여섯|일곱|\d{1,2})(\s*)(가지|개|단계|곳)/, (m, w, sp, unit) => {
-    const cur = /^\d+$/.test(w) ? Number(w) : KO_NUM.indexOf(w); if (cur === n || cur < 2) return m;
+  let done = false; // 첫 번째 목록 개수 말 하나만(실적 숫자는 건너뛰고 다음 것을 봄)
+  return title.replace(LIST_COUNT, (m, w, sp, unit) => {
+    if (done) return m;
+    const cur = /^\d+$/.test(w) ? Number(w) : KO_NUM.indexOf(w); done = true; if (cur === n || cur < 2) return m;
     return `${/^\d+$/.test(w) ? String(n) : KO_NUM[n]}${sp}${unit}`;
   });
 }
@@ -115,7 +120,7 @@ export function swapHook(body: string, cur: string, best: string): { body: strin
 
 /** 번호 목록 사이 빈 줄 맞추기: 한 목록 안에서 빈 줄이 있는 곳과 없는 곳이 섞여 있으면 빈 줄을 뺌(모두 띄운 목록은 그대로) */
 export function tightLists(body: string): string {
-  const ls = body.split('\n'); const num = (l: string) => /^\s*(?:\d{1,2}[.)]|[①-⑳])\s*\S/u.test(l);
+  const ls = body.split('\n'); const num = (l: string) => /^\s*(?:\d{1,2}(?:\.(?!\d)|\))|[①-⑳])\s*\S/u.test(l);
   const out: string[] = [];
   for (let i = 0; i < ls.length;) {
     if (!num(ls[i])) { out.push(ls[i]); i++; continue; }
@@ -177,7 +182,7 @@ export function planCore<Pg extends PlanPage>(pages: Pg[], o: { core: string[]; 
 
 /** 제목에 적힌 개수(두~일곱 가지·n가지·n개·n단계·n곳·질문 넷) — 없으면 0 */
 export function countOf(title: string): number {
-  const m = /(한|두|세|네|다섯|여섯|일곱|\d{1,2})\s*(?:가지|개|단계|곳)/.exec(title);
+  const m = new RegExp(LIST_COUNT.source).exec(title) ?? /(?<![\d.가-힣])(두|세|네|다섯|여섯|일곱|[2-7])\s*단계/.exec(title); // fixCount 와 같은 기준 + 'n단계'(되살리기 개수로만, 제목은 안 고침)
   if (m) return /^\d+$/.test(m[1]) ? Number(m[1]) : KO_NUM.indexOf(m[1]);
   const q = /(?:질문|항목|조건|기준)\s*(둘|셋|넷|다섯)/.exec(title);
   return q ? ['', '', '둘', '셋', '넷', '다섯'].indexOf(q[1]) : 0;

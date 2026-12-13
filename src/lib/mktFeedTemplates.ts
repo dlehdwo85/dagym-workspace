@@ -173,7 +173,7 @@ export type Hints = { head: string; sub: string; kicker: string; points: string[
 /** 12/03 로컬 C3: 두 글이 거의 같은 말인지(2글자 넘는 낱말의 60% 이상이 겹침) — 표지 작은 글이 큰 제목을 되풀이하면 뺌 */
 const wordSet = (s: string) => new Set(s.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, '')).filter((w) => [...w].length >= 2));
 export function samey(a: string, b: string) { const A = wordSet(a), B = wordSet(b); if (!A.size || !B.size) return false; const [small, big] = A.size <= B.size ? [A, B] : [B, A]; let n = 0; for (const w of small) if ([...big].some((x) => x.includes(w) || w.includes(x))) n++; return n / small.size >= 0.6; }
-const BULLET = /^\s*(?:\d{1,2}[.)]|0\d\b|[①-⑩]|[-•·▶■□✔✓☑]|[✅🔹🔸▪◆])\s*/u;
+const BULLET = /^\s*(?:\d{1,2}(?:\.(?!\d)|\))|0\d(?=\s)|[①-⑩]|-(?![\d.])|[•·▶■□✔✓☑]|[✅🔹🔸▪◆])\s*/u;
 /** 그림에 넣을 칸: AI 칸(card) 먼저, 없으면 글에서(목록 줄·'3개월 19만원'·'10/1~10/31'·'A vs B') */
 export function hintsOf(o: { head: string; sub: string; title: string; body: string; card?: FeedCard | null; kit: Kit }): Hints {
   const c = o.card ?? {};

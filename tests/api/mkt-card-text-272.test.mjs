@@ -90,3 +90,37 @@ test('#277 장 목록이 제목 개수보다 적으면 게시 글의 목록으�
   assert.equal(T.restoreList('다짐은 이렇게 답합니다', three, plainPost, 5), null, '다음 줄이 행동 권유면 못 채움 → 그대로');
   assert.equal(T.restoreList('다짐은 이렇게 답합니다', three, plainPost.replace('본사 5개 전문', '그 사이 다른 줄입니다.\n본사 5개 전문'), 4), null, '장 칸 사이에 다른 줄이 끼면 안 씀');
 });
+
+test('12/14 소급 검수: 소수점은 목록 번호가 아님 · 실적 숫자는 제목 개수 맞추기에서 그대로', async () => {
+  // '1.5배'의 '1.'을 번호로 지워 '5배'가 되던 것
+  assert.equal('1.5배 절감'.replace(T.ITEM_MARK, ''), '1.5배 절감');
+  assert.equal('2.5시간 운영'.replace(T.ITEM_MARK, ''), '2.5시간 운영');
+  assert.equal('1. 운영 단계'.replace(T.ITEM_MARK, ''), '운영 단계', '진짜 번호는 그대로 지움');
+  assert.equal('2) 본사 부서'.replace(T.ITEM_MARK, ''), '본사 부서');
+  const q = T.quotePlan('1.5배 절감됩니다\n2.5시간 더 운영합니다');
+  assert.ok(!q.list || q.items.every((x) => /\d\.\d/.test(x)), '소수점 줄을 번호 목록으로 잘라 숫자를 지우지 않음');
+  const S = await import('../../src/lib/video/slidePlan.ts');
+  const s = S.slideScript({ title: '관리비 절감', body: '', script: ['장면 1: 1.5배 절감됩니다', '2.5시간 더 운영합니다', '3. 지금 상담하세요', '장면 4: 관리비가 줄어듭니다'] });
+  assert.ok(s.lines.some((l) => l.includes('1.5배')), `1.5배 유지: ${s.lines.join(' / ')}`);
+  assert.ok(s.lines.some((l) => l.includes('2.5시간')), `2.5시간 유지: ${s.lines.join(' / ')}`);
+  assert.ok(!s.lines.some((l) => /^3\./.test(l)), '진짜 번호 꼬리표는 지움');
+  const s2 = S.slideScript({ title: '관리비 절감', body: '', script: ['전: 비용이 늘었습니다', '후: -30% 비용으로 바뀌었습니다', '장면 3: 운영이 편해졌습니다', '장면 4: 지금 상담하세요'] });
+  assert.ok(s2.lines.some((l) => l.includes('-30%')), `-30% 유지: ${s2.lines.join(' / ')}`);
+  // 실적·시설 숫자는 목록 칸 수로 바꾸지 않음
+  assert.equal(T.fixCount('전국 50개 단지 운영', 3), '전국 50개 단지 운영');
+  assert.equal(T.fixCount('수도권 12곳 운영 중', 3), '수도권 12곳 운영 중');
+  assert.equal(T.fixCount('본사 5개 전문 부서', 3), '본사 5개 전문 부서');
+  assert.equal(T.fixCount('20가지 혜택', 3), '20가지 혜택');
+  // 목록 개수 말은 그대로 맞춤
+  assert.equal(T.fixCount('이 네 가지를 물으세요', 3), '이 세 가지를 물으세요');
+  assert.equal(T.fixCount('5단계로 진단합니다', 4), '5단계로 진단합니다', '단계는 사실(인증·절차)일 수 있어 그대로');
+  assert.equal(T.fixCount('5단계 위생관리 인증을 받은 네 가지 이유', 3), '5단계 위생관리 인증을 받은 세 가지 이유');
+  assert.equal(T.fixCount('열두 가지 혜택', 3), '열두 가지 혜택', '열두의 두 아님');
+  assert.equal(T.countOf('열두 가지 혜택'), 0);
+  assert.equal(T.fixCount('전국 네 곳 운영', 3), '전국 네 곳 운영', '한글 수라도 곳·개는 실적');
+  assert.equal(T.fixCount('105가지 혜택', 3), '105가지 혜택', '앞에 숫자가 붙은 05 아님');
+  assert.equal(T.fixCount('전국 50개 단지에서 확인한 네 가지', 3), '전국 50개 단지에서 확인한 세 가지', '실적 숫자는 건너뛰고 목록 개수 말만');
+  assert.equal(T.countOf('전국 50개 단지 운영'), 0, '실적 숫자는 목록 개수 아님');
+  assert.equal('-30% 할인'.replace(T.ITEM_MARK, ''), '-30% 할인', '마이너스는 기호 아님');
+  assert.equal('- 운영 단계'.replace(T.ITEM_MARK, ''), '운영 단계', '줄 머리 기호는 그대로 지움');
+});
