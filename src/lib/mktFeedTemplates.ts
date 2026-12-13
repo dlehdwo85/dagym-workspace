@@ -124,10 +124,17 @@ export function lightKit(kit: Kit): Kit {
   const bg = dark(kit.text) ? '#FFFFFF' : kit.text; const text = dark(kit.bg) ? kit.bg : '#111827';
   return { ...kit, bg, bg2: mix(bg, kit.bg, 0.08), text, accent: ink(kit.accent, bg) };
 }
+/** 로컬 12/14 2차(다짐 2건 모두 밝은 판): 밝은 키트는 진한 판과 번갈아 — 바탕·글자 뒤집기(lightKit 의 거꾸로) */
+export function darkKit(kit: Kit): Kit {
+  if (dark(kit.bg)) return kit;
+  const bg = dark(kit.text) ? kit.text : '#111827'; const text = kit.bg;
+  return { ...kit, bg, bg2: mix(bg, '#FFFFFF', 0.08), text, accent: ink(kit.accent, bg) };
+}
+export const isDark = (c: string) => dark(c);
 export type Tone = 'light' | 'dark' | 'photo';
 /** 표지 밝기 기록(같은 브랜드 다음 표지가 번갈아 쓰게) — 한마디형(늘 진한 바탕)은 'dark' · 사진·포스터·면 배치 표지는 'photo'(번갈아 세지 않음) */
 export const DARK_ONLY: TemplateId[] = ['statement'];
-export const coverTone = (t: TemplateId | string, kit: Kit, light: boolean): Tone => (LIGHT_TEMPLATES.includes(t as TemplateId) ? (light || !dark(kit.bg) ? 'light' : 'dark') : DARK_ONLY.includes(t as TemplateId) ? 'dark' : 'photo');
+export const coverTone = (t: TemplateId | string, kit: Kit, light: boolean, deep = false): Tone => (LIGHT_TEMPLATES.includes(t as TemplateId) ? (dark(kit.bg) ? (light ? 'light' : 'dark') : (deep ? 'dark' : 'light')) : DARK_ONLY.includes(t as TemplateId) ? 'dark' : 'photo');
 /** 앞 표지 밝기(기록이 없으면 틀·키트로 짐작) → 이번 표지를 밝은 판으로 — 같은 브랜드 가장 가까운 글이 진한 판이면 밝은 판(진한 판 3번 연속 없게 번갈아) */
 export const wantLight = (prev: { t: string | null; tone?: string | null }[], kit: Kit) => {
   const tones = prev.slice(0, 2).map((p) => (p.tone === 'light' || p.tone === 'dark' || p.tone === 'photo' ? p.tone : p.t ? coverTone(p.t, kit, false) : null));
@@ -402,7 +409,7 @@ async function logoOf(buf: Buffer): Promise<Logo> {
 }
 
 export type RenderIn = { t: TemplateId; kit: Kit; brand: string; H: number; h: Hints; photo: Buffer | null; photos: { data: Buffer; label: string }[]; screen: Buffer | null; screenWide?: Buffer | null; logo: Buffer | null; font: Buffer | null; set?: { bg: string; fg: string; accent: string }; /** #271 (라) 이 브랜드 레퍼런스의 글씨 */ type?: RefType | null;
-  /** 로컬 12/13 ① 표지(1장) — 제목 110~170px·2줄·900 · ② light = 밝은 판(바탕·글자 뒤집기) · ④ screen2 = 두 번째 세로 캡처(겹친 두 대) */ cover?: boolean; light?: boolean; screen2?: Buffer | null };
+  /** 로컬 12/13 ① 표지(1장) — 제목 110~170px·2줄·900 · ② light = 밝은 판(바탕·글자 뒤집기) · ④ screen2 = 두 번째 세로 캡처(겹친 두 대) */ cover?: boolean; light?: boolean; screen2?: Buffer | null; /** 로컬 12/14 2차: 밝은 키트의 진한 판 */ deep?: boolean };
 type X = RenderIn & { logoEl: Logo | null; b: ReturnType<typeof boxOf>; width: number; set: { bg: string; fg: string; accent: string }; fitT: (s: string, width: number, lines: number, max: number, min: number, o?: FitOpts) => Fitted; fitB: (s: string, width: number, lines: number, max: number, min: number, o?: FitOpts) => Fitted; /** 표지 큰 제목(110~170px·2줄·900) — 안 들면 null(그 틀 원래 크기로) */ fitC: (s: string, width: number) => Fitted | null };
 type Spec = { bg: string; layers: { input: Buffer; left: number; top: number }[]; el: (fam: string) => D.El };
 const { h } = D;
@@ -832,7 +839,7 @@ export async function renderFeed(x: RenderIn): Promise<Buffer> {
   const b = boxOf(x.H); const logoEl = x.logo ? await logoOf(x.logo).catch(() => null) : null;
   const need = FEED_TEMPLATES[x.t].need as Need;
   const t: TemplateId = (need === 'photo' && !x.photo && x.t !== 'panel') || (need === 'photos4' && x.photos.length < 4) || (need === 'screen' && !x.screen) || (need === 'screen_wide' && !x.screenWide) ? 'title' : x.t; // 사진·화면을 못 읽었으면 제목형으로
-  const kit = x.light && LIGHT_TEMPLATES.includes(t) ? lightKit(kit0) : kit0; // 로컬 12/13 ② 밝은 판
+  const kit = x.light && LIGHT_TEMPLATES.includes(t) ? lightKit(kit0) : x.deep && LIGHT_TEMPLATES.includes(t) ? darkKit(kit0) : kit0; // 로컬 12/13 ② 밝은 판 · 12/14 2차 밝은 키트의 진한 판
   const M = await meter();
   // #271 (라) 레퍼런스 글씨: 제목과 본문 크기 비(큼 1.08배 · 작음 0.9배 — 굵은 제목만) · 자간(줄 맞춤도 같은 자간으로)
   const ty = x.type ?? null; const RATIO = { big: 1.08, mid: 1, small: 0.9 } as const;

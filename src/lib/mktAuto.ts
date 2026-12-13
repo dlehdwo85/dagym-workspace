@@ -852,7 +852,7 @@ async function produceOnce(c: any, actorId: string | null | undefined, how: 'aut
   // #235 ⓑ 원고가 '[사진 n]' 줄로 고른 사진들(장면 순서) = 본문 사진(표지 바탕으로는 다시 안 씀) · 고른 사진이 없으면 예전처럼 1장
   const V = await import('./mktAutoVisual');
   let mediaIds: string[] = []; let visualNote = ''; let photoId: string | null = null; let bodyIds: string[] = []; let template: string | null = null; let photoIds: string[] = [];
-  let cover: { tone?: string | null; photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: 'face' | 'raw' | null; need?: import('./mktAutoVisual').NeedKind | null; screenId?: string | null; skipped?: PickSum | null } = {}; // 188차 #621 시안 기록: 표지 사진 보정·영상 장면 · 295차 단색 표지
+  let cover: { tone?: string | null; toneNo?: number | null; photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: 'face' | 'raw' | null; need?: import('./mktAutoVisual').NeedKind | null; screenId?: string | null; skipped?: PickSum | null } = {}; // 188차 #621 시안 기록: 표지 사진 보정·영상 장면 · 295차 단색 표지
   if (V.serverVisual({ channel: c.channel, kind })) {
     try { const dv = await V.drawAutoVisual({ ...c, title: f.title, card: d.card }, q.body, d.photos?.length ? { bodyIds: d.photos } : {}); bodyIds = dv.bodyIds; mediaIds = [dv.fileId, ...bodyIds]; photoId = dv.photoId; template = dv.template; photoIds = dv.photoIds; cover = dv;
       visualNote = ` · 시안 서버 그리기(${[dv.templateLabel ? `틀: ${dv.templateLabel}` : '', dv.photoTitle ? `사진: ${dv.photoTitle}` : '브랜드 색 바탕'].filter(Boolean).join(' · ')})` + (dv.bodyTitle ? ` · 본문 사진: ${dv.bodyTitle}` : '') + V.coverNote(dv); }
@@ -1486,7 +1486,7 @@ async function reviseText(c: any, comment: string, o: { text?: boolean; photo?: 
     // 310차 보완 → 로컬 12/14 나: 장을 새로 안 그린 수정본도 예전 검정·흐린 사진 바탕 행동 장은 브랜드 문의 카드로(같은 글, AI 비용 0)
     if (pagedKind(c) && pages?.length && media.length - 1 === pages.length) {
       const a = await V.redrawActionPages(c, pages, media.slice(1)).catch(() => null);
-      if (a?.n) { media = [media[0], ...a.tail]; pages = a.pages; visual = { ...visual, bodyIds: media.slice(1) }; tailNote += `${a.texts ? ` · 글 카드 장 ${a.texts}장 지금 규칙으로 다시 그림` : ''}${a.n - (a.texts ?? 0) ? ` · 행동 장 ${a.n - (a.texts ?? 0)}장 브랜드 문의 카드로` : ''}`; }
+      if (a?.n) { media = [media[0], ...a.tail]; pages = a.pages; visual = { ...visual, bodyIds: media.slice(1) }; tailNote += `${a.texts ? ` · 글 카드 장 ${a.texts}장 지금 규칙으로 다시 그림` : ''}${a.shots ? ` · 화면 캡처 장 ${a.shots}장 다시 그림(상태 표시줄 가림)` : ''}${a.n - (a.texts ?? 0) - (a.shots ?? 0) ? ` · 행동 장 ${a.n - (a.texts ?? 0) - (a.shots ?? 0)}장 브랜드 문의 카드로` : ''}`; }
     }
   }
   // 요청 C §3-3: 사진 수 규칙(자동 제작 피드 3~5장·스토리 3~5프레임·블로그 표지+3장, 사람 글 블로그 2장) — 못 미치면 승인함 대신 수정 요청

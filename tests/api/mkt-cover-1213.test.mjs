@@ -8,6 +8,9 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import jitiF from 'jiti';
 import { createRequire } from 'node:module';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { tmpdir } from 'node:os';
 import { bootstrap, ensureTls, resetDb, startServer, testDb } from '../helpers.mjs';
 import { startFakeGoogle } from '../fake-google.mjs';
 
@@ -127,4 +130,71 @@ test('라·나 질문·행동 장뿐인 3장 글 → [다시 그리기]에 본�
   assert.equal(w.media_ids.length, ps.length + 1, '표지 + 장');
   const [f] = await sql`select description from library_files where id = ${w.media_ids.at(-1)}`;
   assert.match(f.description, /브랜드 문의 카드/); assert.doesNotMatch(f.description, /흐린 사진 바탕/);
+});
+
+// 로컬 12/14 2차(e4d3938 다시 그리기 확인): ① 밝은 키트도 진한 판과 번갈아(게시 순서 짝·홀) ② 2장이 solution 이어도 본문 숫자 사실이 어느 장에도 없으면 내용 장 ③ 옛 판 캡처 장도 [다시 그리기]로 다시(상태 표시줄)
+async function content2(brand, title, days, body) {
+  const [c] = await sql`insert into mkt_contents (tenant, title, channel, kind, scheduled_at, status, current_version, created_by, auto, produced_at, brand_id, quality)
+    values ('default', ${title}, 'instagram', 'feed', now() + make_interval(days => ${days}), 'pending', 1, ${ctx.ownerId}, true, now(), ${brand}, ${sql.json({ passed: true, issues: [], card: CARD })}) returning id`;
+  await sql`insert into mkt_versions (content_id, version, body, media_ids, note, created_by) values (${c.id}, 1, ${body ?? `${title}\n출입 기록이 자동으로 정리됩니다.`}, ${[]}, 'AI 자동 제작', ${ctx.ownerId})`;
+  return c.id;
+}
+async function libImg(name, data) {
+  const [f] = await sql`insert into library_files (tenant, space, folder, title, file_name, mime_type, size_bytes, created_by, upload_status, source)
+    values ('default', 'marketing', '마케팅/영상 화면 캡처', ${name}, ${name}, 'image/png', ${data.length}, ${ctx.ownerId}, 'ready', 'upload') returning id`;
+  const key = `lib/default/${f.id}/${f.id}.png`;
+  await mkdir(path.dirname(path.join(tmpdir(), 'workos-test', 'uploads', key)), { recursive: true });
+  await writeFile(path.join(tmpdir(), 'workos-test', 'uploads', key), data);
+  await sql`update library_files set storage_key = ${key} where id = ${f.id}`;
+  return f.id;
+}
+const curV = async (id) => (await sql`select v.media_ids, v.note from mkt_versions v join mkt_contents c on c.id = v.content_id and v.version = c.current_version where c.id = ${id}`)[0];
+
+test('2차 ① 밝은 키트도 번갈아: 게시 순서 짝수 번째 = 키트 그대로(밝은 판) · 홀수 번째 = 진한 판(toneNo 기록)', async () => {
+  const light = (await ctx.owner.ok('POST', '/api/marketing/brands', { name: '밝은짐' })).id;
+  await ctx.owner.ok('PATCH', `/api/marketing/auto/brands/${light}`, { intro: '동네 헬스장', products: '회원권', feed: { templates: ['title', 'list'], palette: { bg: '#F7F4EC', accent: '#1F3A5F' } } });
+  const ids = [];
+  for (const [k, t] of ['밝은짐 아침 운동', '밝은짐 시설 안내', '밝은짐 회원 혜택'].entries()) { const id = await content2(light, t, 50 + k); ids.push(id); await ctx.owner.ok('POST', `/api/marketing/contents/${id}/visual`, {}); }
+  const vs = await Promise.all(ids.map(async (id) => (await cur(id)).quality.visual));
+  assert.deepEqual(vs.map((v) => v.tone), ['light', 'dark', 'light'], JSON.stringify(vs.map((v) => [v.template, v.tone, v.toneNo])));
+  assert.deepEqual(vs.map((v) => v.toneNo), [0, 1, 2]);
+  // 진한 판 그림: 바탕(모서리)이 어두움
+  const [f] = await sql`select storage_key from library_files where id = ${vs[1].fileId}`;
+  const { readFile } = await import('node:fs/promises');
+  const px = await sharp(await readFile(path.join(tmpdir(), 'workos-test', 'uploads', f.storage_key))).extract({ left: 4, top: 4, width: 20, height: 20 }).stats();
+  assert.ok(px.channels.slice(0, 3).every((ch) => ch.mean < 90), `진한 판 바탕: ${px.channels.map((ch) => Math.round(ch.mean))}`);
+});
+
+test('2차 ② 2장이 solution 역할이어도 본문 숫자 사실(5개 부서·8단계)이 어느 장에도 없으면 [다시 그리기]가 내용 장 1장을 넣음', async () => {
+  const body = '덮개짐 처음 위탁 검토\n본사가 매주 시설 상태를 직접 점검합니다.\n5개 부서가 함께 운영 기록을 확인합니다.\n8단계 중 보고·분석 단계를 본사가 맡습니다.\n위탁 검토 자료로 쓰세요\n문의 1555-2564';
+  const id = await content2(P.brand, '덮개짐 처음 위탁 검토', 60, body);
+  await ctx.owner.ok('POST', `/api/marketing/contents/${id}/visual`, {});
+  const v = await curV(id);
+  const files = (await sql`select id from library_files where tenant = 'default' and deleted_at is null and mime_type like 'image/%' limit 2`).map((r) => r.id);
+  const pages = [{ role: 'solution', title: '처음 위탁을 검토하는 관리사무소라면', body: '운영 방식이 궁금하셨죠' }, { role: 'cta', title: '저장해 두세요', body: '위탁 검토 자료로 쓰세요\n문의 1555-2564' }];
+  await sql`update mkt_versions set media_ids = ${[v.media_ids[0], ...files]} where content_id = ${id} and version = (select current_version from mkt_contents where id = ${id})`;
+  await sql`update mkt_contents set quality = jsonb_set(quality, '{pages}', ${sql.json(pages)}::jsonb) where id = ${id}`;
+  const r = await ctx.owner.ok('POST', `/api/marketing/contents/${id}/visual`, { redraw: true });
+  assert.ok(!r.skipped, JSON.stringify(r));
+  const ps = (await cur(id)).quality.pages;
+  const facts = ps.find((p) => p.role === 'solution' && /5개 부서|8단계/.test(`${p.title}\n${p.body}`));
+  assert.ok(facts, `숫자 사실 내용 장: ${JSON.stringify(ps)}`);
+  assert.equal(ps.at(-1).role, 'cta');
+});
+
+test('2차 ③ 옛 판 화면 캡처 장(상태 표시줄 그대로)은 [다시 그리기]가 다시 그림 — 그림 규칙 판 sr 기록 · 이미 지금 판이면 그대로', async () => {
+  const cap = await libImg('덮개짐 앱 출입 기록 화면.png', await shot(60, 230, '#F2F2F7'));
+  const id = await content2(P.brand, '덮개짐 출입 기록 화면', 70, '덮개짐 출입 기록 화면\n앱에서 출입 기록을 바로 봅니다.\n관리실 일이 줄어듭니다.');
+  await ctx.owner.ok('POST', `/api/marketing/contents/${id}/visual`, {});
+  const v = await curV(id);
+  const [f1] = (await sql`select id from library_files where tenant = 'default' and deleted_at is null and mime_type like 'image/%' and id <> ${cap} limit 1`).map((r) => r.id);
+  const pages = [{ role: 'solution', title: '출입 기록을 앱에서', body: '관리실 일이 줄어듭니다', screen: cap, shot: 'tall' }, { role: 'cta', title: '저장해 두세요', body: '필요할 때 다시 보세요', ctaCard: true, tr: 284 }];
+  await sql`update mkt_versions set media_ids = ${[v.media_ids[0], f1, f1]} where content_id = ${id} and version = (select current_version from mkt_contents where id = ${id})`;
+  await sql`update mkt_contents set quality = jsonb_set(quality, '{pages}', ${sql.json(pages)}::jsonb) where id = ${id}`;
+  await ctx.owner.ok('POST', `/api/marketing/contents/${id}/visual`, { redraw: true });
+  const c = await cur(id); const w = await curV(id);
+  assert.equal(c.quality.pages[0].sr, 1, JSON.stringify(c.quality.pages[0]));
+  assert.notEqual(w.media_ids[1], f1, '캡처 장 새로 그림');
+  assert.equal(w.media_ids[2], f1, '지금 판 문의 카드는 그대로');
+  assert.match(w.note, /화면 캡처 장 1장 다시 그림\(상태 표시줄 가림\)/);
 });
