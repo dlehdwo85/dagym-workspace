@@ -208,7 +208,7 @@ export function MarketingHome() {
         <dl className="mt-2 grid grid-cols-3 divide-x divide-line text-sm">{([['광고비', won(cost7)], ['전화·문의', `${calls7}건`], ['문의 1건당', calls7 ? won(cost7 / calls7) : '—']] as [string, string][]).map(([l, v]) => <div key={l} className="px-3 first:pl-0" data-testid="mkt-perf-card"><dt className="text-[11px] text-ink-2">{l}</dt><dd className="text-base font-semibold tabular-nums">{v}</dd></div>)}</dl>{/* D-03: 회색 상자 3개 → 선으로 나눈 숫자 줄 */}
         {/* 디자인 검수 12/13: 날짜 글자가 SVG 안에서 5px 로 줄어 안 보임 → 그래프는 칸 폭에 맞춰 늘리고 날짜는 아래 HTML 11px(막대 7칸과 같은 7열) */}
         <svg viewBox="0 0 140 41" preserveAspectRatio="none" className="mt-2 h-14 w-full" role="img" aria-label="최근 7일 광고비·문의" data-testid="mkt-perf-chart">
-          {data.perf.map((p, i) => <rect key={p.day} x={i * 20 + 4} y={40 - (p.cost / maxCost) * 30} width={12} height={(p.cost / maxCost) * 30} rx={1} fill="#C4B5FD" />)}
+          {data.perf.map((p, i) => <rect key={p.day} x={i * 20 + 4} y={40 - (p.cost / maxCost) * 30} width={12} height={(p.cost / maxCost) * 30} rx={1} fill="#A0B3CD" />)}
           <polyline points={data.perf.map((p, i) => `${i * 20 + 10},${40 - (p.calls / maxCalls) * 30}`).join(' ')} fill="none" stroke="#1F3A5F" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
         </svg>
         <div className="mt-0.5 grid grid-cols-7 text-center text-[11px] tabular-nums text-ink-3" aria-hidden>{data.perf.map((p) => <span key={p.day}>{dayShort(p.day)}</span>)}</div>
