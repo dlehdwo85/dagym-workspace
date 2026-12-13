@@ -13,6 +13,7 @@
 
 ## 클라우드 요청 (로컬이 적고 클라우드가 처리)
 근거와 재현은 [LOCAL_REVIEW.md](LOCAL_REVIEW.md) 3·4절.
+- [2026-12-14 높음 · 대표 결정] 워크인 상용화 준비 — 마케팅 공간은 외부 고객사에 잠깐 가리고(우리만 사용, 스위치로 다시 엶) 업무·영업만 홍보·판매. 화면 점검 급한 10개 수정. 상세: [CHAT_REQUEST_2026-12-14_COMMERCIAL_READINESS.md](CHAT_REQUEST_2026-12-14_COMMERCIAL_READINESS.md)
 - [R-1 높음] `scripts/migrate.mjs` Windows 경로 오류 — `fileURLToPath(import.meta.url)` 로 교체. 안 고치면 HANDOFF L-2 를 Windows 에서 실행할 수 없음
 - [R-2 중간] 댓글 멘션 선택 시 입력창에 `@[이름](uuid)` 원문 노출 → 이름만 보이게
 - [R-3 낮음] 멘션 목록에 업무를 볼 수 없는 사람이 나옴(서버는 알림을 조용히 제외) → 목록 필터 또는 안내 문구
