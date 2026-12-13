@@ -10,6 +10,13 @@
 - **클라우드 → 로컬 전달 (2026-10-15 대표 지시)**: 로컬 확인이 필요한 일(배포 확인·대표 작업·실기기 검증 등)이 생기면 묻지 않고 바로 로컬 대화에 전달한다 — `mcp__claude-code-remote__send_message`(session_id = 로컬 세션 id, 예: session_01WaSfdkTFUFyshMEuyNiu3Y). 같은 내용을 `docs/handoff/LOCAL_LOG.md` "클라우드 → 로컬 요청" 칸에도 적고 커밋 제목 앞에 [로컬요청]/[배포확인요청]을 붙인다(전달 실패 대비). SendMessage(bridge:…)는 클라우드에서 거부되므로 쓰지 않는다.
 - 강제 푸시·rebase 금지, merge 로 합친다. 비밀값(.env*, google-services.json, keystore, .p8)은 커밋하지 않는다.
 
+## GPT(Codex) 교차 검수 (대표 12/13 — 로컬 세션만)
+- 로컬 Claude Code(사무실 PC)에는 Codex 플러그인이 설치돼 있다. **코드를 바꾼 작업은 `main` 에 푸시하기 전에 `/codex:review` 를 1회 돌린다.** 결제·개인정보·권한(`src/lib/access.ts`) 변경이면 `/codex:adversarial-review` 로 돌린다.
+- 지적 사항을 고친 뒤 필요하면 1회 더(최대 2회). 남은 지적은 고치지 말고 LOCAL_LOG 에 적고 대표에게 한 줄로 보고한다.
+- 문서만 바꾼 커밋, 클라우드 세션(Codex 없음)은 이 단계를 건너뛰고 기록에 '검수 생략(문서만/클라우드)'이라고 적는다.
+- **push 관문(12/13 대표 승인)**: `.claude/settings.json` 훅(본체 `scripts/codex/`)이 로컬 `git push` 때 GPT 검수 기록(`.git/codex-review.log`)을 확인하고, 없으면 push 를 막는다. 검수를 실제로 돌린 뒤에만 `node scripts/codex/codex-mark.mjs "검수 요약 한 줄"` 로 기록한다(검수 없이 기록만 남기는 것 금지). 문서만 바뀐 push·클라우드 세션은 통과.
+- 리뷰 게이트(`--enable-review-gate`)는 켜지 않는다.
+
 ## 프로젝트 원칙
 - 사내 **자체** 업무·일정 서비스. Asana·Google Calendar 는 참고 대상. 직원은 우리 계정만으로 모든 핵심 기능을 쓴다.
 - Google Calendar 동기화는 선택 기능(기본 꺼짐, FEATURE_GOOGLE_SYNC=1). 핵심 기능이 이에 의존하면 안 된다.
