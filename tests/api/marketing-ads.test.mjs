@@ -7,7 +7,7 @@ import { createHmac } from 'node:crypto';
 import { BASE, bootstrap, resetDb, startServer, testDb } from '../helpers.mjs';
 
 const PORT = 3218;
-let srv, ctx, sql, fake, hits = [], gads403 = false, metaFail = false, noAdsRead = false, gSuspended = false;
+let srv, ctx, sql, fake, hits = [], gads403 = false, metaFail = false, noAdsRead = false, gSuspended = false, metaBal = null, metaName = null;
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
 before(async () => {
   fake = http.createServer(async (req, res) => {
@@ -39,6 +39,12 @@ before(async () => {
     if (metaFail && u.pathname.startsWith('/graph/act_998877/')) return send(400, { error: { message: 'Cannot call API for app meta-app on behalf of user fb-user-77', type: 'OAuthException', code: 200, fbtrace_id: 'x' } });
     if (u.pathname === '/graph/debug_token') return send(200, { data: { app_id: 'meta-app', is_valid: false, expires_at: 0, data_access_expires_at: 1765000000, scopes: ['ads_read'], granular_scopes: [{ scope: 'ads_read', target_ids: ['111', '998877'] }], error: { code: 190, subcode: 458, message: 'The user has not authorized application meta-app.' } } });
     if (u.pathname === '/graph/act_998877' && u.searchParams.get('fields') === 'account_status') return send(200, { account_status: 1 });
+    // 로컬 12/13: 잔액(선불 결제 수단·지출 한도) · 이름 없는 계정
+    if (u.pathname === '/graph/act_998877' && /spend_cap/.test(u.searchParams.get('fields') ?? '')) return metaBal ? send(200, metaBal) : send(404, { error: { message: 'nope' } });
+    if (u.pathname === '/graph/act_998877' && metaName === 'id-as-name') return u.searchParams.get('fields') === 'owner' ? send(200, { owner: '1295002849332219', id: 'act_998877' }) : send(200, { account_id: '998877', name: '998877', id: 'act_998877' });
+    if (u.pathname === '/graph/act_998877' && /business\{name\}/.test(u.searchParams.get('fields') ?? '')) return metaName === 'other-biz' ? send(400, { error: { message: '(#200) Requires business_management permission to manage the object', code: 200 } }) : metaName ? send(200, metaName) : send(404, { error: { message: 'nope' } });
+    if (u.pathname === '/graph/act_998877' && u.searchParams.get('fields') === 'owner' && metaName === 'other-biz') return send(200, { owner: '1295002849332219', id: 'act_998877' });
+    if (u.pathname === '/graph/act_998877' && u.searchParams.get('fields') === 'account_id,name' && metaName === 'other-biz') return send(200, { account_id: '998877', name: '' });
     if (u.pathname === '/graph/me/adaccounts') return send(200, { data: [{ account_id: '998877', name: '우리 메타 광고' }] });
     if (u.pathname === '/graph/act_998877/insights' && u.searchParams.get('level') === 'ad') return send(200, { data: [{ date_start: today, ad_id: '5501', ad_name: '가을 리드 영상 A', adset_name: '30대 여성', campaign_id: '55', campaign_name: '가을 리드', impressions: '2000', clicks: '40', spend: '30000', account_currency: 'KRW', actions: [{ action_type: 'lead', value: '3' }] }] });
     if (u.pathname === '/graph/act_998877/insights') return send(200, { data: [{ date_start: today, campaign_id: '55', campaign_name: '가을 리드', impressions: '2000', clicks: '40', spend: '30000', account_currency: 'KRW', actions: [{ action_type: 'lead', value: '3' }, { action_type: 'link_click', value: '40' }] }] });
@@ -173,6 +179,45 @@ test('Meta·Google OAuth 연결 → 계정 등록·성과', async () => {
   noAdsRead = false;
   assert.match(decodeURIComponent(cb2.headers.get('location')), /error=광고 읽기 권한\(ads_read\)을 허락하지 않아 연결하지 않았습니다/);
   assert.equal((await sql`select secret_enc from mkt_ad_accounts where id = ${meta.id}`)[0].secret_enc, secBefore, '기존 토큰 덮어쓰지 않음');
+  // 로컬 12/13: [다시 불러오기]가 잔액도 지금 읽음 — 선불 계정은 결제 수단의 사용 가능 잔액
+  const metaBalRow = async () => (await ctx.owner.ok('GET', '/api/marketing/ads/balances')).balances.find((b) => b.provider === 'meta');
+  metaBal = { currency: 'KRW', is_prepay_account: true, funding_source_details: { id: 'fs1', type: 20, display_string: '사용 가능한 잔액(₩98,000 KRW)' } };
+  let sy2 = await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
+  assert.equal(sy2.balances.failed.filter((f) => f.label === meta.label).length, 0, JSON.stringify(sy2.balances)); // 가짜 네이버는 비즈머니가 없어 그 줄만 실패
+  let mb = await metaBalRow();
+  assert.equal(mb.balance, 98000, JSON.stringify(mb)); assert.equal(mb.source, 'api'); assert.equal(mb.stale, false); assert.equal(mb.note, null);
+  // 후불·지출 한도 없음 = 못 읽음 → 까닭을 잔액 줄과 결과에 남김(값은 그대로)
+  metaBal = { currency: 'KRW', is_prepay_account: false, amount_spent: '30000' };
+  sy2 = await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
+  assert.match(sy2.balances.failed.map((f) => f.reason).join(), /지출 한도가 없어/);
+  mb = await metaBalRow(); assert.equal(mb.balance, 98000); assert.match(mb.note, /지출 한도가 없어/);
+  metaBal = { currency: 'KRW', spend_cap: '200000', amount_spent: '30000' };
+  await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
+  mb = await metaBalRow(); assert.equal(mb.balance, 170000, '지출 한도 − 지출'); assert.equal(mb.note, null, '읽으면 까닭 지움');
+  metaBal = null;
+  // 이름 없이 번호만 보이던 계정: 동기화 때 이름을 채움(소유 비즈니스) — 사람이 바꾼 이름은 그대로
+  await sql`update mkt_ad_accounts set label = external_id where id = ${meta.id}`;
+  metaName = { id: 'act_998877', name: '', business: { id: 'b1', name: '다짐 비즈니스' } };
+  await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
+  assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '이름 없는 광고 계정 · 다짐 비즈니스 998877');
+  metaName = { id: 'act_998877', name: '바뀐 이름' };
+  await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
+  assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '바뀐 이름', '우리가 붙인 기본 이름은 메타에 이름이 생기면 바뀜');
+  await sql`update mkt_ad_accounts set label = '우리 메타' where id = ${meta.id}`;
+  metaName = { id: 'act_998877', name: '또 바뀐 이름' };
+  await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
+  assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '우리 메타', '사람이 붙인 이름은 그대로');
+  // 로컬 12/13 3차: 이름 안 지은 계정은 Meta 가 이름 칸에 번호를 줌 → 번호는 이름 없음으로 보고 소유 비즈니스 번호로 채움
+  await sql`update mkt_ad_accounts set label = external_id where id = ${meta.id}`;
+  metaName = 'id-as-name';
+  await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
+  assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '이름 없는 광고 계정 · 비즈니스 1295002849332219 998877');
+  // 로컬 12/13 2차: 다른 비즈니스 소유 계정 — 비즈니스 이름을 못 읽어도(권한 없음) 소유 비즈니스 번호로 이름을 채움
+  await sql`update mkt_ad_accounts set label = external_id where id = ${meta.id}`;
+  metaName = 'other-biz';
+  await ctx.owner.ok('POST', '/api/marketing/ads/sync', {});
+  assert.equal((await sql`select label from mkt_ad_accounts where id = ${meta.id}`)[0].label, '이름 없는 광고 계정 · 비즈니스 1295002849332219 998877');
+  metaName = null;
   // 연결 끊기 = 성과도 삭제
   await ctx.owner.ok('DELETE', `/api/marketing/ads/accounts/${meta.id}`);
   assert.equal((await sql`select count(*)::int n from mkt_ad_stats where account_id = ${meta.id}`)[0].n, 0);

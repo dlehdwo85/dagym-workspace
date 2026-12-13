@@ -269,6 +269,7 @@ export async function syncAccount(a: Acc, days = daysBack(7)) {
     if (a.provider === 'naver') try { settings = (await (await import('./adSettingsLog')).recordNaverSettings(a, camps, snap)).wrote; } catch (e) { await logError('ads.settings_log', e).catch(() => {}); }
     await sql`update mkt_ad_accounts set status = 'active', last_sync_at = now(), last_ok_at = now(), last_error = null where id = ${a.id}`;
     // 대표 12/13(로컬: 구글 광고 '하이링크' 계정이 11/17부터 신원 확인 미완료로 일시중지인데 '연결됨'으로만 보임): 매체 쪽 계정 상태를 따로 읽음 — 못 읽으면 그대로
+    if (a.provider === 'meta') await fixMetaLabel(a, sec).catch(() => {}); // 로컬 12/13: 번호만 보이던 계정 이름 채우기
     const ps = await platformStatusOf(a, sec).catch(() => undefined);
     if (ps !== undefined) await sql`update mkt_ad_accounts set platform_status = ${ps}, platform_status_at = now() where id = ${a.id}`;
     return { id: a.id, rows: rows.length, items, ...(settings !== null ? { settings } : {}), ...(itemError ? { itemError } : {}) };
@@ -304,19 +305,54 @@ export const PLATFORM_STATUS_LABEL: Record<string, string> = {
   unpaid: '결제 문제로 광고가 멈춤 — 매체 광고 화면 › 결제에서 확인해 주세요',
   review: '매체가 계정을 검토 중입니다 — 끝날 때까지 광고가 나가지 않을 수 있습니다',
 };
-/** #411: 매체 잔액 읽기 — 네이버 비즈머니(GET /billing/bizmoney), Meta 는 지출 상한(spend_cap)이 있을 때 상한−지출, 구글은 API 로 선불 잔액을 읽을 수 없어 null(직접 입력) */
-export async function readBalance(a: Acc): Promise<{ balance: number; currency: string } | null> {
+/** Meta 광고 계정 이름: 이름 → (없으면) '이름 없는 광고 계정 · 비즈니스 이름' → '이름 없는 광고 계정' — 끝에 번호.
+ *  로컬 12/13 3차: 이름을 안 지은 계정은 Meta 가 이름 칸에 계정 번호를 그대로 줌 — 번호(act_ 포함)와 같은 이름은 이름 없음으로 봄 */
+// 우리가 붙인 '이름 없는 …' 기본 이름도 이름 없음으로 봄(다음 읽기 때 메타 이름이 생기면 바뀜)
+const realName = (name: unknown, id: string) => { const n = String(name ?? '').trim(); return n && n !== id && n !== `act_${id}` && !n.startsWith('이름 없는 ') ? n : ''; };
+export function metaAccName(a: { account_id?: unknown; name?: unknown; business?: { name?: unknown } | null }) {
+  const id = String(a.account_id ?? ''); const n = realName(a.name, id); const biz = String(a.business?.name ?? '').trim();
+  return n || (biz ? `이름 없는 광고 계정 · ${biz} ${id}` : `이름 없는 광고 계정 ${id}`); // 대표 12/13: 소유를 추측하는 말은 쓰지 않음(대표 비즈니스 계정이었음)
+}
+/** 이름이 비었거나 번호뿐인 Meta 계정 줄만 이름을 다시 읽어 채움(사람이 바꾼 이름은 그대로) */
+async function fixMetaLabel(a: Acc, sec: any) {
+  const id = a.external_id;
+  const [cur] = await db()<{ label: string }[]>`select label from mkt_ad_accounts where id = ${a.id}`;
+  if (!cur || realName(cur.label, id)) return;
+  // 로컬 12/13 2차: 다른 비즈니스 소유 계정은 business{name} 을 읽을 권한이 없어 요청 전체가 실패할 수 있음 → 이름만 다시.
+  // 이름·비즈니스 이름이 없으면 소유 비즈니스 번호(owner)를 따로 읽고, 다 실패해도 '이름 없는 계정' 표시는 남김
+  const tk = String(sec.token ?? '');
+  const read = (fields: string) => getJson(`${GRAPH()}/act_${id}?${new URLSearchParams({ fields, access_token: tk })}`).catch(() => null);
+  const r: any = (await read('account_id,name,business{name}')) ?? (await read('account_id,name')) ?? {};
+  let label = metaAccName({ ...r, account_id: id });
+  if (!realName(r.name, id) && !String(r.business?.name ?? '').trim()) {
+    const o: any = await read('owner'); const owner = String(o?.owner ?? '').trim();
+    if (owner && owner !== id) label = `이름 없는 광고 계정 · 비즈니스 ${owner} ${id}`;
+  }
+  await db()`update mkt_ad_accounts set label = ${label.slice(0, 60)} where id = ${a.id} and (label in ('', external_id, 'act_' || external_id) or label like '이름 없는 %')`;
+}
+/** #411: 매체 잔액 읽기 — 네이버 비즈머니(GET /billing/bizmoney), Meta 는 선불 계정이면 결제 수단의 사용 가능 잔액, 아니면 지출 상한(spend_cap)이 있을 때 상한−지출,
+ *  구글은 API 로 선불 잔액을 읽을 수 없어 null(직접 입력). 로컬 12/13: 못 읽으면 까닭(reason)을 돌려줘 잔액 줄에 남김 — 조용히 옛 값만 남지 않게 */
+export type BalanceRead = { balance: number; currency: string } | { reason: string } | null;
+/** Meta 선불 잔액: funding_source_details.display_string(예: "Available Balance (₩150,000 KRW)", "사용 가능한 잔액(₩150,000 KRW)")의 마지막 금액 */
+export function metaPrepaidAmount(display: string): number | null {
+  const nums = String(display ?? '').match(/\d[\d,]*(?:\.\d+)?/g); if (!nums?.length) return null;
+  const v = Number(nums[nums.length - 1].replace(/,/g, '')); return Number.isFinite(v) ? v : null;
+}
+export async function readBalance(a: Acc): Promise<BalanceRead> {
   const sec = a.secret_enc ? JSON.parse(decrypt(a.secret_enc)) : {};
   if (a.provider === 'naver') {
     const r: any = await naver('/billing/bizmoney', sec, a.external_id);
     const v = Number(r?.bizmoney ?? r?.totalBizmoney ?? r?.balance ?? NaN);
-    return Number.isFinite(v) ? { balance: v, currency: 'KRW' } : null;
+    return Number.isFinite(v) ? { balance: v, currency: 'KRW' } : { reason: '네이버가 비즈머니 값을 주지 않았습니다' };
   }
   if (a.provider === 'meta') {
-    const r: any = await getJson(`${GRAPH()}/act_${a.external_id}?${new URLSearchParams({ fields: 'spend_cap,amount_spent,currency', access_token: String(sec.token ?? '') })}`);
-    const cap = Number(r?.spend_cap ?? 0), spent = Number(r?.amount_spent ?? 0); if (!cap) return null;
+    const r: any = await getJson(`${GRAPH()}/act_${a.external_id}?${new URLSearchParams({ fields: 'spend_cap,amount_spent,currency,is_prepay_account,funding_source_details', access_token: String(sec.token ?? '') })}`);
     const cur = String(r?.currency ?? 'KRW'); const div = cur === 'KRW' || cur === 'JPY' ? 1 : 100; // Meta 는 소수 통화를 센트 단위로
-    return { balance: Math.max(0, (cap - spent) / div), currency: cur };
+    const fs = r?.funding_source_details;
+    if (r?.is_prepay_account && fs?.display_string) { const v = metaPrepaidAmount(fs.display_string); if (v !== null) return { balance: v, currency: cur }; }
+    const cap = Number(r?.spend_cap ?? 0), spent = Number(r?.amount_spent ?? 0);
+    if (cap) return { balance: Math.max(0, (cap - spent) / div), currency: cur };
+    return { reason: r?.is_prepay_account ? 'Meta 가 선불 잔액을 알려 주지 않았습니다 — 광고 관리자 › 결제에서 확인해 직접 입력해 주세요' : '후불(카드) 계정이고 지출 한도가 없어 Meta 에서 잔액을 읽을 수 없습니다 — 계정 지출 한도를 정하거나 직접 입력해 주세요' };
   }
   return null;
 }
@@ -325,15 +361,19 @@ export async function syncBalances(tenant: string, force = false) {
   const sql = db();
   const accs = await sql<(Acc & { label: string; last_balance_at: string | null; guard: boolean | null })[]>`select a.id, a.tenant, a.provider, a.external_id, a.secret_enc, a.label, b.checked_at as last_balance_at, b.guard
     from mkt_ad_accounts a left join mkt_ad_balances b on b.account_id = a.id where a.tenant = ${tenant} and a.status <> 'disconnected'`;
-  let read = 0;
+  let read = 0; const failed: { label: string; reason: string }[] = [];
   for (const a of accs) {
     if (!force && a.last_balance_at && Date.now() - new Date(a.last_balance_at).getTime() < (a.guard ? 1 : 6) * 3600e3) continue; // 402차 #1028: 끊김 방지를 켠 계정은 1시간마다(나머지는 6시간)
-    const r = await readBalance(a).catch(() => null); if (!r) continue;
+    const r: BalanceRead = await readBalance(a).catch((e: any) => ({ reason: `매체에서 잔액을 읽지 못함 — ${String(e?.message ?? e).slice(0, 160)}` }));
+    if (!r) continue;
+    if ('reason' in r) { // 로컬 12/13: 못 읽은 까닭을 그 계정의 잔액 줄에 남김(값·확인 시각은 그대로 = '오래된 값')
+      await sql`update mkt_ad_balances set note = ${r.reason} where account_id = ${a.id} and source = 'api'`; failed.push({ label: a.label, reason: r.reason }); continue;
+    }
     await sql`insert into mkt_ad_balances (tenant, provider, label, account_id, balance_krw, currency, source, checked_at) values (${tenant}, ${a.provider}, ${a.label}, ${a.id}, ${r.balance}, ${r.currency}, 'api', now())
-      on conflict (tenant, provider, label) do update set account_id = excluded.account_id, balance_krw = excluded.balance_krw, currency = excluded.currency, source = 'api', checked_at = now()`;
+      on conflict (tenant, provider, label) do update set account_id = excluded.account_id, balance_krw = excluded.balance_krw, currency = excluded.currency, source = 'api', checked_at = now(), note = null`;
     read++;
   }
-  return { read };
+  return { read, failed };
 }
 /** tick: 오늘(서울) 아직 안 읽은 계정 5개씩 */
 export async function adsSyncDue() {
@@ -493,8 +533,14 @@ export async function syncNow(u: SessionUser) {
   await assertSpace(u, 'marketing'); adminOnly(u);
   const accs = await db()<Acc[]>`select id, tenant, provider, external_id, secret_enc from mkt_ad_accounts where tenant = ${tenantOf(u)} and status <> 'disconnected' order by last_sync_at nulls first limit 10`;
   const out = [];
-  for (const a of accs) out.push(await syncAccount(a));
-  return { results: out };
+  for (const a of accs) {
+    // 로컬 12/13 3차: 성과 읽기가 실패하는 계정도 이름은 채움(syncAccount 안의 채우기는 성공한 뒤에만 돎)
+    if (a.provider === 'meta' && a.secret_enc) await fixMetaLabel(a, JSON.parse(decrypt(a.secret_enc))).catch(() => {});
+    out.push(await syncAccount(a));
+  }
+  // 로컬 12/13: [다시 불러오기]가 성과만 읽고 잔액은 6시간 주기라 '오래된 값'이 그대로였음 — 누르면 잔액도 지금 읽음
+  const balances = await syncBalances(tenantOf(u), true).catch((e: any) => ({ read: 0, failed: [{ label: '', reason: String(e?.message ?? e).slice(0, 160) }] }));
+  return { results: out, balances };
 }
 
 // ---------------- OAuth(Meta·Google) ----------------
@@ -527,8 +573,10 @@ export async function oauthCallback(u: SessionUser, p: string, code: string, sta
       const perms = await getJson(`${GRAPH()}/me/permissions?${new URLSearchParams({ access_token: token })}`);
       const granted = new Set((perms?.data ?? []).filter((x: any) => x?.status === 'granted').map((x: any) => String(x.permission)));
       if (!granted.has('ads_read')) throw badRequest('광고 읽기 권한(ads_read)을 허락하지 않아 연결하지 않았습니다 — 다시 연결하면서 광고 계정을 고르고 광고 읽기까지 허락해 주세요(기존 연결은 그대로)');
-      const accs = await getJson(`${GRAPH()}/me/adaccounts?${new URLSearchParams({ fields: 'account_id,name', limit: '50', access_token: token })}`);
-      for (const a of accs?.data ?? []) found.push({ id: String(a.account_id), name: String(a.name ?? a.account_id), secret: { token } });
+      // 로컬 12/13: 이름이 빈 계정(개인 광고 계정 등)은 번호만 보였음 — 소유 비즈니스 이름을 붙이고, 그것도 없으면 '이름 없는 계정'
+      const list = (fields: string) => getJson(`${GRAPH()}/me/adaccounts?${new URLSearchParams({ fields, limit: '50', access_token: token })}`);
+      const accs = await list('account_id,name,business{name}').catch(() => list('account_id,name')); // 비즈니스 이름을 못 읽는 계정이 섞여도 연결은 되게
+      for (const a of accs?.data ?? []) found.push({ id: String(a.account_id), name: metaAccName(a), secret: { token } });
     } else {
       const tok = await getJson(G_TOKEN(), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: callback('google'), client_id: process.env.GOOGLE_ADS_CLIENT_ID!, client_secret: process.env.GOOGLE_ADS_CLIENT_SECRET! }) });
@@ -541,7 +589,8 @@ export async function oauthCallback(u: SessionUser, p: string, code: string, sta
   const ids: string[] = [];
   for (const f of found.slice(0, 30)) {
     const [a] = await sql<Acc[]>`insert into mkt_ad_accounts (tenant, provider, external_id, label, secret_enc, created_by) values (${tenantOf(u)}, ${p}, ${f.id}, ${f.name.slice(0, 60)}, ${encrypt(JSON.stringify(f.secret))}, ${u.id})
-      on conflict (tenant, provider, external_id) do update set secret_enc = excluded.secret_enc, status = 'active', last_error = null returning id, tenant, provider, external_id, secret_enc`;
+      on conflict (tenant, provider, external_id) do update set secret_enc = excluded.secret_enc, status = 'active', last_error = null,
+        label = case when mkt_ad_accounts.label in ('', mkt_ad_accounts.external_id) then excluded.label else mkt_ad_accounts.label end returning id, tenant, provider, external_id, secret_enc`;
     ids.push(a.id);
     await syncAccount(a);
   }
