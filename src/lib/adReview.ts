@@ -748,7 +748,35 @@ export async function runReviewNow(u: SessionUser, i: z.infer<typeof reviewRun>)
   return runReview(tenantOf(u), i.period, { actorId: u.id });
 }
 
-/** #242 (가) 제안의 '지금 값'과 실제 지금 값이 다르면 그 설명(같으면 null). 네이버는 읽기만 · 읽지 못하면 확인 건너뜀(바꾸는 길이 다시 실패를 알림) */
+const liveUnread = () => new HttpError(503, 'live_unavailable', '네이버에서 지금 값을 읽지 못해 적용하지 않았습니다 — 잠시 뒤 다시 [적용]을 눌러 주세요');
+/** 네이버 지금 입찰가(그룹 전부, 10개씩 나눠 읽음) — 네이버 캠페인이 아니면 null, 읽기 실패·값 없음은 503 */
+async function liveGroupBids(t: string, planId: string, gids: string[]) {
+  const { liveNaverValues } = await import('./adOps');
+  const now = new Map<string, number>();
+  for (let k = 0; k < gids.length; k += 10) {
+    const r = await liveNaverValues(t, planId, gids.slice(k, k + 10)).catch(() => { throw liveUnread(); });
+    if (!r) return null;
+    for (const [g, v] of Object.entries(r.bids)) now.set(g, Number(v));
+  }
+  if (gids.some((g) => !Number.isFinite(now.get(g)))) throw liveUnread();
+  return now;
+}
+/** 12/14 소급 검수: 그룹 입찰가 적용이 어느 한 그룹이라도 올리는지 — 평균(cur)이 아니라 그룹마다 비교.
+ *  live = 네이버에서 지금 값을 읽어 비교(관리자가 아닐 때 — 사람이 네이버에서 내린 값보다 올리지 못하게), 아니면 가져온 그룹의 저장 값(광고 집행 actGroups 와 같은 기준). 값을 모르는 그룹은 오르는 것으로 봄 */
+async function groupBidUp(t: string, planId: string, bids: Record<string, number> | null, ids: string[], value: number | null, cur: number | null, live: boolean) {
+  const clamp = (v: number) => Math.min(100000, Math.max(70, r10(v)));
+  const plan: [string, number][] = bids ? Object.entries(bids).map(([g, v]) => [g, clamp(Number(v))])
+    : ids.map((g) => [g, clamp(value ?? (cur == null ? NaN : Math.max(70, r10(cur * 0.8))))]);
+  let now = live ? await liveGroupBids(t, planId, plan.map(([g]) => g)) : null;
+  if (!now) {
+    now = new Map<string, number>();
+    const [p] = await db()<{ groups: { id: string; bidAmt?: number }[] | null }[]>`select external->'adgroups' as groups from mkt_ad_plans where id = ${planId} and tenant = ${t}`;
+    for (const g of Array.isArray(p?.groups) ? p.groups : []) now.set(String(g.id), Number(g.bidAmt));
+  }
+  return plan.some(([g, v]) => { const n = now.get(g); return n == null || !Number.isFinite(n) || !Number.isFinite(v) || v > n; });
+}
+
+/** #242 (가) 제안의 '지금 값'과 실제 지금 값이 다르면 그 설명(같으면 null). 네이버는 읽기만 · 12/14: 읽지 못하면 503 으로 멈춤(건너뛰지 않음) */
 async function valueChanged(t: string, s: any, target: Target, cur: number | null, groupIds: string[], base: Record<string, number> | null) {
   if (target === 'brand_plan') {
     if (cur == null || !s.brand_id) return null;
@@ -760,17 +788,30 @@ async function valueChanged(t: string, s: any, target: Target, cur: number | nul
   const want = target === 'group_bid' ? (base ?? (groupIds.length === 1 && cur != null ? { [groupIds[0]]: cur } : {})) : {};
   if (target === 'budget' && cur == null) return null;
   if (target === 'group_bid' && !Object.keys(want).length) return null;
-  const live = await (await import('./adOps')).liveNaverValues(t, s.plan_id, Object.keys(want)).catch(() => null);
+  // 12/14 소급 검수: 읽지 못하면 확인을 건너뛰지 않고 멈춤 — 사람이 그사이 값을 바꿨으면 줄이는 제안이 올리는 변경이 될 수 있음
+  if (target === 'budget') {
+    const live = await (await import('./adOps')).liveNaverValues(t, s.plan_id, []).catch(() => { throw liveUnread(); });
+    if (!live) return null; // 네이버 캠페인이 아님(확인할 값 없음)
+    return live.dailyBudget !== cur ? `하루 예산 ${won(cur!)} → 지금 ${won(live.dailyBudget)}` : null;
+  }
+  const live = await liveGroupBids(t, s.plan_id, Object.keys(want));
   if (!live) return null;
-  if (target === 'budget') return live.dailyBudget !== cur ? `하루 예산 ${won(cur!)} → 지금 ${won(live.dailyBudget)}` : null;
-  const diff = Object.entries(want).filter(([g, v]) => live.bids[g] != null && live.bids[g] !== v).map(([g, v]) => `입찰가 ${won(v)} → 지금 ${won(live.bids[g])}`);
+  const diff = Object.entries(want).filter(([g, v]) => live.get(g) !== v).map(([g, v]) => `입찰가 ${won(v)} → 지금 ${won(live.get(g)!)}`);
   return diff.length ? diff.join(', ') : null;
 }
 
-/** [적용]·[보류]·[거절(사유)] — 적용은 광고 집행 길(actPlan) 또는 사업 월 계획(setWatch)으로만 */
+/** [적용]·[보류]·[거절(사유)] — 적용은 광고 집행 길(actPlan) 또는 사업 월 계획(setWatch)으로만.
+ *  12/14 소급 검수: 같은 제안을 두 번 눌러도(두 창·두 사람) 한 번만 처리 — 제안마다 잠그고 잠근 뒤 상태를 다시 읽음 */
 export async function decideSuggestion(u: SessionUser, id: string, i: z.infer<typeof decideInput>) {
   await assertSpace(u, 'marketing'); await adsOnly(u);
-  if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw notFound();
+  id = id.toLowerCase(); // 대·소문자가 다른 같은 id 로 다른 잠금을 잡지 않게
+  const L = await import('./later');
+  const r = await L.withLock(`adSuggestion:${id}`, () => decideLocked(u, id, i));
+  if (L.isBusy(r)) throw new HttpError(409, 'busy', '이 제안을 지금 처리하는 중입니다 — 잠시 뒤 새로 고쳐 확인해 주세요');
+  return r;
+}
+async function decideLocked(u: SessionUser, id: string, i: z.infer<typeof decideInput>) {
   const t = tenantOf(u); const sql = db();
   const [s] = await sql<any[]>`select g.*, g.current_value::float8 as cur, g.proposed_value::float8 as prop, p.kind as plan_kind, p.status as plan_status from mkt_ad_suggestions g left join mkt_ad_plans p on p.id = g.plan_id where g.id = ${id} and g.tenant = ${t}`;
   if (!s) throw notFound('제안을 찾을 수 없습니다');
@@ -792,7 +833,9 @@ export async function decideSuggestion(u: SessionUser, id: string, i: z.infer<ty
   let value: number | null = s.prop == null ? null : Number(s.prop);
   if (i.value != null && ['budget', 'group_bid', 'brand_plan'].includes(target)) value = i.value; // 화면에서 값을 고쳐 적용(같은 범위 검사)
   const cur = s.cur == null ? null : Number(s.cur);
-  const moneyUp = target === 'enable' || (value != null && cur != null && value > cur && !(target === 'budget' && cur === 0)) || (!!pick?.moneyUp && i.value == null);
+  // 12/14 소급 검수: 그룹 입찰가는 평균(cur)이 아니라 그룹마다 지금 값과 비교 — 한 값으로 여러 그룹을 바꾸면 낮던 그룹은 오를 수 있음
+  const groupUp = target === 'group_bid' && s.plan_id ? await groupBidUp(t, s.plan_id, bids, Array.isArray(s.target_ids) ? s.target_ids : [], value, cur, !isAdmin(u)) : false;
+  const moneyUp = target === 'enable' || groupUp || (value != null && cur != null && value > cur && !(target === 'budget' && cur === 0)) || (!!pick?.moneyUp && i.value == null);
   if (moneyUp && !isAdmin(u)) throw forbidden('돈이 늘어나는 제안은 대표·관리자가 적용합니다');
   // #242 (가) [적용] 직전 지금 값 확인 — 제안을 만든 뒤 사람이 바꿨으면(값이 다름) 바꾸지 않고 멈춤 · 이 제안은 '지난 제안'으로
   const changed = await valueChanged(t, s, target, cur, bids ? Object.keys(bids) : Array.isArray(s.target_ids) ? s.target_ids : [], pick?.base ?? null);
