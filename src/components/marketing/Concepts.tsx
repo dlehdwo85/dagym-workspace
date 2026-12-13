@@ -15,7 +15,7 @@ export type ConceptSet = { id: string; brand_id: string | null; brand: string | 
   status: 'pending' | 'decided' | 'rejected'; source: 'ai' | 'template'; version: number; revision_note: string | null; decision_note: string | null; created_by: string | null; created_by_name: string | null;
   decided_by_name: string | null; decided_at: string | null; created_at: string; briefs: { conceptId: string; briefId: string; status: string }[] };
 type View = { sets: ConceptSet[]; brands: { id: string; name: string }[]; canDecide: boolean; userId: string; maxRevisions: number; aiEnabled: boolean };
-const C = '#7C3AED';
+const C = '#1F3A5F';
 const SET_STATUS: Record<string, [string, string]> = { pending: ['채택 대기', 'bg-orange-50 text-orange-800'], decided: ['채택함', 'bg-emerald-50 text-emerald-800'], rejected: ['반려', 'bg-slate-100 text-ink-2'] };
 const FORMAT: Record<string, string> = { video: '15초 세로 영상', image: '이미지 4:5' };
 const MAX_PICK = 4;

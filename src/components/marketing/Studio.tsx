@@ -13,7 +13,7 @@ import { MODE_HINT, ModeChip, ModeToggle, type Mode } from './ModeToggle';
  * 대표 10/20 19:00 제작의뢰실: 의뢰 폼(브랜드·채널/종류·목적·핵심 메시지·참고·톤·수량·마감) → AI 30년차 마케터 프롬프트(영문 + 한글 요약 + 참고 사진 + 자막) → [수정]/[생성]
  * → 생성(Higgsfield 연동 전엔 제작 요청 카드로 로컬 도우미에) → 승인 대기. 월 운영 목표 주간 달력에서 오면(?brand=&message=&kind=) 의뢰가 미리 채워짐.
  */
-const C = '#7C3AED';
+const C = '#1F3A5F';
 /** #534 프롬프트 검사(필수 칸 8개): 점수 · 칸별 ✓/✗ · 처음 점수와 보강한 칸(AI 가 쓴 칸 또는 기본값) */
 type PCheck = { score: number; before: number; items: { key: string; label: string; ok: boolean; note?: string }[]; fixed: string[]; by: 'ai' | 'default' | null };
 const ITEM_SHORT: Record<string, string> = { scene: '장면', korean: '한국인·한국 배경', camera: '카메라', light: '빛·키트 색', composition: '구도', props: '소품', negative: '금지', refs: '참고 사진' };

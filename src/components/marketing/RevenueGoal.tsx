@@ -8,7 +8,7 @@ import { Button, cx, inputCls, toast } from '@/components/ui';
 export type RevenueOption = { key: string; label: string; target: number; rationale: string };
 export type Revenue = { month: string; target: number | null; note: string | null; suggest?: { at: string; source: string; options: RevenueOption[]; summary: string } | null; actual: number; contracts: { amount: number; n: number }; workin: { amount: number; n: number } | null; rate: number | null };
 const won = (n: number) => `${Math.round(n).toLocaleString('ko-KR')}원`;
-export function RevenueGoal({ color = '#7C3AED', canEdit, month }: { color?: string; canEdit: boolean; month?: string }) {
+export function RevenueGoal({ color = '#1F3A5F', canEdit, month }: { color?: string; canEdit: boolean; month?: string }) {
   const { data, error, reload } = useApi<Revenue>(`/api/marketing/ops/revenue${month ? `?month=${month}` : ''}`, [month]);
   const [edit, setEdit] = useState(false); const [v, setV] = useState(''); const [busy, setBusy] = useState(false); const [showSuggest, setShowSuggest] = useState(false);
   if (error || !data) return null;

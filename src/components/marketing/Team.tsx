@@ -21,7 +21,7 @@ type Idea = { id: string; brand_id: string; brand_name: string; day: string; tit
 type View = { roles: RoleView[]; ideas: Idea[]; today: string; brands: { id: string; name: string; planned: boolean }[]; guideBrands?: { id: string; name: string; test: boolean }[]; formats: Record<string, string>; basis: Record<string, string>; canDecide: boolean; aiEnabled: boolean;
   guides: Record<string, string>; guideMax: number }; // 187차 ④ 디자인 지침 {common, <brandId>}
 
-const C = '#7C3AED';
+const C = '#1F3A5F';
 const ICON: Record<Role, LucideIcon> = { planner: Lightbulb, designer: Palette, researcher: Search, adsetter: Rocket, budget: Wallet, responder: Headset, reporter: BarChart3 };
 const MEM_KIND: Record<Mem['kind'], [string, string]> = { adopt: ['채택', 'bg-emerald-50 text-emerald-800'], reject: ['반려', 'bg-red-50 text-red-700'], edit: ['수정 요청', 'bg-amber-50 text-amber-800'], note: ['대표 메모', 'bg-brand-50 text-brand-800'] };
 const REC_DOT: Record<string, string> = { done: 'bg-emerald-500', working: 'bg-blue-500', skipped: 'bg-slate-300', error: 'bg-red-500' };

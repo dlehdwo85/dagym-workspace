@@ -16,7 +16,7 @@ import { ApproveRow, CH_DOT, CH_STATE, ChannelSetup, ConnectButton, type HomeCh 
 import { channelLabel, whenLabel, type CardContent } from './ApprovalCard';
 import { MktStart, MktStartNext, type StartRes, type StartTrial } from './MktStart';
 
-const C = '#7C3AED';
+const C = '#1F3A5F';
 /** 대표(10/20 오후): 홈 맨 위 입력창 문구는 'AI 비서' — 이름을 붙이는 안은 검토 중이라 라벨 하나만 바꾸면 되게 */
 export const HOME_AI_LABEL = 'AI 마케터'; // 대표 10/21 12:20: 마케팅 = AI 마케터
 const CH_COLOR: Record<string, string> = { instagram: '#DB2777', facebook: '#2563EB', threads: '#111827', blog: '#16A34A', youtube: '#DC2626', naver_place: '#059669', other: '#64748B' };
@@ -209,7 +209,7 @@ export function MarketingHome() {
         {/* 디자인 검수 12/13: 날짜 글자가 SVG 안에서 5px 로 줄어 안 보임 → 그래프는 칸 폭에 맞춰 늘리고 날짜는 아래 HTML 11px(막대 7칸과 같은 7열) */}
         <svg viewBox="0 0 140 41" preserveAspectRatio="none" className="mt-2 h-14 w-full" role="img" aria-label="최근 7일 광고비·문의" data-testid="mkt-perf-chart">
           {data.perf.map((p, i) => <rect key={p.day} x={i * 20 + 4} y={40 - (p.cost / maxCost) * 30} width={12} height={(p.cost / maxCost) * 30} rx={1} fill="#C4B5FD" />)}
-          <polyline points={data.perf.map((p, i) => `${i * 20 + 10},${40 - (p.calls / maxCalls) * 30}`).join(' ')} fill="none" stroke="#7C3AED" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+          <polyline points={data.perf.map((p, i) => `${i * 20 + 10},${40 - (p.calls / maxCalls) * 30}`).join(' ')} fill="none" stroke="#1F3A5F" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
         </svg>
         <div className="mt-0.5 grid grid-cols-7 text-center text-[11px] tabular-nums text-ink-3" aria-hidden>{data.perf.map((p) => <span key={p.day}>{dayShort(p.day)}</span>)}</div>
       </div>

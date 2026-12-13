@@ -14,7 +14,7 @@ import { AdRefBox } from './AdRefs';
  * ② 광고 예산: 채널별 월 계획 초안 → 대표 승인 → 집행(연결된 네이버 캠페인 하루 예산, 나머지는 안내) · 소진율 80% 넘으면 '충전 필요' 알림(충전은 대표가 매체 사이트에서).
  * ③ 월 매출 목표 vs 실적 막대(RevenueGoal) + CAC·ROI 는 월간 보고.
  */
-const C = '#7C3AED';
+const C = '#1F3A5F';
 export type Proposal = { id: string; kind: string; title: string; summary: string; same?: number; body: { items: { title: string; detail: string; expected?: string; cost?: string }[]; rationale: string; numbers?: any; link?: string; signal?: string }; status: string; source: string; version?: number; revision_note?: string | null; decision_note: string | null; decided_by_name: string | null; decided_at: string | null; executed: any; created_at: string };
 export type BrandRow = { brandId: string; name: string; share: number; monthly: number; priority: number | null; note: string; plans: number; needsPlan: boolean };
 type Budget = { id: string; month: string; status: string; version?: number; revision_note?: string | null; reject_note?: string | null; brand_plan?: BrandRow[]; total_source?: string | null; plan: { provider: string; label: string; monthly: number; daily: number; note: string; connected: boolean; charge: string | null; used: number; rate: number | null }[]; total: number; rationale: string | null; source: string; executed: any[] | null; approved_by_name: string | null; approved_at: string | null };

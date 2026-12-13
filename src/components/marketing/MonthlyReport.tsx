@@ -6,7 +6,7 @@ import { useApi } from '@/components/client';
 import { Button, ErrorBox, Skeleton } from '@/components/ui';
 import { CHANNELS } from './Marketing';
 
-const C = '#7C3AED';
+const C = '#1F3A5F';
 const PROVIDER: Record<string, string> = { naver: '네이버', google: 'Google', meta: 'Meta' };
 const LEDGER: Record<string, string> = { text: '원고', generate_image: '이미지', generate_video: '영상', regen_image: '이미지 재생성', regen_video: '영상 재생성', adjust: '조정' };
 const usd = (v: number) => (v > 0 && v < 1 ? String(Math.round(v * 10000) / 10000) : (Math.round(v * 100) / 100).toFixed(2));

@@ -22,7 +22,7 @@ import { MODE_HINT, ModeChip, ModeToggle, asMode, type Mode } from './ModeToggle
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 
-const C = '#7C3AED';
+const C = '#1F3A5F';
 const KIND: Record<string, string> = { feed: '피드', blog: '블로그', reels: '릴스', shorts: '쇼츠', story: '스토리', video: '생성 영상', photo: '사진 게시물' }; // 요청 C §3-1: 피드 = 카드뉴스 3~5장 · 사진 1장짜리는 '사진 게시물'
 const CROSS: Record<string, string> = { facebook: '페이스북', instagram: '인스타그램', threads: '스레드' };
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];

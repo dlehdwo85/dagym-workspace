@@ -4,7 +4,7 @@ import { api, useApi } from '@/components/client';
 import { Button, ErrorBox, Skeleton, cx, toast } from '@/components/ui';
 import { DropZone } from '@/components/upload';
 
-const C = '#7C3AED';
+const C = '#1F3A5F';
 /** 운영실 키 → 이름 · 워크인에서 보여 줄 자리(매핑 제안 — docs/research/OPS_DATA_MAPPING.md) */
 const KEY_INFO: Record<string, [string, string]> = {
   'mkt:posts:v1': ['게시물', '콘텐츠 캘린더(게시됨 기록)'],

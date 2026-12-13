@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useApi } from '@/components/client';
 import { Button, ErrorBox, Skeleton, cx, toast } from '@/components/ui';
 
-const C = '#7C3AED';
+const C = '#1F3A5F';
 type W = { from: string; to: string; visits: number | null; cta: number | null; posts: number; adCost: number; clicks: number; inquiries: number };
 type Row = { brandId: string | null; name: string; color: string; sites: string[]; connected: boolean; weeks: W[] };
 type Data = { weeks: { from: string; to: string }[]; rows: Row[]; summary: string[]; thisWeek: { from: string; to: string }; sites: string[]; beaconUrl: string; beaconKeys?: { site: string; name: string; key: string }[] };
