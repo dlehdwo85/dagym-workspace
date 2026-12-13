@@ -725,7 +725,7 @@ export async function photoRecord(tenant: string, q: any, contentId?: string, vi
   else if (!coverIds.length) out.push(row('표지', null, typeof vis.hold === 'string' ? HOLD_WHY(vis.hold, vis.holdWhy) : vis.need === 'gen' ? NEED_WHY : vis.need === 'capture' ? CAPTURE_WHY : vis.template ? '사진 없는 틀(브랜드 색)' : '맞는 바탕 사진이 없어 브랜드 색 바탕'));
   coverIds.forEach((id, k) => out.push(row(coverIds.length > 1 ? `표지 사진 ${k + 1}` : '표지', id, k === 0 && vis.gen ? genWhy(vis.ref, id) : info.get(id)?.source === 'ai_ref' ? '실사가 다 쓰여 전에 생성한 사진(실사 참고)' : '표지 바탕(글자 없는 실사 · 제목 낱말·브랜드가 맞는 사진부터)', k === 0 ? (vis.fix ?? []) : [], k === 0 && !!vis.scene, k === 0 && vis.gen ? vis.ref : null)));
   pages.forEach((p, k) => out.push(!p.photoId && p.screen ? row(`${k + 2}장`, p.screen, SHOT_WHY) : p.photoId ? row(`${k + 2}장`, p.photoId, p.gen ? genWhy(p.ref, p.photoId) : info.get(p.photoId)?.source === 'ai_ref' ? '실사가 다 쓰여 전에 생성한 사진(실사 참고)' : p.rel === 'weak' ? '관련 약함 — 글과 낱말이 맞는 사진이 없어 브랜드 사진으로 채움' : '그 장 글과 낱말이 맞는 사진', p.fix ?? [], !!p.scene, p.gen ? p.ref : null)
-    : row(`${k + 2}장`, null, p.hold ? HOLD_WHY(p.hold, p.holdWhy) : p.need === 'gen' ? NEED_WHY : p.need === 'capture' ? CAPTURE_WHY : p.card ? CARD_WHY : p.text ? '그 장 글과 맞는 사진이 없어 사진 칸 없이 글·구조 장(면 배치)' : p.back ? '행동 장 — 이 글 사진을 흐리고 어둡게 깐 바탕(얼굴·글자 안 보임, 글자 읽히게)' : p.ctaCard ? '행동 장 — 사진 없이 브랜드 문의 카드(밝은 판)' : p.role === 'cta' ? '행동 장 — 글자만(연락처·저장 권유)' : '쓸 실사가 남지 않아 브랜드 색 바탕')));
+    : row(`${k + 2}장`, null, p.hold ? HOLD_WHY(p.hold, p.holdWhy) : p.need === 'gen' ? NEED_WHY : p.need === 'capture' ? CAPTURE_WHY : p.card ? CARD_WHY : p.text ? '그 장 글과 맞는 사진이 없어 사진 칸 없이 글·구조 장(면 배치)' : p.back ? '행동 장 — 이 글 사진을 흐리고 어둡게 깐 바탕(얼굴·글자 안 보임, 글자 읽히게)' : p.ctaCard ? '행동 장 — 사진 없이 브랜드 문의 카드(포인트 색 면 + 문의 단추)' : p.role === 'cta' ? '행동 장 — 글자만(연락처·저장 권유)' : '쓸 실사가 남지 않아 브랜드 색 바탕')));
   bodyIds.forEach((id, k) => { const f = info.get(id); if (f && f.source !== 'ai') out.push(row(`본문 사진 ${k + 1}`, id, id in bodyGen ? genWhy(bodyGen[id], id) : f.source === 'ai_ref' ? '실사가 다 쓰여 전에 생성한 사진(실사 참고)' : '블로그 본문 — 원고가 장면 순서로 고른 실사', [], false, id in bodyGen ? bodyGen[id] : null)); });
   // 329차: AI 사진·글 대조 결과를 칸마다 '까닭' 뒤에 — 맞음/무난함/안 맞음(근거)
   const audit = q?.photoAudit; const VL: Record<string, string> = { ok: '맞음', weak: '무난함', mismatch: '안 맞음' };
@@ -1052,7 +1052,7 @@ const safeTitle = (c: Pick<Content, 'title'>) => c.title.replace(/^\s*\[시험\]
 /** #276 글 카드 글 규칙 판 — 글 카드·문의 카드 글 규칙(fixCount·quotePlan·ctaBodyParts 등)을 바꾸면 올림 → [다시 그리기]가 옛 장만 다시 그림 */
 /** 로컬 12/14 2차(하이링크 c1d60e88 [다시 그리기]에 2·3·4장 그림이 예전 그대로 — 캡처 상태 표시줄 'SKT 4:51'이 남음): 화면 캡처 장 그리기 규칙 판 — 올리면 [다시 그리기]가 옛 판 캡처 장도 다시 그림 · 1 = 상태 표시줄 가림 */
 export const SHOT_RULES = 1;
-export const TEXT_RULES = 284; // 284(로컬 12/14 다·나): 문의 카드 소제목의 전화번호는 아래 띠로·흐린 사진 바탕 없음 · 283(로컬 12/13 4차): 이어지는 말로 끝난 줄에 마침표 안 붙임 · 282(#245 로컬 12/13): 잘린 장 제목 되살리기·행동 장 요점 칸 되풀이 없음 · 281: 답 목록 순서대로 찾기·잘린 답은 온전한 문장 · 277: 줄어든 목록 되살리기·짧은 본문 크게 · 278: 개수 없는 답 목록도 글 전체 개수만큼 · 279: 번호 없는 문장 줄 답도
+export const TEXT_RULES = 285; // 285(로컬 12/14 B — 대표 GPT 시안 선택): 글 카드·문의 카드 = 굵은 제목(900)·핵심 낱말 포인트 색·진행 막대·포인트 색 끝 장과 흰 문의 단추 · 284(로컬 12/14 다·나): 문의 카드 소제목의 전화번호는 아래 띠로·흐린 사진 바탕 없음 · 283(로컬 12/13 4차): 이어지는 말로 끝난 줄에 마침표 안 붙임 · 282(#245 로컬 12/13): 잘린 장 제목 되살리기·행동 장 요점 칸 되풀이 없음 · 281: 답 목록 순서대로 찾기·잘린 답은 온전한 문장 · 277: 줄어든 목록 되살리기·짧은 본문 크게 · 278: 개수 없는 답 목록도 글 전체 개수만큼 · 279: 번호 없는 문장 줄 답도
 export async function redrawActionPages(c: Content & { quality?: any }, pages: CardPage[], tail: string[], actor?: SessionUser | null): Promise<{ tail: string[]; pages: CardPage[]; n: number; cards?: number; texts?: number; shots?: number }> {
   const none = { tail, pages, n: 0 };
   if (!pages.length || pages.length !== tail.length) return none;
@@ -1222,7 +1222,7 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
     }
   }
   const safe = safeTitle(c); const n = pages.length + 1; const ids: string[] = [];
-  const pc = (await db()<{ card: { left?: string; right?: string; points?: string[] } | null }[]>`select quality->'card' as card from mkt_contents where id = ${c.id}`)[0]?.card ?? null; // 면 배치 비교·요점 칸 · 그 밖은 행동 장 요점 칸(ctaPoints)
+  const pc = (await db()<{ card: { left?: string; right?: string; points?: string[]; keyword?: string } | null }[]>`select quality->'card' as card from mkt_contents where id = ${c.id}`)[0]?.card ?? null; // 면 배치 비교·요점 칸 · 그 밖은 행동 장 요점 칸(ctaPoints)
   let compared = false; const pad2 = (x: number) => String(x).padStart(2, '0');
   // 310차(로컬 11/01 ②: 행동 장 '저장해 두세요'가 검정 단색 + 글자 — 대표가 반려한 '배경 단색에 글자 하나 툭'과 같음): 사진을 안 까는 장(행동 장·스토리 마지막 프레임)은
   //  이 글의 다른 장 사진(없으면 표지 사진)을 강하게 흐리고 어둡게 깔아 줌 — 얼굴·글자는 알아볼 수 없고 위 글자는 흰색
@@ -1249,12 +1249,12 @@ export async function drawPages(c: Content, pages: CardPage[], opts: { actor?: S
       const ik = F.altKit(kit, k); // M3 라7: 표지와 번갈아 다른 면 색 · 연락처 띠는 안쪽 장에서 뺌
       png = await F.renderFeed({ t: wide ? 'laptop' : 'phone', kit: ik, brand, H, h: F.hintsOf({ head: p.title, sub: p.body, title: '', body: '', card: null, kit: ik }), photo: null, photos: [], screen: wide ? null : shotBuf, screenWide: wide ? shotBuf : null, logo, font, set: F.EVENT_SETS[F.hash(c.id) % F.EVENT_SETS.length] });
     } else if (asCard) {
-      png = await F.renderPanelPage({ kind: 'quote', tone: k % 2 ? 'dark' : 'light', page: `${pad2(k + 2)} / ${pad2(n)}`, title: p.title, body: p.body, photo: null, points: [] }, { kit, brand, font, H });
+      png = await F.renderPanelPage({ kind: 'quote', tone: k % 2 ? 'dark' : 'light', page: `${pad2(k + 2)} / ${pad2(n)}`, title: p.title, body: p.body, photo: null, points: [], em: pc?.keyword ?? null }, { kit, brand, font, H });
     } else if (panel) { // 장 모양: 마지막 행동 장 = 문의 띠 · 사진 = 사진 칸 · 비교 칸(left·right)이 있으면 한 번 비교 장 · 그 밖 = 말풍선 장. 밝은 면·진한 면 번갈아
       const kind = p.role === 'cta' ? 'cta' : photo || shotBuf ? 'photo' : !compared && p.role !== 'problem' && pc?.left && pc?.right ? 'compare' : 'quote'; // 비교 장은 문제 장이 아닌 해결·사례 장에서 한 번
       if (kind === 'compare') compared = true;
       delete p.back;
-      png = await F.renderPanelPage({ kind, tone: kind === 'compare' ? 'dark' : kind === 'cta' ? 'light' : k % 2 ? 'dark' : 'light', page: `${pad2(k + 2)} / ${pad2(n)}`, title: p.title, body: p.body,
+      png = await F.renderPanelPage({ kind, tone: kind === 'compare' ? 'dark' : kind === 'cta' ? 'light' : k % 2 ? 'dark' : 'light', page: `${pad2(k + 2)} / ${pad2(n)}`, title: p.title, body: p.body, em: pc?.keyword ?? null,
         photo: photo ? fx?.data ?? photo.data : null, screen: shotBuf, left: pc?.left, right: pc?.right, points: kind === 'cta' && pages.filter((q) => q.role !== 'cta').length < 2 ? ctaPoints([], pc?.points ?? [], pages.filter((q, j) => j !== k && q.title).map((q) => q.title)) : pc?.points ?? [] }, { kit, brand, font, H });
     } else if (actionAt(p, k) && !photo) {
       // #257(데스크톱 12/08: 피드 끝 장이 검정 바탕 + 작은 글자뿐 — 대표 '글자뿐 금지'): 깔 사진이 하나도 없는 행동 장은 단색 검정 대신 브랜드 키트 문의 장(포인트 색 큰 제목 + 앞 장 요점 3칸 + 문의 띠)
