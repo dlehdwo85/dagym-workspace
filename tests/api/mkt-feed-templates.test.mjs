@@ -112,11 +112,13 @@ test('키트 피드 틀: 검증·저장(카탈로그 순서·대문자) · 바�
 });
 
 test('자동 제작: 틀을 고른 브랜드는 초안 보관 없이 승인 대기 · 가까운 3개와 다른 틀 · AI 칸 저장(재료에 없는 금액 뺌) · 글만 고친 수정본 = 같은 틀 · [다른 틀로 다시 그리기]', async () => {
+  // 로컬 12/13 ③: 번호 목록형은 표지로 안 씀 — 도표 틀 둘(가격·VS)이 번갈아 표지
+  await ctx.owner.ok('PATCH', `/api/marketing/auto/brands/${P.brand}`, { feed: { ...FEED, templates: ['title', 'list', 'statement', 'report', 'price', 'vs'] } });
   const rule = await ctx.owner.ok('POST', '/api/marketing/auto/rules', { brandId: P.brand, channel: 'instagram', kind: 'feed', weekdays: [0, 1, 2, 3, 4, 5, 6], postTime: '23:00', topicHint: '운영 대행' });
   // #235 ⓓ 가까운 날 같은 글은 올리기 전 검사가 막으므로 글마다 다른 본문
   const NEWS = [['관리사무소 일, 이렇게 줄였습니다', '출입 기록이 자동으로 정리됩니다.'], ['경비실 교대가 가벼워졌습니다', '순찰 기록을 휴대폰으로 남깁니다.'], ['주차 민원이 절반으로', '방문 차량 등록을 미리 받습니다.'],
     ['공지 읽음을 한눈에', '동별로 확인한 세대를 셉니다.'], ['시설 예약을 휴대폰으로', '독서실 좌석을 주민이 직접 고릅니다.'], ['야간 순찰 기록 정리', '사진과 시각이 함께 남습니다.']];
-  await ctl({ anthropicReset: true, anthropicQueue: Array.from({ length: 6 }, (_, i) => say({ title: `운영 소식 ${i + 1}`, body: NEWS[i].join('\n'), brief: '', why: '', hooks: [], keyword: '', card: card() })) });
+  await ctl({ anthropicReset: true, anthropicQueue: Array.from({ length: 6 }, (_, i) => say({ title: `운영 소식 ${i + 1}`, body: NEWS[i].join('\n'), brief: '', why: '', hooks: [], keyword: '', card: card({ left: '관리실 전화 문의', right: '앱에서 바로 확인' }) })) });
   const run = await ctx.owner.ok('POST', '/api/marketing/auto/run', {});
   assert.ok(run.produced.length >= 4 && run.produced.every((r) => !r.held), JSON.stringify(run.produced));
   const sent = JSON.stringify(fake.state.anthropic.at(-1)?.body ?? {});
@@ -125,7 +127,11 @@ test('자동 제작: 틀을 고른 브랜드는 초안 보관 없이 승인 대�
   const ts = made.map((c) => c.quality.visual?.template);
   assert.ok(made.every((c) => c.status === 'pending'), '피드 틀 = 템플릿 준비 → 승인 대기');
   // 295차 #835: 목록·가격(도표) 틀이 될 때는 단색 틀(제목형·큰 글씨·리포트)을 표지로 쓰지 않음 — 쓸 틀이 2종이면 바로 앞 글과만 다르게
-  assert.ok(ts.every((t) => ['list', 'price'].includes(t)), `단색 틀 안 씀: ${ts.join(',')}`);
+  assert.ok(ts.every((t) => ['vs', 'price'].includes(t)), `단색 틀·번호 목록형 안 씀: ${ts.join(',')}`);
+  // 로컬 12/13 ②: 표지 밝기 기록 — 진한 키트(남색)는 가까운 글과 번갈아 밝은 판·진한 판(진한 판 3번 연속 없음)
+  const tones = made.map((c) => c.quality.visual?.tone);
+  assert.ok(tones.every((t) => t === 'light' || t === 'dark'), tones.join(','));
+  assert.ok(tones.includes('light') && tones.includes('dark'), `밝은 판·진한 판 둘 다: ${tones.join(',')}`);
   for (let i = 1; i < ts.length; i++) assert.notEqual(ts[i], ts[i - 1], `바로 앞 글과 다른 틀: ${ts.join(',')}`);
   const c0 = made[0];
   assert.deepEqual(c0.quality.card.prices, [{ label: '3개월', value: '19만원' }, { label: '6개월', value: '33만원' }], '재료에 없는 금액(87만원)은 뺌');
@@ -134,7 +140,7 @@ test('자동 제작: 틀을 고른 브랜드는 초안 보관 없이 승인 대�
   assert.equal(lib.meta.template, c0.quality.visual.template); assert.match(lib.description, /틀: /);
   assert.match((await cur(c0.id)).note, /시안 서버 그리기\(틀: /);
   // 글만 고친 수정본(#545) = 같은 틀
-  await ctl({ anthropicReset: true, anthropicQueue: [say({ title: '운영 소식 1', body: '관리사무소 일, 반으로\n출입 기록이 자동으로 정리됩니다.', brief: '', why: '', hooks: [], keyword: '', card: card({ kicker: '이번 주' }) })] });
+  await ctl({ anthropicReset: true, anthropicQueue: [say({ title: '운영 소식 1', body: '관리사무소 일, 반으로\n출입 기록이 자동으로 정리됩니다.', brief: '', why: '', hooks: [], keyword: '', card: card({ kicker: '이번 주', left: '관리실 전화 문의', right: '앱에서 바로 확인' }) })] });
   const d1 = await ctx.owner.ok('POST', `/api/marketing/contents/${c0.id}/decide`, { version: 1, decision: 'changes', comment: '첫 줄을 더 짧게' });
   assert.equal(d1.revision.version, 2);
   const r1 = await cur(c0.id);

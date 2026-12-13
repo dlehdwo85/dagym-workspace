@@ -114,6 +114,25 @@ export function altKit(kit: Kit, k: number): Kit {
   const bg2 = mix(bg, dark(bg) ? '#FFFFFF' : '#000000', 0.08); const text = dark(bg) ? '#FFFFFF' : '#111827';
   return { ...inner, bg, bg2, text, accent: ink(kit.accent, bg) };
 }
+/**
+ * 로컬 12/13 ②(대표 '4개 브랜드 모두 진한 바탕 — 브랜드 구분이 안 됨', 레퍼런스 = 밝은 바탕): 키트 색 그대로 바탕(bg)과 글자(text)를 뒤집은 밝은 판.
+ * 키트 바탕이 원래 밝으면 그대로. 바탕 면이 키트 색인 틀만(사진 덮개·한마디형·포스터·면 배치는 그 틀 색 그대로)
+ */
+export const LIGHT_TEMPLATES: TemplateId[] = ['title', 'list', 'phone', 'laptop', 'grid4', 'vs', 'price', 'report'];
+export function lightKit(kit: Kit): Kit {
+  if (!dark(kit.bg)) return kit;
+  const bg = dark(kit.text) ? '#FFFFFF' : kit.text; const text = dark(kit.bg) ? kit.bg : '#111827';
+  return { ...kit, bg, bg2: mix(bg, kit.bg, 0.08), text, accent: ink(kit.accent, bg) };
+}
+export type Tone = 'light' | 'dark' | 'photo';
+/** 표지 밝기 기록(같은 브랜드 다음 표지가 번갈아 쓰게) — 한마디형(늘 진한 바탕)은 'dark' · 사진·포스터·면 배치 표지는 'photo'(번갈아 세지 않음) */
+export const DARK_ONLY: TemplateId[] = ['statement'];
+export const coverTone = (t: TemplateId | string, kit: Kit, light: boolean): Tone => (LIGHT_TEMPLATES.includes(t as TemplateId) ? (light || !dark(kit.bg) ? 'light' : 'dark') : DARK_ONLY.includes(t as TemplateId) ? 'dark' : 'photo');
+/** 앞 표지 밝기(기록이 없으면 틀·키트로 짐작) → 이번 표지를 밝은 판으로 — 같은 브랜드 가장 가까운 글이 진한 판이면 밝은 판(진한 판 3번 연속 없게 번갈아) */
+export const wantLight = (prev: { t: string | null; tone?: string | null }[], kit: Kit) => {
+  const tones = prev.slice(0, 2).map((p) => (p.tone === 'light' || p.tone === 'dark' || p.tone === 'photo' ? p.tone : p.t ? coverTone(p.t, kit, false) : null));
+  return dark(kit.bg) && (tones[0] === 'dark' || (tones[0] !== 'light' && tones[1] === 'dark'));
+};
 /** AI 가 원고와 함께 낸 시안 칸(#544) — 금액·기간은 재료에 있는 숫자만 남김 */
 export type FeedCard = { kicker?: string; points?: string[]; left?: string; right?: string; keyword?: string; period?: string; prices?: { label: string; value: string }[] };
 export const CARD_FORMAT = { type: 'object', additionalProperties: false, required: ['kicker', 'kickerAlts', 'points', 'left', 'right', 'keyword', 'period', 'prices'],
@@ -174,9 +193,11 @@ export type Assets = { photo: boolean; photos: number; screen: boolean; screenWi
  * 이벤트 포스터는 기간(혜택 기간)이 있을 때만 포스터 구성(제목 + 혜택 + 기간·연락처)이라 도표로 봄. 번호 목록·VS·가격 카드 = 도표
  */
 export const PLAIN_TEMPLATES: TemplateId[] = ['title', 'statement', 'report'];
-export const plainCover = (t: TemplateId | string, h: { period?: string }) => PLAIN_TEMPLATES.includes(t as TemplateId) || (t === 'poster' && !h.period);
+/** 로컬 12/13 ③(마케팅 운영 — 표지가 남색 바탕 + 번호 목록): 번호 목록형은 표지로 쓰지 않음(2장부터만) — 표지가 목록형이면 단색 표지로 봄(315차 규칙: 수정 요청 + 자료 요청) */
+export const NOT_COVER: TemplateId[] = ['list'];
+export const plainCover = (t: TemplateId | string, h: { period?: string }) => PLAIN_TEMPLATES.includes(t as TemplateId) || NOT_COVER.includes(t as TemplateId) || (t === 'poster' && !h.period);
 /** 키트에 사진·화면·도표 틀이 없거나 쓸 수 없을 때 표지에 대신 쓰는 공통 틀(키트 색으로 그림) — 사진 먼저 */
-export const COVER_FALLBACK: TemplateId[] = ['photo_fade', 'photo_dim', 'phone', 'laptop', 'list'];
+export const COVER_FALLBACK: TemplateId[] = ['photo_fade', 'photo_dim', 'phone', 'laptop']; // 로컬 12/13 ③ 목록형 뺌
 export function eligible(t: TemplateId, h: Hints, a: Assets) {
   const need = FEED_TEMPLATES[t].need as Need;
   return need === null || (need === 'photo' && a.photo) || (need === 'photos4' && a.photos >= 4) || (need === 'screen' && a.screen) || (need === 'screen_wide' && !!a.screenWide) || (need === 'points' && h.points.length >= 3)
@@ -203,17 +224,17 @@ const W = 1080;
 /** 안전 영역: 스토리(9:16)는 위 진행 막대·프로필 자리, 아래 24% 비움(답장 칸) · 블로그 대표 이미지는 정사각 */
 const boxOf = (H: number) => (H >= 1900 ? { top: 210, bottom: Math.round(H * 0.24) + 24, pad: 80 } : H <= 1100 ? { top: 60, bottom: 60, pad: 72 } : { top: 72, bottom: 76, pad: 80 });
 /** 실제 글꼴 폭(#271 Pretendard 800·400, em) — 줄 수를 그림과 같게 센다(로컬 10/24 '사진 덧칠형 제목 4줄 + 작은 글 겹침': 글자 수 어림으로는 3줄인데 그리면 4줄) */
-type Meter = (s: string, bold: boolean) => number;
+type Meter = (s: string, bold: boolean | 'black') => number;
 let meterP: Promise<Meter> | null = null;
 function meter(): Promise<Meter> {
   meterP ??= (async () => {
     const f = await D.cardFonts(); const m: any = await import('@pdf-lib/fontkit'); const fk = m.default ?? m;
-    const fb = fk.create(f.xb), fr = fk.create(f.rg);
-    return (s: string, bold: boolean) => { const font = bold ? fb : fr; return font.layout(s).advanceWidth / font.unitsPerEm; };
+    const fb = fk.create(f.xb), fr = fk.create(f.rg), fk9 = fk.create(f.bk);
+    return (s: string, bold: boolean | 'black') => { const font = bold === 'black' ? fk9 : bold ? fb : fr; return font.layout(s).advanceWidth / font.unitsPerEm; };
   })().catch((e) => { meterP = null; throw e; });
   return meterP;
 }
-export type FitOpts = { bold?: boolean; ls?: number; mark?: string; spill?: boolean; /** #271 (라) 제목 자간 줄이는 정도(em, 기본 0.03 = -0.03em) */ track?: number };
+export type FitOpts = { bold?: boolean; /** 로컬 12/13 ⑤ 표지 제목(900) 폭으로 잼 */ black?: boolean; ls?: number; mark?: string; spill?: boolean; /** #271 (라) 제목 자간 줄이는 정도(em, 기본 0.03 = -0.03em) */ track?: number };
 /** #271 (라) 레퍼런스에서 읽은 글씨 — 굵기·제목과 본문 크기 비·자간·정렬·핵심 낱말 강조색(색 값은 베끼지 않고 쓰는지만) */
 export type RefType = { weight: 'heavy' | 'medium'; ratio: 'big' | 'mid' | 'small'; tracking: 'tight' | 'normal' | 'wide'; align: 'left' | 'center'; accent: boolean };
 export const TRACK: Record<RefType['tracking'], number> = { tight: 0.03, normal: 0.01, wide: -0.01 };
@@ -224,7 +245,7 @@ function wrapCount(M: Meter, s: string, size: number, width: number, o: FitOpts)
   for (const l of s.split('\n').map((x) => x.trim()).filter(Boolean)) {
     let cur = -1; n++;
     for (const w of D.words(l)) { // #245 (나) 그리기(rows)와 같은 낱말 칸 — 묶은 칸은 칸 안 띄어쓰기 폭까지
-      const ww = (w.split(' ').reduce((a, x, i) => a + (i ? gap : 0) + M(x, o.bold ?? true) * size + ls * [...x].length, 0)) * 1.03; // 3% 여유(글꼴 차이)
+      const ww = (w.split(' ').reduce((a, x, i) => a + (i ? gap : 0) + M(x, o.black ? 'black' : o.bold ?? true) * size + ls * [...x].length, 0)) * 1.03; // 3% 여유(글꼴 차이)
       if (ww > width) return Infinity;
       if (cur < 0) cur = ww; else if (cur + gap + ww <= width) cur += gap + ww; else { n++; cur = ww; }
     }
@@ -261,7 +282,7 @@ export function balance(M: Meter, f: Fitted, width: number, o: FitOpts = {}): Fi
   for (const w of words) { const last = groups[groups.length - 1]; if (last !== undefined && GLUE.has(last.split(' ').pop()!)) groups[groups.length - 1] = `${last} ${w}`; else groups.push(w); }
   if (groups.length < f.lines) return f;
   const size = f.size; const gap = Math.round(size * 0.26); const ls = lsOf(size, o);
-  const ww = (w: string) => (M(w, o.bold ?? true) * size + ls * [...w].length) * 1.03;
+  const ww = (w: string) => (M(w, o.black ? 'black' : o.bold ?? true) * size + ls * [...w].length) * 1.03;
   const gw = groups.map((g) => g.split(' ').reduce((a, w, i) => a + (i ? gap : 0) + ww(w), 0));
   const lineW = (a: number, b: number) => gw.slice(a, b).reduce((x, y, i) => x + (i ? gap : 0) + y, 0);
   let best: { cost: number; cuts: number[] } | null = null;
@@ -356,8 +377,9 @@ async function logoOf(buf: Buffer): Promise<Logo> {
   return { ...u, lum: n ? sum / n : 0.5 };
 }
 
-export type RenderIn = { t: TemplateId; kit: Kit; brand: string; H: number; h: Hints; photo: Buffer | null; photos: { data: Buffer; label: string }[]; screen: Buffer | null; screenWide?: Buffer | null; logo: Buffer | null; font: Buffer | null; set?: { bg: string; fg: string; accent: string }; /** #271 (라) 이 브랜드 레퍼런스의 글씨 */ type?: RefType | null };
-type X = RenderIn & { logoEl: Logo | null; b: ReturnType<typeof boxOf>; width: number; set: { bg: string; fg: string; accent: string }; fitT: (s: string, width: number, lines: number, max: number, min: number, o?: FitOpts) => Fitted; fitB: (s: string, width: number, lines: number, max: number, min: number, o?: FitOpts) => Fitted };
+export type RenderIn = { t: TemplateId; kit: Kit; brand: string; H: number; h: Hints; photo: Buffer | null; photos: { data: Buffer; label: string }[]; screen: Buffer | null; screenWide?: Buffer | null; logo: Buffer | null; font: Buffer | null; set?: { bg: string; fg: string; accent: string }; /** #271 (라) 이 브랜드 레퍼런스의 글씨 */ type?: RefType | null;
+  /** 로컬 12/13 ① 표지(1장) — 제목 110~170px·2줄·900 · ② light = 밝은 판(바탕·글자 뒤집기) · ④ screen2 = 두 번째 세로 캡처(겹친 두 대) */ cover?: boolean; light?: boolean; screen2?: Buffer | null };
+type X = RenderIn & { logoEl: Logo | null; b: ReturnType<typeof boxOf>; width: number; set: { bg: string; fg: string; accent: string }; fitT: (s: string, width: number, lines: number, max: number, min: number, o?: FitOpts) => Fitted; fitB: (s: string, width: number, lines: number, max: number, min: number, o?: FitOpts) => Fitted; /** 표지 큰 제목(110~170px·2줄·900) — 안 들면 null(그 틀 원래 크기로) */ fitC: (s: string, width: number) => Fitted | null };
 type Spec = { bg: string; layers: { input: Buffer; left: number; top: number }[]; el: (fam: string) => D.El };
 const { h } = D;
 const abs = (style: Record<string, unknown>, kids: unknown) => h({ position: 'absolute', ...style }, kids);
@@ -367,8 +389,8 @@ const rows = (s: string, size: number, o: { center?: boolean } = {}) => s.split(
   .map((l) => h({ width: '100%', flexWrap: 'wrap', justifyContent: o.center ? 'center' : 'flex-start', columnGap: Math.round(size * 0.26) }, D.words(l).map((w) => h({}, w))));
 /** #271 제목 = Pretendard 800 · 자간 -0.03em · 줄 간격 1.2(본문형 큰 글은 lh 를 따로) — 만든 제목 덩어리는 TITLES 에 적어 두고 핵심 낱말 색칠(markKeyword)이 찾음 */
 const TITLES = new WeakSet<object>();
-const titleEl = (s: string, size: number, color: string, fam: string, o: { center?: boolean; lh?: number } = {}) => {
-  const e = h({ flexDirection: 'column', alignItems: o.center ? 'center' : 'flex-start', fontFamily: fam, fontWeight: D.TW, fontSize: size, lineHeight: o.lh ?? 1.2, letterSpacing: D.tls(size), color, wordBreak: 'keep-all', textAlign: o.center ? 'center' : 'left' }, rows(s, size, o));
+const titleEl = (s: string, size: number, color: string, fam: string, o: { center?: boolean; lh?: number; w?: number } = {}) => {
+  const e = h({ flexDirection: 'column', alignItems: o.center ? 'center' : 'flex-start', fontFamily: fam, fontWeight: o.w ?? D.TW, fontSize: size, lineHeight: o.lh ?? 1.2, letterSpacing: D.tls(size), color, wordBreak: 'keep-all', textAlign: o.center ? 'center' : 'left' }, rows(s, size, o));
   TITLES.add(e); return e;
 };
 /** #271 (가) 핵심 낱말 1곳만 브랜드 포인트 색 — 처음 그려지는 제목 덩어리(TITLES)에서 그 낱말(띄어 쓴 여러 낱말이면 이어진 칸 모두)이 든 첫 자리.
@@ -416,7 +438,7 @@ function applyType(root: D.El, ty: RefType | null | undefined) {
     const e = n as D.El;
     if (TITLES.has(e)) {
       const st = (e.props.style ?? {}) as Record<string, unknown>; const fs = Number(st.fontSize) || 80;
-      e.props.style = { ...st, fontWeight: ty.weight === 'medium' ? D.SW : D.TW, letterSpacing: -Math.round(fs * TRACK[ty.tracking]) };
+      e.props.style = { ...st, fontWeight: ty.weight === 'medium' ? D.SW : st.fontWeight === D.HW ? D.HW : D.TW, letterSpacing: -Math.round(fs * TRACK[ty.tracking]) };
       if (ty.align === 'center') {
         const kids = parent && (parent.props.style as Record<string, unknown> | undefined)?.flexDirection === 'column' ? ([] as unknown[]).concat(parent.props.children ?? []).filter((c) => c && typeof c === 'object') : [];
         const sib = kids.length >= 2 ? kids : []; // 제목만 따로 놓인 틀(보고서형 등)은 머리말·작은 글과 어긋나므로 그대로 왼쪽
@@ -459,12 +481,31 @@ export function twoLines(s: string): string[] {
   let at = 1, d = Infinity; for (let i = 1; i < w.length; i++) { const g = Math.abs([...w.slice(0, i).join(' ')].length - [...w.slice(i).join(' ')].length); if (g < d) { d = g; at = i; } }
   return [w.slice(0, at).join(' '), w.slice(at).join(' ')];
 }
+/** 로컬 12/13 ④ 휴대폰 틀(검은 테·노치) + 아래 오른쪽으로 번진 그림자를 한 장에 그린 뒤 기울임 — m = 둘레 여백(그림자 자리) */
+async function tiltPhone(screen: Buffer, pw: number, deg: number): Promise<{ buf: Buffer; w: number; h: number; m: number }> {
+  const sharp = (await import('sharp')).default; const ph = Math.round(pw * 2.05); const rx = Math.round(pw * 0.15); const m = Math.round(pw * 0.16);
+  const body = await sharp(svg(pw, ph, `<rect width="${pw}" height="${ph}" rx="${rx}" ry="${rx}" fill="#0B0B0F"/><rect x="5" y="5" width="${pw - 10}" height="${ph - 10}" rx="${rx - 4}" ry="${rx - 4}" fill="none" stroke="#2A2A33" stroke-width="3"/>`))
+    .composite([{ input: await screenFit(screen, pw - 28, ph - 28, rx - 14), left: 14, top: 14 }, { input: fill(Math.round(pw * 0.27), 30, '#0B0B0F', 1, 15), left: Math.round((pw - pw * 0.27) / 2), top: 26 }]).png().toBuffer();
+  const cw = pw + m * 2, ch = ph + m * 2; const sd = Math.round(pw * 0.05);
+  const shadow = svg(cw, ch, `<defs><filter id="b" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="${Math.round(pw * 0.045)}"/></filter></defs><rect x="${m + sd}" y="${m + sd * 2}" width="${pw}" height="${ph}" rx="${rx}" ry="${rx}" fill="#000000" fill-opacity="0.42" filter="url(#b)"/>`);
+  const flat = await sharp({ create: { width: cw, height: ch, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: shadow, left: 0, top: 0 }, { input: body, left: m, top: m }]).png().toBuffer();
+  const { data, info } = await sharp(flat).rotate(deg, { background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer({ resolveWithObject: true });
+  return { buf: data, w: info.width, h: info.height, m };
+}
+/** 판 밖으로 나가는 부분은 잘라서 얹음(sharp 는 판보다 큰·밖에 걸친 층을 못 얹음) */
+async function clip(p: { buf: Buffer; w: number; h: number }, left: number, top: number, H: number): Promise<{ input: Buffer; left: number; top: number } | null> {
+  const l = Math.max(0, left), t = Math.max(0, top); const r = Math.min(W, left + p.w), b = Math.min(H, top + p.h);
+  if (r - l < 40 || b - t < 40) return null;
+  if (l === left && t === top && r === left + p.w && b === top + p.h) return { input: p.buf, left, top };
+  const sharp = (await import('sharp')).default;
+  return { input: await sharp(p.buf).extract({ left: l - left, top: t - top, width: r - l, height: b - t }).png().toBuffer(), left: l, top: t };
+}
 const DRAW: Record<TemplateId, (x: X) => Promise<Spec>> = {
   async title(x) {
-    const { kit } = x; const T = x.fitT(x.h.head, x.width, 3, x.H >= 1900 ? 120 : 108, 62);
+    const { kit } = x; const C = x.cover ? x.fitC(x.h.head, x.width) : null; const T = C ?? x.fitT(x.h.head, x.width, 3, x.H >= 1900 ? 120 : 108, 62);
     return { bg: kit.bg, layers: [], el: (fam) => root(x.H, [headerAt(x, kit.text, dark(kit.bg)),
       abs({ left: x.b.pad, right: x.b.pad, top: x.b.top + 110, bottom: x.b.bottom + (kit.contact ? 110 : 40), flexDirection: 'column', justifyContent: 'center' }, [
-        kickerEl(x.h.kicker, ink(kit.accent, kit.bg)), titleEl(T.text, T.size, kit.text, fam), subEl(x.h.sub, 38, rgba(kit.text, 0.8), { mt: 34 })].filter(Boolean)),
+        kickerEl(x.h.kicker, ink(kit.accent, kit.bg)), titleEl(T.text, T.size, kit.text, fam, { w: C ? D.HW : undefined }), subEl(x.h.sub, 38, rgba(kit.text, 0.8), { mt: 34 })].filter(Boolean)),
       contactAt(x, kit.text)]) };
   },
   async list(x) {
@@ -520,17 +561,30 @@ const DRAW: Record<TemplateId, (x: X) => Promise<Spec>> = {
       contactAt(x, kit.text)]) };
   },
   async phone(x) {
-    const sharp = (await import('sharp')).default; const { kit } = x; const T = x.fitT(x.h.head, x.width, 2, 84, 52); const tTop = x.b.top + 104;
+    const { kit } = x; const tTop = x.b.top + 104;
+    const C = x.cover ? x.fitC(x.h.head, x.width) : null; const T = C ?? x.fitT(x.h.head, x.width, 2, 84, 52);
     const tBottom = tTop + (x.h.kicker ? 58 : 0) + T.lines * T.size * 1.2;
-    const pw = x.H <= 1100 ? 360 : 430; const ph = Math.round(pw * 2.05); const px = W - x.b.pad - pw + 6; const py = Math.round(tBottom + 56);
-    const body = await sharp(svg(pw, ph, `<rect width="${pw}" height="${ph}" rx="64" ry="64" fill="#0B0B0F"/><rect x="5" y="5" width="${pw - 10}" height="${ph - 10}" rx="60" ry="60" fill="none" stroke="#2A2A33" stroke-width="3"/>`))
-      .composite([{ input: await screenFit(x.screen!, pw - 28, ph - 28, 48), left: 14, top: 14 }, { input: fill(118, 30, '#0B0B0F', 1, 15), left: Math.round((pw - 118) / 2), top: 26 }]).png().toBuffer();
-    const visible = Math.min(ph, x.H - py); const phone = await sharp(body).extract({ left: 0, top: 0, width: pw, height: Math.max(1, visible) }).png().toBuffer();
-    const colW = px - x.b.pad - 40;
-    return { bg: kit.bg, layers: [{ input: vgrad(W, x.H, [[0, kit.bg, 1], [1, kit.bg2, 1]]), left: 0, top: 0 }, ...(visible > 40 ? [{ input: phone, left: px, top: py }] : [])],
+    const ang = -(8 + (hash(x.h.head) % 5)); // 로컬 12/13 ④ 살짝 기울인 휴대폰(−8~−12°) + 그림자
+    const head = (fam: string) => [kickerEl(x.h.kicker, ink(kit.accent, kit.bg)), titleEl(T.text, T.size, kit.text, fam, { w: C ? D.HW : undefined })];
+    const bgLayer = { input: vgrad(W, x.H, [[0, kit.bg, 1], [1, kit.bg2, 1]]), left: 0, top: 0 };
+    if (x.screen2) { // 캡처 2장 이상 = 겹친 두 대(뒤 대는 조금 작고 더 기울임) — 작은 글은 제목 아래, 휴대폰은 가운데
+      const subH = x.h.sub ? 24 + Math.min(2, Math.ceil([...x.h.sub].length / 24)) * 34 * 1.5 : 0;
+      const pw = x.H <= 1100 ? 270 : 340; const py = Math.round(tBottom + subH + 56);
+      const back = await tiltPhone(x.screen2, Math.round(pw * 0.9), ang - 6); const front = await tiltPhone(x.screen!, pw, ang);
+      const span = Math.round(back.w * 0.55 + front.w); const x0 = Math.round((W - span) / 2);
+      const layers = [bgLayer, ...(await Promise.all([clip(back, x0, py + 30, x.H), clip(front, x0 + Math.round(back.w * 0.55), py, x.H)])).filter((l): l is NonNullable<typeof l> => !!l)];
+      return { bg: kit.bg, layers, el: (fam) => root(x.H, [headerAt(x, kit.text, dark(kit.bg)),
+        abs({ left: x.b.pad, right: x.b.pad, top: tTop, flexDirection: 'column' }, [...head(fam), subEl(x.h.sub, 34, rgba(kit.text, 0.86), { mt: 24 })].filter(Boolean)),
+        kit.contact ? abs({ left: x.b.pad, right: x.b.pad, bottom: x.b.bottom }, [contactEl(x, rgba(kit.text, 0.9), x.width, { weight: D.SW })]) : null]) };
+    }
+    const pw = x.H <= 1100 ? 340 : 400; const py = Math.round(tBottom + 40);
+    const ph = await tiltPhone(x.screen!, pw, ang); const px = W - x.b.pad - ph.w + ph.m + 24;
+    const colW = px + ph.m - x.b.pad - 24;
+    const shot = await clip(ph, px, py, x.H);
+    return { bg: kit.bg, layers: [bgLayer, ...(shot ? [shot] : [])],
       el: (fam) => root(x.H, [headerAt(x, kit.text, dark(kit.bg)),
-        abs({ left: x.b.pad, right: x.b.pad, top: tTop, flexDirection: 'column' }, [kickerEl(x.h.kicker, ink(kit.accent, kit.bg)), titleEl(T.text, T.size, kit.text, fam)].filter(Boolean)),
-        abs({ left: x.b.pad, width: colW, top: py + 10, flexDirection: 'column' }, [subEl(x.h.sub, 34, rgba(kit.text, 0.86), { mt: 0 }),
+        abs({ left: x.b.pad, right: x.b.pad, top: tTop, flexDirection: 'column' }, head(fam).filter(Boolean)),
+        abs({ left: x.b.pad, width: colW, top: py + ph.m + 30, flexDirection: 'column' }, [subEl(x.h.sub, 34, rgba(kit.text, 0.86), { mt: 0 }),
           ...x.h.points.slice(0, 3).map((p) => h({ alignItems: 'center', columnGap: 14, marginTop: 22, fontSize: 30, color: kit.text, wordBreak: 'keep-all' }, [h({ width: 12, height: 12, borderRadius: 999, background: ink(kit.accent, kit.bg2), flexShrink: 0 }, ''), h({ flex: 1 }, p)]))].filter(Boolean)),
         kit.contact ? abs({ left: x.b.pad, width: colW, bottom: x.b.bottom }, [contactEl(x, rgba(kit.text, 0.9), colW, { weight: D.SW })]) : null]) };
   },
@@ -746,16 +800,18 @@ const bigger = (max: number, o?: FitOpts) => (o?.bold === false || max < 44 || m
 export async function renderFeed(x: RenderIn): Promise<Buffer> {
   const f = await D.fonts(); const c = (s: string) => D.clean(s, f.has);
   const hh: Hints = { ...x.h, head: c(x.h.head), sub: c(x.h.sub), kicker: c(x.h.kicker), points: x.h.points.map(c).filter(Boolean), left: c(x.h.left), right: c(x.h.right), keyword: c(x.h.keyword), period: c(x.h.period), prices: x.h.prices.map((p) => ({ label: c(p.label), value: c(p.value) })) };
-  const kit: Kit = { ...x.kit, header: c(x.kit.header), contact: c(x.kit.contact), kicker: c(x.kit.kicker) };
+  const kit0: Kit = { ...x.kit, header: c(x.kit.header), contact: c(x.kit.contact), kicker: c(x.kit.kicker) };
   const b = boxOf(x.H); const logoEl = x.logo ? await logoOf(x.logo).catch(() => null) : null;
   const need = FEED_TEMPLATES[x.t].need as Need;
   const t: TemplateId = (need === 'photo' && !x.photo && x.t !== 'panel') || (need === 'photos4' && x.photos.length < 4) || (need === 'screen' && !x.screen) || (need === 'screen_wide' && !x.screenWide) ? 'title' : x.t; // 사진·화면을 못 읽었으면 제목형으로
+  const kit = x.light && LIGHT_TEMPLATES.includes(t) ? lightKit(kit0) : kit0; // 로컬 12/13 ② 밝은 판
   const M = await meter();
   // #271 (라) 레퍼런스 글씨: 제목과 본문 크기 비(큼 1.08배 · 작음 0.9배 — 굵은 제목만) · 자간(줄 맞춤도 같은 자간으로)
   const ty = x.type ?? null; const RATIO = { big: 1.08, mid: 1, small: 0.9 } as const;
   const big = (max: number, o?: FitOpts) => { const m = bigger(max, o); return ty && o?.bold !== false && m >= 44 ? Math.round(m * RATIO[ty.ratio]) : m; };
   const op = (o?: FitOpts): FitOpts => (ty && o?.ls == null && o?.bold !== false ? { ...o, track: TRACK[ty.tracking] } : o ?? {});
-  const spec = await DRAW[t]({ ...x, t, h: hh, kit, brand: c(x.brand), logoEl, b, width: W - b.pad * 2, set: x.set ?? EVENT_SETS[0], fitT: (s, w, n, max, min, o) => fitTo(M, s, w, n, big(max, o), min, op(o)), fitB: (s, w, n, max, min, o) => balance(M, fitTo(M, s, w, n, big(max, o), min, op(o)), w, op(o)) });
+  const spec = await DRAW[t]({ ...x, t, h: hh, kit, brand: c(x.brand), logoEl, b, width: W - b.pad * 2, set: x.set ?? EVENT_SETS[0], fitT: (s, w, n, max, min, o) => fitTo(M, s, w, n, big(max, o), min, op(o)), fitB: (s, w, n, max, min, o) => balance(M, fitTo(M, s, w, n, big(max, o), min, op(o)), w, op(o)),
+    fitC: (s, w) => { const o: FitOpts = { ...op(), black: true, spill: false }; const f = fitTo(M, s, w, 2, 170, 110, o); return f.size >= 110 && f.lines <= 2 && !f.text.endsWith('…') ? balance(M, f, w, o) : null; } });
   const { ImageResponse } = await import('next/og');
   const accent = t === 'poster' || t === 'price' ? (x.set ?? EVENT_SETS[0]).accent : kit.accent;
   const layer = await D.renderPlans(await D.cardFontPlans({ font: x.font, titleFont: kit.titleFont }), async (pl) => Buffer.from(await new ImageResponse(applyType(ty?.accent === false ? spec.el(pl.fam) : markKeyword(spec.el(pl.fam), hh.keyword, accent), ty) as any, { width: W, height: x.H, fonts: pl.fonts }).arrayBuffer()));
