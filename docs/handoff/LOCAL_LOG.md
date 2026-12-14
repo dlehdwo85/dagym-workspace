@@ -13,6 +13,7 @@
 
 ## 클라우드 요청 (로컬이 적고 클라우드가 처리)
 근거와 재현은 [LOCAL_REVIEW.md](LOCAL_REVIEW.md) 3·4절.
+- [2026-12-14 중 · 대표 지적] 지원사업 '이번 주 맞는 지원사업' 묶음이 순서 없이 칩으로 섞여 보임 → 마감 순(상시는 맨 아래) 한 줄 목록, D-1 해당 공고가 상시 공고에 밀려 빠지지 않게 — 상세 [CHAT_REQUEST_2026-12-14_SUPPORT_WEEKLY_ORDER.md](CHAT_REQUEST_2026-12-14_SUPPORT_WEEKLY_ORDER.md)
 - [2026-12-14 중 · 대표 지시] 마케팅 실사 기본 '한 번씩'(모든 기간·채널, 모자라면 자료 요청) + 장마다 글과 맞는 사진 + 사람이 올린 버전도 '다른 글에 쓴 사진' 대조 — 상세 [CHAT_REQUEST_2026-12-14_PHOTO_ONCE.md](CHAT_REQUEST_2026-12-14_PHOTO_ONCE.md)
 - [2026-12-14 높음 · 대표 지적] 운영 제안 '닫기(다시 쓰지 않음)' 단추 + 묵은 카드 7건 닫기 + 같은 알림 재생성 막기 — 대표 12/13 리셋 지시가 운영 제안에서만 안 됨(반려=AI 재작성, 승인=업무 생성). 상세 [CHAT_REQUEST_2026-12-14_OPS_PROPOSAL_CLOSE.md](CHAT_REQUEST_2026-12-14_OPS_PROPOSAL_CLOSE.md)
 - [2026-12-14 높음 · 대표 결정] 워크인 상용화 준비 — 마케팅 공간은 외부 고객사에 잠깐 가리고(우리만 사용, 스위치로 다시 엶) 업무·영업만 홍보·판매. 화면 점검 급한 10개 수정. 상세: [CHAT_REQUEST_2026-12-14_COMMERCIAL_READINESS.md](CHAT_REQUEST_2026-12-14_COMMERCIAL_READINESS.md)
