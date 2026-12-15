@@ -20,6 +20,13 @@
 - CLAUDE.md·HANDOFF.md 4번의 '작업이 끝나면 바로 main 에 푸시'를 **'문서는 바로, 코드는 claude/* PR + codex-gate 초록 뒤 자동 병합'** 으로 고쳐 주세요(루트 문서는 클라우드 담당).
 - 판정 장치가 깔린 뒤 처음 하는 코드 작업을 시험 PR 로 삼아 [배포확인요청]으로 알려 주세요. 로컬이 판정·자동 병합이 제대로 됐는지 확인합니다.
 
+## 12/16 설치 완료 — 16개 저장소 (대표 '워크인 먼저 시험' → 시험 통과 뒤 전체)
+- 들어간 파일: `.github/workflows/codex-gate.yml`(판정), `.github/workflows/codex-gate-kick.yml`(PR 이 열리면 판정을 깨우는 신호, 권한 없음), `.claude/rules/codex-pr-gate.md`(규칙). 셋 다 고치지 마세요 — 바꾸는 PR 은 자동으로 막힙니다.
+- 공개 저장소는 GitHub 기본 정책으로 `pull_request_target` 이 막혀 있어, 판정은 `workflow_run`(기본 브랜치 파일로만 돎)으로 받습니다.
+- 배포 브랜치 보호: 필수 검사 `codex-gate`(GitHub Actions 발급분만). 관리자 직접 푸시는 막지 않았습니다(문서 커밋용) — 코드는 규칙대로 PR 로만.
+- 워크인 시험 결과: #4 Codex 통과 → 초록(서명 틀린 위조 표시는 무시), #5 판정 장치 수정 PR → 실패, #6 Codex 무응답 가정 → PC GPT 대신 검수(서명) → 초록. 대기 중에는 합치기가 BLOCKED.
+- 클라우드 작업 브랜치 `claude/cool-pascal-h2e787` 에도 위 파일이 커밋돼 있습니다. merge 로 받아 주세요(rebase·강제 푸시 금지).
+
 ## 걸리는 점과 해결 (12/16)
 | 걱정 | 확인한 사실 | 해결 |
 |---|---|---|
