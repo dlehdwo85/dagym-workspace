@@ -11,4 +11,4 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - run: echo "codex-gate 판정 요청(시험: 판정 장치 수정 PR 은 막혀야 함)"
+      - run: echo "codex-gate 판정 요청 - 시험 수정"
