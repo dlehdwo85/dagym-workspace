@@ -103,7 +103,10 @@ PC 쪽은 로컬이 만들어 두었습니다.
 ```
 { id, version, jobId, digest, verdict: 'pass'|'fail', duplicate: boolean,
   blocking: [{where, problem, fix}], minor: [string], summary,
-  reviewedImages, rulesSha, programSha, reviewer, reviewedAt }
+  reviewedImages, images, rulesSha, programSha, reviewer, model, reviewedAt }
+```
+- `model` 은 지금 `gpt-6.3-astra`(대표 12/16 'Codex 아스트라 버전으로')입니다. 표에 그대로 저장해 어느 모델이 봤는지 남깁니다.
+```
 ```
 
 처리는 **한 트랜잭션**으로 합니다(`for update`).
