@@ -28,7 +28,7 @@
 | S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY | ✅ 운영 | 파일 저장소. 버킷 CORS에 운영 주소의 PUT을 허용해야 합니다 |
 | VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT | 권장 | `npx web-push generate-vapid-keys` |
 | FCM_SERVICE_ACCOUNT_JSON | 앱 푸시 | Firebase 서비스 계정 JSON 한 줄 |
-| FEATURE_GOOGLE_SYNC, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET | ❌ 선택 기능 | 기본 꺼짐. 켤 때만 `1` + OAuth 클라이언트(리디렉션 URI `{APP_URL}/api/google/callback`) |
+| FEATURE_GOOGLE_SYNC, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET | ❌ 선택 기능 | 기본 꺼짐. 켤 때만 `1` + OAuth 클라이언트(리디렉션 URI `{APP_URL}/api/google/callback`). GOOGLE_CLIENT_ID·SECRET 짝이 없으면 같은 프로젝트의 GOOGLE_LOGIN_CLIENT_ID·SECRET 짝을 씀(그 클라이언트에 리디렉션 URI 와 Calendar API 필요) |
 | ANDROID_CERT_SHA256, APPLE_TEAM_ID | 앱 링크 | 앱 서명 후 |
 | PRIVACY_CONTACT, COMPANY_NAME | 권장 | 개인정보처리방침 표시 |
 

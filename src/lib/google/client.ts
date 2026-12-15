@@ -16,8 +16,28 @@ const authBase = () => process.env.GOOGLE_AUTH_URL || 'https://accounts.google.c
  * Google Calendar 동기화는 **선택 기능**이다(핵심 업무·일정 기능은 자체 DB 로만 동작).
  * FEATURE_GOOGLE_SYNC=1 과 OAuth 클라이언트가 모두 있을 때만 켜진다. 기본값은 꺼짐.
  */
+/**
+ * 캘린더용 OAuth 클라이언트. GOOGLE_CLIENT_ID·GOOGLE_CLIENT_SECRET 둘 다 있으면 그 짝을 쓰고,
+ * 아니면 같은 구글 프로젝트의 로그인용 클라이언트 짝(GOOGLE_LOGIN_CLIENT_ID·SECRET)을 쓴다.
+ * ID 와 비밀값은 항상 같은 짝에서 가져온다(섞이면 토큰 교환이 실패한다).
+ */
+function oauthClient(): { id: string; secret: string } | null {
+  const id = process.env.GOOGLE_CLIENT_ID;
+  if (id && process.env.GOOGLE_CLIENT_SECRET) return { id, secret: process.env.GOOGLE_CLIENT_SECRET };
+  const loginId = process.env.GOOGLE_LOGIN_CLIENT_ID;
+  // 캘린더용 ID 가 따로 있는데 비밀값만 빠졌으면 다른 클라이언트로 넘어가지 않는다(기존 갱신 토큰이 그 ID 에 묶여 있음)
+  if ((id && id !== loginId) || (!id && process.env.GOOGLE_CLIENT_SECRET)) return null;
+  if (loginId && process.env.GOOGLE_LOGIN_CLIENT_SECRET) return { id: loginId, secret: process.env.GOOGLE_LOGIN_CLIENT_SECRET };
+  return null;
+}
+function client() {
+  const c = oauthClient();
+  if (!c) throw new GoogleAuthError('Google OAuth 클라이언트가 설정되지 않았습니다');
+  return c;
+}
+
 export function googleConfigured() {
-  return process.env.FEATURE_GOOGLE_SYNC === '1' && !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+  return process.env.FEATURE_GOOGLE_SYNC === '1' && !!oauthClient();
 }
 export const googleSyncEnabled = googleConfigured;
 export function redirectUri() {
@@ -26,7 +46,7 @@ export function redirectUri() {
 
 export function authUrl(state: string, mode: 'both' | 'import') {
   const p = new URLSearchParams({
-    client_id: process.env.GOOGLE_CLIENT_ID!,
+    client_id: client().id,
     redirect_uri: redirectUri(),
     response_type: 'code',
     scope: SCOPES[mode].join(' '),
@@ -47,7 +67,7 @@ export async function exchangeCode(code: string) {
   const res = await fetch(tokenUrl(), {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ code, client_id: process.env.GOOGLE_CLIENT_ID!, client_secret: process.env.GOOGLE_CLIENT_SECRET!, redirect_uri: redirectUri(), grant_type: 'authorization_code' }),
+    body: new URLSearchParams({ code, client_id: client().id, client_secret: client().secret, redirect_uri: redirectUri(), grant_type: 'authorization_code' }),
   });
   const j = await res.json();
   if (!res.ok) throw new GoogleAuthError(j.error_description ?? j.error ?? 'token exchange failed');
@@ -90,7 +110,7 @@ export async function accessToken(userId: string): Promise<string> {
   const res = await fetch(tokenUrl(), {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID!, client_secret: process.env.GOOGLE_CLIENT_SECRET!, refresh_token: decrypt(a.refresh_token_enc), grant_type: 'refresh_token' }),
+    body: new URLSearchParams({ client_id: client().id, client_secret: client().secret, refresh_token: decrypt(a.refresh_token_enc), grant_type: 'refresh_token' }),
   });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) {
