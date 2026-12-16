@@ -175,6 +175,8 @@ select.h-7, select.h-8 { padding-top: 0 !important; padding-bottom: 0 !important
 .cal-phone .fc .fc-timegrid .fc-daygrid-body-natural .fc-daygrid-day-events { margin-bottom: 2px; } /* 종일 줄 아래 빈칸(1em) 줄임 */
 .cal-phone .fc .fc-col-header-cell-cushion:has([data-day-head]) { padding: 2px 0; }
 .cal-phone .fc .fc-timegrid-event { padding: 2px; }
+/* 대표 12/17: 꾹 눌러 고른 일정의 위·아래 손잡이(위 끝 = 시작 시각, 아래 끝 = 끝 시각) — 휴대폰은 점을 키워 잘 보이게(누르는 자리는 FullCalendar 가 점 둘레 20px 로 넓혀 둠) */
+.cal-phone .fc .fc-v-event.fc-event-selected { --fc-event-resizer-dot-total-width: 12px; --fc-event-resizer-dot-border-width: 2px; }
 .cal-phone .fc .fc-event.task-item, .cal-phone .fc .fc-event.has-task { border-left-width: 2px !important; }
 .cal-phone .fc .fc-timegrid-slot-label-cushion { padding: 0 1px; }
 .cal-phone .fc .fc-timegrid-axis-cushion { font-size: 10px; padding: 0 1px; }

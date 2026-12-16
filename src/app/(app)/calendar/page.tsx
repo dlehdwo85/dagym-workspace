@@ -173,6 +173,9 @@ function CalendarPage() {
   const showTask = (t: any) => inTeamTask(t) && (who === 'all' || (who === 'mine' ? assignedTo(t, user.id) : who.some((w) => assignedTo(t, w)))); // #475 공동 담당 업무도
   const calRef = useRef<FullCalendar>(null);
   const clickAt = useRef<{ x: number; y: number } | null>(null); // 199차 #690: 한 번 누름(dateClick) 자리 → 빠른 입력 위치
+  // 대표 12/17 '일정이 선택된 상태에서 다른 칸을 누르면 곧바로 새 일정 입력 — 선택만 풀려야': 누르기 시작할 때 꾹 눌러 고른 일정(.fc-event-selected)이
+  // 있었고 일정 밖을 눌렀으면 이번 누름은 '선택 풀기'만(FullCalendar 가 스스로 풂) — 빈 칸 누름·끌어 그리기로 빠른 입력을 열지 않음
+  const pickedAtDown = useRef(false);
   // V14 36번: 좌우로 밀어 이전·다음 기간(휴대폰), 트랙패드 가로 스크롤(PC)
   const swipeWrap = useRef<HTMLDivElement>(null);
   const calApi = useCallback(() => calRef.current?.getApi(), []);
@@ -421,6 +424,8 @@ function CalendarPage() {
     const p = info.event.extendedProps;
     if (p.type === 'holiday') { info.revert(); return; }
     if (p.type === 'task') {
+      // 대표 12/17 위 끝 손잡이: 업무 블록은 '마감 = 블록 끝'이라 위 끝(시작)만 끈 것은 바꿀 것이 없음 → 제자리
+      const sd = info.startDelta; if (sd && (sd.milliseconds || sd.days || sd.months || sd.years)) { info.revert(); return; }
       const t = p.task;
       const nd = seoulDate(info.event.start);
       try {
@@ -719,7 +724,8 @@ function CalendarPage() {
             {monthPicker && <div className="mt-1 rounded-card border border-line p-2"><MiniMonth anchor={visibleStart} holidays={holidaySet} onPick={(d) => { goto(d); setMonthPicker(false); }} /></div>}
           </div>
           {mobile && teamFilter}{/* #270 휴대폰도 팀 칩은 캘린더 위 */}
-          <div ref={swipeWrap} className={cx('cal-sticky relative overflow-x-clip', mobile && 'cal-phone', mobile && range?.view && `cal-v-${range.view}`)} style={{ ['--cal-top' as string]: `${stickyTop}px` }} data-testid="cal-swipe">
+          <div ref={swipeWrap} className={cx('cal-sticky relative overflow-x-clip', mobile && 'cal-phone', mobile && range?.view && `cal-v-${range.view}`)} style={{ ['--cal-top' as string]: `${stickyTop}px` }} data-testid="cal-swipe"
+            onPointerDownCapture={(e) => { pickedAtDown.current = !!swipeWrap.current?.querySelector('.fc-event-selected') && !(e.target as Element).closest?.('.fc-event'); }}>
           <FullCalendar
             ref={calRef}
             plugins={[grabWhereHeld, dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin, luxonPlugin]}
@@ -758,7 +764,8 @@ function CalendarPage() {
             // 241차(대표 10/28 '겹치면 다르게 구현되는거 같은데 구글 캘린더 레퍼런스 해주세요' — 10/19 '나란히' 대신): 실제로 겹치는 일정은 뒤 일정이 오른쪽으로 비켜
             // 겹쳐 쌓임(앞 일정 왼쪽 부분이 보이고 그 부분을 누르면 앞 일정 — 흰 테두리로 구분)
             slotDuration="01:00:00" snapDuration={snap === 30 ? '00:30:00' : '00:15:00'} slotEventOverlap eventMinHeight={mobile ? 18 : 22} eventShortHeight={30}
-            editable selectable selectMirror droppable longPressDelay={350} selectMinDistance={touch ? 0 : 4}
+            // 대표 12/17: 꾹 눌러 고른 일정은 아래 끝뿐 아니라 위 끝도 끌어 시작 시각을 바꿈(구글 캘린더처럼 위·아래 손잡이) — PC 는 일정 위 가장자리를 끌기
+            editable eventResizableFromStart selectable selectMirror droppable longPressDelay={350} selectMinDistance={touch ? 0 : 4}
             events={fcEvents}
             datesSet={(a: DatesSetArg) => { setAgRange({ from: seoulDate(a.start), to: seoulDate(new Date(a.end.getTime() - 1)) }); setRange({ from: a.start.toISOString(), to: a.end.toISOString(), start: a.view.currentStart, view: a.view.type }); if (mobile) try { localStorage.setItem('wos_cal_view2', a.view.type); } catch {} keepInUrl({ view: a.view.type, date: seoulDate(a.view.calendar.getDate()) }); }}
             eventClick={onClick}
@@ -854,6 +861,7 @@ function CalendarPage() {
             dateClick={(info) => {
               const api = calRef.current?.getApi(); if (!api) return;
               if (Date.now() - swipeState.at < 600) return; // 좌우 밀기 직후의 '탭'은 밀기의 끝(빠른 등록 안 엶)
+              if (pickedAtDown.current) { pickedAtDown.current = false; return; } // 대표 12/17: 고른 일정이 있을 때 빈 칸 누름 = 선택만 풀기
               clickAt.current = { x: info.jsEvent.clientX, y: info.jsEvent.clientY };
               const h = info.date.getTime(); // FullCalendar 가 누른 자리를 끌기 단위(snapDuration)로 맞춘 시각
               // 손 뗌을 다 처리한 뒤에 고름 — 같은 손 뗌에서 바로 고르면 '빈 곳 누름 = 선택 풀기'에 곧바로 풀림
@@ -861,6 +869,7 @@ function CalendarPage() {
             }}
             select={(s) => {
               if (Date.now() - swipeState.at < 600) { calRef.current?.getApi().unselect(); return; } // 좌우 밀기 직후 선택도 밀기의 끝
+              if (pickedAtDown.current) { pickedAtDown.current = false; calRef.current?.getApi().unselect(); return; } // 대표 12/17: 고른 일정이 있을 때 = 선택만 풀기
               const js = (s.jsEvent as MouseEvent | undefined);
               const pt = js ? { x: js.clientX, y: js.clientY } : clickAt.current; clickAt.current = null;
               const x = pt?.x ?? window.innerWidth / 2, y = pt?.y ?? 200;
