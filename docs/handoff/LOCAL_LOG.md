@@ -12,6 +12,7 @@
 - 2026-10-13 · BOOK-29S4OTOLT7 · local/ops-setup · 클라우드 01b7f21 merge·빌드(UI/UX 개선 확인), 휴대폰 오류 원인 확인(Vercel 운영 DB 미설정), 일정×업무 통합 검수 · [TASK_SCHEDULE_INTEGRATION.md](TASK_SCHEDULE_INTEGRATION.md) · 다음: 대표 승인 시 L-1·L-2 운영 설정
 
 ## 클라우드 요청 (로컬이 적고 클라우드가 처리)
+- [2026-12-17 · 클라우드요청 · 결제 P0] 가입·결제 GPT 검수 결과 P0 12건(로컬이 4건 확인: 서버 중복 결제 방지 없음, 1개월 결제가 자동 갱신으로 바뀜, 요금제 변경 시 전액 재결제, 승인 뒤 반영 실패 복구 없음). 유료 판매 전 수정 요청 → [CHAT_REQUEST_2026-12-17_SIGNUP_BILLING_REVIEW.md](CHAT_REQUEST_2026-12-17_SIGNUP_BILLING_REVIEW.md)
 - [2026-12-17 · 메타 초안 진행] 위 요청 대기 중이라 로컬이 광고 관리자에서 워크인 신청서 광고 초안(총 4만 원·12/18~31, 미게시)과 하이링크 맞춤 타깃 2개를 직접 만듦. 워크인 페이지 잠재 고객 약관 미동의(#1815089)로 게시 불가 — 대표 동의 대기. 상세: [AD_BUDGET_PLAN_2027-01.md](AD_BUDGET_PLAN_2027-01.md) "12/17 실행 기록". 클라우드 확인 부탁: 워크인 서버의 페이지 leads=true 판정이 실제 메타 약관 상태와 다름(워크인 페이지가 true로 나오지만 메타는 미동의).
 - [2026-12-17 급 · 대표 지시 "계정별 메타 광고를 돌리도록"] 브랜드 4곳(신규 브랜드·워크인·하이링크·다짐) 메타 광고 초안이 필요한데 워크인 메타 자동 세팅이 아직 ① 한국 주소 지역 지정 실패(12/14 요청 [CHAT_REQUEST_2026-12-14_META_GEO.md](CHAT_REQUEST_2026-12-14_META_GEO.md) 미반영 — origin/main metaAuto.ts 는 custom_locations 주소만) ② 캠페인 총 상한 최소 14만 원(MIN_TOTAL_CAP)이라 월 2~5만 원짜리 소규모 광고를 못 만듦 → 캠페인 spend_cap 없이 광고 세트 '총 예산(lifetime_budget)'으로 상한을 거는 길 추가 요청. 그 전까지 로컬이 Meta 광고 관리자에서 일시정지 초안을 직접 만들고 캠페인 이름에 브랜드명을 넣어 워크인 성과 집계에 잡히게 함.
 근거와 재현은 [LOCAL_REVIEW.md](LOCAL_REVIEW.md) 3·4절.
