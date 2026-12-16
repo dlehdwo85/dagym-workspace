@@ -117,6 +117,16 @@ const shas = srcs.map((s) => {
   return sha.trim();
 });
 
+// [대표 12/17 "추천대로" — GPT 한도] PR 가지(claude/*)로 보내는 push 는 통과: 저장소에 Codex PR 판정(codex-gate)이 깔려 있으면
+// 합치기 전에 GitHub Codex 가 검수하고 판정이 막으므로, 같은 코드를 이 PC 에서 한 번 더 검수하지 않는다. main 등 배포 가지는 예전처럼 검수 기록 필요
+{
+  const cur = (git(['symbolic-ref', '-q', '--short', 'HEAD']) ?? '').trim();
+  const dst = (s) => { const [a, b] = s.replace(/^\+/, '').split(':'); const d = (b ?? a).replace(/^refs\/heads\//, ''); return d === 'HEAD' || d === '@' ? cur : d; };
+  const up = () => (git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']) ?? '').trim().replace(/^[^/]+\//, '');
+  const dsts = specs.length ? specs.map(dst) : [up()];
+  const gated = git(['cat-file', '-e', 'origin/main:.github/workflows/codex-gate.yml']) !== null;
+  if (gated && dsts.length && dsts.every((d) => /^claude\/[\w./-]+$/.test(d))) process.exit(0);
+}
 const isDoc = (f) => /\.(md|txt)$/i.test(f) || f.startsWith('docs/');
 const logPath = join(common.trim(), 'codex-review.log');
 const reviewed = [...new Set((existsSync(logPath) ? readFileSync(logPath, 'utf8') : '').split(/\r?\n/).map((l) => l.split(' ')[0]).filter((s) => /^[0-9a-f]{40}$/.test(s)))].slice(-20);
