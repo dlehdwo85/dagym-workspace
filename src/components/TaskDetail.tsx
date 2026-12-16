@@ -184,6 +184,15 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
     return () => { document.removeEventListener('visibilitychange', h); window.removeEventListener('pagehide', leave); flushDesc(descRef.current); if (descDirty.current) broadcastRefresh(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const titleCancel = useRef(false);
+  // 대표 12/17: 댓글 목록은 칸 안 스크롤 — 열 때·새 댓글이 달릴 때 맨 아래(최신)부터 보이게(멘션 알림 #c-… 로 열면 그 댓글로 — 아래 효과)
+  const commentsBox = useRef<HTMLUListElement | null>(null);
+  const cCount = data?.comments?.length ?? 0;
+  const [olderC, setOlderC] = useState(false); // GPT 검수: 위에 이전 댓글이 더 있으면 윗부분을 흐리게(잘린 게 아니라 스크롤로 더 있음을 표시)
+  useEffect(() => {
+    const el = commentsBox.current;
+    if (!el || tab !== 'comments' || (typeof window !== 'undefined' && location.hash.startsWith('#c-'))) return;
+    el.scrollTop = el.scrollHeight; setOlderC(el.scrollTop > 4);
+  }, [cCount, tab]);
   // V8 7번: 멘션 알림을 누르면 그 댓글로 (#c-…)
   useEffect(() => {
     if (!data || typeof window === 'undefined' || !location.hash.startsWith('#c-')) return;
@@ -603,7 +612,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
           {t.sales_ref?.bidInfo && salesOn && <BidInfoBox info={t.sales_ref.bidInfo} />}{/* 335차: 공고 업무 고정 칸(세대수·입찰 마감·현장설명회) */}
           <h2 className="mb-1.5 text-sm font-semibold">설명</h2>
           {desc === null ? (
-            <div className="min-h-[56px] cursor-text rounded-card border border-line bg-slate-50/70 px-3 py-2.5 text-sm leading-relaxed hover:border-slate-300" onClick={(e) => { descH.current = e.currentTarget.offsetHeight; descSent.current = t.description; descRef.current = t.description ?? ''; setDesc(t.description ?? ''); }} data-testid="desc-view">
+            <div className="max-h-[min(50vh,560px)] min-h-[56px] cursor-text overflow-y-auto overscroll-contain rounded-card border border-line bg-slate-50/70 px-3 py-2.5 text-sm leading-relaxed hover:border-slate-300" onClick={(e) => { descH.current = e.currentTarget.offsetHeight; descSent.current = t.description; descRef.current = t.description ?? ''; setDesc(t.description ?? ''); }} data-testid="desc-view">
               {t.description ? <RichText text={t.description} /> : <span className="text-ink-3">업무 내용·기준·참고 링크를 적어 주세요 (**굵게**, 링크 자동 연결)</span>}
             </div>
           ) : (
@@ -611,8 +620,37 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
           )}
         </section>
 
+        {/* 대표 12/17 '설명과 댓글로 업무를 주고받기 어려움': 댓글을 설명 바로 아래로 — 목록은 일정 높이를 넘으면 칸 안에서 스크롤(새 댓글이 보이게 맨 아래부터) */}
+        <section id="comments" className={cx('scroll-mt-20 rounded-card border border-line bg-white p-3', wide && 'lg:col-start-1 lg:row-start-2')} data-testid="comments-section">
+          <div className="mb-3 flex items-center gap-4 text-sm font-semibold" role="tablist">
+            <button role="tab" aria-selected={tab === 'comments'} onClick={() => setTab('comments')} className={cx('border-b-2 pb-1', tab === 'comments' ? 'border-brand-600 text-ink' : 'border-transparent text-ink-3')}>댓글 {data.comments.length > 0 && data.comments.length}</button>
+            <button role="tab" aria-selected={tab === 'history'} onClick={() => setTab('history')} className={cx('border-b-2 pb-1', tab === 'history' ? 'border-brand-600 text-ink' : 'border-transparent text-ink-3')}>변경 이력</button>
+          </div>
+          <ul ref={commentsBox} onScroll={(e) => setOlderC(e.currentTarget.scrollTop > 4)} className={cx('max-h-[min(55vh,520px)] space-y-4 overflow-y-auto overscroll-contain pr-1', olderC && '[mask-image:linear-gradient(to_bottom,transparent_0,black_36px)]', tab === 'history' && 'hidden')} data-testid="comments">
+            {/* V13 8번: 댓글 + 들여쓴 답글(1단계) */}
+            {comments.filter((c: any) => !c.parent_id).map((c: any) => (
+              <CommentThread key={c.id} c={c} replies={comments.filter((r: any) => r.parent_id === c.id)} taskId={id} meId={user.id}
+                mentionable={mentionable.data?.users ?? []} onChange={() => { reload(); broadcastRefresh(); }} />))}
+            {!data.comments.length && tab === 'comments' && <li className="text-xs text-ink-3">아직 댓글이 없습니다. 진행 상황이나 질문을 남겨 주세요.</li>}
+          </ul>
+          <ul className={cx('max-h-[min(55vh,520px)] space-y-1.5 overflow-y-auto overscroll-contain pr-1 text-xs text-ink-2', tab !== 'history' && 'hidden')} data-testid="history">
+            {data.history.map((h: any) => (
+              <li key={h.id} className="flex gap-2">
+                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-slate-300" />
+                <span><HistLine h={h} userName={userName} /></span>
+              </li>
+            ))}
+            <li className="pt-1 text-ink-3">작성: {t.created_by_name} · {fmtDateTime(t.created_at)}</li>
+          </ul>
+          {/* V12 9번: 댓글 칸에 파일을 끌어 놓으면 이 업무에 첨부 */}
+          <DropZone onFiles={async (f) => { await uploadTaskFiles(Array.from(f), { taskId: id }, setCprog); reload(); broadcastRefresh(); }} label="놓으면 이 업무에 첨부됩니다" testid="comment-drop">
+          {commentForm}
+          <UploadProgress items={cprog} />
+          </DropZone>
+        </section>
+
         {/* V13 11-1: 설명 바로 아래 체크리스트·하위 업무. 둘 다 비어 있으면 한 줄만 */}
-        <div className={cx('min-w-0 space-y-6', wide && 'lg:col-start-1 lg:row-start-2')} data-testid="plan-area">
+        <div className={cx('min-w-0 space-y-6', wide && 'lg:col-start-1 lg:row-start-3')} data-testid="plan-area">
         {planEmpty ? (
           <div className="flex flex-wrap gap-2" data-testid="plan-empty">
             <button type="button" className="rounded-input border border-dashed border-line px-3 py-2 text-sm text-ink-2 hover:border-slate-400 hover:text-ink" onClick={() => setPlanOpen('check')}>＋ 단계 추가 <span className="text-xs text-ink-3">(체크리스트)</span></button>
@@ -705,7 +743,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
         {data.batchChecklist?.length > 0 && <MateChecklists items={data.batchChecklist} />}
         </div>
         {/* V13 11번: PC 는 오른쪽 320px 고정 열, 휴대폰·좁은 패널은 "세부 정보" 요약 한 줄(누르면 펼침) */}
-        <aside className={cx('relative z-10 min-w-0', wide && 'lg:sticky lg:top-16 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:self-start lg:rounded-card lg:border lg:border-line lg:p-2')} aria-label="세부 정보" data-testid="detail-aside">
+        <aside className={cx('relative z-10 min-w-0', wide && 'lg:sticky lg:top-16 lg:col-start-2 lg:row-span-5 lg:row-start-1 lg:self-start lg:rounded-card lg:border lg:border-line lg:p-2')} aria-label="세부 정보" data-testid="detail-aside">
           <button type="button" onClick={() => setDetails((v) => !v)} aria-expanded={details} data-testid="details-toggle"
             className={cx('flex w-full items-center gap-2 rounded-input border border-line bg-white px-3 py-2 text-left text-sm', wide && 'lg:hidden', details && 'mb-1')}>
             <span className="shrink-0 font-semibold">세부 정보</span>
@@ -800,7 +838,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
           </div>
         </aside>
         {/* R-15 2번 · 검수 5: 첨부는 세부 정보 다음(휴대폰 순서: 설명 → 체크리스트·하위 → 세부 정보 → 첨부 → 댓글) */}
-        <section id="attach-section" className={cx('min-w-0 scroll-mt-20', data.attachments.length > 0 && '-mx-2 rounded-card bg-sky-50/60 px-2 py-2', wide && 'lg:col-start-1 lg:row-start-3')} data-testid="attach-section">
+        <section id="attach-section" className={cx('min-w-0 scroll-mt-20', data.attachments.length > 0 && '-mx-2 rounded-card bg-sky-50/60 px-2 py-2', wide && 'lg:col-start-1 lg:row-start-4')} data-testid="attach-section">
           {/* V35 1: 접혀 있어도 머리에 파란 배지 + 파일 종류 색 아이콘 3개까지 */}
           <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold"><FoldBtn open={!fold.att} onClick={() => toggleFold('att')} label="자료·첨부" />{data.attachments.length > 0 && <>
             <span className="inline-flex items-center gap-0.5 rounded-full bg-sky-600 px-1.5 text-[11px] font-bold tabular-nums text-white" data-testid="att-count"><Paperclip className="size-3" />{data.attachments.length}</span>
@@ -825,7 +863,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
             </div>
           )}
         </section>
-        <div className={cx('min-w-0 space-y-6', wide && 'lg:col-start-1 lg:row-start-4')}>
+        <div className={cx('min-w-0 space-y-6', wide && 'lg:col-start-1 lg:row-start-5')}>
         {/* V37 8: 업무에 장소 칸 대신 장소 있는 미팅 일정 */}
         {perms.edit && t.status !== 'done' && <button type="button" onClick={() => setMeetOpen(true)} className="inline-flex min-h-9 items-center gap-1.5 rounded-input bg-rose-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-rose-700" data-testid="meeting-open"><MapPin className="size-4" />미팅 일정 만들기</button>}
         {meetOpen && <MeetingDialog taskId={id} title={t.title} defaultDate={t.due_date} onClose={() => setMeetOpen(false)} onDone={() => { reload(); events.reload?.(); }} />}
@@ -846,33 +884,6 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
         </section>
         )}
 
-        <section id="comments" className="border-t border-line pt-5">
-          <div className="mb-3 flex items-center gap-4 text-sm font-semibold" role="tablist">
-            <button role="tab" aria-selected={tab === 'comments'} onClick={() => setTab('comments')} className={cx('border-b-2 pb-1', tab === 'comments' ? 'border-brand-600 text-ink' : 'border-transparent text-ink-3')}>댓글 {data.comments.length > 0 && data.comments.length}</button>
-            <button role="tab" aria-selected={tab === 'history'} onClick={() => setTab('history')} className={cx('border-b-2 pb-1', tab === 'history' ? 'border-brand-600 text-ink' : 'border-transparent text-ink-3')}>변경 이력</button>
-          </div>
-          <ul className={cx('space-y-4', tab === 'history' && 'hidden')} data-testid="comments">
-            {/* V13 8번: 댓글 + 들여쓴 답글(1단계) */}
-            {comments.filter((c: any) => !c.parent_id).map((c: any) => (
-              <CommentThread key={c.id} c={c} replies={comments.filter((r: any) => r.parent_id === c.id)} taskId={id} meId={user.id}
-                mentionable={mentionable.data?.users ?? []} onChange={() => { reload(); broadcastRefresh(); }} />))}
-            {!data.comments.length && tab === 'comments' && <li className="text-xs text-ink-3">아직 댓글이 없습니다. 진행 상황이나 질문을 남겨 주세요.</li>}
-          </ul>
-          <ul className={cx('space-y-1.5 text-xs text-ink-2', tab !== 'history' && 'hidden')} data-testid="history">
-            {data.history.map((h: any) => (
-              <li key={h.id} className="flex gap-2">
-                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-slate-300" />
-                <span><HistLine h={h} userName={userName} /></span>
-              </li>
-            ))}
-            <li className="pt-1 text-ink-3">작성: {t.created_by_name} · {fmtDateTime(t.created_at)}</li>
-          </ul>
-          {/* V12 9번: 댓글 칸에 파일을 끌어 놓으면 이 업무에 첨부 */}
-          <DropZone onFiles={async (f) => { await uploadTaskFiles(Array.from(f), { taskId: id }, setCprog); reload(); broadcastRefresh(); }} label="놓으면 이 업무에 첨부됩니다" testid="comment-drop">
-          {commentForm}
-          <UploadProgress items={cprog} />
-          </DropZone>
-        </section>
         </div>
         </div>
       </div>
@@ -1227,8 +1238,7 @@ function descValue(v: string, inline: (line: string) => React.ReactNode[]) {
 }
 
 function RichText({ text }: { text: string }) {
-  const [more, setMore] = useState(false);
-  const long = text.split('\n').length > 6 || text.length > 420;
+  // 대표 12/17 '설명은 눌러야만 전체가 보임': 접지 않고 전부 보여 줌 — 긴 글은 설명 칸 안에서 스크롤
   const inline = (line: string, k: number) => {
     const out: React.ReactNode[] = [];
     const re = /\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]+)/g;
@@ -1244,7 +1254,7 @@ function RichText({ text }: { text: string }) {
   };
   return (
     <div>
-      <div className={cx('min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere]', long && !more && 'line-clamp-6')} data-testid="desc-rich">
+      <div className={cx('min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere]')} data-testid="desc-rich">
         {blocks(text).map((b, i) => typeof b === 'string' ? <span key={i}>{inline(b, i)}{'\n'}</span> : (
           // #1133(대표 11/23 '사이드바 내용이 칸을 넘고 이름 칸 글씨 배치가 마음에 안 든다'): 두 칸 표(항목 | 내용)는 이름·값 목록으로 —
           // 이름 칸 고정 폭(7.5글자, 줄바꿈 없음, 작고 흐리게) · 값 칸은 어디서든 줄바꿈(긴 주소가 패널 밖으로 안 나감) · 좁은 패널은 이름 위·값 아래로 저절로 내려감
@@ -1263,7 +1273,6 @@ function RichText({ text }: { text: string }) {
           </tbody></table></div>)
         ))}
       </div>
-      {long && <button type="button" className="mt-1 text-xs font-medium text-accent-600" onClick={(e) => { e.stopPropagation(); setMore(!more); }} data-testid="desc-more">{more ? '접기' : '더 보기'}</button>}
     </div>
   );
 }
@@ -1521,7 +1530,7 @@ function DescEditor({ initial, minH, live, onSave, onDone }: { initial: string; 
   const save = (x: string) => { setState('saving'); onSave(x).then(() => setState((s) => (s === 'saving' ? 'saved' : s)), () => setState('error')); };
   return (
     <div>
-      <textarea autoFocus rows={6} ref={el} className={cx(inputCls, 'resize-y leading-relaxed')} style={native.current ? { minHeight: minH, fieldSizing: 'content' } as React.CSSProperties : { minHeight: minH }} value={v} aria-label="설명"
+      <textarea autoFocus rows={6} ref={el} className={cx(inputCls, 'resize-y leading-relaxed')} style={native.current ? { minHeight: minH, maxHeight: 'max(60vh, 240px)', fieldSizing: 'content' } as React.CSSProperties : { minHeight: minH, maxHeight: 'max(60vh, 240px)' }} value={v} aria-label="설명"
         onChange={(e) => { const x = e.target.value; setV(x); live.current = x; if (state) setState('');
           cancelAnimationFrame(frame.current); if (!native.current) frame.current = requestAnimationFrame(() => grow());
           if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => { timer.current = null; save(x); }, 3000); }}

@@ -129,7 +129,7 @@ test('알림·리마인더: 마감 알림·마감일 변경·댓글이 공동 �
   const r = await ctx.owner.ok('POST', '/api/tasks', { title: '공동 마감 D', assigneeId: ctx.staffB.id, coAssigneeIds: [ctx.staffA.id, ctx.managerA.id], orgUnitId: ctx.siteB, approvalRequired: false, dueDate: addDays(today, 1), dueTime: '09:00', reminderMinutes: [2880], recurrenceRule: 'FREQ=WEEKLY' });
   await ctx.managerA.client.ok('PATCH', `/api/tasks/${r.id}`, { myPart: 'done' });
   await tick();
-  const got = await sql`select user_id from notifications where entity_id = ${r.id} and type = 'due_soon'`;
+  const got = await sql`select user_id from notifications where (entity_id = ${r.id} or meta->'taskIds' ? ${r.id}) and type = 'due_soon'`; // 대표 12/17: 여러 건이면 묶음(meta.taskIds)
   const who = new Set(got.map((x) => x.user_id));
   assert.ok(who.has(ctx.staffB.id) && who.has(ctx.staffA.id), '주 담당·공동 담당 마감 알림');
   assert.ok(!who.has(ctx.managerA.id), '내 몫 완료한 공동 담당은 빠짐');
