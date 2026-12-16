@@ -1,6 +1,7 @@
 // 대표 10/20 23:05 업무 첨부 파일 열어서 편집·저장: docx → 워크인 문서(공동 편집, 참여자 편집 공유) → [업무로 저장] = Word 새 버전 · xlsx 칸 고치기 → 새 버전(서식 유지) · 새 버전 올리기·되돌리기·이전 버전 내려받기 · 타임라인·요청자 알림 · 권한(참여자만)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { inflateRawSync } from 'node:zlib';
 import { BASE, bootstrap, resetDb, startServer, testDb } from '../helpers.mjs';
 import { assertPdfGlyphs } from '../pdfCheck.mjs';
 
@@ -90,9 +91,73 @@ test('xlsx [칸 고치기]: 값 있는 칸 읽기 → 값 바꿔 저장 = 새 �
   const r = await ctx.staffA.client.ok('POST', `/api/attachments/${id}/sheet`, { edits: [{ sheet, cell: first, value: '고친 제목' }, { sheet, cell: 'Z200', value: 123 }] });
   assert.equal(r.version, 2);
   const lay2 = await ctx.owner.ok('GET', `/api/attachments/${id}/sheet`);
-  assert.equal(lay2.version, 2); assert.equal(lay2.sheets[0].cells[first], '고친 제목'); assert.equal(lay2.sheets[0].cells.Z200, 123);
+  assert.equal(lay2.version, 2); assert.equal(lay2.sheets[0].cells[first].v, '고친 제목'); assert.equal(lay2.sheets[0].cells.Z200.v, 123);
+  // 대표 12/17 표 그대로 고치기: '=' 수식 저장 · 연 뒤 다른 사람이 먼저 저장했으면 409
+  assert.equal((await ctx.staffA.client.req('POST', `/api/attachments/${id}/sheet`, { baseVersion: 1, edits: [{ sheet, cell: 'Z201', value: 1 }] })).status, 409, '옛 버전 기준 저장은 막음');
+  await ctx.staffA.client.ok('POST', `/api/attachments/${id}/sheet`, { baseVersion: 2, edits: [{ sheet, cell: 'Z201', value: '=Z200*2' }] });
+  const lay3 = await ctx.owner.ok('GET', `/api/attachments/${id}/sheet`);
+  assert.equal(lay3.version, 3); assert.equal(lay3.sheets[0].cells.Z201.f, 'Z200*2', '수식으로 저장');
   assert.ok([403, 404].includes((await ctx.staffB.client.req('GET', `/api/attachments/${id}/sheet`)).status));
-  assert.equal((await sql`select count(*)::int n from activities where action = 'file_edited' and changes->>'kind' = 'sheet'`)[0].n, 1);
+  assert.equal((await sql`select count(*)::int n from activities where action = 'file_edited' and changes->>'kind' = 'sheet'`)[0].n, 2);
+});
+
+// 대표 12/17 "글·사진처럼 브라우저에서 바로 고쳐 저장 — 다른 것들도": 파워포인트(.pptx)·한글(.hwpx) 문단 글자 고치기
+/** 받은 zip 에서 한 항목 꺼내기(중앙 목록 기준, 압축·무압축 모두) */
+function zipEntry(buf, want) {
+  let p = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])); const n = buf.readUInt16LE(p + 10); p = buf.readUInt32LE(p + 16);
+  for (let i = 0; i < n; i++) {
+    const method = buf.readUInt16LE(p + 10), size = buf.readUInt32LE(p + 20), nl = buf.readUInt16LE(p + 28), el = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32), lo = buf.readUInt32LE(p + 42);
+    if (buf.subarray(p + 46, p + 46 + nl).toString() === want) { const d = lo + 30 + buf.readUInt16LE(lo + 26) + buf.readUInt16LE(lo + 28); const raw = buf.subarray(d, d + size); return (method ? inflateRawSync(raw) : raw).toString('utf8'); }
+    p += 46 + nl + el + cl;
+  }
+  return '';
+}
+function storedZip(files) {
+  const parts = [], central = []; let off = 0;
+  for (const [name, data] of files) {
+    const n = Buffer.from(name), d = Buffer.from(data);
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt32LE(d.length, 18); lh.writeUInt32LE(d.length, 22); lh.writeUInt16LE(n.length, 26);
+    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt32LE(d.length, 20); ch.writeUInt32LE(d.length, 24); ch.writeUInt16LE(n.length, 28); ch.writeUInt32LE(off, 42);
+    parts.push(lh, n, d); central.push(ch, n); off += 30 + n.length + d.length;
+  }
+  const cd = Buffer.concat(central);
+  const eocd = Buffer.alloc(22); eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(files.length, 8); eocd.writeUInt16LE(files.length, 10); eocd.writeUInt32LE(cd.length, 12); eocd.writeUInt32LE(off, 16);
+  return Buffer.concat([...parts, cd, eocd]);
+}
+test('pptx·hwpx [고치기]: 문단 글 읽기 → 고친 문단만 바꿔 같은 형식 새 버전 · 다른 문단·런 서식 그대로 · 참여자 아니면 못 봄', async () => {
+  const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  const slide = (a, b) => `<?xml version="1.0"?><p:sld xmlns:a="a" xmlns:p="p"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:rPr b="1"/><a:t>${a}</a:t></a:r><a:r><a:t> 꼬리</a:t></a:r></a:p><a:p><a:r><a:t>${b}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`;
+  const pptx = storedZip([['[Content_Types].xml', '<Types/>'], ['ppt/slides/slide1.xml', slide('제안서', '운영 목표')], ['ppt/slides/slide2.xml', slide('일정', '담당 &amp; 연락')]]);
+  const pid = await upload(ctx.owner, '제안 발표.pptx', PPTX, pptx);
+  assert.ok([403, 404].includes((await ctx.staffB.client.req('GET', `/api/attachments/${pid}/office`)).status), '참여자 아니면 못 읽음');
+  const lay = await ctx.staffA.client.ok('GET', `/api/attachments/${pid}/office`);
+  assert.equal(lay.kind, 'pptx'); assert.equal(lay.canEdit, true);
+  assert.deepEqual(lay.parts.map((g) => g.label), ['슬라이드 1', '슬라이드 2']);
+  assert.deepEqual(lay.parts[0].paras.map((x) => x.text), ['제안서 꼬리', '운영 목표']);
+  assert.equal(lay.parts[1].paras[1].text, '담당 & 연락', 'XML 문자 풀어서');
+  assert.equal((await ctx.staffA.client.req('POST', `/api/attachments/${pid}/office`, { baseVersion: 1, edits: [{ part: 'ppt/slides/slide1.xml', idx: 0, text: '제안서 꼬리' }] })).status, 400, '바뀐 글 없음');
+  const r = await ctx.staffA.client.ok('POST', `/api/attachments/${pid}/office`, { baseVersion: 1, edits: [{ part: 'ppt/slides/slide1.xml', idx: 0, text: '새 제안서 <최종>' }, { part: 'ppt/slides/slide2.xml', idx: 1, text: '담당: 운영팀' }] });
+  assert.equal(r.version, 2);
+  assert.equal((await ctx.staffA.client.req('POST', `/api/attachments/${pid}/office`, { baseVersion: 1, edits: [{ part: 'ppt/slides/slide1.xml', idx: 1, text: 'x' }] })).status, 409, '옛 버전 기준');
+  const lay2 = await ctx.owner.ok('GET', `/api/attachments/${pid}/office`);
+  assert.deepEqual(lay2.parts[0].paras.map((x) => x.text), ['새 제안서 <최종>', '운영 목표']);
+  assert.deepEqual(lay2.parts[1].paras.map((x) => x.text), ['일정 꼬리', '담당: 운영팀']);
+  const bytes = await fetchBytes(ctx.owner, `/api/attachments/${pid}/raw`);
+  assert.ok(zipEntry(bytes, 'ppt/slides/slide1.xml').includes('<a:rPr b="1"/><a:t>새 제안서 &lt;최종&gt;</a:t></a:r><a:r><a:t></a:t>'), '첫 런 서식(굵게) 그대로, 둘째 런 비움');
+  const v = await ctx.owner.ok('GET', `/api/attachments/${pid}/versions`);
+  assert.deepEqual(v.versions.map((x) => x.kind), ['text', 'original']); assert.match(v.versions[0].note, /슬라이드 글 2곳/);
+
+  const sec = `<?xml version="1.0"?><hs:sec xmlns:hs="s" xmlns:hp="p"><hp:p><hp:run><hp:t>과업지시서</hp:t></hp:run><hp:linesegarray><hp:lineseg/></hp:linesegarray></hp:p><hp:p><hp:run><hp:t>1. 개요</hp:t></hp:run></hp:p></hs:sec>`;
+  const hwpx = storedZip([['mimetype', 'application/hwp+zip'], ['Contents/section0.xml', sec], ['Preview/PrvText.txt', '과업지시서']]);
+  const hid = await upload(ctx.owner, '과업지시서.hwpx', 'application/hwp+zip', hwpx);
+  const hl = await ctx.staffA.client.ok('GET', `/api/attachments/${hid}/office`);
+  assert.equal(hl.kind, 'hwpx'); assert.deepEqual(hl.parts[0].paras.map((x) => x.text), ['과업지시서', '1. 개요']);
+  await ctx.staffA.client.ok('POST', `/api/attachments/${hid}/office`, { baseVersion: 1, edits: [{ part: 'Contents/section0.xml', idx: 0, text: '과업지시서(수정)' }] });
+  const hb = await fetchBytes(ctx.owner, `/api/attachments/${hid}/raw`);
+  assert.equal(hb.subarray(30, 38).toString(), 'mimetype', '한글: mimetype 이 첫 항목');
+  assert.equal(hb.readUInt16LE(8), 0, '한글: mimetype 은 압축 안 함');
+  assert.deepEqual((await ctx.owner.ok('GET', `/api/attachments/${hid}/office`)).parts[0].paras.map((x) => x.text), ['과업지시서(수정)', '1. 개요']);
+  assert.equal((await ctx.owner.req('GET', `/api/attachments/${P.att}/office`)).status, 400, 'docx 는 여기 아님');
 });
 
 test('#533 [고치기]: 원본 읽기(고칠 사람만) · 글 고쳐 새 버전(글 고침) · PDF 에 가리기·글자·체크·서명 → 같은 자리에 찍힌 새 버전(PDF 에 써넣음)', async () => {

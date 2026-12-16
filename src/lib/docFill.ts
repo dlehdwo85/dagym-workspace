@@ -64,7 +64,37 @@ export function templateLayout(buf: Buffer, ext: string, maxCells = 400) {
 
 export type CellEdit = { sheet?: string; cell: string; value: string | number | null };
 /** xlsx 칸 값 바꾸기 — 돌려준 warnings 는 화면·AI 에 알림 */
-export function fillXlsx(buf: Buffer, edits: CellEdit[], o: { fitOnePage?: boolean; logo?: { data: Buffer; ext: string } | null } = {}) {
+/** 대표 12/17 "브라우저에서 바로 고쳐 저장": 칸 고치기 표(시트별 값·수식·병합·쓴 범위) — 화면에 표처럼 그림 */
+export function sheetGrid(buf: Buffer, maxCells = 20000) {
+  const f = load(buf);
+  const ss = shared(f);
+  let budget = maxCells;
+  const sheets = sheetPaths(f).map(({ name, path }) => {
+    const x = txt(f, path);
+    const cells: Record<string, { v: string | number; f?: string }> = {};
+    let maxRow = 0, maxCol = 0;
+    for (const m of x.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      if (budget <= 0) break;
+      const ref = /\br="([A-Z]+\d+)"/.exec(m[1])?.[1]; const t = /\bt="([^"]+)"/.exec(m[1])?.[1]; const body = m[2] ?? '';
+      if (!ref || !body) continue;
+      const fm = /<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/.exec(body);
+      const v = /<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/.exec(body)?.[1];
+      const isT = /<is>([\s\S]*?)<\/is>/.exec(body);
+      let val: string | number = '';
+      if (t === 's' && v !== undefined) val = ss[Number(v)] ?? '';
+      else if (t === 'inlineStr' && isT) val = unxml(isT[1].replace(/<[^>]+>/g, ''));
+      else if (v !== undefined) val = t === 'str' || t === 'b' || t === 'e' ? unxml(v) : Number(v);
+      if (val === '' && !fm) continue;
+      const { col, row } = splitRef(ref);
+      cells[ref] = fm ? { v: val, f: unxml(fm[1]) } : { v: val }; budget--;
+      maxRow = Math.max(maxRow, row); maxCol = Math.max(maxCol, colNum(col));
+    }
+    return { name, merges: [...x.matchAll(/<mergeCell ref="([^"]+)"/g)].map((m) => m[1]).slice(0, 500), maxRow, maxCol, cells };
+  });
+  return { sheets, truncated: budget <= 0 };
+}
+
+export function fillXlsx(buf: Buffer, edits: CellEdit[], o: { fitOnePage?: boolean; logo?: { data: Buffer; ext: string } | null; formulas?: boolean } = {}) {
   const f = load(buf);
   const sheets = sheetPaths(f);
   const warnings: string[] = [];
@@ -80,15 +110,19 @@ export function fillXlsx(buf: Buffer, edits: CellEdit[], o: { fitOnePage?: boole
       const { col, row } = splitRef(e.cell); const ref = `${col}${row}`;
       const val = e.value === null || e.value === undefined ? '' : e.value;
       const isNum = typeof val === 'number' && Number.isFinite(val);
+      // o.formulas(사람이 칸 고치기에서 직접 '=' 으로 시작해 쓴 것): 수식으로 저장 · 수식 칸도 바꿀 수 있음(열 때 다시 계산)
+      const formula = o.formulas && typeof val === 'string' && /^=./.test(val) ? val.slice(1) : null;
       const cellXml = (attrs: string) => {
         const a = attrs.replace(/\s*\bt="[^"]*"/, '').replace(/\s*\/$/, '');
         if (val === '') return `<c${a}/>`;
+        if (formula !== null) return `<c${a}><f>${esc(formula)}</f></c>`;
         return isNum ? `<c${a}><v>${val}</v></c>` : `<c${a} t="inlineStr"><is><t xml:space="preserve">${esc(String(val))}</t></is></c>`;
       };
       const re = new RegExp(`<c\\b([^>]*?\\br="${ref}"[^>]*?)(?:\\/>|>([\\s\\S]*?)<\\/c>)`);
       const m = re.exec(x);
       if (m) {
-        if (/<f[\s>]/.test(m[2] ?? '')) { warnings.push(`${ref} 는 수식 칸이라 그대로 둠`); continue; }
+        if (/<f[\s>]/.test(m[2] ?? '') && !o.formulas) { warnings.push(`${ref} 는 수식 칸이라 그대로 둠`); continue; }
+        if (/<f\b[^>]*\bt="shared"[^>]*\bref="/.test(m[2] ?? '')) { warnings.push(`${ref} 는 여러 칸이 함께 쓰는 수식의 첫 칸이라 그대로 둠`); continue; }
         x = x.slice(0, m.index) + cellXml(m[1]) + x.slice(m.index + m[0].length);
         continue;
       }

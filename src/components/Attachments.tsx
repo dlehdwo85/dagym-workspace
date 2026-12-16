@@ -485,7 +485,7 @@ function PhotoAlbum({ photos, canDel, onOpen, onClose, onChange }: { photos: any
 }
 
 const VKIND: Record<string, string> = { original: '원본', upload: '새 파일 올림', doc: '문서 편집 저장', sheet: '칸 고침', restore: '되돌림', text: '글 고침', image: '사진 고침', pdf: 'PDF 에 써넣음' };
-const EDIT_TITLE: Record<string, string> = { doc: 'Word 파일을 워크인 문서로 열어 요청자·담당자가 같이 고치고 [업무로 저장]', sheet: 'Excel 칸 값을 고쳐 새 버전으로(서식·수식 그대로)', text: '글을 고쳐 새 버전으로 저장', image: '돌리기·자르기·펜·글자로 고쳐 새 버전으로 저장', pdf: '가리기·글자·체크·서명을 넣어 새 버전으로 저장', other: '내려받아 고친 뒤 [고친 파일 올리기] = 새 버전' };
+const EDIT_TITLE: Record<string, string> = { doc: 'Word 파일을 워크인 문서로 열어 요청자·담당자가 같이 고치고 [업무로 저장]', sheet: 'Excel 을 표 그대로 열어 칸·수식을 고쳐 새 버전으로(서식·병합 그대로)', office: '슬라이드·한글 문서의 글자를 바로 고쳐 같은 형식의 새 버전으로(그림·표·서식 그대로)', text: '글을 고쳐 새 버전으로 저장', image: '돌리기·자르기·펜·글자로 고쳐 새 버전으로 저장', pdf: '가리기·글자·체크·서명을 넣어 새 버전으로 저장', other: '내려받아 고친 뒤 [고친 파일 올리기] = 새 버전' };
 function VersionsModal({ a, canEdit, onClose, onChange }: { a: any; canEdit: boolean; onClose: () => void; onChange: () => void }) {
   const [data, setData] = useState<any | null>(null);
   const load = () => api<any>(`/api/attachments/${a.id}/versions`).then(setData).catch((e) => toast.error(e.message));
@@ -509,29 +509,90 @@ function VersionsModal({ a, canEdit, onClose, onChange }: { a: any; canEdit: boo
   );
 }
 /** xlsx 칸 고치기: 값 있는 칸만 표로(수식 칸은 잠금), 바꾼 칸만 저장 → 서식·수식·병합 그대로 새 버전 */
-function SheetEditModal({ a, onClose, onSaved }: { a: any; onClose: () => void; onSaved: () => void }) {
-  const [lay, setLay] = useState<any | null>(null); const [sheet, setSheet] = useState(0); const [edits, setEdits] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false);
+// 대표 12/17 "글·사진처럼 브라우저에서 바로 고쳐 저장": 엑셀을 표 그대로 — 아무 칸이나 누르고 고치기, 빈 칸·아래 새 줄에 쓰기, '=' 으로 수식.
+// 서버가 원본 파일 안의 그 칸만 바꿔 새 버전(서식·병합·인쇄 설정·그림 그대로, 열 때 수식 다시 계산).
+type GridCell = { v: string | number; f?: string };
+type GridSheet = { name: string; merges: string[]; maxRow: number; maxCol: number; cells: Record<string, GridCell> };
+const colName = (n: number) => { let s = ''; for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s; return s; };
+const colNo = (c: string) => [...c].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+const parseRef = (r: string) => { const m = /^([A-Z]+)(\d+)$/.exec(r); return m ? { c: colNo(m[1]), r: Number(m[2]) } : null; };
+const shownVal = (v: string | number) => (typeof v === 'number' ? (Number.isInteger(v) ? v.toLocaleString() : Number(v.toFixed(6)).toLocaleString()) : v);
+const MAX_ROWS = 2000, MAX_COLS = 60;
+export function SheetEditModal({ a, onClose, onSaved }: { a: any; onClose: () => void; onSaved: () => void }) {
+  const [lay, setLay] = useState<{ canEdit: boolean; version: number; sheets: GridSheet[]; truncated: boolean } | null>(null);
+  const [sheet, setSheet] = useState(0);
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [sel, setSel] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [extraRows, setExtraRows] = useState(20);
+  const [busy, setBusy] = useState(false);
+  const barRef = useRef<HTMLInputElement>(null);
   useEffect(() => { api<any>(`/api/attachments/${a.id}/sheet`).then(setLay).catch((e) => { toast.error(e.message); onClose(); }); }, [a.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 칸을 고르면 위 입력 칸에 초점 + 전체 선택 → 바로 치면(한글 포함) 그 칸을 새로 씀, 화살표로 옮김 (엑셀과 같게)
+  useEffect(() => { if (sel && lay?.canEdit) { const el = barRef.current; el?.focus(); el?.select(); } }, [sel, sheet, lay?.canEdit]);
   if (!lay) return <Modal open onClose={onClose} title={a.file_name}><p className="text-sm text-ink-2">불러오는 중…</p></Modal>;
-  const sh = lay.sheets[sheet]; const cells: [string, any][] = Object.entries(sh?.cells ?? {});
+  const sh = lay.sheets[sheet];
   const keyOf = (ref: string) => `${sh.name}\u0000${ref}`;
+  const srcText = (ref: string) => { const c = sh.cells[ref]; return c ? (c.f !== undefined ? `=${c.f}` : String(c.v)) : ''; };
+  const curText = (ref: string) => (keyOf(ref) in edits ? edits[keyOf(ref)] : srcText(ref));
+  const rows = Math.min(MAX_ROWS, Math.max(sh.maxRow, 1) + extraRows), cols = Math.min(MAX_COLS, Math.max(sh.maxCol, 1) + 3);
+  // 병합: 왼쪽 위 칸만 그리고 나머지는 숨김
+  const span = new Map<string, { rs: number; cs: number }>(); const hidden = new Set<string>();
+  for (const m of sh.merges) { const [p, q] = m.split(':'); const s0 = parseRef(p), e0 = parseRef(q ?? p); if (!s0 || !e0) continue;
+    span.set(p, { rs: e0.r - s0.r + 1, cs: e0.c - s0.c + 1 });
+    for (let r = s0.r; r <= e0.r; r++) for (let c = s0.c; c <= e0.c; c++) if (r !== s0.r || c !== s0.c) hidden.add(`${colName(c)}${r}`); }
+  const commit = (ref: string, text: string) => { const k = keyOf(ref); const next = { ...edits }; if (text === srcText(ref)) delete next[k]; else next[k] = text; setEdits(next); };
+  const pick = (ref: string) => { if (sel && draft !== null) commit(sel, draft); setSel(ref); setDraft(null); };
+  const move = (dr: number, dc: number) => { if (!sel) return; const p = parseRef(sel); if (!p) return; pick(`${colName(Math.min(cols, Math.max(1, p.c + dc)))}${Math.min(rows, Math.max(1, p.r + dr))}`); };
+  const n = Object.keys(edits).length;
   async function save() {
-    const list = Object.entries(edits).map(([k, value]) => { const [sheetName, cell] = k.split('\u0000'); return { sheet: sheetName, cell, value: value === '' ? null : (Number.isFinite(Number(value)) && value.trim() !== '' && !/^0\d/.test(value) ? Number(value) : value) }; });
+    const all = { ...edits }; if (sel && draft !== null) { const k = keyOf(sel); if (draft === srcText(sel)) delete all[k]; else all[k] = draft; }
+    const list = Object.entries(all).map(([k, value]) => { const [sheetName, cell] = k.split('\u0000'); const t = value.trim();
+      return { sheet: sheetName, cell, value: value === '' ? null : t.startsWith('=') ? t : (Number.isFinite(Number(t)) && t !== '' && !/^0\d/.test(t) && !/^[+-]?0x/i.test(t) ? Number(t) : value) }; });
     if (!list.length) { toast.error('바꾼 칸이 없습니다'); return; }
     setBusy(true);
-    try { const r = await api<any>(`/api/attachments/${a.id}/sheet`, { body: { edits: list } }); toast.ok(`v${r.version} 으로 저장했습니다${r.warnings?.length ? ` (${r.warnings[0]})` : ''}`); onSaved(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+    try { const r = await api<any>(`/api/attachments/${a.id}/sheet`, { body: { edits: list, baseVersion: lay!.version } }); toast.ok(`v${r.version} 으로 저장했습니다${r.warnings?.length ? ` (${r.warnings[0]})` : ''}`); onSaved(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
+  const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return; // 한글 조합 중 Enter 는 글자 확정
+    if (e.key === 'Enter') { e.preventDefault(); move(e.shiftKey ? -1 : 1, 0); }
+    else if (e.key === 'Tab') { e.preventDefault(); move(0, e.shiftKey ? -1 : 1); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setDraft(null); setTimeout(() => barRef.current?.select(), 0); }
+    else if (draft === null && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); move(e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0, e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0); }
+    else if (draft === null && e.key === 'Delete') { e.preventDefault(); commit(sel!, ''); }
+  };
   return (
-    <Modal open onClose={onClose} title={`칸 고치기 — ${a.file_name}`} wide>
+    <Modal open onClose={onClose} title={`고치기 — ${a.file_name}`} wide>
       <div className="space-y-2 text-sm" data-testid="sheet-edit">
-        <div className="flex flex-wrap items-center gap-2 text-xs">{lay.sheets.map((s: any, i: number) => <button key={s.name} type="button" onClick={() => setSheet(i)} className={cx('rounded-full border px-2 py-0.5', i === sheet ? 'border-accent-300 bg-accent-50 text-accent-700' : 'border-line')}>{s.name}</button>)}
-          <span className="ml-auto text-ink-3">값이 있는 칸만 보입니다. 수식(=) 칸은 바꾸지 않습니다. 서식·병합·인쇄 설정은 그대로.</span></div>
-        <div className="max-h-[60vh] overflow-auto rounded-input border border-line"><table className="w-full text-xs"><thead className="sticky top-0 bg-slate-50 text-left text-ink-3"><tr><th className="px-2 py-1">칸</th><th className="px-2 py-1">값</th></tr></thead>
-          <tbody>{cells.map(([ref, v]) => { const formula = typeof v === 'string' && v.startsWith('='); const k = keyOf(ref); const cur = k in edits ? edits[k] : String(v);
-            return <tr key={ref} className="border-t border-line"><td className="px-2 py-1 font-mono text-ink-2">{ref}</td><td className="px-2 py-0.5">{formula ? <span className="text-ink-3">{String(v)}</span>
-              : lay.canEdit ? <input className={cx(inputCls, 'h-7 py-0 text-xs', k in edits && 'border-accent-400 bg-accent-50/40')} value={cur} onChange={(e) => setEdits({ ...edits, [k]: e.target.value })} aria-label={`${sh.name} ${ref}`} data-testid={`cell-${ref}`} /> : String(v)}</td></tr>; })}
-            {!cells.length && <tr><td colSpan={2} className="px-2 py-3 text-ink-3">값이 있는 칸이 없습니다</td></tr>}</tbody></table></div>
-        {lay.canEdit && <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>취소</Button><Button onClick={save} disabled={busy || !Object.keys(edits).length} data-testid="sheet-save">새 버전으로 저장{Object.keys(edits).length ? ` (${Object.keys(edits).length}칸)` : ''}</Button></div>}
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">{lay.sheets.map((s, i) => <button key={s.name} type="button" onClick={() => { if (sel && draft !== null) commit(sel, draft); setSheet(i); setSel(null); setDraft(null); }} className={cx('rounded-full border px-2 py-0.5', i === sheet ? 'border-accent-300 bg-accent-50 text-accent-700' : 'border-line')}>{s.name}</button>)}
+          <span className="ml-auto text-ink-3">칸을 눌러 고치세요 · Enter 아래로 · Tab 옆으로 · &lsquo;=&rsquo;로 수식 · 서식·병합은 그대로</span></div>
+        <div className="flex items-center gap-2">
+          <span className="w-14 shrink-0 rounded-input border border-line bg-slate-50 px-2 py-1 text-center font-mono text-xs text-ink-2">{sel ?? '—'}</span>
+          <input ref={barRef} className={cx(inputCls, 'h-8 font-mono text-xs')} readOnly={!sel || !lay.canEdit} value={sel ? (draft ?? curText(sel)) : ''}
+            onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (sel && draft !== null) { commit(sel, draft); setDraft(null); } }} onKeyDown={onKey}
+            placeholder={sel ? '' : '칸을 먼저 고르세요'} aria-label="고를 칸 내용" data-testid="sheet-bar" />
+        </div>
+        <div className="max-h-[56vh] overflow-auto rounded-input border border-line" data-testid="sheet-grid">
+          <table className="border-collapse text-xs" style={{ tableLayout: 'fixed' }}>
+            <thead className="sticky top-0 z-10 bg-slate-100 text-ink-3"><tr><th className="sticky left-0 z-20 w-10 border border-line bg-slate-100" />
+              {Array.from({ length: cols }, (_, i) => <th key={i} className="w-28 min-w-28 border border-line px-1 font-normal">{colName(i + 1)}</th>)}</tr></thead>
+            <tbody>{Array.from({ length: rows }, (_, ri) => { const r = ri + 1; return (
+              <tr key={r}><th className="sticky left-0 z-10 border border-line bg-slate-100 px-1 text-right font-normal text-ink-3">{r}</th>
+                {Array.from({ length: cols }, (_, ci) => { const ref = `${colName(ci + 1)}${r}`; if (hidden.has(ref)) return null; const sp = span.get(ref);
+                  const k = keyOf(ref); const dirty = k in edits || (sel === ref && draft !== null && draft !== srcText(ref)); const c = sh.cells[ref];
+                  const txt = dirty ? (sel === ref && draft !== null ? draft : edits[k]) : c ? shownVal(c.v) : '';
+                  return <td key={ref} rowSpan={sp?.rs} colSpan={sp?.cs} onClick={() => { if (ref === sel) barRef.current?.focus(); else pick(ref); }}
+                    className={cx('h-6 max-w-28 cursor-cell truncate border border-line px-1', typeof c?.v === 'number' && !dirty && 'text-right', c?.f !== undefined && !dirty && 'text-sky-800', dirty && 'bg-accent-50', sel === ref && 'outline outline-2 -outline-offset-2 outline-accent-500')}
+                    title={c?.f !== undefined ? `=${c.f}` : undefined} data-testid={`cell-${ref}`}>{txt}</td>; })}
+              </tr>); })}</tbody>
+          </table>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-3">
+          {rows < MAX_ROWS && <button type="button" className="underline" onClick={() => setExtraRows(extraRows + 50)}>아래로 줄 더 보기</button>}
+          {lay.truncated && <span>칸이 많아 앞부분만 보입니다 — 큰 파일은 내려받아 고쳐 올려 주세요.</span>}
+          <span className="ml-auto flex gap-2"><Button variant="secondary" onClick={onClose}>취소</Button>
+            {lay.canEdit && <Button onClick={save} disabled={busy || (!n && !(sel && draft !== null && draft !== srcText(sel)))} data-testid="sheet-save">새 버전으로 저장{n ? ` (${n}칸)` : ''}</Button>}</span>
+        </div>
       </div>
     </Modal>
   );
