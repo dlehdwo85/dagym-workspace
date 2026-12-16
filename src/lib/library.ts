@@ -122,7 +122,11 @@ export const canSeeHrFiles = async (u: SessionUser) => RANK[await menuLevel(u, '
 export const isHrPath = (folder: string) => folder === '인사' || folder.startsWith('인사/');
 /** '인사' 폴더를 옮기거나 이름을 바꾸는 일(보호가 풀릴 수 있음) = 인사 쓰기 */
 export async function requireHrPathEdit(u: SessionUser, ...folders: string[]) {
-  if (folders.some((x) => isHrPath(x)) && (await menuLevel(u, 'hr')) !== 'edit') throw forbidden("'인사' 폴더를 옮기거나 이름을 바꾸려면 인사 쓰기 권한이 필요합니다");
+  if (!(await hrMoveOk(u, ...folders))) throw forbidden("'인사' 폴더를 옮기거나 이름을 바꾸려면 인사 쓰기 권한이 필요합니다");
+}
+/** '인사' 폴더 안팎으로 옮겨도 되는가(인사 쓰기) — AI 정리처럼 막지 않고 옮기지만 않을 때 씀 */
+export async function hrMoveOk(u: SessionUser, ...folders: string[]) {
+  return !folders.some((x) => isHrPath(x ?? '')) || (await menuLevel(u, 'hr')) === 'edit';
 }
 /** 별칭 없는 library_files 조건(정리·재분류 목록용) */
 const hrPlainSql = (sql: Sql, u: SessionUser, ok: boolean) => (ok ? sql`true` : sql`(created_by = ${u.id} or not (source = 'contract' or folder = '인사' or folder like '인사/%'))`);
@@ -1009,6 +1013,7 @@ export async function organizeLibraryFile(u: SessionUser, id: string, opt: { kee
   const hold = !opt.preview && confidence < MOVE_BELOW; // 확신 낮으면 옮기지 않고 제안만
   if (hold) notes.push(`AI 확신 ${Math.round(confidence * 100)}% — 옮기지 않고 제안만`);
   let folder = opt.keepFolder || hold ? f.folder : aiFolder;
+  if (folder !== f.folder && !(await hrMoveOk(u, f.folder ?? '', folder))) folder = f.folder; // 대표 12/17(Codex): 인사 쓰기 없으면 AI 정리도 '인사' 폴더 안팎으로 옮기지 않음
   if (misplaced && opt.keepFolder && isDocFolder(aiFolder)) aiFolder = f.folder; // 옮길 곳도 문서 폴더면 제안 없음
   const needsReview = confidence < REVIEW_BELOW || misplaced || notes.length > 0;
   // V14 15번 등급 제안: AI 답 + 이름·본문 규칙 중 높은 쪽. 등급 자체는 기밀 관리자가 확인할 때까지 그대로(기본 내부) — 화면에 "기밀 제안" 표시
@@ -1041,6 +1046,7 @@ export async function undoOrganize(u: SessionUser, id: string) {
   if (!f.ai_prev) throw badRequest('되돌릴 자동 정리가 없습니다');
   const p = f.ai_prev;
   if (f.scope === 'company' && f.created_by !== u.id && (p.folder ?? '') !== f.folder) await requireFolder(u, p.folder ?? '', 'edit');
+  if ((p.folder ?? '') !== (f.folder ?? '')) await requireHrPathEdit(u, f.folder ?? '', p.folder ?? ''); // 대표 12/17(Codex): 되돌리기도 '인사' 폴더 안팎이면 인사 쓰기
   const r = !!p.restore; // #166 뒤 기록: 정리 바로 전 상태(AI 정리됨·확인 필요 포함)로
   await db()`update library_files set folder = ${p.folder ?? ''}, title = ${p.title ?? f.title}, tags = ${p.tags ?? []}, description = ${p.description ?? null},
     organized_by = ${r ? p.organized_by ?? null : null}, ai_confidence = ${r ? p.ai_confidence ?? null : null}, needs_review = ${r ? !!p.needs_review : false},
@@ -1078,6 +1084,7 @@ export async function applyOrganizePreviews(u: SessionUser, ids: string[], opt: 
     let folder = p.folder;
     if (folder !== f.folder && RANK[await folderLevel(u, folder)] < RANK.edit) folder = f.folder; // 그사이 권한이 바뀌었으면 옮기지 않음
     if (folder !== f.folder && moveHold(f, folder, p.confidence ?? 0, brandsIn, packs.get(f.folder))) folder = f.folder; // 12/03 보류 ①~⑥ — 규칙 전에 만든 제안도
+    if (folder !== f.folder && !(await hrMoveOk(u, f.folder ?? '', folder))) folder = f.folder; // 대표 12/17(Codex): 인사 쓰기 없으면 '인사' 폴더 안팎으로 안 옮김
     await applyOrganize(f.id, { folder: f.folder, title: f.title, tags: f.tags, description: f.description, ...restoreOf(f) }, { ...p, folder, title: auto ? p.title : f.title }, null, !!opt.confirmed); // #288 제목은 그대로(예전에 만든 제안도)
     if (folder !== f.folder) moved.push({ id: f.id, from: f.folder, to: folder });
   }
@@ -1098,6 +1105,7 @@ export async function acceptOrganize(u: SessionUser, id: string) {
   const p = row.organize_preview as OrgResult;
   let folder = p.folder;
   if (folder !== row.folder && RANK[await folderLevel(u, folder)] < RANK.edit) throw forbidden('제안된 폴더에 올릴 권한이 없습니다');
+  if (folder !== row.folder) await requireHrPathEdit(u, row.folder ?? '', folder); // 대표 12/17(Codex): 제안대로 옮기기도 '인사' 폴더 안팎이면 인사 쓰기
   await applyOrganize(id, { folder: row.folder, title: row.title, tags: row.tags, description: row.description, ...restoreOf(row) }, { ...p, folder, title: (await autoTitleOn(tenantOf(u))) ? p.title : row.title }, null, true); // #288
   return { ok: true, folder };
 }

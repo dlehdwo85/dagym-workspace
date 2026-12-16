@@ -89,4 +89,9 @@ test("고른 자료 옮기기(folder-move ids): '인사' 폴더에서 꺼내려�
   const res = await A.req('POST', '/api/library/folder-move', { mode: 'ids', from: 'company', to: `team:${t.id}`, ids: [lf.id], toFolder: '일반' });
   assert.equal(res.status, 403, '인사 보기만인 관리자는 인사 자료를 인사 밖으로 못 옮김');
   assert.equal((await sql`select folder from library_files where id = ${lf.id}`)[0].folder, '인사/평가');
+  // AI 정리 되돌리기·제안대로 옮기기도 같은 규칙
+  await sql`update library_files set ai_prev = ${sql.json({ folder: '일반', title: '[인사] 평가표 시험', tags: [] })}, organize_preview = ${sql.json({ folder: '일반', title: '[인사] 평가표 시험', tags: [], confidence: 0.9 })} where id = ${lf.id}`;
+  assert.equal((await A.req('POST', `/api/library/${lf.id}/organize`, { action: 'undo' })).status, 403, '되돌리기로 인사 밖으로 못 꺼냄');
+  assert.equal((await A.req('POST', `/api/library/${lf.id}/organize`, { action: 'accept' })).status, 403, '제안대로 옮기기로도 못 꺼냄');
+  assert.equal((await sql`select folder from library_files where id = ${lf.id}`)[0].folder, '인사/평가');
 });
