@@ -122,4 +122,9 @@ test('인사 자료를 붙인 첨부를 고쳐 저장한 뒤(새 판)에도 인�
   await sql`update attachments set doc_id = ${doc.id} where id = ${a.id}`;
   assert.equal((await ctx.staffB.client.req('GET', `/api/library/docs/${doc.id}`)).status, 404, '편집 문서로 바꾼 것도 막힘');
   assert.equal((await ctx.owner.req('GET', `/api/library/docs/${doc.id}`)).status, 200, '인사 권한 있는 대표는 열림');
+  // Codex PR 리뷰 12/17: 자료실 검색(본문 미리보기)에서도 숨김
+  await sql`update library_files set text_content = '평가 등급 비밀문장 시험' where id = ${doc.id}`;
+  const found = async (c) => (await c.ok('GET', '/api/library?all=1&q=' + encodeURIComponent('비밀문장'))).files.some((x) => x.id === doc.id);
+  assert.equal(await found(ctx.staffB.client), false, '인사 권한 없으면 검색에도 안 나옴');
+  assert.equal(await found(ctx.owner), true, '인사 권한 있는 대표는 검색됨');
 });

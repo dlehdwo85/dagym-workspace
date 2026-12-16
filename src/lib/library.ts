@@ -129,14 +129,22 @@ export async function hrMoveOk(u: SessionUser, ...folders: string[]) {
   return !folders.some((x) => isHrPath(x ?? '')) || (await menuLevel(u, 'hr')) === 'edit';
 }
 /** 별칭 없는 library_files 조건(정리·재분류 목록용) */
-const hrPlainSql = (sql: Sql, u: SessionUser, ok: boolean) => (ok ? sql`true` : sql`(created_by = ${u.id} or not (source = 'contract' or folder = '인사' or folder like '인사/%'))`);
+const hrPlainSql = (sql: Sql, u: SessionUser, ok: boolean) => (ok ? sql`true` : sql`((created_by = ${u.id} or not (source = 'contract' or folder = '인사' or folder like '인사/%'))
+  and (source <> 'doc' or not exists (select 1 from attachments xa where xa.doc_id = library_files.id and ${hrAttachExists(sql, u)})))`);
+/** 첨부 xa 가 자료실 인사 자료에서 왔는가(attachments.attachFromHr 와 같은 기준 — 지운 자료 포함, 고친 판·PDF 원본까지) */
+const hrAttachExists = (sql: Sql, u: SessionUser) => sql`exists (select 1 from library_files hf where hf.tenant = ${tenantOf(u)} and hf.source <> 'task_attach'
+  and (hf.source = 'contract' or hf.folder = '인사' or hf.folder like '인사/%')
+  and hf.storage_key in (select xb.storage_key from attachments xb where (xb.id = xa.id or xb.id = xa.pdf_of) and xb.storage_key is not null
+    union select xv.storage_key from attachment_versions xv where xv.attachment_id = xa.id or xv.attachment_id = xa.pdf_of))`;
 /** 인사 자료를 업무에 붙이려면 그 업무에 관계된 모든 사람이 인사 권한(보기 이상)이 있어야 함 */
 export async function userSeesHr(userId: string) {
   const [r] = await db()<any[]>`select id, email, name, role, status, tenant, is_demo as "isDemo" from users where id = ${userId}`;
   if (!r || r.status !== 'active') return false;
   return RANK[await menuLevel({ ...r, timezone: 'Asia/Seoul', sessionId: '' }, 'hr')] >= RANK.view;
 }
-const hrFileSql = (sql: Sql, u: SessionUser, ok: boolean) => (ok ? sql`true` : sql`(f.created_by = ${u.id} or not (f.source = 'contract' or f.folder = '인사' or f.folder like '인사/%'))`);
+// Codex PR 리뷰 12/17: 인사 첨부를 '열어서 편집'으로 바꾼 문서(source doc)도 목록·검색(본문 미리보기)에서 숨김
+const hrFileSql = (sql: Sql, u: SessionUser, ok: boolean) => (ok ? sql`true` : sql`((f.created_by = ${u.id} or not (f.source = 'contract' or f.folder = '인사' or f.folder like '인사/%'))
+  and (f.source <> 'doc' or not exists (select 1 from attachments xa where xa.doc_id = f.id and ${hrAttachExists(sql, u)})))`);
 export type SecCtx = { folders: { folder: string; security: Security }[]; internal: boolean; confidential: boolean; confEdit: boolean };
 /** 사람의 등급 열람 권한 + 회사의 폴더 등급 (서버 강제 — AI 도구도 이 검사를 거친다) */
 export async function secCtx(u: SessionUser): Promise<SecCtx> {
