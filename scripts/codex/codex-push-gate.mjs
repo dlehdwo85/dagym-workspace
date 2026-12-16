@@ -120,12 +120,20 @@ const shas = srcs.map((s) => {
 // [대표 12/17 "추천대로" — GPT 한도] PR 가지(claude/*)로 보내는 push 는 통과: 저장소에 Codex PR 판정(codex-gate)이 깔려 있으면
 // 합치기 전에 GitHub Codex 가 검수하고 판정이 막으므로, 같은 코드를 이 PC 에서 한 번 더 검수하지 않는다. main 등 배포 가지는 예전처럼 검수 기록 필요
 {
-  const cur = (git(['symbolic-ref', '-q', '--short', 'HEAD']) ?? '').trim();
-  const dst = (s) => { const [a, b] = s.replace(/^\+/, '').split(':'); const d = (b ?? a).replace(/^refs\/heads\//, ''); return d === 'HEAD' || d === '@' ? cur : d; };
-  const up = () => (git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']) ?? '').trim().replace(/^[^/]+\//, '');
-  const dsts = specs.length ? specs.map(dst) : [up()];
-  const gated = git(['cat-file', '-e', 'origin/main:.github/workflows/codex-gate.yml']) !== null;
-  if (gated && dsts.length && dsts.every((d) => /^claude\/[\w./-]+$/.test(d))) process.exit(0);
+  // GPT 자동 검사 반영: ① 보내는 곳을 명령에 직접 적은 경우만(생략하면 push.default·추적 가지 설정에 따라 달라짐 → 예전처럼 검수)
+  //   ② origin(GitHub) 의 main 이 'codex-gate' 통과를 합치기 필수 조건으로 걸어 둔 것을 GitHub 에서 확인될 때만(확인 실패 = 예전처럼 검수)
+  const dst = (s) => { const t = s.replace(/^\+/, ''); if (!t.includes(':')) return /^claude\//.test(t) ? t : ''; return t.split(':')[1].replace(/^refs\/heads\//, ''); };
+  const dsts = specs.map(dst);
+  if (pos[0] === 'origin' && dsts.length && dsts.every((d) => /^claude\/[\w./-]+$/.test(d))) {
+    const url = (git(['remote', 'get-url', 'origin']) ?? '').trim();
+    const m2 = /github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?$/.exec(url);
+    const left = deadline - Date.now();
+    if (m2 && left > 3000) {
+      const r = spawnSync('gh', ['api', `repos/${m2[1]}/${m2[2]}/branches/main/protection/required_status_checks`, '--jq', '.contexts'], { cwd, encoding: 'utf8', timeout: Math.min(10000, left - 1000), shell: process.platform === 'win32' });
+      let req = []; try { req = JSON.parse(r.stdout || '[]'); } catch {}
+      if (r.status === 0 && Array.isArray(req) && req.includes('codex-gate')) process.exit(0);
+    }
+  }
 }
 const isDoc = (f) => /\.(md|txt)$/i.test(f) || f.startsWith('docs/');
 const logPath = join(common.trim(), 'codex-review.log');
