@@ -28,11 +28,11 @@ export function SalesSetupWizard({ onDone }: { onDone: () => void }) {
       toast.ok('수집을 시작했습니다');
     } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
-  const dot = (n: number, label: string) => <li className={cx('flex items-center gap-1.5', step === n ? 'font-semibold text-[#1D4ED8]' : step > n || done ? 'text-ink-2' : 'text-ink-3')}>
-    <span className={cx('inline-flex size-5 items-center justify-center rounded-full text-[11px]', step > n || done ? 'bg-[#2563EB] text-white' : step === n ? 'border-2 border-[#2563EB]' : 'border border-line')}>{n}</span>{label}</li>;
+  const dot = (n: number, label: string) => <li className={cx('flex items-center gap-1.5', step === n ? 'font-semibold text-[#1F3A5F]' : step > n || done ? 'text-ink-2' : 'text-ink-3')}>
+    <span className={cx('inline-flex size-5 items-center justify-center rounded-full text-[11px]', step > n || done ? 'bg-[#1F3A5F] text-white' : step === n ? 'border-2 border-[#1F3A5F]' : 'border border-line')}>{n}</span>{label}</li>;
   return (
-    <section className="rounded-card border-2 border-[#93C5FD] bg-[#EFF6FF] p-4" data-testid="sales-setup-prompt">
-      <h2 className="text-base font-bold text-[#1D4ED8]">영업 시작 준비 — 3단계면 끝납니다</h2>
+    <section className="rounded-card border-2 border-[#93C5FD] bg-[#F1F5FA] p-4" data-testid="sales-setup-prompt">
+      <h2 className="text-base font-bold text-[#1F3A5F]">영업 시작 준비 — 3단계면 끝납니다</h2>
       <p className="mt-1 text-sm text-ink-2">업종·지역·관심 사업을 고르면 맞는 공고·공공데이터를 매일 아침 모아 드립니다.</p>
       <ol className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label="단계">{dot(1, '업종')}{dot(2, '지역')}{dot(3, '관심 사업')}</ol>
       {done ? <div className="mt-3 rounded-input bg-white p-3 text-sm" data-testid="setup-done">
@@ -43,7 +43,7 @@ export function SalesSetupWizard({ onDone }: { onDone: () => void }) {
         {step === 1 && <label className="block" data-testid="setup-step-1"><span className="mb-1 block text-xs text-ink-2">하는 일(사업자등록증의 업태·종목)</span>
           <input className={inputCls} value={industry} onChange={(e) => setIndustry(e.target.value)} placeholder={T.examples.industry} maxLength={200} autoFocus aria-label="업종" data-testid="setup-industry" /></label>}
         {step === 2 && <div data-testid="setup-step-2"><p className="mb-1 text-xs text-ink-2">영업하는 지역(여러 곳 고를 수 있음, 안 고르면 전국)</p>
-          <div className="flex flex-wrap gap-1.5">{SIDO.map((r) => { const on = regions.includes(r); return <button key={r} type="button" onClick={() => toggle(r)} aria-pressed={on} className={cx('rounded-full border px-2.5 py-1 text-xs', on ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-line bg-white text-ink-2')} data-testid={`setup-region-${r}`}>{r}</button>; })}</div></div>}
+          <div className="flex flex-wrap gap-1.5">{SIDO.map((r) => { const on = regions.includes(r); return <button key={r} type="button" onClick={() => toggle(r)} aria-pressed={on} className={cx('rounded-full border px-2.5 py-1 text-xs', on ? 'border-[#1F3A5F] bg-[#1F3A5F] text-white' : 'border-line bg-white text-ink-2')} data-testid={`setup-region-${r}`}>{r}</button>; })}</div></div>}
         {step === 3 && <label className="block" data-testid="setup-step-3"><span className="mb-1 block text-xs text-ink-2">파는 것·관심 사업(쉼표로 여러 개) — 공고 검색어가 됩니다</span>
           <input className={inputCls} value={product} onChange={(e) => setProduct(e.target.value)} placeholder={T.examples.product} maxLength={200} autoFocus aria-label="관심 사업" data-testid="setup-product" /></label>}
         <div className="mt-3 flex flex-wrap items-center gap-2">
