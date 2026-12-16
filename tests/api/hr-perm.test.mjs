@@ -3,7 +3,7 @@
 // ③ 인사 보기만으로는 '인사 권한자만 보기'를 못 바꿈(쓰기 필요)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { bootstrap, resetDb, startServer, testDb } from '../helpers.mjs';
+import { Client, bootstrap, resetDb, startServer, testDb } from '../helpers.mjs';
 
 let srv, sql, ctx;
 before(async () => { await resetDb(); sql = testDb(); srv = await startServer({}); ctx = await bootstrap(); });
@@ -75,4 +75,18 @@ test('대표 12/17 권한 화면: 8개 묶음 · 권한별로 누가 갖고 있�
   const a = pp.people.find((p) => p.id === ctx.staffA.id);
   assert.ok(a && a.levels.hr !== undefined);
   assert.notEqual((await ctx.staffA.client.req('GET', '/api/admin/menu-perms?view=people')).status, 200, '대표만');
+});
+
+test("고른 자료 옮기기(folder-move ids): '인사' 폴더에서 꺼내려면 인사 쓰기 필요 — 관리자라도 인사 보기만이면 막힘", async () => {
+  const [lf] = await sql`select id from library_files where title = '[인사] 평가표 시험'`;
+  const inv = await ctx.owner.ok('POST', '/api/admin/users', { email: 'hradm@dagym.test', name: '인사보기관리', role: 'admin', orgUnitIds: [ctx.hq] });
+  const A = new Client('hradm');
+  await A.ok('POST', `/api/invitations/${inv.path.split('/').pop()}/accept`, { password: 'hradm-pass-1234', ai: true });
+  const me = await A.ok('GET', '/api/auth/me');
+  await sql`insert into menu_user_perms (menu, user_id, level) values ('hr', ${me.user.id}, 'view') on conflict do nothing`;
+  await sql`update menu_user_perms set level = 'view' where menu = 'hr' and user_id = ${me.user.id}`;
+  const t = await ctx.owner.ok('POST', '/api/teams', { name: '인사시험팀', kind: 'dept', members: [] });
+  const res = await A.req('POST', '/api/library/folder-move', { mode: 'ids', from: 'company', to: `team:${t.id}`, ids: [lf.id], toFolder: '일반' });
+  assert.equal(res.status, 403, '인사 보기만인 관리자는 인사 자료를 인사 밖으로 못 옮김');
+  assert.equal((await sql`select folder from library_files where id = ${lf.id}`)[0].folder, '인사/평가');
 });
