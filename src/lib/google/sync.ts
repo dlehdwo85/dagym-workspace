@@ -35,6 +35,12 @@ function parseGTime(t: { date?: string; dateTime?: string; timeZone?: string }):
   return new Date(t.dateTime!);
 }
 
+/** 12/17 운영 버그: postgres.js 는 Date 배열을 첫 원소 타입(timestamptz 하나)으로 보내 exdates(timestamptz[]) 저장이 실패함
+ *  (빼는 날짜가 1개 이상일 때만). ISO 문자열 배열로 넘기면 타입을 DB 가 정해(timestamptz[]) 빈 배열과 같은 길로 저장됨 */
+function exdatesParam(xs: Date[]): string[] {
+  return xs.map((d) => d.toISOString());
+}
+
 function parseExdates(lines: string[]): Date[] {
   const out: Date[] = [];
   for (const l of lines) {
@@ -188,7 +194,7 @@ async function applyGoogleEvent(sql: Sql, link: Link, ge: GEvent, stats: Record<
     const [e] = await sql<{ id: string; version: number }[]>`
       insert into events (calendar_id, title, description, location, kind, all_day, start_at, end_at, rrule, exdates, created_by)
       values (${link.local_calendar_id}, ${f.title}, ${f.description}, ${f.location}, ${f.kind}, ${f.allDay}, ${f.start}, ${f.end},
-        ${f.rrule}, ${f.exdates}, ${owner.user_id})
+        ${f.rrule}, ${exdatesParam(f.exdates)}, ${owner.user_id})
       returning id, version`;
     await sql`insert into google_event_map (link_id, local_event_id, google_event_id, google_etag, local_version, google_updated)
       values (${link.id}, ${e.id}, ${ge.id}, ${ge.etag}, ${e.version}, ${ge.updated ?? null})`;
@@ -220,7 +226,7 @@ async function applyGoogleEvent(sql: Sql, link: Link, ge: GEvent, stats: Record<
   }
   const [u] = await sql<{ version: number }[]>`
     update events set title = ${f.title}, description = ${f.description}, location = ${f.location}, all_day = ${f.allDay},
-      start_at = ${f.start}, end_at = ${f.end}, rrule = ${f.rrule}, exdates = ${f.exdates}, version = version + 1, updated_at = now()
+      start_at = ${f.start}, end_at = ${f.end}, rrule = ${f.rrule}, exdates = ${exdatesParam(f.exdates)}, version = version + 1, updated_at = now()
     where id = ${local.id} returning version`;
   await sql`update google_event_map set google_etag = ${ge.etag}, local_version = ${u.version}, google_updated = ${ge.updated ?? null}, updated_at = now()
     where link_id = ${link.id} and google_event_id = ${ge.id}`;
