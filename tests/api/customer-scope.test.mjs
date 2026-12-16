@@ -91,8 +91,8 @@ describe('#602 슈퍼관리자만 아는 것 — 고객사 응답 범위', () =>
   test('마케팅 홈 연결 계정: 고객에게는 끊김 여부만(토큰 오류 원인·앱 심사 상태 없음) / 내부는 원인 문장', async () => {
     const h = await cust.ok('GET', '/api/marketing/home');
     const ig = h.channels.find((c) => c.key === 'instagram');
-    assert.equal(ig.state, 'broken'); assert.equal(ig.account, '@scope_test'); assert.equal(ig.error, null, '원인 없음');
-    for (const c of h.channels) { assert.equal(c.error, null); if (c.pending && c.kind !== 'helper') assert.equal(c.pending, '준비 중 — 그동안 게시 도우미(복사·열기)', `${c.key} 준비 사유(앱 심사·OAuth) 없음`); }
+    assert.equal(ig.state, 'broken'); assert.equal(ig.account, '@scope_test'); assert.ok(ig.error === null || !/OAuth|token|expired|\b190\b/i.test(ig.error), '원인(토큰 오류) 없음 — 쉬운 말 안내(다시 연결)는 허용(ba90277e)');
+    for (const c of h.channels) { assert.ok(c.error === null || !/OAuth|token|expired|\b190\b/i.test(c.error)); if (c.pending && c.kind !== 'helper') assert.equal(c.pending, '준비 중 — 그동안 게시 도우미(복사·열기)', `${c.key} 준비 사유(앱 심사·OAuth) 없음`); }
     clean('마케팅 홈(고객)', h);
     await sql`insert into mkt_publish_accounts (tenant, provider, external_id, label, status, last_error) values ('default', 'meta_ig', 'ig-hq', '@hq_test', 'error', 'OAuthException 190: token expired')`;
     const f = await ctx.owner.ok('GET', '/api/marketing/home');

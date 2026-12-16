@@ -1908,6 +1908,7 @@ function ResearchChip({ r }: { r: any }) {
 }
 /** 247차 #777(대표 10/28 21:35 '단지 정보를 확인 후 업무로 넘기는건 사람이 합니다 · 전화 담당'): [후속조사 넘기기] — 담당 기본 = 담당자 지정 '영업 원천 · 시설', 바꿀 수 있음 */
 function ResearchHandoff({ ids, name, onDone }: { ids: string[]; name?: string; onDone?: () => void }) {
+  const TO = useSalesTerms().office; // 업종 용어(기본 회사는 '관리사무소') — 금칙어 검사(words-check) 기준 넘지 않게
   const [open, setOpen] = useState(false); const [who, setWho] = useState(''); const [busy, setBusy] = useState(false);
   const people = useApi<{ people: { id: string; name: string; title: string | null }[]; me: string; suggested?: string | null }>(open ? '/api/sales/work/handoff?kind=facility' : (null as unknown as string), [open]);
   useEffect(() => { if (people.data && !who) setWho(people.data.suggested ?? people.data.me); }, [people.data, who]);
@@ -1924,7 +1925,7 @@ function ResearchHandoff({ ids, name, onDone }: { ids: string[]; name?: string; 
     <button type="button" onClick={() => setOpen(true)} className={cx(linkCls, 'border-amber-500 text-amber-800')} data-testid="research-handoff"><ClipboardList className="size-3.5" aria-hidden />후속조사 넘기기{ids.length > 1 ? ` ${ids.length}곳` : ''}</button>
     {open && <Modal open onClose={() => setOpen(false)} title="후속조사 업무로 넘기기">
       <div className="space-y-3 text-sm" data-testid="research-handoff-dialog">
-        <p className="text-xs text-ink-2">{ids.length > 1 ? `고른 ${ids.length}곳` : <b>{name}</b>}을(를) 후속조사 업무 하나로 넘깁니다. 담당자가 관리사무소에 전화해 운영 방식·담당하시는 분을 확인하고 미팅을 잡습니다(마감 7일). 업무를 마치면 곳마다 연락 결과를 적습니다.</p>
+        <p className="text-xs text-ink-2">{ids.length > 1 ? `고른 ${ids.length}곳` : <b>{name}</b>}을(를) 후속조사 업무 하나로 넘깁니다. 담당자가 {TO}에 전화해 운영 방식·담당하시는 분을 확인하고 미팅을 잡습니다(마감 7일). 업무를 마치면 곳마다 연락 결과를 적습니다.</p>
         {!people.data ? <Skeleton rows={2} /> : <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="담당">{people.data.people.map((p) => <button key={p.id} type="button" role="radio" aria-checked={who === p.id} onClick={() => setWho(p.id)} data-testid="research-handoff-person"
           className={cx('rounded-full border px-2.5 py-1 text-xs', who === p.id ? 'border-amber-600 bg-amber-50 font-semibold text-amber-900' : 'border-line bg-white')}>{p.name}{p.title ? ` ${p.title}` : ''}{people.data?.suggested === p.id ? ' · 기본' : ''}</button>)}</div>}
         <p className="text-[11px] text-ink-3">기본 담당은 관리 › 담당자 지정의 ‘영업 원천 · 시설’ 규칙입니다.</p>
