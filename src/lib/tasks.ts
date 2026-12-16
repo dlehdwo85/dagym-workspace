@@ -322,7 +322,10 @@ function viewWhere(sql: Sql, u: SessionUser, q: z.infer<typeof listQuery>, units
       conds.push(sql`t.status = 'done'`);
       break;
     case 'requested': // 내가 요청한 업무 (Asana "내가 배정한 작업")
-      conds.push(sql`t.requested_by = ${u.id}`);
+      // 대표 12/17 "내가 요청한 업무에는 내 건 안 보여도 됨(내 업무에서 봄) — 남한테 요청한 업무를 따로 보는 게 중요":
+      //   담당이 나 혼자인 업무는 빼고, 다른 담당자(공동 담당 포함)가 있거나 아직 담당이 없는 업무만
+      conds.push(sql`t.requested_by = ${u.id} and not (${assignedSql(sql, u.id)}
+        and not (coalesce(t.assignee_id <> ${u.id}, false) or exists (select 1 from task_assignees tao where tao.task_id = t.id and tao.user_id <> ${u.id})))`);
       break;
     case 'today':
       conds.push(sql`${assignedSql(sql, u.id)} and ${notDone} and (t.due_date <= ${today} or t.start_date <= ${today})`);

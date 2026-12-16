@@ -1247,6 +1247,11 @@ describe('WORKIN_V3 서로 배정 · 요청자 · 직접 순서', () => {
     assert.ok(d1.history.some((h) => h.changes?.requestedById?.to === ctx.ownerId), '변경 이력');
     const mine = await ctx.owner.ok('GET', '/api/tasks?view=requested&limit=500');
     assert.ok(mine.tasks.every((x) => x.requested_by === ctx.ownerId) && mine.tasks.some((x) => x.id === t));
+    // 대표 12/17: 내가 요청했어도 담당이 나 혼자면 '내가 요청한 업무'에서 빠짐(내 업무에서 봄) · 다른 사람과 공동 담당이면 남음
+    const self = (await ctx.owner.ok('POST', '/api/tasks', { title: '내가 요청·내가 담당', orgUnitId: ctx.hq, assigneeId: ctx.ownerId, requestedById: ctx.ownerId })).id;
+    const mine2 = await ctx.owner.ok('GET', '/api/tasks?view=requested&limit=500');
+    assert.ok(!mine2.tasks.some((x) => x.id === self) && mine2.tasks.some((x) => x.id === t), '나 혼자 담당은 빠지고 남에게 요청한 것만');
+    assert.ok((await ctx.owner.ok('GET', '/api/tasks?view=my&limit=500')).tasks.some((x) => x.id === self), '내 업무에는 그대로');
     assert.ok((await ctx.owner.ok('GET', `/api/tasks?requestedById=${ctx.ownerId}&limit=500`)).tasks.some((x) => x.id === t));
     await hq2.ok('PATCH', `/api/tasks/${t}`, { status: 'review', version: d1.task.version }); // 관리자 확인 업무 → 검토 요청
     const n = (await ctx.owner.ok('GET', '/api/notifications')).items;
