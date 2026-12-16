@@ -175,7 +175,7 @@ function CalendarPage() {
   const clickAt = useRef<{ x: number; y: number } | null>(null); // 199차 #690: 한 번 누름(dateClick) 자리 → 빠른 입력 위치
   // 대표 12/17 '일정이 선택된 상태에서 다른 칸을 누르면 곧바로 새 일정 입력 — 선택만 풀려야': 누르기 시작할 때 꾹 눌러 고른 일정(.fc-event-selected)이
   // 있었고 일정 밖을 눌렀으면 이번 누름은 '선택 풀기'만(FullCalendar 가 스스로 풂) — 빈 칸 누름·끌어 그리기로 빠른 입력을 열지 않음
-  const pickedAtDown = useRef(false);
+  const pickedAtDown = useRef(false); // 다음 누름(pointerdown) 때만 다시 정함 — 꾹 누르면 dateClick·select 가 둘 다 올 수 있어 콜백에서 지우지 않음
   // V14 36번: 좌우로 밀어 이전·다음 기간(휴대폰), 트랙패드 가로 스크롤(PC)
   const swipeWrap = useRef<HTMLDivElement>(null);
   const calApi = useCallback(() => calRef.current?.getApi(), []);
@@ -861,7 +861,7 @@ function CalendarPage() {
             dateClick={(info) => {
               const api = calRef.current?.getApi(); if (!api) return;
               if (Date.now() - swipeState.at < 600) return; // 좌우 밀기 직후의 '탭'은 밀기의 끝(빠른 등록 안 엶)
-              if (pickedAtDown.current) { pickedAtDown.current = false; return; } // 대표 12/17: 고른 일정이 있을 때 빈 칸 누름 = 선택만 풀기
+              if (pickedAtDown.current) return; // 대표 12/17: 고른 일정이 있을 때 빈 칸 누름 = 선택만 풀기
               clickAt.current = { x: info.jsEvent.clientX, y: info.jsEvent.clientY };
               const h = info.date.getTime(); // FullCalendar 가 누른 자리를 끌기 단위(snapDuration)로 맞춘 시각
               // 손 뗌을 다 처리한 뒤에 고름 — 같은 손 뗌에서 바로 고르면 '빈 곳 누름 = 선택 풀기'에 곧바로 풀림
@@ -869,7 +869,7 @@ function CalendarPage() {
             }}
             select={(s) => {
               if (Date.now() - swipeState.at < 600) { calRef.current?.getApi().unselect(); return; } // 좌우 밀기 직후 선택도 밀기의 끝
-              if (pickedAtDown.current) { pickedAtDown.current = false; calRef.current?.getApi().unselect(); return; } // 대표 12/17: 고른 일정이 있을 때 = 선택만 풀기
+              if (pickedAtDown.current) { calRef.current?.getApi().unselect(); return; } // 대표 12/17: 고른 일정이 있을 때 = 선택만 풀기
               const js = (s.jsEvent as MouseEvent | undefined);
               const pt = js ? { x: js.clientX, y: js.clientY } : clickAt.current; clickAt.current = null;
               const x = pt?.x ?? window.innerWidth / 2, y = pt?.y ?? 200;
