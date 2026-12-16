@@ -187,3 +187,58 @@ test('D-05(대표 11/23): 보관(숨김) → 목록·홈 카드·엑셀에서 �
   const acts = (await sql`select action from audit_logs where target_id = ${id} order by created_at`).map((x) => x.action);
   for (const x of ['agreement.archive', 'agreement.restore', 'agreement.purge']) assert.ok(acts.includes(x), x);
 });
+
+test('대표 12/17 계약 관리 2단계: 종류 탭·지점(소속) 고르기 · 근로 계약은 사용자 관리 권한자만(목록·상세·파일·등록)', async () => {
+  const lease = (await ctx.owner.ok('POST', '/api/agreements', { kind: 'lease', title: '[종류] 매장 임대차', orgUnitId: ctx.siteA, endDate: day(300) })).id;
+  const emp = (await ctx.owner.ok('POST', '/api/agreements', { kind: 'employment', title: '[종류] 기간제 근로계약', endDate: day(120) })).id;
+  assert.equal((await ctx.owner.req('POST', '/api/agreements', { kind: 'nope', title: 'x' })).status, 400, '없는 종류');
+  const all = await ctx.owner.ok('GET', '/api/agreements');
+  assert.ok(all.kinds.lease >= 1 && all.kinds.employment >= 1 && all.canEmployment === true);
+  assert.ok(all.units.some((x) => x.id === ctx.siteA && x.n >= 1) && all.units.some((x) => x.id === 'none'));
+  const onlyLease = await ctx.owner.ok('GET', '/api/agreements?kind=lease');
+  assert.ok(onlyLease.agreements.length >= 1 && onlyLease.agreements.every((x) => x.kind === 'lease'));
+  const bySite = await ctx.owner.ok('GET', `/api/agreements?unit=${ctx.siteA}`);
+  assert.ok(bySite.agreements.some((x) => x.id === lease) && bySite.agreements.every((x) => x.orgUnitId === ctx.siteA));
+  assert.ok((await ctx.owner.ok('GET', '/api/agreements?unit=none')).agreements.every((x) => x.orgUnitId === null));
+  assert.ok((await ctx.owner.ok('GET', '/api/agreements?kind=zzz&unit=bad')).agreements.length >= 2, '엉뚱한 값은 거르지 않음(오류 없음)');
+  // 계약 관리 편집 권한은 있지만 사용자 관리 권한은 없는 사람: 근로 계약은 없는 것처럼
+  await sql`insert into menu_user_perms (menu, user_id, level) values ('agreements', ${ctx.staffB.id}, 'edit') on conflict (menu, user_id) do update set level = 'edit'`;
+  const sb = await ctx.staffB.client.ok('GET', '/api/agreements');
+  assert.ok(!sb.agreements.some((x) => x.kind === 'employment') && !sb.kinds.employment && sb.canEmployment === false);
+  assert.ok(sb.agreements.some((x) => x.id === lease));
+  assert.equal((await ctx.staffB.client.req('GET', `/api/agreements/${emp}`)).status, 404);
+  assert.equal((await ctx.staffB.client.req('PATCH', `/api/agreements/${emp}`, { title: '바꿈' })).status, 404);
+  assert.equal((await ctx.staffB.client.req('POST', '/api/agreements', { kind: 'employment', title: '몰래 근로' })).status, 403);
+  assert.equal((await ctx.staffB.client.req('PATCH', `/api/agreements/${lease}`, { kind: 'employment' })).status, 403, '다른 종류를 근로로 바꿔 숨기기도 막음');
+  assert.equal((await ctx.staffB.client.req('GET', '/api/agreements/export')).status, 200);
+  // 인사 권한자만 보기(전자계약에서 온 것 기본): 근로가 아니어도 권한 없는 사람에게는 없는 것처럼 · 권한 없는 사람은 이 표시를 바꾸지 못함(무시)
+  const hidden = (await ctx.owner.ok('POST', '/api/agreements', { kind: 'customer', title: '[종류] 인사 전용 고객 계약', hrOnly: true, endDate: day(5), notifyUserIds: [ctx.ownerId, ctx.staffB.id] })).id;
+  assert.equal((await ctx.staffB.client.req('GET', `/api/agreements/${hidden}`)).status, 404);
+  assert.ok(!(await ctx.staffB.client.ok('GET', '/api/agreements')).agreements.some((x) => x.id === hidden));
+  await ctx.staffB.client.ok('PATCH', `/api/agreements/${lease}`, { hrOnly: true });
+  // 동시 수정: 권한 없는 사람이 화면을 연 뒤 인사 담당이 인사 전용으로 바꾸면, 그 사람의 저장은 닿지 않음(인사 전용이 풀리지 않음)
+  await ctx.owner.ok('PATCH', `/api/agreements/${hidden}`, { hrOnly: true });
+  assert.equal((await ctx.staffB.client.req('PATCH', `/api/agreements/${hidden}`, { memo: '몰래' })).status, 404);
+  assert.equal((await sql`select hr_only from agreements where id = ${hidden}`)[0].hr_only, true);
+  assert.equal((await ctx.owner.ok('GET', `/api/agreements/${lease}`)).agreement.hrOnly, false, '권한 없는 사람의 인사 전용 표시는 무시');
+  // 근로·인사 전용 계약의 만료 알림은 사용자 관리 권한이 있는 사람에게만(받는 사람에 넣어도) · 검토 업무도 안 만듦
+  const empSoon = (await ctx.owner.ok('POST', '/api/agreements', { kind: 'employment', title: '[종류] 곧 끝나는 근로계약', endDate: day(6), notifyUserIds: [ctx.ownerId, ctx.staffB.id] })).id;
+  await tick();
+  const bNotes = await sql`select title from notifications where user_id = ${ctx.staffB.id} and type = 'agreement_expiry'`;
+  assert.ok(!bNotes.some((x) => /인사 전용 고객 계약|곧 끝나는 근로계약/.test(x.title)), '권한 없는 받는 사람에게는 안 감');
+  const oNotes = await sql`select title from notifications where user_id = ${ctx.ownerId} and type = 'agreement_expiry'`;
+  assert.ok(oNotes.some((x) => x.title.includes('곧 끝나는 근로계약')) && oNotes.some((x) => x.title.includes('인사 전용 고객 계약')), '권한 있는 사람에게는 감');
+  const [er] = await sql`select review_task_id from agreements where id = ${empSoon}`; assert.equal(er.review_task_id, null, '근로는 검토 업무 없음');
+  const [hr2] = await sql`select review_task_id from agreements where id = ${hidden}`; assert.equal(hr2.review_task_id, null, '인사 전용도 검토 업무 없음');
+  const home = await ctx.staffB.client.ok('GET', '/api/home');
+  if (home.agreement) assert.ok(![emp, hidden, empSoon].includes(home.agreement.next?.id), '홈 다음 만료에도 안 보임');
+  // 옮겨 온 계약(_seed): 들어온 날 이미 닿아 있던 단계는 보내지 않고, 다음 단계부터
+  const [seeded] = await sql`insert into agreements (tenant, kind, title, owner_id, end_date, notify_user_ids, review_task, created_by, notified)
+    values (${(await sql`select tenant from users where id = ${ctx.ownerId}`)[0].tenant}, 'other', '[종류] 옮겨 온 계약', ${ctx.ownerId}, ${day(20)}, ${[ctx.ownerId]}::uuid[], false, ${ctx.ownerId}, ${sql.json({ _seed: day(0) })}) returning id`;
+  await tick();
+  assert.ok(!(await sql`select 1 from notifications where user_id = ${ctx.ownerId} and type = 'agreement_expiry' and title like '%옮겨 온 계약%'`).length, '들어온 날의 단계(30일 전)는 안 보냄');
+  // 30일 전에 옮겨 왔다고 치면(그때 50일 남음 = 60일 단계) 지금(20일 남음 = 30일 단계)은 다음 단계 → 보냄
+  await sql`update agreements set notified = ${sql.json({ _seed: day(-30) })} where id = ${seeded.id}`;
+  await tick();
+  assert.ok((await sql`select 1 from notifications where user_id = ${ctx.ownerId} and type = 'agreement_expiry' and title like '%옮겨 온 계약%'`).length, '다음 단계(30일 전)는 보냄');
+});
