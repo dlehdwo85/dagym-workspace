@@ -82,7 +82,7 @@ export async function currentUsage(tenant: string, sql: Sql = db()) {
     // 점검 1단계: 점검 사진(기준 사진·점검 사진)도 회사 저장공간에 셈
     sql<{ bytes: number }[]>`select coalesce(sum(size_bytes), 0)::float8 bytes from chk_photos where tenant = ${tenant} and upload_status = 'ready'`,
     // 계약 관리 1단계: 계약서 파일도 회사 저장공간에 셈(문서로)
-    sql<{ bytes: number }[]>`select coalesce(sum(size_bytes), 0)::float8 bytes from agreement_files where tenant = ${tenant} and upload_status = 'ready'`,
+    sql<{ bytes: number }[]>`select coalesce(sum(size_bytes), 0)::float8 bytes from agreement_files where tenant = ${tenant} and upload_status = 'ready' and storage_key not like 'lib/%'` /* 전자계약 완료본은 자료실 파일을 가리킴(두 번 세지 않음) */,
   ]);
   const bytes = att.bytes + lib.bytes + chk.bytes + agr.bytes, photo = att.photo + lib.photo + chk.bytes, doc = att.doc + lib.doc + agr.bytes;
   return { storageBytes: bytes, byKind: { photo, doc, other: Math.max(0, bytes - photo - doc) }, aiRequests: ai.requests, aiTokens: ai.tokens, aiCostUsd: Math.round(ai.cost * 100) / 100,

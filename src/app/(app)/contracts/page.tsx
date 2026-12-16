@@ -36,10 +36,10 @@ export default function ContractsPage() {
   const head = (
     <div className="flex flex-wrap items-center gap-2">
       <FileSignature className="size-5 text-teal-700" /><h1 className="text-lg font-bold">전자계약</h1>
-      <span className="text-xs text-ink-3">{view === 'hr' ? '직원에게 근로계약서·비밀유지서약서를 보냅니다' : '계약서(PDF·사진)를 올리고 서명 칸을 놓아 보냅니다'}</span>
+      <span className="text-xs text-ink-3">{view === 'hr' ? '직원에게 근로계약서·비밀유지서약서를 보냅니다' : '계약서를 작성(올리기)해 서명을 받고 진행 기록을 남깁니다'} · 서명이 끝나면 <Link href="/agreements" className="text-teal-700 underline" data-testid="contract-to-agreements">계약 관리</Link>에 자동으로 모입니다</span>
       <div className="ml-auto flex flex-wrap gap-2">
         {hrOk && <div className="inline-flex rounded-full border border-line bg-white p-0.5 text-sm" role="tablist" aria-label="계약 종류" data-testid="contract-views">
-          {([['all', '계약 관리'], ['hr', '직원 입사 서류']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} data-testid={`contract-view-${k}`}
+          {([['all', '보낸 계약서'], ['hr', '직원 입사 서류']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} data-testid={`contract-view-${k}`}
             className={cx('whitespace-nowrap rounded-full px-3 py-1', view === k ? 'bg-teal-50 font-semibold text-teal-800' : 'text-ink-2')}>{l}</button>)}
         </div>}
         {view === 'all' && <Button onClick={() => setCreating(true)} data-testid="contract-new"><Plus />새 계약</Button>}

@@ -80,6 +80,13 @@ describe('#116 전자계약서', () => {
     const [f] = await sql`select folder, mime_type, security, size_bytes, storage_key, created_by from library_files where id = ${d.contract.file_id}`;
     assert.deepEqual([f.folder, f.mime_type, f.security, f.created_by], ['인사/전자계약서', 'application/pdf', 'confidential', ctx.ownerId]); assert.ok(Number(f.size_bytes) > 5000);
     assert.equal(d.events.at(-1).type, 'completed');
+    // 대표 12/17: 서명이 끝난 계약은 계약 관리에 자동으로 한 줄(근로 종류·완료본 파일 = 자료실과 같은 저장 위치·저장공간 두 번 안 셈)
+    const [ag] = await sql`select id, kind, title, tags, review_task, hr_only, notified from agreements where contract_id = ${c1}`;
+    assert.ok(ag, '계약 관리에 등록'); assert.equal(ag.kind, 'employment'); assert.deepEqual(ag.tags, ['전자계약']); assert.equal(ag.review_task, false, '근로는 검토 업무 안 만듦'); assert.equal(ag.hr_only, true, '전자계약에서 온 계약은 인사 권한자만 보기로 시작'); assert.ok(!ag.notified._seed, '새로 서명한 계약은 알림 정상(건너뛰기 없음)');
+    const [af] = await sql`select storage_key, upload_status from agreement_files where agreement_id = ${ag.id}`;
+    assert.deepEqual([af.storage_key, af.upload_status], [f.storage_key, 'ready']);
+    const agl = await ctx.owner.ok('GET', '/api/agreements?kind=employment');
+    assert.ok(agl.agreements.some((x) => x.id === ag.id && x.contractId === c1 && x.kindLabel === '근로'));
     const pdf = await pub('GET', `/api/sign/${tok}/pdf?code=${co.code}`);
     assert.equal(pdf.status, 200); assert.equal(pdf.body.subarray(0, 4).toString(), '%PDF');
     // 147차: 완료본을 다시 읽어 — 본문·서명란·감사 추적 쪽 글이 원문 그대로이고, 한글이 실제로 그려지는지(글꼴 깨짐이면 실패)
