@@ -40,14 +40,14 @@ export function Sources() {
   }
   return (
     <div className="space-y-4" data-testid="sales-sources">
-      <h1 className="text-xl font-bold text-[#2563EB]">데이터 설정</h1>
+      <h1 className="text-xl font-bold text-[#1F3A5F]">데이터 설정</h1>
       <SalesOptions />
       <BizCats canEdit={data.canEdit} />
       <BidPrefs />
       <Collectors />
       <WatchSources />{/* #1181 상업화 마감 3번: 내 수집 원천 */}
       {data.canEdit && (
-        <section className="rounded-card border border-[#BFDBFE] bg-[#EFF6FF] p-4" data-testid="sales-ai-setup">
+        <section className="rounded-card border border-[#BFDBFE] bg-[#F1F5FA] p-4" data-testid="sales-ai-setup">
           <h2 className="flex items-center gap-1.5 text-sm font-semibold text-ink"><Settings2 className="size-4 text-ink-2" />AI 자동 세팅</h2>
           <p className="mt-1 text-xs text-ink-2">사업자등록증의 업태·종목(또는 하는 일)과 영업 지역을 넣으면 맞는 공공데이터와 검색어를 골라 드립니다. 켜기 전에 고칠 수 있습니다.</p>
           <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_10rem_auto]">
@@ -76,7 +76,7 @@ export function Sources() {
         <h2 className="text-sm font-semibold">직접 추가한 출처 <span className="font-normal text-ink-3">— 목록 밖 사이트·키워드·엑셀(자동으로 모으지는 않고 영업 출처로 기록)</span></h2>
         <ul className="mt-1 divide-y divide-line text-sm">{(data.custom ?? []).map((c) => (
           <li key={c.id} className="flex items-center gap-2 py-1.5" data-testid="sales-custom-row"><span className="rounded bg-slate-100 px-1.5 text-[11px] text-ink-2">{KIND_LABEL[c.kind]}</span>
-            <span className="min-w-0 flex-1 truncate">{c.label}{c.value && (c.kind === 'site' ? <a href={c.value} target="_blank" rel="noopener" className="ml-1 text-xs text-[#2563EB] underline">열기</a> : <span className="ml-1 text-xs text-ink-3">{c.value}</span>)}</span>
+            <span className="min-w-0 flex-1 truncate">{c.label}{c.value && (c.kind === 'site' ? <a href={c.value} target="_blank" rel="noopener" className="ml-1 text-xs text-[#1F3A5F] underline">열기</a> : <span className="ml-1 text-xs text-ink-3">{c.value}</span>)}</span>
             {data.canEdit && <button type="button" className="text-xs text-ink-3 hover:text-red-600" onClick={async () => { try { await api(`/api/sales/sources/custom/${c.id}`, { method: 'DELETE' }); reload(); } catch (e: any) { toast.error(e.message); } }} aria-label={`${c.label} 지우기`}>지우기</button>}</li>))}
           {!(data.custom ?? []).length && <li className="py-1.5 text-xs text-ink-3">아직 없습니다</li>}</ul>
         {data.canEdit && <form className="mt-2 grid gap-1.5 sm:grid-cols-[6rem_1fr_1fr_auto]" onSubmit={async (e) => { e.preventDefault(); try { await api('/api/sales/sources/custom', { body: { kind: cs.kind, label: cs.label, value: cs.value || undefined } }); setCs({ ...cs, label: '', value: '' }); reload(); } catch (er: any) { toast.error(er.message); } }}>
@@ -171,7 +171,7 @@ function StageNames({ terms, canEdit }: { terms: SalesTerms; canEdit: boolean })
       <p className="mt-1 text-xs text-ink-2">영업 진행의 단계 이름·색을 우리 회사 말로 바꿉니다. 쓰지 않는 중간 단계는 숨길 수 있습니다(그 단계에 있는 거래처는 그대로 보입니다). 처음·종결 단계는 규칙(사유 필수·보관함)이 있어 이름·색만 바꿉니다.</p>
       <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">{LEAD_STAGES.map((k) => { const c = cfg[k]; return (
         <li key={k} className="grid grid-cols-[2.25rem_minmax(0,1fr)_6.5rem] items-center gap-1.5" data-testid="sales-stage-row" data-stage={k}>
-          <input type="color" className="h-8 w-9 cursor-pointer rounded border border-line" value={c.color ?? '#1D4ED8'} onChange={(e) => set(k, { color: e.target.value })} aria-label={`${k} 색`} disabled={!canEdit} />
+          <input type="color" className="h-8 w-9 cursor-pointer rounded border border-line" value={c.color ?? '#1F3A5F'} onChange={(e) => set(k, { color: e.target.value })} aria-label={`${k} 색`} disabled={!canEdit} />
           <div className="min-w-0"><input className={cx(inputCls, 'h-8 py-1')} value={c.label} onChange={(e) => set(k, { label: e.target.value })} maxLength={STAGE_LABEL_MAX} aria-label={`${k} 이름`} disabled={!canEdit} data-testid="sales-stage-label" />
             {c.label.trim() !== k && <p className="mt-0.5 truncate text-[10px] text-ink-3">원래 이름: {k}</p>}</div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">

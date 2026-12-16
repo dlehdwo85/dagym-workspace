@@ -9,7 +9,8 @@ import { RevenueGoal } from '@/components/marketing/RevenueGoal';
 import Link from 'next/link';
 import { StatStrip } from '@/components/StatStrip';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, CalendarDays, Circle, CircleCheck, ClipboardList, Copy, Download, ExternalLink, FileText, Handshake, MessageCircle, MessageSquare, Paperclip, Phone, RefreshCw, type LucideIcon } from 'lucide-react';
+import { ArrowRight, CalendarDays, Circle, CircleCheck, ClipboardList, Copy, Download, ExternalLink, FileText, Handshake, MessageCircle, MessageSquare, Paperclip, Phone, RefreshCw, X, type LucideIcon } from 'lucide-react';
+import { ActionBar, BizDot, DL, FilterRow, MAX_SEL, NAVY, PageHead, Pager, QuickStats, Seg, Sel, Split, StateChip, Table, UTabs, man, selCls, usePaged, useWide, type Col, type Stat, type TabItem } from '@/components/sales/HubKit';
 import type { SearchHint } from '@/lib/sales/sourceLink';
 import { mdhm } from '@/lib/sales/bidTerms';
 import { AI_ITEMS_NOTE, ELIG_FAIL, ELIG_MISS, PRE_DUE_NOTE, VISION_NOTE } from '@/lib/sales/eligibilityText';
@@ -29,7 +30,7 @@ import { AssignDialog } from '@/components/AssigneePicker';
 import { openTaskPanel } from '../TaskPanelHost';
 
 /** V41 단계 2 영업 공간 화면(V39 B) — 옮긴 영업관리 원본, 전환일까지 읽기 전용(고치는 것은 영업관리에서, 매일 다시 가져옴) */
-const C = '#2563EB';
+const C = '#1F3A5F';
 const q = (o: Record<string, string | undefined>) => new URLSearchParams(Object.entries(o).filter(([, v]) => v) as [string, string][]).toString();
 /** 338차(대표 11/02 #922): 날짜 칩 글자 'M/D(요일)' + 오늘이면 ' 오늘' */
 const dayLabel = (d: string, td?: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}(${'일월화수목금토'[new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))).getUTCDay()]})${d === td ? ' 오늘' : ''}`;
@@ -49,7 +50,7 @@ function Search({ value, onChange }: { value: string; onChange: (v: string) => v
 function Raw({ row }: { row: any }) {
   return <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-0.5 text-xs">{Object.entries(row ?? {}).filter(([k]) => k !== '__id').flatMap(([k, v]) => [<dt key={k} className="truncate font-mono text-ink-3">{k}</dt>, <dd key={k + ':v'} className="break-all">{v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd>])}</dl>;
 }
-const chip = (s: unknown) => s ? <span className="rounded-full bg-[#EFF6FF] px-1.5 text-[11px] text-[#1D4ED8]">{String(s)}</span> : null;
+const chip = (s: unknown) => s ? <span className="rounded-full bg-[#F1F5FA] px-1.5 text-[11px] text-[#1F3A5F]">{String(s)}</span> : null;
 
 /* 대표 검수 10/20 ② 앱 영업 공간 정리: 영문 키·id 숨김, 날짜 10. 20.(화) 형식, 전화·문자 줄, 홈페이지·원문·공고문 칩, 한국어 상세 + 관리자 원본 접힘 */
 const digits = (p: unknown) => String(p).replace(/[^0-9+]/g, '');
@@ -125,7 +126,7 @@ function SkipButton({ kind, id, onDone }: { kind: 'bid' | 'building' | 'facility
   return <button type="button" onClick={go} disabled={busy} className={cx(linkCls, 'text-ink-3 hover:text-ink')} data-testid="sales-skip">대상 아님</button>;
 }
 /** 대표 10/21 12:00 영업 재편 1): 행마다 [영업 진행으로 넘기기] — 담당자 선택 → 리드·'영업 중'·담당 업무·일정·알림 (전화·문자 옆, 체크 선택과 별개) */
-export function HandoffButton({ kind, id, name, onDone, compact }: { kind: 'bid' | 'building' | 'facility' | 'vendor' | 'prospect'; id: string; name: string; onDone?: () => void; compact?: boolean }) {
+export function HandoffButton({ kind, id, name, onDone, compact, primary }: { kind: 'bid' | 'building' | 'facility' | 'vendor' | 'prospect'; id: string; name: string; onDone?: () => void; compact?: boolean; primary?: boolean /* 대표 12/16 시안: 오른쪽 상세의 주 단추(남색 꽉 찬 단추) */ }) {
   const bid = kind === 'bid'; // 결정 15-35: 입찰은 업무로(리드 없음), 현장 영업은 영업 진행(리드)
   const pro = kind === 'prospect'; // #252 공공데이터 카드 — 같은 단지가 있으면 먼저 알려 주고 [그래도 넘기기]
   const [open, setOpen] = useState(false); const [sel, setSel] = useState<string[]>([]); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
@@ -145,7 +146,8 @@ export function HandoffButton({ kind, id, name, onDone, compact }: { kind: 'bid'
   const SAME_KIND: Record<string, string> = { lead: '리드', facility: '준공·입주 시설', building: '건설 예정/계획' };
   if (!canHand) return null;
   return (<>
-    <button type="button" onClick={() => setOpen(true)} className={cx(linkCls, 'border-brand-600 text-brand-700')} data-testid="sales-handoff"><ArrowRight className="size-3.5" aria-hidden />{compact ? '넘기기' : bid ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'}</button>
+    {primary ? <button type="button" onClick={() => setOpen(true)} className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-input px-4 text-sm font-semibold text-white" style={{ background: '#1F3A5F' }} data-testid="sales-handoff">{bid ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'}</button>
+      : <button type="button" onClick={() => setOpen(true)} className={cx(linkCls, 'border-brand-600 text-brand-700')} data-testid="sales-handoff"><ArrowRight className="size-3.5" aria-hidden />{compact ? '넘기기' : bid ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'}</button>}
     {open && <Modal open onClose={() => { setOpen(false); setSame(null); }} title={bid ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'}>
       <div className="space-y-3 text-sm" data-testid="sales-handoff-dialog">
         {bid ? <p className="text-xs text-ink-2" data-testid="sales-handoff-bid-note"><b>{name}</b> — 담당자를 고르면 입찰 업무 1건을 만듭니다(처음 고른 사람이 주 담당, 나머지는 공동 담당). 업무 마감은 입찰 마감 일시(마감일 당일·마감 시각)에 맞춰 자동으로 바뀌고, 공고가 취소되면 업무도 함께 취소됩니다. 입찰 마감 일정과 현장설명회 일정(일시가 있을 때만)은 회사 캘린더에 넣고 알립니다. 리드는 만들지 않습니다.</p>
@@ -348,10 +350,10 @@ export function SalesHome() {
       {/* #264 B7: 새 회사 첫 화면 = 3단계 준비(업종 → 지역 → 관심 사업 → 수집 시작) */}
       {data.setupNeeded && <SalesSetupWizard onDone={reload} />}
       {/* #647(대표 10/25 22:20): 앱에서 지원사업이 잘 안 보여서 — 홈 상단 고정 카드 '이번 주 맞는 지원사업 n건'(7일 안 마감 맞춤) + 허브 '지원사업' 탭 */}
-      {data.support && <Link href="/s/sales/support?tab=fit" className="flex items-center gap-3 rounded-card border-2 border-[#BFDBFE] bg-[#EFF6FF] px-4 py-3 shadow-card hover:border-blue-400" data-testid="sales-support-pin">
-        <div className="min-w-0 flex-1"><div className="text-sm font-semibold text-[#1D4ED8]">이번 주 맞는 지원사업 <span className="text-lg tabular-nums" data-testid="sales-support-pin-n">{data.support.fit}</span>건</div>
+      {data.support && <Link href="/s/sales/support?tab=fit" className="flex items-center gap-3 rounded-card border-2 border-[#BFDBFE] bg-[#F1F5FA] px-4 py-3 shadow-card hover:border-blue-400" data-testid="sales-support-pin">
+        <div className="min-w-0 flex-1"><div className="text-sm font-semibold text-[#1F3A5F]">이번 주 맞는 지원사업 <span className="text-lg tabular-nums" data-testid="sales-support-pin-n">{data.support.fit}</span>건</div>
           <div className="truncate text-[11px] text-ink-2">7일 안에 마감하는 공고 중 신청할 수 있는 맞춤 {data.support.fitOpen ?? 0}건, 관심·준비 중 {data.support.mineOpen ?? data.support.mine}건{data.support.pending ? ` · 규칙상 맞음·AI 판단 전 ${data.support.pending}건` : ''}</div></div>
-        <span className="shrink-0 text-xs font-medium text-[#1D4ED8]">지원사업 보기</span>
+        <span className="shrink-0 text-xs font-medium text-[#1F3A5F]">지원사업 보기</span>
       </Link>}
       {data.today && <TodayRow date={data.today.date} cards={[
         ...(bids ? [['오늘 새 공고(전체)', data.today.newNotices, '/s/sales/hub?tab=bids&sub=today'] as [string, number, string]] : []), // #537 영업기회 › 입찰 › 오늘 새 공고 · #1171: 오늘 새로 올라온 관련 공고 전체(허브 '오늘 새 공고' 칩과 같은 수) — 공간 전환·허브 숫자는 '안 본 오늘 공고'(아침 공고 알림 묶음)
@@ -452,7 +454,7 @@ function BulkBar({ kind, ids, onDone, onClear }: { kind: 'bid' | 'building' | 'f
   }
   if (!ids.length) return null;
   return (
-    <div className="sticky bottom-[calc(4rem+var(--sab))] z-20 flex flex-wrap items-center gap-2 rounded-card border border-blue-200 bg-blue-50 p-2 text-sm shadow-pop sm:bottom-2" data-testid="sales-bulk" data-dock-hide>
+    <div className="sticky bottom-[calc(4rem+var(--sab))] z-20 flex flex-wrap items-center gap-2 rounded-card border border-[#1F3A5F]/20 bg-[#F1F5FA] p-2 text-sm shadow-pop sm:bottom-2" data-testid="sales-bulk" data-dock-hide>
       <b>{ids.length}건 선택</b>
       <input type="date" className={cx(inputCls, 'h-8 !w-auto')} value={next} onChange={(e) => setNext(e.target.value)} aria-label="다음 연락일" />
       {/* #1124(대표 11/22): 담당 고르기 — 입찰 [넘기기]처럼 여러 명, 처음 고른 사람이 주 담당(기본 = 원천 담당 규칙 또는 나) */}
@@ -1189,116 +1191,197 @@ export { Deals };
 /** #611(대표 10/25 ⑦): 입찰·공고 = 영업기회 허브 '입찰' 탭 하나(검색·사업 칩·일괄·상세 전부). embedded = 허브 안(주소 칸 bt·bq·bz·bs — 허브의 tab·q 와 겹치지 않게). 옛 /s/sales/bids 주소는 여기로 넘어옴 */
 const BID_CHIPS: [string, string][] = [['open', '진행 중(마감 임박순)'], ['prespec', '사전규격(의견 마감)'] /* #1123 메일 '진행 중(D-3 안)'의 사전규격과 같은 기준 */, ['today', '오늘 새 공고'], ['working', '진행 기록 있음'], ['all', '관련 전체'], ['closing', '오늘 마감'], ['recruit', '협력사 모집'], ['awards', '낙찰 분석']]; // 226차 #497 R21-4 // #608: '마감 임박'·'준비 기간' 칩은 뺌(카드 왼쪽 줄로)
 const BID_SORTS: [string, string][] = [['', '기본 순서'], ['deadline', '마감 D-day순'], ['notice', '공고일 최신순'], ['amount', '예산 큰 순']];
+/** 대표 12/16 시안(D절) — 공고 상태 글자·색(카드·표 공통) */
+function bidSt(n: any) {
+  const dd = n.close ? Math.round((Date.parse(n.close) - Date.parse(today())) / 864e5) : null;
+  const s = String(n.status ?? '');
+  const st: [string, string] = /정정/.test(s) ? ['정정 전 공고', 'bg-slate-100 text-ink-2'] : /낙찰/.test(s) ? ['낙찰', 'bg-emerald-50 text-emerald-800'] : /사전|예정/.test(s) ? ['입찰 예정', 'bg-sky-50 text-sky-800']
+    // 대표 10/24 추가 ②: '마감·취소' → '취소'·'마감' 따로. '마감임박'(3일 안 마감)은 D-n — #537 후속2
+    : /취소/.test(s) || n.notice_kind === 'cancel' ? ['취소', 'bg-slate-200 text-ink-2'] : /마감(?!임박)/.test(s) || (dd !== null && dd < 0) ? ['마감', 'bg-slate-100 text-ink-3']
+    : dd === 0 ? [`오늘 마감 ${String(n.deadline ?? '').slice(11, 16)}`, 'bg-red-600 text-white'] : dd !== null && dd <= 3 ? [`D-${dd}`, 'bg-red-50 text-red-700']
+    // 대표 10/24 추가 ③: 입찰 준비는 9~10일 전부터 — D-4~D-10 주황·굵게 '준비 시작' + 카드 왼쪽 주황 줄
+    : dd !== null && dd <= PREP_DAYS ? [`D-${dd} · 준비 시작`, 'bg-amber-100 font-bold text-amber-800'] : dd !== null ? [`D-${dd}`, 'bg-slate-100 text-ink-2'] : ['마감일 없음', 'bg-slate-100 text-ink-2']; // 258차: '진행중' → 마감 칸이 비었음을 그대로
+  // #228: 사전규격 — 마감 = 의견 마감('의견 마감 D-n'), 의견 마감이 지났고 본공고가 없으면 '본공고 대기'
+  if (n.pre && !/취소/.test(st[0])) { if (n.pre.wait) { st[0] = '본공고 대기'; st[1] = 'bg-[#F1F5FA] text-[#1F3A5F]'; } else if (dd !== null && dd >= 0) { st[0] = dd === 0 ? '의견 마감 오늘' : `의견 마감 D-${dd}`; st[1] = dd <= 1 ? 'bg-red-50 text-red-700' : 'bg-sky-50 text-sky-800'; } }
+  return { label: st[0], cls: st[1], dd };
+}
+/** 표 '마감' 칸 — 칩(오늘 10:00 · D-3) + 아래 '입찰 마감/사전규격 의견' */
+function bidDue(n: any): { chip: string; tone: 'red' | 'amber' | 'gray' | 'mute' | 'blue'; sub: string } {
+  const s = bidSt(n); const t = String(n.deadline ?? '').slice(11, 16);
+  if (s.dd !== null && s.dd >= 0 && !/^(취소|낙찰|마감|본공고 대기|정정 전 공고)$/.test(s.label)) return { chip: s.dd === 0 ? (t && t !== '00:00' ? `오늘 ${t}` : '오늘') : `D-${s.dd}`, tone: s.dd <= 1 ? 'red' : s.dd <= 3 ? 'amber' : 'gray', sub: n.pre ? '사전규격 의견' : '입찰 마감' };
+  if (/^(취소|마감|정정 전 공고)$/.test(s.label)) return { chip: s.label, tone: 'mute', sub: '' };
+  if (/본공고 대기|입찰 예정|낙찰/.test(s.label)) return { chip: s.label, tone: /낙찰/.test(s.label) ? 'gray' : 'blue', sub: '' };
+  return { chip: '마감일 없음', tone: 'gray', sub: '공고문 확인' };
+}
+/** 표 '상태' 칸 — 검토 전 회색 · 검토 중 노랑 · 영업 진행 파랑 */
+function bidWork(n: any): [string, 'gray' | 'amber' | 'blue' | 'green' | 'mute'] {
+  if (n.workBid) return n.workBid.result ? [BID_RES[String(n.workBid.result)]?.[0] ?? '결과 나옴', n.workBid.result === 'won' ? 'green' : 'mute'] : ['입찰 업무', 'blue'];
+  if (n.workLeadId) return ['영업 진행', 'blue'];
+  if (n.skipped) return ['취소', 'mute'];
+  const w = String(n.work ?? '').trim();
+  if (!w || /미검토/.test(w)) return ['검토 전', 'gray'];
+  if (/완료/.test(w)) return ['완료', 'green'];
+  if (/미참여|대상\s?아님|취소|보류/.test(w)) return [w, 'mute'];
+  if (/검토/.test(w)) return ['검토 중', 'amber'];
+  return [w, 'blue'];
+}
+/** 넓은 화면 오른쪽 상세는 기록을 쌓지 않고 주소 ?id= 만 바꿈(좁은 화면 창은 useBackClose 가 뒤로가기로 닫음) */
+function setIdParam(id: string | null) {
+  const u = new URL(window.location.href); if ((u.searchParams.get('id') ?? null) === id) return;
+  if (id) u.searchParams.set('id', id); else u.searchParams.delete('id');
+  const qs = u.searchParams.toString(); replaceUrl(`${u.pathname}${qs ? `?${qs}` : ''}`);
+}
+function PanelTop({ chips, onClose }: { chips: React.ReactNode; onClose: () => void }) {
+  return <div className="flex items-start gap-2"><div className="flex min-w-0 flex-1 flex-wrap gap-1.5">{chips}</div>
+    <button type="button" onClick={onClose} className="-mr-1 -mt-1 hidden rounded-input p-1 text-ink-3 hover:bg-slate-100 hover:text-ink xl:inline-flex" aria-label="상세 닫기" data-testid="hub-side-close"><X className="size-4" aria-hidden /></button></div>;
+}
+
 export function Bids({ initialTab, initialId, embedded }: { initialTab?: string; initialId?: string; embedded?: boolean }) {
   const baseCo = useTerms().base; // 414차: 기본 회사 전용 칩(협력사 모집) 가리기
+  const pAdmin = !!useSession().user.platformAdmin; // 대표 12/16: 내부 판단·오류 원문 등은 슈퍼관리자만
   // #242 2단계: 탭·검색어·사업·정렬은 주소에 — 공고에서 업무·리드로 갔다 뒤로 와도 같은 목록
-  // 기본 칩은 고정 '진행 중'(#613 대표 10/25: 모니터링은 진행 중 먼저) — 앱 하단 '영업기회'·당일 메일 링크는 ?bt=today 로 오늘 새 공고를 바로 연다
+  // 기본은 '진행 중'(#613 대표 10/25) — 앱 하단 '영업기회'·당일 메일 링크는 ?bt=today 로 오늘 새 공고를 바로 연다
   const sp = useSearchParams();
-  const [tabRaw, setTab] = useUrlState(embedded ? 'bt' : 'tab', embedded ? (initialTab ?? 'open') : 'open'); const dayTab = /^\d{4}-\d{2}-\d{2}$/.test(tabRaw) ? tabRaw : null; const tab = dayTab ? 'today' : tabRaw; /* 338차: ?bt=YYYY-MM-DD = 그날 새 공고(오늘 새 공고 칩 안 날짜 고르기) */
-  const [rg, setRg] = useUrlState(embedded ? 'br' : 'region', ''); /* 339차(#924): 지역(시·도) 칩 — 주소 ?br= */ const [s, setS] = useUrlState(embedded ? 'bq' : 'q', ''); const [open, setOpen] = useState<any>(null); const [biz, setBiz] = useUrlState(embedded ? 'bz' : 'biz', '');
-  const [sort, setSort] = useUrlState(embedded ? 'bs' : 'sort', ''); // #606 정렬(주소에 저장 — 새로 고침해도 유지)
-  // #1171(대표 11/26): '오늘 새 공고'를 열면 오늘 아침 공고 알림을 읽음 → 사이드바 '영업 기회 허브'·공간 전환의 '안 본 오늘 공고' 숫자가 0
+  const [tabRaw, setTab] = useUrlState(embedded ? 'bt' : 'tab', embedded ? (initialTab ?? 'open') : 'open'); const dayTab = /^\d{4}-\d{2}-\d{2}$/.test(tabRaw) ? tabRaw : null; const tab = dayTab ? 'today' : tabRaw; /* 338차: ?bt=YYYY-MM-DD = 그날 새 공고 */
+  const [rg, setRg] = useUrlState(embedded ? 'br' : 'region', ''); const [s, setS] = useUrlState(embedded ? 'bq' : 'q', ''); const [open, setOpen] = useState<any>(null); const [biz, setBiz] = useUrlState(embedded ? 'bz' : 'biz', '');
+  const [sort, setSort] = useUrlState(embedded ? 'bs' : 'sort', ''); // #606 정렬(주소에 저장)
+  const [seg, setSeg] = useUrlState(embedded ? 'bg' : 'seg', ''); // 대표 12/16 시안: 전체 / 본공고 / 사전규격
+  const [quick, setQuick] = useState(''); // 빠른 숫자 칸으로 거르기(d0 오늘 마감 · d3 3일 안 · new 검토 전)
+  const wide = useWide();
+  // #1171(대표 11/26): '오늘 새 공고'를 열면 오늘 아침 공고 알림을 읽음
   useEffect(() => { if (tabRaw !== 'today') return;
     api<{ changed: number; unread: number }>('/api/notifications/read', { body: { salesDigest: true } }).then((r) => { if (r.changed) window.dispatchEvent(new CustomEvent('wos-unread', { detail: { value: r.unread } })); }).catch(() => {}); }, [tabRaw]);
   const { data, error, reload } = useApi<any>(tab === 'awards' ? null : `/api/sales/src?${q({ view: 'bids', tab, day: dayTab ?? undefined, region: rg, q: s, biz, sort })}`, [tab, dayTab, rg, s, biz, sort]); // [낙찰 분석]은 목록 대신 업체별 묶음
-  // #510: 당일 공고 메일 제목(?id=) → 그 공고 상세를 바로 — 지금 탭 목록에 없어도 한 건 찾아서. #242 2단계: 허브 안·뒤로가기로 돌아온 상세도(?id=)
+  // 빠른 숫자 4칸은 늘 '진행 중' 기준(다른 처리 상태를 보고 있어도 같은 숫자 — 대표 12/16 '같은 이름 = 같은 숫자')
+  const openD = useApi<any>(tab === 'open' || tab === 'awards' ? null : `/api/sales/src?${q({ view: 'bids', tab: 'open', region: rg, q: s, biz })}`, [tab, rg, s, biz]);
+  // #510: 당일 공고 메일 제목(?id=) → 그 공고 상세를 바로 — 지금 탭 목록에 없어도 한 건 찾아서
   const [deep, setDeep] = useState<string | null>(initialId ?? sp.get('id'));
   const one = useApi<any>(deep ? `/api/sales/src?${q({ view: 'bids', tab: 'all', q: deep })}` : null, [deep]);
   useEffect(() => { if (!deep || !one.data) return; const n = one.data.items?.find((x: any) => String(x.id) === deep); if (n) setOpen(n); else toast.info('이 공고는 지금 관련 공고 목록에 없습니다 — 메일의 [원문]으로 확인해 주세요'); setDeep(null); }, [deep, one.data]);
   const [sel, setSel] = useState<string[]>([]); // 대표 10/20 14:15 ④ 일괄 선택
-  useEffect(() => setSel([]), [tab]);
-  const priceLines = useBidPriceLines(data?.items); // B3(D-57): 카드 한 줄 '비슷한 공고 평균 참가 n곳 · 낙찰률 a~b%'(자료 부족이면 안 보임)
+  const first = useRef(true);
+  useEffect(() => { setSel([]); if (first.current) { first.current = false; return; } setOpen(null); setIdParam(null); }, [tab, dayTab, seg, quick, rg, biz, s]); // 거르기를 바꾸면 고른 것·열린 상세를 비움(다른 목록의 공고가 남지 않게)
+  const priceLines = useBidPriceLines(data?.items); // B3(D-57)
+  const td = today(); const ddOf = (n: any) => (n.close ? Math.round((Date.parse(n.close) - Date.parse(td)) / 864e5) : null);
+  const fitOf = (n: any) => n.near ?? n.pre?.rank;
+  const all: any[] = data?.items ?? [];
+  const low = tab === 'open' ? all.filter((n) => fitOf(n) === 0) : []; // 관련 낮은 공고(공사·청소·경비 등) — 접어 둠
+  const wait = tab === 'open' ? all.filter((n) => n.pre?.wait && fitOf(n) !== 0) : []; // 본공고 대기 — 접어 둠
+  const mainAll = all.filter((n) => !low.includes(n) && !wait.includes(n));
+  let rows = tab === 'open' && seg ? mainAll.filter((n) => (seg === 'pre' ? !!n.pre : !n.pre)) : mainAll;
+  if (quick === 'd0') rows = rows.filter((n) => ddOf(n) === 0); else if (quick === 'd3') rows = rows.filter((n) => { const d = ddOf(n); return d !== null && d >= 0 && d <= 3; }); else if (quick === 'new') rows = rows.filter((n) => bidWork(n)[0] === '검토 전');
+  const pg = usePaged(rows, [tab, dayTab, seg, quick, s, biz, rg, sort]);
   if (error) return <ErrorBox error={error} retry={reload} />;
-  // 메일·홈 링크로 온 soon(마감 임박)·prep(준비 기간)·ref(참고) 탭은 칩에 없지만 그 탭에 있는 동안만 칩으로 보여 줌
+  const od = tab === 'open' ? data : openD.data; const oItems: any[] = (od?.items ?? []).filter((n: any) => fitOf(n) !== 0 && !(n.pre?.wait));
+  const stat = (k: string) => (od ? k === 'd0' ? oItems.filter((n) => ddOf(n) === 0).length : k === 'd3' ? oItems.filter((n) => { const d = ddOf(n); return d !== null && d >= 0 && d <= 3; }).length : oItems.filter((n) => bidWork(n)[0] === '검토 전').length : null);
+  const goQuick = (k: string) => { if (quick === k && tab === 'open') { setQuick(''); return; } setTab('open'); setSeg(''); setQuick(k); };
+  // 메일·홈 링크로 온 soon·prep·ref 탭은 목록에 없지만 그 탭에 있는 동안만 고르기에 보여 줌
   const extra: [string, string][] = tab === 'ref' ? [['ref', '참고(검색어만 일치)']] : tab === 'soon' ? [['soon', '마감 임박(3일)']] : tab === 'prep' ? [['prep', '준비 기간(D-10 안)']] : [];
-  const chips: [string, string][] = [...BID_CHIPS.filter(([k]) => baseCo || k !== 'recruit' /* 414차 F: 협력사 모집 감시는 기본 회사 원천 — 다른 회사에는 칩 없음 */).map(([k, l]) => [k, k === 'today' && data ? `${l} ${data.todayCount ?? 0}` : k === 'prespec' && data ? `${l} ${data.prespecCount ?? 0}` : l] as [string, string]), ...extra, ['skip', `취소${data ? ` ${data.skipCount ?? 0}건` : ''}`], ['done', `완료${data ? ` ${data.doneCount ?? 0}건` : ''}`], ['noentry', `미참여${data ? ` ${data.noEntryCount ?? 0}건` : ''}`] /* #1142 */, ...(tab === 'canceled' || data?.canceledCount ? [['canceled', `발주처 취소${data ? ` ${data.canceledCount ?? 0}건` : ''}`] as [string, string]] : [])]; // 380차 #1015: 사람이 누른 [취소]·[완료] 탭 · 발주처가 취소한 공고는 '발주처 취소'로 구분
-  const row = (n: any) => <li key={n.id} className="relative">{data?.readOnly === false && !n.workLeadId && <input type="checkbox" className="absolute right-3 top-3 z-10 size-4" checked={sel.includes(n.id)} onChange={(e) => setSel((v) => e.target.checked ? [...v, n.id] : v.filter((x) => x !== n.id))} aria-label={`${n.title} 선택`} data-testid="bid-select" />}<BidCard n={n} onOpen={() => setOpen(n)} onChange={reload} canWrite={data?.readOnly === false} /></li>;
+  const chips: [string, string][] = [...BID_CHIPS.filter(([k]) => baseCo || k !== 'recruit').map(([k, l]) => [k, k === 'open' ? '진행 중' : k === 'today' && data ? `오늘 새 공고 ${data.todayCount ?? 0}` : l.replace(/\(.*?\)/, '')] as [string, string]), ...extra,
+    ['skip', `취소${data ? ` ${data.skipCount ?? 0}건` : ''}`], ['done', `완료${data ? ` ${data.doneCount ?? 0}건` : ''}`], ['noentry', `미참여${data ? ` ${data.noEntryCount ?? 0}건` : ''}`], ...(tab === 'canceled' || data?.canceledCount ? [['canceled', `발주처 취소${data ? ` ${data.canceledCount ?? 0}건` : ''}`] as [string, string]] : [])];
+  const meta = data ?? one.data ?? openD.data; // 낙찰 분석은 목록을 안 불러옴 — 상세를 가져온 응답의 권한
+  const canWrite = meta?.readOnly === false;
+  const canPick = (n: any) => canWrite && !n.workLeadId && !n.workBid;
+  const closeDetail = () => { setOpen(null); if (wide) setIdParam(null); };
+  const cols: Col<any>[] = [
+    { key: 'due', head: '마감', cls: 'w-[7.5rem]', wide: true, cell: (n) => { const d = bidDue(n); return <div><StateChip label={d.chip} tone={d.tone} testId="bid-status" />{d.sub && <div className="mt-1 text-xs text-ink-3">{d.sub}</div>}</div>; } },
+    { key: 'title', head: '공고', cell: (n) => <div className="min-w-0"><p className="line-clamp-2 font-medium text-ink" title={`${n.complex ? `${n.complex} ` : ''}${n.title}`} data-testid="bid-open">{n.complex && <b className="mr-1">{n.complex}</b>}{n.title}</p>
+      <p className="mt-0.5 truncate text-[13px] text-ink-3">{[n.agency && n.region && String(n.agency).includes(String(n.region).slice(0, 2)) ? null : n.region, n.agency, n.sourceLabel, n.attachments?.length ? `공고문 ${n.attachments.length}개` : null].filter(Boolean).join(' · ')}</p>
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 sm:hidden">{(() => { const d = bidDue(n); const [l, t] = bidWork(n); return <><StateChip label={`${d.chip}${d.sub ? ` ${d.sub}` : ''}`} tone={d.tone} /><StateChip label={l} tone={t} /></>; })()}</div></div> },
+    { key: 'biz', head: '사업', cls: 'w-28', wide: true, cell: (n) => <BizDot items={n.businesses} /> },
+    { key: 'amt', head: <span className="block text-right">예산</span>, cls: 'w-32 text-right tabular-nums', wide: true, cell: (n) => man(n.amount) ?? <span className="text-ink-3">공고문 확인</span> },
+    { key: 'st', head: '상태', cls: 'w-24', wide: true, cell: (n) => { const [l, t] = bidWork(n); return <StateChip label={l} tone={t} />; } },
+  ];
+  const table = (xs: any[], foot?: React.ReactNode) => <Table rows={xs} cols={cols} rowKey={(n) => String(n.id)} active={open ? String(open.id) : null} onRow={setOpen} sel={canWrite ? sel : undefined} onSel={canWrite ? setSel : undefined} canSel={canPick} rowTestId="sales-bid" rowLabel={(n) => String(n.title ?? '공고')}
+    rowAttrs={(n) => ({ 'data-urgent': bidDue(n).tone === 'red' ? '1' : undefined })} empty={tab === 'skip' ? '취소한 공고가 없습니다' : '조건에 맞는 공고가 없습니다'} foot={foot} />;
+  const rowCard = (n: any) => <li key={n.id} className="relative">{canPick(n) && <input type="checkbox" className="absolute right-3 top-3 z-10 size-4" checked={sel.includes(n.id)} disabled={!sel.includes(n.id) && sel.length >= MAX_SEL} onChange={(e) => setSel((v) => e.target.checked ? (v.length >= MAX_SEL ? v : [...v, n.id]) : v.filter((x) => x !== n.id))} aria-label={`${n.title} 선택`} data-testid="bid-select" />}<BidCard n={n} onOpen={() => setOpen(n)} onChange={reload} canWrite={canWrite} /></li>;
+  const cur = open ? (all.find((x: any) => x.id === open.id) ?? open) : null;
+  const list = (<div className="space-y-3">
+    {tab === 'awards' ? <AwardStats onOpen={setDeep} /> : !data ? <Skeleton rows={8} />
+      : tab === 'skip' && data.items.length > 0 ? <SkipGroups items={data.items} row={rowCard} />
+      : table(pg.slice, <><span data-testid="bids-count">{rows.length.toLocaleString('ko-KR')}건{all.length === 300 ? '(최근 300건까지)' : ''} · 한 쪽에 30건{canWrite ? ' · 여러 건 고르면 아래에서 한꺼번에 넘기기·취소' : ''}</span><Pager page={pg.page} pages={pg.pages} onPage={pg.setPage} /></>)}
+    {wait.length > 0 && <details className="rounded-card border border-line bg-white p-3" data-testid="bids-pre-wait">
+      <summary className="cursor-pointer text-[13px] font-semibold text-ink-2">본공고 대기 <span className="tabular-nums">{wait.length}</span>건 <span className="font-normal text-ink-3">— 사전규격 의견 마감이 지났고 본공고가 아직 없음</span></summary><div className="mt-2">{table(wait)}</div></details>}
+    {low.length > 0 && <details className="rounded-card border border-line bg-white p-3" data-testid="bids-pre-low">
+      <summary className="cursor-pointer text-[13px] font-semibold text-ink-2">관련 낮은 공고 <span className="tabular-nums">{low.length}</span>건 <span className="font-normal text-ink-3">— 공사·감리·청소·경비처럼 관심 사업과 먼 일</span></summary><div className="mt-2">{table(low)}</div></details>}
+    {/* 로컬 10/24(#537 후속): 오늘 새 공고에서 뺀 결과(낙찰·유찰) — 접어 둠 */}
+    {tab === 'today' && !!data?.results?.length && <details className="rounded-card border border-line bg-white p-3" data-testid="bids-results">
+      <summary className="cursor-pointer text-[13px] font-semibold text-ink-2">결과(낙찰·유찰) {data.results.length}건 <span className="font-normal text-ink-3">— 새 공고가 아닌 결과</span></summary><div className="mt-2">{table(data.results)}</div></details>}
+    {/* 372차 #995 ④: 검색어가 있으면 이 목록 밖에서 찾은 공고 — 어디 있는지·왜 안 보이는지 */}
+    {!!data?.outside?.length && <section className="rounded-card border border-amber-200 bg-amber-50/60 p-3" data-testid="bids-outside">
+      <h3 className="text-[13px] font-semibold text-ink-2">이 목록 밖에서 찾은 공고 {data.outside.length}건 <span className="font-normal text-ink-3">— 다른 처리 상태·관련 아님 공고</span></h3>
+      <ul className="mt-1 space-y-1 text-sm">{data.outside.map((o: any) => <li key={o.id} data-testid="bids-outside-row"><span className="font-medium">{o.title}</span>{' — '}<span className="text-amber-800">{o.where}</span>{o.why && <span className="text-xs text-ink-3"> · {o.why}</span>}</li>)}</ul>
+    </section>}
+  </div>);
   return (<BidPriceLines.Provider value={priceLines}>
     <div className="space-y-3" data-testid="sales-bids">
-      {!!data?.categories?.length && <div className="flex flex-wrap items-center gap-1.5" data-testid="sales-bids-biz"><span className="text-[11px] text-ink-3">사업</span>
-        {[['', '전체'], ...data.categories.map((c: any) => [c.key, c.name]), ['none', '미분류']].map(([k, l]) => <button key={k} type="button" onClick={() => setBiz(k)} data-testid={`sales-bids-biz-${k || 'all'}`} className={cx('rounded-full border px-2.5 py-0.5 text-xs', biz === k ? 'border-brand-600 bg-brand-50 font-semibold text-brand-800' : 'border-line bg-white')}>{l}</button>)}
-        <Link href="/s/sales/sources#biz" className="text-[11px] text-ink-3 underline">관심 사업 설정</Link></div>}
-      {/* 339차(대표 11/02 #924): 지역(시·도) 칩 — 지금 칩(진행 중·오늘 새 공고·날짜별 …)·검색어·사업 조건 안에서 시·도별 건수, 주소 ?br= · 원천 지역이 비면 발주처·수요기관·주소·제목에서 찾음 */}
-      {!!data?.regions?.length && (data.regions.length > 1 || rg) && <div className="flex flex-wrap items-center gap-1.5" data-testid="sales-bids-region"><span className="text-[11px] text-ink-3">지역</span>
-        {[{ key: '', n: data.regions.reduce((a: number, r: { n: number }) => a + r.n, 0) }, ...data.regions].map((r: { key: string; n: number }) => <button key={r.key || 'all'} type="button" onClick={() => setRg(rg === r.key ? '' : r.key)} data-testid={`sales-bids-region-${r.key || 'all'}`} className={cx('rounded-full border px-2.5 py-0.5 text-xs tabular-nums', rg === r.key ? 'border-brand-600 bg-brand-50 font-semibold text-brand-800' : 'border-line bg-white')}>{r.key || '전체'} {r.n}</button>)}</div>}
-      <Head title="입찰·공고 모니터링" meta={data}><AiAsk space="sales" examples={AI_ASK_EXAMPLES.salesBids} compact /><Search value={s} onChange={setS} /></Head>
-      {data?.canAssign && data?.readOnly === false && <BidLeadsBanner onDone={reload} />}
-      <div className="flex flex-wrap items-center gap-1.5">{chips.map(([k, l]) => <button key={k} type="button" onClick={() => setTab(k)} data-testid={`sales-bids-tab-${k}`} className={cx('rounded-full border px-3 py-1 text-xs', tab === k ? 'border-transparent text-white' : 'border-line')} style={tab === k ? { background: C } : undefined}>{l}</button>)}
-        {tab !== 'awards' && <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={sort} onChange={(e) => setSort(e.target.value)} aria-label="정렬" data-testid="bids-sort">{BID_SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
-        {data && <span className="self-center text-xs text-ink-3" data-testid="bids-count">{data.openSplit ? <>입찰 {data.openSplit.bids} + 사전규격 {data.openSplit.prespec}</> : data.items.length}{data.items.length === 300 ? '+(최근 300)' : ''} / 관련 {data.total}</span>}</div>
-      {/* 338차(대표 11/02 #922 새 공고 날짜별): 오늘 새 공고 칩 아래 최근 7일 날짜 칸(건수) + 날짜 고르기 — 고른 날은 주소 ?bt=YYYY-MM-DD, 오늘은 bt=today 그대로(당일 메일·앱 하단 링크 그대로) */}
-      {tab === 'today' && !!data?.days?.length && <div className="flex flex-wrap items-center gap-1.5" data-testid="bids-days">
-        <span className="text-[11px] text-ink-3">날짜별</span>
-        {data.days.map((d: { day: string; n: number }) => { const on = (dayTab ?? data.day) === d.day; return (
-          <button key={d.day} type="button" onClick={() => setTab(d.day === data.days[0].day ? 'today' : d.day)} data-testid={`bids-day-${d.day}`} className={cx('rounded-full border px-2.5 py-0.5 text-xs tabular-nums', on ? 'border-transparent text-white' : d.n ? 'border-line' : 'border-line text-ink-3')} style={on ? { background: C } : undefined}>{dayLabel(d.day, data.days[0].day)} {d.n}</button>); })}
-        <input type="date" className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={dayTab ?? data.day ?? ''} max={data.days[0].day} onChange={(e) => { const v = e.target.value; if (v) setTab(v === data.days[0].day ? 'today' : v); }} aria-label="날짜 고르기" data-testid="bids-day-pick" />
-        {dayTab && <span className="text-xs text-ink-2" data-testid="bids-day-note">{dayLabel(dayTab, data.days[0].day)} 새 공고 {data.items.length}건 — 그날 처음 수집했거나 공고일이 그날인 공고(마감이 지난 것도 포함)</span>}
-      </div>}
-      {/* 414차: 관심 검색어가 없는 회사(기본 회사 제외) — 무엇을 넣으면 공고가 모이는지 안내 */}
-      {data?.needKeywords && tab !== 'awards' && <div className="rounded-card border border-dashed border-blue-200 bg-blue-50/60 p-3 text-sm text-ink-2" data-testid="bids-need-keywords">
-        <b className="text-ink">관심 검색어를 넣어 주세요.</b> 관심 사업의 낱말이나 맞춤 검색어를 넣으면, 제목·분류에 그 낱말이 들어간 공고가 여기에 모이고 아침 메일로도 갑니다.
-        <Link href="/s/sales/sources" className="ml-1 font-medium text-brand-700 underline">데이터 설정에서 넣기</Link></div>}
-      {/* #226(로컬 12/05): 진행 중·오늘 탭 위 '사전규격 — 곧 입찰' 띠(지금 사업·지역·검색 조건) · #228 관련 높은 것 먼저, 5건 뒤 [모두 펼치기](최대 50건) — 진행 중 목록 안에도 사전규격 카드 */}
-      {(tab === 'open' || tab === 'today') && !!data?.prespecSoon?.items?.length && <PrespecBand band={data.prespecSoon} onOpen={setOpen} onAll={() => setTab('prespec')} />}
-      {tab === 'awards' ? <AwardStats onOpen={setDeep} /> : !data ? <Skeleton rows={6} /> : tab === 'skip' && data.items.length > 0 ? <SkipGroups items={data.items} row={row} />
-        : tab === 'open' ? <OpenBids items={data.items} row={row} />
-        : <ul className="space-y-1.5">{data.items.map(row)}
-        {!data.items.length && <li className="text-sm text-ink-3">해당 공고가 없습니다</li>}</ul>}
-      {/* 로컬 10/24 12:20(#537 후속): 오늘 새 공고에서 뺀 결과(낙찰·유찰) — 당일 메일 '결과' 구역과 같은 기준, 접어 둠 */}
-      {tab === 'today' && !!data?.results?.length && <details className="rounded-card border border-line bg-slate-50 p-2" data-testid="bids-results">
-        <summary className="cursor-pointer text-sm font-semibold text-ink-2">결과(낙찰·유찰) {data.results.length}건 <span className="font-normal text-ink-3">— 새 공고가 아닌 결과</span></summary>
-        <ul className="mt-2 space-y-1.5">{data.results.map((n: any) => <BidCard key={n.id} n={n} onOpen={() => setOpen(n)} onChange={reload} canWrite={data.readOnly === false} />)}</ul></details>}
-      {/* 372차 #995 ④: 검색어가 있으면 이 탭 밖(대상 아님·취소된 공고·다른 탭)·목록에 안 읽힌 '관련 아님' 공고도 — 어디 있는지·왜 안 보이는지 */}
-      {!!data?.outside?.length && <section className="rounded-card border border-amber-200 bg-amber-50/60 p-2" data-testid="bids-outside">
-        <h3 className="text-xs font-semibold text-ink-2">이 목록 밖에서 찾은 공고 {data.outside.length}건 <span className="font-normal text-ink-3">— 검색어가 들어간 다른 탭·관련 아님 공고</span></h3>
-        <ul className="mt-1 space-y-1 text-sm">{data.outside.map((o: any) => <li key={o.id} data-testid="bids-outside-row"><span className="font-medium">{o.title}</span>{o.noticeNo && <span className="text-xs text-ink-3"> · {o.noticeNo}</span>}
-          {' — '}<span className="text-amber-800">{o.where}</span>{o.why && <span className="text-xs text-ink-3"> · {o.why}</span>}</li>)}</ul>
-      </section>}
+      {!embedded && <PageHead title="입찰·공고" />}
+      {data?.canAssign && canWrite && <BidLeadsBanner onDone={reload} />}
+      <QuickStats items={[
+        { key: 'd0', label: '오늘 마감', n: stat('d0'), tone: 'red', on: quick === 'd0', onClick: () => goQuick('d0') },
+        { key: 'd3', label: '3일 안에 마감', n: stat('d3'), tone: 'amber', on: quick === 'd3', onClick: () => goQuick('d3') },
+        { key: 'today', label: '오늘 새로 들어옴', n: od?.todayCount ?? (tab === 'today' ? data?.todayCount : null) ?? null, on: tab === 'today' && !dayTab, onClick: () => { setQuick(''); setTab(tab === 'today' && !dayTab ? 'open' : 'today'); } },
+        { key: 'new', label: '검토 전', n: stat('new'), on: quick === 'new', onClick: () => goQuick('new') },
+      ]} />
+      {/* 거르기 한 줄: 본공고/사전규격 · 찾기 · 사업 · 지역(건수) · 처리 상태 · 정렬 */}
+      <FilterRow testId="bids-filters" active={[biz, rg, sort, tab !== 'open' ? tab : ''].filter(Boolean).length} lead={<>
+        {tab === 'open' && <Seg testId="bids-seg" value={seg} onChange={(k) => { setSeg(k); setQuick(''); }} items={[{ key: '', label: '전체', n: data ? mainAll.length : null }, { key: 'main', label: '본공고', n: data ? mainAll.filter((n) => !n.pre).length : null }, { key: 'pre', label: '사전규격', n: data ? mainAll.filter((n) => n.pre).length : null }]} />}
+        <DebouncedInput className={cx(selCls, 'min-w-[10rem] flex-1 sm:w-56 sm:flex-none lg:flex-1')} value={s} onValue={setS} placeholder="공고명·기관으로 찾기" aria-label="공고 찾기" data-testid="bids-search" /></>} rest={<>
+        {!!data?.categories?.length && <Sel label="사업" value={biz} onChange={setBiz} testId="sales-bids-biz" options={[['', '사업 전체'], ...data.categories.map((c: any) => [c.key, c.name] as [string, string]), ['none', '미분류']]} />}
+        {!!data?.regions?.length && <Sel label="지역" value={rg} onChange={setRg} testId="sales-bids-region" options={[['', `지역 전체 (${data.regions.length})`], ...data.regions.map((r: { key: string; n: number }) => [r.key, `${r.key} ${r.n}`] as [string, string])]} />}
+        <Sel label="처리 상태" value={tab} onChange={(v) => { setQuick(''); setTab(v); }} testId="sales-bids-status" options={chips.map(([k, l]) => [k, `처리 상태: ${l}`] as [string, string])} />
+        {tab === 'today' && !!data?.days?.length && <Sel label="날짜" value={dayTab ?? 'today'} onChange={(v) => setTab(v)} testId="bids-days" options={data.days.map((d: { day: string; n: number }) => [d.day === data.days[0].day ? 'today' : d.day, `${dayLabel(d.day, data.days[0].day)} ${d.n}건`] as [string, string])} />}
+        {tab === 'today' && !!data?.days?.length && <input type="date" className={cx(selCls, 'w-auto')} value={dayTab ?? data.day ?? data.days[0].day} max={data.days[0].day} onChange={(e) => { const v = e.target.value; if (v) setTab(v === data.days[0].day ? 'today' : v); }} aria-label="다른 날짜 고르기" title="최근 7일 밖의 날짜" data-testid="bids-day-pick" />}
+        {tab !== 'awards' && <Sel label="정렬" value={sort} onChange={setSort} testId="bids-sort" options={BID_SORTS.map(([k, l]) => [k, k ? l : '마감 빠른 순'] as [string, string])} />}
+        <AiAsk space="sales" examples={AI_ASK_EXAMPLES.salesBids} compact />
+      </>} />
+      {/* 414차: 관심 검색어가 없는 회사 — 무엇을 넣으면 공고가 모이는지 안내(안내 한 줄 + 단추 하나) */}
+      {data?.needKeywords && tab !== 'awards' && <p className="flex flex-wrap items-center gap-2 rounded-card border border-dashed border-line bg-white px-4 py-3 text-sm text-ink-2" data-testid="bids-need-keywords">
+        관심 검색어를 넣으면 제목·분류에 그 낱말이 들어간 공고가 여기에 모이고 아침 메일로도 갑니다.<Link href="/s/sales/sources" className="font-medium text-ink underline">관심 조건 넣기</Link></p>}
+      <Split list={list} title="공고 자세히" onClose={closeDetail} empty="왼쪽 표에서 공고를 고르면 여기에 자세히 나옵니다"
+        detail={cur ? <BidPanel key={cur.id} n={cur} admin={!!meta?.canAssign} pAdmin={pAdmin} canWrite={canWrite} wide={wide} onChange={reload} onClose={closeDetail} /> : null} />
       <BulkBar kind="bid" ids={sel} onDone={reload} onClear={() => setSel([])} />
-      {open && <BidDetail n={data?.items.find((x: any) => x.id === open.id) ?? open} admin={data?.canAssign} canWrite={data?.readOnly === false} onChange={reload} onClose={() => setOpen(null)} />}
     </div>
   </BidPriceLines.Provider>);
 }
-/** #228(로컬 12/05 — 대표 '사전규격이 진행 중에서 보여야'): 진행 중 목록 — 입찰과 사전규격(의견 마감을 마감일처럼)을 함께 마감 임박순으로,
- *  마감일 없는 입찰 · 본공고 대기(의견 마감 지남, 본공고 아직 없음) · 관련 낮은 공고(공사·청소·경비 등 — 접어 둠)는 따로 묶음
- *  #228 보완(로컬 12/05 운영 확인) → 대표 12/12: 본 목록은 마감 임박순 한 줄(서버 순서, 관심 사업은 카드 표시만) · 관련 낮음은 입찰 카드도 함께 접음 · 본공고 대기는 기본으로 접고 개수만(펼치면 목록) */
-function OpenBids({ items, row }: { items: any[]; row: (n: any) => React.ReactNode }) {
-  const fitOf = (n: any) => n.near ?? n.pre?.rank;
-  const low = items.filter((n) => fitOf(n) === 0);
-  const wait = items.filter((n) => n.pre?.wait && fitOf(n) !== 0);
-  const noClose = items.filter((n) => !n.pre && !n.close && fitOf(n) !== 0);
-  const main = items.filter((n) => !low.includes(n) && !wait.includes(n) && !noClose.includes(n));
-  return (<>
-    <ul className="space-y-1.5">{main.map(row)}{!items.length && <li className="text-sm text-ink-3">해당 공고가 없습니다</li>}</ul>
-    {/* 258차(로컬 10/29 09:20 ⓑ): 마감일 칸이 빈 공고는 따로 — 예고·협력사 등록·마감 칸이 빈 입찰(공고문에서 마감 확인) */}
-    {noClose.length > 0 && <section className="space-y-1.5" data-testid="bids-no-close"><h3 className="pt-1 text-xs font-semibold text-ink-2">마감일 없음 <span className="font-normal text-ink-3">{noClose.length}건 · 예고·협력사 등록·마감 칸이 빈 입찰 — 공고문에서 마감을 확인해 주세요</span></h3>
-      <ul className="space-y-1.5">{noClose.map(row)}</ul></section>}
-    {wait.length > 0 && <details className="rounded-card border border-line bg-slate-50 p-2" data-testid="bids-pre-wait">
-      <summary className="cursor-pointer text-xs font-semibold text-ink-2">본공고 대기 <span className="tabular-nums">{wait.length}</span>건 <span className="font-normal text-ink-3">— 사전규격 의견 마감이 지났고 본공고가 아직 수집되지 않음(접어 둠). 본공고가 올라오면 그 공고 카드로 이어집니다</span></summary>
-      <ul className="mt-2 space-y-1.5">{wait.map(row)}</ul></details>}
-    {low.length > 0 && <details className="rounded-card border border-line bg-slate-50 p-2" data-testid="bids-pre-low">
-      <summary className="cursor-pointer text-xs font-semibold text-ink-2">관련 낮은 공고 <span className="tabular-nums">{low.length}</span>건 <span className="font-normal text-ink-3">— 공사·감리·청소·경비·병원·학술 연구처럼 관심 사업과 먼 일(접어 둠)</span></summary>
-      <ul className="mt-2 space-y-1.5">{low.map(row)}</ul></details>}
-  </>);
-}
-/** #226(로컬 12/05): 사전규격 — 곧 입찰 띠. 줄을 누르면 그 공고 상세(입찰 상세 창) · #228 관련 높은 것 먼저, 5건 뒤 [모두 펼치기] */
-function PrespecBand({ band, onOpen, onAll }: { band: { n: number; items: any[] }; onOpen: (n: any) => void; onAll: () => void }) {
-  const td = today(); const [more, setMore] = useState(false);
-  const list = more ? band.items : band.items.slice(0, 5);
+/** 대표 12/16 시안: 오른쪽 상세 — 마감·상태 → 제목 → 예산·입찰 방식·참가 자격·사업 → 우리 회사와 맞는지 → 공고문 파일 → 자격 경고 → [입찰 업무로 넘기기] [취소][완료] → 자세히(원래 상세 전부) */
+function BidPanel({ n, admin, pAdmin, canWrite, wide, onChange, onClose }: { n: any; admin?: boolean; pAdmin?: boolean; canWrite?: boolean; wide: boolean; onChange?: () => void; onClose: () => void }) {
+  useBackClose(!wide, onClose, ['id', String(n.id)]); // #535: 휴대폰 뒤로가기 = 공고 상세만 닫힘(메일 링크 ?id= 와 같은 주소)
+  useEffect(() => { if (wide) setIdParam(String(n.id)); }, [wide, n.id]);
+  const d = bidDue(n); const [wl, wt] = bidWork(n); const st = bidSt(n); const judge = n.pre?.judge;
+  const atts = ((n.attachments ?? []) as any[]).map((a, i) => [a, i] as [any, number]).filter(([a]) => attUrl(a));
+  const method = ((n.termRows ?? []) as [string, string][]).find(([k]) => /입찰\s?방식|계약\s?방법|낙찰자\s?결정/.test(k))?.[1] ?? n.contractMethod ?? null;
+  const gap = judge?.can === 'gap' || !!n.qualificationGap;
+  const live = !n.workLeadId && !n.workBid && !n.skipped;
   return (
-    <section className="rounded-card border border-sky-200 bg-sky-50/50 p-2" data-testid="bids-prespec-band">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><h3 className="text-sm font-semibold text-ink">사전규격 — 곧 입찰 <span className="tabular-nums">{band.n}</span>건</h3>
-        <span className="text-xs text-ink-3">관심 사업에 맞는 것 먼저 · 의견 마감 임박순 · <span data-testid="bids-prespec-due-note">{PRE_DUE_NOTE}</span></span>
-        <button type="button" className="ml-auto text-xs font-medium text-brand-700 underline" onClick={onAll} data-testid="bids-prespec-all">[사전규격] 탭에서 {band.n > band.items.length ? `${band.n}건 ` : ''}모두 보기</button></div>
-      <ul className="mt-1.5 space-y-1">{list.map((n) => { const dd = n.close ? Math.round((Date.parse(n.close) - Date.parse(td)) / 864e5) : null; return (
-        <li key={n.id}><button type="button" onClick={() => onOpen(n)} className={cx('w-full min-w-0 rounded-input border border-line bg-white px-2.5 py-1.5 text-left text-sm hover:border-sky-300', n.pre?.rank === 0 && 'opacity-70')} data-testid="bids-prespec-row" data-id={n.id} data-rank={n.pre?.rank ?? undefined}>
-          <div className="flex min-w-0 items-start gap-1.5"><span className="mt-0.5 shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">사전규격</span>
-            <span className="min-w-0 flex-1 break-words font-medium text-ink">{n.title}</span>
-            {dd !== null && <span className={cx('mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums', dd <= 1 ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-ink-2')}>{dd === 0 ? '오늘' : `D-${dd}`}</span>}</div>
-          <div className="mt-0.5 break-words text-xs text-ink-2">{[n.pre?.judge?.canLabel ?? (n.pre?.rank === 0 && '관련 낮음'), n.businesses?.length && n.businesses.map((b: { name: string }) => b.name).join('·'), n.pre?.judge?.quals?.length && n.pre.judge.can !== 'gap' && `자격 ${n.pre.judge.quals.join(' · ')}`, n.deadline && `의견 마감 ${kdt(n.deadline)}`, won(n.amount) && `배정예산 ${won(n.amount)}`, n.region, n.agency].filter(Boolean).join(' · ')}</div>
-        </button></li>); })}</ul>
-      {band.items.length > 5 && <button type="button" className="mt-1.5 text-xs font-medium text-brand-700 underline" onClick={() => setMore((v) => !v)} aria-expanded={more} data-testid="bids-prespec-more">{more ? '5건만 보기' : `모두 펼치기(${band.items.length}건)`}</button>}
-    </section>
+    <div className="space-y-4" data-testid="bid-detail">
+      <PanelTop onClose={onClose} chips={<><StateChip label={`${d.chip}${d.sub && d.tone !== 'mute' ? ` ${d.sub}` : ''}`} tone={d.tone} />{n.pre && <StateChip label="사전규격" tone="blue" testId="bid-prespec" />}<StateChip label={wl} tone={wt} /></>} />
+      <div><h2 className="text-lg font-bold leading-snug text-ink">{n.complex && `${n.complex} `}{n.title}</h2>
+        <p className="mt-1 text-[13px] text-ink-3">{[n.region, n.agency, n.sourceLabel, n.noticeDate && `공고 ${kd(n.noticeDate)}`].filter(Boolean).join(' · ')}</p></div>
+      <DL testId="bid-panel-dl" rows={[['예산', won(n.amount) ? `${won(n.amount)}${n.pre ? ' (배정예산)' : ''}` : '공고문 확인'], ['마감', n.deadline ? `${kdt(n.deadline)}${n.pre ? ' (의견 마감)' : ''}` : null], ['입찰 방식', method],
+        ['참가 자격', n.elig?.line ?? (judge?.quals?.length ? judge.quals.join(' · ') : null)], ['사업', n.businesses?.length ? n.businesses.map((b: { name: string }) => b.name).join(' · ') : null],
+        ['현장설명', n.briefing?.at ? `${n.briefing.required ? '필수 · ' : ''}${kdt(n.briefing.at)}` : null], ['취소', n.cancelReason ? `취소 사유: ${n.cancelReason}` : null]]} />
+      {(judge || n.license || n.partner) && <div className="rounded-input bg-slate-50 p-3 text-sm" data-testid="bid-fit">
+        <div className="flex flex-wrap items-baseline gap-x-2"><b className="text-ink">우리 회사와 맞는지</b><span className="ml-auto text-xs text-ink-3">관심 조건·회사 정보 기준</span></div>
+        <ul className="mt-1 space-y-0.5 text-ink-2">{judge && <li data-testid="bid-pre-judge">{judge.cardLine || judge.canLabel}</li>}{n.license && <li data-testid="bid-license">{n.license}</li>}{n.partner && <li>{n.partner} — 면허를 가진 업체와 함께 참가</li>}</ul>
+        {judge?.basis && <p className="mt-1 text-xs text-ink-3">{judge.basis}</p>}</div>}
+      <section className="text-sm" data-testid="bid-docs"><b className="text-ink">공고문{atts.length ? ` ${atts.length}개` : ""}</b>
+        <ul className="mt-1 divide-y divide-line">{atts.map(([a, i]) => <li key={i} className="flex items-center gap-2 py-1.5"><span className="min-w-0 flex-1 truncate text-ink-2">{attName(a, i)}</span><a href={attHref(a, i, bidCtx(n))} target="_blank" rel="noopener noreferrer" className="shrink-0 text-[13px] font-medium text-ink hover:underline" data-testid="bid-doc-file">받기</a></li>)}
+          <li className="flex flex-wrap items-center gap-2 py-1.5"><span className="flex-1 text-ink-2">공고 원문</span>{n.search ? <SearchHintChip h={n.search} /> : n.url ? <a href={n.url} target="_blank" rel="noopener noreferrer" className="text-[13px] font-medium text-ink hover:underline" data-testid="bid-doc-url">원문 열기</a> : <span className="text-[13px] text-ink-3">없음</span>}</li></ul></section>
+      {gap && <p className="rounded-input border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900" data-testid="bid-gap">참가 자격 확인 필요: {n.qualificationGap ?? judge?.cardLine ?? judge?.canLabel}</p>}
+      {canWrite && <ActionBar>
+        {live && st.label !== '취소' && <HandoffButton kind="bid" id={String(n.id)} name={`${n.complex ? n.complex + ' ' : ''}${n.title}`} onDone={onChange} primary />}
+        {live && <SkipButton kind="bid" id={String(n.id)} onDone={onChange} />}
+        {n.workBid && <><BidTaskChip b={n.workBid} />{!n.workBid.result && <RevertButton bidId={String(n.id)} onDone={onChange} />}</>}
+        {n.workLeadId && <Link href={`/s/sales/leads?id=${n.workLeadId}`} className={cx(linkCls, 'text-emerald-800')} data-testid="sales-handoff-lead">영업 진행에서 보기</Link>}
+        {n.workLeadId && n.workHandoff && <RevertButton leadId={n.workLeadId} onDone={onChange} />}
+      </ActionBar>}
+      {(n.skipped || st.label === '취소') && <BidSkip n={n} onChange={onChange} canWrite={canWrite} />}
+      {n.work === '완료' && <BidDone n={n} onChange={onChange} canWrite={canWrite} />}
+      {n.work === '미참여' && <BidNoEntry n={n} onChange={onChange} canWrite={canWrite} />}
+      <details className="rounded-input border border-line p-3 text-sm" data-testid="bid-panel-more"><summary className="cursor-pointer text-[13px] font-medium text-ink-2">자세히 — 전체 항목·참가자격 원문·가격 분석·메모</summary>
+        <div className="mt-3"><BidDetailBody n={n} admin={admin} pAdmin={pAdmin} canWrite={canWrite} onChange={onChange} /></div></details>
+    </div>
   );
 }
 /** 246차 #773(대표 결정 10/28 21:10 '대상 아님 88건' — 권장 방식): 지우지 않고 마감 달마다 묶음 머리 · 마감 지난 것은 기본 접힘 · 사유 칩으로 거르기 */
@@ -1346,154 +1429,217 @@ function EligBox({ n, onChange }: { n: any; onChange?: () => void }) {
     </div>
   );
 }
-/** 대표 검수 10/20 ②: 입찰 상세 — 한국어 칸만(공고명·단지·발주처·마감·예산·문서·연락처·상태·메모·다음 조치), 관리자 '원본 보기' 접힘 */
-function BidDetail({ n, admin, canWrite, onChange, onClose }: { n: any; admin?: boolean; canWrite?: boolean; onChange?: () => void; onClose: () => void }) {
-  useBackClose(true, onClose, ['id', String(n.id)]); // #535: 휴대폰 뒤로가기 = 공고 상세만 닫힘(메일 링크 ?id= 와 같은 주소)
+/** 대표 검수 10/20 ②: 입찰 상세 전체 — 한국어 칸만, 관리자 '원본 보기' 접힘. 대표 12/16: 오른쪽 상세의 '자세히' 안으로(내부 판단은 슈퍼관리자만) */
+function BidDetailBody({ n, admin, pAdmin, canWrite, onChange }: { n: any; admin?: boolean; pAdmin?: boolean; canWrite?: boolean; onChange?: () => void }) {
   const W = useSalesTerms().words; // 414차 G-43: '단지' 칸 이름은 회사 업종 묶음 말로
-  // S1-4: 원본 상세 그대로 — [공식 원문][공고문][첨부 각각], 정보 칸(마감·예산·낙찰·추정가격·계약방식·계약기간·공고일·DB 등록)은 값이 없으면 '후속조사 필요', 접힘 '과업·참가자격·요건 상세'
+  // S1-4: 원본 상세 그대로 — [공식 원문][공고문][첨부 각각], 정보 칸은 값이 없으면 '후속조사 필요', 접힘 '과업·참가자격·요건 상세'
   const docs = [n.search ? <SearchHintChip key="u" h={n.search} /> : n.url && <a key="u" href={n.url} target="_blank" rel="noopener noreferrer" className={cx(linkCls, 'text-ink-2')} data-testid="bid-doc-url"><ExternalLink className="size-3.5" aria-hidden />공식 원문</a>,
     ...(n.attachments ?? []).map((a: any, i: number) => attUrl(a) && <a key={i} href={attHref(a, i, bidCtx(n))} target="_blank" rel="noopener noreferrer" className={cx(linkCls, 'text-ink-2')} data-testid="bid-doc-file"><Download className="size-3.5" aria-hidden />{attName(a, i)}</a>)].filter(Boolean);
   const unk = (v: unknown) => (v === null || v === undefined || v === '' ? <span className="text-ink-3">{UNK2}</span> : v as React.ReactNode);
   const D8: [string, unknown][] = [['주요 과업', n.detail?.tasks], ['참가 자격', n.detail?.qualification && n.detail.qualification === n.elig?.text ? '위 「참가자격」 칸(공고문 원문)' : n.detail?.qualification], ['실적 요건', n.detail?.performance], ['지역 제한', n.detail?.regionLimit], ['면허·등록', n.detail?.license], ['공동수급·하도급', n.detail?.joint], ['현장설명회', n.detail?.briefing], ['제안 발표', n.detail?.presentation]];
   return (
-    <Modal open onClose={onClose} title={n.title} wide>
-      <div className="space-y-3" data-testid="bid-detail">
-        <AiAsk space="sales" examples={AI_ASK_EXAMPLES.salesBid} subject={`공고 ${String(n.title).slice(0, 40)}`} compact testId="ai-ask-bid" />
-        <div className="flex flex-wrap gap-1.5 text-[11px]">{[n.classification ?? n.category, n.businesses?.map((b: any) => b.name).join('·') || null, n.status, n.fit !== null && n.fit !== undefined && `적합 ${n.fit}`, n.sourceLabel && `${n.sourceLabel}${n.noticeNo ? ` ${n.noticeNo}` : ''}`].filter(Boolean).map((b, i) => <span key={i} className="rounded-full bg-slate-100 px-2 py-0.5 text-ink-2">{String(b)}</span>)}</div>
-        <KoDl rows={[['공고명', n.title], ...(n.cancelReason || n.prevCancel ? [['취소', n.cancelReason ? `취소 사유: ${n.cancelReason}${n.renotice ? ` · 재공고 올라옴${n.renotice.close ? `(마감 ${kd(n.renotice.close)})` : ''}` : ''}`
-            : `재공고 — 이전 공고 취소${n.prevCancel.day ? `(${kd(n.prevCancel.day)})` : ''}${n.prevCancel.reason ? ` · 사유: ${n.prevCancel.reason}` : ''}`] as [string, string]] : []), [W.site, n.complex], ['발주처', n.agency], ['지역', n.region], ['공고 종류', n.noticeType], ['적합 사업', n.businesses?.length ? n.businesses.map((b: { name: string }) => b.name).join(' · ') : n.fitBusiness], ['참가 방법', n.partner && `${n.partner} — 공사 공고라 단독 입찰이 어려워 면허를 가진 업체와 함께 참가를 준비합니다`],
-          ['마감', n.deadline ? kdt(n.deadline) : unk(null)], ['예산', won(n.amount) || (n.amount ? String(n.amount) : unk(null))], ['낙찰', n.winner ? [n.winner, won(n.awardAmount), n.awardDate && kd(n.awardDate)].filter(Boolean).join(' · ') : unk(null)],
-          ['추정가격', won(n.estimated) || unk(n.estimated)], ['계약방식', unk(n.contractMethod)], ['계약기간', unk(n.contractPeriod)], ['공고일', n.noticeDate ? kd(n.noticeDate) : unk(null)], ['DB 등록', n.posted ? kd(n.posted) : unk(null)],
-          ['세대수', n.households && `${n.households}세대`], ['업종', n.industry !== n.noticeType && n.industry], ['키워드', n.keywords], ['대표 판단', n.judgment && `${n.judgment}${n.salesPoint ? ` · 영업 포인트: ${n.salesPoint}` : ''}`], ['부족 자격', n.qualificationGap],
-          ['문서', docs.length ? <span className="flex flex-wrap gap-1.5">{docs}</span> : null], ['연락처', (n.phone || n.address || n.fax) && <span className="space-y-1"><ContactRow phone={n.phone} />{n.address && <span className="block text-xs text-ink-2">{String(n.address)}</span>}{n.fax && <span className="block text-xs text-ink-3">팩스 {String(n.fax)}</span>}</span>],
-          ['상태', n.work], ['메모', n.workMemo], ['다음 조치', n.workNext && kd(n.workNext)]]} />
-        <EligBox n={n} onChange={onChange} />
-        {!n.pre && <BidPriceBox id={String(n.id)} />}
-        {(n.termRows?.length ?? 0) > 0 && <div className="rounded-input border border-line p-2 text-sm" data-testid="bid-terms-detail"><p className="mb-1 font-medium">입찰 방식 · 조건 · 현장설명 <span className="text-xs font-normal text-ink-3">(공고 원문 칸)</span></p>
-          <dl className="grid grid-cols-[7.5rem_1fr] gap-x-3 gap-y-1">{(n.termRows as [string, string][]).map(([k, v]) => [<dt key={k} className="text-ink-3">{k}</dt>, <dd key={k + 'v'} className="break-words">{v}</dd>])}</dl></div>}
-        <details className="rounded-input border border-line p-2 text-sm" data-testid="bid-detail-more"><summary className="cursor-pointer text-ink-2">과업 · 참가자격 · 요건 상세{D8.some(([, v]) => v) ? '' : ' (아직 없음 — 후속조사)'}</summary>
-          <dl className="mt-2 grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-1">{D8.map(([k, v]) => [<dt key={k} className="text-ink-3">{k}</dt>, <dd key={k + 'v'} className="whitespace-pre-wrap break-words">{v ? String(v) : <span className="text-ink-3">{UNK2}</span>}</dd>])}</dl></details>
-        {canWrite && (n.workBid ? <BidTaskPanel n={n} onSaved={() => onChange?.()} /> : <WorkPanel kind="bid" id={String(n.id)} cur={{ status: n.work, memo: n.workMemo, next: n.workNext, leadId: n.workLeadId }} onSaved={() => onChange?.()} />)}
-        <RawFold row={n.raw} admin={admin} testId="bid-raw" />
-      </div>
-    </Modal>
+    <div className="space-y-3" data-testid="bid-detail-body">
+      <AiAsk space="sales" examples={AI_ASK_EXAMPLES.salesBid} subject={`공고 ${String(n.title).slice(0, 40)}`} compact testId="ai-ask-bid" />
+      <KoDl rows={[['공고명', n.title], ...(n.cancelReason || n.prevCancel ? [['취소', n.cancelReason ? `취소 사유: ${n.cancelReason}${n.renotice ? ` · 재공고 올라옴${n.renotice.close ? `(마감 ${kd(n.renotice.close)})` : ''}` : ''}`
+          : `재공고 — 이전 공고 취소${n.prevCancel.day ? `(${kd(n.prevCancel.day)})` : ''}${n.prevCancel.reason ? ` · 사유: ${n.prevCancel.reason}` : ''}`] as [string, string]] : []), [W.site, n.complex], ['발주처', n.agency], ['지역', n.region], ['공고 종류', n.noticeType], ['분류', n.classification ?? n.category], ['적합 사업', n.businesses?.length ? n.businesses.map((b: { name: string }) => b.name).join(' · ') : n.fitBusiness], ['참가 방법', n.partner && `${n.partner} — 공사 공고라 단독 입찰이 어려워 면허를 가진 업체와 함께 참가를 준비합니다`],
+        ['마감', n.deadline ? kdt(n.deadline) : unk(null)], ['예산', won(n.amount) || (n.amount ? String(n.amount) : unk(null))], ['낙찰', n.winner ? [n.winner, won(n.awardAmount), n.awardDate && kd(n.awardDate)].filter(Boolean).join(' · ') : unk(null)],
+        ['추정가격', won(n.estimated) || unk(n.estimated)], ['계약방식', unk(n.contractMethod)], ['계약기간', unk(n.contractPeriod)], ['공고일', n.noticeDate ? kd(n.noticeDate) : unk(null)], ['목록에 추가', n.posted ? kd(n.posted) : unk(null)], ['출처', n.sourceLabel && `${n.sourceLabel}${n.noticeNo ? ` ${n.noticeNo}` : ''}`],
+        ['세대수', n.households && `${n.households}세대`], ['업종', n.industry !== n.noticeType && n.industry], ['키워드', n.keywords], ['관리자 판단', n.judgment && `${n.judgment}${n.salesPoint ? ` · 영업 포인트: ${n.salesPoint}` : ''}`], ['부족 자격', n.qualificationGap],
+        ['문서', docs.length ? <span className="flex flex-wrap gap-1.5">{docs}</span> : null], ['연락처', (n.phone || n.address || n.fax) && <span className="space-y-1"><ContactRow phone={n.phone} />{n.address && <span className="block text-xs text-ink-2">{String(n.address)}</span>}{n.fax && <span className="block text-xs text-ink-3">팩스 {String(n.fax)}</span>}</span>],
+        ['상태', n.work], ['메모', n.workMemo], ['다음 조치', n.workNext && kd(n.workNext)]]} />
+      <EligBox n={n} onChange={onChange} />
+      {!n.pre && <BidPriceBox id={String(n.id)} />}
+      {(n.termRows?.length ?? 0) > 0 && <div className="rounded-input border border-line p-2 text-sm" data-testid="bid-terms-detail"><p className="mb-1 font-medium">입찰 방식 · 조건 · 현장설명 <span className="text-xs font-normal text-ink-3">(공고 원문 칸)</span></p>
+        <dl className="grid grid-cols-[7.5rem_1fr] gap-x-3 gap-y-1">{(n.termRows as [string, string][]).map(([k, v]) => [<dt key={k} className="text-ink-3">{k}</dt>, <dd key={k + 'v'} className="break-words">{v}</dd>])}</dl></div>}
+      <details className="rounded-input border border-line p-2 text-sm" data-testid="bid-detail-more"><summary className="cursor-pointer text-ink-2">과업 · 참가자격 · 요건 상세{D8.some(([, v]) => v) ? '' : ' (아직 없음 — 후속조사)'}</summary>
+        <dl className="mt-2 grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-1">{D8.map(([k, v]) => [<dt key={k} className="text-ink-3">{k}</dt>, <dd key={k + 'v'} className="whitespace-pre-wrap break-words">{v ? String(v) : <span className="text-ink-3">{UNK2}</span>}</dd>])}</dl></details>
+      {canWrite && (n.workBid ? <BidTaskPanel n={n} onSaved={() => onChange?.()} /> : <WorkPanel kind="bid" id={String(n.id)} cur={{ status: n.work, memo: n.workMemo, next: n.workNext, leadId: n.workLeadId }} onSaved={() => onChange?.()} />)}
+      <RawFold row={n.raw} admin={admin} testId="bid-raw" />
+    </div>
   );
 }
 
 /** #606(대표 10/25 ②): 탭별 정렬 메뉴 — 값은 서버(srcViews hub)가 같은 이름으로 정렬, 주소 ?sort= 에 저장 */
 const HUB_SORTS: Record<string, [string, string][]> = {
-  buildings: [['', '기본 순서'], ['completion', '준공 예정순'], ['moveIn', '입주 예정순'], ['households', '세대수 많은 순'], ['firstSeen', 'DB 등록 최신순']],
+  buildings: [['', '기본 순서'], ['completion', '준공 예정순'], ['moveIn', '입주 예정순'], ['households', '세대수 많은 순'], ['firstSeen', '목록에 추가된 최신순']],
   facilities: [['', '기본(세대수·점수)'], ['completion', '준공일순'], ['moveIn', '입주일순'], ['elapsed', '경과일 긴 순'], ['households', '세대수 많은 순'], ['next', '다음 연락순']],
-  vendors: [['', '기본 순서'], ['period', '모집 시기순'], ['rank', '순위순'], ['firstSeen', 'DB 등록 최신순']],
+  vendors: [['', '기본 순서'], ['period', '모집 시기순'], ['rank', '순위순'], ['firstSeen', '목록에 추가된 최신순']],
 };
-const chipCls = (on: boolean) => cx('rounded-full border px-2.5 py-0.5', on ? 'border-blue-300 bg-blue-50 font-semibold text-blue-800' : 'border-line bg-white text-ink-2');
+const chipCls = (on: boolean) => cx('rounded-full border px-2.5 py-0.5', on ? 'border-[#1F3A5F] bg-[#F1F5FA] font-semibold text-[#1F3A5F]' : 'border-line bg-white text-ink-2');
+const ym = (v: unknown) => { const s = String(v ?? ''); return /^\d{4}-\d{2}/.test(s) ? `${s.slice(0, 4)}년 ${Number(s.slice(5, 7))}월` : s || null; };
+/** 허브 줄 상태 칩 — 검토 전 회색 · 검토 중·후속조사 노랑 · 연락 중·영업 진행 파랑 · 끝남 초록 · 대상 아님 연회색 */
+function hubState(tab: string, r: any): [string, 'gray' | 'amber' | 'blue' | 'green' | 'mute'] {
+  if (r.work?.leadId ?? r.leadId) return ['영업 진행', 'blue'];
+  const v = String((tab === 'facilities' ? r.contact : tab === 'buildings' ? (r.work?.status ?? r.status) : r.status) ?? '').trim();
+  if (SKIP_ST.test(v)) return ['대상 아님', 'mute'];
+  if (/완료|전환/.test(v)) return [v, 'green'];
+  if (tab === 'facilities' && r.research?.status === 'open') return ['후속조사 중', 'amber'];
+  if (!v || /미검토|미연락|미등록/.test(v)) return ['검토 전', 'gray'];
+  if (/검토|보류/.test(v)) return [v.replace('검토중', '검토 중'), 'amber'];
+  return [v.replace('연락중', '연락 중'), 'blue'];
+}
 export function Hub({ initialSub }: { initialTab?: string; initialDay?: string; initialSub?: string }) { // initialTab·initialDay 는 주소(?tab·?day)에서 직접 읽음
-  // 대표 10/21 12:00 영업 재편 3): 허브 = 모든 기회 원천의 입구 — 신규 현장·준공 시설·협력사 + 계약만료·재입찰·공공데이터·지역별 카테고리
-  const sess = useSession(); const bidsOn = sess.features.salesBids !== false;
-  const allowed: string[] | null = sess.features.salesHubTabs ?? null; // #611(대표 10/25 ⑦): 회사가 켠 수집 DB 종류의 탭만(데이터 설정에서 끈 종류는 숨김)
-  // #537(대표 10/24): 영업기회 안 '입찰' 탭(켠 회사만) — 앱 하단 '영업기회'가 여기로(?tab=bids&bt=today). #611: 이제 입찰·공고 전체 기능이 이 탭
-  // #242 2단계: 탭·검색어·오늘만·보관함·정렬·필터는 주소에, 상세는 ?id= — 상세에서 리드·업무로 갔다 뒤로 와도 같은 탭·같은 상세
-  const sp = useSearchParams();
-  const T = useSalesTerms(); // #408
-  const tabs = ([['all', '전체'], ...(bidsOn ? [['bids', '입찰']] : []), ['buildings', T.buildingsTab], ['facilities', T.facilitiesTab], ['vendors', T.vendorsTab], ...(bidsOn ? [['contracts', '계약만료·재입찰']] : []), ['prospects', '공공데이터'], ['regions', '지역별']] as [string, string][]).filter(([k]) => k === 'all' || !allowed || allowed.includes(k)); // 243차 #764 [전체]는 늘
-  const [tabQ, setTab] = useUrlState('tab', 'buildings'); const tab = tabs.some(([k]) => k === tabQ) ? tabQ : (tabs.some(([k]) => k === 'buildings') ? 'buildings' : tabs[0]?.[0] ?? 'buildings');
+  // 대표 12/16 '이 시안대로 진행'(D절): 영업기회 찾기 = 탭 5개(입찰·시설 정보·협력사·재입찰 예정·지원사업) → 빠른 숫자 4칸 → 거르기 한 줄 → 왼쪽 표 + 오른쪽 상세
+  const sess = useSession(); const bidsOn = sess.features.salesBids !== false; const pAdmin = !!sess.user.platformAdmin;
+  const allowed: string[] | null = sess.features.salesHubTabs ?? null; // #611(대표 10/25 ⑦): 회사가 켠 수집 종류의 탭만
+  const sp = useSearchParams(); const T = useSalesTerms(); const wide = useWide();
+  const has = (k: string) => !allowed || allowed.includes(k);
+  const keys = [...(bidsOn && has('bids') ? ['bids'] : []), ...(has('facilities') ? ['facilities'] : []), ...(has('buildings') ? ['buildings'] : []), ...(has('vendors') ? ['vendors'] : []), ...(bidsOn && has('contracts') ? ['contracts'] : []), ...(has('prospects') ? ['prospects'] : []), ...(has('regions') ? ['regions'] : []), 'all'];
+  const [tabQ, setTab] = useUrlState('tab', keys[0] === 'all' ? 'facilities' : keys[0]); const tab = keys.includes(tabQ) ? tabQ : keys[0];
+  const facKey = has('facilities') ? 'facilities' : has('buildings') ? 'buildings' : null; // '시설 정보' = 준공·입주 시설 + 건설 예정
   const [s, setS] = useUrlState('q', ''); const [detail, setDetail] = useState<any>(null);
-  const [dayQ, setDay] = useUrlState('day', ''); const day = dayQ === 'today' ? 'today' : /^\d{4}-\d{2}-\d{2}$/.test(dayQ) ? dayQ : ''; // 영업 현황 '오늘 새 영업 DB' · 338차: 날짜(YYYY-MM-DD)도
+  const [dayQ, setDay] = useUrlState('day', ''); const day = dayQ === 'today' ? 'today' : /^\d{4}-\d{2}-\d{2}$/.test(dayQ) ? dayQ : ''; // 338차: 날짜(YYYY-MM-DD)도
   const [boxQ, setBox] = useUrlState('box', ''); const box = boxQ === 'archive' ? 'archive' : ''; // #605 보관함(대상 아님·완료)
   const [sort, setSort] = useUrlState('sort', ''); const [region, setRegion] = useUrlState('region', ''); const [hh, setHh] = useUrlState('hh', ''); const [period, setPeriod] = useUrlState('period', ''); // #606
-  const [hfOpen, setHfOpen] = useState(false); // #264 B(데스크톱 12/09 390폭): 휴대폰에서 정렬·지역 등 거르기 칸 4개는 [거르기]로 접음
-  const [st, setSt] = useUrlState('st', ''); // #459(대표 10/23): 상태 필터 칩(주소 ?st=)
-  const [my, setMy] = useUrlState('my', ''); // 242차 #759: 입주(없으면 준공) 연도·달 — 영업기회 '2026년 입주'에서 넘어옴
-  const sub = ['bids', 'contracts', 'prospects', 'regions'].includes(tab);
-  const { data, error, reload } = useApi<any>(sub || tab === 'all' ? (null as unknown as string) : `/api/sales/src?${q({ view: 'hub', tab, q: s, day, box, sort, region, hh, period, status: st, my })}`, [tab, s, day, box, sort, region, hh, period, st, my]);
+  const [st, setSt] = useUrlState('st', ''); // #459 상태 거르기(주소 ?st=)
+  const [my, setMy] = useUrlState('my', ''); // 242차 #759: 입주(없으면 준공) 연도·달
+  const sub = ['bids', 'contracts', 'prospects', 'regions', 'all'].includes(tab);
+  const { data, error, reload } = useApi<any>(sub ? (null as unknown as string) : `/api/sales/src?${q({ view: 'hub', tab, q: s, day, box, sort, region, hh, period, status: st, my })}`, [tab, s, day, box, sort, region, hh, period, st, my]);
   const [sel, setSel] = useState<string[]>([]); // 대표 10/20 14:15 ④ 일괄 선택
-  useEffect(() => setSel([]), [tab, box, st]);
+  const firstF = useRef(true); const [pickDay, setPickDay] = useState(false);
+  useEffect(() => { setSel([]); if (firstF.current) { firstF.current = false; return; } setDetail(null); setIdParam(null); reopen.current = null; }, [tab, box, st, s, day, region, hh, period, my]); // 거르기를 바꾸면 고른 것·열린 상세를 비움
   const reopen = useRef(sub ? null : sp.get('id')); // 주소 ?id= 상세(새로 고침·뒤로가기) — 목록을 불러온 뒤 그 줄로
-  const idQ = sp.get('id'); useEffect(() => { if (idQ && !sub) reopen.current = idQ; }, [idQ, sub]); // 243차 #764 [전체]에서 누른 줄(같은 화면 안 이동)도 상세로
+  const idQ = sp.get('id'); useEffect(() => { if (idQ && !sub) reopen.current = idQ; }, [idQ, sub]);
   useEffect(() => { if (!reopen.current || !data?.items) return; const r = data.items.find((x: any) => String(x.id) === reopen.current); reopen.current = null; if (r) setDetail({ tab, r }); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
-  // 243차 #764(대표 '앱에서는 칸들이 이상하게 정렬'): 휴대폰은 탭을 한 줄로 두고 가로로 밀기(PC 는 줄바꿈)
-  const tabRow = (cls: (on: boolean) => string, style?: (on: boolean) => React.CSSProperties | undefined) => <div className="chip-row -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&>*]:shrink-0 [&>*]:whitespace-nowrap" data-testid="sales-hub-tabs">{tabs.map(([k, l]) => <button key={k} type="button" onClick={() => setTab(k)} data-testid={`sales-hub-${k}`} className={cls(tab === k)} style={style?.(tab === k)}>{l}</button>)}
-    <Link href="/s/sales/support" data-testid="sales-hub-support" className={cls(false)} style={style?.(false)}>지원사업</Link></div>; // #647(대표 10/25 22:20): 앱 하단 '영업기회'에서도 지원사업 화면으로 — 수집 DB 종류 설정과 무관하게 항상
+  const items: any[] = data?.items ?? [];
+  const pg = usePaged(items, [tab, s, day, box, sort, region, hh, period, st, my]);
+  const tabItems: TabItem[] = [
+    ...(keys.includes('bids') ? [{ key: 'bids', label: '입찰', testId: 'sales-hub-bids' }] : []),
+    ...(facKey ? [{ key: facKey, label: '시설 정보', testId: 'sales-hub-fac' }] : []),
+    ...(keys.includes('vendors') ? [{ key: 'vendors', label: T.vendorsTab, testId: 'sales-hub-vendors' }] : []),
+    ...(keys.includes('contracts') ? [{ key: 'contracts', label: '재입찰 예정', testId: 'sales-hub-contracts' }] : []),
+    { key: 'support', label: '지원사업', href: '/s/sales/support', testId: 'sales-hub-support' }, // #647: 수집 종류 설정과 무관하게 항상
+  ];
+  const tabVal = tab === 'buildings' && facKey ? facKey : tab;
+  const more = [['all', '전체 검색'], ...(keys.includes('prospects') ? [['prospects', '공공데이터']] : []), ...(keys.includes('regions') ? [['regions', '지역별']] : [])] as [string, string][];
+  const head = (<>
+    <PageHead title="영업기회 찾기" sub="관심 사업에 맞는 입찰·시설·모집 공고를 한곳에서 봅니다" action={<Link href="/s/sales/sources" className="inline-flex h-9 shrink-0 items-center rounded-input border border-line bg-white px-3 text-[13px] font-medium text-ink hover:bg-slate-50" data-testid="hub-prefs">관심 조건 바꾸기</Link>} />
+    <UTabs testId="sales-hub-tabs" items={tabItems} value={tabVal} onChange={(k) => { setDetail(null); setIdParam(null); setTab(k); }}
+      tail={more.length ? <>{more.map(([k, l]) => <button key={k} type="button" onClick={() => { setDetail(null); setTab(k); }} aria-pressed={tab === k} className={cx('text-[13px]', tab === k ? 'font-semibold text-ink underline underline-offset-4' : 'text-ink-3 hover:text-ink')} data-testid={`sales-hub-${k}`}>{l}</button>)}</> : null} />
+  </>);
   if (sub) return (
-    <div className="space-y-3" data-testid="sales-hub">
-      {tabRow((on) => cx('rounded-full border px-3 py-1 text-xs', on ? 'border-brand-600 bg-brand-50 font-semibold text-brand-800' : 'border-line bg-white'))}
-      {tab === 'bids' ? <Bids embedded initialTab={['today', 'soon', 'open', 'working', 'all'].includes(initialSub ?? '') ? initialSub : undefined} /> : tab === 'contracts' ? <Contracts /> : tab === 'prospects' ? <Prospects /> : <Regions />}
-    </div>);
-  if (tab === 'all') return ( // 243차 #764: [전체] — 검색칸 하나로 모든 갈래를 한 번에
-    <div className="space-y-3" data-testid="sales-hub">
-      <Head title="영업기회 허브"><Search value={s} onChange={setS} /></Head>
-      {tabRow((on) => cx('rounded-full border px-3 py-1 text-xs', on ? 'border-transparent text-white' : 'border-line'), (on) => (on ? { background: C } : undefined))}
-      <HubAll term={s} tabs={tabs} />
+    <div className="space-y-4" data-testid="sales-hub">{head}
+      {tab === 'bids' ? <Bids embedded initialTab={['today', 'soon', 'open', 'working', 'all'].includes(initialSub ?? '') ? initialSub : undefined} />
+        : tab === 'contracts' ? <Contracts /> : tab === 'prospects' ? <Prospects /> : tab === 'regions' ? <Regions />
+        : <div className="space-y-3"><Search value={s} onChange={setS} /><HubAll term={s} tabs={keys.filter((k) => k !== 'all').map((k) => [k, k === 'bids' ? '입찰' : k === 'buildings' ? T.buildingsTab : k === 'facilities' ? T.facilitiesTab : k === 'vendors' ? T.vendorsTab : k] as [string, string])} /></div>}
     </div>);
   if (error) return <ErrorBox error={error} retry={reload} />;
+  const counts = data?.statusCounts ?? {};
+  const qs: Stat[] = [
+    { key: 'new', label: '오늘 새로 들어옴', n: data?.days?.[0]?.n ?? null, on: day === 'today', onClick: () => setDay(day === 'today' ? '' : 'today') },
+    ...((tab === 'vendors' ? [['unreviewed', '검토 전'], ['apply', '신청 중'], ['hold', '보류']] : [['unreviewed', '검토 전'], ['review', '검토 중'], ['contact', '연락 중']]) as [string, string][])
+      .map(([k, l], i) => ({ key: k, label: l, n: data ? (counts[k] ?? 0) : null, tone: (i === 0 ? 'ink' : i === 1 ? 'amber' : 'blue') as Stat['tone'], on: st === k, onClick: () => setSt(st === k ? '' : k) })),
+  ];
+  const kind = tab === 'buildings' ? 'building' : tab === 'facilities' ? 'facility' : 'vendor';
+  const canWrite = data?.readOnly === false;
+  const canPick = (r: any) => canWrite && !box && !(r.work?.status === '진행영업 전환' || r.work?.leadId || r.leadId);
+  const nameSub = (r: any) => tab === 'facilities' ? [r.region, r.operator ? `${T.operator} ${r.operator}` : `${T.operator} 확인 필요`] : tab === 'buildings' ? [r.region, r.kind] : [r.division, r.rank && `${r.rank}위`];
+  const hhOf = (r: any) => tab === 'facilities' ? r.households : D(((r.dates ?? []) as [string, unknown][]).find(([k]) => k === HH_KEY)?.[1]);
+  const dateOf = (r: any) => tab === 'facilities' ? ym(r.moveIn ?? r.date) : (() => { const x = ((r.dates ?? []) as [string, unknown][]).find(([k, v]) => /준공|입주/.test(k) && D(v)); return x ? `${x[0].replace('(예정)', '')} ${ym(D(x[1]))}` : null; })();
+  const mob = (r: any) => { const [l, t] = hubState(tab, r); const x = tab === 'vendors' ? r.period : [hhOf(r) && `${Number(String(hhOf(r)).replace(/[^0-9]/g, '')).toLocaleString('ko-KR')}세대`, dateOf(r)].filter(Boolean).join(' · '); return <div className="mt-1.5 flex min-w-0 items-center gap-1.5 sm:hidden"><StateChip label={l} tone={t} />{x && <span className="truncate text-xs text-ink-3">{x}</span>}</div>; };
+  const cols: Col<any>[] = tab === 'vendors' ? [
+    { key: 'name', head: '회사', cell: (r) => <div className="min-w-0"><p className="truncate font-medium text-ink">{r.name}</p><p className="mt-0.5 truncate text-[13px] text-ink-3">{nameSub(r).filter(Boolean).join(' · ') || '—'}</p>{mob(r)}</div> },
+    { key: 'open', head: '모집 공지', cls: 'w-28', wide: true, cell: (r) => openLabel(r.open) ?? <span className="text-ink-3">확인 못함</span> },
+    { key: 'period', head: '모집 시기', cls: 'w-36', wide: true, cell: (r) => <span className="block truncate">{r.period ?? '—'}</span> },
+    { key: 'st', head: '상태', cls: 'w-28', wide: true, cell: (r) => { const [l, t] = hubState(tab, r); return <StateChip label={l} tone={t} />; } },
+  ] : [
+    { key: 'name', head: tab === 'facilities' ? '시설' : T.unitName, cell: (r) => <div className="min-w-0"><p className="truncate font-medium text-ink">{r.name}</p><p className="mt-0.5 truncate text-[13px] text-ink-3">{nameSub(r).filter(Boolean).join(' · ') || '—'}</p>{mob(r)}</div> },
+    { key: 'hh', head: <span className="block text-right">세대수</span>, cls: 'w-20 text-right tabular-nums', wide: true, cell: (r) => { const v = Number(String(hhOf(r) ?? '').replace(/[^0-9]/g, '')); return v ? v.toLocaleString('ko-KR') : <span className="text-ink-3">—</span>; } },
+    { key: 'date', head: '준공·입주', cls: 'w-32', wide: true, cell: (r) => <span className="block truncate">{dateOf(r) ?? <span className="text-ink-3">—</span>}</span> },
+    { key: 'st', head: '상태', cls: 'w-28', wide: true, cell: (r) => { const [l, t] = hubState(tab, r); return <StateChip label={l} tone={t} />; } },
+  ];
   const regions: string[] = data?.regions ?? [];
+  const cur = detail ? (items.find((x: any) => x.id === detail.r.id) ?? detail.r) : null;
+  const closeDetail = () => { setDetail(null); if (wide) setIdParam(null); };
+  const asOf = tab === 'facilities' && data?.sourceAsOf?.length ? (data.sourceAsOf as { label: string; day: string; note: string | null }[]).map((x) => `${x.label} ${kd(x.day)}${x.note ? ` ${x.note}` : ''}`).join(' · ') : null;
   return (
-    <div className="space-y-3" data-testid="sales-hub">
-      <Head title="영업기회 허브" meta={data}><Search value={s} onChange={setS} />
-        {my && <button type="button" onClick={() => setMy('')} className="rounded-full border px-2.5 py-0.5 text-xs" style={{ color: C, borderColor: C }} data-testid="hub-my">{my.length === 4 ? `${my}년` : `${my.slice(0, 4)}년 ${Number(my.slice(5, 7))}월`} 입주·준공 ✕</button>}
-        {day && <button type="button" onClick={() => setDay('')} className="rounded-full border px-2.5 py-0.5 text-xs" style={{ color: C, borderColor: C }} data-testid="hub-day-today">{day === 'today' ? '오늘' : dayLabel(day)} 새로 들어온 것만 ✕</button>}</Head>
-      {tabRow((on) => cx('rounded-full border px-3 py-1 text-xs', on ? 'border-transparent text-white' : 'border-line'), (on) => (on ? { background: C } : undefined))}
-      {/* 338차(대표 11/02 #922): 영업 현황 '오늘 새 영업 DB' 도 날짜별 — 이 탭에 최근 7일 새로 들어온 건수 칸 + 날짜 고르기(주소 ?day=today|YYYY-MM-DD) */}
-      {/* 340차(로컬 11/02 제안): 시설 탭처럼 느린 탭은 목록 응답 전에 7칸 자리를 흐리게 먼저 그려 '없는 것처럼' 보이지 않게 — 341차: 날짜를 안 골랐을 때도(day 빈 값) */}
-      {!data && !error && !sub && tab !== 'all' && <div className="flex flex-wrap items-center gap-1.5" data-testid="hub-days-loading" aria-hidden><span className="text-[11px] text-ink-3">새로 들어온 날</span>{Array.from({ length: 7 }, (_, i) => <span key={i} className="h-6 w-[4.5rem] animate-pulse rounded-full bg-slate-100" />)}</div>}
-      {!!data?.days?.length && (day || data.days.some((d: { n: number }) => d.n > 0)) && <div className="flex flex-wrap items-center gap-1.5" data-testid="hub-days">
-        <span className="text-[11px] text-ink-3">새로 들어온 날</span>
-        {data.days.map((d: { day: string; n: number }) => { const cur = day === 'today' ? data.days[0].day : day; const on = cur === d.day; return (
-          <button key={d.day} type="button" onClick={() => setDay(on ? '' : d.day === data.days[0].day ? 'today' : d.day)} data-testid={`hub-day-${d.day}`} className={cx('rounded-full border px-2.5 py-0.5 text-xs tabular-nums', on ? 'border-transparent text-white' : d.n ? 'border-line' : 'border-line text-ink-3')} style={on ? { background: C } : undefined}>{dayLabel(d.day, data.days[0].day)} {d.n}</button>); })}
-        <input type="date" className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={day === 'today' ? data.days[0].day : day} max={data.days[0].day} onChange={(e) => { const v = e.target.value; setDay(!v ? '' : v === data.days[0].day ? 'today' : v); }} aria-label="날짜 고르기" data-testid="hub-day-pick" />
-      </div>}
-      {/* #605 보관함 칩 · #606 정렬·필터(지역·세대수·기간) — 모두 주소에 저장(새로 고침·뒤로가기에도 같은 목록) */}
-      <div className="flex flex-wrap items-center gap-1.5 text-xs" data-testid="hub-toolbar">
-        <button type="button" onClick={() => setBox('')} aria-pressed={!box} className={chipCls(!box)} data-testid="hub-box-open">기본 목록</button>
-        <button type="button" onClick={() => setBox('archive')} aria-pressed={box === 'archive'} className={chipCls(box === 'archive')} data-testid="hub-box-archive">대상 아님·완료{data ? ` ${data.archiveCount ?? 0}건` : ''}</button>
-        <span className="mx-1 hidden h-4 w-px bg-line sm:block" />
-        <button type="button" onClick={() => setHfOpen(!hfOpen)} className={cx('rounded-full border px-2.5 py-0.5 sm:hidden', hfOpen || [sort, region, hh, period].filter(Boolean).length ? 'border-blue-300 bg-blue-50 font-semibold text-blue-800' : 'border-line bg-white text-ink-2')} aria-expanded={hfOpen} data-testid="hub-filter-toggle">거르기{[sort, region, hh, period].filter(Boolean).length ? ` ${[sort, region, hh, period].filter(Boolean).length}` : ''}</button>
-        <div className={cx(hfOpen ? 'flex' : 'hidden', 'w-full flex-wrap items-center gap-1.5 sm:contents')} data-testid="hub-filters">
-        <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={sort} onChange={(e) => setSort(e.target.value)} aria-label="정렬" data-testid="hub-sort">{(HUB_SORTS[tab] ?? HUB_SORTS.buildings).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        {tab !== 'vendors' && <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={region} onChange={(e) => setRegion(e.target.value)} aria-label="지역 필터" data-testid="hub-f-region"><option value="">지역 전체</option>{(data?.sidos?.length ? data.sidos.filter((r: { key: string }) => r.key !== '지역 미정').map((r: { key: string; n: number }) => [r.key, `${r.key} ${r.n}`]) : regions.map((r) => [r, r])).map(([k, l]: string[]) => <option key={k} value={k}>{l}</option>)}{region && !(data?.sidos?.some((r: { key: string }) => r.key === region) || regions.includes(region)) && <option value={region}>{region}</option>}</select>} {/* 339차: 시·도 + 건수 */}
-        {tab !== 'vendors' && <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={hh} onChange={(e) => setHh(e.target.value)} aria-label="세대수 필터" data-testid="hub-f-hh"><option value="">세대수 전체</option>{[['300', '300세대 이상'], ['500', '500세대 이상'], ['1000', '1,000세대 이상']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
-        <select className={cx(inputCls, 'h-7 !min-h-0 !w-auto py-0 text-xs')} value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="기간 필터" data-testid="hub-f-period"><option value="">기간 전체</option><option value="1">1개월 안</option><option value="3">3개월 안</option><option value="6">6개월 안</option></select>
-        </div>
-        {data && <span className="ml-auto text-ink-3" data-testid="hub-count">{(data.total ?? data.items.length).toLocaleString('ko-KR')}건{(data.total ?? 0) > data.items.length ? ` (앞 ${data.items.length}건 표시)` : ''}</span>}
-      </div>
-      {/* #459(대표 10/23): 상태 필터 칩 — 기본 목록은 미검토·검토중·연락중·신청·보류, 보관함은 대상 아님·완료. 0건 묶음은 숨기고 건수를 같이 보여 줌(주소 ?st=) */}
-      {data && <div className="flex flex-wrap items-center gap-1.5 text-xs" data-testid="hub-status-row">
-        <button type="button" onClick={() => setSt('')} aria-pressed={!st} className={chipCls(!st)} data-testid="hub-status-all">상태 전체</button>
-        {((data.statusGroups ?? []) as [string, string][]).filter(([k]) => (data.statusCounts?.[k] ?? 0) > 0 || k === st).map(([k, l]) => (
-          <button key={k} type="button" onClick={() => setSt(st === k ? '' : k)} aria-pressed={st === k} className={chipCls(st === k)} data-testid={`hub-status-${k}`}>{l} {data.statusCounts?.[k] ?? 0}</button>))}
-      </div>}
-      {/* 200차 #699: 원본 기준일 — 준공·입주 단지가 언제 자료인지(K-apt 자료실 주 1회 · 한국부동산원 연 1회) */}
+    <div className="space-y-4" data-testid="sales-hub">{head}
+      {facKey && has('facilities') && has('buildings') && (tab === 'facilities' || tab === 'buildings') && <Seg testId="sales-hub" value={tab} onChange={(k) => { setDetail(null); setTab(k); }} items={[{ key: 'facilities', label: T.facilitiesTab }, { key: 'buildings', label: T.buildingsTab }]} />}
+      <QuickStats items={qs} />
+      {/* 거르기 한 줄: 목록/보관함 · 찾기 · 지역 · 세대수 · 기간 · 새로 들어온 날 · 상태 · 정렬 — 모두 주소에 저장 */}
+      <FilterRow testId="hub-toolbar" active={[region, hh, period, day, st, sort].filter(Boolean).length} lead={<>
+        <Seg testId="hub-box" value={box || 'open'} onChange={(k) => setBox(k === 'open' ? '' : k)} items={[{ key: 'open', label: '기본 목록' }, { key: 'archive', label: '대상 아님·완료', n: data ? (data.archiveCount ?? 0) : null }]} />
+        <DebouncedInput className={cx(selCls, 'min-w-[10rem] flex-1 sm:w-52 sm:flex-none lg:flex-1')} value={s} onValue={setS} placeholder="이름·주소로 찾기" aria-label="찾기" data-testid="hub-search" /></>} rest={<>
+        {tab !== 'vendors' && <Sel label="지역" value={region} onChange={setRegion} testId="hub-f-region" options={[['', '지역 전체'], ...((data?.sidos?.length ? data.sidos.filter((r: { key: string }) => r.key !== '지역 미정').map((r: { key: string; n: number }) => [r.key, `${r.key} ${r.n}`]) : regions.map((r) => [r, r])) as [string, string][])]} />}
+        {tab !== 'vendors' && <Sel label="세대수" value={hh} onChange={setHh} testId="hub-f-hh" options={[['', '세대수 전체'], ['300', '300세대 이상'], ['500', '500세대 이상'], ['1000', '1,000세대 이상']]} />}
+        <Sel label="기간" value={period} onChange={setPeriod} testId="hub-f-period" options={[['', tab === 'vendors' ? '기간 전체' : '준공·입주: 전체'], ['1', '앞뒤 1개월'], ['3', '앞뒤 3개월'], ['6', '앞뒤 6개월']]} />
+        {!!data?.days?.length && <Sel label="새로 들어온 날" value={day === 'today' ? data.days[0].day : day} onChange={(v) => { if (v === 'pick') { setPickDay(true); return; } setPickDay(false); setDay(!v ? '' : v === data.days[0].day ? 'today' : v); }} testId="hub-days" options={[['', '새로 들어온 날: 전체'], ...data.days.map((d: { day: string; n: number }) => [d.day, `${dayLabel(d.day, data.days[0].day)} ${d.n}건`] as [string, string]), ['pick', '다른 날짜 고르기…']]} />}
+        {!!data?.days?.length && (pickDay || (day && day !== 'today' && !data.days.some((d: { day: string }) => d.day === day))) && <input type="date" className={cx(selCls, 'w-auto')} value={day === 'today' ? data.days[0].day : day} max={data.days[0].day} onChange={(e) => { const v = e.target.value; setDay(!v ? '' : v === data.days[0].day ? 'today' : v); }} aria-label="다른 날짜 고르기" title="최근 7일 밖의 날짜" data-testid="hub-day-pick" />}
+        {data && <Sel label="상태" value={st} onChange={setSt} testId="hub-status" options={[['', '상태 전체'], ...((data.statusGroups ?? []) as [string, string][]).filter(([k]) => (counts[k] ?? 0) > 0 || k === st).map(([k, l]) => [k, `${l} ${counts[k] ?? 0}`] as [string, string])]} />}
+        <Sel label="정렬" value={sort} onChange={setSort} testId="hub-sort" options={HUB_SORTS[tab] ?? HUB_SORTS.buildings} />
+        {my && <button type="button" onClick={() => setMy('')} className={chipCls(true)} data-testid="hub-my">{my.length === 4 ? `${my}년` : `${my.slice(0, 4)}년 ${Number(my.slice(5, 7))}월`} 입주·준공 ✕</button>}
+      </>} />
       {tab === 'facilities' && !box && <ResearchBar onDone={reload} />}
-      {tab === 'facilities' && !!data?.sourceAsOf?.length && <p className="text-[11px] text-ink-3" data-testid="hub-source-asof">원본 기준일 · {(data.sourceAsOf as { label: string; day: string; note: string | null }[]).map((x) => `${x.label} ${kd(x.day)}${x.note ? ` ${x.note}` : ''}`).join(' · ')}</p>}
-      {/* #609(대표 10/25 ⑤): 모든 탭 1열(한 줄 한 건) */}
-      {!data ? <Skeleton rows={6} /> : <ul className="space-y-2">{data.items.map((r: any) => (
-        <li key={r.id} className="relative">{data.readOnly === false && !box && !(r.work?.status === '진행영업 전환' || r.work?.leadId || r.leadId) && <input type="checkbox" className="absolute right-3 top-3 z-10 size-4" checked={sel.includes(r.id)} onChange={(e) => setSel((v) => e.target.checked ? [...v, r.id] : v.filter((x) => x !== r.id))} aria-label={`${r.name} 선택`} data-testid="hub-select" />}<HubCard tab={tab} r={r} onRaw={() => setDetail({ tab, r })} onChange={reload} canWrite={data.readOnly === false} /></li>))}
-        {!data.items.length && <li className="text-sm text-ink-3">{box === 'archive' ? '보관함이 비어 있습니다 — 대상 아님·완료로 넘긴 건이 여기에 모입니다' : '없습니다'}</li>}</ul>}
-      <BulkBar kind={tab === 'buildings' ? 'building' : tab === 'facilities' ? 'facility' : 'vendor'} ids={sel} onDone={reload} onClear={() => setSel([])} />
-      {detail && <HubDetail tab={detail.tab} r={data?.items.find((x: any) => x.id === detail.r.id) ?? detail.r} admin={data?.canAssign} canWrite={data?.readOnly === false} onChange={reload} onClose={() => setDetail(null)} />}
+      <Split title="자세히" onClose={closeDetail}
+        list={!data ? <Skeleton rows={8} /> : <Table rows={pg.slice} cols={cols} rowKey={(r) => String(r.id)} active={cur ? String(cur.id) : null} onRow={(r) => setDetail({ tab, r })}
+          sel={canWrite && !box ? sel : undefined} onSel={canWrite && !box ? setSel : undefined} canSel={canPick} rowTestId="sales-hub-item" rowLabel={(r) => String(r.name ?? '')}
+          empty={box === 'archive' ? '보관함이 비어 있습니다 — 대상 아님·완료로 넘긴 건이 여기에 모입니다' : '조건에 맞는 것이 없습니다'}
+          foot={<><span data-testid="hub-count">조건에 맞는 {(data.total ?? items.length).toLocaleString('ko-KR')}건{(data.total ?? 0) > items.length ? `(앞 ${items.length}건까지)` : ''} · 한 쪽에 30건</span>
+            {asOf && <span className="cursor-help underline decoration-dotted underline-offset-2" title={`자료 기준일 · ${asOf}`} data-testid="hub-source-asof">자료 기준일</span>}
+            <Pager page={pg.page} pages={pg.pages} onPage={pg.setPage} /></>} />}
+        detail={cur ? <HubPanel key={cur.id} tab={detail.tab} r={cur} admin={data?.canAssign} pAdmin={pAdmin} canWrite={canWrite} wide={wide} onChange={reload} onClose={closeDetail} /> : null} />
+      <BulkBar kind={kind} ids={sel} onDone={reload} onClear={() => setSel([])} />
     </div>
   );
 }
-/** 대표 검수 10/20 ②: 허브 상세 — 원본 키 덤프 대신 한국어 칸(값 없는 칸은 '미확인'), 관리자 '원본 보기' 접힘 */
-function HubDetail({ tab, r, admin, canWrite, onChange, onClose }: { tab: string; r: any; admin?: boolean; canWrite?: boolean; onChange?: () => void; onClose: () => void }) {
-  useBackClose(true, onClose, ['id', String(r.id)]); // #242 2단계: 뒤로가기 = 상세만 닫힘(허브 그대로), 주소 ?id= 로 새로 고침·뒤로가기에도 같은 상세
+/** 대표 12/16 시안: 허브 오른쪽 상세 — (시설) 관리사무소 번호 [문자][전화] → 준공·현 위탁사·부대시설·출처 → 진행 기록 → [영업 진행으로 넘기기] [후속조사][대상 아님] → 자세히(원래 상세 전부·메모 바꾸기) */
+function HubPanel({ tab, r, admin, pAdmin, canWrite, wide, onChange, onClose }: { tab: string; r: any; admin?: boolean; pAdmin?: boolean; canWrite?: boolean; wide: boolean; onChange?: () => void; onClose: () => void }) {
+  useBackClose(!wide, onClose, ['id', String(r.id)]); // #242 2단계: 뒤로가기 = 상세만 닫힘
+  useEffect(() => { if (wide) setIdParam(String(r.id)); }, [wide, r.id]);
+  const T = useSalesTerms();
+  const kind = tab === 'buildings' ? 'building' : tab === 'facilities' ? 'facility' : 'vendor';
+  const leadId = r.work?.leadId ?? r.leadId ?? null; const handedOff = !!(r.work?.handoff ?? r.handoff);
+  const [sl, stone] = hubState(tab, r);
+  const amen = r.amenities ? String(r.amenities).split(/[,·、]\s*/).filter(Boolean) : [];
+  const rows: [string, React.ReactNode][] = tab === 'facilities'
+    ? [['준공', r.date ? `${kd(r.date)}${r.elapsedDays !== null && r.elapsedDays !== undefined ? ` (${r.elapsedDays}일 지남)` : ''}` : null], ['입주', r.moveIn && kd(r.moveIn)], [T.operator, r.operator ?? '확인 필요'], ['계약만료', r.contractEnd && kd(r.contractEnd)],
+      ['부대시설', amen.length ? `${amen.slice(0, 4).join(', ')}${amen.length > 4 ? ` 외 ${amen.length - 4}` : ''}` : null], ['후속조사', r.research?.status ? <ResearchChip key="rs" r={r} /> : null], ['목록에 추가', r.firstSeen && kd(r.firstSeen)]]
+    : tab === 'buildings'
+      ? [['유형', r.kind], ...((r.dates ?? []) as [string, unknown][]).filter(([, v]) => D(v)).map(([k, v]) => [k, k === HH_KEY ? `${D(v)}세대` : kd(D(v))] as [string, React.ReactNode]), ['목록에 추가', r.firstSeen && kd(r.firstSeen)], ['비고', r.estimated && '날짜는 시점 추정치']]
+      : [['모집 공지', openLabel(r.open) ?? '확인 못함'], ['모집 시기', r.period], ['등록 요건', r.requirement], ['공동인증서', r.cert], ['공지', r.notice]];
+  const notes = [r.lastNote && `최근 기록: ${r.lastNote}`, r.nextAction && `다음 조치: ${r.nextAction}${r.nextActionFrom ? ` (${r.nextActionFrom})` : ''}`, r.next && `다음 연락 ${kd(r.next)}`, tab !== 'facilities' && r.memo].filter(Boolean) as string[];
+  return (
+    <div className="space-y-4" data-testid="hub-detail">
+      <PanelTop onClose={onClose} chips={<><StateChip label={sl} tone={stone} />{r.verdict && <StateChip label={String(r.verdict)} tone="gray" />}{r.firstSeen === today() && <StateChip label="오늘 들어옴" tone="blue" />}</>} />
+      <div><h2 className="text-lg font-bold leading-snug text-ink">{r.name}</h2>
+        <p className="mt-1 text-[13px] text-ink-3">{[r.address ?? r.region, tab === 'facilities' && r.lane, tab === 'facilities' && r.households && `${Number(r.households).toLocaleString('ko-KR')}세대`, tab === 'vendors' && r.division].filter(Boolean).join(' · ')}</p></div>
+      {tab === 'facilities' && <div className="flex items-center gap-2 rounded-input bg-slate-50 p-3" data-testid="hub-office">
+        <div className="min-w-0 flex-1"><p className="text-xs text-ink-3">{T.office}</p><p className="truncate font-semibold tabular-nums text-ink">{r.phone ? String(r.phone) : '번호 확인 필요'}</p></div>
+        {r.phone && <><a href={`sms:${digits(r.phone)}`} className="inline-flex h-8 items-center rounded-input border border-line bg-white px-3 text-[13px] font-medium text-ink" data-testid="contact-sms">문자</a>
+          <a href={`tel:${digits(r.phone)}`} className="inline-flex h-8 items-center rounded-input border bg-white px-3 text-[13px] font-semibold" style={{ borderColor: NAVY, color: NAVY }} data-testid="contact-call">전화</a></>}</div>}
+      <DL rows={rows} testId="hub-panel-dl" />
+      {tab === 'vendors' && <ContactRow links={[[r.applyUrl, '등록 신청'], [r.portalUrl, '협력사 포털'], [r.homepage, '홈페이지'], [r.url, '공지 원문']]} />}
+      {tab === 'buildings' && (r.url || r.attachments?.length) ? <ContactRow links={[[r.url, '공식 승인 원문'], ...((r.attachments ?? []) as any[]).map((a: any, i: number) => [attHref(a, i, { title: r.name, origin: r.url }), attName(a, i)] as [string, string])]} /> : null}
+      {notes.length > 0 && <section className="text-sm" data-testid="hub-notes"><b className="text-ink">진행 기록</b><ul className="mt-1 space-y-0.5 text-ink-2">{notes.map((x) => <li key={x}>{x}</li>)}</ul></section>}
+      {tab === 'facilities' && r.notices > 0 && <Link href={`/s/sales/hub?tab=bids&bq=${encodeURIComponent(String(r.name))}`} className="inline-block text-[13px] font-medium text-ink underline" data-testid="hub-facility-notices">관련 공고 {r.notices}건 보기</Link>}
+      {canWrite && !r.archive && <ActionBar>
+        {!leadId ? <><HandoffButton kind={kind} id={String(r.id)} name={String(r.name ?? '')} onDone={onChange} primary />
+          {kind === 'facility' && r.research?.status !== 'open' && <ResearchHandoff ids={[String(r.id)]} name={String(r.name ?? '')} onDone={onChange} />}
+          <SkipButton kind={kind} id={String(r.id)} onDone={onChange} /></>
+          : <><Link href={`/s/sales/leads?id=${leadId}`} className={cx(linkCls, 'text-emerald-800')} data-testid="sales-handoff-lead">영업 진행에서 보기</Link>{handedOff && <RevertButton leadId={leadId} onDone={onChange} />}</>}
+      </ActionBar>}
+      {r.archive && <ArchiveLine kind={kind} id={String(r.id)} a={r.archive} canWrite={canWrite} onChange={onChange} operator={tab === 'facilities' ? r.operator : undefined} contractEnd={tab === 'facilities' ? r.contractEnd : undefined} />}
+      <details className="rounded-input border border-line p-3 text-sm" data-testid="hub-panel-more"><summary className="cursor-pointer text-[13px] font-medium text-ink-2">자세히 — 전체 항목·메모·다음 연락 바꾸기</summary>
+        <div className="mt-3"><HubDetailBody tab={tab} r={r} admin={admin} pAdmin={pAdmin} canWrite={canWrite} onChange={onChange} /></div></details>
+    </div>
+  );
+}
+/** 대표 검수 10/20 ②: 허브 상세 — 원본 키 덤프 대신 한국어 칸(값 없는 칸은 '미확인'), 관리자 '원본 보기' 접힘 · 대표 12/16: 조사 메모(비고)는 슈퍼관리자만 */
+function HubDetailBody({ tab, r, admin, pAdmin, canWrite, onChange }: { tab: string; r: any; admin?: boolean; pAdmin?: boolean; canWrite?: boolean; onChange?: () => void }) {
   const T = useSalesTerms(); // #408 칸 이름은 회사 업종 템플릿
   const rows: [string, React.ReactNode][] = tab === 'buildings'
-    ? [[T.unitName, r.name], ['상태', r.status], ['유형', r.kind], ['우선순위', r.priority && priKo(r.priority)], ['지역', r.region], ['주소', r.address], ...(r.dates ?? []).map(([k, v]: [string, unknown]) => [k, k === HH_KEY ? (D(v) ? `${D(v)}세대` : UNK) : (D(v) ? kd(D(v)) : UNK)] as [string, React.ReactNode]), ['DB 등록', r.firstSeen && kd(r.firstSeen)], ['비고', r.estimated && '날짜는 시점 추정치'],
-        ['문서', (r.url || r.attachments?.length) && <ContactRow key="d" links={[[r.url, '공식 승인 원문'], ...((r.attachments ?? []) as any[]).map((a, i) => [attHref(a, i, { title: r.name, origin: r.url }), attName(a, i)] as [string, string])]} />]]
+    ? [[T.unitName, r.name], ['상태', r.status], ['유형', r.kind], ['우선순위', r.priority && priKo(r.priority)], ['지역', r.region], ['주소', r.address], ...(r.dates ?? []).map(([k, v]: [string, unknown]) => [k, k === HH_KEY ? (D(v) ? `${D(v)}세대` : UNK) : (D(v) ? kd(D(v)) : UNK)] as [string, React.ReactNode]), ['목록에 추가', r.firstSeen && kd(r.firstSeen)], ['비고', r.estimated && '날짜는 시점 추정치']]
     : tab === 'facilities'
-      ? [[T.facilityName, r.name], ['판정', r.verdict], ['연락 상태', r.contact], ['유형', r.lane], ['지역', r.region], ['세대수', r.households && `${r.households}세대`], ['규모', r.scale], [T.operator, r.operator], ['관리회사(주택관리업자)', r.mgmt], ['계약만료일', r.contractEnd && kd(r.contractEnd)], ['후속조사', r.research && <ResearchChip key="rs" r={r} />], ['주소', r.address], [T.office, r.phone ? <ContactRow phone={r.phone} /> : UNK],
-        ['부대시설', r.amenities && String(r.amenities)], ['준공(사용승인)', r.date && kd(r.date)], ['입주', r.moveIn && kd(r.moveIn)], ['경과', r.elapsedDays !== null && r.elapsedDays !== undefined && `입주·준공 뒤 ${r.elapsedDays}일`], ['DB 등록', r.firstSeen && kd(r.firstSeen)], ['다음 연락', r.next && kd(r.next)], ['최근 기록', r.lastNote], ['다음 조치', r.nextAction && `${r.nextAction}${r.nextActionFrom ? ` (${r.nextActionFrom})` : ''}`]]
-      : [['회사', r.name], ['구분', r.division], ['순위', r.rank && `${r.rank}위`], ['상태', r.status], ['모집 공지', openLabel(r.open)], ['모집 시기', r.period], ['등록 요건', r.requirement], ['공동인증서', r.cert], ['비고', r.note], ['공지', r.notice],
-        ['링크', <ContactRow key="l" links={[[r.url, '공지 원문'], [r.applyUrl, '등록 신청'], [r.portalUrl, '협력사 포털'], [r.homepage, '홈페이지']]} />], ['메모', r.memo], ['다음', r.next && kd(r.next)], ['DB 등록', r.firstSeen && kd(r.firstSeen)]];
+      ? [[T.facilityName, r.name], ['판정', r.verdict], ['연락 상태', r.contact], ['유형', r.lane], ['지역', r.region], ['세대수', r.households && `${r.households}세대`], ['규모', r.scale], [T.operator, r.operator], ['관리회사(주택관리업자)', r.mgmt], ['계약만료일', r.contractEnd && kd(r.contractEnd)], ['주소', r.address], [T.office, r.phone ? <ContactRow phone={r.phone} /> : UNK],
+        ['부대시설', r.amenities && String(r.amenities)], ['준공(사용승인)', r.date && kd(r.date)], ['입주', r.moveIn && kd(r.moveIn)], ['경과', r.elapsedDays !== null && r.elapsedDays !== undefined && `입주·준공 뒤 ${r.elapsedDays}일`], ['목록에 추가', r.firstSeen && kd(r.firstSeen)], ['다음 연락', r.next && kd(r.next)], ['최근 기록', r.lastNote], ['다음 조치', r.nextAction && `${r.nextAction}${r.nextActionFrom ? ` (${r.nextActionFrom})` : ''}`]]
+      : [['회사', r.name], ['구분', r.division], ['순위', r.rank && `${r.rank}위`], ['상태', r.status], ['모집 공지', openLabel(r.open)], ['모집 시기', r.period], ['등록 요건', r.requirement], ['공동인증서', r.cert], ...(pAdmin ? [['조사 메모(관리)', r.note] as [string, React.ReactNode]] : []), ['공지', r.notice],
+        ['링크', <ContactRow key="l" links={[[r.url, '공지 원문'], [r.applyUrl, '등록 신청'], [r.portalUrl, '협력사 포털'], [r.homepage, '홈페이지']]} />], ['메모', r.memo], ['다음', r.next && kd(r.next)], ['목록에 추가', r.firstSeen && kd(r.firstSeen)]];
   return (
-    <Modal open onClose={onClose} title={r.name} wide>
-      <div className="space-y-3" data-testid="hub-detail"><KoDl rows={rows} />
-        {canWrite && (tab === 'buildings' ? <WorkPanel kind="building" id={String(r.id)} cur={{ status: r.work?.status, memo: r.work?.memo, next: r.work?.next, leadId: r.work?.leadId }} onSaved={() => onChange?.()} />
-          : tab === 'facilities' ? <WorkPanel kind="facility" id={String(r.id)} cur={{ status: r.contact, memo: r.lastNote, next: r.next, leadId: r.leadId }} onSaved={() => onChange?.()} />
-            : <WorkPanel kind="vendor" id={String(r.id)} cur={{ status: r.status, memo: r.memo, next: r.next, leadId: r.leadId }} onSaved={() => onChange?.()} />)}
-        <RawFold row={r.raw} admin={admin} testId="hub-raw" /></div>
-    </Modal>
+    <div className="space-y-3" data-testid="hub-detail-body"><KoDl rows={rows} />
+      {canWrite && (tab === 'buildings' ? <WorkPanel kind="building" id={String(r.id)} cur={{ status: r.work?.status, memo: r.work?.memo, next: r.work?.next, leadId: r.work?.leadId }} onSaved={() => onChange?.()} />
+        : tab === 'facilities' ? <WorkPanel kind="facility" id={String(r.id)} cur={{ status: r.contact, memo: r.lastNote, next: r.next, leadId: r.leadId }} onSaved={() => onChange?.()} />
+          : <WorkPanel kind="vendor" id={String(r.id)} cur={{ status: r.status, memo: r.memo, next: r.next, leadId: r.leadId }} onSaved={() => onChange?.()} />)}
+      <RawFold row={r.raw} admin={admin} testId="hub-raw" /></div>
   );
 }
 
@@ -1602,7 +1748,7 @@ function BidCard({ n, onOpen, onChange, canWrite }: { n: any; onOpen?: () => voi
     // 대표 10/24 추가 ③: 입찰 준비는 9~10일 전부터 — D-4~D-10 주황·굵게 '준비 시작' + 카드 왼쪽 주황 줄
     : dd !== null && dd <= PREP_DAYS ? [`D-${dd} · 준비 시작`, 'bg-amber-100 font-bold text-amber-800'] : dd !== null ? [`D-${dd}`, 'bg-slate-100 text-ink-2'] : ['마감일 없음', 'bg-slate-100 text-ink-2']; // 258차: '진행중' → 마감 칸이 비었음을 그대로
   // #228: 사전규격 카드 — 마감 = 의견 마감('의견 마감 D-n'), 의견 마감이 지났고 본공고가 없으면 '본공고 대기'
-  if (n.pre && !/취소/.test(st[0])) { if (n.pre.wait) { st[0] = '본공고 대기'; st[1] = 'bg-sky-50 text-sky-800'; } else if (dd !== null && dd >= 0) { st[0] = dd === 0 ? '의견 마감 오늘' : `의견 마감 D-${dd}`; st[1] = dd <= 1 ? 'bg-red-50 text-red-700' : 'bg-sky-50 text-sky-800'; } }
+  if (n.pre && !/취소/.test(st[0])) { if (n.pre.wait) { st[0] = '본공고 대기'; st[1] = 'bg-[#F1F5FA] text-[#1F3A5F]'; } else if (dd !== null && dd >= 0) { st[0] = dd === 0 ? '의견 마감 오늘' : `의견 마감 D-${dd}`; st[1] = dd <= 1 ? 'bg-red-50 text-red-700' : 'bg-sky-50 text-sky-800'; } }
   const prep = dd !== null && dd > 3 && dd <= PREP_DAYS && st[0].endsWith('준비 시작');
   // 239차(#744): 필수 현장설명이 3일 안이면 마감 임박처럼(입찰 마감보다 먼저 다가옴)
   const bdd = n.briefing?.at && !/취소|낙찰/.test(st[0]) ? Math.round((Date.parse(String(n.briefing.at).slice(0, 10)) - Date.parse(td)) / 864e5) : null;
@@ -1651,7 +1797,7 @@ function BidCard({ n, onOpen, onChange, canWrite }: { n: any; onOpen?: () => voi
       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-3" data-testid="bid-dates"><span className="hidden md:inline">{[n.noticeDate && `공고 ${kd(n.noticeDate)}`, n.posted && `DB 등록 ${kd(n.posted)}`].filter(Boolean).join(' · ')}</span>{n.todayNew && <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white" data-testid="bid-today">오늘 등록</span>}{n.todayLabel && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900" title="오늘 탭에 있는 까닭 — 공고일과 수집 시각이 다름" data-testid="bid-today-why">{n.todayLabel}</span>}</div>
       <BidHistory h={n.history} />
       {n.keywords && <div className="mt-0.5 hidden text-xs text-ink-3 md:block">키워드: {n.keywords}</div>}
-      {n.judgment && <div className="mt-0.5 hidden text-xs text-ink-2 md:block">판단: {n.judgment}</div>}
+      {n.judgment && <div className="mt-0.5 hidden text-xs text-ink-2 md:block">관리자 판단: {n.judgment}</div>}
       <div className="mt-1.5 flex flex-wrap items-end gap-1.5 text-xs">
         <ContactRow phone={n.phone} links={[[n.search ? null : n.url, '원문'], [n.attachments?.length ? attHref(n.attachments[0], 0, bidCtx(n)) : null, n.attachments?.length > 1 ? `공고문 내려받기 ${n.attachments.length}건` : '공고문 내려받기']]} />
         {n.search && <SearchHintChip h={n.search} />}
@@ -1793,6 +1939,7 @@ function ResearchBar({ onDone }: { onDone?: () => void }) {
   const T = useSalesTerms(); const [busy, setBusy] = useState(false);
   if (!data) return null;
   const l = data.latest;
+  if (!data.auto && !(l?.thisWeek && l.items)) return null; // 대표 12/16: '사람이 넘깁니다 — 자동 묶음 꺼짐' 같은 설정 안내는 띄우지 않음(이번 주 묶음이 있을 때만)
   async function run() {
     setBusy(true);
     try { const r = await api<any>('/api/sales/research', { body: {} }); toast.ok(r.items ? `이번 주 후속조사 ${r.items}곳을 업무로 묶었습니다` : '이번 주 조사할 곳이 없습니다 — 빈 값이 있는 곳은 이미 조사했거나 조사 중입니다'); reload(); onDone?.(); }
@@ -1842,49 +1989,10 @@ function HubAll({ term: t0, tabs }: { term: string; tabs: [string, string][] }) 
       {groups.map((g) => { const d = g.api.data; const n = d ? g.total(d) : null; return (
         <section key={g.key} className="rounded-card border border-line bg-white p-3" data-testid={`hub-all-${g.key}`}>
           <div className="flex items-center gap-2 text-sm"><b>{g.label}</b><span className="text-xs text-ink-3" data-testid="hub-all-count">{g.api.error ? '불러오지 못함' : n === null ? '찾는 중…' : `${n.toLocaleString('ko-KR')}건`}</span>
-            {!!n && <Link prefetch={false} href={g.key === 'prospects' ? `/s/sales/hub?tab=prospects&pq=${e}` : g.key === 'bids' ? `/s/sales/hub?tab=bids&bt=all&bq=${e}` : `/s/sales/hub?tab=${g.key}&q=${e}`} className="ml-auto text-xs text-[#2563EB] hover:underline">{g.label}에서 모두 보기</Link>}</div>
+            {!!n && <Link prefetch={false} href={g.key === 'prospects' ? `/s/sales/hub?tab=prospects&pq=${e}` : g.key === 'bids' ? `/s/sales/hub?tab=bids&bt=all&bq=${e}` : `/s/sales/hub?tab=${g.key}&q=${e}`} className="ml-auto text-xs text-[#1F3A5F] hover:underline">{g.label}에서 모두 보기</Link>}</div>
           {!!n && <ul className="mt-1 divide-y divide-line text-sm">{g.rows(d).map((r) => (
             <li key={r.id} className="flex min-w-0 items-baseline gap-2 py-1.5"><Link prefetch={false} href={r.href} className="min-w-0 flex-1 truncate hover:underline" data-testid="hub-all-row">{r.name}</Link><span className="hidden shrink-0 text-xs text-ink-3 sm:inline">{r.meta}</span></li>))}</ul>}
         </section>); })}
-    </div>
-  );
-}
-/** 허브 카드(영업관리 2-7 신규단지 · 2-8 준공·입주 시설 · 2-9 협력사) — 칸 순서 그대로 */
-function HubCard({ tab, r, onRaw, onChange, canWrite }: { tab: string; r: any; onRaw: () => void; onChange?: () => void; canWrite?: boolean }) {
-  const today0 = today(); const T = useSalesTerms();
-  const leadId = r.work?.leadId ?? r.leadId ?? null; const kind = tab === 'buildings' ? 'building' : tab === 'facilities' ? 'facility' : 'vendor';
-  const handedOff = !!(r.work?.handoff ?? r.handoff); // 넘기기로 만든 리드(진행영업 전환은 되돌리기 없음)
-  const handoff = canWrite && !leadId ? <><HandoffButton kind={kind} id={String(r.id)} name={String(r.name ?? '')} onDone={onChange} compact />{kind === 'facility' && r.research?.status !== 'open' && !r.archive && <ResearchHandoff ids={[String(r.id)]} name={String(r.name ?? '')} onDone={onChange} />}{!r.archive && <SkipButton kind={kind} id={String(r.id)} onDone={onChange} />}</>
-    : leadId ? <><Link href={`/s/sales/leads?id=${leadId}`} className={cx(linkCls, 'text-emerald-800')} data-testid="sales-handoff-lead">영업 중 → 리드</Link>{canWrite && handedOff && <RevertButton leadId={leadId} onDone={onChange} />}</> : null; // #610 ⓐ
-  return (
-    <div className="flex h-full flex-col rounded-card border border-line bg-white p-3 text-sm" data-testid="sales-hub-item">
-      {tab === 'buildings' ? (<>
-        <div className="flex flex-wrap items-center gap-1.5">{r.status && chip(r.status)}{r.kind && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px]">{r.kind}</span>}{r.priority && !/보통|medium/i.test(r.priority) && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800" data-testid="hub-priority">{priKo(r.priority)}</span>}{r.estimated && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-ink-3" data-testid="hub-estimated">시점 추정치</span>}</div>
-        <button type="button" onClick={onRaw} className="mt-1 block text-left font-semibold hover:underline">{r.name}</button>
-        <p className="text-xs text-ink-2">{(r.address && r.region && String(r.address).startsWith(String(r.region)) ? [r.address] : [r.region, r.address]).filter(Boolean).join(' · ')}</p>
-        {/* 대표(10/19 앱): 휴대폰 카드는 값이 있는 핵심 2~3개만(준공·세대수·입주 먼저), 빈 값('미확인')은 숨김 — 전체 10칸은 PC·상세 */}
-        <p className="mt-0.5 text-xs text-ink-2 md:hidden" data-testid="hub-key">{keyDates(r.dates)}</p>
-        {/* #264 B3: PC 도 값 있는 칸만, 빈 칸은 '미확인 n칸'(누르면 상세) */}
-        {(() => { const all = (r.dates ?? []) as [string, unknown][]; const has = all.filter(([, v]) => D(v)); const miss = all.length - has.length; return (has.length > 0 || miss > 0) && <dl className="mt-1 hidden grid-cols-2 gap-x-3 gap-y-0.5 text-xs md:grid md:grid-cols-5" data-testid="hub-dates">{has.map(([k, v]) => <div key={k}><dt className="text-ink-3">{k}</dt><dd>{k === HH_KEY ? `${D(v)}세대` : D(v)}</dd></div>)}{miss > 0 && <div><dt className="text-ink-3">&nbsp;</dt><dd><button type="button" onClick={onRaw} className="text-ink-3 hover:underline" title={all.filter(([, v]) => !D(v)).map(([k]) => k).join(' · ')} data-testid="hub-unknown">미확인 {miss}칸</button></dd></div>}</dl>; })()}
-        <div className="mt-auto flex flex-wrap items-end gap-1.5 pt-1.5">{(r.url || r.attachments?.length) ? <ContactRow links={[[r.url, '공식 승인 원문'], ...((r.attachments ?? []) as any[]).map((a: any, i: number) => [attHref(a, i, { title: r.name, origin: r.url }), attName(a, i)] as [string, string])]} /> : null}{handoff}</div>
-      </>) : tab === 'facilities' ? (<>
-        <div className="flex flex-wrap items-center gap-1.5"><button type="button" onClick={onRaw} className="text-left font-semibold hover:underline">{r.name}</button>{r.verdict && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] text-violet-800">{r.verdict}</span>}{r.contact && chip(r.contact)}</div>
-        <p className="text-xs text-ink-2">{[r.lane, r.region, r.households && `${r.households}세대`, r.scale, r.operator && `${T.operator} ${r.operator}`, r.contractEnd && `계약만료 ${kd(r.contractEnd)}`].filter(Boolean).join(' · ')}</p>
-        {r.address && <p className="hidden text-xs text-ink-3 md:block">{r.address}</p>}
-        {/* 대표 검수 10/20 ②: 관리사무소 전화 → 전화·문자 줄, 앞에 '·' 가 붙던 준공·입주 줄 정리, 날짜 한국어 */}
-        <div className="mt-1.5 flex flex-wrap items-end gap-1.5">{r.phone ? <ContactRow phone={r.phone} /> : <p className="hidden text-xs text-ink-3 md:block">대표 번호 미확인</p>}<ResearchChip r={r} />{r.notices > 0 && <Link href={`/s/sales/hub?tab=bids&q=${encodeURIComponent(String(r.name))}`} className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] text-blue-800 hover:underline" data-testid="hub-facility-notices">관련 공고 {r.notices}건</Link>}{handoff}</div>
-        {r.amenities && <p className="hidden text-xs text-ink-3 md:block">부대시설: {String(r.amenities)}</p>}
-        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-3"><span>{[r.firstSeen && `DB 등록 ${kd(r.firstSeen)}`, r.date && `준공(사용승인) ${kd(r.date)}`, r.moveIn && `입주 ${kd(r.moveIn)}`, r.elapsedDays !== null && r.elapsedDays !== undefined && `${r.elapsedDays}일 경과`].filter(Boolean).join(' · ')}</span>{r.firstSeen === today0 && <span className="rounded-full bg-blue-600 px-1.5 text-[10px] font-semibold text-white">오늘 등록</span>}</p>
-        {r.next && <p className="text-xs">다음 연락 {kd(r.next)}</p>}{r.lastNote && <p className="hidden text-xs text-ink-2 md:block">최근 기록: {r.lastNote}</p>}{r.nextAction && <p className="hidden text-xs text-ink-2 md:block">다음 조치: {r.nextAction}{r.nextActionFrom && ` (${r.nextActionFrom})`}</p>}
-      </>) : (<>
-        <div className="flex flex-wrap items-center gap-1.5">{r.division && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px]">{r.division}</span>}<button type="button" onClick={onRaw} className="text-left font-semibold hover:underline">{r.name}</button>{r.rank && <span className="text-xs text-ink-3">{r.rank}위</span>}{r.status && chip(r.status)}</div>
-        <p className="text-xs text-ink-2">{[openLabel(r.open) && `모집 공지 ${openLabel(r.open)}`, r.period && `모집 ${r.period}`, r.requirement && `요건 ${r.requirement}`, r.cert && `공동인증서 ${r.cert}`, r.note].filter(Boolean).join(' · ') }</p>
-        {r.notice && <p className="hidden text-xs md:block">공지: {r.url ? <a href={r.url} target="_blank" rel="noopener noreferrer" className="underline">{r.notice}</a> : r.notice}</p>}
-        {/* 대표 검수 10/20 ②: 신청·포털·홈페이지 칩은 휴대폰에도(공지 원문은 휴대폰에서 칩으로) */}
-        <div className="mt-1.5 flex flex-wrap items-end gap-1.5"><ContactRow links={[[r.applyUrl, '등록 신청'], [r.portalUrl, '협력사 포털'], [r.homepage, '홈페이지'], [r.url, '공지 원문']]} />{handoff}</div>
-        {(r.memo || r.next) && <p className="mt-1 text-xs text-ink-2">{[r.memo, r.next && `다음 ${kd(r.next)}`].filter(Boolean).join(' · ')}</p>}
-      </>)}
-      {r.archive && <ArchiveLine kind={kind} id={String(r.id)} a={r.archive} canWrite={canWrite} onChange={onChange} operator={tab === 'facilities' ? r.operator : undefined} contractEnd={tab === 'facilities' ? r.contractEnd : undefined} />}
     </div>
   );
 }

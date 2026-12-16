@@ -118,8 +118,8 @@ export function BidPrefs() {
   const toggleRegion = (s: string) => save({ regions: p.regions.includes(s) ? p.regions.filter((x) => x !== s) : [...p.regions, s] });
   const togglePerson = (id: string) => save({ digestTo: p.digest_to.includes(id) ? p.digest_to.filter((x) => x !== id) : [...p.digest_to, id] });
   return (
-    <section className="rounded-card border border-[#BFDBFE] bg-[#EFF6FF]/50 p-4" data-testid="sales-bid-prefs">
-      <h2 className="text-sm font-semibold text-[#1D4ED8]">맞춤 공고 설정 · 당일 다이제스트</h2>
+    <section className="rounded-card border border-[#BFDBFE] bg-[#F1F5FA]/50 p-4" data-testid="sales-bid-prefs">
+      <h2 className="text-sm font-semibold text-[#1F3A5F]">맞춤 공고 설정 · 당일 다이제스트</h2>
       <p className="mt-1 text-xs text-ink-2">21라인 맞춤메일처럼 — 매일 정한 시각에 그날 새로 들어온 공고 중 관심 사업·관심 검색어에 맞는 것을 메일·알림·앱 푸시와 영업 홈 “오늘 새 공고”로 보냅니다. 정정·취소 공고는 따로 표시.</p>
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
         <Field label="관심 검색어(쉼표)"><input className={inputCls} value={form.keywords} onChange={(e) => set('keywords', e.target.value)} placeholder={T.examples.keywords} disabled={!data.canEdit} data-testid="prefs-keywords" /></Field>
@@ -137,7 +137,7 @@ export function BidPrefs() {
         <Field label="자본금(억 원)"><input className={inputCls} inputMode="decimal" value={form.q_capital} onChange={(e) => set('q_capital', e.target.value.replace(/[^\d.]/g, ''))} placeholder="모름" disabled={!data.canEdit} data-testid="prefs-q-capital" /></Field>
       </div>
       <KwSuggest onApplied={() => { setF(null); reload(); }} />
-      <div className="mt-2 flex flex-wrap gap-1 text-xs" data-testid="prefs-regions">{SIDO.map((s) => <button key={s} type="button" disabled={!data.canEdit} onClick={() => toggleRegion(s)} className={cx('rounded-full border px-2 py-0.5', p.regions.includes(s) ? 'border-[#2563EB] bg-white font-semibold text-[#1D4ED8]' : 'border-line bg-white text-ink-2')}>{s}</button>)}<span className="self-center text-ink-3">{p.regions.length ? '' : '지역 제한 없음(전국)'}</span></div>
+      <div className="mt-2 flex flex-wrap gap-1 text-xs" data-testid="prefs-regions">{SIDO.map((s) => <button key={s} type="button" disabled={!data.canEdit} onClick={() => toggleRegion(s)} className={cx('rounded-full border px-2 py-0.5', p.regions.includes(s) ? 'border-[#1F3A5F] bg-white font-semibold text-[#1F3A5F]' : 'border-line bg-white text-ink-2')}>{s}</button>)}<span className="self-center text-ink-3">{p.regions.length ? '' : '지역 제한 없음(전국)'}</span></div>
       <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium">다이제스트</span>
         {data.canEdit && <label className="inline-flex items-center gap-1.5 text-xs"><input type="checkbox" className="size-4 accent-brand-600" checked={p.digest_enabled} onChange={() => save({ digestEnabled: !p.digest_enabled })} data-testid="prefs-digest-enabled" />매일 보내기</label>}
@@ -145,9 +145,9 @@ export function BidPrefs() {
         {data.canEdit && <label className="inline-flex items-center gap-1.5 text-xs"><input type="checkbox" className="size-4 accent-brand-600" checked={p.digest_mail} onChange={() => save({ digestMail: !p.digest_mail })} />메일도 보내기</label>}
         <span className="ml-auto flex gap-1.5">{data.canEdit && <Button size="sm" onClick={() => save()} disabled={busy} data-testid="prefs-save">저장</Button>}{data.canEdit && <Button size="sm" variant="secondary" onClick={sendNow} disabled={busy} title={early ? `정기 시각(${hh}:00) 전이라 나에게만 시험으로 보냅니다 — 정기 메일은 그대로 갑니다` : undefined} data-testid="prefs-send-now">{early ? '나에게 시험 발송' : '지금 보내기'}</Button>}</span>
       </div>
-      <div className="mt-2 text-xs"><span className="text-ink-2">받는 사람(비우면 대표·관리자): </span>{data.people.map((u) => <button key={u.id} type="button" disabled={!data.canEdit} onClick={() => togglePerson(u.id)} className={cx('mr-1 rounded-full border px-2 py-0.5', p.digest_to.includes(u.id) ? 'border-[#2563EB] bg-white font-semibold text-[#1D4ED8]' : 'border-line bg-white text-ink-2')}>{u.name}</button>)}</div>
+      <div className="mt-2 text-xs"><span className="text-ink-2">받는 사람(비우면 대표·관리자): </span>{data.people.map((u) => <button key={u.id} type="button" disabled={!data.canEdit} onClick={() => togglePerson(u.id)} className={cx('mr-1 rounded-full border px-2 py-0.5', p.digest_to.includes(u.id) ? 'border-[#1F3A5F] bg-white font-semibold text-[#1F3A5F]' : 'border-line bg-white text-ink-2')}>{u.name}</button>)}</div>
       <div className="mt-2 flex flex-wrap items-center gap-1 text-xs" data-testid="prefs-emails"><span className="text-ink-2">메일 주소 직접 추가({emails.length}/5): </span>
-        {emails.map((e) => <span key={e} className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#2563EB] bg-white px-2 py-0.5 font-semibold text-[#1D4ED8]" data-testid="prefs-email-chip"><span className="truncate">{e}</span>{data.canEdit && <button type="button" onClick={() => save({ digestEmails: emails.filter((x) => x !== e) })} disabled={busy} className="text-ink-3 hover:text-red-600" aria-label={`${e} 빼기`}>×</button>}</span>)}
+        {emails.map((e) => <span key={e} className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#1F3A5F] bg-white px-2 py-0.5 font-semibold text-[#1F3A5F]" data-testid="prefs-email-chip"><span className="truncate">{e}</span>{data.canEdit && <button type="button" onClick={() => save({ digestEmails: emails.filter((x) => x !== e) })} disabled={busy} className="text-ink-3 hover:text-red-600" aria-label={`${e} 빼기`}>×</button>}</span>)}
         {data.canEdit && emails.length < 5 && <span className="inline-flex items-center gap-1"><input className={cx(inputCls, 'h-8 w-56 max-w-full py-0 text-xs')} type="email" inputMode="email" value={addr} onChange={(e) => setAddr(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); addEmail(); } }} placeholder="회사 메일 주소(예: name@company.co.kr)" data-testid="prefs-email-input" />
           <Button size="sm" variant="secondary" onClick={addEmail} disabled={busy || !addr.trim()} data-testid="prefs-email-add">추가</Button></span>}</div>
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -155,7 +155,7 @@ export function BidPrefs() {
         <Field label="답장 받을 주소(비우면 회사 메일 계정)"><input className={inputCls} type="email" inputMode="email" value={form.reply_to} onChange={(e) => set('reply_to', e.target.value)} placeholder={data.mail?.smtpFrom ?? 'name@company.co.kr'} disabled={!data.canEdit} data-testid="prefs-reply-to" /></Field>
       </div>
       {data.mail && <MailRouteNote m={data.mail} />}
-      <p className="mt-2 text-xs"><a href="/api/sales/digest?preview=html" target="_blank" rel="noopener noreferrer" className="font-medium text-[#1D4ED8] underline" data-testid="prefs-preview">오늘 메일 미리보기</a><span className="text-ink-3"> — 지금 보내면 이렇게 갑니다(보내지 않음)</span></p>
+      <p className="mt-2 text-xs"><a href="/api/sales/digest?preview=html" target="_blank" rel="noopener noreferrer" className="font-medium text-[#1F3A5F] underline" data-testid="prefs-preview">오늘 메일 미리보기</a><span className="text-ink-3"> — 지금 보내면 이렇게 갑니다(보내지 않음)</span></p>
       {data.last && <p className="mt-2 text-xs text-ink-2" data-testid="prefs-last-digest">마지막 다이제스트 {data.last.day}: 새 공고 {data.last.counts?.new ?? 0}{data.last.counts?.now != null ? `(즉시 검토 ${data.last.counts.now} · 검토 ${data.last.counts.review ?? 0})` : ''} · 정정 {data.last.counts?.amend ?? 0} · 취소 {data.last.counts?.cancel ?? 0}{data.last.counts?.soon ? ` · 마감 임박 ${data.last.counts.soon}` : ''} · 메일 {data.last.mailed}{data.last.counts?.mailVia ? <span className="text-ink-3"> ({VIA[String(data.last.counts.mailVia)] ?? String(data.last.counts.mailVia)})</span> : null}{data.last.counts?.mailError && <span className="text-red-600" title={String(data.last.counts.mailError)}> (메일 실패: {String(data.last.counts.mailError).slice(0, 60)})</span>} · 알림 {data.last.notified}</p>}
     </section>
   );

@@ -7,7 +7,8 @@
 :root[data-space="sales"] { --brand-50: 239 246 255; --brand-100: 219 234 254; --brand-200: 191 219 254; --brand-300: 147 197 253; --brand-400: 96 165 250; --brand-500: 59 130 246; --brand-600: 37 99 235; --brand-700: 29 78 216; --brand-800: 30 64 175; --brand-900: 30 58 138; }
 :root[data-space="marketing"] { --brand-50: 245 243 255; --brand-100: 237 233 254; --brand-200: 221 214 254; --brand-300: 196 181 253; --brand-400: 167 139 250; --brand-500: 139 92 246; --brand-600: 124 58 237; --brand-700: 109 40 217; --brand-800: 91 33 182; --brand-900: 76 29 149; }
 /* 대표 12/13 ①(docs/marketing/DESIGN.md 2장): 마케팅 공간은 공간 표시(머리줄·사이드바·하단 탭)만 보라 — 화면 안(main)과 창(dialog)은 남색 */
-:root[data-space="marketing"] main, :root[data-space="marketing"] [role="dialog"] { --brand-50: 241 245 250; --brand-100: 226 233 243; --brand-200: 199 211 228; --brand-300: 160 179 205; --brand-400: 107 133 170; --brand-500: 59 91 135; --brand-600: 31 58 95; --brand-700: 25 47 77; --brand-800: 20 37 61; --brand-900: 15 28 46; }
+/* 대표 12/16 '틀만 공간 색(지금대로)': 영업 공간도 같은 규칙 — 공간 표시만 파랑, 화면 안·창은 남색 */
+:root[data-space="marketing"] main, :root[data-space="marketing"] [role="dialog"], :root[data-space="sales"] main, :root[data-space="sales"] [role="dialog"] { --brand-50: 241 245 250; --brand-100: 226 233 243; --brand-200: 199 211 228; --brand-300: 160 179 205; --brand-400: 107 133 170; --brand-500: 59 91 135; --brand-600: 31 58 95; --brand-700: 25 47 77; --brand-800: 20 37 61; --brand-900: 15 28 46; }
 :root {
   --canvas: #f7f8fa; --surface: #ffffff; --line: #e5e7eb;
   --ink: #111827; --ink-2: #4b5563; --ink-3: #6b7280; /* 흰 바탕 대비 4.8:1 (WCAG AA) */

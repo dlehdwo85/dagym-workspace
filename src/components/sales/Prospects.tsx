@@ -62,13 +62,13 @@ export function Prospects() {
   async function set(p: P, body: { status?: string; memo?: string }) {
     try { await api(`/api/sales/prospects/${p.id}`, { method: 'PATCH', body }); reload(); } catch (e: any) { toast.error(e.message); }
   }
-  const chip = (on: boolean) => cx('rounded-full border px-2.5 py-1 text-xs', on ? 'border-[#2563EB] bg-[#EFF6FF] font-semibold text-[#2563EB]' : 'border-line bg-white text-ink-2');
+  const chip = (on: boolean) => cx('rounded-full border px-2.5 py-1 text-xs', on ? 'border-[#1F3A5F] bg-[#F1F5FA] font-semibold text-[#1F3A5F]' : 'border-line bg-white text-ink-2');
   const kapt = [...(bld.data?.items ?? []).map((x) => ({ ...x, tab: 'buildings' as const })), ...(fac.data?.items ?? []).map((x) => ({ ...x, tab: 'facilities' as const }))];
   const kaptTotal = (bld.data?.total ?? bld.data?.items.length ?? 0) + (fac.data?.total ?? fac.data?.items.length ?? 0);
   return (
     <div className="space-y-3" data-testid="prospects">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-bold text-[#2563EB]">영업기회</h1>
+        <h1 className="text-xl font-bold text-[#1F3A5F]">영업기회</h1>
         <div className="flex gap-1">{[['', '전체'], ['new', '새로'], ['contacting', '연락 중'], ['lead', '영업 중'], ['skip', '제외']].map(([k, l]) => (
           <button key={k} type="button" onClick={() => setStatus(k)} aria-pressed={status === k} className={chip(status === k)}>{l}</button>))}</div>
         <form onSubmit={(e) => { e.preventDefault(); setQuery(q.trim()); }} className="ml-auto w-full sm:w-64"><input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} placeholder="이름·주소 검색" aria-label="영업기회 검색" /></form>
@@ -106,7 +106,7 @@ export function Prospects() {
                 <div className="truncate font-semibold">{p.name}</div>
                 <div className="truncate text-xs text-ink-2">{p.address ?? '주소 없음'}</div>
                 <div className="mt-1 flex flex-wrap gap-1.5 text-[11px]">
-                  <span className="rounded-full bg-[#EFF6FF] px-1.5 text-[#1D4ED8]">{p.source_name}</span>
+                  <span className="rounded-full bg-[#F1F5FA] px-1.5 text-[#1F3A5F]">{p.source_name}</span>
                   {p.biz_status && <span className={cx('rounded-full px-1.5', /폐업/.test(p.biz_status) ? 'bg-slate-100 text-ink-2' : 'bg-green-50 text-green-800')}>{p.biz_status}</span>}
                   {p.opened_on && <span className="text-ink-2">{p.detail ? '모집공고' : '개업'} {p.opened_on}</span>}{p.closed_on && <span className="text-ink-2">폐업 {p.closed_on}</span>}
                 </div>
@@ -148,7 +148,7 @@ export function Prospects() {
       {my && (fac.data || bld.data) && <section className="space-y-1.5 rounded-card border border-line bg-white p-3" data-testid="prospects-kapt">
         <div className="flex flex-wrap items-center gap-2 text-sm"><b>K-apt·신규 단지 준공·입주 {miLabel(my).replace(' 입주', '')} {kaptTotal}곳</b>
           <span className="text-xs text-ink-3">입주일(없으면 준공·사용승인일) 기준</span>
-          <Link prefetch={false} href={`/s/sales/hub?tab=facilities&my=${my}&sort=moveIn`} className="ml-auto text-xs text-[#2563EB] hover:underline" data-testid="prospects-kapt-all">허브에서 모두 보기</Link></div>
+          <Link prefetch={false} href={`/s/sales/hub?tab=facilities&my=${my}&sort=moveIn`} className="ml-auto text-xs text-[#1F3A5F] hover:underline" data-testid="prospects-kapt-all">허브에서 모두 보기</Link></div>
         {!kapt.length ? <p className="text-xs text-ink-3">이 기간 K-apt 준공·입주 단지가 없습니다.</p>
           : <ul className="divide-y divide-line text-sm">{kapt.slice(0, 30).map((x) => (
             <li key={`${x.tab}:${x.id}`} className="flex min-w-0 items-center gap-2 py-1.5" data-testid="prospects-kapt-row">
