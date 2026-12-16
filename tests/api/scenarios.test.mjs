@@ -867,6 +867,30 @@ describe('[선택 기능] Google Calendar 양방향 동기화 (가짜 Google API
     const r2 = await sync();
     assert.equal(r2.pulled.created, 0);
   });
+  test('12/17 운영 버그: Google 반복 일정의 빼는 날짜(EXDATE) 2개 이상 — 새로 가져오기·수정 받아오기 모두 동기화 오류 없이 저장', async () => {
+    const d = addDays(today, 6);
+    const ymd = (x) => x.replace(/-/g, '');
+    const ex = `EXDATE;TZID=Asia/Seoul:${ymd(addDays(d, 1))}T200000,${ymd(addDays(d, 2))}T200000`;
+    // ① 처음부터 빼는 날짜 2개가 있는 반복 일정 → 회사 캘린더에 새로 만들기(insert)
+    await fctl({ googleCreate: { cal: 'primary', event: { summary: '구글 반복 빼는 날 새로', start: { dateTime: `${d}T20:00:00+09:00`, timeZone: 'Asia/Seoul' }, end: { dateTime: `${d}T20:30:00+09:00`, timeZone: 'Asia/Seoul' }, recurrence: ['RRULE:FREQ=DAILY;COUNT=4', ex] } } });
+    // ② 빼는 날짜 없이 가져온 뒤 Google 에서 하루 이틀 지움 → 받아와 고치기(update)
+    const g2 = await fctl({ googleCreate: { cal: 'primary', event: { summary: '구글 반복 빼는 날 수정', start: { dateTime: `${d}T21:00:00+09:00`, timeZone: 'Asia/Seoul' }, end: { dateTime: `${d}T21:30:00+09:00`, timeZone: 'Asia/Seoul' }, recurrence: ['RRULE:FREQ=DAILY;COUNT=4'] } } });
+    let r = await sync();
+    assert.ok(!r.error, JSON.stringify(r));
+    await fctl({ googleEdit: { cal: 'primary', id: g2.id, patch: { recurrence: ['RRULE:FREQ=DAILY;COUNT=4', ex.replace(/T200000/g, 'T210000')] } } });
+    r = await sync();
+    assert.ok(!r.error, JSON.stringify(r));
+    const rows = await sql`select title, exdates from events where title like '구글 반복 빼는 날%' and recurring_event_id is null and deleted_at is null order by title`;
+    assert.equal(rows.length, 2);
+    for (const row of rows) assert.equal(row.exdates.length, 2, `${row.title}: 빼는 날짜 2개 저장`);
+    const ev = await c.ok('GET', `/api/events?from=${d}T00:00:00%2B09:00&to=${addDays(d, 5)}T00:00:00%2B09:00`);
+    for (const t of ['구글 반복 빼는 날 새로', '구글 반복 빼는 날 수정']) {
+      const days = ev.events.filter((e) => e.title === t).map((e) => new Date(e.start).toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' })).sort();
+      assert.deepEqual(days, [d, addDays(d, 3)], `${t}: 뺀 이틀은 안 보임`);
+    }
+    const logs = await sql`select status from sync_logs where link_id = ${linkId} and status = 'error' and created_at > now() - interval '1 minute'`;
+    assert.equal(logs.length, 0, '동기화 오류 기록 없음');
+  });
   test('회사에서 만든 일정 → Google 생성, 수정 → Google 반영, 삭제 → Google 취소', async () => {
     const d = addDays(today, 4);
     const id = (await c.ok('POST', '/api/events', { calendarId: personal, title: '회사 쪽 일정', start: `${d}T13:00:00+09:00`, end: `${d}T14:00:00+09:00` })).id;
