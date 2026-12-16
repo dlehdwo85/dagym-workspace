@@ -122,16 +122,20 @@ const shas = srcs.map((s) => {
 {
   // GPT 자동 검사 반영: ① 보내는 곳을 명령에 직접 적은 경우만(생략하면 push.default·추적 가지 설정에 따라 달라짐 → 예전처럼 검수)
   //   ② origin(GitHub) 의 main 이 'codex-gate' 통과를 합치기 필수 조건으로 걸어 둔 것을 GitHub 에서 확인될 때만(확인 실패 = 예전처럼 검수)
-  const dst = (s) => { const t = s.replace(/^\+/, ''); if (!t.includes(':')) return /^claude\//.test(t) ? t : ''; return t.split(':')[1].replace(/^refs\/heads\//, ''); };
+  // 'src:dst' 로 받는 곳을 직접 적은 경우만(':' 없이 가지 이름만 쓰면 remote.<이름>.push 설정이 받는 곳을 바꿀 수 있음)
+  const dst = (s) => { const t = s.replace(/^\+/, ''); return t.includes(':') ? t.split(':')[1].replace(/^refs\/heads\//, '') : ''; };
   const dsts = specs.map(dst);
   if (pos[0] === 'origin' && dsts.length && dsts.every((d) => /^claude\/[\w./-]+$/.test(d))) {
-    const url = (git(['remote', 'get-url', 'origin']) ?? '').trim();
+    // 실제로 보내는 주소(push 주소, 여러 개면 예외 안 줌)로 저장소를 정함
+    const urls = (git(['remote', 'get-url', '--push', '--all', 'origin']) ?? '').trim().split(/\r?\n/).filter(Boolean);
+    const url = urls.length === 1 ? urls[0] : '';
     const m2 = /github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?$/.exec(url);
     const left = deadline - Date.now();
     if (m2 && left > 3000) {
-      const r = spawnSync('gh', ['api', `repos/${m2[1]}/${m2[2]}/branches/main/protection/required_status_checks`, '--jq', '.contexts'], { cwd, encoding: 'utf8', timeout: Math.min(10000, left - 1000), shell: process.platform === 'win32' });
+      // 'codex-gate' 를 GitHub Actions(앱 15368 — 저장소의 codex-gate.yml 이 올리는 판정)가 올린 것만 필수로 인정하도록 묶여 있어야 함(같은 이름을 다른 주체가 올려도 통과 안 되게)
+      const r = spawnSync('gh', ['api', `repos/${m2[1]}/${m2[2]}/branches/main/protection/required_status_checks`, '--jq', '.checks'], { cwd, encoding: 'utf8', timeout: Math.min(10000, left - 1000), shell: process.platform === 'win32' });
       let req = []; try { req = JSON.parse(r.stdout || '[]'); } catch {}
-      if (r.status === 0 && Array.isArray(req) && req.includes('codex-gate')) process.exit(0);
+      if (r.status === 0 && Array.isArray(req) && req.some((c) => c?.context === 'codex-gate' && c?.app_id === 15368)) process.exit(0);
     }
   }
 }
