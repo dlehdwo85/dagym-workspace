@@ -98,9 +98,10 @@ export async function attachFromHr(tenant: string, a: { id: string; pdf_of?: str
   return !!hr;
 }
 /** 인사 권한 없는 사람에게 막아야 하는 첨부인가(메일 보내기·공유 링크도 같은 기준) */
-/** 업무 첨부 Word 를 '열어서 편집'으로 바꾼 워크인 문서가 인사 첨부에서 왔는가 — 문서 쪽에서도 같은 기준으로 막음(Codex PR 리뷰 12/17) */
-export async function docFromHrAttach(tenant: string, docId: string) {
-  const rows = await db()<{ id: string; pdf_of: string | null }[]>`select id, pdf_of from attachments where doc_id = ${docId}`;
+/** 자료실 행이 인사 첨부에서 왔는가 — '열어서 편집'으로 바꾼 워크인 문서(doc_id)·자료실에 등록한 첨부 사본(같은 업무·같은 파일)(Codex PR 리뷰 12/17) */
+export async function libFromHrAttach(tenant: string, f: { id: string; source?: string | null; task_id?: string | null; storage_key?: string | null }) {
+  const rows = await db()<{ id: string; pdf_of: string | null }[]>`select id, pdf_of from attachments where doc_id = ${f.id}
+    ${f.source === 'task_attach' && f.task_id && f.storage_key ? db()`or (task_id = ${f.task_id} and storage_key = ${f.storage_key})` : db()``}`;
   for (const a of rows) if (await attachFromHr(tenant, a)) return true;
   return false;
 }

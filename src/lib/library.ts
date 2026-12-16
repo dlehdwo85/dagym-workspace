@@ -130,7 +130,8 @@ export async function hrMoveOk(u: SessionUser, ...folders: string[]) {
 }
 /** 별칭 없는 library_files 조건(정리·재분류 목록용) */
 const hrPlainSql = (sql: Sql, u: SessionUser, ok: boolean) => (ok ? sql`true` : sql`((created_by = ${u.id} or not (source = 'contract' or folder = '인사' or folder like '인사/%'))
-  and (source <> 'doc' or not exists (select 1 from attachments xa where xa.doc_id = library_files.id and ${hrAttachExists(sql, u)})))`);
+  and (source not in ('doc', 'task_attach') or not exists (select 1 from attachments xa where (xa.doc_id = library_files.id
+    or (library_files.source = 'task_attach' and xa.task_id = library_files.task_id and xa.storage_key = library_files.storage_key)) and ${hrAttachExists(sql, u)})))`);
 /** 첨부 xa 가 자료실 인사 자료에서 왔는가(attachments.attachFromHr 와 같은 기준 — 지운 자료 포함, 고친 판·PDF 원본까지) */
 const hrAttachExists = (sql: Sql, u: SessionUser) => sql`exists (select 1 from library_files hf where hf.tenant = ${tenantOf(u)} and hf.source <> 'task_attach'
   and (hf.source = 'contract' or hf.folder = '인사' or hf.folder like '인사/%')
@@ -142,9 +143,10 @@ export async function userSeesHr(userId: string) {
   if (!r || r.status !== 'active') return false;
   return RANK[await menuLevel({ ...r, timezone: 'Asia/Seoul', sessionId: '' }, 'hr')] >= RANK.view;
 }
-// Codex PR 리뷰 12/17: 인사 첨부를 '열어서 편집'으로 바꾼 문서(source doc)도 목록·검색(본문 미리보기)에서 숨김
+// Codex PR 리뷰 12/17: 인사 첨부를 '열어서 편집'으로 바꾼 문서(source doc)·자료실에 등록한 첨부 사본(source task_attach)도 목록·검색에서 숨김
 const hrFileSql = (sql: Sql, u: SessionUser, ok: boolean) => (ok ? sql`true` : sql`((f.created_by = ${u.id} or not (f.source = 'contract' or f.folder = '인사' or f.folder like '인사/%'))
-  and (f.source <> 'doc' or not exists (select 1 from attachments xa where xa.doc_id = f.id and ${hrAttachExists(sql, u)})))`);
+  and (f.source not in ('doc', 'task_attach') or not exists (select 1 from attachments xa where (xa.doc_id = f.id
+    or (f.source = 'task_attach' and xa.task_id = f.task_id and xa.storage_key = f.storage_key)) and ${hrAttachExists(sql, u)})))`);
 export type SecCtx = { folders: { folder: string; security: Security }[]; internal: boolean; confidential: boolean; confEdit: boolean };
 /** 사람의 등급 열람 권한 + 회사의 폴더 등급 (서버 강제 — AI 도구도 이 검사를 거친다) */
 export async function secCtx(u: SessionUser): Promise<SecCtx> {
@@ -512,7 +514,7 @@ export async function loadLibraryFile(u: SessionUser, id: string, purpose: 'open
   const sc = await secCtx(u);
   f.effective_security = effSec(sc, f);
   if (f.created_by !== u.id && isHrFile(f) && !(await canSeeHrFiles(u))) throw notFound('자료가 없습니다'); // 대표 12/17: 인사 자료는 인사 권한자만(존재도 숨김)
-  if (f.source === 'doc' && f.task_id && !(await canSeeHrFiles(u)) && (await (await import('./attachments')).docFromHrAttach(tenantOf(u), f.id))) throw notFound('자료가 없습니다'); // 인사 첨부를 편집용 문서로 바꾼 것도 인사 권한자만
+  if ((f.source === 'doc' || f.source === 'task_attach') && f.task_id && !(await canSeeHrFiles(u)) && (await (await import('./attachments')).libFromHrAttach(tenantOf(u), f))) throw notFound('자료가 없습니다'); // 인사 첨부에서 만든 편집 문서·자료실 등록 사본도 인사 권한자만
   if (f.scope === 'mine' && f.created_by !== u.id) throw notFound('자료가 없습니다'); // 292차: 내 파일 = 올린 사람만(대표·관리자도 존재를 모름)
   if (f.scope === 'team' && f.created_by !== u.id) { // 292차: 팀 자료 = 그 팀·위 단위 구성원·대표·관리자 — 폴더 권한 대신 팀, 등급은 그대로
     // #244 C 8번: 위 단위가 '아래 부서·팀도 이 자료 보기'를 켰으면 아래 구성원도 봄 — 기밀(파일·폴더 등급)은 빠짐

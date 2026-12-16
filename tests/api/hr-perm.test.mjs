@@ -127,4 +127,9 @@ test('인사 자료를 붙인 첨부를 고쳐 저장한 뒤(새 판)에도 인�
   const found = async (c) => (await c.ok('GET', '/api/library?all=1&q=' + encodeURIComponent('비밀문장'))).files.some((x) => x.id === doc.id);
   assert.equal(await found(ctx.staffB.client), false, '인사 권한 없으면 검색에도 안 나옴');
   assert.equal(await found(ctx.owner), true, '인사 권한 있는 대표는 검색됨');
+  // Codex PR 리뷰 12/17: PDF 로 바꾼 인사 첨부를 자료실에 등록한 사본(source task_attach)도 인사 권한자만
+  const [reg] = await sql`insert into library_files (tenant, space, folder, title, file_name, mime_type, size_bytes, storage_key, created_by, source, upload_status, security, task_id)
+    values (${src.tenant}, 'work', '업무 첨부/2026-12', '평가표 변환본', '평가표.pdf', 'application/pdf', 10, ${'att/2026-12/hr-ver/평가표-변환.pdf'}, ${ctx.ownerId}, 'task_attach', 'ready', 'internal', ${taskId}) returning id`;
+  assert.equal((await ctx.staffB.client.req('GET', `/api/library/${reg.id}`)).status, 404, '등록 사본도 막힘');
+  assert.equal((await ctx.owner.req('GET', `/api/library/${reg.id}`)).status, 200, '인사 권한 있는 대표는 열림');
 });
