@@ -3,19 +3,20 @@
 // 목록(임박한 것부터) · 등록·고치기 · 갱신 등록(기간 이력) · 종료 · 계약서 파일(계약 관리 권한이 있는 사람만 열고, 열람은 감사 기록에 남음) · 회사 기본 알림 날짜 · 엑셀.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Archive, ArchiveRestore, BellRing, Download, FileText, FolderClock, History, Loader2, Paperclip, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, BellRing, Download, FileSignature, FileText, FolderClock, History, Loader2, Paperclip, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { MultiUserSelect, UnitSelect, UserSelect } from '@/components/pickers';
 import { useSession } from '@/components/session';
 import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Skeleton, askConfirm, cx, fmtDate, inputCls, toast } from '@/components/ui';
 import { DropZone, putFile } from '@/components/upload';
-import { agreementLeftText } from '@/lib/agreementLabel';
+import Link from 'next/link';
+import { AGREEMENT_KINDS, agreementLeftText } from '@/lib/agreementLabel';
 
 type State = 'active' | 'soon' | 'notice_passed' | 'expired' | 'renew_check' | 'open_ended' | 'ended';
-type Agr = { id: string; title: string; counterparty: string; amount: number | null; ownerId: string | null; ownerName: string | null; orgUnitId: string | null; orgUnitName: string | null; tags: string[]; memo: string | null;
+type Agr = { id: string; kind: string; kindLabel: string; contractId: string | null; hrOnly: boolean; title: string; counterparty: string; amount: number | null; ownerId: string | null; ownerName: string | null; orgUnitId: string | null; orgUnitName: string | null; tags: string[]; memo: string | null;
   startDate: string | null; endDate: string | null; autoRenew: boolean; noticeDays: number | null; alertDays: number[] | null; notifyUserIds: string[]; reviewTask: boolean; termNo: number; status: 'active' | 'ended';
   endedReason: string | null; files: number; state: State; stateLabel: string; basis: string | null; basisKind: 'notice' | 'end' | null; daysLeft: number | null };
-type List = { agreements: Agr[]; counts: { total: number; in30: number; in90: number; attention: number; ended: number }; tags: string[]; alertDays: number[]; today: string };
+type List = { kinds: Record<string, number>; units: { id: string; name: string; n: number }[]; canEmployment: boolean; agreements: Agr[]; counts: { total: number; in30: number; in90: number; attention: number; ended: number }; tags: string[]; alertDays: number[]; today: string };
 type Detail = { agreement: Agr; terms: { term_no: number; start_date: string | null; end_date: string | null; amount: string | null; memo: string | null; by_name: string | null }[];
   files: { id: string; term_no: number; file_name: string; size_bytes: number; created_at: string; by_name: string | null }[]; notifyUsers: { id: string; name: string }[] };
 
@@ -32,8 +33,12 @@ const parseDays = (s: string) => [...new Set(s.split(/[^0-9]+/).map((x) => Numbe
 export function AgreementsHome() {
   const sess = useSession(); const router = useRouter(); const sp = useSearchParams();
   const canEdit = (sess.menus?.agreements ?? 'none') === 'edit';
-  const [q, setQ] = useState(''); const [tag, setTag] = useState(''); const [state, setState] = useState(() => { const v = sp.get('state'); return v && ['open', 'attention', 'soon', 'todo', 'ended', 'all'].includes(v) ? v : 'open'; }); // 대표 12/17: 홈·사이드바에서 '챙길 것'·'만료 임박'으로 바로
-  const qs = useMemo(() => { const p = new URLSearchParams(); if (q.trim()) p.set('q', q.trim()); if (tag) p.set('tag', tag); if (state === 'archived') p.set('archived', '1'); else if (state === 'todo') p.set('state', 'open'); else if (state && state !== 'all') p.set('state', state); return p.toString(); }, [q, tag, state]);
+  const [q, setQ] = useState(''); const [tag, setTag] = useState('');
+  // 대표 12/17: 계약 관리 = 종류·지점·부서별 장부 — 종류 탭 + 소속 고르기(주소에 남겨 공유·새로고침 유지)
+  const [kind, setKindS] = useState(() => sp.get('kind') ?? ''); const [unit, setUnitS] = useState(() => sp.get('unit') ?? '');
+  const keepUrl = (k: string, v: string) => { const p = new URLSearchParams(Array.from(sp.entries())); if (v) p.set(k, v); else p.delete(k); router.replace(`/agreements${p.toString() ? `?${p}` : ''}`, { scroll: false }); };
+  const setKind = (v: string) => { setKindS(v); keepUrl('kind', v); }; const setUnit = (v: string) => { setUnitS(v); keepUrl('unit', v); }; const [state, setState] = useState(() => { const v = sp.get('state'); return v && ['open', 'attention', 'soon', 'todo', 'ended', 'all'].includes(v) ? v : 'open'; }); // 대표 12/17: 홈·사이드바에서 '챙길 것'·'만료 임박'으로 바로
+  const qs = useMemo(() => { const p = new URLSearchParams(); if (q.trim()) p.set('q', q.trim()); if (tag) p.set('tag', tag); if (kind) p.set('kind', kind); if (unit) p.set('unit', unit); if (state === 'archived') p.set('archived', '1'); else if (state === 'todo') p.set('state', 'open'); else if (state && state !== 'all') p.set('state', state); return p.toString(); }, [q, tag, kind, unit, state]);
   const list = useApi<List>(`/api/agreements${qs ? `?${qs}` : ''}`, [qs]);
   const [open, setOpen] = useState<string | null>(null);
   const [form, setForm] = useState<{ edit: Agr | null } | null>(null);
@@ -46,8 +51,9 @@ export function AgreementsHome() {
   const rows = (list.data?.agreements ?? []).filter((a) => (state !== 'attention' || ['expired', 'renew_check', 'notice_passed'].includes(a.state)) && (state !== 'todo' || ['expired', 'renew_check', 'notice_passed', 'soon'].includes(a.state))); // todo = 홈 '계약 만료 챙기기'(챙길 것 + 임박)
   return (
     <div className="mx-auto max-w-5xl" data-testid="agreements-page">
-      <PageHeader title="계약 관리" icon={FolderClock} sub={`맺은 계약서를 보관하고 만료일을 챙깁니다. 만료 ${daysText(list.data?.alertDays ?? [90, 60, 30, 7])}일 전에 알림이 갑니다.`}
+      <PageHeader title="계약 관리" icon={FolderClock} sub={`맺은 계약을 종류·지점·부서별로 모아 보고 만료를 챙깁니다(만료 ${daysText(list.data?.alertDays ?? [90, 60, 30, 7])}일 전 알림). 전자계약에서 서명이 끝난 계약은 여기로 자동으로 들어옵니다.`}
         actions={<>
+          {list.data?.canEmployment && <Link href="/contracts" className="inline-flex h-9 items-center gap-1.5 rounded-input border border-line bg-white px-3 text-sm font-medium text-ink-2 hover:bg-slate-50" data-testid="agr-to-econtract"><FileSignature className="size-4" />전자계약(서명 받기)</Link>}
           <a href="/api/agreements/export" download className="inline-flex h-9 items-center gap-1.5 rounded-input border border-line bg-white px-3 text-sm font-medium text-ink-2 hover:bg-slate-50" data-testid="agr-export"><Download className="size-4" />엑셀</a>
           {canEdit && <Button variant="secondary" onClick={() => setSettings(true)} data-testid="agr-settings"><BellRing />알림 날짜</Button>}
           {canEdit && <Button onClick={() => setForm({ edit: null })} data-testid="agr-add"><Plus />계약 등록</Button>}
@@ -57,6 +63,11 @@ export function AgreementsHome() {
         <div className="rounded-card border border-line bg-white p-3 shadow-card"><p className="text-xs text-ink-2">90일 안 만료</p><p className="mt-0.5 text-xl font-bold tabular-nums" data-testid="agr-in90">{c.in90}</p></div>
         <div className="rounded-card border border-line bg-white p-3 shadow-card"><p className="text-xs text-ink-2">챙길 것 <span className="text-ink-3">(만료·연장 확인·통보 기한 지남)</span></p><p className={cx('mt-0.5 text-xl font-bold tabular-nums', c.attention ? 'text-red-600' : 'text-ink')} data-testid="agr-attention">{c.attention}</p></div>
       </div>}
+      {list.data && <div className="mb-2 flex gap-1 overflow-x-auto border-b border-line text-sm" role="tablist" aria-label="계약 종류" data-testid="agr-kinds">
+        {[['', '전체', Object.values(list.data.kinds).reduce((x, y) => x + y, 0)] as [string, string, number], ...AGREEMENT_KINDS.filter(([k]) => (list.data!.kinds[k] ?? 0) > 0 || kind === k).map(([k, l]) => [k, l, list.data!.kinds[k] ?? 0] as [string, string, number])].map(([k, l, n]) =>
+          <button key={k || 'all'} role="tab" aria-selected={kind === k} onClick={() => setKind(k)} data-testid={`agr-kind-${k || 'all'}`}
+            className={cx('-mb-px shrink-0 border-b-2 px-3 py-2 font-medium', kind === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-ink-2 hover:text-ink')}>{l} <span className="tabular-nums text-ink-3">{n}</span></button>)}
+      </div>}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="chip-row flex gap-1 overflow-x-auto rounded-input border border-line bg-white p-0.5 text-sm shadow-card" role="tablist" aria-label="계약 상태">
           {chips.map(([k, l, n]) => <button key={k} role="tab" aria-selected={state === k} onClick={() => setState(k)} data-testid={`agr-state-${k}`}
@@ -64,21 +75,23 @@ export function AgreementsHome() {
         </div>
         <label className="relative min-w-[10rem] flex-1"><Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
           <input className={cx(inputCls, 'pl-8')} value={q} onChange={(e) => setQ(e.target.value)} placeholder="계약명·상대방·메모 찾기" aria-label="계약 찾기" data-testid="agr-search" /></label>
+        {(list.data?.units.length ?? 0) > 1 || unit ? <div className="w-40 shrink-0"><select className={inputCls} value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="지점·부서" data-testid="agr-unit">
+          <option value="">지점·부서 전체</option>{(list.data?.units ?? []).map((x) => <option key={x.id} value={x.id}>{x.name} ({x.n})</option>)}</select></div> : null}
         {(list.data?.tags.length ?? 0) > 0 && <div className="w-36 shrink-0"><select className={inputCls} value={tag} onChange={(e) => setTag(e.target.value)} aria-label="꼬리표" data-testid="agr-tag"><option value="">꼬리표 전체</option>{list.data!.tags.map((t) => <option key={t} value={t}>{t}</option>)}</select></div>}
       </div>
       {list.error ? <ErrorBox error={list.error} retry={list.reload} /> : !list.data ? <Skeleton rows={5} /> : !rows.length ? (
-        <Empty title={q || tag || state !== 'open' ? '맞는 계약이 없습니다' : '등록한 계약이 없습니다'} icon={FileText}
-          action={canEdit && !q && !tag && state === 'open' ? <Button onClick={() => setForm({ edit: null })}><Plus />첫 계약 등록</Button> : undefined}>
-          {q || tag || state !== 'open' ? '찾는 말이나 상태를 바꿔 보세요.' : '임대차·용역·렌탈·보험처럼 기한이 있는 계약을 등록해 두면 만료 전에 알려 드립니다.'}</Empty>
+        <Empty title={q || tag || kind || unit || state !== 'open' ? '맞는 계약이 없습니다' : '등록한 계약이 없습니다'} icon={FileText}
+          action={canEdit && !q && !tag && !kind && !unit && state === 'open' ? <Button onClick={() => setForm({ edit: null })}><Plus />첫 계약 등록</Button> : undefined}>
+          {q || tag || kind || unit || state !== 'open' ? '찾는 말·종류·소속·상태를 바꿔 보세요.' : '임대차·용역·렌탈·보험처럼 기한이 있는 계약을 등록해 두면 만료 전에 알려 드립니다.'}</Empty>
       ) : (
         <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-white shadow-card" data-testid="agr-list">
           {rows.map((a) => state === 'archived' ? <ArchivedRow key={a.id} a={a} owner={sess.user.role === 'owner'} onDone={list.reload} /> : (
             <li key={a.id}><button type="button" className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-slate-50" onClick={() => setOpen(a.id)} data-testid="agr-row" data-state={a.state}>
               <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-1.5"><b className="truncate font-semibold text-ink">{a.title}</b>
+                <span className="flex flex-wrap items-center gap-1.5">{!kind && <span className="rounded border border-line px-1.5 py-0.5 text-[11px] font-medium text-ink-2" data-testid="agr-row-kind">{a.kindLabel}</span>}{a.hrOnly && a.kind !== 'employment' && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-ink-2" data-testid="agr-row-hr">인사 전용</span>}<b className="truncate font-semibold text-ink">{a.title}</b>
                   {a.autoRenew && <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium text-sky-700">자동 연장</span>}
                   {a.tags.map((t) => <span key={t} className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-ink-2">{t}</span>)}</span>
-                <span className="mt-0.5 block truncate text-xs text-ink-2">{[a.counterparty, a.ownerName ? `담당 ${a.ownerName}` : null, a.amount !== null ? won(a.amount) : null].filter(Boolean).join(' · ')}</span>
+                <span className="mt-0.5 block truncate text-xs text-ink-2">{[a.counterparty, a.orgUnitName, a.ownerName ? `담당 ${a.ownerName}` : null, a.amount !== null ? won(a.amount) : null].filter(Boolean).join(' · ')}</span>
               </span>
               {a.files > 0 && <span className="hidden shrink-0 items-center gap-0.5 text-xs text-ink-3 sm:inline-flex"><Paperclip className="size-3.5" />{a.files}</span>}
               {/* 대표 12/17 '계약서 만료 날짜가 잘 안 보임': 만료일을 오른쪽에 크게 + 남은 날 칩(자동 연장 + 통보 기한이면 통보 마감일도) */}
@@ -116,8 +129,9 @@ function ArchivedRow({ a, owner, onDone }: { a: Agr; owner: boolean; onDone: () 
 
 function FormModal({ edit, companyDays, onClose, onSaved }: { edit: Agr | null; companyDays: number[]; onClose: () => void; onSaved: (id: string) => void }) {
   const sess = useSession();
+  const hrOk = (sess.menus?.admin_users ?? 'none') !== 'none'; // 근로 종류는 사용자 관리 권한자만(서버도 막음)
   const [f, setF] = useState(() => ({
-    title: edit?.title ?? '', counterparty: edit?.counterparty ?? '', tags: (edit?.tags ?? []).join(', '), startDate: edit?.startDate ?? '', endDate: edit?.endDate ?? '', autoRenew: edit?.autoRenew ?? false,
+    kind: edit?.kind ?? 'other', hrOnly: edit?.hrOnly ?? false, title: edit?.title ?? '', counterparty: edit?.counterparty ?? '', tags: (edit?.tags ?? []).join(', '), startDate: edit?.startDate ?? '', endDate: edit?.endDate ?? '', autoRenew: edit?.autoRenew ?? false,
     noticeDays: edit?.noticeDays != null ? String(edit.noticeDays) : '', amount: edit?.amount != null ? String(edit.amount) : '', ownerId: edit ? edit.ownerId : sess.user.id, orgUnitId: edit?.orgUnitId ?? '',
     notifyUserIds: edit?.notifyUserIds ?? [sess.user.id], ownDays: !!edit?.alertDays, alertDays: daysText(edit?.alertDays ?? companyDays), reviewTask: edit?.reviewTask ?? true, memo: edit?.memo ?? '' }));
   const [busy, setBusy] = useState(false);
@@ -126,7 +140,7 @@ function FormModal({ edit, companyDays, onClose, onSaved }: { edit: Agr | null; 
     e.preventDefault();
     const days = f.ownDays ? parseDays(f.alertDays) : null;
     if (f.ownDays && !days?.length) { toast.error('알림 날짜를 숫자로 적어 주세요(예: 90, 30, 7)'); return; }
-    const body = { title: f.title, counterparty: f.counterparty, tags: f.tags.split(/[,，]/).map((t) => t.trim()).filter(Boolean), startDate: f.startDate || null, endDate: f.endDate || null, autoRenew: f.autoRenew,
+    const body = { kind: f.kind, ...(hrOk ? { hrOnly: f.hrOnly } : {}), title: f.title, counterparty: f.counterparty, tags: f.tags.split(/[,，]/).map((t) => t.trim()).filter(Boolean), startDate: f.startDate || null, endDate: f.endDate || null, autoRenew: f.autoRenew,
       noticeDays: f.autoRenew && f.noticeDays !== '' ? Number(f.noticeDays) : null, amount: f.amount.replace(/[^0-9]/g, '') === '' ? null : Number(f.amount.replace(/[^0-9]/g, '')), ownerId: f.ownerId, orgUnitId: f.orgUnitId || null,
       notifyUserIds: f.notifyUserIds, alertDays: days, reviewTask: f.reviewTask, memo: f.memo.trim() || null };
     setBusy(true);
@@ -136,9 +150,14 @@ function FormModal({ edit, companyDays, onClose, onSaved }: { edit: Agr | null; 
   return (
     <Modal open onClose={onClose} title={edit ? '계약 고치기' : '계약 등록'} wide>
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={save} data-testid="agr-form">
+        <Field label="계약 종류" hint={AGREEMENT_KINDS.find(([k]) => k === f.kind)?.[2] || undefined}><select className={inputCls} value={f.kind} onChange={(e) => set({ kind: e.target.value })} data-testid="agr-kind">
+          {AGREEMENT_KINDS.filter(([k]) => k !== 'employment' || hrOk || f.kind === 'employment').map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        <Field label="소속(지점·부서)" hint="선택"><UnitSelect value={f.orgUnitId} onChange={(v) => set({ orgUnitId: v })} allowEmpty="소속 없음" /></Field>
+        {hrOk && f.kind !== 'employment' && <label className="sm:col-span-2 -mt-1 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={f.hrOnly} onChange={(e) => set({ hrOnly: e.target.checked })} data-testid="agr-hr-only" />
+          <span><b className="font-medium">인사 권한자만 보기</b><span className="block text-xs text-ink-3">사용자 관리 권한이 있는 사람만 이 계약을 봅니다. 전자계약에서 온 계약은 처음에 켜져 있습니다 — 내용을 확인하고 풀어 주세요.</span></span></label>}
         <Field label="계약명" className="sm:col-span-2"><input className={inputCls} value={f.title} onChange={(e) => set({ title: e.target.value })} maxLength={120} required placeholder="예: 본사 사무실 임대차" data-testid="agr-title" /></Field>
         <Field label="상대방"><input className={inputCls} value={f.counterparty} onChange={(e) => set({ counterparty: e.target.value })} maxLength={120} placeholder="예: 한빛빌딩" data-testid="agr-counterparty" /></Field>
-        <Field label="꼬리표" hint="종류를 쉼표로 나눠 적습니다(예: 임대차, 본사)"><input className={inputCls} value={f.tags} onChange={(e) => set({ tags: e.target.value })} placeholder="임대차, 본사" data-testid="agr-tags" /></Field>
+        <Field label="꼬리표" hint="더 나눠 볼 말을 쉼표로(예: 본사, 2차)"><input className={inputCls} value={f.tags} onChange={(e) => set({ tags: e.target.value })} placeholder="본사, 2차" data-testid="agr-tags" /></Field>
         <Field label="시작일"><input type="date" className={inputCls} value={f.startDate} onChange={(e) => set({ startDate: e.target.value })} data-testid="agr-start" /></Field>
         <Field label="만료일" hint="비워 두면 기한 없는 계약(알림 없음)"><input type="date" className={inputCls} value={f.endDate} onChange={(e) => set({ endDate: e.target.value })} data-testid="agr-end" /></Field>
         <div className="sm:col-span-2 rounded-input border border-line p-3">
@@ -149,7 +168,6 @@ function FormModal({ edit, companyDays, onClose, onSaved }: { edit: Agr | null; 
         </div>
         <Field label="금액(원)" hint="선택"><input inputMode="numeric" className={inputCls} value={f.amount} onChange={(e) => set({ amount: e.target.value })} placeholder="예: 3300000" data-testid="agr-amount" /></Field>
         <Field label="담당자"><UserSelect value={f.ownerId} onChange={(v) => set({ ownerId: v })} ariaLabel="담당자" /></Field>
-        <Field label="소속" hint="선택"><UnitSelect value={f.orgUnitId} onChange={(v) => set({ orgUnitId: v })} allowEmpty="소속 없음" /></Field>
         <Field label="알림 받는 사람" hint="계약 관리 권한이 없는 사람은 계약명과 만료일만 알림으로 받습니다"><MultiUserSelect value={f.notifyUserIds} onChange={(v) => set({ notifyUserIds: v })} /></Field>
         <div className="sm:col-span-2 space-y-2">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.ownDays} onChange={(e) => set({ ownDays: e.target.checked })} data-testid="agr-own-days" />이 계약만 알림 날짜를 따로 정하기 <span className="text-xs text-ink-3">(회사 기본: {daysText(companyDays)}일 전)</span></label>
@@ -207,10 +225,12 @@ function DetailModal({ id, canEdit, onClose, onChanged, onEdit }: { id: string; 
             </span>}
           </div>
           <dl className="divide-y divide-line rounded-card border border-line px-3">
+            {row('종류', <span data-testid="agr-detail-kind">{a.kindLabel}{(a.hrOnly || a.kind === 'employment') && ' · 인사 권한자만 봄'}{a.contractId && <> · <Link href="/contracts" className="text-brand-700 underline">전자계약으로 서명받은 계약</Link></>}</span>)}
             {row('상대방', a.counterparty)}
             {row('기간', a.startDate || a.endDate ? `${a.startDate ? fmtDate(a.startDate) : '시작일 없음'} ~ ${a.endDate ? fmtDate(a.endDate) : '기한 없음'}` : '기한 없음')}
             {row('금액', a.amount !== null ? won(a.amount) : null)}
-            {row('담당자', [a.ownerName, a.orgUnitName].filter(Boolean).join(' · '))}
+            {row('담당자', a.ownerName)}
+            {row('소속', a.orgUnitName)}
             {row('꼬리표', a.tags.length ? a.tags.join(', ') : null)}
             {row('알림', <span data-testid="agr-detail-notify">{a.endDate ? `${a.basisKind === 'notice' ? '해지 통보 마감일' : '만료일'} 기준 ${a.alertDays ? `${daysText(a.alertDays)}일 전(이 계약만)` : '회사 기본 날짜'} · ` : ''}받는 사람: {d.data!.notifyUsers.map((u) => u.name).join(', ') || '없음'}</span>)}
             {row('메모', a.memo ? <span className="whitespace-pre-wrap">{a.memo}</span> : null)}
