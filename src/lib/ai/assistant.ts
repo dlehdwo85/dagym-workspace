@@ -1061,7 +1061,8 @@ export async function chat(u: SessionUser, i: z.infer<typeof chatInput>, provide
   const blocked = await T.precheck(u, userText, i.threadId ?? null, !!i.fileIds?.length);
   const threadId = i.threadId ?? (await T.startThread(u, userText, i.taskId ?? null, db(), i.context));
   onEvent?.({ type: 'start', threadId }); // 여기까지 오면 사전 점검 통과 — 스트리밍 응답을 연다
-  const fileNames = i.fileIds?.length ? (await db()<{ file_name: string }[]>`select file_name from library_files where id = any(${i.fileIds}::uuid[])`).map((f) => f.file_name) : [];
+  // 대표 12/17(GPT 검수): 파일 이름도 볼 수 있는 자료만(다른 회사·인사 자료 이름이 대화 기록에 남지 않게)
+  const fileNames = i.fileIds?.length ? (await Promise.all(i.fileIds.slice(0, 20).map((id) => import('../library').then((m) => m.loadLibraryFile(u, id, 'meta')).then((f: any) => f.file_name as string, () => null)))).filter((x): x is string => !!x) : [];
   if (blocked) {
     await T.saveTurn(u, threadId, { text: userText, fileIds: i.fileIds, fileNames }, { text: blocked, status: 'blocked', reason: blocked });
     return { reply: blocked, proposals: [], tools: [], threadId, blocked: true };

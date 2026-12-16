@@ -1,0 +1,58 @@
+// 대표 12/17 "인사에 접근 가능한 권한을 부여할 수 있는 체계": 메뉴 권한 '인사'(hr) — 사용자 관리와 분리
+// ① 기본: 대표·관리자만 · 직원은 전자계약·근로 계약·인사 자료 모두 없음 ② 사람에게 '인사 보기'를 주면 전자계약 목록·근로 계약·자료실 '인사' 폴더가 보임(사용자 관리 권한 없이)
+// ③ 인사 보기만으로는 '인사 권한자만 보기'를 못 바꿈(쓰기 필요)
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { bootstrap, resetDb, startServer, testDb } from '../helpers.mjs';
+
+let srv, sql, ctx;
+before(async () => { await resetDb(); sql = testDb(); srv = await startServer({}); ctx = await bootstrap(); });
+after(async () => { srv?.proc.kill(); await sql?.end(); });
+
+test('인사 권한: 사용자 관리와 따로 주고, 전자계약·근로 계약·인사 자료에 함께 적용', async () => {
+  const [{ tenant }] = await sql`select tenant from users where id = ${ctx.ownerId}`;
+  const emp = (await ctx.owner.ok('POST', '/api/agreements', { kind: 'employment', title: '[인사] 근로계약 시험', endDate: '2099-01-01' })).id;
+  const [lf] = await sql`insert into library_files (tenant, scope, space, folder, title, file_name, mime_type, size_bytes, storage_key, upload_status, security, created_by)
+    values (${tenant}, 'company', 'work', '인사/평가', '[인사] 평가표 시험', '평가표.pdf', 'application/pdf', 10, ${'lib/' + tenant + '/hr-test/평가표.pdf'}, 'ready', 'internal', ${ctx.ownerId}) returning id`;
+  const [cf] = await sql`insert into library_files (tenant, scope, space, folder, title, file_name, mime_type, size_bytes, storage_key, upload_status, security, source, created_by)
+    values (${tenant}, 'company', 'work', '계약', '[인사] 전자계약 완료본 시험', '완료본.pdf', 'application/pdf', 10, ${'lib/' + tenant + '/hr-test/완료본.pdf'}, 'ready', 'internal', 'contract', ${ctx.ownerId}) returning id`;
+  const libIds = async (c) => (await c.ok('GET', '/api/library?all=1&q=' + encodeURIComponent('[인사]'))).files.map((x) => x.id);
+
+  // ① 기본: 직원은 없음
+  assert.ok([403, 404].includes((await ctx.staffA.client.req('GET', '/api/contracts')).status), '직원은 전자계약 없음');
+  assert.equal((await ctx.staffA.client.req('GET', `/api/library/${lf.id}`)).status, 404, '인사 폴더 자료 숨김');
+  assert.equal((await ctx.staffA.client.req('GET', `/api/library/${cf.id}`)).status, 404, '전자계약 완료본 숨김');
+  const before1 = await libIds(ctx.staffA.client);
+  assert.ok(!before1.includes(lf.id) && !before1.includes(cf.id), '목록·검색에도 없음');
+  assert.ok((await libIds(ctx.owner)).includes(lf.id), '대표는 봄');
+
+  // ② 인사 보기만 줌(사용자 관리·계약 관리는 따로)
+  await sql`insert into menu_user_perms (menu, user_id, level) values ('hr', ${ctx.staffA.id}, 'view')`;
+  assert.equal((await ctx.staffA.client.req('GET', '/api/contracts')).status, 200, '인사 보기 = 전자계약 목록');
+  assert.ok([403, 404].includes((await ctx.staffA.client.req('GET', '/api/admin/users')).status), '사용자 관리는 그대로 없음');
+  assert.equal((await ctx.staffA.client.req('GET', `/api/library/${lf.id}`)).status, 200);
+  const after1 = await libIds(ctx.staffA.client);
+  assert.ok(after1.includes(lf.id) && after1.includes(cf.id), '인사 자료가 목록에 보임');
+  await sql`insert into menu_user_perms (menu, user_id, level) values ('agreements', ${ctx.staffA.id}, 'edit')`;
+  const l = await ctx.staffA.client.ok('GET', '/api/agreements');
+  assert.ok(l.canEmployment && l.agreements.some((x) => x.id === emp), '근로 계약도 보임');
+
+  // 인사 보기만: 근로 계약을 만들거나 근로에서 빼지 못함(보호가 생기거나 풀리는 일 = 인사 쓰기) · 근로 계약의 다른 칸은 고칠 수 있음
+  assert.equal((await ctx.staffA.client.req('POST', '/api/agreements', { kind: 'employment', title: '[인사] 보기만 근로' })).status, 403);
+  assert.equal((await ctx.staffA.client.req('PATCH', `/api/agreements/${emp}`, { kind: 'other' })).status, 403, '근로 → 기타로 보호 풀기 막음');
+  await ctx.staffA.client.ok('PATCH', `/api/agreements/${emp}`, { kind: 'employment', memo: '보기만 메모' });
+  // 인사 자료를 인사 권한 없는 사람이 낀 업무에 붙이지 못함
+  const tk = await ctx.owner.ok('POST', '/api/tasks', { title: '[인사] 첨부 시험', assigneeId: ctx.staffB.id, orgUnitId: ctx.hq, approvalRequired: false });
+  const taskId = tk.id ?? tk.task?.id;
+  assert.equal((await ctx.owner.req('POST', `/api/library/${lf.id}/attach`, { taskId })).status, 403, '인사 권한 없는 담당자 업무에는 못 붙임');
+  // ③ 인사 보기만으로는 인사 전용 표시를 못 바꿈(무시) · 쓰기면 바꿈
+  const plain = (await ctx.owner.ok('POST', '/api/agreements', { kind: 'lease', title: '[인사] 임대차 시험' })).id;
+  await ctx.staffA.client.ok('PATCH', `/api/agreements/${plain}`, { hrOnly: true });
+  assert.equal((await sql`select hr_only from agreements where id = ${plain}`)[0].hr_only, false, '보기만: 무시');
+  await sql`update menu_user_perms set level = 'edit' where menu = 'hr' and user_id = ${ctx.staffA.id}`;
+  await ctx.staffA.client.ok('PATCH', `/api/agreements/${plain}`, { hrOnly: true });
+  assert.equal((await sql`select hr_only from agreements where id = ${plain}`)[0].hr_only, true, '쓰기: 바꿈');
+  // 다른 직원(인사 없음)에게는 인사 전용이 된 계약이 사라짐
+  await sql`insert into menu_user_perms (menu, user_id, level) values ('agreements', ${ctx.staffB.id}, 'view')`;
+  assert.ok(!(await ctx.staffB.client.ok('GET', '/api/agreements')).agreements.some((x) => x.id === plain || x.id === emp));
+});

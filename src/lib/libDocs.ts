@@ -72,6 +72,8 @@ export async function docAccess(u: SessionUser, id: string) {
     if (!share) throw e;
     [f] = await sql<any[]>`select * from library_files where id = ${id} and tenant = ${tenantOf(u)} and deleted_at is null`;
     if (!f) throw notFound('문서가 없습니다');
+    const lib = await import('./library'); // 대표 12/17: 공유받았어도 인사 자료는 인사 권한이 있어야(권한을 거두면 바로 막힘)
+    if (f.created_by !== u.id && lib.isHrFile(f) && !(await lib.canSeeHrFiles(u))) throw notFound('문서가 없습니다');
   }
   if (!isDocMime(f.mime_type)) throw notFound('문서가 없습니다');
   const mine = f.created_by === u.id;

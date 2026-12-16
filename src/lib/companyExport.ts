@@ -31,7 +31,7 @@ const MAX_FILES = 50_000;
 
 type FileItem = { k: string; p: string; s: number };
 type Row = { id: string; tenant: string; requested_by: string | null; status: string; cursor: number; files: FileItem[] | null; parts: { n: number; key: string; size: number; files: number }[];
-  counts: Record<string, any> | null; opts: { internal?: boolean; confidential?: boolean } | null; attempts: number; created_at: Date };
+  counts: Record<string, any> | null; opts: { internal?: boolean; confidential?: boolean; hr?: boolean } | null; attempts: number; created_at: Date };
 
 function guard(u: SessionUser) {
   requireAdmin(u);
@@ -112,8 +112,9 @@ async function listFiles(sql: Sql, tenant: string, opts: Row['opts']): Promise<L
   const { effSec } = await import('./library');
   const folders = await sql<{ folder: string; security: 'public' | 'internal' | 'confidential' }[]>`select folder, security from library_folder_security where tenant = ${tenant}`;
   const ctx = { folders, internal: !!opts?.internal, confidential: !!opts?.confidential, confEdit: false };
-  const lib = await sql<{ storage_key: string; folder: string; security: 'public' | 'internal' | 'confidential'; title: string | null; file_name: string; size_bytes: number | null; by: string | null; at: string | null; scope: string; team: string | null }[]>`
-    select f.storage_key, coalesce(f.folder, '') as folder, coalesce(f.security, 'public') as security, f.title, f.file_name, f.size_bytes::float8 as size_bytes, us.name as by,
+  const { isHrFile } = await import('./library');
+  const lib = await sql<{ storage_key: string; source: string | null; folder: string; security: 'public' | 'internal' | 'confidential'; title: string | null; file_name: string; size_bytes: number | null; by: string | null; at: string | null; scope: string; team: string | null }[]>`
+    select f.storage_key, f.source, coalesce(f.folder, '') as folder, coalesce(f.security, 'public') as security, f.title, f.file_name, f.size_bytes::float8 as size_bytes, us.name as by,
       to_char(f.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') as at, f.scope, tm.name as team
     from library_files f left join users us on us.id = f.created_by left join teams tm on tm.id = f.team_id
     where f.tenant = ${tenant} and f.deleted_at is null and f.upload_status = 'ready' and f.storage_key is not null and f.scope in ('company', 'team') and not coalesce(tm.isolated, false)
@@ -139,6 +140,7 @@ async function listFiles(sql: Sql, tenant: string, opts: Row['opts']): Promise<L
     const sec = effSec(ctx, { folder: f.folder, security: f.security });
     if (sec === 'internal' && !ctx.internal) continue;
     if (sec === 'confidential' && !ctx.confidential) continue;
+    if (!opts?.hr && isHrFile({ folder: f.folder, source: f.source })) continue; // 대표 12/17: 인사 자료는 요청한 사람이 인사 권한이 있을 때만
     const segs = f.folder.split('/').map((x) => x.trim()).filter(Boolean).map((x) => zipSeg(x, 80));
     const top = f.scope === 'team' ? ['팀 자료실', zipSeg(f.team ?? '팀', 60)] : ['자료실'];
     const s = Number(f.size_bytes) || 0;
@@ -173,9 +175,9 @@ export async function requestCompanyExport(u: SessionUser, ip: string | null) {
   const [busy] = await sql<{ id: string; status: string }[]>`select id, status from company_exports where tenant = ${tenant}
     and (status in ('queued', 'running') or (status = 'done' and created_at > now() - interval '1 day')) order by created_at desc limit 1`;
   if (busy) throw badRequest(busy.status === 'done' ? '회사 전체 내보내기는 하루 한 번 요청할 수 있습니다 — 만든 파일은 7일 동안 내려받을 수 있습니다' : '이미 만들고 있습니다 — 끝나면 알림·메일로 알려 드립니다');
-  const { secCtx } = await import('./library');
+  const { secCtx, canSeeHrFiles } = await import('./library');
   const c = await secCtx(u);
-  const [row] = await sql<{ id: string }[]>`insert into company_exports (tenant, requested_by, opts) values (${tenant}, ${u.id}, ${sql.json({ internal: c.internal, confidential: c.confidential })}) returning id`;
+  const [row] = await sql<{ id: string }[]>`insert into company_exports (tenant, requested_by, opts) values (${tenant}, ${u.id}, ${sql.json({ internal: c.internal, confidential: c.confidential, hr: await canSeeHrFiles(u) })}) returning id`;
   await audit(sql, u.id, 'company.export_request', 'company_export', row.id, { tenant }, ip);
   (await import('./later')).runLater('companyExport', () => companyExportTick(row.id));
   return { ok: true, id: row.id };
@@ -193,9 +195,12 @@ export async function companyExportDownload(u: SessionUser, id: string, part: nu
   guard(u);
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
   const sql = db();
-  const [r] = await sql<{ tenant: string; status: string; parts: Row['parts']; expires_at: Date | null; created_at: Date; name: string | null }[]>`
-    select x.tenant, x.status, x.parts, x.expires_at, x.created_at, t.name from company_exports x left join tenants t on t.id = x.tenant where x.id = ${id}`;
+  const [r] = await sql<{ tenant: string; status: string; parts: Row['parts']; expires_at: Date | null; created_at: Date; name: string | null; opts: Row['opts'] }[]>`
+    select x.tenant, x.status, x.parts, x.expires_at, x.created_at, t.name, x.opts from company_exports x left join tenants t on t.id = x.tenant where x.id = ${id}`;
   if (!r || r.tenant !== tenantOf(u)) throw notFound();
+  // 대표 12/17(GPT 검수): 만든 사람보다 권한이 좁은 관리자는 내려받지 못함 — 인사(예전 파일은 인사 자료가 들었다고 봄)·기밀
+  { const lib = await import('./library'); const c = await lib.secCtx(u);
+    if ((r.opts?.hr !== false && !(await lib.canSeeHrFiles(u))) || (r.opts?.confidential && !c.confidential) || (r.opts?.internal && !c.internal)) throw forbidden('이 내보내기 파일에는 내 권한으로 볼 수 없는 자료(인사·기밀)가 들어 있어 내려받을 수 없습니다'); }
   if (r.status !== 'done' || !r.expires_at || r.expires_at < new Date()) throw badRequest('내려받기 기간(7일)이 지났거나 아직 만들고 있습니다');
   const p = r.parts.find((x) => x.n === part);
   if (!p) throw notFound();

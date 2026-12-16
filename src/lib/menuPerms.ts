@@ -13,6 +13,9 @@ export const MENUS = {
   team_reports: { label: '주간 보고(모아보기)', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
   revenue: { label: '매출', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'none', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
   admin_users: { label: '사용자 관리', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
+  // 대표 12/17 '인사에 접근 가능한 권한을 부여하는 체계': 근로계약·전자계약(입사 서류)·인사 전용 계약·자료실 '인사' 폴더·전자계약 완료본.
+  //   보기 = 열람 / 쓰기 = 전자계약 보내기·근로 계약 등록·인사 전용 켜고 끄기. 마이그레이션 332 가 기존 '사용자 관리' 설정을 복사해 시작(바뀐 사람 0)
+  hr: { label: '인사(근로계약·전자계약·인사 자료)', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
   ops: { label: '운영 상태(조직·감사·공휴일·결재선)', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
   // V36 3: 회사 정보·디자인을 운영 상태에서 분리(운영 상태는 기본 회사 전용이라 다른 회사는 못 들어가던 문제)
   company: { label: '회사 정보·디자인', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
@@ -70,7 +73,7 @@ export const levelLabel = (menu: string, lv: string) => {
 };
 /** 권한 묶음 화면의 메뉴 묶음(관리 · 업무 · 영업·마케팅 세부) — 표 순서 */
 export const MENU_GROUPS: { key: string; label: string; menus: MenuKey[] }[] = [
-  { key: 'admin', label: '관리', menus: ['admin_users', 'company', 'usage', 'ops', 'team_reports', 'revenue', 'ai_logs', 'agreements', 'mail_settings', 'attendance_admin', 'check_report'] },
+  { key: 'admin', label: '관리', menus: ['admin_users', 'hr', 'company', 'usage', 'ops', 'team_reports', 'revenue', 'ai_logs', 'agreements', 'mail_settings', 'attendance_admin', 'check_report'] },
   { key: 'work', label: '업무', menus: ['team_tasks', 'team_tasks_all', 'reassign', 'reassign_requester', 'reassign_handoff', 'notices', 'send_external', 'check_guide', 'check_run', 'assistant', 'memos'] },
   // #221(대표 12/05 '자료실 줄을 펼쳐야 기밀 권한이 보임'): 자료실·자료 정리·내부·기밀 열람을 한 묶음으로 — 펼치지 않아도 보임
   { key: 'library', label: '자료실', menus: ['library', 'library_manage', 'library_internal', 'confidential'] },
@@ -79,7 +82,7 @@ export const MENU_GROUPS: { key: string; label: string; menus: MenuKey[] }[] = [
 export const RANK: Record<string, number> = { none: 0, view: 1, use: 1, edit: 2, delete: 3 };
 const topLevel = (menu: MenuKey) => MENUS[menu].levels[MENUS[menu].levels.length - 1] as string;
  /** 개인 공간(1인)에서는 관리·회사 메뉴를 숨긴다 */
-const PERSONAL_OFF = new Set<string>(['team_reports', 'revenue', 'admin_users', 'ops', 'ai_logs', 'team_tasks', 'team_tasks_all', 'reassign_requester', 'reassign_handoff']);
+const PERSONAL_OFF = new Set<string>(['team_reports', 'revenue', 'admin_users', 'hr', 'ops', 'ai_logs', 'team_tasks', 'team_tasks_all', 'reassign_requester', 'reassign_handoff']);
 const ROLES: Role[] = ['owner', 'admin', 'dept_lead', 'site_manager', 'staff'];
 
 /** 회사 기능·체험·개인 공간 때문에 꺼진 메뉴인지(권한 표와 상관없이) — menuLevels 가 묶음 계산을 건너뛸 때 */

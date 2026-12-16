@@ -129,7 +129,7 @@ function ArchivedRow({ a, owner, onDone }: { a: Agr; owner: boolean; onDone: () 
 
 function FormModal({ edit, companyDays, onClose, onSaved }: { edit: Agr | null; companyDays: number[]; onClose: () => void; onSaved: (id: string) => void }) {
   const sess = useSession();
-  const hrOk = (sess.menus?.admin_users ?? 'none') !== 'none'; // 근로 종류는 사용자 관리 권한자만(서버도 막음)
+  const hrEdit = (sess.menus?.hr ?? 'none') === 'edit'; // 인사 전용 표시 켜고 끄기 = 인사 쓰기
   const [f, setF] = useState(() => ({
     kind: edit?.kind ?? 'other', hrOnly: edit?.hrOnly ?? false, title: edit?.title ?? '', counterparty: edit?.counterparty ?? '', tags: (edit?.tags ?? []).join(', '), startDate: edit?.startDate ?? '', endDate: edit?.endDate ?? '', autoRenew: edit?.autoRenew ?? false,
     noticeDays: edit?.noticeDays != null ? String(edit.noticeDays) : '', amount: edit?.amount != null ? String(edit.amount) : '', ownerId: edit ? edit.ownerId : sess.user.id, orgUnitId: edit?.orgUnitId ?? '',
@@ -140,7 +140,7 @@ function FormModal({ edit, companyDays, onClose, onSaved }: { edit: Agr | null; 
     e.preventDefault();
     const days = f.ownDays ? parseDays(f.alertDays) : null;
     if (f.ownDays && !days?.length) { toast.error('알림 날짜를 숫자로 적어 주세요(예: 90, 30, 7)'); return; }
-    const body = { kind: f.kind, ...(hrOk ? { hrOnly: f.hrOnly } : {}), title: f.title, counterparty: f.counterparty, tags: f.tags.split(/[,，]/).map((t) => t.trim()).filter(Boolean), startDate: f.startDate || null, endDate: f.endDate || null, autoRenew: f.autoRenew,
+    const body = { kind: f.kind, ...(hrEdit ? { hrOnly: f.hrOnly } : {}), title: f.title, counterparty: f.counterparty, tags: f.tags.split(/[,，]/).map((t) => t.trim()).filter(Boolean), startDate: f.startDate || null, endDate: f.endDate || null, autoRenew: f.autoRenew,
       noticeDays: f.autoRenew && f.noticeDays !== '' ? Number(f.noticeDays) : null, amount: f.amount.replace(/[^0-9]/g, '') === '' ? null : Number(f.amount.replace(/[^0-9]/g, '')), ownerId: f.ownerId, orgUnitId: f.orgUnitId || null,
       notifyUserIds: f.notifyUserIds, alertDays: days, reviewTask: f.reviewTask, memo: f.memo.trim() || null };
     setBusy(true);
@@ -151,10 +151,10 @@ function FormModal({ edit, companyDays, onClose, onSaved }: { edit: Agr | null; 
     <Modal open onClose={onClose} title={edit ? '계약 고치기' : '계약 등록'} wide>
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={save} data-testid="agr-form">
         <Field label="계약 종류" hint={AGREEMENT_KINDS.find(([k]) => k === f.kind)?.[2] || undefined}><select className={inputCls} value={f.kind} onChange={(e) => set({ kind: e.target.value })} data-testid="agr-kind">
-          {AGREEMENT_KINDS.filter(([k]) => k !== 'employment' || hrOk || f.kind === 'employment').map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+          {AGREEMENT_KINDS.filter(([k]) => (edit?.kind === 'employment' && !hrEdit ? k === 'employment' : k !== 'employment' || hrEdit)).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
         <Field label="소속(지점·부서)" hint="선택"><UnitSelect value={f.orgUnitId} onChange={(v) => set({ orgUnitId: v })} allowEmpty="소속 없음" /></Field>
-        {hrOk && f.kind !== 'employment' && <label className="sm:col-span-2 -mt-1 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={f.hrOnly} onChange={(e) => set({ hrOnly: e.target.checked })} data-testid="agr-hr-only" />
-          <span><b className="font-medium">인사 권한자만 보기</b><span className="block text-xs text-ink-3">사용자 관리 권한이 있는 사람만 이 계약을 봅니다. 전자계약에서 온 계약은 처음에 켜져 있습니다 — 내용을 확인하고 풀어 주세요.</span></span></label>}
+        {hrEdit && f.kind !== 'employment' && <label className="sm:col-span-2 -mt-1 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={f.hrOnly} onChange={(e) => set({ hrOnly: e.target.checked })} data-testid="agr-hr-only" />
+          <span><b className="font-medium">인사 권한자만 보기</b><span className="block text-xs text-ink-3">인사 권한이 있는 사람만 이 계약을 봅니다. 전자계약에서 온 계약은 처음에 켜져 있습니다 — 내용을 확인하고 풀어 주세요.</span></span></label>}
         <Field label="계약명" className="sm:col-span-2"><input className={inputCls} value={f.title} onChange={(e) => set({ title: e.target.value })} maxLength={120} required placeholder="예: 본사 사무실 임대차" data-testid="agr-title" /></Field>
         <Field label="상대방"><input className={inputCls} value={f.counterparty} onChange={(e) => set({ counterparty: e.target.value })} maxLength={120} placeholder="예: 한빛빌딩" data-testid="agr-counterparty" /></Field>
         <Field label="꼬리표" hint="더 나눠 볼 말을 쉼표로(예: 본사, 2차)"><input className={inputCls} value={f.tags} onChange={(e) => set({ tags: e.target.value })} placeholder="본사, 2차" data-testid="agr-tags" /></Field>

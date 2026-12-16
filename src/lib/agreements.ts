@@ -40,7 +40,7 @@ export const agreementInput = z.object({
   alertDays: days.nullable().optional(),
   notifyUserIds: z.array(uuid).max(20).optional(),
   reviewTask: z.boolean().optional(),
-  hrOnly: z.boolean().optional(), // 인사 권한자만 보기 — 사용자 관리 권한자만 바꿀 수 있음(아니면 무시)
+  hrOnly: z.boolean().optional(), // 인사 권한자만 보기 — 인사 쓰기 권한자만 바꿀 수 있음(아니면 무시)
 });
 export type AgreementInput = z.infer<typeof agreementInput>;
 
@@ -86,15 +86,19 @@ const view = (r: Row, today: string, tdays: number[]) => {
     status: r.status, endedAt: r.ended_at, endedReason: r.ended_reason, createdAt: r.created_at, updatedAt: r.updated_at, files: r.files, state: s.state, stateLabel: STATE_LABEL[s.state], basis: s.basis, basisKind: s.basisKind, daysLeft: s.daysLeft };
 };
 const ORDER: Record<AgreementState, number> = { renew_check: 0, expired: 1, notice_passed: 2, soon: 3, active: 4, open_ended: 5, ended: 6 };
-/** 대표 12/17: 근로 계약(급여·개인정보)과 '인사 권한자만 보기' 계약(전자계약에서 온 것 기본)은 '사용자 관리' 권한이 있는 사람만
+/** 대표 12/17: 근로 계약(급여·개인정보)과 '인사 권한자만 보기' 계약(전자계약에서 온 것 기본)은 '인사' 권한(보기 이상)이 있는 사람만
  *  — 목록·상세·파일·고치기·홈·사이드바·만료 알림 모두 이 조건(없으면 404) */
-export async function canSeeEmployment(u: SessionUser) { return (await menuLevel(u, 'admin_users')) !== 'none'; }
+export async function canSeeEmployment(u: SessionUser) { return (await menuLevel(u, 'hr')) !== 'none'; }
+/** '인사 권한자만 보기' 켜고 끄기 = 인사 쓰기(보기만 있는 사람은 근로·인사 전용 계약을 보고 고칠 수는 있지만 공개 범위는 못 바꿈) */
+export async function canEditHr(u: SessionUser) { return (await menuLevel(u, 'hr')) === 'edit'; }
 // 조각(sql``)은 await 하면 실행되므로 동기 함수로 — 권한은 먼저 await canSeeEmployment 로 구함
 const hrFrag = (sql: Sql, ok: boolean) => (ok ? sql`` : sql`and a.kind <> 'employment' and not a.hr_only`);
 const hrRow = (a: { kind: string; hr_only: boolean }) => a.kind === 'employment' || a.hr_only;
-async function assertKind(u: SessionUser, kind: string | undefined) {
+/** 근로 종류로 만들거나 근로에서 다른 종류로 바꾸는 일(보호가 생기거나 풀림) = 인사 쓰기. 근로 계약의 다른 칸 고치기는 인사 보기면 됨 */
+async function assertKind(u: SessionUser, kind: string | undefined, cur?: { kind: string }) {
   const ok = await canSeeEmployment(u);
-  if (kind === 'employment' && !ok) throw forbidden('근로 계약은 사용자 관리 권한이 있는 사람만 등록·변경할 수 있습니다');
+  const changes = kind !== undefined && (cur ? (kind === 'employment') !== (cur.kind === 'employment') : kind === 'employment');
+  if (changes && !(await canEditHr(u))) throw forbidden('근로 계약으로 정하거나 근로에서 다른 종류로 바꾸려면 인사 쓰기 권한이 필요합니다');
   return ok;
 }
 export async function listAgreements(u: SessionUser, f: { q?: string | null; tag?: string | null; state?: string | null; ownerId?: string | null; archived?: boolean; kind?: string | null; unit?: string | null } = {}) {
@@ -160,7 +164,7 @@ export async function createAgreement(u: SessionUser, i: AgreementInput, ip: str
   const owner = i.ownerId === undefined ? u.id : i.ownerId;
   const notifyIds = i.notifyUserIds ?? [...new Set([owner, u.id].filter((x): x is string => !!x))]; // 기본: 담당자 + 등록한 사람
   const [r] = await sql<{ id: string }[]>`insert into agreements (tenant, kind, hr_only, title, counterparty, amount, owner_id, org_unit_id, tags, memo, start_date, end_date, auto_renew, notice_days, alert_days, notify_user_ids, review_task, created_by)
-    values (${t}, ${i.kind ?? 'other'}, ${hrOk ? !!i.hrOnly : false}, ${i.title}, ${i.counterparty ?? ''}, ${i.amount ?? null}, ${owner}, ${i.orgUnitId ?? null}, ${cleanTags(i.tags)}, ${i.memo ?? null}, ${i.startDate ?? null}, ${i.endDate ?? null}, ${i.autoRenew ?? false},
+    values (${t}, ${i.kind ?? 'other'}, ${hrOk && (await canEditHr(u)) ? !!i.hrOnly : false}, ${i.title}, ${i.counterparty ?? ''}, ${i.amount ?? null}, ${owner}, ${i.orgUnitId ?? null}, ${cleanTags(i.tags)}, ${i.memo ?? null}, ${i.startDate ?? null}, ${i.endDate ?? null}, ${i.autoRenew ?? false},
       ${i.noticeDays ?? null}, ${i.alertDays ? [...i.alertDays].sort((a, b) => b - a) : null}, ${notifyIds}::uuid[], ${i.reviewTask ?? true}, ${u.id}) returning id`;
   await audit(sql, u.id, 'agreement.create', 'agreement', r.id, { title: i.title }, ip);
   return { id: r.id };
@@ -170,19 +174,20 @@ export async function updateAgreement(u: SessionUser, id: string, i: Partial<Agr
   const sql = db(); const t = tenantOf(u);
   const cur = await load(u, id, sql);
   await assertRefs(u, { ...i, startDate: i.startDate === undefined ? cur.start_date : i.startDate, endDate: i.endDate === undefined ? cur.end_date : i.endDate }, sql);
-  const hrOk = await assertKind(u, i.kind);
+  const hrOk = await assertKind(u, i.kind, cur);
   if (cur.contract_id && cur.kind === 'employment' && i.kind && i.kind !== 'employment') throw badRequest('전자계약에서 온 근로계약서는 종류를 바꿀 수 없습니다');
   const owner = i.ownerId === undefined ? cur.owner_id : i.ownerId;
   // 담당자를 바꾸면 새 담당자가 알림 받는 사람에 자동으로 들어간다(받는 사람 목록을 함께 보냈으면 그 목록 그대로)
   let notifyIds = i.notifyUserIds ?? cur.notify_user_ids;
   if (i.notifyUserIds === undefined && owner && owner !== cur.owner_id && !notifyIds.includes(owner)) notifyIds = [...notifyIds, owner];
-  // 인사 전용 표시: 사용자 관리 권한자만 바꿈(아니면 칸을 아예 건드리지 않음) · 권한 없는 사람의 저장은 그 사이 인사 전용·근로가 된 계약에 닿지 않게(GPT 2차 P0)
-  const res = await sql`update agreements set kind = ${i.kind ?? cur.kind}, hr_only = ${hrOk && i.hrOnly !== undefined ? sql`${i.hrOnly}` : sql`hr_only`}, title = ${i.title ?? cur.title}, counterparty = ${i.counterparty ?? cur.counterparty}, amount = ${i.amount === undefined ? cur.amount : i.amount}, owner_id = ${owner},
+  // 인사 전용 표시: 인사 쓰기 권한자만 바꿈(아니면 칸을 아예 건드리지 않음) · 권한 없는 사람의 저장은 그 사이 인사 전용·근로가 된 계약에 닿지 않게(GPT 2차 P0)
+  const res = await sql`update agreements set kind = ${i.kind ?? cur.kind}, hr_only = ${i.hrOnly !== undefined && (await canEditHr(u)) ? sql`${i.hrOnly}` : sql`hr_only`}, title = ${i.title ?? cur.title}, counterparty = ${i.counterparty ?? cur.counterparty}, amount = ${i.amount === undefined ? cur.amount : i.amount}, owner_id = ${owner},
       org_unit_id = ${i.orgUnitId === undefined ? cur.org_unit_id : i.orgUnitId}, tags = ${i.tags === undefined ? cur.tags : cleanTags(i.tags)}, memo = ${i.memo === undefined ? cur.memo : i.memo},
       start_date = ${i.startDate === undefined ? cur.start_date : i.startDate}, end_date = ${i.endDate === undefined ? cur.end_date : i.endDate}, auto_renew = ${i.autoRenew ?? cur.auto_renew},
       notice_days = ${i.noticeDays === undefined ? cur.notice_days : i.noticeDays}, alert_days = ${i.alertDays === undefined ? cur.alert_days : i.alertDays ? [...i.alertDays].sort((a, b) => b - a) : null},
       notify_user_ids = ${notifyIds}::uuid[], review_task = ${i.reviewTask ?? cur.review_task}, updated_at = now()
-    where id = ${id} and tenant = ${t} and deleted_at is null ${hrOk ? sql`` : sql`and kind <> 'employment' and not hr_only`}`;
+    where id = ${id} and tenant = ${t} and deleted_at is null ${hrOk ? sql`` : sql`and kind <> 'employment' and not hr_only`}
+      ${(await canEditHr(u)) ? sql`` : sql`and (kind = 'employment') = ${cur.kind === 'employment'}`}`; // 인사 쓰기가 없으면 그 사이 근로 여부가 바뀐 계약은 덮어쓰지 않음(GPT 2차 P1)
   if (!res.count) throw notFound();
   await audit(sql, u.id, 'agreement.update', 'agreement', id, { title: i.title ?? cur.title }, ip);
   return { id };
@@ -309,7 +314,8 @@ const safeDate = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/
 /** 서명이 끝난 전자계약 1건 → 계약 관리 1줄(같은 전자계약은 한 번만). 근로계약서는 근로 종류(인사 권한자만 봄), 기간제면 종료일로 만료 알림 */
 export async function registerSignedContract(sql: Sql, c: { id: string; tenant: string; kind: string; title: string; data: any; user_id: string | null; created_by: string | null },
   signers: { role: string; name: string; ord: number }[], file: { key: string; fileName: string; size: number }) {
-  const kind = c.kind === 'employment' ? 'employment' : c.kind === 'nda' ? 'nda' : 'other';
+  // PDF 로 올린 계약서(custom)는 제목으로 첫 분류 — 운영 12/17: '근로계약서_…' PDF 가 기타로 들어온 것 확인
+  const kind = c.kind === 'employment' || /근로|고용/.test(c.title) ? 'employment' : c.kind === 'nda' || /비밀유지/.test(c.title) ? 'nda' : 'other';
   const start = safeDate(c.data?.start_date); let end = safeDate(c.data?.end_date);
   if (start && end && end < start) end = null;
   const party = [...signers].sort((a, b) => a.ord - b.ord).find((s) => s.role !== 'company')?.name ?? '';
@@ -442,7 +448,7 @@ export async function agreementTick(now = new Date()) {
       if (already) continue;
       const to = [...new Set(a.notify_user_ids.length ? a.notify_user_ids : [a.owner_id, a.created_by].filter((x): x is string => !!x))];
       let active = to.length ? (await sql<{ id: string }[]>`select id from users where id = any(${to}::uuid[]) and tenant = ${a.tenant} and status = 'active'`).map((x) => x.id) : [];
-      // 근로·인사 전용 계약: 받는 사람 가운데 사용자 관리 권한이 있는 사람에게만(계약명도 개인정보)
+      // 근로·인사 전용 계약: 받는 사람 가운데 인사 권한(보기 이상)이 있는 사람에게만(계약명도 개인정보)
       if (hrRow(a)) { const keep: string[] = []; for (const id of active) { const au = await actorFor(id, sql); if (au && (await canSeeEmployment(au))) keep.push(id); } active = keep; }
       await sql`update agreements set notified = notified || ${sql.json({ [key]: now.toISOString() } as never)} where id = ${a.id}`;
       const text = alertText(a, b, stage);

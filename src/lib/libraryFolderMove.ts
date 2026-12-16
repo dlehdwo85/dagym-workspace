@@ -104,6 +104,7 @@ async function plan(u: SessionUser, i: MoveIn, withPeople: boolean) {
   const fromMine = i.from === 'mine';
   if (fromMine && mode === 'whole') throw badRequest('내 파일은 고른 자료나 폴더 단위로 옮기세요');
   const folder = mode === 'folder' ? cleanFolder(i.folder) : '';
+  if (mode === 'folder') await (await import('./library')).requireHrPathEdit(u, folder); // 대표 12/17: '인사' 폴더 옮기기 = 인사 쓰기
   if (mode === 'folder' && !folder) throw badRequest('옮길 폴더를 고르세요');
   if (mode === 'ids' && !i.ids?.length) throw badRequest('옮길 자료를 고르세요');
   if (i.from === i.to) throw badRequest('같은 곳으로는 옮길 수 없습니다');

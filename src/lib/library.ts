@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { COMPANY_ROOT_NAME, applyFilter, facetsOf, programFile, sortFiles, type LibFacets, type LibFilter, type Sort } from './libraryKinds';
-import { db } from './db';
+import { db, type Sql } from './db';
 import { HttpError, badRequest, forbidden, notFound } from './errors';
 import { isAdmin, denyDemo, accessibleUnitIds, isolatedSql, taskVisibleSql, teamScope } from './access';
 import { activity } from './log';
@@ -115,6 +115,24 @@ export type Security = 'public' | 'internal' | 'confidential';
 export const SEC_RANK: Record<Security, number> = { public: 0, internal: 1, confidential: 2 };
 export const SEC_LABEL: Record<Security, string> = { public: '일반', internal: '내부', confidential: '기밀' };
 export const maxSec = (a: Security, b: Security): Security => (SEC_RANK[a] >= SEC_RANK[b] ? a : b);
+/** 대표 12/17 '인사 권한': 전자계약 완료본(source contract)과 '인사' 폴더(아래 폴더 포함)는 인사 권한(보기 이상)이 있는 사람만 — 올린 사람 본인은 그대로.
+ *  목록·개수·검색(아래 secCond·teamOk)과 열기·내려받기·AI 읽기(loadLibraryFile)가 모두 이 조건을 거침 */
+export const isHrFile = (f: { source?: string | null; folder?: string | null }) => f.source === 'contract' || f.folder === '인사' || (f.folder ?? '').startsWith('인사/');
+export const canSeeHrFiles = async (u: SessionUser) => RANK[await menuLevel(u, 'hr')] >= RANK.view;
+export const isHrPath = (folder: string) => folder === '인사' || folder.startsWith('인사/');
+/** '인사' 폴더를 옮기거나 이름을 바꾸는 일(보호가 풀릴 수 있음) = 인사 쓰기 */
+export async function requireHrPathEdit(u: SessionUser, ...folders: string[]) {
+  if (folders.some((x) => isHrPath(x)) && (await menuLevel(u, 'hr')) !== 'edit') throw forbidden("'인사' 폴더를 옮기거나 이름을 바꾸려면 인사 쓰기 권한이 필요합니다");
+}
+/** 별칭 없는 library_files 조건(정리·재분류 목록용) */
+const hrPlainSql = (sql: Sql, u: SessionUser, ok: boolean) => (ok ? sql`true` : sql`(created_by = ${u.id} or not (source = 'contract' or folder = '인사' or folder like '인사/%'))`);
+/** 인사 자료를 업무에 붙이려면 그 업무에 관계된 모든 사람이 인사 권한(보기 이상)이 있어야 함 */
+export async function userSeesHr(userId: string) {
+  const [r] = await db()<any[]>`select id, email, name, role, status, tenant, is_demo as "isDemo" from users where id = ${userId}`;
+  if (!r || r.status !== 'active') return false;
+  return RANK[await menuLevel({ ...r, timezone: 'Asia/Seoul', sessionId: '' }, 'hr')] >= RANK.view;
+}
+const hrFileSql = (sql: Sql, u: SessionUser, ok: boolean) => (ok ? sql`true` : sql`(f.created_by = ${u.id} or not (f.source = 'contract' or f.folder = '인사' or f.folder like '인사/%'))`);
 export type SecCtx = { folders: { folder: string; security: Security }[]; internal: boolean; confidential: boolean; confEdit: boolean };
 /** 사람의 등급 열람 권한 + 회사의 폴더 등급 (서버 강제 — AI 도구도 이 검사를 거친다) */
 export async function secCtx(u: SessionUser): Promise<SecCtx> {
@@ -228,6 +246,7 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
         select folder, 1 as n from library_files where tenant = ${tenantOf(u)} and deleted_at is null and upload_status = 'ready' and scope = 'company'
         union all select path, 0 from library_folders where tenant = ${tenantOf(u)}) x group by folder order by folder`]);
   const sc = await secCtx(u);
+  const hrOk = hrFileSql(sql, u, await canSeeHrFiles(u));
   // 등급: 볼 수 있는 등급 목록 + 폴더 등급이 허용되는 폴더 (본인이 올린 파일은 항상)
   const secs = (['public', 'internal', 'confidential'] as Security[]).filter((s) => secAllowed(sc, s));
   const secFolders = allFolders.map((f) => f.folder).filter((f) => secAllowed(sc, folderSec(sc, f)));
@@ -236,7 +255,7 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
   // V38 4: 업무 첨부에서 온 파일은 그 업무를 볼 수 있는 사람에게만(올린 사람 본인은 항상)
   const secCond = sql`f.space = any(${spaceList}::text[]) and (f.created_by = ${u.id} or (f.security = any(${secs}::text[]) and f.folder = any(${secFolders}::text[])
     and ${ts.isolated ? sql`(f.created_by = any(${ts.mates}::uuid[]) or f.task_id is not null)` : sql`true`}
-    and (f.task_id is null or exists (select 1 from tasks t where t.id = f.task_id and t.deleted_at is null and ${taskVisibleSql(sql, u, units)}))))`;
+    and (f.task_id is null or exists (select 1 from tasks t where t.id = f.task_id and t.deleted_at is null and ${taskVisibleSql(sql, u, units)})))) and ${hrOk}`;
   const counts = new Map((await sql<{ folder: string; n: number }[]>`select folder, count(*)::int n from library_files f where f.tenant = ${tenantOf(u)} and f.deleted_at is null
     and f.upload_status = 'ready' and f.scope = 'company' and ${secCond} group by folder`).map((r) => [r.folder, r.n]));
   // 빈 폴더(V14 18번)는 폴더 권한·등급만 맞으면 보이고, 파일이 있는 폴더는 볼 수 있는 파일이 있을 때만(기밀 파일만 있는 폴더의 존재를 숨김)
@@ -260,7 +279,7 @@ export async function listLibrary(u: SessionUser, q: { q?: string; folder?: stri
   const downOk = downTeams.length ? sql`or (f.team_id = any(${downTeams}::uuid[]) and ${notConf})` : sql``;
   // #244 급한 확인: 부서·팀 자료로 옮겨진 업무 첨부도 '그 업무를 볼 수 있는 사람만'(회사 공통 secCond 와 같은 규칙)
   const taskOk = sql`(f.task_id is null or exists (select 1 from tasks t where t.id = f.task_id and t.deleted_at is null and ${taskVisibleSql(sql, u, units)}))`;
-  const teamOk = sql`(f.scope = 'team' and f.space = any(${spaceList}::text[]) and (f.created_by = ${u.id} or (f.security = any(${secs}::text[]) and ${folderSecOk} and ${taskOk} and (f.team_id = any(${teams}::uuid[]) or ${shareTeam} ${downOk}))))`;
+  const teamOk = sql`(f.scope = 'team' and f.space = any(${spaceList}::text[]) and (f.created_by = ${u.id} or (f.security = any(${secs}::text[]) and ${folderSecOk} and ${taskOk} and (f.team_id = any(${teams}::uuid[]) or ${shareTeam} ${downOk}))) and ${hrOk})`;
   const mineOk = sql`(f.scope = 'mine' and f.created_by = ${u.id})`;
   const allOk = sql`(${companyOk} or ${teamOk} or ${mineOk})`;
   const live = sql`f.tenant = ${tenantOf(u)} and f.deleted_at is null and f.upload_status = 'ready'`;
@@ -480,6 +499,7 @@ export async function loadLibraryFile(u: SessionUser, id: string, purpose: 'open
   if (!f) throw notFound('자료가 없습니다'); // 다른 회사 자료는 없는 것처럼
   const sc = await secCtx(u);
   f.effective_security = effSec(sc, f);
+  if (f.created_by !== u.id && isHrFile(f) && !(await canSeeHrFiles(u))) throw notFound('자료가 없습니다'); // 대표 12/17: 인사 자료는 인사 권한자만(존재도 숨김)
   if (f.scope === 'mine' && f.created_by !== u.id) throw notFound('자료가 없습니다'); // 292차: 내 파일 = 올린 사람만(대표·관리자도 존재를 모름)
   if (f.scope === 'team' && f.created_by !== u.id) { // 292차: 팀 자료 = 그 팀·위 단위 구성원·대표·관리자 — 폴더 권한 대신 팀, 등급은 그대로
     // #244 C 8번: 위 단위가 '아래 부서·팀도 이 자료 보기'를 켰으면 아래 구성원도 봄 — 기밀(파일·폴더 등급)은 빠짐
@@ -751,6 +771,12 @@ export async function attachLibraryToTask(u: SessionUser, fileId: string, taskId
   await assertAttachTarget(u, taskId, null);
   const sql = db();
   if (f.effective_security === 'confidential') await assertConfidentialAudience(taskId); // V14 15번
+  if (isHrFile(f)) { // 대표 12/17: 인사 자료는 업무를 보는 모든 사람이 인사 권한이 있어야
+    const [t] = await sql<any[]>`select assignee_id, requested_by, created_by from tasks where id = ${taskId}`;
+    const collab = (await sql<{ user_id: string }[]>`select user_id from task_collaborators where task_id = ${taskId}`).map((r) => r.user_id); // 조회 실패면 첨부도 실패(검사를 건너뛰지 않게)
+    for (const id of new Set([t?.assignee_id, t?.requested_by, t?.created_by, ...collab].filter(Boolean) as string[]))
+      if (!(await userSeesHr(id))) throw forbidden('인사 자료 — 이 업무에 인사 권한이 없는 사람이 있어 붙일 수 없습니다');
+  }
   const [a] = await sql<{ id: string }[]>`insert into attachments (task_id, kind, storage_key, file_name, mime_type, size_bytes, upload_status, doc_title, source, created_by)
     values (${taskId}, 'file', ${f.storage_key}, ${f.file_name}, ${f.mime_type}, ${f.size_bytes}, 'ready', ${f.title}, 'library', ${u.id}) returning id`; // 대표 10/20 23:55: 출처 자료실
   await activity(sql, 'task', taskId, u.id, 'file_attached', { name: f.file_name, size: Number(f.size_bytes), from: 'library', folder: f.folder });
@@ -1110,7 +1136,7 @@ export async function organizeAll(u: SessionUser, opt: { preview?: boolean; revi
   const sql = db();
   if (opt.review) return reclassify(u, opt.review);
   const rows = await sql<{ id: string }[]>`select id from library_files where tenant = ${tenantOf(u)} and deleted_at is null and upload_status = 'ready'
-    and source not in ('revenue', 'ai_attach') and (organize_status is null or organize_status in ('failed', 'pending')) and organized_by is distinct from 'ai'
+    and ${hrPlainSql(sql, u, await canSeeHrFiles(u))} and source not in ('revenue', 'ai_attach') and (organize_status is null or organize_status in ('failed', 'pending')) and organized_by is distinct from 'ai'
     ${opt.preview ? sql`and organize_preview is null` : sql``}
     order by (organize_status is null) desc, created_at desc limit 10`;
   let ai = 0, failed = 0;
@@ -1133,7 +1159,7 @@ export async function organizeAll(u: SessionUser, opt: { preview?: boolean; revi
  *  estimate: 남은 수·건당 실제 평균 비용(최근 기록) · run: 10개씩 AI 제안(사진은 이미지·AI 사진 설명까지) · list: 바꾸기 전 → 후 전부 */
 async function reclassify(u: SessionUser, mode: 'estimate' | 'run' | 'list') {
   const sql = db(); const t = tenantOf(u);
-  const base = sql`tenant = ${t} and deleted_at is null and upload_status = 'ready' and source not in ('revenue', 'ai_attach') and needs_review`;
+  const base = sql`tenant = ${t} and deleted_at is null and upload_status = 'ready' and source not in ('revenue', 'ai_attach') and needs_review and ${hrPlainSql(sql, u, await canSeeHrFiles(u))}`;
   if (mode === 'estimate') {
     const [[c], [a]] = await Promise.all([
       sql<{ total: number; todo: number; ready: number }[]>`select count(*)::int total, count(*) filter (where organize_preview is null)::int todo, count(*) filter (where organize_preview is not null)::int ready from library_files where ${base}`,
@@ -1228,6 +1254,7 @@ export async function renameFolder(u: SessionUser, i: z.infer<typeof folderRenam
   await requireMenu(u, 'library', 'edit');
   if (i.scope !== 'mine') await requireLibraryManage(u); // #221 이름 바꾸기·폴더 옮기기 = 자료 정리(내 파일은 자기 정리)
   const from = cleanFolder(i.from), to = cleanFolder(i.to);
+  await requireHrPathEdit(u, from, to);
   if (!from || !to) throw badRequest('폴더를 고르세요');
   if (to === from || to.startsWith(from + '/')) throw badRequest('자기 안으로는 옮길 수 없습니다');
   const k = await scopeFolderKey(u, i);
