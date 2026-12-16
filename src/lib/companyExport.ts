@@ -119,8 +119,10 @@ async function listFiles(sql: Sql, tenant: string, opts: Row['opts']): Promise<L
     from library_files f left join users us on us.id = f.created_by left join teams tm on tm.id = f.team_id
     where f.tenant = ${tenant} and f.deleted_at is null and f.upload_status = 'ready' and f.storage_key is not null and f.scope in ('company', 'team') and not coalesce(tm.isolated, false)
     order by f.created_at, f.id`;
-  const att = await sql<{ storage_key: string; file_name: string; size_bytes: number | null; by: string | null; at: string | null; task_id: string | null; task_title: string | null; event_title: string | null; event_id: string | null }[]>`
-    select a.storage_key, a.file_name, a.size_bytes::float8 as size_bytes, us.name as by, to_char(a.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') as at,
+  const att = await sql<{ hr: boolean; storage_key: string; file_name: string; size_bytes: number | null; by: string | null; at: string | null; task_id: string | null; task_title: string | null; event_title: string | null; event_id: string | null }[]>`
+    select exists (select 1 from attachment_versions v where v.attachment_id = a.id and v.storage_key in (select hf.storage_key from library_files hf where hf.tenant = ${tenant}
+        and hf.source <> 'task_attach' and (hf.source = 'contract' or hf.folder = '인사' or hf.folder like '인사/%'))) as hr,
+      a.storage_key, a.file_name, a.size_bytes::float8 as size_bytes, us.name as by, to_char(a.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') as at,
       a.task_id::text, t.title as task_title, case when e.is_private then '비공개 일정' else e.title end as event_title, a.event_id::text
     from attachments a left join users us on us.id = a.created_by
       left join tasks t on t.id = a.task_id and t.deleted_at is null left join org_units o on o.id = t.org_unit_id left join teams tt on tt.id = t.team_id
@@ -150,7 +152,7 @@ async function listFiles(sql: Sql, tenant: string, opts: Row['opts']): Promise<L
     out.push({ k: f.storage_key, p: uniq(['파일', ...top, ...segs, zipSeg(f.file_name)].join('/')), s, kind: f.scope === 'team' ? '팀 자료실' : '자료실', where: f.folder || '(맨 위)', title: f.title ?? '', name: f.file_name, by: f.by, at: f.at, big: s > READ_GUARD_MAX });
   }
   for (const a of att) {
-    if (hrKeys.has(a.storage_key)) continue;
+    if (!opts?.hr && (a.hr || hrKeys.has(a.storage_key))) continue; // 고쳐 저장한 뒤에도(원본 판이 인사 자료면) 뺌
     const isTask = !!a.task_id;
     const holder = isTask ? `${zipSeg(a.task_title ?? '업무', 60)} ~${a.task_id!.slice(0, 8)}` : `${zipSeg(a.event_title ?? '일정', 60)} ~${a.event_id!.slice(0, 8)}`;
     const s = Number(a.size_bytes) || 0;

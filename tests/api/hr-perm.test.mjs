@@ -95,3 +95,13 @@ test("고른 자료 옮기기(folder-move ids): '인사' 폴더에서 꺼내려�
   assert.equal((await A.req('POST', `/api/library/${lf.id}/organize`, { action: 'accept' })).status, 403, '제안대로 옮기기로도 못 꺼냄');
   assert.equal((await sql`select folder from library_files where id = ${lf.id}`)[0].folder, '인사/평가');
 });
+
+test('인사 자료를 붙인 첨부를 고쳐 저장한 뒤(새 판)에도 인사 권한 없는 사람은 못 엶', async () => {
+  const [lf] = await sql`select storage_key from library_files where title = '[인사] 평가표 시험'`;
+  const tk = await ctx.owner.ok('POST', '/api/tasks', { title: '[인사] 새 판 시험', assigneeId: ctx.staffB.id, orgUnitId: ctx.hq, approvalRequired: false });
+  const taskId = tk.id ?? tk.task?.id;
+  const [a] = await sql`insert into attachments (task_id, kind, file_name, mime_type, size_bytes, upload_status, storage_key, created_by)
+    values (${taskId}, 'file', '평가표.pdf', 'application/pdf', 10, 'ready', ${'att/2026-12/hr-ver/평가표.pdf'}, ${ctx.ownerId}) returning id`;
+  await sql`insert into attachment_versions (attachment_id, version, storage_key, file_name, mime_type, size_bytes, kind, created_by) values (${a.id}, 1, ${lf.storage_key}, '평가표.pdf', 'application/pdf', 10, 'original', ${ctx.ownerId})`;
+  assert.equal((await ctx.staffB.client.req('GET', `/api/attachments/${a.id}/download?json=1`)).status, 404, '원본 판이 인사 자료면 막힘');
+});
