@@ -504,6 +504,7 @@ export async function loadLibraryFile(u: SessionUser, id: string, purpose: 'open
   const sc = await secCtx(u);
   f.effective_security = effSec(sc, f);
   if (f.created_by !== u.id && isHrFile(f) && !(await canSeeHrFiles(u))) throw notFound('자료가 없습니다'); // 대표 12/17: 인사 자료는 인사 권한자만(존재도 숨김)
+  if (f.source === 'doc' && f.task_id && !(await canSeeHrFiles(u)) && (await (await import('./attachments')).docFromHrAttach(tenantOf(u), f.id))) throw notFound('자료가 없습니다'); // 인사 첨부를 편집용 문서로 바꾼 것도 인사 권한자만
   if (f.scope === 'mine' && f.created_by !== u.id) throw notFound('자료가 없습니다'); // 292차: 내 파일 = 올린 사람만(대표·관리자도 존재를 모름)
   if (f.scope === 'team' && f.created_by !== u.id) { // 292차: 팀 자료 = 그 팀·위 단위 구성원·대표·관리자 — 폴더 권한 대신 팀, 등급은 그대로
     // #244 C 8번: 위 단위가 '아래 부서·팀도 이 자료 보기'를 켰으면 아래 구성원도 봄 — 기밀(파일·폴더 등급)은 빠짐

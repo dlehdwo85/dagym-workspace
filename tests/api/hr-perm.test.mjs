@@ -109,4 +109,17 @@ test('인사 자료를 붙인 첨부를 고쳐 저장한 뒤(새 판)에도 인�
     values (${taskId}, 'file', '평가표.pdf', 'application/pdf', 10, 'ready', ${'att/2026-12/hr-ver/평가표-변환.pdf'}, ${ctx.ownerId}, ${a.id}) returning id`;
   assert.equal((await ctx.staffB.client.req('GET', `/api/attachments/${pdf.id}/download?json=1`)).status, 404, 'PDF 로 바꾼 것도 막힘');
   assert.notEqual((await ctx.staffB.client.req('POST', '/api/mail/share', { taskId, attachmentIds: [a.id] })).status, 200, '공유 링크도 못 만듦');
+  // Codex PR 리뷰 12/17: 원본 인사 자료를 지워도(휴지통) 남은 사본은 그대로 막힘
+  await sql`update library_files set deleted_at = now() where title = '[인사] 평가표 시험'`;
+  assert.equal((await ctx.staffB.client.req('GET', `/api/attachments/${pdf.id}/download?json=1`)).status, 404, '원본을 지워도 막힘');
+  await sql`update library_files set deleted_at = null where title = '[인사] 평가표 시험'`;
+  // Codex PR 리뷰 12/17: 인사 첨부를 '열어서 편집'으로 바꾼 워크인 문서도 공유받았어도 인사 권한이 있어야
+  const [src] = await sql`select tenant from library_files where title = '[인사] 평가표 시험'`;
+  const [doc] = await sql`insert into library_files (tenant, space, folder, title, file_name, mime_type, size_bytes, created_by, source, upload_status, security, task_id)
+    values (${src.tenant}, 'work', '업무 첨부/2026-12', '평가표', '평가표.wdoc', 'application/x-workin-doc', 0, ${ctx.ownerId}, 'doc', 'ready', 'internal', ${taskId}) returning id`;
+  await sql`insert into lib_docs (library_file_id, tenant, snapshot) values (${doc.id}, ${src.tenant}, ${Buffer.from([0, 0])})`;
+  await sql`insert into lib_doc_shares (doc_id, user_id, role) values (${doc.id}, ${ctx.staffB.id}, 'edit')`;
+  await sql`update attachments set doc_id = ${doc.id} where id = ${a.id}`;
+  assert.equal((await ctx.staffB.client.req('GET', `/api/library/docs/${doc.id}`)).status, 404, '편집 문서로 바꾼 것도 막힘');
+  assert.equal((await ctx.owner.req('GET', `/api/library/docs/${doc.id}`)).status, 200, '인사 권한 있는 대표는 열림');
 });
