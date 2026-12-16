@@ -62,3 +62,17 @@ test('인사 권한: 사용자 관리와 따로 주고, 전자계약·근로 계
   await sql`insert into menu_user_perms (menu, user_id, level) values ('agreements', ${ctx.staffB.id}, 'view')`;
   assert.ok(!(await ctx.staffB.client.ok('GET', '/api/agreements')).agreements.some((x) => x.id === plain || x.id === emp));
 });
+
+test('대표 12/17 권한 화면: 8개 묶음 · 권한별로 누가 갖고 있나(이름) · 대표만', async () => {
+  const m = await ctx.owner.ok('GET', '/api/admin/menu-perms');
+  const keys = m.groups.flatMap((g) => g.menus);
+  assert.equal(new Set(keys).size, keys.length, '한 권한은 한 묶음에만');
+  assert.ok(m.groups.find((g) => g.key === 'people').menus.includes('hr'), "'인사'는 사람·인사 묶음");
+  assert.ok(m.groups.every((g) => g.hint), '묶음마다 쉬운 설명');
+  const pp = await ctx.owner.ok('GET', '/api/admin/menu-perms?view=people');
+  const me = pp.people.find((p) => p.id === ctx.ownerId);
+  assert.equal(me.levels.hr, 'edit', '대표는 늘 전부');
+  const a = pp.people.find((p) => p.id === ctx.staffA.id);
+  assert.ok(a && a.levels.hr !== undefined);
+  assert.notEqual((await ctx.staffA.client.req('GET', '/api/admin/menu-perms?view=people')).status, 200, '대표만');
+});

@@ -14,7 +14,8 @@ import { badRequest, forbidden, notFound } from './errors';
 import { audit, logError } from './log';
 import { isUuid } from './access';
 import { menuLevel, requireMenu } from './menuPerms';
-import { KIND_KEYS, agreementLeftText, kindLabel } from './agreementLabel';
+import { agreementLeftText, kindLabel } from './agreementLabel';
+import { assertKindKey, kindsOf } from './agreementKinds';
 import { notify } from './notifications';
 import { PLATFORM_MAX_BYTES, assertFileSize, completeMultipart, downloadUrl, objectSize, uploadTargetFor } from './storage';
 import { addDays, todaySeoul } from './time';
@@ -26,7 +27,7 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const days = z.array(z.number().int().min(1).max(365)).min(1).max(6);
 export const agreementInput = z.object({
   title: z.string().trim().min(1, '계약명을 적어 주세요').max(120),
-  kind: z.enum(KIND_KEYS).optional(), // 대표 12/17 계약 종류
+  kind: z.string().regex(/^[a-z0-9_]{1,20}$/).optional(), // 대표 12/17 계약 종류 — 회사가 만든 종류도(agreementKinds)
   counterparty: z.string().trim().max(120).optional(),
   amount: z.number().int().min(0).max(9_999_999_999_999).nullable().optional(),
   ownerId: uuid.nullable().optional(),
@@ -79,9 +80,9 @@ export async function tenantAlertDays(tenant: string, sql: Sql = db()) {
 }
 
 // ---------- 목록 · 상세 ----------
-const view = (r: Row, today: string, tdays: number[]) => {
+const view = (r: Row, today: string, tdays: number[], labels?: Map<string, string>) => {
   const s = stateOf(r, today, tdays);
-  return { id: r.id, kind: r.kind, kindLabel: kindLabel(r.kind), contractId: r.contract_id, hrOnly: r.hr_only, title: r.title, counterparty: r.counterparty, amount: r.amount === null ? null : Number(r.amount), ownerId: r.owner_id, ownerName: r.owner_name, orgUnitId: r.org_unit_id, orgUnitName: r.org_unit_name, tags: r.tags, memo: r.memo,
+  return { id: r.id, kind: r.kind, kindLabel: labels?.get(r.kind) ?? kindLabel(r.kind), contractId: r.contract_id, hrOnly: r.hr_only, title: r.title, counterparty: r.counterparty, amount: r.amount === null ? null : Number(r.amount), ownerId: r.owner_id, ownerName: r.owner_name, orgUnitId: r.org_unit_id, orgUnitName: r.org_unit_name, tags: r.tags, memo: r.memo,
     startDate: r.start_date, endDate: r.end_date, autoRenew: r.auto_renew, noticeDays: r.notice_days, alertDays: r.alert_days, notifyUserIds: r.notify_user_ids, reviewTask: r.review_task, reviewTaskId: r.review_task_id, termNo: r.term_no,
     status: r.status, endedAt: r.ended_at, endedReason: r.ended_reason, createdAt: r.created_at, updatedAt: r.updated_at, files: r.files, state: s.state, stateLabel: STATE_LABEL[s.state], basis: s.basis, basisKind: s.basisKind, daysLeft: s.daysLeft };
 };
@@ -107,7 +108,8 @@ export async function listAgreements(u: SessionUser, f: { q?: string | null; tag
   const q = (f.q ?? '').trim().slice(0, 60);
   const ownerId = f.ownerId && isUuid(f.ownerId) ? f.ownerId : null; // 주소에 엉뚱한 값이 와도 서버 오류가 나지 않게(모양이 틀리면 거르지 않음)
   // D-05(대표 11/23): archived = 보관함(숨긴 계약)만
-  const kind = f.kind && (KIND_KEYS as readonly string[]).includes(f.kind) ? f.kind : null;
+  const defs = await kindsOf(t, sql, true); const labels = new Map(defs.map((k) => [k.key, k.label]));
+  const kind = f.kind && defs.some((k) => k.key === f.kind) ? f.kind : null;
   const unit = f.unit === 'none' ? 'none' : f.unit && isUuid(f.unit) ? f.unit : null;
   const hrOk = await canSeeEmployment(u); const hr = hrFrag(sql, hrOk);
   const base = await sql<Row[]>`select ${COLS(sql)} ${FROM(sql)} where a.tenant = ${t} and ${f.archived ? sql`a.deleted_at is not null` : sql`a.deleted_at is null`} ${hr}
@@ -118,14 +120,16 @@ export async function listAgreements(u: SessionUser, f: { q?: string | null; tag
   for (const r of base) { kinds[r.kind] = (kinds[r.kind] ?? 0) + 1;
     const k = r.org_unit_id ?? 'none'; const cur = unitsMap.get(k) ?? { id: k, name: r.org_unit_name ?? '소속 없음', n: 0 }; cur.n++; unitsMap.set(k, cur); }
   const rows = base.filter((r) => (!kind || r.kind === kind) && (!unit || (unit === 'none' ? !r.org_unit_id : r.org_unit_id === unit))).slice(0, 1000);
-  let items = rows.map((r) => view(r, today, tdays));
+  let items = rows.map((r) => view(r, today, tdays, labels));
   const all = items;
   if (f.state === 'open') items = items.filter((x) => x.state !== 'ended');
   else if (f.state && f.state in STATE_LABEL) items = items.filter((x) => x.state === f.state);
   items.sort((a, b) => ORDER[a.state] - ORDER[b.state] || (a.daysLeft ?? 99999) - (b.daysLeft ?? 99999) || a.title.localeCompare(b.title, 'ko'));
   const within = (n: number) => all.filter((x) => x.status === 'active' && x.endDate && diff(x.endDate, today) >= 0 && diff(x.endDate, today) <= n).length;
   const tags = [...new Set(all.flatMap((x) => x.tags))].sort((a, b) => a.localeCompare(b, 'ko'));
-  return { kinds, units: [...unitsMap.values()].sort((a, b) => (a.id === 'none' ? 1 : b.id === 'none' ? -1 : a.name.localeCompare(b.name, 'ko'))), canEmployment: hrOk, agreements: items, counts: { total: all.filter((x) => x.status === 'active').length, in30: within(30), in90: within(90), attention: all.filter((x) => ['renew_check', 'expired', 'notice_passed'].includes(x.state)).length, ended: all.filter((x) => x.status === 'ended').length },
+  // 종류 탭: 회사가 정한 순서·이름(숨긴 종류는 계약이 남아 있을 때만) · 근로는 인사 권한자만
+  const kindDefs = defs.filter((k) => (!k.hidden || (kinds[k.key] ?? 0) > 0) && (k.key !== 'employment' || hrOk)).map((k) => ({ key: k.key, label: k.label, hint: k.hint, builtin: k.builtin, locked: k.locked, hidden: k.hidden, n: kinds[k.key] ?? 0 }));
+  return { kinds, kindDefs, units: [...unitsMap.values()].sort((a, b) => (a.id === 'none' ? 1 : b.id === 'none' ? -1 : a.name.localeCompare(b.name, 'ko'))), canEmployment: hrOk, agreements: items, counts: { total: all.filter((x) => x.status === 'active').length, in30: within(30), in90: within(90), attention: all.filter((x) => ['renew_check', 'expired', 'notice_passed'].includes(x.state)).length, ended: all.filter((x) => x.status === 'ended').length },
     tags, alertDays: tdays, today };
 }
 async function load(u: SessionUser, id: string, sql: Sql) {
@@ -142,7 +146,8 @@ export async function getAgreement(u: SessionUser, id: string) {
   const files = await sql`select f.id, f.term_no, f.file_name, f.mime_type, f.size_bytes::float8 as size_bytes, f.created_at, us.name as by_name from agreement_files f left join users us on us.id = f.by_user
     where f.agreement_id = ${id} and f.tenant = ${t} and f.upload_status = 'ready' order by f.created_at desc`;
   const people = r.notify_user_ids.length ? await sql<{ id: string; name: string }[]>`select id, name from users where id = any(${r.notify_user_ids}::uuid[]) and tenant = ${t}` : [];
-  return { agreement: view(r, todaySeoul(), await tenantAlertDays(t, sql)), terms, files, notifyUsers: people };
+  const labels = new Map((await kindsOf(t, sql, true)).map((k) => [k.key, k.label]));
+  return { agreement: view(r, todaySeoul(), await tenantAlertDays(t, sql), labels), terms, files, notifyUsers: people };
 }
 
 // ---------- 등록 · 고치기 · 갱신 · 종료 ----------
@@ -161,6 +166,7 @@ export async function createAgreement(u: SessionUser, i: AgreementInput, ip: str
   await requireMenu(u, 'agreements', 'edit');
   const sql = db(); const t = tenantOf(u);
   await assertRefs(u, i, sql); const hrOk = await assertKind(u, i.kind);
+  await assertKindKey(t, i.kind ?? 'other', null, sql);
   const owner = i.ownerId === undefined ? u.id : i.ownerId;
   const notifyIds = i.notifyUserIds ?? [...new Set([owner, u.id].filter((x): x is string => !!x))]; // 기본: 담당자 + 등록한 사람
   const [r] = await sql<{ id: string }[]>`insert into agreements (tenant, kind, hr_only, title, counterparty, amount, owner_id, org_unit_id, tags, memo, start_date, end_date, auto_renew, notice_days, alert_days, notify_user_ids, review_task, created_by)
@@ -175,6 +181,7 @@ export async function updateAgreement(u: SessionUser, id: string, i: Partial<Agr
   const cur = await load(u, id, sql);
   await assertRefs(u, { ...i, startDate: i.startDate === undefined ? cur.start_date : i.startDate, endDate: i.endDate === undefined ? cur.end_date : i.endDate }, sql);
   const hrOk = await assertKind(u, i.kind, cur);
+  if (i.kind !== undefined) await assertKindKey(t, i.kind, cur.kind, sql);
   if (cur.contract_id && cur.kind === 'employment' && i.kind && i.kind !== 'employment') throw badRequest('전자계약에서 온 근로계약서는 종류를 바꿀 수 없습니다');
   const owner = i.ownerId === undefined ? cur.owner_id : i.ownerId;
   // 담당자를 바꾸면 새 담당자가 알림 받는 사람에 자동으로 들어간다(받는 사람 목록을 함께 보냈으면 그 목록 그대로)

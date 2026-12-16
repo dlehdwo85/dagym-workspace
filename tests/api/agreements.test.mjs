@@ -242,3 +242,26 @@ test('대표 12/17 계약 관리 2단계: 종류 탭·지점(소속) 고르기 �
   await tick();
   assert.ok((await sql`select 1 from notifications where user_id = ${ctx.ownerId} and type = 'agreement_expiry' and title like '%옮겨 온 계약%'`).length, '다음 단계(30일 전)는 보냄');
 });
+
+test('대표 12/17 계약 종류 정리: 새 종류 만들기·이름 바꾸기·순서·지우기(계약은 기타로) · 근로·기타는 못 지움', async () => {
+  const k0 = (await ctx.owner.ok('GET', '/api/agreements/kinds')).kinds;
+  const base = k0.map((k) => ({ key: k.key, label: k.label }));
+  // 새 종류 + 고객 계약 이름 바꾸기 + 새 종류를 맨 앞으로
+  const r1 = await ctx.owner.ok('PUT', '/api/agreements/kinds', { kinds: [{ key: null, label: '[시험] 위탁운영' }, ...base.map((k) => (k.key === 'customer' ? { ...k, label: '[시험] 고객사' } : k))] });
+  const custom = r1.kinds.find((k) => k.label === '[시험] 위탁운영');
+  assert.ok(custom && custom.key.startsWith('c') && r1.kinds[0].key === custom.key, '새 종류가 맨 앞');
+  assert.equal(r1.kinds.find((k) => k.key === 'customer').label, '[시험] 고객사');
+  const a = (await ctx.owner.ok('POST', '/api/agreements', { title: '[시험] 새 종류 계약', kind: custom.key })).id;
+  const l = await ctx.owner.ok('GET', `/api/agreements?kind=${custom.key}`);
+  assert.ok(l.agreements.some((x) => x.id === a && x.kindLabel === '[시험] 위탁운영') && l.kindDefs.some((k) => k.key === custom.key && k.n >= 1));
+  assert.equal((await ctx.owner.req('POST', '/api/agreements', { title: 'x', kind: 'cnotexists' })).status, 400, '없는 종류');
+  // 근로·기타는 지울 수 없음
+  assert.equal((await ctx.owner.req('PUT', '/api/agreements/kinds', { kinds: r1.kinds.filter((k) => k.key !== 'other').map((k) => ({ key: k.key, label: k.label })) })).status, 400);
+  assert.equal((await ctx.owner.req('PUT', '/api/agreements/kinds', { kinds: r1.kinds.filter((k) => k.key !== 'employment').map((k) => ({ key: k.key, label: k.label })) })).status, 400);
+  // 새 종류 지우기 → 그 계약은 기타로
+  const r2 = await ctx.owner.ok('PUT', '/api/agreements/kinds', { kinds: base });
+  assert.ok(r2.moved >= 1 && !r2.kinds.some((k) => k.key === custom.key));
+  assert.equal((await ctx.owner.ok('GET', `/api/agreements/${a}`)).agreement.kind, 'other');
+  // 계약 관리 쓰기 권한이 없으면 못 바꿈
+  assert.notEqual((await ctx.staffA.client.req('PUT', '/api/agreements/kinds', { kinds: base })).status, 200);
+});
