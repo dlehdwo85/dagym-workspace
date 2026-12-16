@@ -1,7 +1,7 @@
 import * as Y from 'yjs';
 import { z } from 'zod';
 import { db } from './db';
-import { badRequest, forbidden, notFound } from './errors';
+import { badRequest, conflict, forbidden, notFound } from './errors';
 import { activity } from './log';
 import { notify } from './notifications';
 import { loadAttachment } from './attachments';
@@ -9,7 +9,8 @@ import { loadTaskForUser } from './access';
 import { getObject, objectSize, putObject, uploadTarget, downloadUrl } from './storage';
 import { unzip } from './textExtract';
 import { writeDocx } from './docx';
-import { fillXlsx, templateLayout, type CellEdit } from './docFill';
+import { fillXlsx, sheetGrid, type CellEdit } from './docFill';
+import { fillOffice, officeKindOf, officeParas } from './officeText';
 import { DOC_MIME, docMarkdown, loadYDoc } from './libDocs';
 import { tenantOf, type SessionUser } from './types';
 
@@ -353,17 +354,46 @@ export async function saveDocToAttachment(u: SessionUser, id: string) {
 export async function sheetLayout(u: SessionUser, id: string) {
   const { a, canEdit } = await editable(u, id);
   if (editKindOf(a.file_name, a.mime_type) !== 'sheet') throw badRequest('Excel(.xlsx) 파일만 칸을 고칠 수 있습니다');
-  const lay = templateLayout(await getObject(a.storage_key), 'xlsx', 2000) as any;
-  return { canEdit, version: Number(a.version ?? 1), sheets: lay.sheets.map((s: any) => ({ name: s.name, range: s.range, merges: s.merges, cells: s.cells })), truncated: lay.truncated };
+  // 대표 12/17 "브라우저에서 바로 고쳐 저장": 표 모양(빈 칸·수식·병합 포함)으로 내려줌
+  const g = sheetGrid(await getObject(a.storage_key));
+  return { canEdit, version: Number(a.version ?? 1), sheets: g.sheets, truncated: g.truncated };
 }
-export const sheetEditInput = z.object({ edits: z.array(z.object({ sheet: z.string().max(100).optional(), cell: z.string().regex(/^[A-Z]{1,3}\d{1,7}$/i), value: z.union([z.string().max(5000), z.number(), z.null()]) })).min(1).max(500), note: z.string().max(300).optional() });
+export const sheetEditInput = z.object({ edits: z.array(z.object({ sheet: z.string().max(100).optional(), cell: z.string().regex(/^[A-Z]{1,3}\d{1,7}$/i), value: z.union([z.string().max(5000), z.number(), z.null()]) })).min(1).max(2000), note: z.string().max(300).optional(),
+  baseVersion: z.number().int().positive().optional() });
+/** 연 뒤 다른 사람이 먼저 저장했으면 덮지 않음 */
+const assertBase = (a: any, base?: number) => { if (base !== undefined && base !== Number(a.version ?? 1)) throw conflict(`그사이 다른 사람이 v${Number(a.version ?? 1)} 로 저장했습니다 — 닫고 다시 열어 고쳐 주세요`); };
 export async function saveSheet(u: SessionUser, id: string, i: z.infer<typeof sheetEditInput>) {
   const { a, canEdit } = await editable(u, id); if (!canEdit) throw forbidden('이 업무의 요청자·담당자·검토자만 고칠 수 있습니다');
   if (editKindOf(a.file_name, a.mime_type) !== 'sheet') throw badRequest('Excel(.xlsx) 파일만');
-  const r = fillXlsx(await getObject(a.storage_key), i.edits.map((e) => ({ sheet: e.sheet, cell: e.cell.toUpperCase(), value: e.value })) as CellEdit[]);
+  assertBase(a, i.baseVersion);
+  const r = fillXlsx(await getObject(a.storage_key), i.edits.map((e) => ({ sheet: e.sheet, cell: e.cell.toUpperCase(), value: e.value })) as CellEdit[], { formulas: true });
   const key = `att/${new Date().toISOString().slice(0, 7)}/${a.id}/v${Number(a.version ?? 1) + 1}-${String(a.file_name).replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120)}`;
   const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   await putObject(key, r.data, mime);
   const b = await bump(u, a, { key, name: a.file_name, mime, size: r.data.length, kind: 'sheet', note: i.note ?? `칸 ${i.edits.length}개 고침` });
   return { ...b, warnings: r.warnings ?? [] };
+}
+
+// ---------------- 파워포인트(.pptx)·한글(.hwpx) 글자 바로 고치기 (대표 12/17) ----------------
+export async function officeLayout(u: SessionUser, id: string) {
+  const { a, canEdit } = await editable(u, id);
+  const kind = officeKindOf(a.file_name);
+  if (!kind) throw badRequest('파워포인트(.pptx)·한글(.hwpx) 파일만 글자를 바로 고칠 수 있습니다');
+  try { return { canEdit, kind, version: Number(a.version ?? 1), ...officeParas(await getObject(a.storage_key), kind) }; } catch (e: any) { throw badRequest(e?.message ?? '파일을 열 수 없습니다'); }
+}
+export const officeEditInput = z.object({ edits: z.array(z.object({ part: z.string().max(100), idx: z.number().int().min(0).max(100000), text: z.string().max(5000) })).min(1).max(3000),
+  baseVersion: z.number().int().positive().optional(), note: z.string().max(300).optional() });
+export async function saveOffice(u: SessionUser, id: string, i: z.infer<typeof officeEditInput>) {
+  const { a, canEdit } = await editable(u, id); if (!canEdit) throw forbidden('이 업무의 요청자·담당자·검토자만 고칠 수 있습니다');
+  const kind = officeKindOf(a.file_name);
+  if (!kind) throw badRequest('파워포인트(.pptx)·한글(.hwpx) 파일만');
+  assertBase(a, i.baseVersion);
+  let r: ReturnType<typeof fillOffice>;
+  try { r = fillOffice(await getObject(a.storage_key), kind, i.edits); } catch (e: any) { throw badRequest(e?.message ?? '파일을 열 수 없습니다'); }
+  if (!r.changed) throw badRequest('바뀐 글이 없습니다');
+  const key = `att/${new Date().toISOString().slice(0, 7)}/${a.id}/v${Number(a.version ?? 1) + 1}-${String(a.file_name).replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120)}`;
+  const mime = kind === 'pptx' ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation' : 'application/hwp+zip';
+  await putObject(key, r.data, mime);
+  const b = await bump(u, a, { key, name: a.file_name, mime, size: r.data.length, kind: 'text', note: i.note ?? `${kind === 'pptx' ? '슬라이드' : '한글 문서'} 글 ${r.changed}곳 고침` });
+  return { ...b, warnings: r.warnings };
 }

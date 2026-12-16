@@ -10,7 +10,7 @@ import { SignaturePad } from './SignaturePad';
 import { Button, Modal, cx, inputCls, toast } from './ui';
 import { FIT_LINE, fitText } from '@/lib/textFit';
 
-export type EditMode = 'doc' | 'sheet' | 'text' | 'image' | 'pdf' | 'other';
+export type EditMode = 'doc' | 'sheet' | 'office' | 'text' | 'image' | 'pdf' | 'other';
 const MB = 1024 * 1024;
 const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|xml|ya?ml|log|ini|html?)$/i;
 /** 어떤 편집기로 고치나 — docx·xlsx 는 기존 편집(워크인 문서·칸 고치기) */
@@ -18,6 +18,7 @@ export function editModeOf(a: { file_name?: string | null; mime_type?: string | 
   const n = String(a.file_name ?? ''), m = String(a.mime_type ?? ''), size = Number(a.size_bytes ?? 0);
   if (/\.docx$/i.test(n)) return 'doc';
   if (/\.xlsx$/i.test(n)) return 'sheet';
+  if (/\.(pptx|hwpx)$/i.test(n) && size <= 80 * MB) return 'office'; // 대표 12/17: 파워포인트·한글(hwpx) 글자 바로 고치기
   if ((TEXT_EXT.test(n) || /^text\//.test(m) || m === 'application/json') && size <= 2 * MB) return 'text';
   if (/^image\/(png|jpeg|webp)$/.test(m) && size <= 30 * MB) return 'image';
   if ((m === 'application/pdf' || /\.pdf$/i.test(n)) && size <= 50 * MB) return 'pdf';
@@ -42,6 +43,7 @@ export function AttachEditModal({ a, onClose, onSaved, onDownload, onUploadNew }
       {mode === 'text' ? <TextEdit a={a} onDone={done} onClose={onClose} />
         : mode === 'image' ? <ImageEdit a={a} onDone={done} onClose={onClose} />
           : mode === 'pdf' ? <PdfEdit a={a} onDone={done} onClose={onClose} />
+            : mode === 'office' ? <OfficeEdit a={a} onDone={done} onClose={onClose} />
             : <OtherGuide a={a} onDownload={onDownload} onUploadNew={() => { onClose(); onUploadNew(); }} />}
     </Modal>
   );
@@ -337,12 +339,76 @@ function PdfEdit({ a, onDone, onClose }: { a: any; onDone: (v: number) => void; 
   );
 }
 
+// ---------------- 파워포인트(.pptx)·한글(.hwpx): 글자 바로 고치기 (대표 12/17) ----------------
+// 문단마다 글 칸 — 고친 문단만 서버가 원본 파일 안에서 바꿔 같은 형식의 새 버전으로(그림·표·도형·서식 그대로)
+type OfficePart = { part: string; label: string; paras: { part: string; idx: number; text: string }[] };
+function OfficeEdit({ a, onDone, onClose }: { a: any; onDone: (v: number) => void; onClose: () => void }) {
+  const [lay, setLay] = useState<{ canEdit: boolean; kind: 'pptx' | 'hwpx'; version: number; parts: OfficePart[]; truncated: boolean } | null>(null);
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let dead = false;
+    api<any>(`/api/attachments/${a.id}/office`).then((r) => { if (!dead) setLay(r); }).catch((e) => { if (!dead) { toast.error(e.message); onClose(); } });
+    return () => { dead = true; };
+  }, [a.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!lay) return <Loading />;
+  const key = (p: { part: string; idx: number }) => `${p.part}#${p.idx}`;
+  const changed = lay.parts.flatMap((g) => g.paras).filter((p) => key(p) in edits && edits[key(p)] !== p.text);
+  async function save() {
+    if (!changed.length) return;
+    setBusy(true);
+    try {
+      const r = await api<{ version: number; warnings: string[] }>(`/api/attachments/${a.id}/office`, { body: { baseVersion: lay!.version, edits: changed.map((p) => ({ part: p.part, idx: p.idx, text: edits[key(p)] })) } });
+      if (r.warnings?.length) toast.error(r.warnings[0]);
+      onDone(r.version);
+    } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+  }
+  const needle = q.trim().toLowerCase();
+  const shown = lay.parts.map((g) => ({ ...g, paras: needle ? g.paras.filter((p) => (edits[key(p)] ?? p.text).toLowerCase().includes(needle)) : g.paras })).filter((g) => g.paras.length);
+  return (
+    <div className="space-y-2 text-sm" data-testid="att-office-edit">
+      <div className="flex flex-wrap items-center gap-2">
+        <input className={cx(inputCls, 'h-8 max-w-xs text-xs')} placeholder="글 찾기" value={q} onChange={(e) => setQ(e.target.value)} aria-label="고칠 글 찾기" />
+        <span className="text-xs text-ink-3">글자만 고칩니다. 그림·표·도형·글꼴·배치는 그대로{lay.kind === 'hwpx' ? ', 줄 맞춤은 한글에서 열 때 다시 맞춰집니다' : ''}.</span>
+      </div>
+      <div className="max-h-[58vh] space-y-3 overflow-auto pr-1">
+        {shown.map((g) => (
+          <section key={g.part}>
+            <h4 className="sticky top-0 z-10 bg-white py-1 text-xs font-semibold text-ink-2">{g.label}</h4>
+            <div className="space-y-1">
+              {g.paras.map((p) => { const k = key(p); const v = edits[k] ?? p.text; const dirty = k in edits && edits[k] !== p.text;
+                return <textarea key={k} rows={Math.min(6, Math.max(1, Math.ceil(v.length / 70)))} readOnly={!lay.canEdit} value={v}
+                  onChange={(e) => setEdits({ ...edits, [k]: e.target.value.replace(/\r?\n/g, ' ') })}
+                  className={cx(inputCls, 'w-full resize-y py-1 text-[13px] leading-snug', dirty && 'border-accent-400 bg-accent-50/40')} aria-label={`${g.label} 문단 ${p.idx + 1}`} data-testid="office-para" />; })}
+            </div>
+          </section>
+        ))}
+        {!shown.length && <p className="py-4 text-xs text-ink-3">{needle ? '찾는 글이 없습니다' : '고칠 글이 없습니다'}</p>}
+        {lay.truncated && <p className="text-xs text-ink-3">문단이 많아 앞부분 3,000개만 보입니다.</p>}
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-2 text-xs text-ink-2">
+        {changed.length > 0 && <span className="mr-auto">{changed.length}곳 고침</span>}
+        <Button variant="secondary" onClick={onClose}>취소</Button>
+        {lay.canEdit && <Button onClick={save} disabled={busy || !changed.length} data-testid="att-edit-save">{busy && <Loader2 className="animate-spin" />}새 버전으로 저장</Button>}
+      </div>
+    </div>
+  );
+}
+
 // ---------------- 그 밖: 내려받아 고친 뒤 올리기 ----------------
+const NEWER: Record<string, string> = {
+  '한글': "한글 프로그램에서 [다른 이름으로 저장] → 파일 형식 'HWPX'로 저장해 올리면, 다음부터는 워크인에서 글자를 바로 고칠 수 있습니다.",
+  '파워포인트': "파워포인트에서 '.pptx' 로 저장해 올리면, 다음부터는 워크인에서 글자를 바로 고칠 수 있습니다.",
+  '옛 Word(.doc)': "Word 에서 '.docx' 로 저장해 올리면, 다음부터는 워크인에서 바로 고칠 수 있습니다.",
+  '옛 Excel(.xls)': "Excel 에서 '.xlsx' 로 저장해 올리면, 다음부터는 워크인에서 칸을 바로 고칠 수 있습니다.",
+};
 function OtherGuide({ a, onDownload, onUploadNew }: { a: any; onDownload: () => void; onUploadNew: () => void }) {
   const fmt = formatName(String(a.file_name ?? ''));
   return (
     <div className="space-y-3 text-sm" data-testid="att-edit-guide">
       <p>{fmt} 파일은 브라우저에서 바로 고칠 수 없습니다. 아래 순서로 고치면 <b>같은 첨부의 새 버전</b>으로 저장되고, 이전 버전은 그대로 보관됩니다.</p>
+      {NEWER[fmt] && <p className="rounded-input bg-accent-50 px-2.5 py-1.5 text-xs text-accent-800" data-testid="att-edit-newer">{NEWER[fmt]}</p>}
       <ol className="list-decimal space-y-1 pl-5 text-ink-2">
         <li>[내려받기]로 받아 {fmt === '한글' ? '한글 프로그램' : '쓰는 프로그램'}에서 고쳐 저장</li>
         <li>[고친 파일 올리기]로 고친 파일 선택 → v{Number(a.version ?? 1) + 1} 로 저장</li>
