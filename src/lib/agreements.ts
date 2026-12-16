@@ -308,6 +308,21 @@ export async function agreementSummary(u: SessionUser) {
     items: [...attention, ...soon].slice(0, 3).map((x) => ({ id: x.id, title: x.title, counterparty: x.counterparty, state: x.state, left: agreementLeftText(x) })) };
 }
 
+/**
+ * 대표 12/17 '계약 만료 임박을 놓치지 않게': 계약 관리 권한(조회 이상)이 있는 사람의 사이드바 숫자·홈 칸.
+ * 손쓸 것 = 챙길 것(만료·연장 확인·통보 기한 지남) + 만료 임박(알림 기간 안 — 회사 기본 90일 또는 계약별 알림 날짜). 권한이 없으면 null.
+ */
+export async function agreementDue(u: SessionUser) {
+  if ((await menuLevel(u, 'agreements')) === 'none') return null;
+  const { agreements } = await listAgreements(u, { state: 'open' });
+  const attention = agreements.filter((x) => ['renew_check', 'expired', 'notice_passed'].includes(x.state));
+  const soon = agreements.filter((x) => x.state === 'soon');
+  const next = agreements.filter((x) => x.endDate && x.daysLeft !== null && !['renew_check', 'expired'].includes(x.state))
+    .sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0))[0] ?? null;
+  return { attention: attention.length, soon: soon.length, total: agreements.filter((x) => x.state !== 'open_ended').length,
+    next: next ? { id: next.id, title: next.title, endDate: next.endDate!, daysLeft: next.daysLeft!, basisKind: next.basisKind, left: agreementLeftText(next) } : null };
+}
+
 // ---------- 정기 실행: 만료 알림 ----------
 type TickRow = { id: string; tenant: string; title: string; counterparty: string; owner_id: string | null; end_date: string; auto_renew: boolean; notice_days: number | null; alert_days: number[] | null; notify_user_ids: string[];
   notified: Record<string, string>; review_task: boolean; review_task_id: string | null; created_by: string | null };

@@ -24,13 +24,16 @@ const TONE: Record<State, string> = { active: 'bg-slate-100 text-ink-2', soon: '
 const leftText = agreementLeftText; // 남은 날 한 줄 — 홈 카드와 같은 글
 const size = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(b / 1024))}KB`);
 const daysText = (d: number[]) => d.join('·');
+/** 목록 오른쪽 만료일 — 2027.07.31 처럼 짧고 숫자 폭 고정 */
+const fmtEnd = (d: string) => d.slice(0, 10).replace(/-/g, '.');
+const END_TONE: Partial<Record<State, string>> = { renew_check: 'text-red-600', expired: 'text-red-600', notice_passed: 'text-red-600', soon: 'text-amber-700', ended: 'text-ink-3', open_ended: 'text-ink-3' };
 const parseDays = (s: string) => [...new Set(s.split(/[^0-9]+/).map((x) => Number(x)).filter((n) => Number.isInteger(n) && n >= 1 && n <= 365))].sort((a, b) => b - a).slice(0, 6);
 
 export function AgreementsHome() {
   const sess = useSession(); const router = useRouter(); const sp = useSearchParams();
   const canEdit = (sess.menus?.agreements ?? 'none') === 'edit';
-  const [q, setQ] = useState(''); const [tag, setTag] = useState(''); const [state, setState] = useState('open');
-  const qs = useMemo(() => { const p = new URLSearchParams(); if (q.trim()) p.set('q', q.trim()); if (tag) p.set('tag', tag); if (state === 'archived') p.set('archived', '1'); else if (state && state !== 'all') p.set('state', state); return p.toString(); }, [q, tag, state]);
+  const [q, setQ] = useState(''); const [tag, setTag] = useState(''); const [state, setState] = useState(() => { const v = sp.get('state'); return v && ['open', 'attention', 'soon', 'todo', 'ended', 'all'].includes(v) ? v : 'open'; }); // 대표 12/17: 홈·사이드바에서 '챙길 것'·'만료 임박'으로 바로
+  const qs = useMemo(() => { const p = new URLSearchParams(); if (q.trim()) p.set('q', q.trim()); if (tag) p.set('tag', tag); if (state === 'archived') p.set('archived', '1'); else if (state === 'todo') p.set('state', 'open'); else if (state && state !== 'all') p.set('state', state); return p.toString(); }, [q, tag, state]);
   const list = useApi<List>(`/api/agreements${qs ? `?${qs}` : ''}`, [qs]);
   const [open, setOpen] = useState<string | null>(null);
   const [form, setForm] = useState<{ edit: Agr | null } | null>(null);
@@ -38,9 +41,9 @@ export function AgreementsHome() {
   useEffect(() => { const id = sp.get('open'); if (id) setOpen(id); }, [sp]);
   const close = () => { setOpen(null); if (sp.get('open')) router.replace('/agreements'); };
   const c = list.data?.counts;
-  const chips: [string, string, number | undefined][] = [['open', '진행 중', state === 'archived' ? undefined : c?.total], ['attention', '챙길 것', state === 'archived' ? undefined : c?.attention], ['soon', '만료 임박', undefined], ['ended', '종료', state === 'archived' ? undefined : c?.ended], ['all', '모두', undefined],
+  const chips: [string, string, number | undefined][] = [['open', '진행 중', state === 'archived' ? undefined : c?.total], ...(state === 'todo' ? [['todo', '만료 챙기기', undefined] as [string, string, undefined]] : []), ['attention', '챙길 것', state === 'archived' ? undefined : c?.attention], ['soon', '만료 임박', undefined], ['ended', '종료', state === 'archived' ? undefined : c?.ended], ['all', '모두', undefined],
     ...(canEdit ? [['archived', '보관함', undefined] as [string, string, undefined]] : [])]; // D-05(대표 11/23): 보관(숨김)한 계약 — 되살리기 · 대표는 완전 삭제
-  const rows = (list.data?.agreements ?? []).filter((a) => state !== 'attention' || ['expired', 'renew_check', 'notice_passed'].includes(a.state));
+  const rows = (list.data?.agreements ?? []).filter((a) => (state !== 'attention' || ['expired', 'renew_check', 'notice_passed'].includes(a.state)) && (state !== 'todo' || ['expired', 'renew_check', 'notice_passed', 'soon'].includes(a.state))); // todo = 홈 '계약 만료 챙기기'(챙길 것 + 임박)
   return (
     <div className="mx-auto max-w-5xl" data-testid="agreements-page">
       <PageHeader title="계약 관리" icon={FolderClock} sub={`맺은 계약서를 보관하고 만료일을 챙깁니다. 만료 ${daysText(list.data?.alertDays ?? [90, 60, 30, 7])}일 전에 알림이 갑니다.`}
@@ -75,10 +78,15 @@ export function AgreementsHome() {
                 <span className="flex flex-wrap items-center gap-1.5"><b className="truncate font-semibold text-ink">{a.title}</b>
                   {a.autoRenew && <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium text-sky-700">자동 연장</span>}
                   {a.tags.map((t) => <span key={t} className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-ink-2">{t}</span>)}</span>
-                <span className="mt-0.5 block truncate text-xs text-ink-2">{[a.counterparty, a.endDate ? `만료 ${fmtDate(a.endDate)}` : null, a.ownerName ? `담당 ${a.ownerName}` : null, a.amount !== null ? won(a.amount) : null].filter(Boolean).join(' · ')}</span>
+                <span className="mt-0.5 block truncate text-xs text-ink-2">{[a.counterparty, a.ownerName ? `담당 ${a.ownerName}` : null, a.amount !== null ? won(a.amount) : null].filter(Boolean).join(' · ')}</span>
               </span>
               {a.files > 0 && <span className="hidden shrink-0 items-center gap-0.5 text-xs text-ink-3 sm:inline-flex"><Paperclip className="size-3.5" />{a.files}</span>}
-              <span className={cx('shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums', TONE[a.state])} data-testid="agr-left">{leftText(a)}</span>
+              {/* 대표 12/17 '계약서 만료 날짜가 잘 안 보임': 만료일을 오른쪽에 크게 + 남은 날 칩(자동 연장 + 통보 기한이면 통보 마감일도) */}
+              <span className="flex shrink-0 flex-col items-end gap-0.5 text-right" data-testid="agr-end">
+                <span className={cx('text-[15px] font-bold leading-tight tabular-nums', END_TONE[a.state] ?? 'text-ink')}>{a.endDate ? fmtEnd(a.endDate) : '기한 없음'}</span>
+                {a.endDate && a.basisKind === 'notice' && a.basis && <span className={cx('text-[13px] font-bold leading-tight tabular-nums', ['notice_passed', 'soon'].includes(a.state) ? 'text-amber-700' : 'text-ink-2')}>통보 마감 {fmtEnd(a.basis)}</span>}
+                <span className={cx('rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums', TONE[a.state])} data-testid="agr-left">{leftText(a)}</span>
+              </span>
             </button></li>
           ))}
         </ul>

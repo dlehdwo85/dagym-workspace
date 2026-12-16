@@ -80,11 +80,7 @@ export async function homeSummary(u: SessionUser) {
         const s = await (await import('./check/rounds')).checkSummary(u);
         return s.show ? { acting: s.requested, waiting: s.waiting } : null;
       }),
-      safe(async () => {
-        const [r] = await sql<{ end_date: string | null; soon: number }[]>`select min(end_date)::text as end_date, count(*) filter (where end_date <= ${addDays(today, 60)})::int as soon
-          from agreements where tenant = ${t} and deleted_at is null and status = 'active' and end_date >= ${today}`;
-        return r?.end_date ? { earliestDays: daysTo(today, r.end_date), soon: r.soon } : null;
-      }),
+      Promise.resolve(null), // 대표 12/17(GPT 검수 P0): 계약 통계는 계약 관리 권한을 보는 agreementDue(아래 agreement)로만 — 관리자라도 권한 없으면 안 보냄
       spaces.includes('marketing') ? safe(async () => {
         // 광고 운영 화면과 같은 값(adOps.monthSpend — 모든 매체 합계, 월 상한도 이 합계로 지킴) — #1110 로컬 대조 11/22
         const [a] = await sql<{ n: number }[]>`select count(*)::int as n from mkt_ad_accounts where tenant = ${t}`;
@@ -104,6 +100,8 @@ export async function homeSummary(u: SessionUser) {
       approvals: approvals ?? 0, marketing: marketing ? marketing.drafts + marketing.ops : null, marketingSplit: marketing, bids, unread: unread ?? 0,
     },
     review, me: u.id,
+    // 대표 12/17 '계약 만료 임박을 관리 권한 있는 사람 홈에': 계약 관리 권한(조회 이상)이 있으면 대표·관리자가 아니어도
+    agreement: await safe(async () => (await import('./agreements')).agreementDue(u)),
     company, notices: notices ?? [],
   };
 }

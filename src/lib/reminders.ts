@@ -76,6 +76,10 @@ export async function upcomingReminders(u: SessionUser, days = 7, limit = 64): P
   const tasks = await sql<{ id: string; title: string; due_date: string; due_time: string | null; reminder_minutes: number[] | null; alarm: boolean | null; priority: string }[]>`
     select t.id, t.title, to_char(t.due_date,'YYYY-MM-DD') due_date, to_char(t.due_time,'HH24:MI') due_time, t.reminder_minutes, t.alarm, t.priority from tasks t
     where t.deleted_at is null and ${assignedOpenSql(sql, u.id)} and t.status not in ('done','on_hold') and t.due_date between ${today} and ${addDays(today, days + 1)}`; // #475 공동 담당(내 몫 완료 전)도
+  // 대표 12/17 '업무 알림이 너무 많다': 날짜만 있는 업무의 기본 미리 알림(18시 기준)은 같은 날·같은 시각에 한꺼번에 울리므로 날짜마다 1건으로 묶음
+  // (알람·중요(높음·긴급)는 한 건씩 — 서버 정기 실행 jobs.ts 와 같은 규칙)
+  const dflt = new Map<string, { id: string; title: string }[]>();
+  const morning = new Map<string, { id: string; title: string; time: string | null }[]>(); // GPT 검수: 09시 '오늘 마감'도 날짜마다 묶음
   for (const t of tasks) {
     const due = kst(t.due_date, t.due_time ?? '09:00');
     const tAlarm = alarmOn('task', t.alarm, ad, t.priority);
@@ -86,15 +90,28 @@ export async function upcomingReminders(u: SessionUser, days = 7, limit = 64): P
       `${t.due_date === today ? '오늘' : t.due_date} ${t.due_time ?? ''}까지`.trim(), `/tasks/${t.id}`, { ...al, on: tAlarm && m === st.alarmM });
     // 2026-10-15 대표: 날짜만 있는 업무도 기본 1시간 전 — 18시(퇴근) 기준(서버 정기 실행과 같은 키)
     if (!t.due_time && !t.reminder_minutes) {
-      push(`task:${t.id}:${t.due_date}::${st.task}`, kst(t.due_date, '18:00').minus({ minutes: st.task }), `${leftLabel(st.task)} 마감: ${t.title}`, `${t.due_date === today ? '오늘' : t.due_date}까지`, `/tasks/${t.id}`, { ...al, on: tAlarm && st.task === st.alarmM });
+      if (!tAlarm && t.priority !== 'high' && t.priority !== 'urgent' && st.task < 18 * 60) dflt.set(t.due_date, [...(dflt.get(t.due_date) ?? []), { id: t.id, title: t.title }]);
+      else push(`task:${t.id}:${t.due_date}::${st.task}`, kst(t.due_date, '18:00').minus({ minutes: st.task }), `${leftLabel(st.task)} 마감: ${t.title}`, `${t.due_date === today ? '오늘' : t.due_date}까지`, `/tasks/${t.id}`, { ...al, on: tAlarm && st.task === st.alarmM });
       if (tAlarm && st.alarmM !== st.task) push(`task:${t.id}:${t.due_date}::${st.alarmM}`, kst(t.due_date, '18:00').minus({ minutes: st.alarmM }), `${leftLabel(st.alarmM)} 마감: ${t.title}`, `${t.due_date === today ? '오늘' : t.due_date}까지`, `/tasks/${t.id}`, { ...al, on: true });
     }
     // V14 10번(검수 3): 마감 당일에 울리는 시각 알림이 있으면 "오늘 마감"은 생략(하루 1건)
-    if (!ms.some((m) => due.minus({ minutes: m }).toISODate() === t.due_date))
+    if (!ms.some((m) => due.minus({ minutes: m }).toISODate() === t.due_date) && !tAlarm && t.priority !== 'high' && t.priority !== 'urgent')
+      morning.set(t.due_date, [...(morning.get(t.due_date) ?? []), { id: t.id, title: t.title, time: t.due_time }]);
+    else if (!ms.some((m) => due.minus({ minutes: m }).toISODate() === t.due_date))
       push(`today:${t.id}:${t.due_date}`, kst(t.due_date, '09:00'), `오늘 마감: ${t.title}`, t.due_time ? `오늘 ${t.due_time}까지` : '오늘까지 마감입니다', `/tasks/${t.id}`, al);
     // V14 10번: 마감 당일에 울리는 "마감 임박"은 "오늘 마감"과 겹치므로 빼고, 업무별 🔔 를 정했으면 그것만
     const soonAt = kst(t.due_date, t.due_time ?? '23:59').minus({ hours: st.soon });
     if (st.soon > 0 && !t.reminder_minutes && soonAt.toISODate()! < t.due_date) push(`soon:${t.id}:${t.due_date}:${t.due_time ?? ''}`, soonAt, `마감 임박: ${t.title}`, `마감 ${t.due_date}${t.due_time ? ' ' + t.due_time : ''}`, `/tasks/${t.id}`);
+  }
+
+  for (const [d, ts] of morning) {
+    if (ts.length === 1) push(`today:${ts[0].id}:${d}`, kst(d, '09:00'), `오늘 마감: ${ts[0].title}`, ts[0].time ? `오늘 ${ts[0].time}까지` : '오늘까지 마감입니다', `/tasks/${ts[0].id}`, { kind: 'task', entityId: ts[0].id, on: false });
+    else push(`todaygroup:${d}`, kst(d, '09:00'), `오늘 마감 업무 ${ts.length}건`, `${ts.slice(0, 3).map((x) => x.title).join(' · ')}${ts.length > 3 ? ` 외 ${ts.length - 3}건` : ''}`, '/tasks?view=today');
+  }
+  for (const [d, ts] of dflt) {
+    const at = kst(d, '18:00').minus({ minutes: st.task }); const when = `${d === today ? '오늘' : d}까지`;
+    if (ts.length === 1) push(`task:${ts[0].id}:${d}::${st.task}`, at, `${leftLabel(st.task)} 마감: ${ts[0].title}`, when, `/tasks/${ts[0].id}`, { kind: 'task', entityId: ts[0].id, on: false });
+    else push(`taskgroup:${d}:${st.task}`, at, `${leftLabel(st.task)} 마감 업무 ${ts.length}건`, `${ts.slice(0, 3).map((x) => x.title).join(' · ')}${ts.length > 3 ? ` 외 ${ts.length - 3}건` : ''}`, '/tasks?view=today');
   }
 
   // V13 6번: 내가 요청한 업무(담당자가 다른 사람) — 서버 알림과 같은 키(묶음 업무는 묶음 1건)

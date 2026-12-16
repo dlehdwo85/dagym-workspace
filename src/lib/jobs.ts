@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { db } from './db';
-import { notify } from './notifications';
+import { notify, type NotifyInput } from './notifications';
+import type { Sql } from './db';
 import { dispatchPending } from './push';
 import { spawnNextRecurrence } from './tasks';
 import { nextDate, occurrences } from './recurrence';
@@ -11,6 +12,36 @@ import { googleConfigured } from './google/client';
 import { syncAllDue } from './google/sync';
 
 const RECUR_LEAD_DAYS = 7;
+
+/** 묶음 알림 본문: 업무 이름 3개 + 외 n건 (대표 12/17 알림 줄이기) */
+const titlesOf = (ts: { title: string }[]) => `${ts.slice(0, 3).map((t) => t.title).join(' · ')}${ts.length > 3 ? ` 외 ${ts.length - 3}건` : ''}`;
+
+/** 대표 12/17 알림 줄이기(GPT 검수 반영): 그날 이미 보낸 것(개별 키·묶음 meta.taskIds)을 빼고 남은 업무만 —
+ *  2건 이상이면 묶음 1건(키 = 묶인 업무 목록), 1건이면 예전 개별 알림. 묶은 뒤 업무가 바뀌어도 같은 업무를 두 번 보내거나 새 업무를 빠뜨리지 않음 */
+type Bundled = { id: string; title: string };
+type NoteBody = Omit<NotifyInput, 'userIds' | 'dedupeKey'>;
+async function sendBundled<T extends Bundled>(sql: Sql, uid: string, ts: T[], o: { singleKey: (t: T) => string; prefix: string; single: (t: T) => NoteBody; bundle: (rest: T[]) => NoteBody }) {
+  if (!ts.length) return 0;
+  const keys = ts.map(o.singleKey);
+  const sent = await sql<{ dedupe_key: string; ids: string[] | null }[]>`select dedupe_key,
+      case when jsonb_typeof(meta->'taskIds') = 'array' then array(select jsonb_array_elements_text(meta->'taskIds')) end as ids
+    from notifications where user_id = ${uid} and (dedupe_key = any(${keys}) or dedupe_key like ${o.prefix + '%'})`;
+  const done = new Set<string>();
+  for (const r of sent) { const i = keys.indexOf(r.dedupe_key); if (i >= 0) done.add(ts[i].id); for (const x of r.ids ?? []) done.add(x); }
+  const rest = ts.filter((t) => !done.has(t.id));
+  if (!rest.length) return 0;
+  if (rest.length === 1) return (await notify(sql, { userIds: [uid], dedupeKey: o.singleKey(rest[0]), ...o.single(rest[0]) })).length;
+  const b = o.bundle(rest);
+  const h = createHash('sha1').update(rest.map((t) => t.id).sort().join(',')).digest('hex').slice(0, 16);
+  return (await notify(sql, { userIds: [uid], dedupeKey: `${o.prefix}${h}`, ...b, meta: { ...(b.meta ?? {}), bundle: rest.length, taskIds: rest.map((t) => t.id) } })).length;
+}
+
+/** GPT 2차 검수: 묶음으로 이미 보낸 업무는 뒤에 중요도·알람을 바꿔도 그날 개별로 다시 보내지 않음 */
+async function bundledIds(sql: Sql, uid: string, prefix: string) {
+  const rows = await sql<{ ids: string[] | null }[]>`select case when jsonb_typeof(meta->'taskIds') = 'array' then array(select jsonb_array_elements_text(meta->'taskIds')) end as ids
+    from notifications where user_id = ${uid} and dedupe_key like ${prefix + '%'}`;
+  return new Set(rows.flatMap((r) => r.ids ?? []));
+}
 
 async function dueNotifications() {
   const sql = db();
@@ -46,18 +77,24 @@ async function dueNotifications() {
   const now = new Date();
   const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', hour: 'numeric', hour12: false }).format(now));
   const today = todaySeoul(now);
-  let over: { id: string; title: string; assignee_id: string | null; requested_by: string | null; created_by: string; due_date: string; days: number }[] = [];
+  let over: { id: string; title: string; assignee_id: string | null; requested_by: string | null; created_by: string; due_date: string; days: number; priority: string }[] = [];
   let dueToday: { id: string; title: string; assignee_id: string; due_time: string | null; pdone?: boolean }[] = [];
   if (hour >= Number(process.env.DUE_DIGEST_HOUR ?? 9)) {
     over = await sql`
-      select t.id, t.title, t.assignee_id, t.requested_by, t.created_by, t.due_date, (${today}::date - t.due_date)::int as days from tasks t
+      select t.id, t.title, t.assignee_id, t.requested_by, t.created_by, t.due_date, (${today}::date - t.due_date)::int as days, t.priority from tasks t
       -- 2026-10-15 대표: 기한 초과는 첫날(마감 다음 날) 1번만 — 그 뒤는 홈 "지연" 목록으로
       where t.deleted_at is null and t.status not in ('done','on_hold') and t.due_date is not null and t.due_date = ${today}::date - 1`;
     const coOver = await coMap(sql, over.map((t) => t.id));
-    for (const t of over) {
-      n += (await notify(sql, { userIds: [t.assignee_id, ...(coOver.get(t.id) ?? []), t.requested_by ?? t.created_by], type: 'overdue', title: `기한 지남: ${t.title}`,
-        body: `마감일 ${t.due_date} · ${t.days}일 지났습니다`, link: `/tasks/${t.id}`, entityType: 'task', entityId: t.id,
-        dedupeKey: `overdue:${t.id}:${today}`, push: false, meta: { kind: 'due' } })).length;
+    // 대표 12/17 '업무 알림이 너무 많다': 받는 사람마다 하루 1건으로 묶음(그날 1건뿐이면 예전처럼 그 업무 알림)
+    const overBy = new Map<string, (typeof over)[number][]>();
+    for (const t of over) for (const uid of new Set([t.assignee_id, ...(coOver.get(t.id) ?? []), t.requested_by ?? t.created_by].filter((x): x is string => !!x))) overBy.set(uid, [...(overBy.get(uid) ?? []), t]);
+    // 높음·긴급 업무는 묶지 않고 한 건씩(GPT 검수 P1)
+    for (const [uid, all] of overBy) {
+      const single = (t: (typeof over)[number]): NoteBody => ({ type: 'overdue', title: `기한 지남: ${t.title}`, body: `마감일 ${t.due_date} · ${t.days}일 지났습니다`, link: `/tasks/${t.id}`, entityType: 'task', entityId: t.id, push: false, meta: { kind: 'due' } });
+      const was = await bundledIds(sql, uid, `overdue_all:${today}:`);
+      for (const t of all.filter((x) => important(x.priority) && !was.has(x.id))) n += (await notify(sql, { userIds: [uid], dedupeKey: `overdue:${t.id}:${today}`, ...single(t) })).length;
+      n += await sendBundled(sql, uid, all.filter((x) => !important(x.priority)), { singleKey: (t) => `overdue:${t.id}:${today}`, prefix: `overdue_all:${today}:`, single,
+        bundle: (ts) => ({ type: 'overdue', title: `기한 지난 업무 ${ts.length}건`, body: titlesOf(ts), link: '/tasks?view=overdue', push: false, meta: { kind: 'due' } }) });
     }
     dueToday = await sql`
       select t.id, t.title, t.assignee_id, to_char(t.due_time,'HH24:MI') due_time, t.alarm, t.priority, t.assignee_done_at is not null as pdone from tasks t join users u on u.id = t.assignee_id
@@ -67,17 +104,26 @@ async function dueNotifications() {
         and not exists (select 1 from unnest(coalesce(t.reminder_minutes, case when t.due_time is not null then array[coalesce(s.task_reminder_minutes, 60)] else array[]::int[] end)) r(m)
           where ((t.due_date + coalesce(t.due_time, time '09:00')) - make_interval(mins => r.m))::date = t.due_date)`;
     const coToday = await coMap(sql, dueToday.map((t) => t.id));
+    // 대표 12/17: 알람(전체 화면)·높음·긴급 업무는 따로, 나머지 '오늘 마감'은 사람마다 묶음(아직 안 보낸 것 1건뿐이면 예전 그대로)
+    const todayBy = new Map<string, (typeof dueToday)[number][]>();
     for (const t of dueToday) for (const uid of who(t, coToday)) {
       const tt = { ...(t as any), assignee_id: uid };
-      n += (await notify(sql, { userIds: [uid], type: 'due_soon', title: `오늘 마감: ${t.title}`,
-        body: t.due_time ? `오늘 ${t.due_time}까지` : '오늘까지 마감입니다', link: `/tasks/${t.id}`, entityType: 'task', entityId: t.id,
-        dedupeKey: `due_today:${t.id}:${today}`, push: !!alarmMeta(tt).alarm, meta: { kind: 'due', ...alarmMeta(tt) } })).length;
+      if (alarmMeta(tt).alarm || important((t as any).priority)) {
+        if ((await bundledIds(sql, uid, `due_today_all:${today}:`)).has(t.id)) continue;
+        n += (await notify(sql, { userIds: [uid], type: 'due_soon', title: `오늘 마감: ${t.title}`,
+          body: t.due_time ? `오늘 ${t.due_time}까지` : '오늘까지 마감입니다', link: `/tasks/${t.id}`, entityType: 'task', entityId: t.id,
+          dedupeKey: `due_today:${t.id}:${today}`, push: !!alarmMeta(tt).alarm, meta: { kind: 'due', ...alarmMeta(tt) } })).length; // 푸시는 알람만(휴대폰 로컬 알림과 겹치지 않게 — 예전 그대로)
+      } else todayBy.set(uid, [...(todayBy.get(uid) ?? []), t]);
     }
+    for (const [uid, ts] of todayBy) n += await sendBundled(sql, uid, ts, { singleKey: (t) => `due_today:${t.id}:${today}`, prefix: `due_today_all:${today}:`,
+      single: (t) => ({ type: 'due_soon', title: `오늘 마감: ${t.title}`, body: t.due_time ? `오늘 ${t.due_time}까지` : '오늘까지 마감입니다', link: `/tasks/${t.id}`, entityType: 'task', entityId: t.id, push: false, meta: { kind: 'due' } }),
+      bundle: (rest) => ({ type: 'due_soon', title: `오늘 마감 업무 ${rest.length}건`, body: titlesOf(rest), link: '/tasks?view=today', push: false, meta: { kind: 'due' } }) });
   }
   // V8 8번 미리 알림: 시간 있는 업무는 업무별 알림(최대 3개) 또는 각자 기본값(60분 전), 날짜만 있는 업무는 업무별 알림을 정했을 때만(당일 09시 기준)
   // 정기 실행 사이에 지나간 알림도 마감 전이면 보낸다(분 단위 정확도는 정기 실행 주기에 따름 — NEXT_ACTION 참고)
-  const hourLeft = await sql<{ id: string; title: string; assignee_id: string; due_date: string; due_time: string | null; m: number; priority: string; alarm: boolean | null; alarm_m: number; pdone: boolean }[]>`
-    select t.id, t.title, t.assignee_id, to_char(t.due_date,'YYYY-MM-DD') due_date, to_char(t.due_time,'HH24:MI') due_time, r.m, t.priority, t.alarm, coalesce(s.alarm_minutes, 10) as alarm_m, t.assignee_done_at is not null as pdone
+  const hourLeft = await sql<{ id: string; title: string; assignee_id: string; due_date: string; due_time: string | null; m: number; priority: string; alarm: boolean | null; alarm_m: number; pdone: boolean; dflt: boolean }[]>`
+    select t.id, t.title, t.assignee_id, to_char(t.due_date,'YYYY-MM-DD') due_date, to_char(t.due_time,'HH24:MI') due_time, r.m, t.priority, t.alarm, coalesce(s.alarm_minutes, 10) as alarm_m, t.assignee_done_at is not null as pdone,
+      (t.due_time is null and t.reminder_minutes is null) as dflt
     from tasks t join users u on u.id = t.assignee_id left join user_settings s on s.user_id = t.assignee_id
     -- #420: 알람이 켜진 업무는 'N분 전'(alarm_minutes) 시점을 알림 시각에 더한다(그 시점만 전체 화면 알람)
     cross join lateral unnest(array_cat(coalesce(t.reminder_minutes, array[coalesce(s.task_reminder_minutes, 60)]),
@@ -87,8 +133,27 @@ async function dueNotifications() {
     where t.deleted_at is null and t.status not in ('done','on_hold') and u.status = 'active' and t.due_date is not null
       and b.at > now() and b.at - make_interval(mins => r.m) <= now()`;
   const coLeft = await coMap(sql, hourLeft.map((t) => t.id));
+  // 대표 12/17: 날짜만 있는 업무의 기본 미리 알림(18시 기준 n분 전 — 같은 시각에 한꺼번에 울림)은 사람·날짜·시점마다 1건으로 묶음.
+  // 시각을 정한 업무·업무별 🔔·알람·중요(높음·긴급)는 지금처럼 한 건씩
+  const leftOf = (m: number) => (m >= 1440 ? `${Math.round(m / 1440)}일 뒤` : m >= 60 ? `${Math.round(m / 60)}시간 뒤` : m > 0 ? `${m}분 뒤` : '지금');
+  // GPT 검수: 알람을 켠 업무는 시점과 상관없이 묶지 않음 · 마감 당일에 울리는 것만 묶음(하루 이상 앞선 알림은 한 건씩 — 묶음은 '오늘' 목록으로 열림)
+  const groupBy = new Map<string, { uid: string; m: number; date: string; ts: (typeof hourLeft)[number][] }>();
   for (const t of hourLeft) for (const uid of who(t, coLeft)) {
-    const left = t.m >= 1440 ? `${Math.round(t.m / 1440)}일 뒤` : t.m >= 60 ? `${Math.round(t.m / 60)}시간 뒤` : t.m > 0 ? `${t.m}분 뒤` : '지금';
+    if (!t.dflt || important(t.priority) || alarmOn('task', t.alarm, adOf(uid), t.priority) || t.m >= 18 * 60) continue;
+    const k = `${uid}|${t.m}|${t.due_date}`; const g = groupBy.get(k) ?? { uid, m: t.m, date: t.due_date, ts: [] }; g.ts.push(t); groupBy.set(k, g);
+  }
+  const grouped = new Set<string>();
+  for (const g of groupBy.values()) {
+    // 1건이어도 sendBundled 로 — 앞서 묶음으로 보낸 업무를 개별로 다시 보내지 않게
+    for (const t of g.ts) grouped.add(`${g.uid}|${t.id}|${g.m}`);
+    n += await sendBundled(sql, g.uid, g.ts, { singleKey: (t) => `due_rem:${t.id}:${t.due_date}::${t.m}`, prefix: `due_rem_all:${g.date}:${g.m}:`,
+      single: (t) => ({ type: 'due_soon', title: `${leftOf(t.m)} 마감: ${t.title}`, body: `${t.due_date === today ? '오늘' : t.due_date}까지`, link: `/tasks/${t.id}`, entityType: 'task', entityId: t.id, push: false, meta: { kind: 'due' } }),
+      bundle: (rest) => ({ type: 'due_soon', title: `${leftOf(g.m)} 마감 업무 ${rest.length}건`, body: titlesOf(rest), link: '/tasks?view=today', push: false, meta: { kind: 'due' } }) });
+  }
+  for (const t of hourLeft) for (const uid of who(t, coLeft)) {
+    if (grouped.has(`${uid}|${t.id}|${t.m}`)) continue;
+    if (!t.due_time && (await bundledIds(sql, uid, `due_rem_all:${t.due_date}:${t.m}:`)).has(t.id)) continue;
+    const left = leftOf(t.m);
     const tt = { ...t, assignee_id: uid };
     n += (await notify(sql, { userIds: [uid], type: 'due_soon', title: `${left} 마감: ${t.title}`,
       body: `${t.due_date === today ? '오늘' : t.due_date} ${t.due_time ?? ''}까지`.trim(), link: `/tasks/${t.id}`, entityType: 'task', entityId: t.id,
