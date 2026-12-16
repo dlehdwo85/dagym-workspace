@@ -2274,7 +2274,8 @@ describe('V13 자료실 자동 정리·중복·폴더 권한 (가짜 Anthropic)'
 });
 
 describe('V13 6번 마감 알림을 요청자에게도', () => {
-  const notes = (uid, id) => sql`select title, body, link from notifications where user_id = ${uid} and entity_id = ${id} and type = 'due_soon' order by id`;
+  // 대표 12/17: 같은 사람의 '오늘 마감'이 여러 건이면 1건으로 묶음(meta.taskIds) — 묶음 알림도 그 업무 알림으로 셈
+  const notes = (uid, id) => sql`select title, body, link from notifications where user_id = ${uid} and (entity_id = ${id} or meta->'taskIds' ? ${id}) and type = 'due_soon' order by id`;
   test('요청자에게 담당자 이름·상태와 함께, 반복 실행해도 1번 · 요청자 = 담당자면 1건 · 완료·보류는 안 보냄', async () => {
     // 2026-10-15 대표: 요청자 마감 사본은 기본 꺼짐 — 켠 사람만(설정 > 알림)
     for (const c of [ctx.owner, ctx.managerA.client]) {
@@ -2290,7 +2291,7 @@ describe('V13 6번 마감 알림을 요청자에게도', () => {
     const mine = await notes(ctx.managerA.id, t);
     assert.equal(mine.filter((n) => n.title === '[요청] 오늘 마감: V13-6 오늘 마감').length, 1, '하루 1번');
     assert.match(mine[0].body, /담당 이직원 · 시작 전|담당 이직원 · /);
-    assert.ok((await notes(ctx.staffA.id, t)).some((n) => n.title === '오늘 마감: V13-6 오늘 마감'), '담당자는 그대로');
+    assert.ok((await notes(ctx.staffA.id, t)).some((n) => n.title === '오늘 마감: V13-6 오늘 마감' || /^오늘 마감 업무 \d+건$/.test(n.title)), '담당자는 그대로(여러 건이면 묶음)');
     const s = await notes(ctx.managerA.id, self);
     assert.ok(s.length >= 1 && !s.some((n) => n.title.startsWith('[요청]')), '요청자 = 담당자면 담당자 알림만(중복 없음)');
     assert.equal(s.filter((n) => n.title.startsWith('오늘 마감')).length, 1);

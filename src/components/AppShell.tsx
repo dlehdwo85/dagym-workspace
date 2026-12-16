@@ -571,12 +571,12 @@ export function AppShell({ session, children }: { session: Sess; children: React
               <div className="pt-3" data-testid="nav-admin">
                 <div className="my-2 border-t border-line" />
                 {!collapsed && <button onClick={() => setAdminOpen((v) => { writePref('wos_nav_admin', v ? '0' : '1'); return !v; })} aria-expanded={adminOpen}
-                  className="flex w-full items-center gap-1 px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:text-slate-700">관리<ChevronDown className={cx('size-3 transition-transform', !adminOpen && '-rotate-90')} /></button>}
+                  className="flex w-full items-center gap-1 px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:text-slate-700">관리<ChevronDown className={cx('size-3 transition-transform', !adminOpen && '-rotate-90')} />{!adminOpen && adminGroups.reduce((n, g) => n + g.items.reduce((m, x) => m + menuBadge(x.href), 0), 0) > 0 && <span className="ml-auto rounded-full bg-red-500 px-1.5 text-[10px] font-semibold leading-4 text-white tabular-nums" data-testid="nav-admin-badge">{adminGroups.reduce((n, g) => n + g.items.reduce((m, x) => m + menuBadge(x.href), 0), 0)}</span>}</button>}
                 {/* #185: 관리 소분류(사람·조직 / 계약·매출 / 회사 설정) */}
                 {(adminOpen || collapsed) && adminGroups.map((g) => (
                   <div key={g.key} data-testid="nav-admin-group" data-group={g.key}>
                     <div className={cx('px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold text-slate-400', collapsed && 'sr-only')}>{g.label}</div>
-                    {g.items.map((n) => navLink(n))}
+                    {g.items.map((n) => navRow(n))}{/* 대표 12/17: 관리 메뉴도 숫자(계약 관리 = 손쓸 계약 수) */}
                   </div>
                 ))}
               </div>

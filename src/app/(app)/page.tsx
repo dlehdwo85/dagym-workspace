@@ -50,6 +50,8 @@ type Summary = {
     agreement: { earliestDays: number; soon: number } | null;
     ads: { spend: number; cap: number | null } | null;
   };
+  /** 대표 12/17: 계약 관리 권한이 있으면(아니면 null) — 손쓸 계약(챙길 것·만료 임박)과 가장 가까운 만료 */
+  agreement?: null | { attention: number; soon: number; total: number; next: null | { id: string; title: string; endDate: string; daysLeft: number; basisKind: 'notice' | 'end' | null; left: string } };
   notices: { id: string; title: string; important: boolean; read: boolean; at: string }[];
   review: null | { count: number; items: { id: string; title: string; requested_by: string | null; requested_by_name: string | null; mine?: boolean }[] }; me: string;
 };
@@ -206,7 +208,7 @@ export default function Dashboard() {
   const shown = allRows ? list : list.slice(0, 7); // 대표 시안: 7줄 — 넘으면 [외 n건 더 보기]
   const listLoading = !myOpen.data || !week7.data;
 
-  const td = data?.todo; const c = data?.company;
+  const td = data?.todo; const c = data?.company; const agr = data?.agreement ?? null;
   const cells = td ? [
     td.overdue > 0 && { k: 'overdue', label: '기한 지남', value: td.overdue, sub: td.overdueOldestDays ? `최대 ${td.overdueOldestDays}일 지남` : '내 업무', href: `/tasks?view=overdue&assigneeId=${user.id}`, tone: 'red' as const },
     !!data?.review?.count && { k: 'review', label: '검토 대기', value: data.review.count, sub: '완료 확인', href: '/tasks?view=review', tone: 'amber' as const },
@@ -217,12 +219,18 @@ export default function Dashboard() {
     !!td.marketing && { k: 'marketing', label: '마케팅 승인', value: td.marketing, sub: td.marketingSplit ? `시안 ${td.marketingSplit.drafts} · 운영 ${td.marketingSplit.ops}` : '승인할 것', href: '/s/marketing/approvals' },
     !!td.bids && { k: 'bids', label: '새 입찰 공고', value: td.bids, sub: '오늘 아침 메일', href: '/s/sales/hub?tab=bids&bt=today' },
     td.unread > 0 && { k: 'unread', label: '안 읽은 메시지', value: td.unread, sub: '메시지', href: '/messages' },
+    // 대표 12/17: 손쓸 계약(챙길 것·만료 임박)이 있으면 '오늘 처리할 것' 줄에 — 계약 관리 권한이 있는 사람만
+    agr && agr.attention + agr.soon > 0 && { k: 'agreements', label: '계약 만료 챙기기', value: agr.attention + agr.soon,
+      sub: agr.attention ? `챙길 것 ${agr.attention}${agr.soon ? ` · 임박 ${agr.soon}` : ''}` : agr.next ? `${agr.next.left} · ${agr.next.title}` : `만료 임박 ${agr.soon}`,
+      href: agr.attention && agr.soon ? '/agreements?state=todo' : agr.attention ? '/agreements?state=attention' : '/agreements?state=soon', tone: agr.attention || (agr.next && agr.next.daysLeft <= 30) ? 'red' as const : 'amber' as const },
   ].filter(Boolean) as CellProps[] : [];
   const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
   const companyCells = c ? [
     c.sales && { k: 'sales', label: '영업 · 이번 주 입찰 마감', value: `${c.sales.dueThisWeek}건`, sub: c.sales.earliestDays !== null ? `가장 빠른 마감 D-${c.sales.earliestDays}` : '이번 주 마감 없음', href: '/s/sales/hub?tab=bids' },
     c.branch && { k: 'branch', label: '지점 보고 · 이번 주 제출', value: `${c.branch.submitted}/${c.branch.total}`, sub: c.branch.total > c.branch.submitted ? `미제출 ${c.branch.total - c.branch.submitted}곳 · ${md(c.branch.day)}(금) 마감` : `모두 제출 · ${md(c.branch.day)}(금)`, href: '/branch-reports', tone: c.branch.total > c.branch.submitted ? 'amber' as const : undefined },
-    (c.check || c.agreement) && { k: 'check', label: '점검 · 계약', value: c.check ? `조치 중 ${c.check.acting}` : c.agreement ? `D-${c.agreement.earliestDays}` : '-', sub: c.agreement ? `계약 만료 가장 빠른 D-${c.agreement.earliestDays}` : '만료 예정 계약 없음', href: c.check ? '/check' : '/agreements' },
+    c.check && { k: 'check', label: '점검', value: `조치 중 ${c.check.acting}`, sub: c.check.waiting ? `확인 대기 ${c.check.waiting}` : '보완 요청 처리', href: '/check' },
+    // 대표 12/17: 계약은 점검과 따로 — 손쓸 계약이 없을 때도 가장 가까운 만료일을 보이게(있으면 위 '오늘 처리할 것' 줄에)
+    agr?.next && agr.attention + agr.soon === 0 && { k: 'agreement', label: '계약 · 다음 만료', value: agr.next.basisKind === 'notice' ? `통보 D-${agr.next.daysLeft}` : `D-${agr.next.daysLeft}`, sub: `${agr.next.title} · ${md(agr.next.endDate)}`, href: `/agreements?open=${agr.next.id}` },
     c.ads && { k: 'ads', label: '이번 달 광고비(전체 매체)', value: won(c.ads.spend), sub: c.ads.cap ? `월 상한 ${won(c.ads.cap)}` : '월 상한 없음', href: '/s/marketing/ad-ops', tone: c.ads.cap && c.ads.spend > c.ads.cap * 0.9 ? 'amber' as const : undefined },
   ].filter(Boolean) as CellProps[] : [];
 

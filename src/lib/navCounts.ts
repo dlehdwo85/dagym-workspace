@@ -35,6 +35,10 @@ export async function navCounts(sql: Sql, u: SessionUser, opt: { spaces?: string
   const approvalsTodo = opt.approvalsTodo ?? (await (await import('./approvalForms')).todoCount(sql, u).catch(() => 0));
   // 결재 = 내가 결재할 것(결재 결과 등 알림은 알림 종에서 — 숫자에 넣지 않음)
   if (approvalsTodo > 0) counts['/approvals'] = approvalsTodo; else delete counts['/approvals'];
+  // 대표 12/17 '계약 만료 임박 알람이 사이드바에 안 보임': 계약 관리 = 손쓸 계약 수(챙길 것 + 만료 임박) — 계약 관리 권한이 있는 사람만.
+  // 만료 알림(안 읽음) 수가 아니라 계약 수로 셈(알림을 읽어도 손쓸 때까지 남음)
+  const agr = await (await import('./agreements')).agreementDue(u).catch(() => null);
+  if (agr && agr.attention + agr.soon > 0) counts['/agreements'] = agr.attention + agr.soon; else delete counts['/agreements'];
   const spaces = opt.spaces ?? (await (await import('./spaces')).userSpaces(u, sql).catch(() => ['work']));
   let mk: { drafts: number; ops: number } | null = null;
   if (spaces.includes('marketing')) {
@@ -53,6 +57,7 @@ export async function navCounts(sql: Sql, u: SessionUser, opt: { spaces?: string
     if (DOT_AREAS.has(a)) why[a] = `${notif(a) || '확인할 것 있음'} — 설정 경고·정보 알림이라 숫자 대신 점(공간 숫자에 넣지 않음)`;
     else if (a === HUB_AREA) why[a] = join(hubUnseen ? `안 본 오늘 공고 ${hubUnseen}건(오늘 아침 공고 알림을 아직 안 엶 — '오늘 새 공고'를 열면 0)` : '', notif(a, dg.length));
     else if (a === '/approvals') why[a] = join(`내가 결재할 것 ${approvalsTodo}건`, notif(a) ? `결재 화면 ${notif(a)}은 숫자에 넣지 않음(알림 종에서 확인)` : '');
+    else if (a === '/agreements' && agr) why[a] = join(agr.attention ? `챙길 것 ${agr.attention}건(만료·연장 확인·통보 기한 지남)` : '', agr.soon ? `만료 임박 ${agr.soon}건` : '');
     else if (a === '/s/marketing/approvals' && mk) why[a] = join(`승인할 것 ${mk.drafts + mk.ops}건(승인 대기 시안 ${mk.drafts} · 운영 승인 ${mk.ops})`, apprNotifs ? `승인 요청 알림 ${apprNotifs}건은 이 숫자로 셈(다른 메뉴에 따로 세지 않음)` : '');
     else why[a] = `${notif(a)}(이 화면으로 가는 알림 — 열어 보면 줄어듦)`;
   }
