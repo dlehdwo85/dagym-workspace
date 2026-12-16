@@ -91,5 +91,11 @@ export async function loadAttachment(u: SessionUser, id: string, need: 'view' | 
   const [a] = await db()`select * from attachments where id = ${id} and deleted_at is null`;
   if (!a) throw notFound('첨부가 없습니다');
   const t = await assertAttachTarget(u, a.task_id, a.event_id, need === 'edit' ? 'view' : 'view');
+  // 대표 12/17(Codex PR 리뷰): 자료실 인사 자료를 붙인 첨부는 업무를 볼 수 있어도 인사 권한(보기 이상)이 있어야 엶·내려받음(권한을 거두면 바로 막힘)
+  if (a.storage_key && a.created_by !== u.id) {
+    const [hr] = await db()`select 1 from library_files where storage_key = ${a.storage_key} and deleted_at is null and source <> 'task_attach'
+      and (source = 'contract' or folder = '인사' or folder like '인사/%') and tenant = ${tenantOf(u)} limit 1`;
+    if (hr && !(await (await import('./library')).canSeeHrFiles(u))) throw notFound('첨부가 없습니다');
+  }
   return { a, perms: t.perms };
 }

@@ -128,6 +128,9 @@ async function listFiles(sql: Sql, tenant: string, opts: Row['opts']): Promise<L
     where a.deleted_at is null and a.kind = 'file' and a.upload_status = 'ready' and a.storage_key is not null
       and ((t.id is not null and o.tenant = ${tenant} and not o.is_demo and not coalesce(tt.isolated, false)) or (e.id is not null and c.tenant = ${tenant} and not coalesce(et.isolated, false)))
     order by a.created_at, a.id`;
+  // 대표 12/17(Codex PR 리뷰): 인사 자료를 업무·일정에 붙인 첨부도 인사 권한이 없으면 뺌
+  const hrKeys = opts?.hr ? new Set<string>() : new Set((await sql<{ storage_key: string }[]>`select storage_key from library_files where tenant = ${tenant} and storage_key is not null
+    and source <> 'task_attach' and (source = 'contract' or folder = '인사' or folder like '인사/%')`).map((r) => r.storage_key));
   const { zipSeg } = await import('./zip');
   const used = new Map<string, number>();
   const uniq = (p: string) => {
@@ -147,6 +150,7 @@ async function listFiles(sql: Sql, tenant: string, opts: Row['opts']): Promise<L
     out.push({ k: f.storage_key, p: uniq(['파일', ...top, ...segs, zipSeg(f.file_name)].join('/')), s, kind: f.scope === 'team' ? '팀 자료실' : '자료실', where: f.folder || '(맨 위)', title: f.title ?? '', name: f.file_name, by: f.by, at: f.at, big: s > READ_GUARD_MAX });
   }
   for (const a of att) {
+    if (hrKeys.has(a.storage_key)) continue;
     const isTask = !!a.task_id;
     const holder = isTask ? `${zipSeg(a.task_title ?? '업무', 60)} ~${a.task_id!.slice(0, 8)}` : `${zipSeg(a.event_title ?? '일정', 60)} ~${a.event_id!.slice(0, 8)}`;
     const s = Number(a.size_bytes) || 0;
@@ -257,6 +261,7 @@ async function buildPart(sql: Sql, row: Row) {
       const csvs: { file: string; data: Buffer }[] = [];
       const roleCase = caseOf('u.role', (await termsOf(row.tenant, sql).catch(() => termsFor(row.tenant))).role);
       for (const a0 of AREAS) {
+        if (a0.file === '계약.csv' && !row.opts?.hr) continue; // 대표 12/17(Codex PR 리뷰): 전자계약 본문은 인사 권한이 있는 사람이 만든 내보내기에만
         const a = { ...a0, sql: a0.sql.replace(ROLE_CASE, roleCase) };
         const r = await areaCsv(sql, row.tenant, a).catch(async (e) => { await logError(`companyExport:${a.file}`, e, { tenant: row.tenant }); return null; });
         if (!r) continue; // 표가 없는 오래된 DB 등 — 빼고 계속(목록에 없음)

@@ -673,6 +673,7 @@ export async function updateLibraryFile(u: SessionUser, id: string, i: z.infer<t
   else await assertManageFile(u, f);
   if (f.created_by !== u.id && f.scope === 'company') await requireFolder(u, f.folder, 'edit');
   const folder = i.folder !== undefined ? cleanFolder(i.folder) : f.folder;
+  if (folder !== f.folder) await requireHrPathEdit(u, f.folder ?? '', folder ?? ''); // 대표 12/17(Codex PR 리뷰): 파일 하나·여러 개 옮기기도 '인사' 폴더 안팎이면 인사 쓰기
   // 292차 [옮기기: 회사 전체 / 팀 / 내 파일] — 업무 첨부·업무 공간 밖 파일은 회사 전체 그대로, 내 파일로는 올린 사람만
   let scope: Scope = f.scope ?? 'company'; let teamId: string | null = f.team_id ?? null;
   if (i.scope && (i.scope !== scope || (i.scope === 'team' && i.teamId && i.teamId !== teamId))) {
@@ -773,7 +774,8 @@ export async function attachLibraryToTask(u: SessionUser, fileId: string, taskId
   if (f.effective_security === 'confidential') await assertConfidentialAudience(taskId); // V14 15번
   if (isHrFile(f)) { // 대표 12/17: 인사 자료는 업무를 보는 모든 사람이 인사 권한이 있어야
     const [t] = await sql<any[]>`select assignee_id, requested_by, created_by from tasks where id = ${taskId}`;
-    const collab = (await sql<{ user_id: string }[]>`select user_id from task_collaborators where task_id = ${taskId}`).map((r) => r.user_id); // 조회 실패면 첨부도 실패(검사를 건너뛰지 않게)
+    const collab = (await sql<{ user_id: string }[]>`select user_id from task_collaborators where task_id = ${taskId}
+      union select user_id from task_assignees where task_id = ${taskId}`).map((r) => r.user_id); // 공동 담당 포함 · 조회 실패면 첨부도 실패(검사를 건너뛰지 않게). 그 밖에 업무를 보는 사람은 첨부를 열 때 다시 막음(attachments.loadAttachment)
     for (const id of new Set([t?.assignee_id, t?.requested_by, t?.created_by, ...collab].filter(Boolean) as string[]))
       if (!(await userSeesHr(id))) throw forbidden('인사 자료 — 이 업무에 인사 권한이 없는 사람이 있어 붙일 수 없습니다');
   }

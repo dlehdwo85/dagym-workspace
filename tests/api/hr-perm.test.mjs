@@ -45,6 +45,12 @@ test('인사 권한: 사용자 관리와 따로 주고, 전자계약·근로 계
   const tk = await ctx.owner.ok('POST', '/api/tasks', { title: '[인사] 첨부 시험', assigneeId: ctx.staffB.id, orgUnitId: ctx.hq, approvalRequired: false });
   const taskId = tk.id ?? tk.task?.id;
   assert.equal((await ctx.owner.req('POST', `/api/library/${lf.id}/attach`, { taskId })).status, 403, '인사 권한 없는 담당자 업무에는 못 붙임');
+  // 공동 담당자(인사 권한 없음)가 있는 업무에도 못 붙임 · 인사 권한자만 있는 업무에 붙인 첨부도 권한 없는 사람은 못 엶
+  const tk2 = await ctx.owner.ok('POST', '/api/tasks', { title: '[인사] 첨부 시험2', assigneeId: ctx.ownerId, orgUnitId: ctx.hq, approvalRequired: false });
+  const t2 = tk2.id ?? tk2.task?.id;
+  const att = await ctx.owner.ok('POST', `/api/library/${lf.id}/attach`, { taskId: t2 });
+  const attId = att.id ?? att.attachment?.id;
+  if (attId) assert.notEqual((await ctx.staffB.client.req('GET', `/api/attachments/${attId}/download?json=1`)).status, 200, '인사 권한 없는 사람은 인사 첨부를 못 내려받음');
   // ③ 인사 보기만으로는 인사 전용 표시를 못 바꿈(무시) · 쓰기면 바꿈
   const plain = (await ctx.owner.ok('POST', '/api/agreements', { kind: 'lease', title: '[인사] 임대차 시험' })).id;
   await ctx.staffA.client.ok('PATCH', `/api/agreements/${plain}`, { hrOnly: true });
