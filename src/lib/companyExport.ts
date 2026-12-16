@@ -120,8 +120,9 @@ async function listFiles(sql: Sql, tenant: string, opts: Row['opts']): Promise<L
     where f.tenant = ${tenant} and f.deleted_at is null and f.upload_status = 'ready' and f.storage_key is not null and f.scope in ('company', 'team') and not coalesce(tm.isolated, false)
     order by f.created_at, f.id`;
   const att = await sql<{ hr: boolean; storage_key: string; file_name: string; size_bytes: number | null; by: string | null; at: string | null; task_id: string | null; task_title: string | null; event_title: string | null; event_id: string | null }[]>`
-    select exists (select 1 from attachment_versions v where v.attachment_id = a.id and v.storage_key in (select hf.storage_key from library_files hf where hf.tenant = ${tenant}
-        and hf.source <> 'task_attach' and (hf.source = 'contract' or hf.folder = '인사' or hf.folder like '인사/%'))) as hr,
+    select exists (select 1 from library_files hf where hf.tenant = ${tenant} and hf.source <> 'task_attach' and (hf.source = 'contract' or hf.folder = '인사' or hf.folder like '인사/%')
+        and hf.storage_key in (select v.storage_key from attachment_versions v where v.attachment_id in (a.id, a.pdf_of)
+          union select pa.storage_key from attachments pa where pa.id = a.pdf_of)) as hr,
       a.storage_key, a.file_name, a.size_bytes::float8 as size_bytes, us.name as by, to_char(a.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') as at,
       a.task_id::text, t.title as task_title, case when e.is_private then '비공개 일정' else e.title end as event_title, a.event_id::text
     from attachments a left join users us on us.id = a.created_by

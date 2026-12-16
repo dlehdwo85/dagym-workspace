@@ -87,17 +87,25 @@ export async function createAttachment(u: SessionUser, i: z.infer<typeof attachm
   return { id: a.id, upload: await uploadTargetFor(key, mime, i.size) }; // #109: 20MB 넘으면 조각 업로드
 }
 
+/** 이 첨부가 자료실 인사 자료에서 왔는가 — 지금 파일·지난 판(원본 포함)·PDF 로 바꾼 것의 원본 첨부(pdf_of)와 그 판까지(Codex PR 리뷰 12/17) */
+export async function attachFromHr(tenant: string, a: { id: string; pdf_of?: string | null }) {
+  const [hr] = await db()`with src as (select ${a.id}::uuid as id union select pdf_of from attachments where id = ${a.id} and pdf_of is not null),
+      k as (select storage_key from attachments where id in (select id from src) and storage_key is not null
+        union select v.storage_key from attachment_versions v where v.attachment_id in (select id from src))
+    select 1 from library_files where tenant = ${tenant} and deleted_at is null and source <> 'task_attach'
+      and (source = 'contract' or folder = '인사' or folder like '인사/%') and storage_key in (select storage_key from k) limit 1`;
+  return !!hr;
+}
+/** 인사 권한 없는 사람에게 막아야 하는 첨부인가(메일 보내기·공유 링크도 같은 기준) */
+export async function hrAttachBlocked(u: SessionUser, a: { id: string; pdf_of?: string | null }) {
+  if (!(await attachFromHr(tenantOf(u), a))) return false;
+  return !(await (await import('./library')).canSeeHrFiles(u));
+}
 export async function loadAttachment(u: SessionUser, id: string, need: 'view' | 'edit' = 'view') {
   const [a] = await db()`select * from attachments where id = ${id} and deleted_at is null`;
   if (!a) throw notFound('첨부가 없습니다');
   const t = await assertAttachTarget(u, a.task_id, a.event_id, need === 'edit' ? 'view' : 'view');
-  // 대표 12/17(Codex PR 리뷰): 자료실 인사 자료를 붙인 첨부는 업무를 볼 수 있어도 인사 권한(보기 이상)이 있어야 엶·내려받음(권한을 거두면 바로 막힘)
-  if (a.storage_key && a.created_by !== u.id) {
-    // 고쳐 저장하면 storage_key 가 새 att/… 로 바뀌므로 지난 판(원본 포함)의 key 도 함께 봄(Codex PR 리뷰)
-    const [hr] = await db()`select 1 from library_files where deleted_at is null and source <> 'task_attach'
-      and (storage_key = ${a.storage_key} or storage_key in (select v.storage_key from attachment_versions v where v.attachment_id = ${a.id}))
-      and (source = 'contract' or folder = '인사' or folder like '인사/%') and tenant = ${tenantOf(u)} limit 1`;
-    if (hr && !(await (await import('./library')).canSeeHrFiles(u))) throw notFound('첨부가 없습니다');
-  }
+  // 대표 12/17(Codex PR 리뷰): 자료실 인사 자료에서 온 첨부는 업무를 볼 수 있어도 인사 권한(보기 이상)이 있어야 엶·내려받음(권한을 거두면 바로 막힘)
+  if (await hrAttachBlocked(u, a as { id: string; pdf_of?: string | null })) throw notFound('첨부가 없습니다');
   return { a, perms: t.perms };
 }

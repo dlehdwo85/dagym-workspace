@@ -104,4 +104,9 @@ test('인사 자료를 붙인 첨부를 고쳐 저장한 뒤(새 판)에도 인�
     values (${taskId}, 'file', '평가표.pdf', 'application/pdf', 10, 'ready', ${'att/2026-12/hr-ver/평가표.pdf'}, ${ctx.ownerId}) returning id`;
   await sql`insert into attachment_versions (attachment_id, version, storage_key, file_name, mime_type, size_bytes, kind, created_by) values (${a.id}, 1, ${lf.storage_key}, '평가표.pdf', 'application/pdf', 10, 'original', ${ctx.ownerId})`;
   assert.equal((await ctx.staffB.client.req('GET', `/api/attachments/${a.id}/download?json=1`)).status, 404, '원본 판이 인사 자료면 막힘');
+  // PDF 로 바꾼 첨부(pdf_of)도 · 공유 링크 만들기도 같은 기준
+  const [pdf] = await sql`insert into attachments (task_id, kind, file_name, mime_type, size_bytes, upload_status, storage_key, created_by, pdf_of)
+    values (${taskId}, 'file', '평가표.pdf', 'application/pdf', 10, 'ready', ${'att/2026-12/hr-ver/평가표-변환.pdf'}, ${ctx.ownerId}, ${a.id}) returning id`;
+  assert.equal((await ctx.staffB.client.req('GET', `/api/attachments/${pdf.id}/download?json=1`)).status, 404, 'PDF 로 바꾼 것도 막힘');
+  assert.notEqual((await ctx.staffB.client.req('POST', '/api/mail/share', { taskId, attachmentIds: [a.id] })).status, 200, '공유 링크도 못 만듦');
 });
