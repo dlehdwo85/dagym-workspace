@@ -130,13 +130,7 @@ export async function hrMoveOk(u: SessionUser, ...folders: string[]) {
 }
 /** 별칭 없는 library_files 조건(정리·재분류 목록용) */
 const hrPlainSql = (sql: Sql, u: SessionUser, ok: boolean) => (ok ? sql`true` : sql`((created_by = ${u.id} or not (source = 'contract' or folder = '인사' or folder like '인사/%'))
-  and (source not in ('doc', 'task_attach') or not exists (select 1 from attachments xa where (xa.doc_id = library_files.id
-    or (library_files.source = 'task_attach' and xa.task_id = library_files.task_id and xa.storage_key = library_files.storage_key)) and ${hrAttachExists(sql, u)})))`);
-/** 첨부 xa 가 자료실 인사 자료에서 왔는가(attachments.attachFromHr 와 같은 기준 — 지운 자료 포함, 고친 판·PDF 원본까지) */
-const hrAttachExists = (sql: Sql, u: SessionUser) => sql`exists (select 1 from library_files hf where hf.tenant = ${tenantOf(u)} and hf.source <> 'task_attach'
-  and (hf.source = 'contract' or hf.folder = '인사' or hf.folder like '인사/%')
-  and hf.storage_key in (select xb.storage_key from attachments xb where (xb.id = xa.id or xb.id = xa.pdf_of) and xb.storage_key is not null
-    union select xv.storage_key from attachment_versions xv where xv.attachment_id = xa.id or xv.attachment_id = xa.pdf_of))`;
+  and not lib_from_hr_attach(${tenantOf(u)}, library_files.id, library_files.source, library_files.storage_key))`); // 인사 첨부에서 만든 편집 문서·등록 사본도(DB 함수 334)
 /** 인사 자료를 업무에 붙이려면 그 업무에 관계된 모든 사람이 인사 권한(보기 이상)이 있어야 함 */
 export async function userSeesHr(userId: string) {
   const [r] = await db()<any[]>`select id, email, name, role, status, tenant, is_demo as "isDemo" from users where id = ${userId}`;
@@ -145,8 +139,7 @@ export async function userSeesHr(userId: string) {
 }
 // Codex PR 리뷰 12/17: 인사 첨부를 '열어서 편집'으로 바꾼 문서(source doc)·자료실에 등록한 첨부 사본(source task_attach)도 목록·검색에서 숨김
 const hrFileSql = (sql: Sql, u: SessionUser, ok: boolean) => (ok ? sql`true` : sql`((f.created_by = ${u.id} or not (f.source = 'contract' or f.folder = '인사' or f.folder like '인사/%'))
-  and (f.source not in ('doc', 'task_attach') or not exists (select 1 from attachments xa where (xa.doc_id = f.id
-    or (f.source = 'task_attach' and xa.task_id = f.task_id and xa.storage_key = f.storage_key)) and ${hrAttachExists(sql, u)})))`);
+  and not lib_from_hr_attach(${tenantOf(u)}, f.id, f.source, f.storage_key))`);
 export type SecCtx = { folders: { folder: string; security: Security }[]; internal: boolean; confidential: boolean; confEdit: boolean };
 /** 사람의 등급 열람 권한 + 회사의 폴더 등급 (서버 강제 — AI 도구도 이 검사를 거친다) */
 export async function secCtx(u: SessionUser): Promise<SecCtx> {
@@ -787,7 +780,7 @@ export async function attachLibraryToTask(u: SessionUser, fileId: string, taskId
   await assertAttachTarget(u, taskId, null);
   const sql = db();
   if (f.effective_security === 'confidential') await assertConfidentialAudience(taskId); // V14 15번
-  if (isHrFile(f)) { // 대표 12/17: 인사 자료는 업무를 보는 모든 사람이 인사 권한이 있어야
+  if (isHrFile(f) || (await (await import('./attachments')).libFromHrAttach(tenantOf(u), f))) { // 대표 12/17: 인사 자료(인사 첨부에서 만든 사본 포함)는 업무를 보는 모든 사람이 인사 권한이 있어야
     const [t] = await sql<any[]>`select assignee_id, requested_by, created_by from tasks where id = ${taskId}`;
     const collab = (await sql<{ user_id: string }[]>`select user_id from task_collaborators where task_id = ${taskId}
       union select user_id from task_assignees where task_id = ${taskId}`).map((r) => r.user_id); // 공동 담당 포함 · 조회 실패면 첨부도 실패(검사를 건너뛰지 않게). 그 밖에 업무를 보는 사람은 첨부를 열 때 다시 막음(attachments.loadAttachment)

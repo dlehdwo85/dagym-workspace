@@ -132,4 +132,10 @@ test('인사 자료를 붙인 첨부를 고쳐 저장한 뒤(새 판)에도 인�
     values (${src.tenant}, 'work', '업무 첨부/2026-12', '평가표 변환본', '평가표.pdf', 'application/pdf', 10, ${'att/2026-12/hr-ver/평가표-변환.pdf'}, ${ctx.ownerId}, 'task_attach', 'ready', 'internal', ${taskId}) returning id`;
   assert.equal((await ctx.staffB.client.req('GET', `/api/library/${reg.id}`)).status, 404, '등록 사본도 막힘');
   assert.equal((await ctx.owner.req('GET', `/api/library/${reg.id}`)).status, 200, '인사 권한 있는 대표는 열림');
+  // Codex PR 리뷰 12/17: 그 등록 사본을 다른 업무에 다시 붙인 첨부도 막힘(같은 파일을 따라 원본 확인 — DB 함수 334)
+  const [re] = await sql`insert into attachments (task_id, kind, file_name, mime_type, size_bytes, upload_status, storage_key, created_by, source)
+    values (${taskId}, 'file', '평가표.pdf', 'application/pdf', 10, 'ready', ${'att/2026-12/hr-ver/평가표-변환.pdf'}, ${ctx.ownerId}, 'library') returning id`;
+  assert.equal((await ctx.staffB.client.req('GET', `/api/attachments/${re.id}/download?json=1`)).status, 404, '다시 붙인 사본도 막힘');
+  // 인사 권한 없는 사람이 있는 업무에는 그 등록 사본을 붙일 수 없음
+  assert.equal((await ctx.owner.req('POST', `/api/library/${reg.id}/attach`, { taskId })).status, 403, '인사 권한 없는 담당자가 있으면 못 붙임');
 });

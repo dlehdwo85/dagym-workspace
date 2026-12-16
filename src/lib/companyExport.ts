@@ -113,16 +113,14 @@ async function listFiles(sql: Sql, tenant: string, opts: Row['opts']): Promise<L
   const folders = await sql<{ folder: string; security: 'public' | 'internal' | 'confidential' }[]>`select folder, security from library_folder_security where tenant = ${tenant}`;
   const ctx = { folders, internal: !!opts?.internal, confidential: !!opts?.confidential, confEdit: false };
   const { isHrFile } = await import('./library');
-  const lib = await sql<{ storage_key: string; source: string | null; folder: string; security: 'public' | 'internal' | 'confidential'; title: string | null; file_name: string; size_bytes: number | null; by: string | null; at: string | null; scope: string; team: string | null }[]>`
-    select f.storage_key, f.source, coalesce(f.folder, '') as folder, coalesce(f.security, 'public') as security, f.title, f.file_name, f.size_bytes::float8 as size_bytes, us.name as by,
+  const lib = await sql<{ hr: boolean; storage_key: string; source: string | null; folder: string; security: 'public' | 'internal' | 'confidential'; title: string | null; file_name: string; size_bytes: number | null; by: string | null; at: string | null; scope: string; team: string | null }[]>`
+    select lib_from_hr_attach(${tenant}, f.id, f.source, f.storage_key) as hr, f.storage_key, f.source, coalesce(f.folder, '') as folder, coalesce(f.security, 'public') as security, f.title, f.file_name, f.size_bytes::float8 as size_bytes, us.name as by,
       to_char(f.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') as at, f.scope, tm.name as team
     from library_files f left join users us on us.id = f.created_by left join teams tm on tm.id = f.team_id
     where f.tenant = ${tenant} and f.deleted_at is null and f.upload_status = 'ready' and f.storage_key is not null and f.scope in ('company', 'team') and not coalesce(tm.isolated, false)
     order by f.created_at, f.id`;
   const att = await sql<{ hr: boolean; storage_key: string; file_name: string; size_bytes: number | null; by: string | null; at: string | null; task_id: string | null; task_title: string | null; event_title: string | null; event_id: string | null }[]>`
-    select exists (select 1 from library_files hf where hf.tenant = ${tenant} and hf.source <> 'task_attach' and (hf.source = 'contract' or hf.folder = '인사' or hf.folder like '인사/%')
-        and hf.storage_key in (select v.storage_key from attachment_versions v where v.attachment_id in (a.id, a.pdf_of)
-          union select pa.storage_key from attachments pa where pa.id = a.pdf_of)) as hr,
+    select attach_from_hr(${tenant}, a.id) as hr,
       a.storage_key, a.file_name, a.size_bytes::float8 as size_bytes, us.name as by, to_char(a.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') as at,
       a.task_id::text, t.title as task_title, case when e.is_private then '비공개 일정' else e.title end as event_title, a.event_id::text
     from attachments a left join users us on us.id = a.created_by
@@ -146,7 +144,7 @@ async function listFiles(sql: Sql, tenant: string, opts: Row['opts']): Promise<L
     const sec = effSec(ctx, { folder: f.folder, security: f.security });
     if (sec === 'internal' && !ctx.internal) continue;
     if (sec === 'confidential' && !ctx.confidential) continue;
-    if (!opts?.hr && isHrFile({ folder: f.folder, source: f.source })) continue; // 대표 12/17: 인사 자료는 요청한 사람이 인사 권한이 있을 때만
+    if (!opts?.hr && (isHrFile({ folder: f.folder, source: f.source }) || f.hr)) continue; // 대표 12/17: 인사 자료(인사 첨부에서 만든 사본 포함)는 요청한 사람이 인사 권한이 있을 때만
     const segs = f.folder.split('/').map((x) => x.trim()).filter(Boolean).map((x) => zipSeg(x, 80));
     const top = f.scope === 'team' ? ['팀 자료실', zipSeg(f.team ?? '팀', 60)] : ['자료실'];
     const s = Number(f.size_bytes) || 0;

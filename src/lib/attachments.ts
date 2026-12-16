@@ -87,23 +87,15 @@ export async function createAttachment(u: SessionUser, i: z.infer<typeof attachm
   return { id: a.id, upload: await uploadTargetFor(key, mime, i.size) }; // #109: 20MB 넘으면 조각 업로드
 }
 
-/** 이 첨부가 자료실 인사 자료에서 왔는가 — 지금 파일·지난 판(원본 포함)·PDF 로 바꾼 것의 원본 첨부(pdf_of)와 그 판까지(Codex PR 리뷰 12/17)
- *  원본 자료를 지워도(휴지통) 남은 사본이 풀리지 않게 지운 자료도 봄 */
-export async function attachFromHr(tenant: string, a: { id: string; pdf_of?: string | null }) {
-  const [hr] = await db()`with src as (select ${a.id}::uuid as id union select pdf_of from attachments where id = ${a.id} and pdf_of is not null),
-      k as (select storage_key from attachments where id in (select id from src) and storage_key is not null
-        union select v.storage_key from attachment_versions v where v.attachment_id in (select id from src))
-    select 1 from library_files where tenant = ${tenant} and source <> 'task_attach'
-      and (source = 'contract' or folder = '인사' or folder like '인사/%') and storage_key in (select storage_key from k) limit 1`;
-  return !!hr;
+/** 이 첨부가 자료실 인사 자료에서 왔는가 — 판정은 DB 함수 attach_from_hr(334) 한 곳: 고친 판·PDF 원본·같은 파일을 다시 붙인 첨부까지 따라감, 지운 원본도 봄 */
+export async function attachFromHr(tenant: string, a: { id: string }) {
+  const [r] = await db()<{ hr: boolean }[]>`select attach_from_hr(${tenant}, ${a.id}::uuid) as hr`;
+  return !!r?.hr;
 }
-/** 인사 권한 없는 사람에게 막아야 하는 첨부인가(메일 보내기·공유 링크도 같은 기준) */
-/** 자료실 행이 인사 첨부에서 왔는가 — '열어서 편집'으로 바꾼 워크인 문서(doc_id)·자료실에 등록한 첨부 사본(같은 업무·같은 파일)(Codex PR 리뷰 12/17) */
-export async function libFromHrAttach(tenant: string, f: { id: string; source?: string | null; task_id?: string | null; storage_key?: string | null }) {
-  const rows = await db()<{ id: string; pdf_of: string | null }[]>`select id, pdf_of from attachments where doc_id = ${f.id}
-    ${f.source === 'task_attach' && f.task_id && f.storage_key ? db()`or (task_id = ${f.task_id} and storage_key = ${f.storage_key})` : db()``}`;
-  for (const a of rows) if (await attachFromHr(tenant, a)) return true;
-  return false;
+/** 자료실 행이 인사 첨부에서 왔는가 — 편집 문서(doc_id)·자료실에 등록한 첨부 사본(같은 파일). 판정은 DB 함수 lib_from_hr_attach(334) */
+export async function libFromHrAttach(tenant: string, f: { id: string; source?: string | null; storage_key?: string | null }) {
+  const [r] = await db()<{ hr: boolean }[]>`select lib_from_hr_attach(${tenant}, ${f.id}::uuid, ${f.source ?? null}, ${f.storage_key ?? null}) as hr`;
+  return !!r?.hr;
 }
 export async function hrAttachBlocked(u: SessionUser, a: { id: string; pdf_of?: string | null }) {
   if (!(await attachFromHr(tenantOf(u), a))) return false;
