@@ -37,7 +37,7 @@ export function Ops() {
   }
   async function draftBudget() {
     if (!data) return; setBusy(true);
-    try { const r = await api<{ source: string }>('/api/marketing/ops/budget', { body: { month: data.month } }); toast.ok(r.source === 'ai' ? 'AI 예산 계획 초안 — 승인 대기' : '기본 배분 초안(AI 없이) — 승인 대기'); reload(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+    try { const r = await api<{ source: string }>('/api/marketing/ops/budget', { body: { month: data.month } }); toast.ok(r.source === 'ai' ? 'AI 예산 계획 초안 — 승인 대기' : '기본 배분 초안 — 승인 대기'); reload(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
   // #98 ④ 잔여: 주간 운영 제안 카드 지금 만들기(월요일 자동과 같은 내용, 6일 안 이미 있으면 그 카드)
   async function weekly() {
@@ -166,7 +166,7 @@ export function BudgetCard({ b, month, canEdit, busy, onDraft, onChange, ownerTo
         <h2 className="text-base font-bold">{mk(month)} 광고 예산 계획</h2>
         {b && <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-semibold', sc)} data-testid="budget-status">{sl}</span>}
         {b && (b.version ?? 1) > 1 && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[12px] font-semibold text-amber-800" data-testid="budget-version">v{b.version} 반려 반영</span>}
-        {b && <span className="text-[12px] text-ink-3">{b.source === 'ai' ? 'AI 초안' : b.source === 'template' ? '기본 배분(AI 없이)' : '직접 고침'}{b.total_source ? ` · 총액 기준 ${TOTAL_SRC[b.total_source] ?? b.total_source}` : ''}{b.approved_by_name ? ` · ${b.approved_by_name} 승인 ${b.approved_at ? fmtDateTime(b.approved_at) : ''}` : ''}</span>}
+        {b && <span className="text-[12px] text-ink-3">{b.source === 'ai' ? 'AI 초안' : b.source === 'template' ? '기본 배분' : '직접 고침'}{b.total_source ? ` · 총액 기준 ${TOTAL_SRC[b.total_source] ?? b.total_source}` : ''}{b.approved_by_name ? ` · ${b.approved_by_name} 승인 ${b.approved_at ? fmtDateTime(b.approved_at) : ''}` : ''}</span>}
         {canEdit && <span className="ml-auto flex flex-wrap gap-1.5">
           {b?.status === 'pending' && !edit && <Button size="sm" onClick={() => { if (!confirm(`총 ${won(b.total)} 계획을 승인하고 연결된 네이버 캠페인 하루 예산을 바꿀까요?`)) return; act({ action: 'approve' }, '승인 — 연결된 네이버 캠페인 하루 예산을 맞췄습니다'); }} disabled={w || !b.total} title={!b.total ? '예산이 0원이면 집행할 수 없습니다 — [고치기]로 금액을 넣어 주세요' : undefined} data-testid="budget-approve">승인·집행</Button>}
           {b?.status === 'pending' && (!edit ? <Button size="sm" variant="secondary" onClick={() => { setPlan(Object.fromEntries(b.plan.map((p) => [p.provider, String(p.monthly)]))); setBplan(Object.fromEntries((b.brand_plan ?? []).map((x) => [x.brandId, String(x.monthly)]))); setEdit(true); }} data-testid="budget-edit">고치기</Button>

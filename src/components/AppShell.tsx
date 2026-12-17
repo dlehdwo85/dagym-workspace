@@ -686,12 +686,12 @@ export function AppShell({ session, children }: { session: Sess; children: React
           {/* 대표(10/19): 휴대폰 상단 공간 메뉴 칩 줄은 없앰 — 하단 탭 + 더보기 › 공간 메뉴로(하단 탭과 겹치고 깔끔하지 않음) */}
           <PushRehome appHost={session.features.appHost} />{/* 198차 주소 분리: app. 에서 브라우저 알림 다시 켜기 안내(스위치 켰을 때만) */}
           <AlarmBar items={alarms} onChange={(id) => { setAlarms((a) => a.filter((x) => x.id !== id)); window.dispatchEvent(new Event('wos-refresh')); }} />
-          <main className="mx-auto max-w-7xl p-3 sm:p-6 sm:pb-24">{atSpaceHome && (homeSum > 0 || homeDots.length > 0) && <div data-testid="space-badge-line"
+          <main className="mx-auto max-w-7xl p-3 sm:p-6 sm:pb-24">{/* 12/18 대표 '어지러운 정리'(12/16 정리 표·GPT 화면 검수): '공간 전환 칸의 n 숫자 = …' 설명 줄은 뺌(숫자 뜻은 공간 칸 숫자에 마우스를 올리면) — 확인할 것이 있을 때만 한 줄 */}{atSpaceHome && homeDots.length > 0 && <div data-testid="space-badge-line"
             className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border px-3 py-2 text-xs text-ink-2" style={{ borderColor: sm.border, background: sm.soft }}>
-            {homeSum > 0 && <SpaceBadge sp={space} n={homeSum} label={`${sm.short} 메뉴 숫자 합`} className="min-w-[22px] px-1.5 text-xs leading-[22px]" />}
-            <span className="min-w-0 flex-1">{homeSum > 0 && <><b className="text-ink">공간 전환 칸의 {sm.short} 숫자 {homeSum}</b> = {homeParts.map((p, k) => <span key={p.href}>{k > 0 && ' + '}<Link href={p.href} prefetch={false} title={p.why} className="font-medium underline-offset-2 hover:underline" data-testid="space-badge-part">{p.label} {p.n}</Link></span>)}</>}
+            
+            <span className="min-w-0 flex-1">
               {/* #264 B2: 고객 화면에 내부 설명('숫자에 넣지 않음') 대신 한 문장 + 바로 가기 */}
-              {homeDots.length > 0 && <span data-testid="space-badge-dots">{homeSum > 0 ? ' · ' : ''}<span className="mr-1 inline-block size-2 rounded-full bg-red-500 align-middle" aria-hidden />{homeDots.join('·')}에서 확인할 것이 있습니다 <Link href={homeDotItems[0].href} prefetch={false} className="font-medium text-accent underline-offset-2 hover:underline" data-testid="space-badge-dots-go">확인하기 ›</Link></span>}</span></div>}
+              {homeDots.length > 0 && <span data-testid="space-badge-dots"><span className="mr-1 inline-block size-2 rounded-full bg-red-500 align-middle" aria-hidden />{homeDots.join('·')}에서 확인할 것이 있습니다 <Link href={homeDotItems[0].href} prefetch={false} className="font-medium text-accent underline-offset-2 hover:underline" data-testid="space-badge-dots-go">확인하기 ›</Link></span>}</span></div>}
             {pageAlarms > 0 && pageArea && <PageAlarms area={pageArea} n={pageAlarms} onRead={(u) => { setUnread(u); setAreas((a) => ({ ...a, [pageArea]: 0 })); pollRef.current(); }} />}
             {children}</main>{/* 점검 ⑧: PC 오른쪽 아래 떠 있는 메신저·AI 버튼이 마지막 줄을 가리지 않게 */}
         </div>

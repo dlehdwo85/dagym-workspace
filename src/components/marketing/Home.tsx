@@ -137,7 +137,7 @@ function Kpi({ label, value, unit, sub, href, testid }: { label: string; value: 
     <Link href={href} className="block rounded-card border border-line bg-white p-4 shadow-card transition-colors hover:border-slate-300" data-testid="mkt-kpi" data-kpi={testid}>
       <div className="text-sm text-ink-2">{label}</div>
       <div className="mt-1 text-2xl font-bold tabular-nums text-ink">{value}{unit && <span className="ml-1 text-base font-semibold text-ink-3">{unit}</span>}</div>
-      <div className="mt-1 truncate text-[13px] text-ink-3" title={sub}>{sub}</div>
+      <div className="mt-1 line-clamp-2 text-[13px] text-ink-3" title={sub}>{sub}</div>
     </Link>
   );
 }

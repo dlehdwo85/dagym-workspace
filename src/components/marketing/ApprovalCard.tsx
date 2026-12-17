@@ -194,7 +194,7 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
         <ModeChip mode={c.mode} />
         <StatusChip s={c.status} />
         {auditing && <span className="rounded-full border border-brand-200 bg-brand-50 px-2 py-0.5 text-[12px] font-medium text-brand-800" data-testid="approval-auditing" title="표지·장·본문 사진이 글과 맞는지 AI 가 대조하는 중 — 끝나면 승인할 시안에 올라옵니다">AI 사진·글 대조 중</span>}
-        {!auditing && c.audit_skipped && <span className="rounded-full border border-line bg-slate-50 px-2 py-0.5 text-[12px] text-ink-2" data-testid="approval-audit-skipped" title={`AI 사진·글 대조를 건너뜀 — ${c.audit_skipped}`}>AI 대조 건너뜀 · {c.audit_skipped.startsWith('영상') ? '영상' : c.audit_skipped.startsWith('사진 없음') ? '사진 없음' : c.audit_skipped.split(/[—(]/)[0].trim().slice(0, 12)}</span>}
+        {/* 12/18 정리: 'AI 대조 건너뜀' 칩은 화면에서 뺌(이유는 c.audit_skipped 기록에만) */}
         {!auditing && c.audit_ok && <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[12px] text-emerald-800" data-testid="approval-audit-ok" title="표지·장·본문 사진이 글과 맞는지 AI 가 대조해 통과한 판">AI 대조 통과</span>}
         {late && <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[12px] font-medium text-red-800" data-testid="approval-late-chip">게시일 지남</span>}
         <span className="text-[12px] text-ink-3">v{c.current_version}</span>

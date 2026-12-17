@@ -111,7 +111,7 @@ export async function feedSignals(tenant: string): Promise<{ key: string; level:
     if (!bad) continue;
     const pct = (x: number) => `${Math.round(x * 100)}%`;
     out.push({ key: `feed_tone:${b.brandId ?? 'none'}`, level: 'warn', title: `피드 톤 불일치 — ${b.name} 최근 ${b.n}장 (일관성 ${b.score}점)`,
-      detail: `밝기 ±${b.sd.brightness} · 채도 ±${pct(b.sd.saturation)} · 색온도 ±${b.sd.warmth}${outs.length ? ` · 튀는 장: ${outs.map((o) => o.title).join(', ').slice(0, 150)}` : ''}`,
+      detail: `최근 사진의 밝기·채도·색감이 서로 달라 피드가 고르지 않습니다${outs.length ? ` · 튀는 장: ${outs.map((o) => o.title).join(', ').slice(0, 150)}` : ''}`,
       action: `${outs.length ? '튀는 시안을' : '최근 시안을'} 브랜드 톤(밝기 ${b.mean.brightness}·채도 ${pct(b.mean.saturation)})에 맞춰 다시 만들거나 색 보정한 뒤 재게시 검토 — 다음 제작 의뢰에 '톤 유지' 지시`, link: '/s/marketing/ops#feed' });
   }
   return out;
