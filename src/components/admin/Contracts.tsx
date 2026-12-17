@@ -113,7 +113,7 @@ export function SendContractModal({ preset, onClose, onSent }: { preset?: Contra
 
 export function ContractsTab({ onSend }: { onSend?: () => void }) {
   const { menus } = useSession();
-  const canEdit = (menus?.admin_users ?? 'none') === 'edit';
+  const canEdit = (menus?.hr ?? 'none') === 'edit'; // 대표 12/17: 인사 권한
   const list = useApi<{ contracts: any[] }>('/api/contracts');
   const [open, setOpen] = useState<string | null>(null);
   const [send, setSend] = useState(false);

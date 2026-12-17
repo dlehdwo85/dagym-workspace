@@ -23,11 +23,11 @@ const dday = (d: string | null) => { if (!d) return ''; const n = Math.ceil((new
 const day = (d: string) => new Date(d).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' });
 
 export default function ContractsPage() {
-  const { user } = useSession();
+  const { menus } = useSession();
   const [bucket, setBucket] = useState('all');
   const [creating, setCreating] = useState(false);
-  // #216(대표 12/05): 직원 입사 서류(근로계약서·비밀유지서약서 서식)는 사용자 관리 탭에서 여기로 — 대표·관리자만(예전과 같은 사람)
-  const hrOk = user.role === 'owner' || user.role === 'admin';
+  // #216(대표 12/05): 직원 입사 서류(근로계약서·비밀유지서약서 서식)는 사용자 관리 탭에서 여기로 · 대표 12/17: '인사' 권한이 있는 사람(대표·관리자 기본)
+  const hrOk = (menus?.hr ?? 'none') !== 'none';
   const [view, setViewState] = useState<'all' | 'hr'>('all');
   useEffect(() => { if (hrOk && new URLSearchParams(window.location.search).get('view') === 'hr') setViewState('hr'); }, [hrOk]);
   const setView = (v: 'all' | 'hr') => { setViewState(v); try { const u = new URL(window.location.href); if (v === 'hr') u.searchParams.set('view', 'hr'); else u.searchParams.delete('view'); window.history.replaceState(window.history.state, '', u.toString()); } catch {} };

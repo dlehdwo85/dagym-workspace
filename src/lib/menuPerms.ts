@@ -13,7 +13,10 @@ export const MENUS = {
   team_reports: { label: '주간 보고(모아보기)', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
   revenue: { label: '매출', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'none', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
   admin_users: { label: '사용자 관리', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
-  ops: { label: '운영 상태(조직·감사·공휴일·결재선)', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
+  // 대표 12/17 '인사에 접근 가능한 권한을 부여하는 체계': 근로계약·전자계약(입사 서류)·인사 전용 계약·자료실 '인사' 폴더·전자계약 완료본.
+  //   보기 = 열람 / 쓰기 = 전자계약 보내기·근로 계약 등록·인사 전용 켜고 끄기. 마이그레이션 332 가 기존 '사용자 관리' 설정을 복사해 시작(바뀐 사람 0)
+  hr: { label: '인사(근로계약·전자계약·인사 폴더)', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
+  ops: { label: '조직·공휴일·결재선 설정', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
   // V36 3: 회사 정보·디자인을 운영 상태에서 분리(운영 상태는 기본 회사 전용이라 다른 회사는 못 들어가던 문제)
   company: { label: '회사 정보·디자인', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
   usage: { label: '사용량·요금제', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
@@ -22,24 +25,24 @@ export const MENUS = {
   //   삭제(delete) = 올리기 + 파일·빈 폴더 지우기. 저장 값(edit·delete)은 그대로 두고 이름만 바꿈
   library: { label: '자료실', levels: ['none', 'view', 'edit', 'delete'], defaults: { owner: 'delete', admin: 'delete', dept_lead: 'edit', site_manager: 'edit', staff: 'edit' } },
   // #221: 자료 정리 = 폴더 만들기·이름 바꾸기·옮기기(폴더·파일)·새 문서·자료 정보 고치기·AI 정리 확인 — 기본 대표·본사 관리자만(대표 '관리자급 이상, 그 권한은 별도로')
-  library_manage: { label: '자료실: 자료 정리(폴더 만들기·옮기기·이름 바꾸기·새 문서)', levels: ['none', 'use'], defaults: { owner: 'use', admin: 'use', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
+  library_manage: { label: '자료 정리(폴더 만들기·옮기기·이름 바꾸기·새 문서)', levels: ['none', 'use'], defaults: { owner: 'use', admin: 'use', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
   // V14 15번 보안 등급: 내부 자료(기본 전 직원) · 기밀 자료(기본 대표만, 편집 = 등급 내리기·확인·열람 기록)
-  library_internal: { label: '자료실: 내부 자료 열람', levels: ['none', 'view'], defaults: { owner: 'view', admin: 'view', dept_lead: 'view', site_manager: 'view', staff: 'view' } },
+  library_internal: { label: '내부 자료 보기', levels: ['none', 'view'], defaults: { owner: 'view', admin: 'view', dept_lead: 'view', site_manager: 'view', staff: 'view' } },
   confidential: { label: '기밀 자료 열람', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'view', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
   assistant: { label: 'AI 비서', levels: ['none', 'use'], defaults: { owner: 'use', admin: 'use', dept_lead: 'use', site_manager: 'use', staff: 'use' } },
   // V14 6번: 회사 AI 사용 내역(누가·언제·무슨 질문·비용) 조회 / 편집(삭제·보관 기간·한도) — 기본 대표만
   ai_logs: { label: 'AI 사용 내역', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'none', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
   // V14 8번 팀 업무: 자기 팀(팀원은 이 단계, 팀장은 조회 이상이면 편집까지) / 다른 팀 업무
-  team_tasks: { label: '팀 업무(자기 팀)', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'view', site_manager: 'view', staff: 'view' } },
+  team_tasks: { label: '우리 팀 업무', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'view', site_manager: 'view', staff: 'view' } },
   team_tasks_all: { label: '팀 업무 보기(다른 팀 전체)', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
   // V14 1번 담당자 재배정: 아무 업무나 / 요청자는 자기가 요청한 업무만 / 담당자 본인의 넘기기(요청자 승인)
-  reassign: { label: '업무 담당자 재배정', levels: ['none', 'use'], defaults: { owner: 'use', admin: 'use', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
-  reassign_requester: { label: '요청자는 자기 업무 재배정 가능', levels: ['none', 'use'], defaults: { owner: 'use', admin: 'use', dept_lead: 'use', site_manager: 'use', staff: 'use' } },
-  reassign_handoff: { label: '담당자가 다른 사람에게 넘기기(요청자 승인)', levels: ['none', 'use'], defaults: { owner: 'use', admin: 'none', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
+  reassign: { label: '담당자 바꾸기(모든 업무)', levels: ['none', 'use'], defaults: { owner: 'use', admin: 'use', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
+  reassign_requester: { label: '내가 요청한 업무의 담당자 바꾸기', levels: ['none', 'use'], defaults: { owner: 'use', admin: 'use', dept_lead: 'use', site_manager: 'use', staff: 'use' } },
+  reassign_handoff: { label: '맡은 업무를 다른 사람에게 넘기기(요청자 승인)', levels: ['none', 'use'], defaults: { owner: 'use', admin: 'none', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
   // V21 메일·문자 보내기: 실제 발송([보내기])은 기본 대표만, 사용자 관리에서 사람별로 켬. 메일 계정·명함 설정은 대표·본사 관리자
   send_external: { label: '외부 발송(메일·문자 보내기)', levels: ['none', 'use'], defaults: { owner: 'use', admin: 'none', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
   // V30 ③ 근태 관리(출퇴근표·현장·설정) — 조회 / 편집
-  attendance_admin: { label: '근태 관리(출퇴근표·현장)', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'view', site_manager: 'view', staff: 'none' } },
+  attendance_admin: { label: '출퇴근 관리(출퇴근표·현장)', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'view', site_manager: 'view', staff: 'none' } },
   // V30 ② 공지 쓰기(읽기는 대상 모두)
   notices: { label: '공지 쓰기', levels: ['none', 'use'], defaults: { owner: 'use', admin: 'use', dept_lead: 'use', site_manager: 'use', staff: 'none' } },
   mail_settings: { label: '메일 계정·명함 설정', levels: ['none', 'view', 'edit'], defaults: { owner: 'edit', admin: 'edit', dept_lead: 'none', site_manager: 'none', staff: 'none' } },
@@ -69,17 +72,22 @@ export const levelLabel = (menu: string, lv: string) => {
   return LEVEL_LABEL[lv] ?? lv;
 };
 /** 권한 묶음 화면의 메뉴 묶음(관리 · 업무 · 영업·마케팅 세부) — 표 순서 */
-export const MENU_GROUPS: { key: string; label: string; menus: MenuKey[] }[] = [
-  { key: 'admin', label: '관리', menus: ['admin_users', 'company', 'usage', 'ops', 'team_reports', 'revenue', 'ai_logs', 'agreements', 'mail_settings', 'attendance_admin', 'check_report'] },
-  { key: 'work', label: '업무', menus: ['team_tasks', 'team_tasks_all', 'reassign', 'reassign_requester', 'reassign_handoff', 'notices', 'send_external', 'check_guide', 'check_run', 'assistant', 'memos'] },
+// 대표 12/17 "권한 종류가 많이 나뉘어 있음 — 최대한 합치고 알아보기 쉽게": 30개 권한을 8개 묶음으로(묶음 key 는 시험·저장값과 맞춰 유지)
+export const MENU_GROUPS: { key: string; label: string; hint: string; menus: MenuKey[] }[] = [
+  { key: 'people', label: '사람·인사', hint: '직원 계정과 권한, 근로계약·입사 서류, 출퇴근', menus: ['admin_users', 'hr', 'attendance_admin'] },
+  { key: 'work', label: '업무', hint: '팀 업무 보기, 담당자 바꾸기, 공지·메모', menus: ['team_tasks', 'team_tasks_all', 'reassign', 'reassign_requester', 'reassign_handoff', 'notices', 'memos'] },
   // #221(대표 12/05 '자료실 줄을 펼쳐야 기밀 권한이 보임'): 자료실·자료 정리·내부·기밀 열람을 한 묶음으로 — 펼치지 않아도 보임
-  { key: 'library', label: '자료실', menus: ['library', 'library_manage', 'library_internal', 'confidential'] },
-  { key: 'salesmkt', label: '영업·마케팅 세부', menus: ['sales_handoff', 'mkt_approve', 'mkt_ads'] },
+  { key: 'library', label: '자료실', hint: '파일 보기·올리기·지우기, 자료 정리, 내부·기밀 자료', menus: ['library', 'library_manage', 'library_internal', 'confidential'] },
+  { key: 'contracts', label: '계약·보고', hint: '계약 관리, 주간 보고 모아보기, 매출, AI 사용 내역', menus: ['agreements', 'team_reports', 'revenue', 'ai_logs'] },
+  { key: 'comm', label: '메일·AI', hint: '회사 밖으로 메일·문자 보내기, 메일 계정, AI 비서', menus: ['send_external', 'mail_settings', 'assistant'] },
+  { key: 'check', label: '점검', hint: '점검 가이드, 점검하기, 점검 리포트', menus: ['check_guide', 'check_run', 'check_report'] },
+  { key: 'admin', label: '회사 설정', hint: '회사 정보·디자인, 사용량·요금제, 조직·공휴일·결재선', menus: ['company', 'usage', 'ops'] },
+  { key: 'salesmkt', label: '영업·마케팅 세부', hint: '입찰 넘기기, 게시물 승인, 광고 집행', menus: ['sales_handoff', 'mkt_approve', 'mkt_ads'] },
 ];
 export const RANK: Record<string, number> = { none: 0, view: 1, use: 1, edit: 2, delete: 3 };
 const topLevel = (menu: MenuKey) => MENUS[menu].levels[MENUS[menu].levels.length - 1] as string;
  /** 개인 공간(1인)에서는 관리·회사 메뉴를 숨긴다 */
-const PERSONAL_OFF = new Set<string>(['team_reports', 'revenue', 'admin_users', 'ops', 'ai_logs', 'team_tasks', 'team_tasks_all', 'reassign_requester', 'reassign_handoff']);
+const PERSONAL_OFF = new Set<string>(['team_reports', 'revenue', 'admin_users', 'hr', 'ops', 'ai_logs', 'team_tasks', 'team_tasks_all', 'reassign_requester', 'reassign_handoff']);
 const ROLES: Role[] = ['owner', 'admin', 'dept_lead', 'site_manager', 'staff'];
 
 /** 회사 기능·체험·개인 공간 때문에 꺼진 메뉴인지(권한 표와 상관없이) — menuLevels 가 묶음 계산을 건너뛸 때 */
@@ -229,9 +237,10 @@ export async function menuMatrix(u: SessionUser) {
       from teams t join tr on tr.id = t.id order by tr.path`,
   ]);
   const roleSet = Object.fromEntries(ROLES.map((r) => [r, Object.fromEntries(Object.keys(MENUS).map((m) => [m, matrix[m][r]]))]));
-  return { menus: Object.entries(MENUS).map(([k, v]) => ({ key: k, label: v.label, levels: v.levels.map((l) => ({ value: l, label: levelLabel(k, l) })), defaults: v.defaults as Record<string, string> })),
+  const off = await offMenus(tenantOf(u), sql);
+  return { off, menus: Object.entries(MENUS).filter(([k]) => !off.includes(k as MenuKey)).map(([k, v]) => ({ key: k, label: v.label, levels: v.levels.map((l) => ({ value: l, label: levelLabel(k, l) })), defaults: v.defaults as Record<string, string> })),
     roles: ROLES, matrix, overrides: users, teamGrants: grants,
-    groups: MENU_GROUPS, bundles, teams, templates: BUNDLE_TEMPLATES.map((x) => ({ key: x.key, name: x.name, role: x.role, hint: x.hint, levels: templateLevels(x, roleSet[x.role]) })) };
+    groups: MENU_GROUPS.map((g) => ({ ...g, menus: g.menus.filter((m) => !off.includes(m)) })).filter((g) => g.menus.length), bundles, teams, templates: BUNDLE_TEMPLATES.map((x) => ({ key: x.key, name: x.name, role: x.role, hint: x.hint, levels: templateLevels(x, roleSet[x.role]) })) };
 }
 export const teamGrantInput = z.object({ userId: z.string().uuid(), teamIds: z.array(z.string().uuid()).max(100) });
 /** 대표 10/20 4): 사람별 지정 팀 저장(목록 통째로 바꿈 — 빈 목록 = 지우기). 격리 팀원에게 줘도 자기 팀만 보임(access.ts) */
@@ -413,6 +422,30 @@ export async function bundleAction(u: SessionUser, i: z.infer<typeof bundleInput
 }
 
 /** 사람 설정 ⑤: 메뉴마다 지금 단계 · 어디서 받았는지(역할 기본 / ○○팀 묶음 / 개인 지정) · 개인 지정 값 */
+/** 회사 기능을 꺼서 아무도 못 쓰는 권한(매출·점검) — 권한 화면에서 숨김 */
+async function offMenus(tenant: string, sql: Sql) {
+  const f = await import('./features');
+  const [rev, chk] = await Promise.all([f.featureOn(tenant, 'revenue', sql), f.featureOn(tenant, 'check', sql)]);
+  return (Object.keys(MENUS) as MenuKey[]).filter((m) => (m === 'revenue' && !rev) || (m.startsWith('check_') && !chk));
+}
+/**
+ * 대표 12/17 "권한을 알아보기 쉽게 이름과 매칭": 사람마다 지금 받는 권한(개인 지정 > 부서·팀 묶음 > 역할 기본, 대표는 전부)을 한 표로.
+ * 묶음(MENU_GROUPS)별로 화면이 요약하고, 줄을 누르면 사람 설정 ⑤에서 고침
+ */
+export async function menuPeople(u: SessionUser) {
+  requireOwner(u);
+  const sql = db(); const t = tenantOf(u);
+  const ids = (await sql<{ id: string }[]>`select id from users where tenant = ${t} and status = 'active' and deleted_at is null and not coalesce(is_demo, false)`).map((r) => r.id);
+  const off = await offMenus(t, sql);
+  const people = await peopleCtx(sql, t, ids);
+  const roles = new Map((await sql<{ id: string; role: Role }[]>`select id, role from users where id = any(${ids}::uuid[])`).map((r) => [r.id, r.role]));
+  return {
+    off, groups: MENU_GROUPS.map((g) => ({ ...g, menus: g.menus.filter((m) => !off.includes(m)) })).filter((g) => g.menus.length),
+    menus: (Object.keys(MENUS) as MenuKey[]).filter((m) => !off.includes(m)).map((m) => ({ key: m, label: MENUS[m].label, levels: (MENUS[m].levels as readonly string[]).map((l) => ({ value: l, label: levelLabel(m, l) })) })),
+    people: people.map((p) => ({ id: p.id, name: p.name, role: roles.get(p.id) ?? p.ctx.role, teams: p.ctx.teams.map((x) => x.team),
+      levels: Object.fromEntries((Object.keys(MENUS) as MenuKey[]).filter((m) => !off.includes(m)).map((m) => [m, resolveLevel(m, p.ctx).level])) })),
+  };
+}
 export async function personMenus(u: SessionUser, userId: string) {
   requireOwner(u);
   const sql = db(); const t = tenantOf(u);

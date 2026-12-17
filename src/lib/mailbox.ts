@@ -401,6 +401,10 @@ async function recipientCandidates(taskId: string, contact: Awaited<ReturnType<t
   return { emails: emails.slice(0, 6), phones: phones.slice(0, 6) };
 }
 
+async function assertNoHrAttach(u: SessionUser, files: { id: string }[]) {
+  const { hrAttachBlocked } = await import('./attachments');
+  for (const f of files) if (await hrAttachBlocked(u, f)) throw notFound('첨부가 없습니다');
+}
 /** 업무의 메일 시안 기본값 + 보낼 수 있는 첨부 + 이 업무 발송 기록 */
 export async function mailContext(u: SessionUser, taskId: string) {
   const { task } = await loadTaskForMail(u, taskId);
@@ -427,7 +431,8 @@ export async function mailContext(u: SessionUser, taskId: string) {
     to: candidates.emails[0] ? [candidates.emails[0].value] : [], phone: candidates.phones[0]?.value ?? null, candidates, contact, me: { name: me.name, title: me.title, phone: me.phone, email: me.email, workEmail: me.workEmail },
     // V34 C1: 기밀·자료실에서 지운 첨부는 외부 발송 불가 — 대표 05:20 ①: 목록에서 조용히 빼지 않고 '왜 못 보내는지'와 함께 보여 준다(자료실 연결 첨부는 출처 '자료실' 배지)
     attachments: (await Promise.all(atts.map(async (a: any) => { const sec = await (await import('./library')).storageSecurity(t, a.storage_key); const blocked = sec?.deleted ? 'deleted' : sec?.security === 'confidential' ? 'confidential' : null;
-      return { id: a.id, name: a.file_name, size: Number(a.size_bytes), mime: a.mime_type, title: a.doc_title, source: a.source ?? 'upload', blocked }; }))),
+      if (await (await import('./attachments')).hrAttachBlocked(u, a)) return null; // 인사 자료에서 온 첨부는 인사 권한자에게만 보임
+      return { id: a.id, name: a.file_name, size: Number(a.size_bytes), mime: a.mime_type, title: a.doc_title, source: a.source ?? 'upload', blocked }; }))).filter(Boolean),
     linkThresholdBytes: LINK_THRESHOLD, history, taskTitle: task.title,
   };
 }
@@ -497,6 +502,7 @@ export async function queueMail(u: SessionUser, i: z.infer<typeof sendInput>, ip
   const files = ids.length ? await sql<{ id: string; file_name: string; size_bytes: string; mime_type: string; storage_key: string }[]>`
     select id, file_name, size_bytes, mime_type, storage_key from attachments where id = any(${ids}::uuid[]) and task_id = ${i.taskId} and kind = 'file' and deleted_at is null and upload_status = 'ready'` : [];
   if (files.length !== ids.length) throw badRequest('이 업무의 첨부만 보낼 수 있습니다');
+  await assertNoHrAttach(u, files); // 대표 12/17(Codex PR 리뷰): 인사 자료에서 온 첨부는 인사 권한자만 내보냄
   const lib = await libraryFilesForSend(u, i.libraryFileIds);
   await assertExportable(t, [...files, ...lib], { u, confirm: i.confirmConfidential, how: 'mail' }); // V34 C1 기밀·지운 자료는 외부 메일로 안 나감
   const list: SendFile[] = [...ids.map((id) => files.find((f) => f.id === id)!).map((f) => ({ attachmentId: f.id, name: f.file_name, size: Number(f.size_bytes), mime: f.mime_type })),
@@ -745,6 +751,7 @@ export async function createTaskShare(u: SessionUser, i: z.infer<typeof shareInp
   const files = await sql<{ id: string; file_name: string; size_bytes: string; storage_key: string }[]>`select id, file_name, size_bytes, storage_key from attachments
     where id = any(${i.attachmentIds}::uuid[]) and task_id = ${i.taskId} and kind = 'file' and deleted_at is null and upload_status = 'ready'`;
   if (files.length !== new Set(i.attachmentIds).size) throw badRequest('이 업무의 첨부만 링크로 만들 수 있습니다');
+  await assertNoHrAttach(u, files); // 대표 12/17(Codex PR 리뷰): 인사 자료에서 온 첨부는 인사 권한자만 링크로
   const lib = await libraryFilesForSend(u, i.libraryFileIds);
   await assertExportable(tenantOf(u), [...files, ...lib], { u, confirm: i.confirmConfidential, how: 'share' });
   const s = await createShare(sql, tenantOf(u), i.taskId, u.id, [...files.map((f) => ({ attachmentId: f.id, name: f.file_name, size: Number(f.size_bytes) })),

@@ -125,8 +125,9 @@ export const DEFAULT_TEMPLATES: Record<'employment' | 'nda', { name: string; fie
   },
 };
 
-const requireEdit = (u: SessionUser) => import('./menuPerms').then((m) => m.requireMenu(u, 'admin_users', 'edit'));
-const requireView = (u: SessionUser) => import('./menuPerms').then((m) => m.requireMenu(u, 'admin_users', 'view'));
+// 대표 12/17: 전자계약은 '인사' 권한(사용자 관리와 분리 — 인사 담당에게 사용자 관리 없이도 줄 수 있게)
+const requireEdit = (u: SessionUser) => import('./menuPerms').then((m) => m.requireMenu(u, 'hr', 'edit'));
+const requireView = (u: SessionUser) => import('./menuPerms').then((m) => m.requireMenu(u, 'hr', 'view'));
 const todayKst = () => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric' }).format(new Date());
 const code6 = () => String(Math.floor(100000 + Math.random() * 900000));
 

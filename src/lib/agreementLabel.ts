@@ -9,7 +9,7 @@ export function agreementLeftText(a: AgreementLeft) {
   return a.basisKind === 'notice' ? `통보 기한 D-${a.daysLeft}` : a.daysLeft === 0 ? '오늘 만료' : `D-${a.daysLeft}`;
 }
 
-/** 계약 종류(대표 12/17: 계약 관리 = 종류·지점·부서별로 계약을 모아 보는 장부). 근로는 '사용자 관리' 권한자만 봄(서버에서 거름) */
+/** 계약 종류(대표 12/17: 계약 관리 = 종류·지점·부서별로 계약을 모아 보는 장부). 근로는 '인사' 권한자만 봄(서버에서 거름) */
 export const AGREEMENT_KINDS = [
   ['customer', '고객 계약', '우리가 일을 해 주거나 물건을 대고 돈을 받는 계약'],
   ['lease', '임대차', '사무실·매장·부동산 임대·임차'],
