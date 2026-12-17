@@ -50,7 +50,7 @@ export async function mktVideoReuse({ owner, ctx, sql, BASE, SHOTS }) {
     const card = owner.getByTestId('studio-brief').filter({ has: owner.getByTestId('studio-reuse-chip') }).filter({ hasText: 'E2E 릴스 · 한 편짜리 영상' });
     await card.waitFor(); assert.equal(await card.getAttribute('data-status'), 'review');
     const pv = card.getByTestId('studio-video'); await pv.getByTestId('studio-video-file').waitFor();
-    assert.match(await pv.innerText(), /이미 만든 영상을 새로 만들지 않고 다시 합성합니다\(생성 크레딧 0\)/);
+    assert.match(await pv.innerText(), /이미 만든 영상을 새로 만들지 않고 다시 합성합니다\(영상 생성 비용 없음\)/);
     assert.equal(await pv.getByTestId('studio-scene').count(), 2, '5초 원본 → 장면 2개');
     assert.equal(await card.getByTestId('studio-prompt').count(), 0, '다시 합성 의뢰는 생성 프롬프트 칸 없음');
     assert.doesNotMatch(await card.innerText(), /예상 0/, '생성 크레딧 0 은 예상 칸에 안 씀');

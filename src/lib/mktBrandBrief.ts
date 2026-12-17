@@ -15,7 +15,7 @@ import { addDays, todaySeoul } from './time';
 export type BriefKw = { keyword: string; campaign: string; impressions: number; clicks: number; cost: number; leads: number; why?: string };
 export type BrandBrief = { brandId: string | null; name: string; color: string | null;
   cost: number; plan: number | null; planPct: number | null; impressions: number; clicks: number; ctr: number | null; cpc: number | null;
-  leads: number; calls: number; balance: { krw: number; days: number | null; level: 'ok' | 'warn' | 'action' } | null;
+  leads: number; calls: number; balance: { krw: number; days: number | null; level: 'ok' | 'warn' | 'action'; accountId?: string } | null;
   good: BriefKw[]; waste: BriefKw[]; todos: string[] };
 const won = (n: number) => `${Math.round(n).toLocaleString('ko-KR')}원`;
 const daysIn = (ym: string) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
@@ -69,7 +69,7 @@ export async function brandBriefs(u: SessionUser) {
       : judge ? '이번 달 광고로 확인된 문의·신청 0 — 랜딩 화면과 문의 단추를 확인해 주세요' : '광고로 온 문의인지 확인된 것이 없습니다 — 전화·문의가 어느 검색어에서 왔는지 추적을 확인해 주세요');
     if (!id && cost > 0) todos.unshift('브랜드가 정해지지 않은 캠페인입니다 — 광고 성과에서 캠페인에 사업을 지정해 주세요');
     if (cost === 0 && id) todos.push('이번 달 광고 집행이 없습니다');
-    return { brandId: id, name, color, cost, plan, planPct, impressions, clicks, ctr, cpc, leads, calls, balance: bal ? { krw: Math.round(bal.balance), days: bal.days, level: bal.level } : null, good, waste, todos: todos.slice(0, 3) };
+    return { brandId: id, name, color, cost, plan, planPct, impressions, clicks, ctr, cpc, leads, calls, balance: bal ? { krw: Math.round(bal.balance), days: bal.days, level: bal.level, accountId: bal.account_id } : null, good, waste, todos: todos.slice(0, 3) };
   };
   const cards = brands.map((b) => card(b.id, b.name, b.color));
   const known = new Set(brands.map((b) => b.id));

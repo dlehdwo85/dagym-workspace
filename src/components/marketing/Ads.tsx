@@ -74,6 +74,15 @@ export function NaverForm({ onClose, onDone }: { onClose: () => void; onDone: ()
 }
 
 // #264-2 M1b(데스크톱 다3): Meta·Google 이 돌려준 영어 오류 원문 대신 쉬운 말 + 할 일 — 원문은 마우스를 올리면(title) 보임
+/** 12/18 정리: 리드 광고 오류(메타 영문 원문) → 한국어 한 줄 + 할 일 */
+export function leadErrPlain(raw: string): string {
+  const t = String(raw ?? '');
+  if (/leads_retrieval/i.test(t)) return '놓친 문의를 불러오지 못했습니다 — 페이지 관리자 계정으로 [리드 광고 다시 연결]을 눌러 문의 읽기 권한을 허락해 주세요';
+  if (/\b(190|OAuth|expired|만료)\b/i.test(t)) return '연결이 만료됐습니다 — [다시 연결]을 눌러 주세요';
+  if (/Meta API 오류|\(#\d+\)/.test(t) || !/[가-힣]/.test(t)) return '놓친 문의를 불러오지 못했습니다 — 잠시 뒤 다시 시도하고, 계속되면 [다시 연결]을 눌러 주세요';
+  return t;
+}
+
 export function plainConnErr(raw: string | null | undefined): string {
   const t = String(raw ?? '');
   // 로컬 12/13: 메타 오류 코드([meta=코드/세부])와 그 안내·토큰 검사 결과가 있으면 그대로(원인 구분용)
@@ -515,7 +524,7 @@ function PublishChannels() {
                 {a.leads?.on && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[12px] font-medium text-blue-800" data-testid="publish-account-leads">리드 광고 받는 중{a.leads.webhookAt ? ` · 웹후크 ${fmtDateTime(a.leads.webhookAt)}` : ''}</span>}
                 {data.canEdit && <Button size="sm" variant="secondary" className="ml-auto" onClick={() => remove(a.id, a.label)}>끊기</Button>}</div>
               {a.warnings.map((w, k) => <p key={k} className="mt-0.5 text-amber-800" data-testid="publish-warning">확인 필요: {w}</p>)}
-              {a.leads?.on && a.leads.error && <p className="mt-0.5 text-amber-800" data-testid="publish-leads-error">리드 광고: {a.leads.error}</p>}
+              {a.leads?.on && a.leads.error && <p className="mt-0.5 text-amber-800" data-testid="publish-leads-error" title={a.leads.error}>{/* 12/18 정리 표: 메타 영문 오류 원문은 마우스를 올리면 — 화면엔 한국어 한 줄 + 할 일 */}리드 광고: {leadErrPlain(a.leads.error)}</p>}
             </div>))}
         </li>))}</ul>
       {data.canEdit && data.metaDevMode && <p className="mt-2 rounded-input bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="meta-dev-mode">개발 모드: 워크인 Meta 앱의 앱 역할(개발자·테스터)에 등록된 Facebook 계정만 인스타그램·페이스북을 연결할 수 있습니다. 심사를 마치면 모든 계정이 연결됩니다.</p>}
@@ -582,7 +591,7 @@ function Balances({ rows, min, canEdit, onChange }: { rows: Balance[]; min: numb
   }
   return (
     <div className="mt-4 border-t border-line pt-3" data-testid="ads-balances">
-      <div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold">매체 잔액</h3><span className="text-xs text-ink-3">최근 7일 하루 평균 지출 기준 7일분 미만이면 운영실에 [충전 필요] 카드 · 충전은 매체 화면에서(API 불가)</span>
+      <div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold">매체 잔액</h3><span className="text-xs text-ink-3">최근 7일 하루 평균 지출 기준 7일분 미만이면 운영실에 [충전 필요] 카드 · 충전은 광고 매체 화면에서 직접 해 주세요</span>
         {canEdit && !f && <Button size="sm" variant="secondary" className="ml-auto" onClick={() => setF({ provider: 'google', label: '', balanceKrw: '' })} data-testid="ads-balance-add">잔액 직접 입력</Button>}</div>
       <LowBalanceRule min={min} canEdit={canEdit} onChange={onChange} />
       {f && <div className="mt-2 flex flex-wrap items-end gap-2 rounded-input border border-line bg-slate-50 p-2" data-testid="ads-balance-form">

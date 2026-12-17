@@ -8,8 +8,10 @@ const won = (n: number) => `${Math.round(n).toLocaleString('ko-KR')}원`;
 const n0 = (n: number) => Math.round(n).toLocaleString('ko-KR');
 type Kw = { keyword: string; campaign: string; impressions: number; clicks: number; cost: number; leads: number; why?: string };
 type Brief = { brandId: string | null; name: string; color: string | null; cost: number; plan: number | null; planPct: number | null; impressions: number; clicks: number; ctr: number | null; cpc: number | null;
-  leads: number; calls: number; balance: { krw: number; days: number | null; level: 'ok' | 'warn' | 'action' } | null; good: Kw[]; waste: Kw[]; todos: string[] };
+  leads: number; calls: number; balance: { krw: number; days: number | null; level: 'ok' | 'warn' | 'action'; accountId?: string } | null; good: Kw[]; waste: Kw[]; todos: string[] };
 type Data = { month: string; day: string; elapsedPct: number; tracked: boolean; judge: boolean; coverage: number | null; brands: Brief[]; unbranded: Brief | null };
+/** 12/18 정리 표: 같은 광고 계정 잔액을 여러 사업 카드가 함께 보여 줄 때 — 몇 개 사업이 나눠 쓰는지 */
+const shareN = (b: Brief, d: Data) => { const id = b.balance?.accountId; if (!id) return 1; return d.brands.filter((x) => x.balance?.accountId === id).length; };
 const until = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}까지`;
 
 function Num({ label, value, sub, warn }: { label: string; value: string; sub: string; warn?: boolean }) {
@@ -35,7 +37,7 @@ function Card({ b, d }: { b: Brief; d: Data }) {
         <Num label="광고비" value={won(b.cost)} sub={b.plan ? `계획 ${won(b.plan)}의 ${b.planPct}%` : '이번 달 계획 없음'} warn={fast} />
         <Num label="클릭" value={n0(b.clicks)} sub={b.ctr !== null ? `클릭률 ${b.ctr}%${b.cpc !== null ? ` · 1번에 ${won(b.cpc)}` : ''}` : '노출 없음'} />
         <Num label="문의·신청" value={`${n0(b.leads)}건`} sub={`전화 기록 ${n0(b.calls)}건`} warn={b.cost > 0 && b.leads === 0 && d.tracked} />
-        <Num label="광고 잔액" value={b.balance ? won(b.balance.krw) : '—'} sub={b.balance ? (b.balance.days !== null ? `지금 속도로 약 ${b.balance.days}일분` : '최근 지출 없음') : '잔액 기록 없음'} warn={b.balance?.level === 'action'} />
+        <Num label={shareN(b, d) > 1 ? '광고 잔액(공유 계정)' : '광고 잔액'} value={b.balance ? won(b.balance.krw) : '—'} sub={b.balance ? `${shareN(b, d) > 1 ? `${shareN(b, d)}개 사업이 함께 쓰는 잔액 · ` : ''}${b.balance.days !== null ? `지금 속도로 약 ${b.balance.days}일분` : '최근 지출 없음'}` : '잔액 기록 없음'} warn={b.balance?.level === 'action'} />
       </dl>
       {b.plan !== null && b.planPct !== null && (
         <div className="mt-2" data-testid="brief-plan">
