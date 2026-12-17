@@ -177,6 +177,8 @@ select.h-7, select.h-8 { padding-top: 0 !important; padding-bottom: 0 !important
 .cal-phone .fc .fc-timegrid-event { padding: 2px; }
 /* 대표 12/17: 꾹 눌러 고른 일정의 위·아래 손잡이(위 끝 = 시작 시각, 아래 끝 = 끝 시각) — 휴대폰은 점을 키워 잘 보이게(누르는 자리는 FullCalendar 가 점 둘레 20px 로 넓혀 둠) */
 .cal-phone .fc .fc-v-event.fc-event-selected { --fc-event-resizer-dot-total-width: 12px; --fc-event-resizer-dot-border-width: 2px; }
+/* 12/17 GPT 이미지 검수: 일정 테두리가 transparent 라 손잡이 점 테두리도 투명 → 흰 배경에서 반쪽만 보여 '파인 자국'처럼 보임. 끌기 미리보기와 같은 보라 테두리·옅은 그림자 */
+.cal-phone .fc .fc-v-event.fc-event-selected .fc-event-resizer { border-color: #6366f1; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.35); }
 .cal-phone .fc .fc-event.task-item, .cal-phone .fc .fc-event.has-task { border-left-width: 2px !important; }
 .cal-phone .fc .fc-timegrid-slot-label-cushion { padding: 0 1px; }
 .cal-phone .fc .fc-timegrid-axis-cushion { font-size: 10px; padding: 0 1px; }

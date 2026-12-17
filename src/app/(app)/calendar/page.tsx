@@ -451,7 +451,7 @@ function CalendarPage() {
     const end = allDay ? `${seoulDate(endD)}T00:00:00+09:00` : endD.toISOString();
     try {
       await api(`/api/events/${e.id}`, { method: 'PATCH', body: { start, end, allDay, scope, occurrenceStart: e.originalStart ?? undefined } });
-      toast.ok('일정을 이동했습니다'); broadcastRefresh();
+      toast.ok('delta' in info ? '일정을 이동했습니다' : '일정 시간을 바꿨습니다'); broadcastRefresh(); // 끌어 옮김(eventDrop)에만 delta 가 있음 — 위·아래 끝 끌기는 시간 바꿈
     } catch (er: any) { toast.error(saveError(er)); info.revert(); }
     load();
   }

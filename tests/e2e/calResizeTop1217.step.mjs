@@ -29,6 +29,7 @@ export async function calResizeTop1217({ browser, desk, owner, ctx, sql, BASE })
   await owner.mouse.move(x, y); await owner.mouse.down();
   await owner.mouse.move(x, y - slotH / 2, { steps: 6 });
   await owner.mouse.move(x, y - slotH, { steps: 6 }); await owner.waitForTimeout(150); await owner.mouse.up();
+  await owner.getByText('일정 시간을 바꿨습니다').first().waitFor(); // 끝 끌기는 '이동' 이 아니라 시간 바꿈 안내(GPT 이미지 검수 P2)
   let t = await waitStart('10:00');
   assert.deepEqual([t.s, t.e], ['09:00', '11:00'], `위 끝을 1시간 위로 → 시작 9:00, 끝은 그대로 11:00 (지금 ${t.s}~${t.e})`);
   await owner.mouse.move(eb.x + eb.width / 2, eb.y - slotH / 2);
