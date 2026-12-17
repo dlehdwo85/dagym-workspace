@@ -55,7 +55,7 @@ export async function salesAppFlow({ browser, desk, ctx, sql, BASE, SHOTS }) {
     assert.match(await days.locator('option[value="today"]').textContent(), /오늘 [1-9]\d*건$/, '오늘 = 오늘 새 공고 수');
     await days.selectOption(yd);
     await p.waitForURL(new RegExp(`bt=${yd}`));
-    // 12/16 ffa5da71 영업기회 찾기 정리로 화면에서 빠짐 — 대표 확인 필요: 날짜를 고르면 나오던 안내 줄(bids-day-note '그날 처음 수집했거나 공고일이 그날인 공고')
+    assert.match(await hb.getByTestId('bids-day-note').innerText(), /새 공고 \d+건 — 그날 처음 수집했거나 공고일이 그날인 공고/); // 대표 12/18 되살리기
     assert.equal(await hb.getByTestId('bids-day-pick').inputValue(), yd);
     await p.screenshot({ path: `${SHOTS}/338-bids-days-390.png` });
     await days.selectOption('today');
@@ -79,9 +79,12 @@ export async function salesAppFlow({ browser, desk, ctx, sql, BASE, SHOTS }) {
     assert.equal((await hb.getByTestId('sales-bid').filter({ hasText: 'E2E 앱 골프클럽 골프숍' }).getByTestId('bid-status').textContent()).trim(), 'D-2', '#537 후속2: 마감임박(3일 안)은 마감·취소가 아니라 D-2');
     assert.equal(await hb.getByTestId('sales-bid').filter({ hasText: 'E2E 앱 골프장 27홀 매각' }).count(), 0, '온비드 매각·마감 지난 공고는 오늘 새 공고에 없음');
     const prepCard = hb.getByTestId('sales-bid').filter({ hasText: 'E2E 앱 체육시설' });
-    assert.equal((await prepCard.getByTestId('bid-status').textContent()).trim(), 'D-5');
-    // 12/16 ffa5da71 영업기회 찾기 정리로 화면에서 빠짐 — 대표 확인 필요: 대표 10/24 추가 ③ D-4~D-10 'D-5 · 준비 시작' 주황 배지·왼쪽 주황 줄(data-prep),
-    //   #608 D-0~3 왼쪽 빨강 줄 → 지금 표는 D-0~1 만 빨강(data-urgent), D-2~3 은 노랑 칩
+    // 대표 12/18 되살리기: 대표 10/24 ③ D-4~D-10 = 'D-5 · 준비 시작' 주황 + 줄 왼쪽 주황(data-prep) · #608 D-0~3 = 왼쪽 빨강(data-urgent)
+    assert.equal((await prepCard.getByTestId('bid-status').textContent()).trim(), 'D-5 · 준비 시작');
+    assert.equal(await prepCard.getAttribute('data-prep'), '1');
+    assert.equal(await prepCard.getAttribute('data-urgent'), null, 'D-5 는 주황 줄만');
+    const golf = hb.getByTestId('sales-bid').filter({ hasText: 'E2E 앱 골프클럽 골프숍' });
+    assert.equal(await golf.getAttribute('data-urgent'), '1', '#608 D-0~3 = 빨강 줄'); assert.equal(await golf.getAttribute('data-prep'), null);
     await stSel.selectOption('open');
     await hb.getByTestId('sales-bid').filter({ hasText: 'E2E 앱 체육시설' }).waitFor();
     assert.equal(await hb.getByTestId('sales-bid').filter({ hasText: 'E2E 앱 골프장 27홀 매각' }).count(), 0, '마감 지난 공고는 진행 중에 없음');

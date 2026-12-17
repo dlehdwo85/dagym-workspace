@@ -38,7 +38,7 @@ export async function prespecBand226({ owner, ctx, sql, BASE, SHOTS }) {
       // 사전규격 줄: 마감 칸 'D-n · 사전규격 의견'(입찰 줄은 '입찰 마감') · 지역 · 발주처 · 배정예산
       // (휴대폰은 마감 칸 대신 제목 아래 칩 — 칸 순서가 달라 따로 봄)
       const pc = rowOf('E2E226 시험연구단지'); const p2 = rowOf('E2E226 2027년');
-      for (const [r, re] of [[pc, /D-1\s*사전규격 의견/], [pc, /세종 · 시험연구회/], [p2, /D-2\s*사전규격 의견/], [p2, /인천/], [card, /D-5\s*입찰 마감/], [card, /부산광역시 시험구청/]]) assert.match(await r.innerText(), re);
+      for (const [r, re] of [[pc, /D-1\s*사전규격 의견/], [pc, /세종 · 시험연구회/], [p2, /D-2\s*사전규격 의견/], [p2, /인천/], [card, /D-5 · 준비 시작\s*입찰 마감/], [card, /부산광역시 시험구청/]]) assert.match(await r.innerText(), re);
       if (w === 1366) { // 예산 칸은 넓은 화면만(휴대폰은 상세에서)
         assert.match(await pc.innerText(), /3억 5,000만 원/);
         assert.match(await p2.innerText(), /1억 2,000만 원/);
@@ -59,7 +59,10 @@ export async function prespecBand226({ owner, ctx, sql, BASE, SHOTS }) {
         assert.match(await ddOf('마감').innerText(), /23:59 \(의견 마감\)$/);
         assert.match(await det.getByTestId('bid-pre-judge').innerText(), /^다짐 · 우리가 할 수 있는 일/);
         assert.match(await det.getByTestId('bid-fit').innerText(), /규격서 읽기 전 — 제목·분류로 판단/);
-        // 12/16 ffa5da71 영업기회 찾기 정리로 화면에서 빠짐 — 대표 확인 필요: '의견 마감 = 본공고 전에 규격서에 의견을 내는 기한(입찰 마감 아님)' 뜻 한 줄(bid-pre-due-note·bids-prespec-due-note), 판단 줄 data-can 표시
+        // 대표 12/18 되살리기: '의견 마감' 뜻 한 줄 · 판단 줄 머리 '자동 판단'(AI 면 'AI 판단') · 할 수 있는지 색(data-can)
+        assert.equal(await det.getByTestId('bid-pre-due-note').innerText(), '의견 마감 = 본공고 전에 규격서에 의견을 내는 기한(입찰 마감 아님)');
+        assert.equal(await det.getByTestId('bid-pre-judge-by').innerText(), '자동 판단');
+        assert.equal(await det.locator('li[data-can]').first().getAttribute('data-can'), 'yes');
         await det.getByTestId('hub-side-close').click(); await det.waitFor({ state: 'detached' });
         // 본 공고 B1 상세: 사전규격 딱지·판단 줄 없음 · 발주처 지역
         await card.getByTestId('bid-open').click(); await det.waitFor();

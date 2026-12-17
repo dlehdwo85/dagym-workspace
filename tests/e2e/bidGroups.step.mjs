@@ -26,12 +26,13 @@ export async function bidGroups({ owner, ctx, sql, BASE, SHOTS }) {
   const screen = list.getByTestId('sales-bid').filter({ hasText: '스크린골프' });
   const cmty = list.getByTestId('sales-bid').filter({ hasText: '커뮤니티센터 통합관리' }); await cmty.first().waitFor();
   assert.equal(await cmty.count(), 1, 'K-apt 재게시 한 장');
-  // 12/16 ffa5da71 영업기회 찾기 정리로 화면에서 빠짐 — 대표 확인 필요: 같은 공고 묶음 표시 '2회 게시(M/D·M/D)'(bid-history-posts)는 이제 [취소] 탭 카드에만, 표 줄·오른쪽 상세에는 없음
+  // 대표 12/18 되살리기: 같은 공고 묶음 '2회 게시(M/D·M/D)' — 표 줄(공고 칸)에
+  assert.equal(await cmty.getByTestId('bid-history-posts').innerText(), `2회 게시(${md(ymd(-4))}·${md(ymd(-2))})`);
   assert.equal(await screen.count(), 0, '278차 #830: 취소 공고는 전체 탭에서 빠짐');
   await stSel.selectOption('canceled'); await screen.first().waitFor();
   assert.equal(await screen.count(), 1, '취소 공고는 따로 줄로 안 나옴');
   assert.equal((await screen.getByTestId('bid-status').textContent()).trim(), '취소');
-  // 12/16 ffa5da71 영업기회 찾기 정리로 화면에서 빠짐 — 대표 확인 필요: 'M/D 취소 공고'(bid-history-cancel) 칩도 표 줄·상세에 없음
+  assert.equal(await screen.getByTestId('bid-history-cancel').innerText(), `${md(ymd(-1))} 취소 공고`); // 대표 12/18 되살리기
   await screen.getByTestId('bid-open').click();
   await side.waitFor();
   assert.equal(await side.getByTestId('sales-handoff').count(), 0, '취소 공고는 [넘기기] 대신 [취소로 치우기]');

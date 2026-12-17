@@ -27,7 +27,10 @@ export async function terms239({ owner, ctx, sql, BASE, SHOTS }) {
     const one = owner.getByTestId('sales-bid').filter({ hasText: '모의239아파트 커뮤니티' }); await one.waitFor();
     const two = owner.getByTestId('sales-bid').filter({ hasText: '모의239이아파트' }); await two.waitFor();
     // 12/16 ffa5da71: 목록은 표 한 줄(마감·공고·사업·예산·상태) — 현장설명·입찰 방식·원문 칸 표는 오른쪽 상세('현장설명' 칸 · '자세히' 안 표)로
-    // 12/16 ffa5da71 영업기회 찾기 정리로 화면에서 빠짐 — 대표 확인 필요: 목록의 '현장설명 필수 D-n' 배지(3일 안 빨강)·필수 현장설명 임박 줄 표시(data-urgent 는 이제 입찰 마감 D-1 안만)·'입찰 방식' 한 줄(적격심사 · 제한경쟁 · 신용평가 제출 …)
+    // 대표 12/18 되살리기: 표 '마감' 칸에 '현장설명 필수 D-n'(3일 안 빨강) · 필수 현장설명 3일 안이면 줄 왼쪽 빨강(data-urgent) · 필수 여부 공고문 참조면 칩 없음
+    assert.equal((await one.getByTestId('bid-briefing').textContent()).trim(), '현장설명 필수 D-2');
+    assert.equal(await one.getAttribute('data-urgent'), '1', '필수 현장설명 3일 안이면 마감 임박 줄');
+    assert.equal(await two.getByTestId('bid-briefing').count(), 0); assert.equal(await two.getAttribute('data-urgent'), null);
     const det = owner.getByTestId('bid-detail');
     const ddOf = (k) => det.getByTestId('bid-panel-dl').locator(`xpath=./dt[normalize-space(.)="${k}"]/following-sibling::dd[1]`);
     const yr = kst(0).slice(0, 4);
