@@ -1535,7 +1535,7 @@ const ListRow = memo(function ListRow({ t, onPatch, onAck, handle, onMove, dragH
             {collab && (t.priority === 'urgent' || t.priority === 'high') && <Flag className={cx('size-3.5 shrink-0', t.priority === 'urgent' ? 'fill-red-500 text-red-600' : 'fill-orange-400 text-orange-500')} aria-label={t.priority === 'urgent' ? '긴급' : '높음'} data-testid="row-pri-flag" />}
             <TypeIcon t={t} />
             {/* 대표(10/16): 제목은 한 줄 전체 폭·길면 … (두 줄은 목록이 길어져 눈이 피로) — 전체 제목은 줄을 눌러 상세에서 */}
-            <TaskLink id={t.id} className={cx('min-w-0 text-sm font-medium text-ink hover:text-accent-600 hover:underline max-lg:min-w-[min(100%_-_1.5rem,15rem)] lg:min-w-[min(16rem,72%)] min-[1600px]:min-w-[8rem]', sq ? 'line-clamp-2 whitespace-normal break-words' : 'truncate', t.status === 'done' && 'text-ink-3 line-through', myPartDone(t, user.id) && 'text-ink-3')}>{sq ? <Hi text={t.title} q={sq} /> : t.title}</TaskLink>
+            <TaskLink id={t.id} className={cx('min-w-0 text-sm font-medium text-ink hover:text-accent-600 hover:underline max-lg:min-w-[min(100%_-_1.5rem,15rem)] max-lg:flex-[1_1_15rem] lg:min-w-[min(16rem,72%)] min-[1600px]:min-w-[8rem]', sq ? 'line-clamp-2 whitespace-normal break-words' : 'truncate', t.status === 'done' && 'text-ink-3 line-through', myPartDone(t, user.id) && 'text-ink-3')}>{sq ? <Hi text={t.title} q={sq} /> : t.title}</TaskLink>
             <CarriedBadge t={t} />
             <RowMarks t={t} tight={!!(t.sales_ref?.bidInfo || t.sales_ref?.kind === 'bid')} />
             {/* 380차 #1017(대표 11/07 '입찰과 본사 그리고 요청, 웹사이트, 문의, 다짐 표기를 없애고 현설과 입찰 마감'): 출처 칩(입찰·리드) 뺌 — 상세에 있음 */}
