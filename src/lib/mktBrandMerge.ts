@@ -63,3 +63,26 @@ export async function mergeBrand(u: SessionUser, fromId: string, i: z.infer<type
   await audit(db(), u.id, 'marketing.brand_merge', 'mkt_brand', i.into, { from: out.from, into: out.into, moved: out.moved, goalsDropped: out.goalsDropped }).catch(() => {});
   return out;
 }
+
+/**
+ * 대표 12/18 '[시험] 워크인 지워 주세요': 시험 브랜드(test_mode) 지우기 — 관리자만, 시험 브랜드만(실제 브랜드는 합치기로).
+ * DB 가 브랜드 삭제를 받음: 주간 규칙·목표·AI 팀 기록·채널 연결·캠페인 지정은 함께 지워지고(cascade), 시안·콘텐츠·광고 연결 등은 브랜드 칸만 비움(set null — 시험 글은 is_test 가 남음).
+ * 광고 예산 브랜드별 계획(jsonb)의 이 브랜드 줄은 뺌. 되돌리기 없음.
+ */
+export async function deleteTestBrand(u: SessionUser, id: string) {
+  await assertSpace(u, 'marketing');
+  if (!isAdmin(u)) throw forbidden('브랜드 지우기는 관리자가 합니다');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
+  const t = tenantOf(u);
+  const out = await db().begin(async (tx) => {
+    const [b] = await tx<{ id: string; name: string; test_mode: boolean }[]>`select id, name, coalesce(test_mode, false) as test_mode from mkt_brands where tenant = ${t} and id = ${id} for update`;
+    if (!b) throw notFound('브랜드를 찾을 수 없습니다');
+    if (!b.test_mode) throw badRequest('시험 브랜드만 지울 수 있습니다 — 실제 브랜드는 [같은 브랜드면 합치기]를 쓰세요');
+    const budgets = await tx<{ id: string; brand_plan: any[] }[]>`select id, brand_plan from mkt_ad_budgets where tenant = ${t} and jsonb_typeof(brand_plan) = 'array' and brand_plan::text like ${`%${id}%`}`;
+    for (const x of budgets) await tx`update mkt_ad_budgets set brand_plan = ${tx.json(x.brand_plan.filter((y: any) => String(y?.brandId ?? '') !== id))} where id = ${x.id}`;
+    await tx`delete from mkt_brands where tenant = ${t} and id = ${id}`;
+    return { id: b.id, name: b.name, budgets: budgets.length };
+  });
+  await audit(db(), u.id, 'marketing.brand_delete_test', 'mkt_brand', id, { name: out.name }).catch(() => {});
+  return out;
+}
