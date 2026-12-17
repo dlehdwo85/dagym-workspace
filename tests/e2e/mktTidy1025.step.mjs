@@ -28,8 +28,8 @@ export async function mktTidy1025({ owner, ctx, sql, BASE }) {
     assert.ok(!/대표 \d{1,2}\/\d{1,2}/.test(all), `화면에 개발 이력 문구가 남아 있음: ${(all.match(/.{0,20}대표 \d{1,2}\/\d{1,2}.{0,30}/) ?? [''])[0]}`);
     const hAll = await owner.evaluate(() => document.scrollingElement.scrollHeight);
     assert.ok(hNow < hAll * 0.6, `현황 보기(${hNow}px)가 전체(${hAll}px)보다 훨씬 짧아야 함`);
-    // 제작의뢰실·카드뉴스 탭에는 보기 줄 없음
-    await owner.goto(`${BASE}/s/marketing/automation?tab=studio`); await owner.getByRole('heading', { name: '제작의뢰실' }).waitFor();
+    // 제작 요청·카드뉴스 탭에는 보기 줄 없음
+    await owner.goto(`${BASE}/s/marketing/automation?tab=studio`); await owner.getByRole('heading', { name: '제작 요청' }).waitFor();
     assert.equal(await owner.getByTestId('auto-views').count(), 0);
 
     // ── 승인함 운영 제안: 같은 알림 묶음

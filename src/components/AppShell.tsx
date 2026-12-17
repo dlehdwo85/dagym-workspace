@@ -25,6 +25,7 @@ import { Activity, Images, Lock, NotebookPen, BarChart3, Bell, Briefcase, Buildi
 import { Video } from 'lucide-react'; // 12/04 화상회의 메뉴 아이콘(위 긴 줄과 따로 — 합칠 때 충돌 줄이기)
 import { SessionCtx, canManage, isAdminRole, type Sess } from './session';
 import { SPACE_META, spaceOfPath, type SpaceKey } from './spaceMeta';
+import { MKT_GROUPS, mktGroupPaths, mktTabsFor } from './marketing/mktGroups';
 import { api, flushOutbox, useOutboxCount, broadcastRefresh, useApi } from './client';
 import { Avatar, ConfirmHost, Kbd, Modal, Toaster, toast, cx } from './ui';
 import { AiConsentGate } from './AiConsent';
@@ -39,7 +40,9 @@ import { PermissionIntro } from './PermissionIntro';
 import { CommandPalette } from './CommandPalette';
 import { VoiceAddTask } from './VoiceAddTask';
 
-type NavItem = { href: string; label: string; icon: LucideIcon; group?: string; /** 나1: 새 고객사 마케팅 메뉴 — '더 보기'로 접힌 줄 */ more?: boolean };
+type NavItem = { href: string; label: string; icon: LucideIcon; group?: string; /** 나1: 새 고객사 마케팅 메뉴 — '더 보기'로 접힌 줄 */ more?: boolean; /** 대표 12/16 마케팅 메뉴 묶음: 이 경로들 아래면 켜짐(묶음 안 화면) */ match?: string[] };
+/** 대표 12/16 마케팅 메뉴 묶음 아이콘 */
+const MKT_ICON: Record<string, LucideIcon> = { plan: Target, make: PenTool, approve: ClipboardCheck, calendar: CalendarDays, ads: BarChart3, settings: SlidersIcon };
 /** 워크인(WORKIN_V2) 사이드바: 홈 · 업무(본사 전체) · 프로젝트 · 캘린더 · 알림 + 관리 묶음. 숨긴 화면(현장 신고 QR·자동화·현장 비교 등)은 코드·주소는 남겨 둔다 */
 /** 대표 10/24 저녁(#567): 업무 공간에만 딸린 화면 — 여기로 갈 때만 업무 공간으로 바뀜('/' 홈 포함). 공통(업무·캘린더·알림·메시지·자료실·연락처·공지·AI)·관리·설정·견적서 등 나머지는 지금 공간 유지 */
 const WORK_PATHS = ['/projects', '/reports', '/branch-reports', '/approvals', '/templates', '/workload', '/automations', '/insights', '/forms', '/teams'];
@@ -218,8 +221,12 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const atSpaceHome = space !== 'work' && path === sm.home; // 246차 #774: 공간 첫 화면 맨 위 '배지 숫자 = 무엇' 한 줄
   const spaceInfo = useApi<{ summary: Record<string, { text: string; badge: number; label?: string; href?: string }> }>(spaces.length > 1 && (v3 || spaceMenu || more || spaceSheet || space === 'marketing' || atSpaceHome) ? '/api/spaces' : null, [space]);
   /** #1171: 메뉴 숫자 — 서버가 센 counts(공간 전환 숫자와 같은 기준). 설정 경고 화면은 숫자 대신 점(menuDot) */
-  const menuBadge = (href: string) => { const a = menuArea(areaOf(href)); if (!a || DOT_AREAS.has(a) || /[?&]tab=/.test(href)) return 0; /* 같은 화면의 탭 메뉴(제작의뢰실 = 자동 제작 ?tab=studio)는 숫자를 한 번만 */ return navC ? navC.counts[a] ?? 0 : areas[a] ?? 0; };
-  const menuDot = (href: string) => { const a = menuArea(areaOf(href)); return !!a && DOT_AREAS.has(a) && ((navC ? navC.counts[a] ?? 0 : areas[a] ?? 0) > 0); };
+  const menuBadge1 = (href: string) => { const a = menuArea(areaOf(href)); if (!a || DOT_AREAS.has(a) || /[?&]tab=/.test(href)) return 0; /* 같은 화면의 탭 메뉴(제작의뢰실 = 자동 제작 ?tab=studio)는 숫자를 한 번만 */ return navC ? navC.counts[a] ?? 0 : areas[a] ?? 0; };
+  const menuDot1 = (href: string) => { const a = menuArea(areaOf(href)); return !!a && DOT_AREAS.has(a) && ((navC ? navC.counts[a] ?? 0 : areas[a] ?? 0) > 0); };
+  // 대표 12/16 마케팅 메뉴 묶음: 묶음 메뉴 숫자 = 묶음 안 화면 숫자의 합(같은 영역은 한 번만) · 점도 묶음 안 어느 화면이든
+  const mktGroupHrefs = (href: string) => { const g = MKT_GROUPS.find((x) => mktTabsFor(x, admin)[0]?.href === href); return g ? mktGroupPaths(g) : null; };
+  const menuBadge = (href: string) => { const ps = mktGroupHrefs(href); if (!ps) return menuBadge1(href); const seen = new Set<string>(); let n = 0; for (const p of ps) { const a = menuArea(areaOf(p)); if (!a || seen.has(a)) continue; seen.add(a); n += menuBadge1(p); } return n; };
+  const menuDot = (href: string) => { const ps = mktGroupHrefs(href); return ps ? ps.some((p) => menuDot1(p)) : menuDot1(href); };
   /** #1173: 숫자 설명(마우스를 올리면 · 휴대폰은 길게 누르면) */
   const menuWhy = (href: string) => { const a = menuArea(areaOf(href)); return a ? navC?.why[a] : undefined; };
   /** 공간 전환 칸 숫자 = 그 공간 메뉴 숫자의 합(점 제외) — 폴링 전에는 /api/spaces 값 */
@@ -255,19 +262,14 @@ export function AppShell({ session, children }: { session: Sess; children: React
   // V41: 영업·마케팅 공간 메뉴(단계 2·4에서 채움) — 업무·일정·자료·AI 는 업무 공간 것을 함께 씀
   // 대표 10/21 12:00 영업 재편 3): 홈 → 영업 기회 허브(모든 원천 입구: 신규 현장·시설·협력사·계약만료·공공데이터·지역별) → 입찰·공고 → 리드·거래처(진행 단계 포함) → 제안·계약 → 데이터 설정. '파이프라인' 메뉴 없음(리드 안 단계별 보기)
   const spaceNav0: NavItem[] = space === 'sales' ? [{ href: '/s/sales', label: '홈', icon: TrendingUp }, { href: '/s/sales/hub', label: '영업 기회 허브', icon: Building2 } /* #611(대표 10/25): '입찰·공고' 메뉴는 허브 '입찰' 탭으로 합침(옛 주소는 넘김) */, { href: '/s/sales/leads', label: '영업 진행', icon: Users } /* #614 대표 결정 10/25 19:00: '리드·거래처' → '영업 진행' */, { href: '/s/sales/deals', label: '제안·계약', icon: FileText }, { href: '/s/sales/support', label: '지원사업', icon: Landmark } /* #450 — 하단 탭에는 안 넣음(#438) */, { href: '/s/sales/sources', label: '데이터 설정', icon: SlidersIcon }] : space === 'marketing' ? [
-    // #481(대표 10/23 승인 · docs/handoff/MARKETING_MENU_AUDIT_2026-10-21.md): 계획 → 제작 → 게시 → 성과 흐름으로 묶고, 이름 4개(운영실→운영 계획 · 광고 운영→광고 집행 · 승인 대기→승인함 · 운영실 기록→이전 요청 기록), 제작의뢰실은 탭에서 메뉴로(주소 ?tab=studio 그대로)
+    // 대표 12/16 확정 '마케팅 메뉴 17 → 7'(GPT 안 · CHAT_REQUEST_2026-12-16 C절): 홈 / 마케팅 계획 / 콘텐츠 제작 / 승인·요청 / 게시 일정 / 광고·성과 / [관리자] 마케팅 설정.
+    // 묶인 화면은 주소 그대로 화면 위 탭(MktGroupTabs)으로 오감 — 메뉴는 묶음의 첫 화면으로 가고, 묶음 안 어느 화면에서나 켜짐(match). 표는 marketing/mktGroups 하나
     { href: '/s/marketing', label: '홈', icon: Megaphone },
-    { href: '/s/marketing/goals', label: '월 운영 목표', icon: Target, group: '계획' }, { href: '/s/marketing/ops', label: '운영 계획', icon: Briefcase, group: '계획' }, { href: '/s/marketing/team', label: 'AI 마케팅팀', icon: Users, group: '계획' } /* #499-7 */,
-    { href: '/s/marketing/approvals', label: '승인함', icon: ClipboardCheck, group: '제작' }, { href: '/s/marketing/automation', label: '자동 제작', icon: CalendarClock, group: '제작' }, { href: '/s/marketing/automation?tab=studio', label: '제작의뢰실', icon: PenTool, group: '제작' }, { href: '/s/marketing/materials', label: '자료 요청', icon: Camera, group: '제작' } /* 297차 #836 */, { href: '/s/marketing/references', label: '레퍼런스 보드', icon: Images, group: '제작' } /* 대표 11/29 레퍼런스 보드 1단계 */,
-    { href: '/s/marketing/calendar', label: '콘텐츠 캘린더', icon: CalendarDays, group: '게시' }, { href: '/s/marketing/connections', label: '연결 계정', icon: Link2, group: '게시' },
-    { href: '/s/marketing/ads', label: '광고 성과', icon: BarChart3, group: '성과' }, { href: '/s/marketing/ad-ops', label: '광고 집행', icon: Rocket, group: '성과' }, { href: '/s/marketing/sites', label: '사이트별 집계', icon: Globe, group: '성과' }, { href: '/s/marketing/calls', label: '전화 문의', icon: Phone, group: '성과' }, ...(admin ? [{ href: '/s/marketing/report', label: '월간 보고', icon: FileBarChart, group: '성과' }] : []),
-    ...(session.user.platformAdmin ? [{ href: '/s/marketing/history', label: '이전 요청 기록', icon: History, group: '설정' }] : []) /* 로컬 10/19: 예전 운영실 이관 기록은 플랫폼 관리자만(고객 화면에 없음) */] : [];
+    ...MKT_GROUPS.filter((g) => admin || !g.admin).map((g): NavItem => ({ href: mktTabsFor(g, admin)[0].href, label: g.label, icon: MKT_ICON[g.key] ?? Megaphone, match: mktGroupPaths(g), ...(g.admin ? { group: '관리자' } : {}) })),
+    ...(session.user.platformAdmin ? [{ href: '/s/marketing/history', label: '이전 요청 기록', icon: History, group: '관리자' }] : []) /* 로컬 10/19: 예전 운영실 이관 기록은 플랫폼 관리자만(고객 화면에 없음) */] : [];
   // #185(대표 12/04 메뉴 대/소분류): 영업 메뉴 소분류 — [영업] 홈…지원사업 / [영업 설정] 데이터 설정. 마케팅은 #481 묶음(계획·제작·게시·성과·설정) 그대로
-  // 나1(MKT_START_BIDPRICE_DESIGN 1절): 새 고객사(다짐·시연 회사 아님) 마케팅 메뉴 — 홈 + 시안(승인함)·캘린더·연결·성과 4개 먼저, 나머지는 '더 보기'로 접음(주소·순서 그대로). 다짐은 그대로
-  const MKT_TOP = ['/s/marketing/approvals', '/s/marketing/calendar', '/s/marketing/connections', '/s/marketing/ads'];
-  const spaceNav: NavItem[] = space === 'sales' ? spaceNav0.map((n) => ({ ...n, group: n.href === '/s/sales/sources' ? '영업 설정' : '영업' }))
-    : space === 'marketing' && session.tenant && !session.tenant.internal ? [spaceNav0[0], ...MKT_TOP.map((h) => spaceNav0.find((n) => n.href === h)).filter((n): n is NavItem => !!n).map((n) => ({ ...n, group: '자주 쓰는 메뉴' })),
-      ...spaceNav0.slice(1).filter((n) => !MKT_TOP.includes(n.href)).map((n) => ({ ...n, more: true }))] : spaceNav0;
+  // 나1(새 고객사 마케팅 메뉴 4개 + '더 보기')는 대표 12/16 메뉴 묶음(7개)으로 대신함 — 모든 회사 같은 7개
+  const spaceNav: NavItem[] = space === 'sales' ? spaceNav0.map((n) => ({ ...n, group: n.href === '/s/sales/sources' ? '영업 설정' : '영업' })) : spaceNav0;
 
   const commonNav: NavItem[] = [{ href: '/tasks', label: '업무', icon: CircleCheck }, { href: '/calendar', label: '캘린더', icon: CalendarDays }, { href: '/messages', label: '메시지', icon: MessageCircle }, { href: '/mail/outbox', label: '보낸 메일', icon: Send },
     ...(session.features.library ? [{ href: `/library?space=${space}`, label: '자료실', icon: Library }] : []), ...(session.features.ai ? [{ href: `/assistant?space=${space}`, label: aiName(space), icon: MessageSquareText }] : [])];
@@ -387,8 +389,9 @@ export function AppShell({ session, children }: { session: Sess; children: React
         { href: session.features.salesBids ? '/s/sales/hub?tab=bids&bt=today' : '/s/sales/hub', label: '영업기회', icon: Building2, /* #613: 허브 입찰 기본은 '진행 중'이지만 앱 하단 칸은 그대로 오늘 새 공고로 */ badge: menuBadge(HUB_AREA), match: ['/s/sales/hub', '/s/sales/bids', '/s/sales/contracts', '/s/sales/prospects', '/s/sales/support', '/s/sales/regions'] },
         { href: '/s/sales/leads', label: '영업 진행', icon: Users } /* 대표 10/25 22:20 결정 15-14(#642): '리드' → '영업 진행' — 5탭 통일(#630)은 대표 확인 뒤 */, { href: '/s/sales/deals', label: '제안·계약', icon: FileText }, { ...byHref('/messages'), badge: chatUnread, match: msgMatch }]
     : tabSpace === 'marketing'
-      ? [{ href: '/s/marketing', label: '홈', icon: Megaphone }, { href: '/s/marketing/approvals', label: '승인함', icon: ClipboardCheck, badge: menuBadge('/s/marketing/approvals') },
-        { href: '/s/marketing/calendar', label: '캘린더', icon: CalendarDays }, { href: '/s/marketing/ads', label: '광고 성과', icon: BarChart3 }]
+      // 대표 12/16 메뉴 묶음: 하단 = 홈 · 승인·요청 · 게시 일정 · 광고·성과(묶음 안 화면에서도 켜짐)
+      ? [{ href: '/s/marketing', label: '홈', icon: Megaphone }, { href: '/s/marketing/approvals', label: '승인·요청', icon: ClipboardCheck, badge: menuBadge('/s/marketing/approvals'), match: ['/s/marketing/approvals', '/s/marketing/materials'] },
+        { href: '/s/marketing/calendar', label: '게시 일정', icon: CalendarDays }, { href: '/s/marketing/ad-ops', label: '광고·성과', icon: BarChart3, match: mktGroupPaths(MKT_GROUPS.find((g) => g.key === 'ads')!) }]
       // 대표 핫픽스 10/20 19:10(앱 캡처): 업무 공간 하단 = 홈 · 업무 · 캘린더 · 결재 · 더보기 — 프로젝트는 더보기 › 업무 메뉴로. 탭 구성 변경은 앞으로 대표 확인 뒤에만
       // 대표 확정 10/22(#422): 업무 공간 하단 = 홈 · 업무 · 캘린더 · 메시지 · 결재, 더보기 없음 — 나머지 메뉴는 오른쪽 위 프로필 버튼 시트로
       : v3 ? [byHref('/'), byHref('/tasks'), byHref('/calendar'), { ...byHref('/messages'), badge: chatUnread, match: msgMatch }, { ...byHref('/approvals'), badge: approvalsTodo }] : [NAV[0], NAV[1], NAV[3], { ...NAV[4], badge: chatUnread }];
@@ -402,7 +405,9 @@ export function AppShell({ session, children }: { session: Sess; children: React
     { key: 'me', label: '설정', items: [{ href: '/settings', label: '설정·알림', icon: Settings }] }];
   // 영업·마케팅 메뉴 칸: 그 공간 묶음 머리(영업·영업 설정 / 계획·제작·게시·성과·설정)로 나눔
   const sheetSpaceGroups = sheetSpaceMenu.reduce<{ label: string; items: NavItem[] }[]>((acc, n) => { const l = n.group ?? `${sm.short} 메뉴`; const last = acc[acc.length - 1]; if (last && last.label === l) last.items.push(n); else acc.push({ label: l, items: [n] }); return acc; }, []);
+  const matchOf = new Map(spaceNav.filter((n) => n.match).map((n) => [n.href, n.match!]));
   const active = (href: string) => {
+    const m = matchOf.get(href); if (m) return m.some((x) => path === x || path.startsWith(`${x}/`)); // 대표 12/16 마케팅 메뉴 묶음
     const [p, q] = href.split('?');
     if (p === '/reports/mine' || p === '/branch-reports') return path === '/reports' || path.startsWith('/reports/') || path.startsWith('/branch-reports'); // #1119 '보고' 하나
     if (p === '/') return path === '/';

@@ -27,7 +27,7 @@ test('② 초안(AI 없으면 기본 초안) → 목록·홈 막대(승인 대�
   const l = await ctx.owner.ok('GET', `/api/marketing/goals?month=${month}`);
   assert.equal(l.goals.length, 1); assert.equal(l.goals[0].status, 'pending'); assert.ok(l.goals[0].numbers && typeof l.goals[0].numbers.posts === 'number'); assert.ok(l.months.includes(month));
   const h = await ctx.owner.ok('GET', '/api/marketing/home');
-  assert.equal(h.goal.status, 'pending'); assert.ok(h.queue.some((q) => q.kind === 'goal' && q.note === '대표 승인 필요'), '큐에 목표 줄');
+  assert.equal(h.goal.status, 'pending'); assert.ok(h.queue.some((q) => q.kind === 'goal' && q.note === '승인 필요'), '큐에 목표 줄');
   // 고치기: 1주 주제·목표 수치
   const weekly = r.weekly.map((w, i) => (i === 0 ? { ...w, topic: '가을 신규 회원 이벤트' } : w));
   await ctx.owner.ok('PATCH', `/api/marketing/goals/${P.goal}`, { action: 'update', goals: { ...r.goals, targets: { posts: 12, inquiries: 6, adBudget: 300000 } }, weekly });

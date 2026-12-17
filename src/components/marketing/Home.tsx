@@ -1,8 +1,6 @@
 'use client';
 import { dtf } from '@/lib/dtf';
 import Link from 'next/link';
-import { StatStrip } from '@/components/StatStrip';
-import { RevenueGoal } from './RevenueGoal';
 import { MediaThumb } from '@/components/MediaView';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, MessageSquareText, Moon, Play, Settings2 } from 'lucide-react';
@@ -11,9 +9,8 @@ import { useInApp } from '@/components/inApp';
 import { Button, Modal, Skeleton, cx, inputCls, toast } from '@/components/ui';
 import { NaverForm } from './Ads';
 import { AssignDialog } from '@/components/AssigneePicker';
-import { BrandBriefs } from './BrandBriefs';
-import { ApproveRow, CH_DOT, CH_STATE, ChannelSetup, ConnectButton, type HomeCh } from './Marketing';
-import { channelLabel, whenLabel, type CardContent } from './ApprovalCard';
+import { CH_DOT, CH_STATE, ChannelSetup, ConnectButton, type HomeCh } from './Marketing';
+import { channelLabel, formatLabel, whenLabel, type CardContent } from './ApprovalCard';
 import { MktStart, MktStartNext, type StartRes, type StartTrial } from './MktStart';
 
 const C = '#1F3A5F';
@@ -21,9 +18,13 @@ const C = '#1F3A5F';
 export const HOME_AI_LABEL = 'AI 마케터'; // 대표 10/21 12:20: 마케팅 = AI 마케터
 const CH_COLOR: Record<string, string> = { instagram: '#DB2777', facebook: '#2563EB', threads: '#111827', blog: '#16A34A', youtube: '#DC2626', naver_place: '#059669', other: '#64748B' };
 const won = (n: number) => `${Math.round(n).toLocaleString('ko-KR')}원`;
+const n0 = (n: number) => Math.round(n).toLocaleString('ko-KR');
 const dayShort = (d: string) => { const x = new Date(`${d}T00:00:00+09:00`); return `${x.getMonth() + 1}/${x.getDate()}`; };
+const dnum = (d: string) => Number(d.slice(8, 10));
 const wd = (d: string) => '일월화수목금토'[new Date(`${d}T00:00:00+09:00`).getDay()];
-const hm = (at: string) => dtf('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(at));
+const kstPart = (at: string, o: Intl.DateTimeFormatOptions) => dtf('ko-KR', { timeZone: 'Asia/Seoul', ...o }).format(new Date(at));
+/** '12월 17일(목) 18:00' */
+const whenFull = (at: string | null) => (at ? `${kstPart(at, { month: 'long', day: 'numeric' })}(${kstPart(at, { weekday: 'short' })}) ${kstPart(at, { hour: '2-digit', minute: '2-digit', hour12: false })}` : '게시 시각 미정');
 
 type Home = {
   start?: { show: boolean; brandName?: string; next?: StartRes; trial?: StartTrial }; // next: 시작 뒤 첫 시안 전까지 다음 할 일(#264-2 M1c)
@@ -34,16 +35,19 @@ type Home = {
   goal: { id: string; month: string; status: string; posts: { done: number; planned: number; target: number | null }; inquiries: { done: number; target: number | null }; adCost: { spent: number; budget: number | null }; objectives: string[]; message: string | null; weekTopic: string | null; week: number | null } | null;
   queue: { kind: string; id: string; title: string; state: 'waiting' | 'running' | 'done'; at: string | null; href: string; night: boolean; canRun: boolean; canNight: boolean; note?: string }[];
   night: { id: string; title: string; kind: string }[]; nightScope: Record<string, boolean>;
-  week: { day: string; posts: { id: string; channel: string; status: string; title: string }[] }[];
+  week: { day: string; posts: { id: string; channel: string; kind?: string | null; brand?: string | null; status: string; title: string }[] }[];
   perf: { day: string; cost: number; clicks: number; calls: number }[];
   ads: { accounts: number; on: number; off: number; monthlyCap: number | null; stopped: boolean; today: number; suggestions: number; campaigns: { id: string; name: string; ctr: number | null; cpc: number | null; cost: number }[] } | null;
   recent: { id: string; title: string; channel: string; kind: string | null; published_at: string | null; published_url: string | null; media: string | null }[];
   suggestions: { key: string; title: string; detail: string; href: string }[];
   channels: HomeCh[];
 };
+/** 사업별 광고(광고 관리의 사업별 한 장 요약과 같은 계산 — /api/marketing/ad-ops/brief) */
+type BriefRow = { brandId: string | null; name: string; color: string | null; cost: number; plan: number | null; planPct: number | null; clicks: number; leads: number; todos: string[] };
+type Brief = { month: string; day: string; tracked: boolean; brands: BriefRow[]; unbranded: BriefRow | null };
 
-/** 0 회사 채팅 입력창(폴시아 1): 기존 AI 비서 대화를 그대로 — 홈에는 입력창 + 마지막 답 카드 1개 */
-function HomeChat() {
+/** AI 마케터 입력창(폴시아 1): 기존 AI 비서 대화를 그대로 — 입력창 + 마지막 답 카드 1개. 대표 12/16 시안: 홈 오른쪽 위 [AI 마케터에게 묻기] 창 */
+function HomeChat({ inModal }: { inModal?: boolean }) {
   const [text, setText] = useState(''); const [busy, setBusy] = useState(false);
   const [last, setLast] = useState<{ q: string; a: string; threadId?: string } | null>(null);
   useEffect(() => { try { const v = localStorage.getItem('wos_mkt_home_ai'); if (v) setLast(JSON.parse(v)); } catch {} }, []);
@@ -59,16 +63,16 @@ function HomeChat() {
     } catch (er: any) { if (er?.name !== 'AbortError') toast.error(er.message); } finally { setBusy(false); }
   }
   return (
-    <section className="rounded-card border border-brand-200 bg-white p-3 shadow-card" data-testid="mkt-home-chat">
+    <section className={cx(!inModal && 'rounded-card border border-line bg-white p-3 shadow-card')} data-testid="mkt-home-chat">
       <form onSubmit={ask} className="flex items-center gap-2">
         <MessageSquareText className="size-5 shrink-0 text-ink-3" aria-hidden />
-        <input className={cx(inputCls, 'min-w-0 flex-1')} value={text} onChange={(e) => setText(e.target.value)} placeholder={`${HOME_AI_LABEL} — 예: 이번 주 인스타 게시 뭐 남았어?`} aria-label={HOME_AI_LABEL} data-testid="mkt-home-ask" maxLength={2000} />
+        <input className={cx(inputCls, 'min-w-0 flex-1')} value={text} onChange={(e) => setText(e.target.value)} placeholder="예: 이번 주 인스타 게시 뭐 남았어?" aria-label={HOME_AI_LABEL} data-testid="mkt-home-ask" maxLength={2000} autoFocus={inModal} />
         <Button type="submit" size="sm" disabled={busy || !text.trim()} data-testid="mkt-home-ask-send">{busy ? '생각 중…' : '묻기'}</Button>
       </form>
       {last && (
-        <div className="mt-2 rounded-input bg-brand-50/50 p-2 text-sm" data-testid="mkt-home-answer">
+        <div className="mt-2 rounded-input bg-slate-50 p-2 text-sm" data-testid="mkt-home-answer">
           <div className="text-xs text-ink-3">Q. {last.q}</div>
-          <div className="mt-1 whitespace-pre-wrap">{last.a}</div>
+          <div className="mt-1 max-h-72 overflow-y-auto whitespace-pre-wrap">{last.a}</div>
           <Link href="/assistant?space=marketing" className="mt-1 inline-block text-xs font-medium" style={{ color: C }}>{HOME_AI_LABEL}에서 이어서</Link>
         </div>
       )}
@@ -76,10 +80,12 @@ function HomeChat() {
   );
 }
 
-/** ⚙ 카드 켜기/끄기·순서(폴시아 5): 사람별 덮어쓰기, 관리자는 회사 기본으로도 */
+/** 화면 설정(폴시아 5): 카드 켜기/끄기·순서 — 사람별 덮어쓰기, 관리자는 회사 기본으로도. 대표 12/16 시안 뒤: 위 4개(숫자·승인·확인 필요·이번 주)는 자리가 정해져 있고, 순서는 아래 추가 카드에만 */
+/** 자리가 정해진 카드(대표 12/16 시안) — 순서 단추 없음 */
+const FIXED = ['kpi', 'approve', 'brief', 'week'];
 function CardSettings({ home, onClose, onDone }: { home: Home; onClose: () => void; onDone: () => void }) {
   const all = Object.keys(home.cardLabels);
-  const [list, setList] = useState<string[]>([...home.cards.cards, ...all.filter((k) => !home.cards.cards.includes(k))]);
+  const [list, setList] = useState<string[]>([...home.cards.cards.filter((k) => all.includes(k)), ...all.filter((k) => !home.cards.cards.includes(k))]);
   const [on, setOn] = useState<Set<string>>(new Set(home.cards.cards));
   const move = (i: number, d: -1 | 1) => { const n = [...list]; const j = i + d; if (j < 0 || j >= n.length) return; [n[i], n[j]] = [n[j], n[i]]; setList(n); };
   async function save(company: boolean) {
@@ -87,17 +93,19 @@ function CardSettings({ home, onClose, onDone }: { home: Home; onClose: () => vo
     catch (e: any) { toast.error(e.message); }
   }
   return (
-    <Modal open onClose={onClose} title="홈 카드 구성">
+    <Modal open onClose={onClose} title="화면 설정">
+      <p className="mb-2 text-[13px] text-ink-3">보일 카드를 고릅니다. 숫자·승인할 콘텐츠·확인 필요·이번 주 게시는 자리가 정해져 있고, 나머지는 그 아래에 이 순서로 붙습니다.</p>
       <ul className="divide-y divide-line text-sm" data-testid="mkt-home-cards">
         {list.map((k, i) => (
           <li key={k} className="flex items-center gap-2 py-1.5">
             <input type="checkbox" checked={on.has(k)} onChange={(e) => { const s = new Set(on); if (e.target.checked) s.add(k); else s.delete(k); setOn(s); }} aria-label={home.cardLabels[k]} data-testid={`mkt-card-${k}`} />
             <span className="flex-1">{home.cardLabels[k]}</span>
-            <button type="button" onClick={() => move(i, -1)} className="rounded p-1 text-ink-3 hover:bg-slate-100" aria-label="위로"><ArrowUp className="size-4" /></button>
-            <button type="button" onClick={() => move(i, 1)} className="rounded p-1 text-ink-3 hover:bg-slate-100" aria-label="아래로"><ArrowDown className="size-4" /></button>
+            {FIXED.includes(k) ? <span className="text-xs text-ink-3">자리 고정</span> : <>
+              <button type="button" onClick={() => move(i, -1)} className="rounded p-1 text-ink-3 hover:bg-slate-100" aria-label="위로"><ArrowUp className="size-4" /></button>
+              <button type="button" onClick={() => move(i, 1)} className="rounded p-1 text-ink-3 hover:bg-slate-100" aria-label="아래로"><ArrowDown className="size-4" /></button></>}
           </li>))}
       </ul>
-      <p className="mt-2 text-xs text-ink-3">{home.cards.mine ? '지금은 내 구성을 쓰고 있습니다' : home.cards.company ? '지금은 회사 기본 구성을 쓰고 있습니다' : '지금은 기본 순서입니다'}</p>
+      <p className="mt-2 text-[13px] text-ink-3">{home.cards.mine ? '지금은 내 구성을 쓰고 있습니다' : home.cards.company ? '지금은 회사 기본 구성을 쓰고 있습니다' : '지금은 기본 구성입니다'}</p>
       <div className="mt-3 flex flex-wrap justify-end gap-2">
         {home.cards.mine && <Button variant="secondary" onClick={async () => { await api('/api/marketing/home', { body: { action: 'cards', cards: [] } }); onDone(); }}>회사 기본으로 되돌리기</Button>}
         {home.canEdit && <Button variant="secondary" onClick={() => save(true)} data-testid="mkt-cards-company">회사 기본으로 저장</Button>}
@@ -109,25 +117,48 @@ function CardSettings({ home, onClose, onDone }: { home: Home; onClose: () => vo
 
 const Thumb = ({ media, mime, channel, size = 'size-14' }: { media: string | null; mime?: string | null; channel: string; size?: string }) => media
   ? <MediaThumb src={`/api/library/${media}/download?inline=1`} mime={mime} className={cx(size, 'shrink-0 rounded-input object-cover')} />
-  : <span className={cx(size, 'flex shrink-0 items-center justify-center rounded-input text-[11px] font-bold text-white')} style={{ background: CH_COLOR[channel] ?? CH_COLOR.other }}>{channelLabel(channel).slice(0, 4)}</span>;
+  : <span className={cx(size, 'flex shrink-0 items-center justify-center rounded-input border text-[11px] font-semibold')} style={{ background: `${CH_COLOR[channel] ?? CH_COLOR.other}12`, borderColor: `${CH_COLOR[channel] ?? CH_COLOR.other}33`, color: CH_COLOR[channel] ?? CH_COLOR.other }}>{channelLabel(channel).slice(0, 4)}</span>;
 
 const STATE: Record<string, [string, string]> = { waiting: ['대기', 'bg-slate-100 text-ink-2'], running: ['실행 중', 'bg-blue-50 text-blue-800'], done: ['완료', 'bg-emerald-50 text-emerald-800'] };
+/** '확인 필요' 줄마다 단추 하나(대표 12/16 시안) — 제안 종류별 단추 이름 */
+const CHECK_BTN: [RegExp, string][] = [[/^media$/, '게시 일정 보기'], [/^drop:/, '광고 보기'], [/^calls$/, '전화 문의 보기'], [/^broken:/, '다시 연결하기'], [/^topic$/, '주제 적기']];
+const checkBtn = (key: string) => CHECK_BTN.find(([r]) => r.test(key))?.[1] ?? '열기';
+/** 이번 주 게시 상태: 게시 완료(초록 ✓) · 예약(승인됨, 회색) · 승인 전(승인 대기·수정 요청·보류, 주황) — 숫자 칸과 같은 기준 */
+const weekState = (st: string): 'done' | 'planned' | 'before' => (st === 'published' ? 'done' : st === 'approved' ? 'planned' : 'before');
+const WEEK_CHIP = { done: 'bg-emerald-50 text-emerald-800', planned: 'bg-slate-100 text-ink-2', before: 'bg-amber-50 text-amber-800' } as const;
+const kstToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+const Card = ({ children, className, ...p }: React.HTMLAttributes<HTMLElement>) => <section className={cx('rounded-card border border-line bg-white p-4 shadow-card', className)} {...p}>{children}</section>;
+const CardHead = ({ title, href, link }: { title: React.ReactNode; href?: string; link?: string }) => (
+  <h2 className="flex flex-wrap items-baseline justify-between gap-2 text-base font-bold"><span>{title}</span>{href && link && <Link href={href} className="text-sm font-medium hover:underline" style={{ color: C }}>{link}</Link>}</h2>);
+
+/** 숫자 칸(대표 12/16 시안 '숫자 4칸') — 누르면 그 화면 */
+function Kpi({ label, value, unit, sub, href, testid }: { label: string; value: string; unit?: string; sub: string; href: string; testid?: string }) {
+  return (
+    <Link href={href} className="block rounded-card border border-line bg-white p-4 shadow-card transition-colors hover:border-slate-300" data-testid="mkt-kpi" data-kpi={testid}>
+      <div className="text-sm text-ink-2">{label}</div>
+      <div className="mt-1 text-2xl font-bold tabular-nums text-ink">{value}{unit && <span className="ml-1 text-base font-semibold text-ink-3">{unit}</span>}</div>
+      <div className="mt-1 truncate text-[13px] text-ink-3" title={sub}>{sub}</div>
+    </Link>
+  );
+}
 
 /**
- * ⑥ 마케팅 홈(시안 DESIGN_HOME_SIDEBAR 10/20 · 대표 승인 10/20 오후, 영업 홈과 같은 밀도). 위 → 아래:
- * 0 AI 비서 입력창 · 1 숫자 4칸 · 2 ① 지금 승인할 것 상위 3(썸네일·[승인][수정 요청][미리보기]) · 3 AI 작업 큐(대기→실행 중→완료, [지금 실행]/[밤에]) + 🌙 밤사이 결과
- * · 4 ② 이번 주 게시 캘린더 줄(7일 × 채널 점) · 5 ③ 성과 7일 미니 차트 + 광고 카드([켜기]는 대표 승인 — 여기서 켜지 않음) · 6 ④ 최근 게시물 6 + [다음 할 일 제안] → [업무로 만들기] · 7 ⑤ 채널 상태 한 줄 · ⚙ 카드 켜기/끄기·순서
- * 채널 0개면 '채널 연결 3단계' 맨 위, 끊긴 채널은 빨간 띠(로컬 10/19 그대로). 앱(390)은 같은 순서를 한 열로.
+ * 마케팅 홈 — 대표 12/16 확정 시안(docs/handoff/mockups/2026-12-16/mkt-home.png, "이 시안대로 진행"). 위 → 아래:
+ * 제목 + 이달 게시 목표 막대 · [화면 설정][AI 마케터에게 묻기] → 숫자 4칸(승인 대기 · 이번 주 게시 · 이번 달 광고비 · 이번 달 광고 문의)
+ * → 왼쪽 '승인할 콘텐츠'(홈에서 바로 승인하지 않고 [검토하기]로 승인 화면) · 오른쪽 '확인 필요'(할 일마다 단추 하나) + 사업별 광고 표(합계 줄 = 위 '이번 달 광고비')
+ * → 이번 주 게시 7칸(완료 초록 · 예약 회색). 예전 설명 띠·AI 작업 큐·매출 목표 빈 칸은 기본에서 뺌(화면 설정에서 다시 켤 수 있는 카드는 맨 아래).
+ * 채널 0개면 '채널 연결 3단계', 끊긴 채널은 빨간 띠(로컬 10/19 그대로). 휴대폰(390)은 같은 순서를 한 열로.
  */
 export function MarketingHome() {
   const { data, error, reload } = useApi<Home>('/api/marketing/home');
+  const brief = useApi<Brief>('/api/marketing/ad-ops/brief');
   const inApp = useInApp(); // 298차 #861: 앱 안에서는 추가 구매 금액·'요금제를 올려 주세요' 없이 관리자 문의만
-  const [naver, setNaver] = useState(false); const [cfg, setCfg] = useState(false);
+  const [naver, setNaver] = useState(false); const [cfg, setCfg] = useState(false); const [ask, setAsk] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set()); const [busy, setBusy] = useState<string | null>(null); const [assignOpen, setAssignOpen] = useState(false);
   const [started, setStarted] = useState<StartRes | null>(null); // #264-2 M1 시작 3칸 뒤 다음 할 일
   const [nextClosed, setNextClosed] = useState(false); // [닫기]는 이 화면에서만 — 첫 시안 전이면 다시 들어올 때 또 보임
-  if (error) return <div className="mx-auto max-w-4xl text-sm text-red-700" data-testid="space-home-marketing">{error.message}</div>;
-  if (!data) return <div className="mx-auto max-w-4xl" data-testid="space-home-marketing"><Skeleton className="h-40" /></div>;
+  if (error) return <div className="mx-auto max-w-6xl text-sm text-red-700" data-testid="space-home-marketing">{error.message}</div>;
+  if (!data) return <div className="mx-auto max-w-6xl" data-testid="space-home-marketing"><Skeleton className="h-40" /></div>;
   const chs = data.channels;
   const linked = chs.filter((c) => c.kind !== 'helper' && (c.state === 'connected' || c.state === 'broken')).length;
   const broken = chs.filter((c) => c.state === 'broken');
@@ -136,133 +167,178 @@ export function MarketingHome() {
     setBusy(key);
     try { await api('/api/marketing/home', { body }); toast.ok(okMsg); reload(); } catch (e: any) { toast.error(e.message); } finally { setBusy(null); }
   }
-  const maxCost = Math.max(1, ...data.perf.map((p) => p.cost)); const maxCalls = Math.max(1, ...data.perf.map((p) => p.calls));
-  const cost7 = data.perf.reduce((a, p) => a + p.cost, 0), calls7 = data.perf.reduce((a, p) => a + p.calls, 0);
-  const kpi: [string, string, string, string][] = [
-    ['승인 대기', String(data.kpi.approvals), data.kpi.approvalsDetail.adPlans ? `시안 ${data.kpi.approvalsDetail.contents} · 광고 개선안 ${data.kpi.approvalsDetail.adPlans}` : '시안', '/s/marketing/approvals'],
-    ['오늘 게시', String(data.kpi.today.length), data.kpi.today.length ? data.kpi.today.slice(0, 2).map((t) => `${channelLabel(t.channel, t.kind)} ${hm(t.at)}`).join(' · ') : '예정 없음', '/s/marketing/calendar'],
-    ['이번 주 게시', `${data.kpi.week.done}/${data.kpi.week.done + data.kpi.week.planned}`, '완료/예정', '/s/marketing/calendar'],
-    data.kpi.ads ? ['7일 광고비', won(data.kpi.ads.cost7), `클릭 ${data.kpi.ads.clicks7.toLocaleString('ko-KR')} · 문의 ${data.kpi.calls7}`, '/s/marketing/ads'] : ['7일 문의', `${data.kpi.calls7}건`, '광고 연결 없음', '/s/marketing/calls'],
+  // 사업별 광고 — 표 합계 = 숫자 칸 '이번 달 광고비'(같은 이름 = 같은 숫자, CHAT_REQUEST 12/16 B절)
+  const b = brief.data;
+  const allRows = b ? [...b.brands, ...(b.unbranded ? [b.unbranded] : [])] : [];
+  const adRows = allRows.filter((r) => r.cost > 0 || (r.plan ?? 0) > 0 || r.clicks > 0 || r.leads > 0); // 표는 실적·예산 있는 사업만, 합계는 전체
+  const sum = allRows.reduce((a, r) => ({ cost: a.cost + r.cost, plan: a.plan + (r.plan ?? 0), clicks: a.clicks + r.clicks, leads: a.leads + r.leads }), { cost: 0, plan: 0, clicks: 0, leads: 0 });
+  const pct = (cost: number, plan: number) => (plan > 0 ? `${Math.round((cost / plan) * 100)}%` : '—');
+  const month = Number((b?.month ?? new Date().toISOString().slice(0, 7)).slice(5, 7));
+  // 확인 필요: 서버 제안(승인 대기는 왼쪽 목록과 같아 뺌) + 사업별 광고 할 일 첫 줄
+  const checks = [
+    ...data.suggestions.filter((s) => s.key !== 'approve').map((s) => ({ key: s.key, title: s.title, detail: s.detail, href: s.href, btn: checkBtn(s.key) })),
+    ...adRows.filter((r) => r.todos[0]).map((r) => ({ key: `brief:${r.brandId ?? 'none'}`, title: `${r.name} — ${r.todos[0]}`, detail: '', href: r.brandId ? `/s/marketing/ads?brand=${r.brandId}` : '/s/marketing/ads', btn: '광고 보기' })),
   ];
-  const sections: Record<string, React.ReactNode> = {
+  const weekCount = (k: 'done' | 'planned' | 'before') => data.week.reduce((a, d) => a + d.posts.filter((p) => weekState(p.status) === k).length, 0);
+  const weekTotal = data.week.reduce((a, d) => a + d.posts.length, 0);
+  const weekDone = weekCount('done'), weekPlanned = weekCount('planned'), weekBefore = weekCount('before');
+  const today = kstToday(); const both = on('approve') && on('brief');
+  const briefErr = !b && brief.error ? '광고 집계를 불러오지 못했습니다' : null;
+  const g = data.goal; const gt = g?.posts.target ?? null; const gp = g && gt ? Math.min(100, Math.round((g.posts.done / gt) * 100)) : 0;
+  const extras: Record<string, React.ReactNode> = {
     chat: <HomeChat key="chat" />,
-    kpi: <div key="kpi" className="space-y-2"><StatStrip cols={4} testid="mkt-home-kpi" items={kpi.map(([l, v, sub, href]) => ({ label: l, value: v, sub, href, color: C, testid: 'mkt-kpi' }))} /> {/* D-03: 같은 모양 카드 4개 → 숫자 줄 */}
-      {/* 대표 10/20 15:40 (#103): 이번 달 남은 제작 n건 · 초과 안내 */}
-      {data.production && data.production.leftCredits !== null && <Link href="/s/marketing/automation" className={cx('block rounded-card border p-3 text-sm shadow-card hover:border-brand-300', data.production.over ? 'border-red-200 bg-red-50/40' : 'border-line bg-white')} data-testid="mkt-home-production">
-        <b>이번 달 남은 제작</b> <span className="tabular-nums">이미지 {data.production.images}장 또는 영상 {data.production.videos}편 <span className="text-xs text-ink-3">(남은 양 {(data.production.monthlyCredits ?? 0) > 0 ? Math.max(0, Math.round((data.production.leftCredits / (data.production.monthlyCredits ?? 1)) * 100)) : 0}%{!inApp && data.production.planLabel ? ` · ${data.production.planLabel}` : ''})</span></span>
-        {data.production.overMessage && <div className="mt-1 text-xs text-red-800">{inApp ? '이번 달 제작 크레딧을 모두 썼습니다 — 회사 관리자에게 문의하세요.' : data.production.overMessage}</div>}</Link>}
-      {/* 대표 10/20 18:00 ②: 이번 달 목표 n/m 막대(승인된 목표) — 없으면 [목표 만들기] */}
-      {data.goal ? <Link href="/s/marketing/goals" className="block rounded-card border border-line bg-white p-3 shadow-card hover:border-brand-300" data-testid="mkt-home-goal">
-        <div className="flex flex-wrap items-center gap-2 text-sm"><b>이번 달 목표</b>{data.goal.status === 'pending' && <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-orange-800">초안 — 승인 필요</span>}
-          <span className="text-xs text-ink-2">{data.goal.objectives[0] ?? ''}</span>{data.goal.weekTopic && <span className="ml-auto text-xs text-ink-3">{data.goal.week}주 주제 · {data.goal.weekTopic}</span>}</div>
-        <div className="mt-2 grid gap-2 sm:grid-cols-3 text-xs">{([['게시', data.goal.posts.done, data.goal.posts.target, '건'], ['문의', data.goal.inquiries.done, data.goal.inquiries.target, '건'], ['광고비', data.goal.adCost.spent, data.goal.adCost.budget, '원']] as [string, number, number | null, string][]).map(([l, d, t, u]) => (
-          <div key={l}><div className="flex justify-between"><span className="text-ink-2">{l}</span><span className="tabular-nums" data-testid={`mkt-goal-${l}`}>{u === '원' ? d.toLocaleString('ko-KR') : d}{t ? `/${u === '원' ? t.toLocaleString('ko-KR') : t}` : ''}{u}</span></div>
-            <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: `${t ? Math.min(100, Math.round((d / t) * 100)) : 0}%`, background: C }} /></div></div>))}</div>
-      </Link> : data.canEdit ? <Link href="/s/marketing/goals" className="block rounded-card border border-dashed border-line p-3 text-center text-xs text-ink-2 hover:border-brand-300" data-testid="mkt-home-goal-none">이번 달 운영 목표가 없습니다 — AI 초안 만들기</Link> : null}
-      {/* 대표 10/20 20:00 ③ 월 매출 목표 vs 실적(영업 계약 + 워크인 결제) */}
-      <RevenueGoal canEdit={data.canEdit} />
-    </div>,
-    brief: <BrandBriefs key="brief" compact />, // 399차 #1025 사업별 광고 요약(이번 달 광고비·클릭·문의·할 일 한 줄)
-    approve: <section key="approve" className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="mkt-home-now">
-      <h2 className="flex items-center justify-between text-base font-bold" data-testid="mkt-home-head"><span>{data.kpi.approvalsDetail.contents ? <>① 지금 승인할 것 <span className="text-orange-700">{data.kpi.approvalsDetail.contents}건</span></> : '① 지금 승인할 것 없음'}</span>
-        {data.kpi.approvalsDetail.contents > 0 && <Link href="/s/marketing/approvals" className="text-xs font-medium" style={{ color: C }}>전체</Link>}</h2>
-      {data.approve.length ? <ul className="divide-y divide-line">{data.approve.map((c) => (
-        <li key={c.id} className="flex gap-3 py-2" data-testid="mkt-home-approve">
-          <Thumb media={c.media} mime={(c as any).mediaMime} channel={c.channel} />
-          <div className="min-w-0 flex-1"><ApproveRow c={c} canDecide={data.canApprove ?? data.canEdit} onDone={reload} />
-            <Link href={`/s/marketing/approvals?c=${c.id}`} className="text-xs underline" data-testid="mkt-home-preview">미리보기</Link></div>
-        </li>))}</ul>
-        : <p className="mt-1 text-xs text-ink-3">새 시안이 올라오면 마감 임박 순으로 여기에 보입니다.</p>}
-    </section>,
-    queue: <section key="queue" className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="mkt-home-queue">
-      <h2 className="flex items-center justify-between text-base font-bold"><span>AI 작업 큐 <span className="text-sm font-normal text-ink-3">대기 → 실행 중 → 완료</span></span><Link href="/s/marketing/automation" className="text-xs font-medium" style={{ color: C }}>자동 제작</Link></h2>
-      {data.queue.length ? <ul className="divide-y divide-line text-sm">{data.queue.map((q) => (
+    queue: <Card key="queue" data-testid="mkt-home-queue">
+      <CardHead title={<>AI 작업 진행 <span className="text-sm font-normal text-ink-3">대기 → 실행 중 → 완료</span></>} href="/s/marketing/automation" link="AI 콘텐츠 만들기" />
+      {data.queue.length ? <ul className="mt-1 divide-y divide-line text-sm">{data.queue.map((q) => (
         <li key={`${q.kind}:${q.id}`} className="flex flex-wrap items-center gap-2 py-1.5" data-testid="mkt-queue-row" data-state={q.state}>
           <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', STATE[q.state][1])}>{STATE[q.state][0]}</span>
-          {q.night && <Moon className="size-3.5 text-ink-3" aria-label="밤사이 비서" />}
+          {q.night && <Moon className="size-3.5 text-ink-3" aria-label="야간 실행" />}
           <Link href={q.href} className="min-w-0 flex-1 truncate hover:underline">{q.title}</Link>
-          {q.note && <span className="text-[11px] text-ink-3">{q.note}</span>}
-          {q.at && <span className="text-[11px] text-ink-3">{whenLabel(q.at)}</span>}
+          {q.note && <span className="text-xs text-ink-3">{q.note}</span>}
+          {q.at && <span className="text-xs text-ink-3">{whenLabel(q.at)}</span>}
           {q.canRun && <Button size="sm" variant="secondary" disabled={busy === q.id} onClick={() => act({ action: 'run', kind: q.kind, id: q.id }, q.id, '실행했습니다')} data-testid="mkt-queue-run"><Play className="size-3.5" />지금 실행</Button>}
-          {q.canNight && <Button size="sm" variant="secondary" disabled={busy === q.id} onClick={() => act({ action: 'night', kind: q.kind, id: q.id }, q.id, '오늘 밤 22시에 실행합니다')} data-testid="mkt-queue-night"><Moon className="size-3.5" />밤에</Button>}
+          {q.canNight && <Button size="sm" variant="secondary" disabled={busy === q.id} onClick={() => act({ action: 'night', kind: q.kind, id: q.id }, q.id, '오늘 밤 22시에 실행합니다')} data-testid="mkt-queue-night"><Moon className="size-3.5" />야간 실행 예약</Button>}
         </li>))}</ul>
-        : <p className="mt-1 text-xs text-ink-3">기다리는 AI 작업이 없습니다. 자동 제작 규칙, 광고 개선안, 문서 작업, 문자/견적 시안이 여기에 모입니다.</p>}
-      {data.night.length > 0 && <div className="mt-3 rounded-input border border-brand-200 bg-brand-50/40 p-2 text-sm" data-testid="mkt-home-night">
+        : <p className="mt-1 text-sm text-ink-3">기다리는 AI 작업이 없습니다.</p>}
+      {data.night.length > 0 && <div className="mt-3 rounded-input bg-slate-50 p-2 text-sm" data-testid="mkt-home-night">
         <div className="font-semibold"><Moon className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />밤사이 결과 <span className="font-normal text-ink-3">{data.night.length}건</span></div>
-        <ul className="mt-1 space-y-0.5 text-xs">{data.night.map((n) => <li key={n.id}><Link href={n.kind === 'doc' ? '/assistant?space=marketing' : `/s/marketing/approvals?c=${n.id}`} className="hover:underline">{n.title}</Link></li>)}</ul>
+        <ul className="mt-1 space-y-0.5 text-[13px]">{data.night.map((n) => <li key={n.id}><Link href={n.kind === 'doc' ? '/assistant?space=marketing' : `/s/marketing/approvals?c=${n.id}`} className="hover:underline">{n.title}</Link></li>)}</ul>
       </div>}
-      {data.canEdit && !Object.values(data.nightScope).some(Boolean) && <p className="mt-2 text-[11px] text-ink-3">밤사이 비서는 꺼져 있습니다 — 관리 › AI 사용 내역 › 보관·한도 설정에서 범위를 켭니다(돈·외부 발송은 자동 아님).</p>}
-    </section>,
-    week: <section key="week" className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="mkt-home-week">
-      <h2 className="flex items-center justify-between text-base font-bold"><span>② 이번 주 게시</span><Link href="/s/marketing/calendar" className="text-xs font-medium" style={{ color: C }}>콘텐츠 캘린더</Link></h2>
-      <div className="mt-2 grid grid-cols-7 gap-1">{data.week.map((d, i) => (
-        <Link key={d.day} href="/s/marketing/calendar" className={cx('rounded-input border p-1.5 text-center', i === 0 ? 'border-brand-300 bg-brand-50/40' : 'border-line')} data-testid="mkt-week-day" title={d.posts.map((p) => p.title).join('\n')}>
-          <div className="text-[11px] text-ink-2">{i === 0 ? '오늘' : `${dayShort(d.day)}(${wd(d.day)})`}</div>
-          <div className="mt-1 flex min-h-[14px] flex-wrap justify-center gap-0.5">{d.posts.map((p) => <span key={p.id} className={cx('size-2.5 rounded-full', p.status === 'published' ? 'ring-1 ring-emerald-500 ring-offset-1' : '')} style={{ background: CH_COLOR[p.channel] ?? CH_COLOR.other }} data-testid="mkt-week-row" />)}</div>
-        </Link>))}</div>
-      <p className="mt-1 text-[11px] text-ink-3">점 색 = 채널(인스타 분홍, 페북 파랑, 블로그 초록, 유튜브 빨강), 초록 테두리 = 게시됨</p>
-    </section>,
-    perf: <section key="perf" className="grid gap-3 md:grid-cols-2" data-testid="mkt-home-perf">
-      <div className="rounded-card border border-line bg-white p-4 shadow-card">
-        <h2 className="flex items-center justify-between text-base font-bold"><span>③ 성과 <span className="text-sm font-normal text-ink-3">최근 7일</span></span><Link href="/s/marketing/ads" className="text-xs font-medium" style={{ color: C }}>자세히</Link></h2>
-        <dl className="mt-2 grid grid-cols-3 divide-x divide-line text-sm">{([['광고비', won(cost7)], ['전화·문의', `${calls7}건`], ['문의 1건당', calls7 ? won(cost7 / calls7) : '—']] as [string, string][]).map(([l, v]) => <div key={l} className="px-3 first:pl-0" data-testid="mkt-perf-card"><dt className="text-[11px] text-ink-2">{l}</dt><dd className="text-base font-semibold tabular-nums">{v}</dd></div>)}</dl>{/* D-03: 회색 상자 3개 → 선으로 나눈 숫자 줄 */}
-        {/* 디자인 검수 12/13: 날짜 글자가 SVG 안에서 5px 로 줄어 안 보임 → 그래프는 칸 폭에 맞춰 늘리고 날짜는 아래 HTML 11px(막대 7칸과 같은 7열) */}
-        <svg viewBox="0 0 140 41" preserveAspectRatio="none" className="mt-2 h-14 w-full" role="img" aria-label="최근 7일 광고비·문의" data-testid="mkt-perf-chart">
-          {data.perf.map((p, i) => <rect key={p.day} x={i * 20 + 4} y={40 - (p.cost / maxCost) * 30} width={12} height={(p.cost / maxCost) * 30} rx={1} fill="#A0B3CD" />)}
-          <polyline points={data.perf.map((p, i) => `${i * 20 + 10},${40 - (p.calls / maxCalls) * 30}`).join(' ')} fill="none" stroke="#1F3A5F" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-        </svg>
-        <div className="mt-0.5 grid grid-cols-7 text-center text-[11px] tabular-nums text-ink-3" aria-hidden>{data.perf.map((p) => <span key={p.day}>{dayShort(p.day)}</span>)}</div>
-      </div>
-      <div className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="mkt-home-ads">
-        <h2 className="flex items-center justify-between text-base font-bold"><span>광고</span><Link href="/s/marketing/ad-ops" className="text-xs font-medium" style={{ color: C }}>광고 집행</Link></h2>
-        {data.ads ? <>
-          <p className="mt-1 text-sm">캠페인 켜짐 <b>{data.ads.on}</b> · 꺼짐 {data.ads.off}{data.ads.monthlyCap !== null && <> · 월 상한 {won(data.ads.monthlyCap)}{data.ads.stopped && <span className="ml-1 rounded-full bg-red-50 px-1.5 text-[11px] text-red-700">상한 도달</span>}</>} · 오늘 지출 {won(data.ads.today)}</p>
-          {data.ads.campaigns.length > 0 && <ul className="mt-1 divide-y divide-line text-xs">{data.ads.campaigns.map((c) => <li key={c.id} className="flex items-center gap-2 py-1"><span className="min-w-0 flex-1 truncate">{c.name}</span><span className="tabular-nums text-ink-2">CTR {c.ctr ?? '—'}%</span><span className="tabular-nums text-ink-2">CPC {c.cpc !== null ? won(c.cpc) : '—'}</span></li>)}</ul>}
-          <p className="mt-1 text-[11px] text-ink-3">{data.ads.suggestions ? `개선안 ${data.ads.suggestions}건 대표 승인 대기` : '개선안 없음'} · [켜기]는 대표 승인(광고 운영 화면)</p>
-        </> : <p className="mt-1 text-xs text-ink-3">광고 계정을 연결하면 캠페인 상태, 예산, 오늘 지출, 소재별 CTR/CPC 가 여기에 보입니다.</p>}
-      </div>
-    </section>,
+    </Card>,
+    perf: <Card key="perf" data-testid="mkt-home-perf">
+      <CardHead title={<>최근 7일 성과 <span className="text-sm font-normal text-ink-3">광고·문의</span></>} href="/s/marketing/ads" link="광고 성과 열기" />
+      {(() => { const cost7 = data.perf.reduce((a, p) => a + p.cost, 0), calls7 = data.perf.reduce((a, p) => a + p.calls, 0); const maxCost = Math.max(1, ...data.perf.map((p) => p.cost)); return <>
+        <dl className="mt-2 grid grid-cols-3 divide-x divide-line text-sm">{([['광고비', won(cost7)], ['전화·문의', `${calls7}건`], ['문의 1건당', calls7 ? won(cost7 / calls7) : '—']] as [string, string][]).map(([l, v]) => <div key={l} className="px-3 first:pl-0" data-testid="mkt-perf-card"><dt className="text-xs text-ink-2">{l}</dt><dd className="text-base font-semibold tabular-nums">{v}</dd></div>)}</dl>
+        <div className="mt-2 grid h-12 grid-cols-7 items-end gap-2" role="img" aria-label="최근 7일 광고비" data-testid="mkt-perf-chart">{data.perf.map((p) => <span key={p.day} className="rounded-t bg-slate-300" style={{ height: `${Math.max(4, (p.cost / maxCost) * 100)}%` }} title={`${dayShort(p.day)} ${won(p.cost)} · 문의 ${p.calls}`} />)}</div>
+        <div className="mt-0.5 grid grid-cols-7 gap-2 text-center text-xs tabular-nums text-ink-3" aria-hidden>{data.perf.map((p) => <span key={p.day}>{dayShort(p.day)}</span>)}</div></>; })()}
+      <div className="mt-3 border-t border-line pt-2 text-[13px] text-ink-2" data-testid="mkt-home-ads">{data.ads
+        ? <>광고 켜짐 {data.ads.on} · 꺼짐 {data.ads.off}{data.ads.monthlyCap !== null && <> · 월 상한 {won(data.ads.monthlyCap)}{data.ads.stopped && <span className="ml-1 rounded-full bg-red-50 px-1.5 text-xs text-red-700">상한 도달</span>}</>} · 오늘 지출 {won(data.ads.today)}{data.ads.suggestions ? ` · 개선안 ${data.ads.suggestions}건 승인 대기` : ''}</>
+        : '광고 계정을 연결하면 광고 상태와 오늘 지출이 여기에 보입니다.'}</div>
+    </Card>,
     recent: <section key="recent" className="grid gap-3 md:grid-cols-2" data-testid="mkt-home-recent">
-      <div className="rounded-card border border-line bg-white p-4 shadow-card">
-        <h2 className="text-base font-bold">④ 최근 게시물</h2>
-        {data.recent.length ? <div className="mt-2 grid grid-cols-3 gap-1.5">{data.recent.map((r) => <a key={r.id} href={r.published_url ?? `/s/marketing/approvals?c=${r.id}`} target={r.published_url ? '_blank' : undefined} rel="noopener noreferrer" className="block" title={r.title} data-testid="mkt-recent"><Thumb media={r.media} mime={(r as any).mediaMime} channel={r.channel} size="aspect-square w-full" /><div className="mt-0.5 truncate text-[11px] text-ink-2">{r.title}</div></a>)}</div>
-          : <p className="mt-1 text-xs text-ink-3">아직 게시한 글이 없습니다.</p>}
-      </div>
-      <div className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="mkt-home-suggest">
-        <h2 className="text-base font-bold">다음 할 일 제안 <span className="text-sm font-normal text-ink-3">회사 상황으로 {data.suggestions.length}개</span></h2>
+      <Card>
+        <CardHead title="최근 게시물" href="/s/marketing/calendar" link="게시 일정 열기" />
+        {data.recent.length ? <div className="mt-2 grid grid-cols-3 gap-1.5">{data.recent.map((r) => <a key={r.id} href={r.published_url ?? `/s/marketing/approvals?c=${r.id}`} target={r.published_url ? '_blank' : undefined} rel="noopener noreferrer" className="block" title={r.title} data-testid="mkt-recent"><Thumb media={r.media} mime={(r as any).mediaMime} channel={r.channel} size="aspect-square w-full" /><div className="mt-0.5 truncate text-xs text-ink-2">{r.title}</div></a>)}</div>
+          : <p className="mt-1 text-sm text-ink-3">아직 게시한 글이 없습니다.</p>}
+      </Card>
+      <Card data-testid="mkt-home-suggest">
+        <CardHead title={<>할 일을 업무로 <span className="text-sm font-normal text-ink-3">{data.suggestions.length}개</span></>} />
         {data.suggestions.length ? <ul className="mt-1 space-y-1 text-sm">{data.suggestions.map((s) => (
           <li key={s.key} className="flex items-start gap-2" data-testid="mkt-suggest-row">
             <input type="checkbox" className="mt-1" checked={picked.has(s.key)} onChange={(e) => { const n = new Set(picked); if (e.target.checked) n.add(s.key); else n.delete(s.key); setPicked(n); }} aria-label={s.title} />
-            <span className="min-w-0 flex-1"><Link href={s.href} className="font-medium hover:underline">{s.title}</Link><span className="block text-xs text-ink-3">{s.detail}</span></span>
-          </li>))}</ul> : <p className="mt-1 text-xs text-ink-3">지금 당장 할 일이 없습니다</p>}
+            <span className="min-w-0 flex-1"><Link href={s.href} className="font-medium hover:underline">{s.title}</Link><span className="block text-[13px] text-ink-3">{s.detail}</span></span>
+          </li>))}</ul> : <p className="mt-1 text-sm text-ink-3">지금 당장 할 일이 없습니다</p>}
         {/* #1124(대표 11/22): 담당 고르기 — 처음 고른 사람이 주 담당 */}
-        <AssignDialog open={assignOpen} onClose={() => setAssignOpen(false)} title="할 일 제안 → 업무로 만들기" note={`고른 제안 ${picked.size}개를 업무로 만듭니다. 담당을 고르세요.`} space="marketing" busy={busy === 'task'} okLabel="업무 만들기"
+        <AssignDialog open={assignOpen} onClose={() => setAssignOpen(false)} title="할 일 → 업무로 만들기" note={`고른 할 일 ${picked.size}개를 업무로 만듭니다. 담당을 고르세요.`} space="marketing" busy={busy === 'task'} okLabel="업무 만들기"
           onOk={async (ids) => { await act({ action: 'task', keys: [...picked], assigneeIds: ids }, 'task', '업무로 만들었습니다'); setPicked(new Set()); setAssignOpen(false); }} />
         {data.suggestions.length > 0 && <Button size="sm" className="mt-2" disabled={!picked.size || busy === 'task'} onClick={() => setAssignOpen(true)} data-testid="mkt-suggest-task">업무로 만들기{picked.size ? ` (${picked.size})` : ''}</Button>}
-      </div>
+      </Card>
     </section>,
     channels: <section key="channels" className="rounded-card border border-line bg-white px-4 py-3 shadow-card" data-testid="mkt-home-channels">
-      <Link href="/s/marketing/connections" className="flex flex-wrap gap-x-3 gap-y-1.5 text-xs" data-testid="mkt-channel-line">
-        <span className="font-semibold">⑤ 채널</span>
-        {chs.map((c) => <span key={c.key} className="inline-flex items-center gap-1" data-testid="mkt-channel-dot" data-state={c.state} title={`${c.label}: ${CH_STATE[c.state]}${c.account ? ` (${c.account})` : ''}`}>
-          <span className="size-2 rounded-full" style={{ background: CH_DOT[c.state] }} />{c.label}{c.state === 'connected' && c.account ? <span className="text-ink-3">· {c.account}</span> : c.state !== 'connected' ? <span className="text-ink-3">· {CH_STATE[c.state]}</span> : null}</span>)}
+      <Link href="/s/marketing/connections" className="flex flex-wrap gap-x-3 gap-y-1.5 text-[13px]" data-testid="mkt-channel-line">
+        <span className="font-semibold">채널 연결</span>
+        {chs.map((c) => <span key={c.key} className="inline-flex items-center gap-1" data-testid="mkt-channel-dot" data-state={c.state} title={`${c.label}: ${CH_STATE[c.state]}`}>
+          <span className="size-2 rounded-full" style={{ background: CH_DOT[c.state] }} />{c.label}{c.state !== 'connected' ? <span className="text-ink-3">· {CH_STATE[c.state]}</span> : null}</span>)}
       </Link>
     </section>,
   };
+  const CORE = ['kpi', 'approve', 'brief', 'week'];
   return (
-    <div className="mx-auto max-w-4xl space-y-3" data-testid="space-home-marketing">
-      <div className="flex items-center justify-between"><h1 className="text-xl font-bold" style={{ color: C }}>홈</h1>
-        <button type="button" onClick={() => setCfg(true)} className="inline-flex items-center gap-1 rounded-input px-2 py-1 text-xs text-ink-2 hover:bg-slate-100" aria-label="홈 카드 구성" data-testid="mkt-home-config"><Settings2 className="size-4" />카드 구성</button></div>
+    <div className="mx-auto max-w-6xl space-y-4" data-testid="space-home-marketing">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold text-ink">마케팅 홈</h1>
+          {g && gt ? <Link href="/s/marketing/goals" className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-2 hover:text-ink" data-testid="mkt-home-goal">
+            <span>{Number(g.month.slice(5, 7))}월 게시 목표 <b className="tabular-nums text-ink" data-testid="mkt-goal-게시">{g.posts.done}/{gt}건</b>{g.status === 'pending' && <span className="ml-1 rounded-full bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-800">초안 — 승인 필요</span>}</span>
+            <span className="h-2 w-40 overflow-hidden rounded-full bg-slate-100" aria-hidden><span className="block h-full rounded-full" style={{ width: `${gp}%`, background: C }} /></span>
+            <span className="tabular-nums text-ink-3">{gp}%</span><span className="font-medium" style={{ color: C }}>마케팅 계획 보기</span>
+          </Link> : data.canEdit ? <Link href="/s/marketing/goals" className="mt-1 inline-block text-sm font-medium hover:underline" style={{ color: C }} data-testid="mkt-home-goal-none">이번 달 게시 목표 정하기</Link> : null}
+        </div>
+        <div className="flex shrink-0 gap-2">
+          <Button variant="secondary" size="sm" onClick={() => setCfg(true)} data-testid="mkt-home-config"><Settings2 className="size-4" />화면 설정</Button>
+          <Button variant="secondary" size="sm" onClick={() => setAsk(true)} data-testid="mkt-home-ask-open"><MessageSquareText className="size-4" />{HOME_AI_LABEL}에게 묻기</Button>
+        </div>
+      </header>
       {broken.map((c) => (
         <div key={c.key} className="flex flex-wrap items-center gap-2 rounded-card border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="mkt-broken-banner">
-          <span className="min-w-0 flex-1"><b>{c.label}</b>{c.account ? ` (${c.account})` : ''} — <span data-testid="mkt-broken-reason">{c.plain ?? '연결이 끊겼습니다'}</span></span>
+          <span className="min-w-0 flex-1"><b>{c.label}</b> — <span data-testid="mkt-broken-reason">{c.plain ?? '연결이 끊겼습니다'}</span></span>
           {data.canEdit && <ConnectButton ch={c} onNaver={() => setNaver(true)} label="다시 연결" />}
         </div>))}
       {started ? <MktStartNext r={started} onClose={() => { setStarted(null); setNextClosed(true); }} />
         : data.start?.show ? <MktStart brandName={data.start.brandName ?? ''} trial={data.start.trial} onDone={(r) => { setStarted(r); reload(); }} />
         : data.start?.next && !nextClosed && <MktStartNext r={data.start.next} onClose={() => setNextClosed(true)} />}
       {linked === 0 && data.canEdit && <ChannelSetup channels={chs} onNaver={() => setNaver(true)} />}
-      {data.cards.cards.filter(on).map((k) => sections[k])}
+      {/* 대표 10/20 15:40 (#103): 이번 달 제작이 다 떨어졌을 때만 안내 */}
+      {data.production?.over && <Link href="/s/marketing/automation" className="block rounded-card border border-red-200 bg-red-50/40 p-3 text-sm text-red-800" data-testid="mkt-home-production">{inApp ? '이번 달 제작 가능량을 모두 썼습니다 — 회사 관리자에게 문의하세요.' : data.production.overMessage ?? '이번 달 제작 가능량을 모두 썼습니다'}</Link>}
+
+      {on('kpi') && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="mkt-home-kpi">
+        <Kpi label="승인 대기" value={String(data.kpi.approvals)} sub={`콘텐츠 ${data.kpi.approvalsDetail.contents} · 광고 ${data.kpi.approvalsDetail.adPlans}`} href="/s/marketing/approvals" testid="approvals" />
+        <Kpi label="이번 주 게시" value={String(weekDone)} unit={`/ ${weekTotal}건`} sub={`완료 ${weekDone} · 예약 ${weekPlanned}${weekBefore ? ` · 승인 전 ${weekBefore}` : ''}`} href="/s/marketing/calendar" testid="week" />
+        <Kpi label="이번 달 광고비" value={b ? won(sum.cost) : '—'} sub={!b ? briefErr ?? '불러오는 중' : sum.plan > 0 ? `월 예산 ${won(sum.plan)}의 ${pct(sum.cost, sum.plan)}` : adRows.length ? '이번 달 예산 없음' : '이번 달 광고 집행 없음'} href="/s/marketing/ad-ops" testid="adcost" />
+        <Kpi label="이번 달 광고 문의" value={!b ? '—' : b.tracked ? n0(sum.leads) : '확인 필요'} unit={b?.tracked ? '건' : undefined} sub={!b ? briefErr ?? '불러오는 중' : `클릭 ${n0(sum.clicks)}${b.tracked ? '' : ' · 문의 추적이 꺼져 있어 셀 수 없음'}`} href="/s/marketing/ads" testid="leads" />
+      </div>}
+
+      {(on('approve') || on('brief')) && <div className={cx('grid grid-cols-1 gap-4', both && 'lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]')}>
+        {on('approve') && <Card data-testid="mkt-home-now" className={cx('order-2 min-w-0 self-start', both && 'lg:order-none lg:col-start-1 lg:row-span-2 lg:row-start-1')}>
+          <CardHead title={<>승인할 콘텐츠 <span className="tabular-nums">{data.kpi.approvalsDetail.contents}</span></>} href="/s/marketing/approvals" link="승인·요청에서 모두 보기" />
+          {data.approve.length ? <ul className="mt-2 divide-y divide-line">{data.approve.map((c, i) => (
+            <li key={c.id} className={cx('items-center gap-3 py-3', i >= 3 ? 'hidden sm:flex' : 'flex')} data-testid="mkt-home-approve">
+              <Thumb media={c.media} mime={(c as any).mediaMime} channel={c.channel} size="size-10 sm:size-12" />
+              <div className="min-w-0 flex-1">
+                <div className="line-clamp-2 text-[15px] font-semibold sm:line-clamp-1" title={c.title}>{c.title}</div>
+                <div className="mt-0.5 text-[13px] text-ink-2 sm:truncate">{[c.brand, channelLabel(c.channel, c.kind), `${whenFull(c.scheduled_at)} 게시`].filter(Boolean).join(' · ')}</div>
+              </div>
+              <Link href={`/s/marketing/approvals?c=${c.id}`} className="shrink-0 rounded-input border border-line bg-white px-3 py-1.5 text-sm font-medium hover:bg-slate-50" data-testid="mkt-home-preview">검토하기</Link>
+            </li>))}</ul>
+            : <p className="mt-2 text-sm text-ink-3">승인할 콘텐츠가 없습니다. 새 시안이 올라오면 게시가 가까운 순서로 여기에 보입니다.</p>}
+        </Card>}
+        {on('brief') && <>
+          <Card data-testid="mkt-home-check" className={cx('order-1 min-w-0', both && 'lg:order-none lg:col-start-2 lg:row-start-1')}>
+            <CardHead title={<>확인 필요 <span className="tabular-nums">{checks.length}</span></>} />
+            {checks.length ? <ul className="mt-1 divide-y divide-line">{checks.map((x) => (
+              <li key={x.key} className="flex items-center gap-3 py-2.5" data-testid="mkt-check-row">
+                <div className="flex min-w-0 flex-1 gap-2 text-sm"><span className="mt-1.5 size-2 shrink-0 rounded-full bg-amber-500" aria-hidden /><span className="min-w-0">{x.title}{x.detail && <span className="block text-[13px] text-ink-2">{x.detail}</span>}</span></div>
+                <Link href={x.href} className="shrink-0 rounded-input border border-line bg-white px-2.5 py-1 text-[13px] font-medium hover:bg-slate-50">{x.btn}</Link>
+              </li>))}</ul>
+              : <p className="mt-1 text-sm text-ink-3">지금 확인할 것이 없습니다.</p>}
+          </Card>
+          {briefErr && <Card data-testid="mkt-home-brief-error" className={cx('order-3 min-w-0 self-start text-sm', both && 'lg:order-none lg:col-start-2 lg:row-start-2')}>
+            <CardHead title="사업별 광고" />
+            <p className="mt-1 text-ink-2">{briefErr}. 잠시 뒤 다시 불러오세요.</p>
+            <Button size="sm" variant="secondary" className="mt-2" onClick={() => brief.reload()}>다시 불러오기</Button>
+          </Card>}
+          {b && <Card data-testid="mkt-home-brief" className={cx('order-3 min-w-0 self-start', both && 'lg:order-none lg:col-start-2 lg:row-start-2')}>
+            <CardHead title={`사업별 광고 (${month}월)`} href="/s/marketing/ads" link="광고·성과 열기" />
+            {adRows.length ? <div className="-mx-1 mt-2 overflow-x-auto px-1"><table className="w-full min-w-[300px] text-[13px] tabular-nums sm:text-sm">
+              <thead><tr className="border-b border-line text-left text-xs text-ink-2"><th className="py-2 font-medium">사업</th><th className="py-2 pl-3 text-right font-medium">광고비</th><th className="py-2 pl-3 text-right font-medium">예산 대비</th><th className="py-2 pl-3 text-right font-medium">클릭</th><th className="py-2 pl-3 text-right font-medium">문의</th></tr></thead>
+              <tbody className="divide-y divide-line">{adRows.map((r) => (
+                <tr key={r.brandId ?? 'none'} data-testid="mkt-home-brief-row" data-brand={r.name}>
+                  <td className="py-2"><span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: r.color ?? '#94A3B8' }} aria-hidden />{r.brandId ? <Link href={`/s/marketing/ads?brand=${r.brandId}`} className="hover:underline">{r.name}</Link> : r.name}</span></td>
+                  <td className="py-2 pl-3 text-right">{won(r.cost)}</td><td className="py-2 pl-3 text-right text-ink-2">{r.plan ? pct(r.cost, r.plan) : '—'}</td>
+                  <td className="py-2 pl-3 text-right text-ink-2">{n0(r.clicks)}</td><td className={cx('py-2 pl-3 text-right', !b.tracked && 'text-ink-3')}>{b.tracked ? `${n0(r.leads)}건` : '확인 필요'}</td>
+                </tr>))}</tbody>
+              {adRows.length > 1 && <tfoot><tr className="border-t border-line font-semibold" data-testid="mkt-home-brief-sum"><td className="py-2">합계</td><td className="py-2 pl-3 text-right">{won(sum.cost)}</td><td className="py-2 pl-3 text-right">{pct(sum.cost, sum.plan)}</td><td className="py-2 pl-3 text-right">{n0(sum.clicks)}</td><td className="py-2 pl-3 text-right">{b.tracked ? `${n0(sum.leads)}건` : '확인 필요'}</td></tr></tfoot>}
+            </table></div>
+              : <p className="mt-1 text-sm text-ink-3">이번 달 광고 집행이 없습니다. <Link href="/s/marketing/ad-ops" className="font-medium hover:underline" style={{ color: C }}>광고 관리</Link></p>}
+          </Card>}
+        </>}
+      </div>}
+
+      {on('week') && <Card data-testid="mkt-home-week">
+        <CardHead title={<>이번 주 게시 <span className="tabular-nums">{weekTotal}건</span></>} href="/s/marketing/calendar" link="게시 일정 열기" />
+        {/* 넓은 화면: 7칸 가로 · 휴대폰: 하루 한 줄(가로로 밀지 않게) */}
+        <div className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-7 sm:gap-2">{data.week.map((d) => (
+          <Link key={d.day} href="/s/marketing/calendar" className={cx('flex min-w-0 items-start gap-3 rounded-input border px-2.5 py-2 sm:block sm:min-h-[92px] sm:p-2', d.day === today ? 'border-[#1F3A5F] bg-slate-50' : d.day < today ? 'border-line bg-slate-50/60' : 'border-line hover:border-slate-300')} data-testid="mkt-week-day">
+            <div className={cx('w-16 shrink-0 pt-0.5 text-[13px] sm:w-auto sm:pt-0', d.day === today ? 'font-semibold text-ink' : 'text-ink-2')}>{dnum(d.day)} {wd(d.day)}{d.day === today && ' 오늘'}</div>
+            <div className="flex min-w-0 flex-1 flex-wrap gap-1 sm:mt-1.5 sm:block sm:space-y-1">{d.posts.length ? d.posts.map((p) => (
+              <div key={p.id} className={cx('max-w-full truncate rounded px-1.5 py-0.5 text-xs', WEEK_CHIP[weekState(p.status)])} data-state={weekState(p.status)} title={`${p.title} — ${[p.brand, formatLabel(p.channel, p.kind ?? null)].filter(Boolean).join(' · ')}`} data-testid="mkt-week-row">
+                {weekState(p.status) === 'done' && '✓ '}{[p.brand, formatLabel(p.channel, p.kind ?? null)].filter(Boolean).join(' · ')}</div>)) : <span className="pt-0.5 text-xs text-ink-3 sm:hidden">게시 없음</span>}</div>
+          </Link>))}</div>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2" data-testid="mkt-week-legend"><span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-emerald-100" aria-hidden />✓ 게시 완료 {weekDone}</span><span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-slate-200" aria-hidden />예약 {weekPlanned}</span>{weekBefore > 0 && <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-amber-100" aria-hidden />승인 전 {weekBefore}</span>}</div>
+      </Card>}
+
+      {data.cards.cards.filter((k) => !CORE.includes(k) && on(k)).map((k) => extras[k])}
+      <Modal open={ask} onClose={() => setAsk(false)} title={`${HOME_AI_LABEL}에게 묻기`}><HomeChat inModal /></Modal>
       {naver && <NaverForm onClose={() => setNaver(false)} onDone={() => { setNaver(false); reload(); }} />}
       {cfg && <CardSettings home={data} onClose={() => setCfg(false)} onDone={() => { setCfg(false); reload(); }} />}
     </div>

@@ -92,14 +92,12 @@ describe('399차 사업별 한 장 요약', () => {
     } finally { for (const r of saved) await sql`insert into mkt_calls ${sql(r)}`; }
   });
 
-  test("홈 카드: 기본 순서에 '사업별 광고 요약'이 숫자 4칸 아래 · 예전에 저장한 구성에는 한 번 끼워 넣음 · 그 뒤 저장하면 끈 것도 지킴", async () => {
+  test('홈 카드(대표 12/16 시안): 기본 = 숫자 · 승인할 콘텐츠 · 확인 필요+사업별 광고 · 이번 주 게시 · 시안 전에 저장한 구성은 새 기본으로 · 그 뒤 저장하면 끈 것도 지킴', async () => {
     const h0 = await ctx.owner.ok('GET', '/api/marketing/home');
-    assert.deepEqual(h0.cards.cards.slice(0, 3), ['chat', 'kpi', 'brief']); assert.equal(h0.cardLabels.brief, '사업별 광고 요약');
-    // 예전 구성(표식 없음): 숫자 4칸 아래에 끼움 · 숫자 4칸이 없으면 맨 위(AI 입력창 다음)
-    await sql`insert into user_settings (user_id, mkt_home_cards) values (${ctx.staffA.id}, ${sql.json(['chat', 'kpi', 'approve'])}) on conflict (user_id) do update set mkt_home_cards = excluded.mkt_home_cards`;
-    assert.deepEqual((await ctx.staffA.client.ok('GET', '/api/marketing/home')).cards.cards, ['chat', 'kpi', 'brief', 'approve']);
-    await sql`update user_settings set mkt_home_cards = ${sql.json(['chat', 'week'])} where user_id = ${ctx.staffA.id}`;
-    assert.deepEqual((await ctx.staffA.client.ok('GET', '/api/marketing/home')).cards.cards, ['chat', 'brief', 'week']);
+    assert.deepEqual(h0.cards.cards, ['kpi', 'approve', 'brief', 'week']); assert.equal(h0.cardLabels.brief, '확인 필요 · 사업별 광고');
+    // 예전 구성(새 표식 없음): 화면 배치가 바뀌어 새 기본으로
+    await sql`insert into user_settings (user_id, mkt_home_cards) values (${ctx.staffA.id}, ${sql.json(['chat', 'kpi', 'approve', '_v2'])}) on conflict (user_id) do update set mkt_home_cards = excluded.mkt_home_cards`;
+    assert.deepEqual((await ctx.staffA.client.ok('GET', '/api/marketing/home')).cards, { cards: ['kpi', 'approve', 'brief', 'week'], mine: false, company: null });
     // 새로 저장(끈 채로) → 그대로
     await ctx.staffA.client.ok('POST', '/api/marketing/home', { action: 'cards', cards: ['chat', 'week'] });
     assert.deepEqual((await ctx.staffA.client.ok('GET', '/api/marketing/home')).cards.cards, ['chat', 'week']);
