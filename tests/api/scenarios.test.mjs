@@ -1729,9 +1729,10 @@ describe('WORKIN 휴대폰 예약 알림', () => {
     const t3 = (await c.ok('POST', '/api/tasks', { title: '날짜만 업무', orgUnitId: ctx.siteA, assigneeId: ctx.staffA.id, dueDate: tom, approvalRequired: false })).id;
     const ev3 = (await ctx.managerA.client.ok('POST', '/api/events', { calendarId: cal, title: '기본 알림 회의', start: start.toISOString(), end: end.toISOString(), attendeeIds: [ctx.staffA.id] })).id;
     const r2 = (await c.ok('GET', '/api/reminders/upcoming')).reminders;
-    const d1 = r2.find((r) => r.link === `/tasks/${t3}` && /1시간 뒤 마감/.test(r.title));
+    // 대표 12/17 알림 묶음: 같은 날 날짜만 있는 업무가 더 있으면(다른 시험이 만든 업무) 한 건으로 묶여 'taskgroup' 으로 옴 — 둘 다 같은 17시
+    const d1 = r2.find((r) => (r.link === `/tasks/${t3}` && /1시간 뒤 마감/.test(r.title)) || r.key === `taskgroup:${tom}:60`);
     assert.ok(d1, '날짜만 있는 업무도 1시간 전'); assert.equal(new Date(d1.fireAt).toISOString(), new Date(`${tom}T17:00:00+09:00`).toISOString());
-    assert.ok(r2.some((r) => r.link === `/tasks/${t3}` && /^오늘 마감/.test(r.title)), '아침 9시 "오늘 마감"은 그대로');
+    assert.ok(r2.some((r) => (r.link === `/tasks/${t3}` && /^오늘 마감/.test(r.title)) || r.key === `todaygroup:${tom}`), '아침 9시 "오늘 마감"은 그대로(같은 날 여러 건이면 묶음)');
     const e1 = r2.find((r) => r.link === `/calendar?event=${ev3}`);
     assert.ok(e1 && /1시간 뒤 일정/.test(e1.title), '일정 기본 1시간 전'); assert.equal(new Date(e1.fireAt).getTime(), start.getTime() - 60 * 60000);
   });

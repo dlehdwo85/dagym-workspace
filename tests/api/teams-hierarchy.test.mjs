@@ -148,7 +148,9 @@ describe('검수 3·12번 알림 정리', () => {
     const timed = (await ctx.owner.ok('POST', '/api/tasks', { title: '시각 있는 오늘 업무', orgUnitId: ctx.siteA, assigneeId: ctx.staffA.id, dueDate: today, dueTime: '23:45' })).id;
     const plain = (await ctx.owner.ok('POST', '/api/tasks', { title: '날짜만 오늘 업무', orgUnitId: ctx.siteA, assigneeId: ctx.staffA.id, dueDate: today })).id;
     await fetch(`${BASE}/api/cron/tick?reason=test`, { method: 'POST', headers: { authorization: 'Bearer cron-test-secret' } });
-    const n = async (id) => (await sql`select title from notifications where entity_id = ${id} and user_id = ${ctx.staffA.id} and title like '오늘 마감:%'`).length;
+    // 대표 12/17 알림 묶음: 오늘 마감 업무가 여러 건이면(다른 시험이 만든 업무) '오늘 마감 업무 N건' 1건에 meta.taskIds 로 들어감 — 둘 다 셈
+    const n = async (id) => (await sql`select title from notifications where user_id = ${ctx.staffA.id}
+      and ((entity_id = ${id} and title like '오늘 마감:%') or (dedupe_key like ${'due_today_all:' + today + ':%'} and (meta->'taskIds') @> jsonb_build_array(${id}::text)))`).length;
     const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', hour: 'numeric', hour12: false }).format(new Date()));
     assert.equal(await n(timed), 0, '오늘 22:45 에 울리는 시각 알림이 있으므로 "오늘 마감" 생략');
     if (hour >= 9 && hour < 23) assert.equal(await n(plain), 1, '날짜만 있는 업무는 "오늘 마감" 1건');
