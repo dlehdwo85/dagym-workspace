@@ -5,7 +5,7 @@ import { useSession, isAdminRole } from '@/components/session';
 import { cx } from '@/components/ui';
 import { mktGroupOf, mktTabsFor, type MktTab } from './mktGroups';
 
-const C = '#1F3A5F'; // 화면 안은 남색(대표 12/16 '틀만 공간 색')
+const C = 'rgb(var(--brand-600))'; // 공간 색(대표 12/18 '배경과 버튼색 통일')
 /** 자동 제작 화면의 옛 탭 testid(auto-tab-rules·studio·cards)를 그대로 — 시험·안내 문서가 이 이름을 씀 */
 const legacyId = (href: string) => { const [p, q] = href.split('?'); if (p !== '/s/marketing/automation') return null; return `auto-tab-${new URLSearchParams(q ?? '').get('tab') ?? 'rules'}`; };
 

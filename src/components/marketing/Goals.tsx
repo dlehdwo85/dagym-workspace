@@ -8,7 +8,7 @@ import { Button, ErrorBox, Field, Skeleton, cx, fmtDateTime, inputCls, toast } f
  * 대표 10/20 18:00 ② 월 운영 목표: AI 25일 초안(다음 달) → 대표 승인 → 주간 주제 달력(묶음 규칙이 그 주 주제를 씀) → 월요일 주간 리뷰 → 월말 결산. 홈 '이번 달 목표 n/m' 막대.
  * ④ [이달 근거 소급]: 자동 제작분에 '왜 이 글인가'를 목표·규칙 문장으로 채움(AI 비용 0).
  */
-const C = '#1F3A5F';
+const C = 'rgb(var(--brand-600))';
 export type Goal = { id: string; month: string; brand_id: string | null; brand: string | null; status: string; source: string; version?: number; revision_note?: string | null; reject_note?: string | null; goals: { objectives: string[]; message: string; targets: { revenue?: number | null; posts: number | null; inquiries: number | null; adBudget: number | null }; channels: string[] };
   weekly: { week: number; from: string; to: string; topic: string; channels: string[]; kinds: string[]; note?: string }[]; reviews: { week: number; at: string; numbers: any; summary: string }[]; closing: any; created_by_name: string | null; approved_by_name: string | null; approved_at: string | null;
   numbers: { posts: number; planned: number; inquiries: number; adCost: number }; thisWeek: number | null };

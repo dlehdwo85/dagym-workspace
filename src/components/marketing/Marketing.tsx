@@ -25,7 +25,7 @@ import { AssignDialog } from '@/components/AssigneePicker';
 import { MODE_HINT, MODE_LABEL, ModeChip, ModeToggle, type Mode } from './ModeToggle';
 import { FEED_PAGE_RULE, pagesShort, photoNeeded, photoNeedLabel, STORY_FRAME_RULE, textOk } from '@/lib/mktMediaRules';
 
-const C = '#1F3A5F';
+const C = 'rgb(var(--brand-600))';
 export const CHANNELS: Record<string, string> = { instagram: '인스타그램', facebook: '페이스북', threads: '스레드', blog: '블로그', youtube: '유튜브', naver_place: '네이버 플레이스', other: '기타' };
 const CH_COLOR: Record<string, string> = { instagram: '#DB2777', facebook: '#2563EB', threads: '#111827', blog: '#16A34A', youtube: '#DC2626', naver_place: '#059669', other: '#64748B' };
 const STATUS: Record<string, string> = { pending: '승인 대기', approved: '승인됨', changes: '수정 요청', hold: '보류', published: '게시됨', draft: '초안' };

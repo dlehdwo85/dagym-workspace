@@ -9,7 +9,7 @@ import { ScrollX } from './ScrollX';
 import { api, useApi } from '@/components/client';
 import { Button, ErrorBox, Field, Modal, PendingButton, Skeleton, btnCls, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
 
-const C = '#1F3A5F';
+const C = 'rgb(var(--brand-600))';
 const P_COLOR: Record<string, string> = { naver: '#03C75A', google: '#4285F4', meta: '#1877F2' };
 type Acc = { id: string; provider: string; external_id: string; label: string; status: string; last_sync_at: string | null; last_ok_at?: string | null; last_error: string | null; brand: string | null; platform_status?: string | null; platform_label?: string | null };
 type Src = 'manual' | 'account' | 'name' | null;

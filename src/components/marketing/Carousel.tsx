@@ -12,7 +12,7 @@ import { ScoreChip, designUsed } from './QualityPanel';
  * #499-5 카드뉴스 장별 생성기(자동 제작 › 카드뉴스): 제품·서비스 → [주제 후보 받기](A vs B · N가지 방법 · 유형별 추천 · 체크리스트)
  * → [장별 문구 만들기] → 장마다 고치기(사진·표·순서) + 서버가 그린 미리보기 → [이미지로 만들어 승인 요청](자료실 '마케팅/카드뉴스' + 인스타 승인 대기)
  */
-const C = '#1F3A5F';
+const C = 'rgb(var(--brand-600))';
 type Pattern = 'vs' | 'howto' | 'types' | 'checklist';
 type Template = 'box' | 'clean' | 'bold';
 type Slide = { kind: 'cover' | 'body' | 'table' | 'cta'; title: string; body: string; rows: string[][]; imagePlan: string; imageId: string | null };

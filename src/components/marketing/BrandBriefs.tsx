@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useApi } from '@/components/client';
 import { ErrorBox, Skeleton, cx } from '@/components/ui';
 
-const C = '#1F3A5F';
+const C = 'rgb(var(--brand-600))';
 const won = (n: number) => `${Math.round(n).toLocaleString('ko-KR')}원`;
 const n0 = (n: number) => Math.round(n).toLocaleString('ko-KR');
 type Kw = { keyword: string; campaign: string; impressions: number; clicks: number; cost: number; leads: number; why?: string };

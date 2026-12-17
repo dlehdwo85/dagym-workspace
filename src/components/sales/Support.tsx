@@ -11,7 +11,7 @@ import { PortalApplyLink, portalService } from './PortalApply';
 import { AssignDialog } from '@/components/AssigneePicker';
 
 /** #450 영업실 '지원사업' — 기업마당·K-Startup·기관 공지 공고를 회사 프로필로 맞춤(1차 규칙 + AI 세일즈 판단) → 관심·신청 준비(담당 업무·마감 알림) → 신청·선정·탈락 기록 */
-const C = '#1F3A5F';
+const C = 'rgb(var(--brand-600))';
 type Flag = { level: 'ok' | 'warn' | 'no'; text: string; need?: string };
 /** #783 기대 효과 */
 type Effect = { receive: string; amount: string | null; selfPay: string | null; prepHours: number | null; perBusiness: { brand: string; line: string }[]; confirm: string[] };
@@ -400,7 +400,7 @@ function ProfileBox({ summary, blanks, onSaved }: { summary: ListData['profile']
   }
   const ro = data && !data.canEdit;
   return (
-    <section className={cx('rounded-card border p-3', summary.saved ? 'border-line bg-white' : 'border-[#93C5FD] bg-[#F1F5FA]')} data-testid="support-profile">
+    <section className={cx('rounded-card border p-3', summary.saved ? 'border-line bg-white' : 'border-[#93C5FD] bg-brand-50')} data-testid="support-profile">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <b>우리 회사 프로필</b>
         <span className="min-w-0 flex-1 truncate text-xs text-ink-2" data-testid="support-profile-line">{line || '아직 비어 있음 — 본점 지역·설립일·규모·관심 분야를 넣으면 맞는 공고부터 보여 줍니다'}{summary.filled && !summary.saved ? ' (회사 정보에서 채운 기본값)' : ''}</span>
@@ -417,9 +417,9 @@ function ProfileBox({ summary, blanks, onSaved }: { summary: ListData['profile']
           <Field label="최근 연 매출(원, 선택)"><input className={inputCls} inputMode="numeric" value={f.revenue} onChange={(e) => set('revenue', e.target.value.replace(/\D/g, ''))} disabled={ro} /></Field>
           <Field label="업종(쉼표)" className="sm:col-span-2"><input className={inputCls} value={f.industries} onChange={(e) => set('industries', e.target.value)} disabled={ro} /></Field>
         </div>
-        <Field label="보유 인증"><div className="flex flex-wrap gap-1">{(data.certOptions as string[]).map((c) => <button key={c} type="button" disabled={ro} onClick={() => toggle('certs', c)} className={cx('rounded-full border px-2 py-0.5 text-xs', f.certs.includes(c) ? 'border-[#1F3A5F] bg-white font-semibold text-[#1F3A5F]' : 'border-line bg-white text-ink-2')} data-testid="profile-cert">{c}</button>)}
+        <Field label="보유 인증"><div className="flex flex-wrap gap-1">{(data.certOptions as string[]).map((c) => <button key={c} type="button" disabled={ro} onClick={() => toggle('certs', c)} className={cx('rounded-full border px-2 py-0.5 text-xs', f.certs.includes(c) ? 'border-brand-600 bg-white font-semibold text-brand-600' : 'border-line bg-white text-ink-2')} data-testid="profile-cert">{c}</button>)}
           <label className="ml-1 inline-flex items-center gap-1 text-xs text-ink-2"><input type="checkbox" checked={!!f.certsNone && !f.certs.length} disabled={ro} onChange={(e) => setF((x) => ({ ...(x ?? {}), certsNone: e.target.checked, ...(e.target.checked ? { certs: [] } : {}) }))} data-testid="profile-certs-none" />보유 인증 없음</label></div></Field>
-        <Field label="관심 분야"><div className="flex flex-wrap gap-1">{[...new Set([...(data.interestOptions as string[]), ...(f.interests as string[])])].map((c) => <button key={c} type="button" disabled={ro} onClick={() => toggle('interests', c)} className={cx('rounded-full border px-2 py-0.5 text-xs', f.interests.includes(c) ? 'border-[#1F3A5F] bg-white font-semibold text-[#1F3A5F]' : 'border-line bg-white text-ink-2')} data-testid="profile-interest">{c}</button>)}</div></Field>
+        <Field label="관심 분야"><div className="flex flex-wrap gap-1">{[...new Set([...(data.interestOptions as string[]), ...(f.interests as string[])])].map((c) => <button key={c} type="button" disabled={ro} onClick={() => toggle('interests', c)} className={cx('rounded-full border px-2 py-0.5 text-xs', f.interests.includes(c) ? 'border-brand-600 bg-white font-semibold text-brand-600' : 'border-line bg-white text-ink-2')} data-testid="profile-interest">{c}</button>)}</div></Field>
         <div className="grid gap-2 sm:grid-cols-3">
           <Field label="브랜드·사업부(쉼표)"><input className={inputCls} value={f.brands} onChange={(e) => set('brands', e.target.value)} disabled={ro} data-testid="profile-brands" /></Field>
           <Field label="키워드(쉼표)"><input className={inputCls} value={f.keywords} onChange={(e) => set('keywords', e.target.value)} placeholder="예: 출입 관리, 상표" disabled={ro} data-testid="profile-keywords" /></Field>

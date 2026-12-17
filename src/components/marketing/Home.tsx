@@ -13,7 +13,7 @@ import { CH_DOT, CH_STATE, ChannelSetup, ConnectButton, type HomeCh } from './Ma
 import { channelLabel, formatLabel, whenLabel, type CardContent } from './ApprovalCard';
 import { MktStart, MktStartNext, type StartRes, type StartTrial } from './MktStart';
 
-const C = '#1F3A5F';
+const C = 'rgb(var(--brand-600))';
 /** 대표(10/20 오후): 홈 맨 위 입력창 문구는 'AI 비서' — 이름을 붙이는 안은 검토 중이라 라벨 하나만 바꾸면 되게 */
 export const HOME_AI_LABEL = 'AI 마케터'; // 대표 10/21 12:20: 마케팅 = AI 마케터
 const CH_COLOR: Record<string, string> = { instagram: '#DB2777', facebook: '#2563EB', threads: '#111827', blog: '#16A34A', youtube: '#DC2626', naver_place: '#059669', other: '#64748B' };
@@ -328,7 +328,7 @@ export function MarketingHome() {
         <CardHead title={<>이번 주 게시 <span className="tabular-nums">{weekTotal}건</span></>} href="/s/marketing/calendar" link="게시 일정 열기" />
         {/* 넓은 화면: 7칸 가로 · 휴대폰: 하루 한 줄(가로로 밀지 않게) */}
         <div className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-7 sm:gap-2">{data.week.map((d) => (
-          <Link key={d.day} href="/s/marketing/calendar" className={cx('flex min-w-0 items-start gap-3 rounded-input border px-2.5 py-2 sm:block sm:min-h-[92px] sm:p-2', d.day === today ? 'border-[#1F3A5F] bg-slate-50' : d.day < today ? 'border-line bg-slate-50/60' : 'border-line hover:border-slate-300')} data-testid="mkt-week-day">
+          <Link key={d.day} href="/s/marketing/calendar" className={cx('flex min-w-0 items-start gap-3 rounded-input border px-2.5 py-2 sm:block sm:min-h-[92px] sm:p-2', d.day === today ? 'border-brand-600 bg-slate-50' : d.day < today ? 'border-line bg-slate-50/60' : 'border-line hover:border-slate-300')} data-testid="mkt-week-day">
             <div className={cx('w-16 shrink-0 pt-0.5 text-[13px] sm:w-auto sm:pt-0', d.day === today ? 'font-semibold text-ink' : 'text-ink-2')}>{dnum(d.day)} {wd(d.day)}{d.day === today && ' 오늘'}</div>
             <div className="flex min-w-0 flex-1 flex-wrap gap-1 sm:mt-1.5 sm:block sm:space-y-1">{d.posts.length ? d.posts.map((p) => (
               <div key={p.id} className={cx('max-w-full truncate rounded px-1.5 py-0.5 text-xs', WEEK_CHIP[weekState(p.status)])} data-state={weekState(p.status)} title={`${p.title} — ${[p.brand, formatLabel(p.channel, p.kind ?? null)].filter(Boolean).join(' · ')}`} data-testid="mkt-week-row">
