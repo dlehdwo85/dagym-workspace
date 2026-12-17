@@ -48,26 +48,26 @@ const linkCls = 'inline-flex min-h-[32px] items-center gap-1 rounded-input borde
 const csv = (s: string) => s.split(/[,，\n]/).map((x) => x.trim()).filter(Boolean);
 
 function Dday({ d, text }: { d: number | null; text?: string | null }) {
-  if (d == null) return <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-ink-2" data-testid="support-dday">{text && /상시|소진|수시/.test(text) ? '상시·소진 시' : '마감 미정'}</span>;
+  if (d == null) return <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[12px] text-ink-2" data-testid="support-dday">{text && /상시|소진|수시/.test(text) ? '상시·소진 시' : '마감 미정'}</span>;
   const cls = d < 0 ? 'bg-slate-100 text-ink-3' : d <= 3 ? 'bg-red-600 text-white' : d <= 7 ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-ink-2';
-  return <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums', cls)} data-testid="support-dday">{d < 0 ? '마감' : d === 0 ? 'D-day' : `D-${d}`}</span>;
+  return <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-semibold tabular-nums', cls)} data-testid="support-dday">{d < 0 ? '마감' : d === 0 ? 'D-day' : `D-${d}`}</span>;
 }
 function Verdict({ it }: { it: Pick<Item, 'ai' | 'rule' | 'queued' | 'final'> }) {
   // 로컬 10/28 23:50: 규칙 '해당 없음'이 AI '확인 필요'보다 앞섬(서버 final) — AI '해당'인데 규칙 '해당 없음'이면 옆에 '규칙과 다름 · 확인'
   const f = it.final ?? { verdict: it.ai?.verdict ?? it.rule.verdict, by: it.ai ? 'ai' : 'rule', conflict: false };
   const v = f.verdict;
-  if (it.queued && !it.ai) return <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800" data-testid="support-verdict" data-verdict={v} data-by="rule" data-queued="1"
+  if (it.queued && !it.ai) return <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[12px] font-semibold text-amber-800" data-testid="support-verdict" data-verdict={v} data-by="rule" data-queued="1"
     title="새 공고 자동 AI 판단 차례 — 정기 실행(15분마다) 때 차례로 판단합니다(회사 AI 한도 밖 — 자동 수집 몫)"><Hourglass className="mr-0.5 inline size-3 align-[-2px]" aria-hidden />AI 확인 중</span>; // #785: 실제로 판단 차례에 있을 때만
   // #649 ③: 1차 규칙만 맞는 공고는 '해당'이 아님 — #782(대표 10/28 "AI 확인 중이라고 왜?"): 판단 차례가 아니면 '규칙상 맞음 · AI 판단 전'(사람이 [AI 판단]을 눌러야 정해짐)
   const pending = !it.ai && v === 'fit';
   const [Icon, label, cls] = pending ? [null, '규칙상 맞음 · AI 판단 전', 'border-sky-200 bg-sky-50 text-sky-800'] : VERDICT[v];
-  return <><span className={cx('shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold', cls)} data-testid="support-verdict" data-verdict={v} data-by={f.by} data-pending={pending ? '1' : undefined}
+  return <><span className={cx('shrink-0 rounded-full border px-2 py-0.5 text-[12px] font-semibold', cls)} data-testid="support-verdict" data-verdict={v} data-by={f.by} data-pending={pending ? '1' : undefined}
     title={f.by === 'ai' ? 'AI 세일즈 판단' : it.ai ? `1차 규칙이 자격 '해당 없음'으로 봄(AI 는 '${VERDICT[it.ai.verdict][1]}')` : pending ? '지역·업력·규모·업종 규칙으로는 맞음 — 참여 가능 여부는 [AI 판단]을 눌러야 정해집니다' : '1차 규칙 판단(지역·업력·규모·업종·관심 분야)'}>{Icon && <Icon className="mr-0.5 inline size-3 align-[-2px]" aria-hidden />}{label}{!pending && <span className="ml-1 font-normal opacity-70">{f.by === 'ai' ? 'AI' : '1차'}</span>}</span>
-    {f.conflict && <span className="shrink-0 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-900" data-testid="support-rule-conflict" title="AI 는 '해당', 1차 규칙(지역·대상·업종 등)은 '해당 없음' — 원문으로 확인하세요">규칙과 다름 · 확인</span>}</>;
+    {f.conflict && <span className="shrink-0 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[12px] text-amber-900" data-testid="support-rule-conflict" title="AI 는 '해당', 1차 규칙(지역·대상·업종 등)은 '해당 없음' — 원문으로 확인하세요">규칙과 다름 · 확인</span>}</>;
 }
 const Flags = ({ flags, max }: { flags: Flag[]; max?: number }) => (
-  <div className="flex flex-wrap gap-1" data-testid="support-flags">{flags.slice(0, max ?? flags.length).map((f, i) => <span key={i} className={cx('rounded-full px-1.5 py-0.5 text-[11px]', FLAG_CLS[f.level])} data-level={f.level}>{f.level === 'ok' ? '✓' : f.level === 'no' ? '✕' : '!'} {f.text}</span>)}
-    {max != null && flags.length > max && <span className="text-[11px] text-ink-3">외 {flags.length - max}</span>}</div>
+  <div className="flex flex-wrap gap-1" data-testid="support-flags">{flags.slice(0, max ?? flags.length).map((f, i) => <span key={i} className={cx('rounded-full px-1.5 py-0.5 text-[12px]', FLAG_CLS[f.level])} data-level={f.level}>{f.level === 'ok' ? '✓' : f.level === 'no' ? '✕' : '!'} {f.text}</span>)}
+    {max != null && flags.length > max && <span className="text-[12px] text-ink-3">외 {flags.length - max}</span>}</div>
 );
 
 export function Support() {
@@ -193,7 +193,7 @@ export function Support() {
       <div className="flex flex-wrap gap-1.5" role="tablist">{TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => go({ tab: k === 'fit' ? null : k })}
         className={cx('rounded-full border px-3 py-1 text-xs', tab === k ? 'border-transparent font-semibold text-white' : 'border-line bg-white')} style={tab === k ? { background: C } : undefined} data-testid={`support-tab-${k}`}>{l} <span className="tabular-nums">{data?.counts?.[k] ?? ''}</span></button>)}</div>
       {!data ? <Skeleton rows={5} /> : <>
-        {data.bySource && <p className="text-[11px] text-ink-3" data-testid="support-source-counts">출처(열린 공고) {data.bySource.counts.map((c) => `${c.label} ${c.n}`).join(' · ')}{data.bySource.lastAt ? ` · 마지막 수집 ${fmtDateTime(data.bySource.lastAt)}` : ''}</p>}
+        {data.bySource && <p className="text-[12px] text-ink-3" data-testid="support-source-counts">출처(열린 공고) {data.bySource.counts.map((c) => `${c.label} ${c.n}`).join(' · ')}{data.bySource.lastAt ? ` · 마지막 수집 ${fmtDateTime(data.bySource.lastAt)}` : ''}</p>}
         {data.chips && <ViewBar data={data} cur={cur} onPick={pickView} />}
         {(data.filteredOut ?? 0) > 0 && <p className="flex flex-wrap items-center gap-2 rounded-input bg-amber-50 px-3 py-1.5 text-xs text-amber-900" data-testid="support-filtered-out">거름(종류·마감·대상)으로 {data.filteredOut}건 숨김
           <button type="button" className="font-medium underline" onClick={() => pickView({ kind: 'all', dd: 'all', aud: 'all' })} data-testid="support-filter-clear">거름 풀기</button></p>}{/* #1151 */}
@@ -206,22 +206,22 @@ export function Support() {
           <li key={it.id} className={cx('rounded-card border bg-white p-3 shadow-card', it.work ? 'border-blue-200' : 'border-line')} data-testid="support-item" data-id={it.id} data-status={it.work?.status ?? ''}>
             <div className="flex flex-wrap items-start gap-1.5">
               <Verdict it={it} />
-              {it.ai?.stale && <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] text-ink-2" data-testid="support-ai-stale" title="AI 판단 뒤 회사 프로필(지역·규모·근로자·매출·업종·인증)이 바뀌었습니다">{it.queued ? '예전 프로필 기준 · 다시 판단 차례' : '예전 프로필 기준'}</span>}
+              {it.ai?.stale && <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[12px] text-ink-2" data-testid="support-ai-stale" title="AI 판단 뒤 회사 프로필(지역·규모·근로자·매출·업종·인증)이 바뀌었습니다">{it.queued ? '예전 프로필 기준 · 다시 판단 차례' : '예전 프로필 기준'}</span>}
               <button type="button" onClick={() => go({ id: it.id })} className="min-w-0 flex-1 text-left text-sm font-semibold hover:underline" data-testid="support-open">{it.title}</button>
-              {it.isNew && <span className="rounded-full bg-rose-50 px-1.5 text-[10px] font-bold text-rose-700">NEW</span>}
+              {it.isNew && <span className="rounded-full bg-rose-50 px-1.5 text-[12px] font-bold text-rose-700">NEW</span>}
               <Dday d={it.dday} text={it.applyText} />
             </div>
             <p className="mt-1 text-xs text-ink-2">{[it.agency, it.executor && it.executor !== it.agency ? it.executor : null, it.regions.length ? it.regions.join('·') : it.nationwide ? '전국' : null,
               it.applyEnd ? `마감 ${kday(it.applyEnd)}` : it.applyText, it.amount && `지원 ${it.amount}`].filter(Boolean).join(' · ')}
-              {it.kinds.length > 0 && <span className="ml-1 inline-flex flex-wrap gap-0.5 align-middle" data-testid="support-kinds">{it.kinds.map((k) => <span key={k} className="rounded bg-slate-100 px-1 text-[10px] text-ink-2">{data.kindLabel[k] ?? k}</span>)}</span>}
+              {it.kinds.length > 0 && <span className="ml-1 inline-flex flex-wrap gap-0.5 align-middle" data-testid="support-kinds">{it.kinds.map((k) => <span key={k} className="rounded bg-slate-100 px-1 text-[12px] text-ink-2">{data.kindLabel[k] ?? k}</span>)}</span>}
               <span className="text-ink-3"> · 출처 {it.sourceLabel}{it.alsoOn.length ? `(+${it.alsoOn.join('·')})` : ''}</span></p>
             <div className="mt-1.5"><Flags flags={it.rule.flags} max={4} /></div>
             {it.ai?.effect?.receive && <p className="mt-1.5 text-xs text-ink-2" data-testid="support-effect-line"><b className="font-semibold text-ink">받는 것</b> {it.ai.effect.receive}{it.ai.effect.amount ? ` · ${it.ai.effect.amount}` : ''}{it.ai.effect.prepHours ? ` · 준비 약 ${it.ai.effect.prepHours}시간` : ''}</p>}
-            {it.ai && <p className="mt-1.5 text-xs text-ink-2" data-testid="support-ai-line"><AiMark className="mr-1" />{it.ai.use[0] ? `접목: ${it.ai.use[0]}` : it.ai.reasons[0] ?? it.ai.summary}{it.ai.brands.length > 0 && <span className="ml-1 inline-flex flex-wrap gap-1 align-middle">{it.ai.brands.map((b) => <span key={b} className="rounded-full border border-line bg-slate-50 px-1.5 text-[11px] text-ink-2">{b}</span>)}</span>}</p>}
+            {it.ai && <p className="mt-1.5 text-xs text-ink-2" data-testid="support-ai-line"><AiMark className="mr-1" />{it.ai.use[0] ? `접목: ${it.ai.use[0]}` : it.ai.reasons[0] ?? it.ai.summary}{it.ai.brands.length > 0 && <span className="ml-1 inline-flex flex-wrap gap-1 align-middle">{it.ai.brands.map((b) => <span key={b} className="rounded-full border border-line bg-slate-50 px-1.5 text-[12px] text-ink-2">{b}</span>)}</span>}</p>}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              {it.work ? <><span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', STATUS_CLS[it.work.status])} data-testid="support-status">{it.work.statusLabel}</span>
+              {it.work ? <><span className={cx('rounded-full px-2 py-0.5 text-[12px] font-semibold', STATUS_CLS[it.work.status])} data-testid="support-status">{it.work.statusLabel}</span>
                 <span className="text-xs text-ink-2">{it.work.ownerName ? `담당 ${it.work.ownerName}` : ''}{it.work.appliedAt ? ` · 신청 ${kday(it.work.appliedAt)}` : ''}{it.work.resultMemo ? ` · ${it.work.resultMemo.slice(0, 40)}` : ''}</span>
-                {it.work.taskDone && ['interest', 'preparing'].includes(it.work.status) && <><span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800" data-testid="support-task-done-hint" title="연결된 업무는 완료됐는데 공고는 아직 신청 전입니다">업무 완료</span>
+                {it.work.taskDone && ['interest', 'preparing'].includes(it.work.status) && <><span className="rounded bg-amber-50 px-1.5 py-0.5 text-[12px] text-amber-800" data-testid="support-task-done-hint" title="연결된 업무는 완료됐는데 공고는 아직 신청 전입니다">업무 완료</span>
                   <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => markApplied(it)} data-testid="support-mark-applied">{busy === `${it.id}:applied` ? '…' : '신청 완료로'}</Button></>}
                 {it.work.status === 'interest' && !it.work.taskDone && <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => act(it, 'preparing')} data-testid="support-prepare">신청 준비</Button>}
                 {canFollow(it.work) && <Button size="sm" disabled={!!busy} onClick={() => follow(it)} data-testid="support-follow-task" title="담당은 [진행 기록]에서 바꿀 수 있습니다">{busy === `${it.id}:task` ? '…' : `업무로 · ${FOLLOW[it.work.status][1]}`}</Button>}
@@ -253,15 +253,15 @@ function ViewBar({ data, cur, onPick }: { data: ListData; cur: View; onPick: (p:
   const chip = (on: boolean) => cx('rounded-full border px-2.5 py-0.5 text-xs', on ? 'border-[#1F3A5F] bg-[#F1F5FA] font-semibold text-[#1F3A5F]' : 'border-line bg-white text-ink-2');
   return (
     <div className="space-y-1.5 rounded-card border border-line bg-white p-2" data-testid="support-viewbar">
-      <div className="flex flex-wrap items-center gap-1"><span className="w-10 shrink-0 text-[11px] text-ink-3">정렬</span>
+      <div className="flex flex-wrap items-center gap-1"><span className="w-10 shrink-0 text-[12px] text-ink-3">정렬</span>
         {SORTS.map(([k, l]) => <button key={k} type="button" aria-pressed={data.sortUsed === k} className={chip(data.sortUsed === k)} onClick={() => onPick({ sort: k })} data-testid={`support-sort-${k}`}>{l}</button>)}</div>
-      <div className="flex flex-wrap items-center gap-1"><span className="w-10 shrink-0 text-[11px] text-ink-3">마감</span>
+      <div className="flex flex-wrap items-center gap-1"><span className="w-10 shrink-0 text-[12px] text-ink-3">마감</span>
         {DDS.map(([k, l, t]) => <button key={k} type="button" aria-pressed={cur.dd === k} title={t || undefined} className={chip(cur.dd === k)} onClick={() => onPick({ dd: k })} data-testid={`support-dd-${k}`}>{l} <span className="tabular-nums">{data.chips?.dd[k] ?? 0}</span></button>)}</div>
-      <div className="flex flex-wrap items-center gap-1"><span className="w-10 shrink-0 text-[11px] text-ink-3">종류</span>
+      <div className="flex flex-wrap items-center gap-1"><span className="w-10 shrink-0 text-[12px] text-ink-3">종류</span>
         {[['all', '전체'] as [string, string], ...Object.entries(data.kindLabel)].map(([k, l]) => <button key={k} type="button" aria-pressed={cur.kind === k} className={chip(cur.kind === k)} onClick={() => onPick({ kind: k })} data-testid={`support-kind-${k}`}>{l} <span className="tabular-nums">{data.chips?.kind[k] ?? 0}</span></button>)}</div>
-      {data.audLabel && <div className="flex flex-wrap items-center gap-1"><span className="w-10 shrink-0 text-[11px] text-ink-3">대상</span>
+      {data.audLabel && <div className="flex flex-wrap items-center gap-1"><span className="w-10 shrink-0 text-[12px] text-ink-3">대상</span>
         {[['all', '전체'] as [string, string], ...Object.entries(data.audLabel)].map(([k, l]) => <button key={k} type="button" aria-pressed={(cur.aud ?? 'all') === k} className={chip((cur.aud ?? 'all') === k)} onClick={() => onPick({ aud: k })} data-testid={`support-aud-${k}`}>{l} <span className="tabular-nums">{data.chips?.aud?.[k] ?? 0}</span></button>)}
-        {cur.aud === 'small' && <span className="text-[11px] text-ink-3" data-testid="support-aud-small-note">우리 회사에 해당 없는 소상공인 지원도 이유와 함께 보여 줍니다</span>}</div>}
+        {cur.aud === 'small' && <span className="text-[12px] text-ink-3" data-testid="support-aud-small-note">우리 회사에 해당 없는 소상공인 지원도 이유와 함께 보여 줍니다</span>}</div>}
     </div>
   );
 }
@@ -270,7 +270,7 @@ function ViewBar({ data, cur, onPick }: { data: ListData; cur: View; onPick: (p:
 function ApplyList({ data, busy, onOpen, onTask, onUnlist }: { data: ListData; busy: string | null; onOpen: (id: string) => void; onTask: (it: Item, ownerId: string) => void; onUnlist: (it: Item) => void }) {
   const [owner, setOwner] = useState<Record<string, string>>({});
   const hours = data.items.reduce((n, x) => n + (x.ai?.effect?.prepHours ?? 0), 0);
-  const th = 'px-2 py-1.5 text-left text-[11px] font-semibold text-ink-3 whitespace-nowrap';
+  const th = 'px-2 py-1.5 text-left text-[12px] font-semibold text-ink-3 whitespace-nowrap';
   return (
     <section className="rounded-card border border-line bg-white p-3" data-testid="support-apply-list">
       <div className="flex flex-wrap items-center gap-2">
@@ -285,11 +285,11 @@ function ApplyList({ data, busy, onOpen, onTask, onUnlist }: { data: ListData; b
             <tbody>{data.items.map((it) => { const e = it.ai?.effect; const w = it.work; return (
               <tr key={it.id} className="border-b border-line align-top last:border-0" data-testid="support-apply-row" data-id={it.id}>
                 <td className="max-w-[260px] px-2 py-2"><button type="button" className="text-left font-semibold hover:underline" onClick={() => onOpen(it.id)}>{it.title}</button>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-ink-3"><Verdict it={it} />{it.agency}</div>
-                  {!!e?.confirm.length && <p className="mt-1 text-[11px] text-amber-900" data-testid="support-apply-confirm">확인할 것: {e.confirm.join(' · ')}</p>}</td>
-                <td className="whitespace-nowrap px-2 py-2"><Dday d={it.dday} text={it.applyText} /><div className="mt-0.5 text-[11px] text-ink-3">{it.applyEnd ? kday(it.applyEnd) : ''}</div></td>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[12px] text-ink-3"><Verdict it={it} />{it.agency}</div>
+                  {!!e?.confirm.length && <p className="mt-1 text-[12px] text-amber-900" data-testid="support-apply-confirm">확인할 것: {e.confirm.join(' · ')}</p>}</td>
+                <td className="whitespace-nowrap px-2 py-2"><Dday d={it.dday} text={it.applyText} /><div className="mt-0.5 text-[12px] text-ink-3">{it.applyEnd ? kday(it.applyEnd) : ''}</div></td>
                 <td className="max-w-[220px] px-2 py-2" data-testid="support-apply-receive">{e?.receive || <span className="text-ink-3">{it.ai ? '—' : 'AI 판단 전'}</span>}
-                  {!!e?.perBusiness.length && <ul className="mt-1 space-y-0.5 text-[11px] text-ink-2">{e.perBusiness.map((b) => <li key={b.brand}><span className="rounded border border-line bg-slate-50 px-1 text-ink-2">{b.brand}</span> {b.line}</li>)}</ul>}</td>
+                  {!!e?.perBusiness.length && <ul className="mt-1 space-y-0.5 text-[12px] text-ink-2">{e.perBusiness.map((b) => <li key={b.brand}><span className="rounded border border-line bg-slate-50 px-1 text-ink-2">{b.brand}</span> {b.line}</li>)}</ul>}</td>
                 <td className="max-w-[160px] px-2 py-2">{e?.amount ?? it.amount ?? '—'}</td>
                 <td className="max-w-[140px] px-2 py-2">{e?.selfPay ?? '—'}</td>
                 <td className="whitespace-nowrap px-2 py-2">{e?.prepHours ? `약 ${e.prepHours}시간` : '—'}</td>
@@ -297,11 +297,11 @@ function ApplyList({ data, busy, onOpen, onTask, onUnlist }: { data: ListData; b
                   <div className="flex items-center gap-1"><select className={cx(inputCls, 'h-8 w-28 py-0 text-xs')} value={owner[it.id] ?? w?.ownerId ?? ''} onChange={(ev) => setOwner({ ...owner, [it.id]: ev.target.value })} aria-label="담당" data-testid="support-apply-owner-pick">
                     <option value="">나</option>{data.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
                     <Button size="sm" disabled={!!busy} onClick={() => onTask(it, owner[it.id] ?? w?.ownerId ?? '')} data-testid="support-apply-task">{busy === `${it.id}:task` ? '…' : '업무로'}</Button></div>)}</td>
-                <td className="px-2 py-2"><button type="button" className="text-[11px] text-ink-3 underline" disabled={!!busy} onClick={() => onUnlist(it)} data-testid="support-apply-remove">빼기</button></td>
+                <td className="px-2 py-2"><button type="button" className="text-[12px] text-ink-3 underline" disabled={!!busy} onClick={() => onUnlist(it)} data-testid="support-apply-remove">빼기</button></td>
               </tr>); })}</tbody>
           </table>
         </div>)}
-      <p className="mt-2 text-[11px] text-ink-3">[업무로] = 고른 담당에게 ‘신청 준비’ 업무(준비 서류 체크리스트·마감 7일·3일 전 알림). 신청하면 [진행 기록]에서 ‘신청 완료’로 바꾸면 목록에서 빠집니다.</p>
+      <p className="mt-2 text-[12px] text-ink-3">[업무로] = 고른 담당에게 ‘신청 준비’ 업무(준비 서류 체크리스트·마감 7일·3일 전 알림). 신청하면 [진행 기록]에서 ‘신청 완료’로 바꾸면 목록에서 빠집니다.</p>
     </section>
   );
 }
@@ -354,7 +354,7 @@ function WeeklyBox({ weekly, canEdit, auto, busy, onNow, onOpen }: { weekly: Wee
 
 function SourceLine({ sources }: { sources: ListData['sources'] }) {
   return (
-    <footer className="space-y-0.5 border-t border-line pt-2 text-[11px] text-ink-3" data-testid="support-sources">
+    <footer className="space-y-0.5 border-t border-line pt-2 text-[12px] text-ink-3" data-testid="support-sources">
       <p>공고 원문 출처: 기업마당(bizinfo.go.kr) · K-Startup(k-startup.go.kr) · 각 기관 공지(플랫폼 운영 › 지원사업 감시 페이지). 공고 내용은 원문 그대로 옮기고, 자세한 조건은 원문 링크에서 확인하세요. 1차 판단·AI 판단은 참고용입니다.</p>
       {sources.map((s) => <p key={s.slug} className={cx(portalService(s.summary) && 'text-amber-900')}>{s.label}: {s.last_run_at ? `마지막 수집 ${fmtDateTime(s.last_run_at)}` : '아직 수집 전'}{s.summary ? ` — ${s.summary}` : ''}<PortalApplyLink summary={s.summary} /></p>)}
     </footer>
@@ -474,19 +474,19 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
           {(data.attachments as { name: string; url: string }[]).map((a) => <a key={a.url} href={a.url} target="_blank" rel="noopener noreferrer" className={linkCls}><ExternalLink className="size-3.5" aria-hidden />{a.name.slice(0, 30)}</a>)}</div>
         <section><h4 className="mb-1 text-xs font-semibold text-ink-2">1차 판단(우리 회사 프로필 기준)</h4>{it.rule.flags.length ? <Flags flags={it.rule.flags} /> : <p className="text-xs text-ink-3">걸리는 조건이 없습니다(공고에 지역·업력·규모 조건 표시 없음)</p>}</section>
         <section className="rounded-input border border-line bg-slate-50 p-2.5" data-testid="support-ai-box">
-          <div className="flex flex-wrap items-center gap-2"><b className="text-xs text-ink">AI 세일즈 판단</b>{it.ai && <span className="text-[11px] text-ink-3">{it.ai.at ? fmtDateTime(it.ai.at) : ''}</span>}
+          <div className="flex flex-wrap items-center gap-2"><b className="text-xs text-ink">AI 세일즈 판단</b>{it.ai && <span className="text-[12px] text-ink-3">{it.ai.at ? fmtDateTime(it.ai.at) : ''}</span>}
             {data.aiOn && <Button size="sm" variant="secondary" className="ml-auto" disabled={busy === 'ai'} onClick={analyze} data-testid="support-detail-analyze">{busy === 'ai' ? '판단 중…' : it.ai ? '다시 판단' : 'AI 판단'}</Button>}</div>
           {it.ai ? <div className="mt-1.5 space-y-1.5 text-xs">
             <p><span className={cx('rounded-full border px-2 py-0.5 font-semibold', VERDICT[it.ai.verdict][2])}>{(() => { const V = VERDICT[it.ai.verdict][0]; return V ? <V className="mr-0.5 inline size-3.5 align-[-2px]" aria-hidden /> : null; })()}{VERDICT[it.ai.verdict][1]}</span>{it.ai.summary && <span className="ml-1.5 text-ink-2">{it.ai.summary}</span>}</p>
             {it.ai.reasons.length > 0 && <ul className="list-disc space-y-0.5 pl-4" data-testid="support-ai-reasons">{it.ai.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>}
             {it.ai.use.length > 0 ? <div className="rounded-input border border-line bg-white p-2"><b className="text-ink">우리 회사에 접목할 점</b><ul className="mt-0.5 list-disc space-y-0.5 pl-4" data-testid="support-ai-use">{it.ai.use.map((r, i) => <li key={i}>{r}</li>)}</ul></div>
-              : <p className="text-[11px] text-ink-3" data-testid="support-ai-use-missing">‘우리 회사에 접목할 점’·‘마감·일정’은 10/25 이전 판단에는 없습니다 — [다시 판단]을 누르면 채워집니다.</p>}{/* 로컬 10/25 18:50 ③: 상세에 접목 줄이 없는 까닭을 화면에 */}
+              : <p className="text-[12px] text-ink-3" data-testid="support-ai-use-missing">‘우리 회사에 접목할 점’·‘마감·일정’은 10/25 이전 판단에는 없습니다 — [다시 판단]을 누르면 채워집니다.</p>}{/* 로컬 10/25 18:50 ③: 상세에 접목 줄이 없는 까닭을 화면에 */}
             {it.ai.effect ? <div className="rounded-input border border-emerald-200 bg-white p-2" data-testid="support-ai-effect"><b className="text-emerald-900">기대 효과</b>
               <dl className="mt-0.5 grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-0.5">{([['받는 것', it.ai.effect.receive], ['예상 금액', it.ai.effect.amount], ['자부담', it.ai.effect.selfPay], ['준비 시간', it.ai.effect.prepHours ? `약 ${it.ai.effect.prepHours}시간` : null]] as [string, string | null][])
                 .filter(([, v]) => v).map(([k, v]) => [<dt key={k} className="text-ink-3">{k}</dt>, <dd key={`${k}:v`}>{v}</dd>])}</dl>
               {it.ai.effect.perBusiness.length > 0 && <ul className="mt-1 space-y-0.5">{it.ai.effect.perBusiness.map((b) => <li key={b.brand}><span className="rounded border border-line bg-slate-50 px-1 text-ink-2">{b.brand}</span> {b.line}</li>)}</ul>}
               {it.ai.effect.confirm.length > 0 && <p className="mt-1 text-amber-900">신청 전 확인: {it.ai.effect.confirm.join(' · ')}</p>}</div>
-              : <p className="text-[11px] text-ink-3" data-testid="support-ai-effect-missing">‘기대 효과’(받는 것·예상 금액·자부담·준비 시간)는 10/29 이전 판단에는 없습니다 — 자동 판단이 차례로 채우거나 [다시 판단]을 누르면 채워집니다.</p>}
+              : <p className="text-[12px] text-ink-3" data-testid="support-ai-effect-missing">‘기대 효과’(받는 것·예상 금액·자부담·준비 시간)는 10/29 이전 판단에는 없습니다 — 자동 판단이 차례로 채우거나 [다시 판단]을 누르면 채워집니다.</p>}
             {it.ai.schedule && <p data-testid="support-ai-schedule"><span className="text-ink-3">마감·일정</span> {it.ai.schedule}</p>}
             {it.ai.brands.length > 0 && <p className="flex flex-wrap items-center gap-1">맞는 브랜드: {it.ai.brands.map((b) => <span key={b} className="rounded-full border border-line bg-white px-1.5 text-ink-2">{b}</span>)}</p>}{/* 로컬 10/25 18:50: 칩이 글자에 붙어 보임 → 간격·테두리 */}
             <div><span className="text-ink-3">준비 서류</span>{it.ai.docs.length ? <ul className="mt-0.5 list-disc pl-4" data-testid="support-ai-docs">{it.ai.docs.map((d, i) => <li key={i}>{d}</li>)}</ul> : <span className="ml-1 text-ink-3">공고에 서류 목록이 없음 — 원문·첨부 확인</span>}</div>
@@ -509,11 +509,11 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
             {it.work && <Button size="sm" variant="secondary" className="ml-auto" disabled={!!busy} onClick={withdraw} data-testid="support-withdraw">{busy === 'withdraw' ? '…' : data.task ? '업무 회수' : '진행 회수'}</Button>}
             <Button size="sm" className={it.work ? '' : 'ml-auto'} disabled={!!busy || !it.work} onClick={saveWork} data-testid="support-work-save">기록 저장</Button>
           </div>
-          {!it.work && <p className="mt-1 text-[11px] text-ink-3">[관심]·[신청 준비]를 누르면 담당 업무(체크리스트)가 생기고 마감 7일·3일 전에 알림이 갑니다.</p>}
-          {canFollow(it.work) && <p className="mt-1 text-[11px] text-ink-3" data-testid="support-follow-note">[업무로] = 위에서 고른 담당에게 ‘{FOLLOW[it.work!.status][1]}’ 업무({it.work!.status === 'applied' ? '결과 발표 확인·보완 대응' : '협약 서류·사업 수행·정산'} 체크리스트). {it.work!.status === 'applied' ? '선정·탈락으로 바꾸면 이 업무는 자동으로 끝납니다.' : ''}</p>}
+          {!it.work && <p className="mt-1 text-[12px] text-ink-3">[관심]·[신청 준비]를 누르면 담당 업무(체크리스트)가 생기고 마감 7일·3일 전에 알림이 갑니다.</p>}
+          {canFollow(it.work) && <p className="mt-1 text-[12px] text-ink-3" data-testid="support-follow-note">[업무로] = 위에서 고른 담당에게 ‘{FOLLOW[it.work!.status][1]}’ 업무({it.work!.status === 'applied' ? '결과 발표 확인·보완 대응' : '협약 서류·사업 수행·정산'} 체크리스트). {it.work!.status === 'applied' ? '선정·탈락으로 바꾸면 이 업무는 자동으로 끝납니다.' : ''}</p>}
         </section>
         {data.summary && <section><h4 className="mb-1 text-xs font-semibold text-ink-2">공고 내용(원문)</h4><p className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-input border border-line bg-slate-50 p-2 text-xs" data-testid="support-summary">{data.summary}</p></section>}
-        {data.log.length > 0 && <section><h4 className="mb-1 text-xs font-semibold text-ink-2">기록</h4><ul className="space-y-0.5 text-[11px] text-ink-2">{(data.log as any[]).map((g, i) => <li key={i}>{fmtDateTime(g.changed_at)} · {g.by ?? ''} · {data.statusLabel[g.from_status] ?? '—'} → {data.statusLabel[g.to_status] ?? g.to_status}{g.note ? ` (${g.note})` : ''}</li>)}</ul></section>}
+        {data.log.length > 0 && <section><h4 className="mb-1 text-xs font-semibold text-ink-2">기록</h4><ul className="space-y-0.5 text-[12px] text-ink-2">{(data.log as any[]).map((g, i) => <li key={i}>{fmtDateTime(g.changed_at)} · {g.by ?? ''} · {data.statusLabel[g.from_status] ?? '—'} → {data.statusLabel[g.to_status] ?? g.to_status}{g.note ? ` (${g.note})` : ''}</li>)}</ul></section>}
         {data.canEditProgram && <div className="flex gap-2 border-t border-line pt-2"><Button size="sm" variant="secondary" onClick={() => setEditing(!editing)}>{editing ? '고치기 닫기' : '공고 고치기'}</Button><Button size="sm" variant="secondary" onClick={remove}>지우기</Button></div>}
         {editing && <ManualEdit id={id} item={it} summary={data.summary} onDone={() => { setEditing(false); reload(); onChanged(); }} />}
       </div>}

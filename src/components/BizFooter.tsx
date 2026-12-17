@@ -14,7 +14,7 @@ export async function BizFooter({ className, linksOnly = false }: { className?: 
   const bizNo = (e.COMPANY_BIZNO || '').replace(/\D/g, '');
   const ftc = bizNo.length === 10 ? `https://www.ftc.go.kr/bizCommPop.do?wrkr_no=${bizNo}` : null; // 공정위 통신판매사업자 정보 확인
   return (
-    <footer className={['border-t border-line bg-white px-4 py-6 text-center text-[11px] leading-5 text-ink-3', className].filter(Boolean).join(' ')} data-testid="biz-footer">
+    <footer className={['border-t border-line bg-white px-4 py-6 text-center text-[12px] leading-5 text-ink-3', className].filter(Boolean).join(' ')} data-testid="biz-footer">
       <img src="/brand/lockup-light.svg" alt="WorkIn 워크인" className="mx-auto mb-2 h-6" width={200} height={60} />
       {!linksOnly && <p className="mx-auto max-w-3xl">{items.filter(([, v]) => v).map(([k, v], n) => <span key={k}>{n > 0 && <span aria-hidden> · </span>}{k} {v}</span>)}{ftc && <span> · <a href={ftc} target="_blank" rel="noreferrer" className="underline" data-testid="biz-ftc">사업자정보 확인</a></span>}</p>}
       <p className="mt-1.5">

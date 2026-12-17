@@ -8,7 +8,7 @@ export default function StatusPage() {
   useEffect(() => { fetch('/api/health').then((r) => r.json()).then(setH).catch(() => setErr(true)); }, []);
   const row = (label: string, ok: boolean | null, note?: string) => (
     <li className="flex items-center justify-between border-b border-slate-100 py-2.5 text-sm">
-      <span>{label}</span><span className={ok === null ? 'text-slate-400' : ok ? 'text-green-700' : 'text-red-600'}>{ok === null ? '확인 중' : ok ? '정상' : '문제 있음'}{note ? ` · ${note}` : ''}</span>
+      <span>{label}</span><span className={ok === null ? 'text-slate-500' : ok ? 'text-green-700' : 'text-red-600'}>{ok === null ? '확인 중' : ok ? '정상' : '문제 있음'}{note ? ` · ${note}` : ''}</span>
     </li>
   );
   const ok = h?.ok && !err;
@@ -24,7 +24,7 @@ export default function StatusPage() {
         {row('알림·정기 실행', h ? !!h.scheduler?.healthy : null, h?.scheduler?.ageMinutes != null ? `${h.scheduler.ageMinutes}분 전` : undefined)}
         {row('파일 저장소', h ? h.config?.fileStorage === 's3' : null)}
       </ul>
-      <p className="mt-4 text-xs text-slate-400">버전 {h?.commit ?? '-'} · <a className="underline" href="/help">도움말·문의</a></p>
+      <p className="mt-4 text-xs text-slate-500">버전 {h?.commit ?? '-'} · <a className="underline" href="/help">도움말·문의</a></p>
     </main>
   );
 }

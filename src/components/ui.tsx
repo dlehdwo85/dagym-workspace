@@ -27,8 +27,8 @@ export function btnCls(variant: BtnVariant = 'primary', size: 'sm' | 'md' = 'md'
 export function PendingButton({ label, reason, testId }: { label: string; reason: string; testId?: string }) {
   return (
     <span className="inline-flex flex-col items-start gap-0.5" data-testid={testId}>
-      <button type="button" disabled aria-disabled className="inline-flex h-8 cursor-not-allowed items-center rounded-input bg-slate-100 px-2.5 text-sm font-medium text-slate-400">{label}</button>
-      <span className="text-[11px] text-ink-3">{reason}</span>
+      <button type="button" disabled aria-disabled className="inline-flex h-8 cursor-not-allowed items-center rounded-input bg-slate-100 px-2.5 text-sm font-medium text-slate-500">{label}</button>
+      <span className="text-[12px] text-ink-3">{reason}</span>
     </span>
   );
 }
@@ -53,10 +53,10 @@ export function Card({ className, children, ...p }: React.HTMLAttributes<HTMLDiv
 
 /** #1113(대표 11/22 'AI 티 없애기'): AI 를 쓰는 기능 표시는 이 작은 'AI' 글자 하나로 통일 — 반짝이 아이콘·보라색 쓰지 않음(글자색을 따라감) */
 export function AiMark({ className }: { className?: string }) {
-  return <span className={clsx('inline-flex h-4 shrink-0 items-center rounded-[4px] border border-current px-1 text-[10px] font-semibold leading-none opacity-70', className)} title="AI 를 씁니다" data-ai-mark>AI</span>;
+  return <span className={clsx('inline-flex h-4 shrink-0 items-center rounded-[4px] border border-current px-1 text-[12px] font-semibold leading-none opacity-70', className)} title="AI 를 씁니다" data-ai-mark>AI</span>;
 }
 export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="rounded border border-line bg-slate-50 px-1.5 py-px font-sans text-[10px] font-medium text-slate-500">{children}</kbd>;
+  return <kbd className="rounded border border-line bg-slate-50 px-1.5 py-px font-sans text-[12px] font-medium text-slate-500">{children}</kbd>;
 }
 
 export function Field({ label, children, hint, className }: { label: string; children: ReactNode; hint?: string; className?: string }) {
@@ -69,7 +69,7 @@ export function Field({ label, children, hint, className }: { label: string; chi
   );
 }
 
-export const inputCls = 'w-full rounded-input border border-slate-300 bg-white px-3 py-2 text-sm text-ink placeholder:text-slate-400 transition-colors hover:border-slate-400 focus:border-accent-500 focus:outline-none focus:ring-2 focus:ring-accent-500/20 disabled:bg-slate-50';
+export const inputCls = 'w-full rounded-input border border-slate-300 bg-white px-3 py-2 text-sm text-ink placeholder:text-slate-500 transition-colors hover:border-slate-400 focus:border-accent-500 focus:outline-none focus:ring-2 focus:ring-accent-500/20 disabled:bg-slate-50';
 
 export function Modal({ open, onClose: close, title, children, wide, xl, locked }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean; xl?: boolean /* 336차: 미리보기 패널이 열리면 더 넓게 */; locked?: boolean /* #1087 필수 동의처럼 닫을 수 없는 창 — 닫기 단추·바깥 누르기·Esc·뒤로 없음 */ }) {
   const noop = useCallback(() => {}, []);
@@ -195,7 +195,7 @@ export function StatusBadge({ status }: { status: TaskStatus }) {
     </span>
   );
 }
-const PRIO_COLOR: Record<Priority, string> = { low: 'text-slate-400', normal: 'text-slate-300', high: 'text-orange-500', urgent: 'text-red-600' };
+const PRIO_COLOR: Record<Priority, string> = { low: 'text-slate-500', normal: 'text-slate-300', high: 'text-orange-500', urgent: 'text-red-600' };
 /** 우선순위 깃발. 보통은 표시하지 않는다 */
 export function PriorityTag({ p, label = true }: { p: Priority; label?: boolean }) {
   if (p === 'normal') return null;
@@ -217,7 +217,7 @@ export function BrandDot({ brand }: { brand: string | null }) {
 }
 
 /** 사람 아바타: 이름 해시로 8색 중 하나, 이니셜(한글은 성 빼고 이름 앞 두 글자) */
-const AVATAR_BG = ['#2563eb', '#7c3aed', '#db2777', '#ea580c', '#16a34a', '#0891b2', '#4f46e5', '#b45309'];
+const AVATAR_BG = ['#2563eb', '#7c3aed', '#db2777', '#c2410c', '#15803d', '#0e7490', '#4f46e5', '#b45309'];
 export function avatarColor(seed: string) {
   let h = 0;
   for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -308,7 +308,7 @@ export function Avatar({ name, id, size = 24, className, ring, badge = true, wid
   return (
     <span className={clsx('inline-flex min-w-0 shrink-0 items-center gap-1', className)} title={`${name} · ${full}`} data-testid="avatar-badge" data-site={site ?? undefined}
       onTouchStart={() => { end(); press.current = setTimeout(() => toast.info(`${name} · ${full}`), 500); }} onTouchEnd={end} onTouchMove={end}>
-      {withPres}<span className={clsx('truncate text-[10px] font-medium leading-none text-ink-3', wide ? 'max-w-[45vw] sm:max-w-none' : site ? 'max-w-[6.5rem]' : 'max-w-[4.5rem]')} data-testid="avatar-badge-text">{label}</span>
+      {withPres}<span className={clsx('truncate text-[12px] font-medium leading-none text-ink-3', wide ? 'max-w-[45vw] sm:max-w-none' : site ? 'max-w-[6.5rem]' : 'max-w-[4.5rem]')} data-testid="avatar-badge-text">{label}</span>
     </span>
   );
 }
@@ -316,7 +316,7 @@ export function AvatarStack({ people, max = 3, size = 22 }: { people: { id?: str
   return (
     <span className="inline-flex items-center -space-x-1.5">
       {people.slice(0, max).map((p, i) => <Avatar key={p.id ?? i} id={p.id} name={p.name} size={size} ring />)}
-      {people.length > max && <span className="inline-flex items-center justify-center rounded-full bg-slate-200 text-[10px] font-semibold text-slate-600 ring-2 ring-white" style={{ width: size, height: size }}>+{people.length - max}</span>}
+      {people.length > max && <span className="inline-flex items-center justify-center rounded-full bg-slate-200 text-[11px] font-semibold text-slate-600 ring-2 ring-white" style={{ width: size, height: size }}>+{people.length - max}</span>}
     </span>
   );
 }
@@ -329,7 +329,7 @@ export function DueChip({ due, status, time, className }: { due: string | null |
   const t = todayStr();
   const days = Math.round((Date.parse(due) - Date.parse(t)) / 86400000);
   const done = status === 'done';
-  const tone = done ? 'text-slate-400' : days < 0 ? 'bg-red-50 text-red-700' : days === 0 ? 'bg-blue-50 text-blue-700' : days <= 3 ? 'bg-orange-50 text-orange-700' : 'text-ink-2';
+  const tone = done ? 'text-slate-500' : days < 0 ? 'bg-red-50 text-red-700' : days === 0 ? 'bg-blue-50 text-blue-700' : days <= 3 ? 'bg-orange-50 text-orange-700' : 'text-ink-2';
   // 로컬 10/22(#427): 기한 지남은 '· n일 지남'이 붙어 길어지므로 날짜를 숫자(10/21)로 짧게
   // 349차(대표 11/04 01:0x #929 '모든 업무에 월·일 단어를 빼고 숫자만 + D-10 처럼 몇 일 남았는지'): 날짜는 늘 숫자(11/9 · 올해 아니면 27/1/5, '오늘'·'내일' 낱말도 숫자로)
   //   → 시간 → D-n(오늘은 D-day) · 지남은 '· n일 지남'(빨강) 그대로 · 완료는 날짜만(회색) · 색 규칙은 그대로
@@ -374,7 +374,7 @@ export function ErrorBox({ error, retry }: { error: { status?: number; message: 
   const denied = error.status === 403 || error.status === 404;
   return (
     <div className={clsx('flex gap-3 rounded-card border p-4 text-sm', denied ? 'border-line bg-slate-50' : 'border-red-200 bg-red-50')} role="alert">
-      {denied ? <Lock className="mt-0.5 size-5 shrink-0 text-slate-400" /> : <AlertCircle className="mt-0.5 size-5 shrink-0 text-red-500" />}
+      {denied ? <Lock className="mt-0.5 size-5 shrink-0 text-slate-500" /> : <AlertCircle className="mt-0.5 size-5 shrink-0 text-red-500" />}
       <div>
         <p className="font-semibold">{denied ? (error.status === 403 ? '접근 권한이 없습니다' : '찾을 수 없거나 접근 권한이 없습니다') : '불러오지 못했습니다'}</p>
         <p className="mt-1 text-ink-2">{error.message}</p>

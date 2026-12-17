@@ -116,7 +116,7 @@ export function BillingSection() {
   }
   return (
     <section className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="billing">
-      <h2 className="flex items-center gap-2 text-sm font-semibold"><CreditCard className="size-4 text-brand-600" />결제 {data.mode === 'test' && <span className="rounded bg-amber-100 px-1.5 text-[11px] text-amber-800">시험 모드 — 실제로 청구되지 않습니다</span>}</h2>
+      <h2 className="flex items-center gap-2 text-sm font-semibold"><CreditCard className="size-4 text-brand-600" />결제 {data.mode === 'test' && <span className="rounded bg-amber-100 px-1.5 text-[12px] text-amber-800">시험 모드 — 실제로 청구되지 않습니다</span>}</h2>
       {!data.enabled ? <p className="mt-2 text-sm text-ink-3">결제가 아직 열리지 않았습니다. 요금제 신청은 위 &ldquo;요금제 변경 요청&rdquo;으로 해 주세요.</p> : (
         <div className="mt-3 grid gap-4 lg:grid-cols-2">
           <div className="space-y-3">
@@ -138,7 +138,7 @@ export function BillingSection() {
                   <Button size="sm" variant="ghost" onClick={removeCard} data-testid="billing-card-remove">카드 삭제</Button>
                 </div>
               ) : <p className="mt-1 text-sm text-ink-3">등록된 카드가 없습니다</p>}
-              <p className="mt-1 text-[11px] text-ink-3" data-testid="billing-easypay-note">카카오페이·네이버페이·토스페이 같은 간편결제는 매월 자동 결제(정기결제)에 쓸 수 없습니다 — {(data.easyPays ?? []).length ? '결제창 1회 결제에서만 쓸 수 있습니다' : '지금은 결제창 간편결제도 열려 있지 않습니다'}.</p>
+              <p className="mt-1 text-[12px] text-ink-3" data-testid="billing-easypay-note">카카오페이·네이버페이·토스페이 같은 간편결제는 매월 자동 결제(정기결제)에 쓸 수 없습니다 — {(data.easyPays ?? []).length ? '결제창 1회 결제에서만 쓸 수 있습니다' : '지금은 결제창 간편결제도 열려 있지 않습니다'}.</p>
               {(!data.card || cardForm) && (
                 <form onSubmit={saveCard} className="mt-2 space-y-2" data-testid="billing-card-form">
                   <p className="text-xs font-semibold text-ink-1">{data.card ? '정기결제 카드 변경' : '정기결제(매월 자동 결제) 카드 등록'} <span className="font-normal text-ink-3">— 카드번호는 저장하지 않고 결제사(나이스페이) 정기결제 키로만 씁니다</span></p>
@@ -173,8 +173,8 @@ export function BillingSection() {
                   <span><b className="text-ink-1">[필수] 정기결제 동의</b> — {q.name}{q.marketing ? `(마케팅 ${q.marketing} 포함)` : ''} 요금제를 매월 {won(q.amount)}(VAT 포함, 인원이 바뀌면 다음 결제부터 반영)씩 등록한 카드로 자동 결제합니다. 설정에서 언제든 해지를 예약할 수 있고, 해지하면 이미 결제한 기간까지 쓴 뒤 자동 결제가 멈춥니다. 청약철회·환불 기준은 <a href="/terms" target="_blank" className="underline">이용약관 제6조</a>를 따릅니다.</span>
                 </label>) : null; })()}
               {plan && aiSt.data && aiSt.data.state !== 'agreed' && <div className="mt-1.5 rounded-input border border-line bg-slate-50 p-2" data-testid="billing-ai-consent"><AiConsentLine checked={aiOk} onChange={setAiOk} stt={aiSt.data.stt} /></div>}
-              {data.autoRenewConsent && <p className="mt-1 text-[11px] text-ink-3" data-testid="billing-consent-log">정기결제 동의 기록: {fmtDateTime(data.autoRenewConsent.created_at)} · {data.autoRenewConsent.plan_code} · {won(data.autoRenewConsent.amount_krw)}/{data.autoRenewConsent.cycle === 'annual' ? '년' : '월'}</p>}
-              <p className="mt-1 text-[11px] text-ink-3">결제창 결제는 카드 등록 없이 이번 1개월만 — 다음 달부터 자동 결제하려면 카드를 등록하세요.</p>
+              {data.autoRenewConsent && <p className="mt-1 text-[12px] text-ink-3" data-testid="billing-consent-log">정기결제 동의 기록: {fmtDateTime(data.autoRenewConsent.created_at)} · {data.autoRenewConsent.plan_code} · {won(data.autoRenewConsent.amount_krw)}/{data.autoRenewConsent.cycle === 'annual' ? '년' : '월'}</p>}
+              <p className="mt-1 text-[12px] text-ink-3">결제창 결제는 카드 등록 없이 이번 1개월만 — 다음 달부터 자동 결제하려면 카드를 등록하세요.</p>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="결제창 결제 수단" data-testid="billing-paymethod">
               <span className="font-semibold text-ink-2">결제창 결제 수단</span>

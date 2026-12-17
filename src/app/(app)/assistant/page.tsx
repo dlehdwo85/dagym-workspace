@@ -171,7 +171,7 @@ export default function AssistantPage() {
           <li key={t.id} className={cx('group flex items-center gap-1 rounded-input px-2 py-1.5 text-sm', threadId === t.id ? 'bg-brand-50 font-medium' : 'hover:bg-slate-50')}>
             <button className="min-w-0 flex-1 text-left" onClick={() => openThread(t.id)}>
               <span className="flex items-center gap-1">{t.pinned && <Pin className="size-3 shrink-0 text-amber-600" />}<span className="truncate">{t.title}</span></span>
-              <span className="block truncate text-[11px] text-ink-3">{t.task_title ? `업무: ${t.task_title} · ` : ''}{t.turns}번 · {dtf('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' }).format(new Date(t.updated_at))}</span>
+              <span className="block truncate text-[12px] text-ink-3">{t.task_title ? `업무: ${t.task_title} · ` : ''}{t.turns}번 · {dtf('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' }).format(new Date(t.updated_at))}</span>
             </button>
             <span className="flex shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
               <button className="rounded p-1 text-ink-3 hover:text-ink" onClick={() => threadAct(t, 'pin')} aria-label={t.pinned ? '고정 해제' : '고정'}><Pin className="size-3.5" /></button>
@@ -272,7 +272,7 @@ export default function AssistantPage() {
           trailing={<VoiceButton value={text} onChange={setText} label="음성으로 요청" />} />
       </div>
       {/* V14 6번: 직원 고지 (상시) */}
-      <p className="mt-1.5 text-center text-[11px] text-ink-3" data-testid="ai-notice">회사 업무용 AI 입니다. 대화는 보관되며 권한이 있는 관리자가 사용 내역을 볼 수 있습니다. 업무와 무관한 요청은 처리하지 않습니다.</p>
+      <p className="mt-1.5 text-center text-[12px] text-ink-3" data-testid="ai-notice">회사 업무용 AI 입니다. 대화는 보관되며 권한이 있는 관리자가 사용 내역을 볼 수 있습니다. 업무와 무관한 요청은 처리하지 않습니다.</p>
     </div>
     </div>
   );

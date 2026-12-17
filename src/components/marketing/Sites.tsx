@@ -57,14 +57,14 @@ export function Sites() {
         <p className="mt-1 text-xs text-red-700" data-testid="sites-token-warn"><b>연동 토큰은 브라우저 코드(스크립트·HTML)에 넣지 마세요</b> — 문의 등록도 되는 비밀값이라, 공개 페이지에 있으면 누구나 그 사이트 이름으로 가짜 문의를 넣을 수 있습니다. 이미 넣었다면 플랫폼 운영 › 문의 연동에서 토큰을 새로 발급해 바꿔 주세요.</p>
         <p className="mt-1 text-xs text-ink-2">전화 링크(<code>tel:</code>)와 <code>data-cta=&quot;문의폼&quot;</code> 를 붙인 버튼 클릭이 CTA 로 잡힙니다. 보내는 것은 경로·종류와 처음 들어온 주소(광고 키워드별 전화 집계용 — 워크인은 키워드만 저장)뿐이고 개인정보는 보내지 않습니다.</p>
         <h3 className="mt-3 text-xs font-semibold">① 권장 — 사이트 서버를 거쳐 보내기(토큰은 서버 환경변수에만)</h3>
-        <pre className="mt-1 overflow-x-auto rounded-input bg-slate-50 p-2 text-[11px]" data-testid="sites-server-code">{serverCode(data.beaconUrl)}</pre>
+        <pre className="mt-1 overflow-x-auto rounded-input bg-slate-50 p-2 text-[12px]" data-testid="sites-server-code">{serverCode(data.beaconUrl)}</pre>
         <p className="mt-1 text-xs text-ink-2">브라우저(공통 템플릿·푸터)에는 자기 사이트 주소로 보내는 한 줄만 넣습니다:</p>
-        <pre className="mt-1 overflow-x-auto rounded-input bg-slate-50 p-2 text-[11px]" data-testid="sites-relay-code">{browserCode('/api/workin-event')}</pre>
+        <pre className="mt-1 overflow-x-auto rounded-input bg-slate-50 p-2 text-[12px]" data-testid="sites-relay-code">{browserCode('/api/workin-event')}</pre>
         <div className="mt-1 flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => copy(serverCode(data.beaconUrl))}>서버 코드 복사</Button><Button size="sm" variant="secondary" onClick={() => copy(browserCode('/api/workin-event'))}>브라우저 한 줄 복사</Button></div>
         <h3 className="mt-3 text-xs font-semibold">② 서버가 없는 사이트 — 공개 키(방문·CTA 만 셈, 문의 등록은 안 됨)</h3>
         {(data.beaconKeys ?? []).length ? <ul className="mt-1 space-y-2" data-testid="sites-public-keys">{(data.beaconKeys ?? []).map((k) => (
           <li key={k.key}><p className="text-xs text-ink-2">{k.site}{k.name ? ` · ${k.name}` : ''}</p>
-            <pre className="mt-0.5 overflow-x-auto rounded-input bg-slate-50 p-2 text-[11px]" data-testid="sites-public-code">{browserCode(`${data.beaconUrl}?pk=${k.key}`)}</pre>
+            <pre className="mt-0.5 overflow-x-auto rounded-input bg-slate-50 p-2 text-[12px]" data-testid="sites-public-code">{browserCode(`${data.beaconUrl}?pk=${k.key}`)}</pre>
             <Button size="sm" variant="secondary" className="mt-1" onClick={() => copy(browserCode(`${data.beaconUrl}?pk=${k.key}`))}>이 사이트 한 줄 복사</Button></li>))}</ul>
           : <p className="mt-1 text-xs text-ink-3">문의 연동 토큰이 아직 없습니다 — 플랫폼 운영 › 문의 연동에서 사이트별로 발급하면 공개 키가 여기에 나옵니다.</p>}
       </details>

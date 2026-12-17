@@ -77,9 +77,9 @@ export function JoinLinkPanel({ canEdit }: { canEdit: boolean }) {
           {pending.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-2 py-2" data-testid={`join-req-${r.email}`}>
               <span className="min-w-0 flex-1"><b>{r.name}</b> <span className="text-ink-3">{r.email}</span><span className="block text-xs text-ink-3">{VIA[r.via] ?? r.via} · {fmtDateTime(r.created_at)}{!r.verified && ' · 메일 확인 전(확인해야 승인할 수 있음 · 거절은 지금 가능)'}</span>
-                {r.dup_suspect ? <span className="mt-0.5 inline-block rounded bg-red-100 px-1.5 text-[11px] font-medium text-red-800" data-testid="join-req-dup">중복 신청으로 보임 — 같은 이름이 최근에 가입·신청했고 이 신청은 메일 확인 전</span>
-                  : (r.same_name ?? 0) > 0 && <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 text-[11px] font-medium text-amber-900" data-testid="join-req-same">같은 이름 계정 있음 — 승인 전에 확인</span>}
-                {r.not_me && <span className="mt-0.5 block text-[11px] text-ink-2" data-testid="join-req-notme">신청한 분이 “같은 이름의 다른 사람(또는 그 방법으로 못 들어감)”이라고 확인함</span>}</span>
+                {r.dup_suspect ? <span className="mt-0.5 inline-block rounded bg-red-100 px-1.5 text-[12px] font-medium text-red-800" data-testid="join-req-dup">중복 신청으로 보임 — 같은 이름이 최근에 가입·신청했고 이 신청은 메일 확인 전</span>
+                  : (r.same_name ?? 0) > 0 && <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 text-[12px] font-medium text-amber-900" data-testid="join-req-same">같은 이름 계정 있음 — 승인 전에 확인</span>}
+                {r.not_me && <span className="mt-0.5 block text-[12px] text-ink-2" data-testid="join-req-notme">신청한 분이 “같은 이름의 다른 사람(또는 그 방법으로 못 들어감)”이라고 확인함</span>}</span>
               {canEdit && r.dup_suspect && <Button size="sm" variant="danger" onClick={() => void rejectDup(r)} data-testid="join-req-dup-reject">거절</Button>}
               {canEdit && <Button size="sm" variant={r.verified && !r.dup_suspect ? 'primary' : 'secondary'} onClick={() => setPick(r)} data-testid="join-req-open">{r.dup_suspect ? '자세히' : r.verified ? '승인·거절' : '거절'}</Button>}{/* #214 대표 12/05: 메일 확인 전(오타 주소 등) 신청도 거절은 늘 가능 — 승인만 메일 확인 뒤 */}
             </li>

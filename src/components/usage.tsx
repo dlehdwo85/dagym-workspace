@@ -17,7 +17,7 @@ export function Meter({ label, icon: Icon, used, limit, usedLabel, limitLabel, t
       <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
         <div className={cx('h-full rounded-full', pct === null ? 'bg-green-400' : pct >= 100 ? 'bg-red-500' : pct >= 80 ? 'bg-amber-500' : 'bg-brand-600')} style={{ width: `${pct ?? 6}%` }} />
       </div>
-      {note && <div className="mt-1.5 text-[11px] leading-snug text-ink-3">{note}</div>}
+      {note && <div className="mt-1.5 text-[12px] leading-snug text-ink-3">{note}</div>}
     </div>
   );
 }

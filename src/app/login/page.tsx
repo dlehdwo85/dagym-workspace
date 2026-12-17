@@ -117,7 +117,7 @@ function LoginForm() {
       {!mfa && (iosApp && social === 0 /* 소셜 단추가 없는 앱(대표 11/19: 아이폰·아이패드 앱은 이메일 로그인만) — 다른 계정으로만 가입한 사람이 비밀번호를 만드는 길 */
         ? <p className="text-center text-xs leading-relaxed text-ink-2" data-testid="ios-password-hint">비밀번호를 잊었거나 카카오·네이버·구글로만 가입해 비밀번호가 없다면 위에 이메일을 적고 {pwLink('비밀번호 만들기·재설정 메일 받기')}</p>
         : <p className="text-center text-xs leading-relaxed text-ink-2">비밀번호를 잊었다면 위에 이메일을 적고 {pwLink('비밀번호 만들기·재설정 메일 받기')}</p>)}
-      <p className="text-center text-[11px] text-ink-3"><Link href="/terms" className="underline">이용약관</Link> · <Link href="/privacy" className="underline">개인정보 처리방침</Link></p>
+      <p className="text-center text-[12px] text-ink-3"><Link href="/terms" className="underline">이용약관</Link> · <Link href="/privacy" className="underline">개인정보 처리방침</Link></p>
     </form>
   );
 }

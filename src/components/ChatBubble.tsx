@@ -52,7 +52,7 @@ export function ChatBubble({ unread, ai, alarm }: { unread: number; ai: boolean;
         onContextMenu={(e) => e.preventDefault()} aria-label={`메신저${unread ? ` · 안 읽음 ${unread}` : ''}${ai ? ' (길게 누르면 AI 비서)' : ''}`} data-testid="chat-bubble"
         className={cx('relative flex size-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg active:scale-95', busy && 'opacity-70')}>
         <MessageCircle className="size-7" />
-        {unread > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-[20px] rounded-full bg-red-500 px-1.5 text-center text-[11px] font-bold leading-5 ring-2 ring-white" data-testid="chat-bubble-badge">{unread > 99 ? '99+' : unread}</span>}
+        {unread > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-[20px] rounded-full bg-red-500 px-1.5 text-center text-[12px] font-bold leading-5 ring-2 ring-white" data-testid="chat-bubble-badge">{unread > 99 ? '99+' : unread}</span>}
       </button>
     </div>
   );

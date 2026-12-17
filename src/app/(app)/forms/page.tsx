@@ -99,7 +99,7 @@ function QrSheet({ form, url, onClose }: { form: any; url: string; onClose: () =
         <div className="mt-1 text-2xl font-bold">{form.title} 신고</div>
         <p className="mt-1 text-sm text-ink-2">휴대폰 카메라로 찍으면 바로 접수됩니다</p>
         {img ? <img src={img} alt={`${form.title} 신고 QR`} className="mx-auto mt-4 size-56" /> : <div className="mx-auto mt-4 size-56 skeleton rounded" />}
-        <p className="mt-3 break-all text-[11px] text-ink-3">{url}</p>
+        <p className="mt-3 break-all text-[12px] text-ink-3">{url}</p>
       </div>
       <div className="mt-4 flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>닫기</Button><Button onClick={() => window.print()}><Printer />인쇄</Button></div>
     </Modal>

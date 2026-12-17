@@ -27,7 +27,7 @@ function Spark({ series, label }: { series: { month: string; revenue: number | n
   const W = 96, H = 26, P = 4;
   const vals = series.map((s) => s.revenue);
   const nums = vals.filter((x): x is number => x !== null);
-  if (nums.length < 2) return <span className="text-[11px] text-ink-3">—</span>;
+  if (nums.length < 2) return <span className="text-[12px] text-ink-3">—</span>;
   const max = Math.max(...nums), min = Math.min(...nums), span = max - min || 1;
   const x = (i: number) => P + (i * (W - 2 * P)) / (series.length - 1);
   const y = (v: number) => H - P - ((v - min) / span) * (H - 2 * P);
@@ -69,9 +69,9 @@ function ImportCard({ imp, sites, canEdit, onDone }: { imp: any; sites: string[]
   return (
     <div className="rounded-card border border-amber-300 bg-amber-50/40 p-3" data-testid="revenue-import" data-file={imp.file_name}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <p className="text-sm font-semibold"><span className="mr-1.5 rounded bg-amber-500 px-1.5 py-0.5 text-[11px] font-semibold text-white">확인 대기</span>
+        <p className="text-sm font-semibold"><span className="mr-1.5 rounded bg-amber-500 px-1.5 py-0.5 text-[12px] font-semibold text-white">확인 대기</span>
           새 매출 자료 — 숫자 확인: {imp.file_ok && imp.file_id ? <a className="text-accent-600 underline" href={`/library?file=${imp.file_id}`}>{imp.file_name}</a> : imp.file_name}</p>
-        <span className="text-[11px] text-ink-3">{imp.created_by_name ?? ''} 올림 · {fmtDateTime(imp.created_at)} · 찾은 곳: {DETECT[imp.detected_by] ?? imp.detected_by}</span>
+        <span className="text-[12px] text-ink-3">{imp.created_by_name ?? ''} 올림 · {fmtDateTime(imp.created_at)} · 찾은 곳: {DETECT[imp.detected_by] ?? imp.detected_by}</span>
       </div>
       <p className="mt-1 text-xs text-ink-2">AI 가 읽은 숫자 {lines.length}개{changed ? ` — 지금 실적과 다른 칸 ${changed}개(노란 줄)` : ''}. 확정해야 실적에 반영되고 분석(동향·전망·대안)이 시작됩니다.</p>
       {imp.notes && <p className="mt-1 rounded-input bg-amber-100/70 p-2 text-xs text-amber-900">AI 메모: {imp.notes}</p>}
@@ -90,7 +90,7 @@ function ImportCard({ imp, sites, canEdit, onDone }: { imp: any; sites: string[]
                 <td className="pr-1 text-right tabular-nums">{canEdit ? <input inputMode="numeric" className={cx(inputCls, 'h-8 py-0 text-right tabular-nums', st === 'changed' && 'border-amber-500 bg-amber-50 font-semibold')} value={l.amount.toLocaleString('ko-KR')}
                   onChange={(e) => set(i, { amount: Number(e.target.value.replace(/[^\d]/g, '')) || 0 })} aria-label={`${i + 1}번째 읽은 값`} /> : l.amount.toLocaleString('ko-KR')}</td>
                 <td className="text-right tabular-nums text-ink-2">{l.current === null ? '—' : l.current.toLocaleString('ko-KR')}</td>
-                <td className="pl-2"><span className={cx('rounded px-1.5 py-0.5 text-[11px] font-medium', STATE[st][1])} title={l.error}>{STATE[st][0]}</span>{l.error && <span className="ml-1 text-[11px] text-red-700">{l.error}</span>}</td>
+                <td className="pl-2"><span className={cx('rounded px-1.5 py-0.5 text-[12px] font-medium', STATE[st][1])} title={l.error}>{STATE[st][0]}</span>{l.error && <span className="ml-1 text-[12px] text-red-700">{l.error}</span>}</td>
                 <td>{canEdit && <button className="px-1 text-xs text-red-600" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} aria-label={`${i + 1}번째 빼기`}>빼기</button>}</td>
               </tr>
             );
@@ -169,7 +169,7 @@ export function RevenueAuto({ period, aiEnabled, canEdit, sites, onFocus, onAppl
         <Card className="p-4" data-testid="revenue-ai">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold"><FileText className="size-4 text-ink-2" />AI 분석 보고서{r ? ` · ${r.period.slice(0, 4)}년 ${mon(r.period)}` : ''}
-              {r && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-ink-2" data-testid="revenue-report-kind">{KIND[r.kind] ?? r.kind}</span>}</h2>
+              {r && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[12px] font-medium text-ink-2" data-testid="revenue-report-kind">{KIND[r.kind] ?? r.kind}</span>}</h2>
             <div className="flex flex-wrap items-center gap-2">
               {reports.length > 1 && (
                 <select className="h-8 max-w-[15rem] rounded-input border border-line bg-white px-2 text-xs" value={id ?? ''} onChange={(e) => setSel(e.target.value)} aria-label="보고서 이력" data-testid="revenue-report-history">
@@ -187,7 +187,7 @@ export function RevenueAuto({ period, aiEnabled, canEdit, sites, onFocus, onAppl
               AI 에는 현장별 집계 숫자(현장 이름·월·매출·지출·회원 수·목표)와 서버가 계산한 지표만 보내며, 메모·파일·개인정보는 보내지 않습니다.</>}</p>
           ) : (
             <div className="space-y-4 text-sm">
-              {out?.summary && <p className="rounded-input bg-violet-50 p-3 leading-relaxed"><span className="mr-1.5 rounded bg-violet-600 px-1.5 py-0.5 text-[11px] font-semibold text-white">AI 제안</span>{out.summary}</p>}
+              {out?.summary && <p className="rounded-input bg-violet-50 p-3 leading-relaxed"><span className="mr-1.5 rounded bg-violet-600 px-1.5 py-0.5 text-[12px] font-semibold text-white">AI 제안</span>{out.summary}</p>}
               {st?.total && (
                 <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" data-testid="revenue-report-kpis">
                   <div className="min-w-0 rounded-input border border-line p-3"><div className="text-xs text-ink-2">{mon(r.period)} 전체 매출</div>
@@ -222,7 +222,7 @@ export function RevenueAuto({ period, aiEnabled, canEdit, sites, onFocus, onAppl
               )}
               {(st?.total?.forecast?.length > 0 || out?.forecast?.length > 0) && (
                 <section data-testid="revenue-forecast">
-                  <h3 className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-ink-2">향후 전망 <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">추정</span></h3>
+                  <h3 className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-ink-2">향후 전망 <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[12px] font-semibold text-amber-900">추정</span></h3>
                   {st?.total?.forecast?.length > 0 && (
                     <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-right text-xs">
                       <thead><tr className="text-ink-2"><th className="py-1 text-left font-medium">대상</th>{st.total.forecast.map((f: any) => <th key={f.month} className="font-medium">{mon(f.month)} 범위</th>)}</tr></thead>
@@ -279,7 +279,7 @@ export function RevenueAuto({ period, aiEnabled, canEdit, sites, onFocus, onAppl
                   </table></div>
                 </div>
               </details>
-              <p className="text-[11px] text-ink-3">숫자(증감률·이동평균·추세·전망 범위)는 서버가 입력값으로 계산했고, AI 는 해석과 문장만 썼습니다. 전망은 추정이며, 입력에 없는 현장·월을 가리키는 내용은 서버에서 걸러 냅니다.</p>
+              <p className="text-[12px] text-ink-3">숫자(증감률·이동평균·추세·전망 범위)는 서버가 입력값으로 계산했고, AI 는 해석과 문장만 썼습니다. 전망은 추정이며, 입력에 없는 현장·월을 가리키는 내용은 서버에서 걸러 냅니다.</p>
             </div>
           )}
         </Card>

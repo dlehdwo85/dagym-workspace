@@ -92,7 +92,7 @@ export default function InsightsPage() {
               <div key={s.id} className="rounded-card border border-line bg-white p-4 shadow-card">
                 <div className="flex items-center justify-between"><span className="flex items-center gap-1.5 font-semibold"><MapPin className="size-4 text-ink-3" />{s.name}</span><Spark points={s.trend} /></div>
                 <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
-                  {cols.map((c) => <div key={c.key}><dt className="text-[11px] text-ink-3">{c.label}</dt><dd className={cx('text-sm font-bold tabular-nums', c.tone?.(s))}>{c.fmt(s).split(' ')[0]}</dd></div>)}
+                  {cols.map((c) => <div key={c.key}><dt className="text-[12px] text-ink-3">{c.label}</dt><dd className={cx('text-sm font-bold tabular-nums', c.tone?.(s))}>{c.fmt(s).split(' ')[0]}</dd></div>)}
                 </dl>
               </div>
             ))}

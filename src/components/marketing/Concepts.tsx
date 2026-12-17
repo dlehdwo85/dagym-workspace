@@ -91,7 +91,7 @@ function MatrixForm({ brands, aiEnabled, onClose, onDone }: { brands: View['bran
           <Field label="메모(선택)"><input className={inputCls} value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="예: 이번 달은 기존 고객 재계약 위주" data-testid="concept-note" /></Field>
           <Field label="컨셉 수"><select className={inputCls} value={count} onChange={(e) => setCount(Number(e.target.value))} data-testid="concept-count">{[8, 10, 12].map((n) => <option key={n} value={n}>{n}개</option>)}</select></Field>
         </div>
-        <p className="text-[11px] text-ink-3">숫자·실적·가격은 회사·브랜드 정보에 있는 것만 씁니다 — 없으면 {'{{ }}'}로 비워 두니 채택 뒤 제작의뢰실에서 채워 주세요. 만들기는 AI 요청 1회입니다.</p>
+        <p className="text-[12px] text-ink-3">숫자·실적·가격은 회사·브랜드 정보에 있는 것만 씁니다 — 없으면 {'{{ }}'}로 비워 두니 채택 뒤 제작의뢰실에서 채워 주세요. 만들기는 AI 요청 1회입니다.</p>
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>닫기</Button>
           <Button onClick={create} disabled={busy !== '' || product.trim().length < 2 || !roles.length || !filled.length} data-testid="concept-create">{busy === 'create' ? 'AI 가 컨셉을 만드는 중…(20초 안팎)' : '컨셉 만들기'}</Button></div>
       </div>
@@ -120,7 +120,7 @@ export function ConceptSetCard({ s, canDecide, userId, maxRevisions, onChange }:
   const toggle = (id: string) => setPick(pick.includes(id) ? pick.filter((x) => x !== id) : pick.length < MAX_PICK ? [...pick, id] : pick);
   return (
     <article className="rounded-card border border-line bg-white p-3" data-testid="concept-set" data-status={s.status} data-version={s.version}>
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+      <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
         <span className="rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-800">{s.brand ?? '회사 전체'}</span>
         <span className={cx('rounded-full px-2 py-0.5 font-semibold', sc)} data-testid="concept-set-status">{sl}</span>
         {s.version > 1 && <span className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">v{s.version}</span>}
@@ -128,9 +128,9 @@ export function ConceptSetCard({ s, canDecide, userId, maxRevisions, onChange }:
         <span className="text-ink-3">{s.source === 'ai' ? 'AI 마케터' : '기본 조합(AI 없이)'} · {s.created_by_name ?? ''} · {fmtDateTime(s.created_at)}</span>
       </div>
       <h3 className="mt-1 text-sm font-bold" data-testid="concept-set-product">{s.product}</h3>
-      {s.revision_note && <p className="mt-1 rounded-input border border-amber-200 bg-amber-50/50 px-2.5 py-1.5 text-[11px] text-ink-2" data-testid="concept-revision"><b className="text-amber-800">반려 사유 → 반영한 점</b> {s.revision_note}</p>}
+      {s.revision_note && <p className="mt-1 rounded-input border border-amber-200 bg-amber-50/50 px-2.5 py-1.5 text-[12px] text-ink-2" data-testid="concept-revision"><b className="text-amber-800">반려 사유 → 반영한 점</b> {s.revision_note}</p>}
       {/* 역할 × 상황 칸마다 컨셉 수(채택한 칸은 진하게) — 비어 있는 칸이 다음 매트릭스 후보 */}
-      <div className="mt-2 overflow-x-auto"><table className="min-w-full border-collapse text-[11px]" data-testid="concept-grid">
+      <div className="mt-2 overflow-x-auto"><table className="min-w-full border-collapse text-[12px]" data-testid="concept-grid">
         <thead><tr><th className="border border-line bg-slate-50 px-1.5 py-1 text-left font-medium text-ink-2">상황 \ 역할</th>{roles.map((r) => <th key={r} className="whitespace-nowrap border border-line bg-slate-50 px-1.5 py-1 font-medium">{r}</th>)}</tr></thead>
         <tbody>{sits.map((x) => (<tr key={x}><th className="whitespace-nowrap border border-line px-1.5 py-1 text-left font-medium">{x}</th>{roles.map((r) => { const cs = s.concepts.filter((c) => c.role === r && c.situation === x); const ad = cs.filter((c) => c.decision === 'adopted').length;
           return <td key={r} className={cx('border border-line px-1.5 py-1 text-center', ad ? 'bg-emerald-100 font-semibold text-emerald-900' : cs.length ? 'bg-brand-50 text-brand-900' : 'text-ink-3')} data-testid="concept-cell">{cs.length ? `${cs.length}${ad ? ` · 채택 ${ad}` : ''}` : '·'}</td>; })}</tr>))}</tbody></table></div>
@@ -139,21 +139,21 @@ export function ConceptSetCard({ s, canDecide, userId, maxRevisions, onChange }:
           <div className="flex items-start gap-2">
             {pending && canDecide && <input type="checkbox" className="mt-1" checked={on} disabled={!on && pick.length >= MAX_PICK} onChange={() => toggle(c.id)} aria-label={`${c.hook} 채택`} data-testid="concept-pick" />}
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1 text-[11px]"><span className="rounded bg-slate-100 px-1.5 py-0.5">{c.role}</span><span className="rounded bg-slate-100 px-1.5 py-0.5">{c.situation}</span><span className="text-ink-3">{FORMAT[c.format]}</span>
+              <div className="flex flex-wrap items-center gap-1 text-[12px]"><span className="rounded bg-slate-100 px-1.5 py-0.5">{c.role}</span><span className="rounded bg-slate-100 px-1.5 py-0.5">{c.situation}</span><span className="text-ink-3">{FORMAT[c.format]}</span>
                 {c.score && <span className={cx('rounded-full px-1.5 py-0.5 font-semibold', c.score.pass ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800')} title={[...c.score.fails, ...c.score.notes].join(' · ')} data-testid="concept-score">광고형 {c.score.score}점</span>}
                 {c.decision === 'adopted' && <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 font-semibold text-white">채택</span>}</div>
               <p className="mt-1 break-words text-sm font-semibold" data-testid="concept-hook">{c.hook}</p>
               <p className="mt-0.5 text-ink-2">{c.pain}{c.pain && c.offer ? ' → ' : ''}<b className="text-ink">{c.offer}</b></p>
               {c.angle && <p className="mt-0.5 text-ink-3">{c.angle}</p>}
-              {c.score && !c.score.pass && (c.score.fails.length > 0 || c.score.notes.length > 0) && <p className="mt-0.5 text-[11px] text-amber-800">{[...c.score.fails, ...c.score.notes].join(' · ')}</p>}
-              {(c.headline || c.primary) && <details className="mt-1"><summary className="cursor-pointer text-[11px] text-ink-2">제목·본문</summary><p className="mt-1 font-medium">{c.headline}</p><p className="whitespace-pre-line text-ink-2">{c.primary}</p></details>}
-              {c.decision === 'adopted' && <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">{b && <Link href="/s/marketing/automation?tab=studio" className="underline" data-testid="concept-brief">제작 의뢰 · {b.status}</Link>}
+              {c.score && !c.score.pass && (c.score.fails.length > 0 || c.score.notes.length > 0) && <p className="mt-0.5 text-[12px] text-amber-800">{[...c.score.fails, ...c.score.notes].join(' · ')}</p>}
+              {(c.headline || c.primary) && <details className="mt-1"><summary className="cursor-pointer text-[12px] text-ink-2">제목·본문</summary><p className="mt-1 font-medium">{c.headline}</p><p className="whitespace-pre-line text-ink-2">{c.primary}</p></details>}
+              {c.decision === 'adopted' && <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px]">{b && <Link href="/s/marketing/automation?tab=studio" className="underline" data-testid="concept-brief">제작 의뢰 · {b.status}</Link>}
                 <Button size="sm" variant="secondary" disabled={busy !== ''} onClick={() => variant(c)} data-testid="concept-variant">{busy === `v-${c.id}` ? '만드는 중…' : '새 각도'}</Button></div>}
             </div>
           </div>
         </li>); })}</ul>
-      {s.decision_note && <p className="mt-2 text-[11px] text-ink-2">결정 메모: {s.decision_note}</p>}
-      {!pending && s.decided_by_name && <p className="mt-1 text-[11px] text-ink-3" data-testid="concept-decided">{s.decided_by_name} · {s.decided_at ? fmtDateTime(s.decided_at) : ''}{s.briefs.length ? ` · 채택 ${s.briefs.length}개 → 제작 의뢰 ${s.briefs.length}건` : ''}</p>}
+      {s.decision_note && <p className="mt-2 text-[12px] text-ink-2">결정 메모: {s.decision_note}</p>}
+      {!pending && s.decided_by_name && <p className="mt-1 text-[12px] text-ink-3" data-testid="concept-decided">{s.decided_by_name} · {s.decided_at ? fmtDateTime(s.decided_at) : ''}{s.briefs.length ? ` · 채택 ${s.briefs.length}개 → 제작 의뢰 ${s.briefs.length}건` : ''}</p>}
       {pending && <div className="mt-2 flex flex-wrap items-center gap-1.5">
         {canDecide && !reject && <><span className="text-xs text-ink-2" data-testid="concept-picked">선택 {pick.length}/{MAX_PICK}</span>
           <span className="min-w-40 flex-1"><input className={cx(inputCls, 'h-8 py-1 text-xs')} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="채택 메모(선택) — 다음 컨셉의 재료" aria-label="채택 메모" data-testid="concept-note-decide" /></span>
@@ -163,7 +163,7 @@ export function ConceptSetCard({ s, canDecide, userId, maxRevisions, onChange }:
           <Button size="sm" disabled={busy !== '' || !note.trim()} onClick={() => act({ action: 'reject', note: note.trim() }, (r) => (r.revised ? `반려했습니다 — AI 가 사유를 반영한 v${r.revised.version} 를 다시 올렸습니다` : '반려했습니다'), 'reject')} data-testid="concept-reject-go">{busy === 'reject' ? (s.version < maxRevisions ? 'AI 가 고치는 중…' : '반려하는 중…') : '반려 확정'}</Button>
           <Button size="sm" variant="secondary" onClick={() => setReject(false)}>취소</Button></>}
         {(s.created_by === userId || canDecide) && !reject && <Button size="sm" variant="secondary" className={canDecide ? '' : 'ml-auto'} disabled={busy !== ''} onClick={() => confirm('이 매트릭스를 취소할까요? 컨셉은 기록으로 남지 않습니다.') && act({ action: 'cancel' }, () => '취소했습니다', 'cancel')} data-testid="concept-cancel">매트릭스 취소</Button>}
-        {!canDecide && <span className="text-[11px] text-ink-3">채택은 대표·관리자가 합니다</span>}
+        {!canDecide && <span className="text-[12px] text-ink-3">채택은 대표·관리자가 합니다</span>}
       </div>}
     </article>
   );

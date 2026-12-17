@@ -141,7 +141,7 @@ export default function Settings() {
             <li key={d.id} className="flex justify-between"><span>{d.kind === 'fcm' ? `앱 (${d.platform})` : '웹 브라우저'} · 등록 {fmtDateTime(d.created_at)}</span>
               <span className="text-xs text-slate-500">{d.disabled_at ? '해제됨' : d.last_success_at ? `최근 수신 ${fmtDateTime(d.last_success_at)}` : '수신 기록 없음'}</span></li>
           ))}
-          {!data.subscriptions.length && <li className="text-xs text-slate-400">등록된 기기가 없습니다</li>}
+          {!data.subscriptions.length && <li className="text-xs text-slate-500">등록된 기기가 없습니다</li>}
         </ul>
         <div className="mt-3 flex gap-2">
           {isNativeApp() ? <Button variant="secondary" onClick={async () => { try { await enableNativePush(); toast.ok('이 기기에서 앱 알림을 받습니다'); reload(); } catch (e: any) { toast.error(e.message); } }}>이 기기에서 앱 알림 받기</Button>
@@ -182,10 +182,10 @@ function SpaceNotifyPrefs({ spaces, modeLabels, canSetCompany, reload }: { space
               <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm" role="radiogroup" aria-label={`${r.label} 알림 방식`}>
                 {MODES.map((m) => <label key={m} className="flex items-center gap-1"><input type="radio" name={`sp-${r.space}`} checked={r.mode === m} onChange={() => setRows(rows.map((x, j) => (j === i ? { ...x, mode: m, own: true } : x)))} data-testid={`space-mode-${r.space}-${m}`} />{modeLabels[m]}</label>)}
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-3">
+              <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink-3">
                 {r.own ? <button type="button" className="underline" onClick={() => setRows(rows.map((x, j) => (j === i ? { ...x, own: false, mode: x.companyDefault } : x)))} data-testid={`space-use-company-${r.space}`}>회사 기본값({modeLabels[r.companyDefault]})으로</button> : <span data-testid={`space-company-${r.space}`}>회사 기본값을 따르는 중</span>}
                 {canSetCompany && <label className="flex items-center gap-1">회사 기본값
-                  <select className={cx(inputCls, 'h-7 !w-auto max-w-[11rem] py-0 text-[11px]')} value={r.companyDefault} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, companyDefault: e.target.value as SpaceRow['mode'], mode: x.own ? x.mode : (e.target.value as SpaceRow['mode']) } : x)))} aria-label={`${r.label} 회사 기본값`} data-testid={`space-company-select-${r.space}`}>
+                  <select className={cx(inputCls, 'h-7 !w-auto max-w-[11rem] py-0 text-[12px]')} value={r.companyDefault} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, companyDefault: e.target.value as SpaceRow['mode'], mode: x.own ? x.mode : (e.target.value as SpaceRow['mode']) } : x)))} aria-label={`${r.label} 회사 기본값`} data-testid={`space-company-select-${r.space}`}>
                     {MODES.map((m) => <option key={m} value={m}>{shortMode(modeLabels[m])}</option>)}
                   </select></label>}
               </div>
@@ -216,7 +216,7 @@ function MktNotifyPrefs({ rows: init, labels, reload }: { rows: MktRow[]; labels
       <ul className="divide-y divide-line rounded-card border border-line">
         {rows.map((r, i) => (
           <li key={r.kind} className="flex flex-wrap items-center gap-2 px-3 py-2" data-testid={`mkt-notify-${r.kind}`}>
-            <div className="min-w-0 flex-1"><div className="text-sm">{r.label}</div><div className="text-[11px] text-ink-3">{r.desc}{r.mode !== r.def ? ` · 기본값: ${labels[r.def]}` : ''}</div></div>
+            <div className="min-w-0 flex-1"><div className="text-sm">{r.label}</div><div className="text-[12px] text-ink-3">{r.desc}{r.mode !== r.def ? ` · 기본값: ${labels[r.def]}` : ''}</div></div>
             <select className={cx(inputCls, 'h-8 !w-auto py-0 text-xs')} value={r.mode} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, mode: e.target.value as MktRow['mode'], own: true } : x)))} aria-label={`${r.label} 알림`} data-testid={`mkt-notify-mode-${r.kind}`}>
               {MODES.map((m) => <option key={m} value={m}>{labels[m]}</option>)}
             </select>
@@ -608,7 +608,7 @@ function LinkedAccounts() {
             <li key={p} className="flex flex-wrap items-center gap-2" data-testid={`linked-${p}`}>
               <span className="w-16 font-medium">{PROVIDER_NAME[p] ?? p}</span>
               {it ? <><span className="text-xs text-ink-2">{it.email ?? '연결됨'}{justLinked === p ? ' · 방금 연결' : ''}</span>
-                <span className="text-[11px] text-ink-3" data-testid={`linked-${p}-dates`}>연결 {fmtDate(seoulYmd(it.created_at))} · 마지막 사용 {it.last_login_at ? fmtDate(seoulYmd(it.last_login_at)) : '아직 없음'}</span><Button size="sm" variant="ghost" onClick={() => unlink(p)}>연결 끊기</Button></>
+                <span className="text-[12px] text-ink-3" data-testid={`linked-${p}-dates`}>연결 {fmtDate(seoulYmd(it.created_at))} · 마지막 사용 {it.last_login_at ? fmtDate(seoulYmd(it.last_login_at)) : '아직 없음'}</span><Button size="sm" variant="ghost" onClick={() => unlink(p)}>연결 끊기</Button></>
                 : <a href={`/api/auth/oauth/${p}/start?mode=link`} className="rounded-input border border-line px-2.5 py-1 text-xs font-medium hover:bg-slate-50">연결하기</a>}
             </li>
           );

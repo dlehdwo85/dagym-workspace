@@ -64,8 +64,8 @@ export function Ops() {
       {/* 대표 03:00 ② 상시 운영: 지금 상태(정상/주의/조치 필요) · 신호 · 최근 검토 시각 · [지금 검토] — 1시간마다 자동(지표만, AI 비용 0), 신호는 '운영 신호' 카드로 승인 요청 */}
       {data && <div className={cx('flex flex-wrap items-center gap-2 rounded-card border px-3 py-2 text-xs', data.review ? REVIEW_STATUS[data.review.status][1] : 'border-line bg-white text-ink-2')} data-testid="ops-review" data-status={data.review?.status ?? 'none'}>
         <b>지금 상태</b><span className="rounded-full bg-white/70 px-2 py-0.5 font-semibold" data-testid="ops-review-status">{data.review ? REVIEW_STATUS[data.review.status][0] : '검토 전'}</span>
-        {data.review?.signals?.length ? <span className="text-[11px]" data-testid="ops-review-signals">{data.review.signals.map((s) => s.title).join(' · ')}</span> : data.review ? <span className="text-[11px]">오늘 게시 {data.review.metrics?.posts ?? 0} · 클릭 {data.review.metrics?.clicks ?? 0} · 문의 {data.review.metrics?.inquiries ?? 0} · 계약 {data.review.metrics?.contracts ?? 0}</span> : <span className="text-[11px]">1시간마다 지표를 보고 변화가 있으면 카드로 제안합니다</span>}
-        <span className="ml-auto text-[11px] opacity-80" data-testid="ops-review-at">{data.review ? `최근 검토 ${fmtDateTime(data.review.reviewedAt)}` : ''}</span>
+        {data.review?.signals?.length ? <span className="text-[12px]" data-testid="ops-review-signals">{data.review.signals.map((s) => s.title).join(' · ')}</span> : data.review ? <span className="text-[12px]">오늘 게시 {data.review.metrics?.posts ?? 0} · 클릭 {data.review.metrics?.clicks ?? 0} · 문의 {data.review.metrics?.inquiries ?? 0} · 계약 {data.review.metrics?.contracts ?? 0}</span> : <span className="text-[12px]">1시간마다 지표를 보고 변화가 있으면 카드로 제안합니다</span>}
+        <span className="ml-auto text-[12px] opacity-80" data-testid="ops-review-at">{data.review ? `최근 검토 ${fmtDateTime(data.review.reviewedAt)}` : ''}</span>
         {data.canEdit && <Button size="sm" variant="secondary" onClick={reviewNow} disabled={busy} data-testid="ops-review-now">지금 검토</Button>}</div>}
       {data?.review?.brief && <p className="rounded-input bg-slate-50 px-3 py-1.5 text-xs text-ink-2" data-testid="ops-brief"><Sunrise className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />아침 브리핑 · {data.review.brief}</p>}
       <p className="text-xs text-ink-2">AI 마케터가 숫자(게시·문의·광고비·캠페인)를 보고 분석·게시 방향·협업·인플루언서·향후 계획을 카드로 올립니다. 대표가 [승인]하면 실행됩니다 — 계획·방향은 제작의뢰실 의뢰로, 협업·인플루언서·분석은 담당 업무로. 돈을 쓰거나 밖으로 보내는 일은 사람이 합니다. 매주 월요일 분석·방향 카드가 자동으로 올라옵니다.</p>
@@ -77,15 +77,15 @@ export function Ops() {
           <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{data.feed.brands.map((b) => (
             <div key={b.brandId ?? 'none'} data-testid="ops-feed-brand" data-score={b.score ?? ''}>
               <div className="flex flex-wrap items-center gap-1.5 text-xs"><i className="inline-block size-2 rounded-full" style={{ background: b.color }} /><b>{b.name}</b>
-                <span className={cx('rounded-full px-1.5 py-0.5 text-[11px] font-medium', b.score === null ? 'bg-slate-100 text-ink-3' : b.score >= 70 ? 'bg-emerald-50 text-emerald-800' : b.score >= 50 ? 'bg-amber-50 text-amber-800' : 'bg-red-50 text-red-700')} data-testid="ops-feed-score">{b.score === null ? '분석 전' : `일관성 ${b.score}점`}</span>
+                <span className={cx('rounded-full px-1.5 py-0.5 text-[12px] font-medium', b.score === null ? 'bg-slate-100 text-ink-3' : b.score >= 70 ? 'bg-emerald-50 text-emerald-800' : b.score >= 50 ? 'bg-amber-50 text-amber-800' : 'bg-red-50 text-red-700')} data-testid="ops-feed-score">{b.score === null ? '분석 전' : `일관성 ${b.score}점`}</span>
                 <span className="text-ink-3">{b.n}장</span></div>
               <div className="mt-1 grid grid-cols-3 gap-0.5">{b.items.map((it) => (
                 <a key={it.id} href={it.url ?? `/s/marketing/approvals?c=${it.id}`} target={it.url ? '_blank' : undefined} rel="noopener noreferrer" className={cx('relative aspect-square overflow-hidden rounded bg-slate-100', it.outlier && 'ring-2 ring-red-500')}
                   title={`${it.title}${it.stats && !('error' in it.stats) ? ` · 밝기 ${it.stats.brightness} · 채도 ${Math.round(it.stats.saturation * 100)}%` : ''}`} data-testid={it.outlier ? 'ops-feed-outlier' : 'ops-feed-item'}>
                   <img src={`/api/library/${it.media}/download?inline=1`} alt="" className="size-full object-cover" loading="lazy" />
-                  {it.outlier && <span className="absolute left-0.5 top-0.5 rounded bg-red-600 px-1 text-[11px] font-semibold text-white">튐</span>}
+                  {it.outlier && <span className="absolute left-0.5 top-0.5 rounded bg-red-600 px-1 text-[12px] font-semibold text-white">튐</span>}
                 </a>))}</div>
-              <p className="mt-1 text-[11px] text-ink-3">{b.note}</p>
+              <p className="mt-1 text-[12px] text-ink-3">{b.note}</p>
             </div>))}</div>
         </section>}
         <section data-testid="ops-proposals">
@@ -120,21 +120,21 @@ export function ProposalCard({ p, kinds, canEdit, onChange }: { p: Proposal; kin
   useEffect(() => { const m = window.matchMedia('(min-width: 640px)'); const on = () => { if (m.matches) setMore(true); }; m.addEventListener('change', on); return () => m.removeEventListener('change', on); }, []);
   return (
     <article className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="ops-card" data-kind={p.kind} data-status={p.status}>
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px]"><span className="rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-800" data-testid="ops-card-kind">{kinds[p.kind] ?? p.kind}</span>{(p.version ?? 1) > 1 && <span className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800" data-testid="ops-card-version">v{p.version} 반려 반영</span>}
+      <div className="flex flex-wrap items-center gap-1.5 text-[12px]"><span className="rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-800" data-testid="ops-card-kind">{kinds[p.kind] ?? p.kind}</span>{(p.version ?? 1) > 1 && <span className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800" data-testid="ops-card-version">v{p.version} 반려 반영</span>}
         <span className={cx('rounded-full px-2 py-0.5 font-semibold', sc)} data-testid="ops-card-status">{sl}</span>{!!p.same && <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-ink-2" data-testid="ops-card-same" title="같은 알림이 여러 번 올라와 가장 최근 것 하나만 보입니다 — 결정하면 묶인 카드도 함께 닫힙니다">같은 알림 {p.same + 1}건 묶음</span>}<span className="text-ink-3">{p.source === 'ai' ? 'AI 마케터' : p.source === 'template' ? '기본 카드(AI 없이)' : '직접'} · {fmtDateTime(p.created_at)}</span></div>
       <h3 className="mt-1.5 text-sm font-bold" data-testid="ops-card-title">{p.title}</h3>
       <p className="mt-1 text-sm text-ink-1">{p.summary}</p>
       {hasMore && <details className="mt-2" open={more} onToggle={(e) => setMore((e.currentTarget as HTMLDetailsElement).open)} data-testid="ops-card-more">
         <summary className="inline-flex min-h-10 cursor-pointer items-center text-xs font-medium text-ink-2 underline sm:hidden">{more ? '접기' : `자세히${p.body?.items?.length ? ` · 제안 ${p.body.items.length}개` : ''}${p.body?.rationale ? ' · 근거' : ''}`}</summary>
       <ul className="space-y-1.5 text-xs">{(p.body?.items ?? []).map((it, i) => <li key={i} className="rounded-input border border-line p-2"><b>{it.title}</b> <span className="text-ink-2">{it.detail}</span>
-        <div className="mt-0.5 text-[11px] text-ink-3">{it.expected ? `기대: ${it.expected}` : ''}{it.cost ? ` · 비용: ${it.cost}` : ''}</div></li>)}</ul>
-      {p.body?.rationale && <p className="mt-2 rounded-input bg-brand-50/50 px-2.5 py-1.5 text-[11px] text-ink-2" data-testid="ops-card-why"><b className="text-brand-800">근거</b> {p.body.rationale}</p>}
+        <div className="mt-0.5 text-[12px] text-ink-3">{it.expected ? `기대: ${it.expected}` : ''}{it.cost ? ` · 비용: ${it.cost}` : ''}</div></li>)}</ul>
+      {p.body?.rationale && <p className="mt-2 rounded-input bg-brand-50/50 px-2.5 py-1.5 text-[12px] text-ink-2" data-testid="ops-card-why"><b className="text-brand-800">근거</b> {p.body.rationale}</p>}
       </details>}
       {p.body?.link && <a href={p.body.link} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-10 items-center gap-1 rounded-input border border-brand-300 bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-800 sm:min-h-0" data-testid="ops-card-link">충전 페이지 열기 ↗</a>}
-      {p.revision_note && <p className="mt-2 rounded-input border border-amber-200 bg-amber-50/50 px-2.5 py-1.5 text-[11px] text-ink-2" data-testid="ops-card-revision"><b className="text-amber-800">수정 요청 사유 → 반영한 점</b> {p.revision_note}</p>}
-      {p.decision_note && <p className="mt-1 text-[11px] text-ink-2">결정 메모: {p.decision_note}</p>}
-      {p.status !== 'pending' && p.decided_by_name && <p className="mt-1 text-[11px] text-ink-3">{p.decided_by_name} · {p.decided_at ? fmtDateTime(p.decided_at) : ''}{ex.briefs?.length ? ` · 제작의뢰 ${ex.briefs.length}건` : ''}{ex.tasks?.length ? ` · 업무 ${ex.tasks.length}건` : ''}</p>}
-      {p.status === 'approved' && <p className="mt-1 text-[11px]">{ex.briefs?.length ? <Link href="/s/marketing/automation?tab=studio" className="underline">제작의뢰실에서 진행</Link> : ex.tasks?.length ? <Link href={`/tasks/${ex.tasks[0]}`} className="underline">업무 열기</Link> : null}</p>}
+      {p.revision_note && <p className="mt-2 rounded-input border border-amber-200 bg-amber-50/50 px-2.5 py-1.5 text-[12px] text-ink-2" data-testid="ops-card-revision"><b className="text-amber-800">수정 요청 사유 → 반영한 점</b> {p.revision_note}</p>}
+      {p.decision_note && <p className="mt-1 text-[12px] text-ink-2">결정 메모: {p.decision_note}</p>}
+      {p.status !== 'pending' && p.decided_by_name && <p className="mt-1 text-[12px] text-ink-3">{p.decided_by_name} · {p.decided_at ? fmtDateTime(p.decided_at) : ''}{ex.briefs?.length ? ` · 제작의뢰 ${ex.briefs.length}건` : ''}{ex.tasks?.length ? ` · 업무 ${ex.tasks.length}건` : ''}</p>}
+      {p.status === 'approved' && <p className="mt-1 text-[12px]">{ex.briefs?.length ? <Link href="/s/marketing/automation?tab=studio" className="underline">제작의뢰실에서 진행</Link> : ex.tasks?.length ? <Link href={`/tasks/${ex.tasks[0]}`} className="underline">업무 열기</Link> : null}</p>}
       {canEdit && p.status === 'pending' && <div className="mt-3 flex flex-wrap items-center gap-1.5">
         {/* 요청 C §3-5(대표 10/25 22:20): 운영 제안도 콘텐츠와 같은 두 단추 [승인]·[수정 요청](사유 → AI 가 반영한 안을 다시 올림) — 서버 동작(reject)은 그대로 */}
         {!reject ? <><Button size="sm" onClick={() => act({ action: 'approve' }, '승인했습니다 — 실행으로 넘겼습니다')} disabled={busy} data-testid="ops-approve">승인</Button>
@@ -164,9 +164,9 @@ export function BudgetCard({ b, month, canEdit, busy, onDraft, onChange, ownerTo
     <section className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="ops-budget">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-base font-bold">{mk(month)} 광고 예산 계획</h2>
-        {b && <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', sc)} data-testid="budget-status">{sl}</span>}
-        {b && (b.version ?? 1) > 1 && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800" data-testid="budget-version">v{b.version} 반려 반영</span>}
-        {b && <span className="text-[11px] text-ink-3">{b.source === 'ai' ? 'AI 초안' : b.source === 'template' ? '기본 배분(AI 없이)' : '직접 고침'}{b.total_source ? ` · 총액 기준 ${TOTAL_SRC[b.total_source] ?? b.total_source}` : ''}{b.approved_by_name ? ` · ${b.approved_by_name} 승인 ${b.approved_at ? fmtDateTime(b.approved_at) : ''}` : ''}</span>}
+        {b && <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-semibold', sc)} data-testid="budget-status">{sl}</span>}
+        {b && (b.version ?? 1) > 1 && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[12px] font-semibold text-amber-800" data-testid="budget-version">v{b.version} 반려 반영</span>}
+        {b && <span className="text-[12px] text-ink-3">{b.source === 'ai' ? 'AI 초안' : b.source === 'template' ? '기본 배분(AI 없이)' : '직접 고침'}{b.total_source ? ` · 총액 기준 ${TOTAL_SRC[b.total_source] ?? b.total_source}` : ''}{b.approved_by_name ? ` · ${b.approved_by_name} 승인 ${b.approved_at ? fmtDateTime(b.approved_at) : ''}` : ''}</span>}
         {canEdit && <span className="ml-auto flex flex-wrap gap-1.5">
           {b?.status === 'pending' && !edit && <Button size="sm" onClick={() => { if (!confirm(`총 ${won(b.total)} 계획을 승인하고 연결된 네이버 캠페인 하루 예산을 바꿀까요?`)) return; act({ action: 'approve' }, '승인 — 연결된 네이버 캠페인 하루 예산을 맞췄습니다'); }} disabled={w || !b.total} title={!b.total ? '예산이 0원이면 집행할 수 없습니다 — [고치기]로 금액을 넣어 주세요' : undefined} data-testid="budget-approve">승인·집행</Button>}
           {b?.status === 'pending' && (!edit ? <Button size="sm" variant="secondary" onClick={() => { setPlan(Object.fromEntries(b.plan.map((p) => [p.provider, String(p.monthly)]))); setBplan(Object.fromEntries((b.brand_plan ?? []).map((x) => [x.brandId, String(x.monthly)]))); setEdit(true); }} data-testid="budget-edit">고치기</Button>
@@ -186,7 +186,7 @@ export function BudgetCard({ b, month, canEdit, busy, onDraft, onChange, ownerTo
       {!b ? <p className="mt-2 text-xs text-ink-2" data-testid="budget-empty">이 달 계획이 없습니다. 매월 25일 다음 달 계획 초안이 올라옵니다(광고 계정이 연결된 회사).</p> : <>
         <table className="mt-3 w-full text-xs" data-testid="budget-table"><thead className="text-left text-ink-3"><tr><th className="py-1">채널</th><th className="py-1 text-right">월 예산</th><th className="py-1 text-right">하루</th><th className="py-1 text-right">이달 사용</th><th className="py-1">비고</th></tr></thead>
           <tbody>{b.plan.map((p) => <tr key={p.provider} className="border-t border-line" data-testid={`budget-row-${p.provider}`}>
-            <td className="py-1.5">{p.label}{!p.connected && <span className="ml-1 rounded-full bg-slate-100 px-1.5 text-[11px] text-ink-3">연결 없음</span>}</td>
+            <td className="py-1.5">{p.label}{!p.connected && <span className="ml-1 rounded-full bg-slate-100 px-1.5 text-[12px] text-ink-3">연결 없음</span>}</td>
             <td className="py-1.5 text-right tabular-nums">{edit ? <input className={cx(inputCls, 'h-7 w-28 py-0 text-right text-xs')} value={plan[p.provider] ?? ''} onChange={(e) => setPlan({ ...plan, [p.provider]: e.target.value })} inputMode="numeric" aria-label={`${p.label} 월 예산`} data-testid={`budget-in-${p.provider}`} /> : won(p.monthly)}</td>
             <td className="py-1.5 text-right tabular-nums text-ink-2">{won(p.daily)}</td>
             <td className="py-1.5 text-right tabular-nums">{p.connected ? <>{won(p.used)}{p.rate !== null && <span className={cx('ml-1', p.rate >= 80 ? 'font-semibold text-red-700' : 'text-ink-3')}>{p.rate}%</span>}</> : '—'}</td>
@@ -195,18 +195,18 @@ export function BudgetCard({ b, month, canEdit, busy, onDraft, onChange, ownerTo
         {/* ③ 브랜드 축: 비중(대표 지정 → 이름 기본값) · 우선순위 · 세팅안 수(없으면 '세팅안 필요') · 메모(바디랩 지역 한정) */}
         {!!b.brand_plan?.length && <table className="mt-3 w-full text-xs" data-testid="budget-brands"><thead className="text-left text-ink-3"><tr><th className="py-1">브랜드</th><th className="py-1 text-right">비중</th><th className="py-1 text-right">월 예산</th><th className="py-1">세팅안</th><th className="py-1">메모</th></tr></thead>
           <tbody>{b.brand_plan.map((x) => <tr key={x.brandId} className="border-t border-line" data-testid={`budget-brand-${x.name}`}>
-            <td className="py-1.5"><span className="mr-1 rounded-full bg-slate-100 px-1.5 text-[11px] text-ink-3">{x.priority ?? '-'}순위</span>{x.name}</td>
+            <td className="py-1.5"><span className="mr-1 rounded-full bg-slate-100 px-1.5 text-[12px] text-ink-3">{x.priority ?? '-'}순위</span>{x.name}</td>
             <td className="py-1.5 text-right tabular-nums">{x.share}%</td>
             <td className="py-1.5 text-right tabular-nums">{edit ? <input className={cx(inputCls, 'h-7 w-28 py-0 text-right text-xs')} value={bplan[x.brandId] ?? ''} onChange={(e) => setBplan({ ...bplan, [x.brandId]: e.target.value })} inputMode="numeric" aria-label={`${x.name} 월 예산`} data-testid={`budget-brand-in-${x.name}`} /> : won(x.monthly)}</td>
             <td className="py-1.5">{x.plans ? <span className="text-emerald-800">네이버 {x.plans}건</span> : <Link href="/s/marketing/ad-ops?tab=naver" className="font-semibold text-amber-800 underline" data-testid={`budget-brand-needs-${x.name}`}>세팅안 필요</Link>}</td>
             <td className="py-1.5 text-ink-2">{x.note}</td></tr>)}</tbody></table>}
-        {b.reject_note && <p className="mt-2 text-[11px] text-ink-3" data-testid="budget-reject-note">반려 사유: {b.reject_note}</p>}
-        {b.revision_note && <p className="mt-1 rounded-input border border-amber-200 bg-amber-50/50 px-2.5 py-1.5 text-[11px] text-ink-2" data-testid="budget-revision"><b className="text-amber-800">반려 사유 → 반영한 점</b> {b.revision_note}</p>}
-        {!b.total && b.status === 'pending' && <p className="mt-2 rounded-input bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800" data-testid="budget-zero">모든 채널이 0원입니다 — 승인·집행할 수 없습니다. [고치기]로 월 예산을 넣거나 [AI 다시 계획]을 눌러 주세요.</p>}
-        {b.rationale && <p className="mt-2 rounded-input bg-brand-50/50 px-2.5 py-1.5 text-[11px] text-ink-2" data-testid="budget-why"><b className="text-brand-800">근거</b> {b.rationale}</p>}
-        {b.executed && <ul className="mt-2 space-y-0.5 text-[11px]" data-testid="budget-executed">{b.executed.map((e: any, i: number) => <li key={i} className={e.ok ? 'text-emerald-800' : 'text-ink-2'}>{e.ok ? '✓' : e.needsPlan ? '⚠' : '·'} {e.brand ? `${e.brand} · ` : ''}{e.provider}{e.name ? ` · ${e.name}` : ''}{e.dailyBudget ? ` 하루 ${won(e.dailyBudget)}` : ''}{e.note ? ` — ${e.note}` : ''}{e.error ? ` — ${e.error}` : ''}</li>)}</ul>}
+        {b.reject_note && <p className="mt-2 text-[12px] text-ink-3" data-testid="budget-reject-note">반려 사유: {b.reject_note}</p>}
+        {b.revision_note && <p className="mt-1 rounded-input border border-amber-200 bg-amber-50/50 px-2.5 py-1.5 text-[12px] text-ink-2" data-testid="budget-revision"><b className="text-amber-800">반려 사유 → 반영한 점</b> {b.revision_note}</p>}
+        {!b.total && b.status === 'pending' && <p className="mt-2 rounded-input bg-amber-50 px-2.5 py-1.5 text-[12px] text-amber-800" data-testid="budget-zero">모든 채널이 0원입니다 — 승인·집행할 수 없습니다. [고치기]로 월 예산을 넣거나 [AI 다시 계획]을 눌러 주세요.</p>}
+        {b.rationale && <p className="mt-2 rounded-input bg-brand-50/50 px-2.5 py-1.5 text-[12px] text-ink-2" data-testid="budget-why"><b className="text-brand-800">근거</b> {b.rationale}</p>}
+        {b.executed && <ul className="mt-2 space-y-0.5 text-[12px]" data-testid="budget-executed">{b.executed.map((e: any, i: number) => <li key={i} className={e.ok ? 'text-emerald-800' : 'text-ink-2'}>{e.ok ? '✓' : e.needsPlan ? '⚠' : '·'} {e.brand ? `${e.brand} · ` : ''}{e.provider}{e.name ? ` · ${e.name}` : ''}{e.dailyBudget ? ` 하루 ${won(e.dailyBudget)}` : ''}{e.note ? ` — ${e.note}` : ''}{e.error ? ` — ${e.error}` : ''}</li>)}</ul>}
         {canEdit && b.status === 'pending' && <div className="mt-2 flex items-center gap-1.5"><input className={cx(inputCls, 'h-8 flex-1 py-0 text-sm')} value={reject} onChange={(e) => setReject(e.target.value)} placeholder="반려 사유" aria-label="예산 반려 사유" data-testid="budget-reject-note" /><Button size="sm" variant="secondary" onClick={() => act({ action: 'reject', note: reject }, '반려했습니다')} disabled={w || !reject.trim()} data-testid="budget-reject">반려</Button></div>}
-        <p className="mt-2 text-[11px] text-ink-3">승인하면 연결된 네이버 캠페인(세팅안)의 하루 예산을 계획값으로 맞춥니다(월 상한 검사 포함). Google·유튜브·Meta 는 각 매체에서 직접 설정합니다. 소진율 80% 또는 예상 초과 시 “충전 필요” 알림 — 충전은 대표가 매체 사이트에서.</p>
+        <p className="mt-2 text-[12px] text-ink-3">승인하면 연결된 네이버 캠페인(세팅안)의 하루 예산을 계획값으로 맞춥니다(월 상한 검사 포함). Google·유튜브·Meta 는 각 매체에서 직접 설정합니다. 소진율 80% 또는 예상 초과 시 “충전 필요” 알림 — 충전은 대표가 매체 사이트에서.</p>
       </>}
     </section>
   );

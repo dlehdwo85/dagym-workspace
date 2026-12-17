@@ -18,7 +18,7 @@ export default function Audit() {
           <thead className="bg-slate-50 text-left text-slate-500"><tr><th className="p-2">시각</th><th className="p-2">사용자</th><th className="p-2">작업</th><th className="p-2">내용</th><th className="p-2">IP</th></tr></thead>
           <tbody className="divide-y">{data!.logs.map((l) => (
             <tr key={l.id}><td className="whitespace-nowrap p-2">{fmtDateTime(l.created_at)}</td><td className="p-2">{l.actor_name ?? '-'}</td><td className="p-2">{A[l.action] ?? l.action}</td>
-              <td className="max-w-md truncate p-2 font-mono text-[11px] text-slate-500" title={JSON.stringify(l.detail)}>{JSON.stringify(l.detail)}</td><td className="p-2">{l.ip ?? ''}</td></tr>
+              <td className="max-w-md truncate p-2 font-mono text-[12px] text-slate-500" title={JSON.stringify(l.detail)}>{JSON.stringify(l.detail)}</td><td className="p-2">{l.ip ?? ''}</td></tr>
           ))}</tbody>
         </table>
       </div>

@@ -42,7 +42,7 @@ export function BusyErrorScreen({ onRetry, digest, full = false }: { onRetry: ()
       </p>
       <p className="text-xs text-ink-3">입력하던 업무 제목은 지워지지 않습니다.</p>
       <button type="button" onClick={retry} data-testid="busy-error-retry" className="mt-1 rounded-input bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">다시 시도</button>
-      {digest && <p className="mt-2 text-[11px] text-ink-3">오류 번호 {digest}</p>}
+      {digest && <p className="mt-2 text-[12px] text-ink-3">오류 번호 {digest}</p>}
     </main>
   );
 }

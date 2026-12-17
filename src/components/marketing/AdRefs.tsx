@@ -81,8 +81,8 @@ export function AdRefBox() {
                     {r.variants ? <span className={cx('rounded-full px-2 py-0.5', r.variants >= 3 ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-ink-2')}>비슷한 소재 {r.variants}개</span> : null}
                     {r.brand_name && <span className="text-ink-3">우리: {r.brand_name}</span>}
                   </div>
-                  <p className="mt-1 text-sm"><span className={cx('mr-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold', HT_CLS[ht])} data-testid="adref-hook-type">{data.hookTypes[ht]}</span><span data-testid="adref-hook">{r.hook ?? <span className="text-ink-3">첫 문장 없음 — 대본을 붙이거나 영상을 올려 주세요</span>}</span></p>
-                  {r.stt_note && <p className="mt-0.5 text-[11px] text-amber-800" data-testid="adref-stt-note">{r.stt_note}</p>}
+                  <p className="mt-1 text-sm"><span className={cx('mr-1.5 rounded-full px-2 py-0.5 text-[12px] font-semibold', HT_CLS[ht])} data-testid="adref-hook-type">{data.hookTypes[ht]}</span><span data-testid="adref-hook">{r.hook ?? <span className="text-ink-3">첫 문장 없음 — 대본을 붙이거나 영상을 올려 주세요</span>}</span></p>
+                  {r.stt_note && <p className="mt-0.5 text-[12px] text-amber-800" data-testid="adref-stt-note">{r.stt_note}</p>}
                   {r.analysis && <p className="mt-0.5 text-xs text-ink-2" data-testid="adref-beats">{r.analysis.beats.map((b) => `${b.part} ${b.text}`).join(' → ')}</p>}
                 </div>
                 <Button size="sm" variant="secondary" onClick={() => setOpen(open === r.id ? null : r.id)} data-testid="adref-open">{open === r.id ? '접기' : '자세히'}</Button>

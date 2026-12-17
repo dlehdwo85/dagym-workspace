@@ -102,7 +102,7 @@ export default async function AppGetPage({ searchParams }: { searchParams: Promi
           {os !== 'ios' && <Link href={`${APP_GET_PATH}?os=ios`} className="underline" data-testid="app-get-os-ios">아이폰</Link>}
           {os !== 'pc' && <Link href={`${APP_GET_PATH}?os=pc`} className="underline" data-testid="app-get-os-pc">PC</Link>}
         </nav>
-        <p className="mt-4 text-center text-[11px] text-ink-3"><Link href="/terms" className="underline">이용약관</Link> · <Link href="/privacy" className="underline">개인정보 처리방침</Link></p>
+        <p className="mt-4 text-center text-[12px] text-ink-3"><Link href="/terms" className="underline">이용약관</Link> · <Link href="/privacy" className="underline">개인정보 처리방침</Link></p>
       </main>
     </div>
   );

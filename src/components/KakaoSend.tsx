@@ -55,7 +55,7 @@ export function KakaoSend({ taskId, body, msgId, onLogged, big }: { taskId: stri
         {!touch && !big && <Button size="sm" variant="ghost" onClick={toPhone} data-testid="kakao-qr"><Smartphone />휴대폰으로 넘기기</Button>}
         {isNativeApp() && <Button size="sm" variant="ghost" onClick={copyAndOpen}><Copy />안 열리면: 복사하고 카카오톡 열기</Button>}
       </div>
-      {cut && <p className="text-[11px] text-ink-3">카카오톡 공유는 200자까지 — 앞부분만 들어가고 전체는 복사해 둡니다</p>}
+      {cut && <p className="text-[12px] text-ink-3">카카오톡 공유는 200자까지 — 앞부분만 들어가고 전체는 복사해 둡니다</p>}
       {step === 'opened' && (
         <div className="space-y-2 rounded-input border border-line p-2 text-xs" data-testid="kakao-confirm">
           {qr && <div className="flex items-center gap-3"><img src={qr} alt="휴대폰으로 찍으면 워크인에서 카카오톡 보내기가 열립니다" className="size-32" />

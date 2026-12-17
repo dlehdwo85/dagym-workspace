@@ -114,9 +114,9 @@ function Row({ m, d, busy, put }: { m: M['menus'][number]; d: M; busy: string; p
           <td key={r} className="p-2" data-role={r} data-level={cur}>
             <Switches levels={m.levels} named={lib} value={cur} label={`${m.label} ${T.role[r]}`}
               disabled={r === 'owner' || !!busy} onSet={(v) => put({ menu: m.key, role: r, level: v }, title(r, cur, v))} />
-            {r === 'owner' && <span className="text-[10px] text-ink-3">고정</span>}
+            {r === 'owner' && <span className="text-[12px] text-ink-3">고정</span>}
             {r !== 'owner' && RECOMMEND.has(m.key) && rec && rec !== cur && (
-              <button type="button" className="mt-0.5 block text-[11px] text-amber-800 underline" disabled={!!busy} onClick={() => put({ menu: m.key, role: r, level: rec }, title(r, cur, rec))}
+              <button type="button" className="mt-0.5 block text-[12px] text-amber-800 underline" disabled={!!busy} onClick={() => put({ menu: m.key, role: r, level: rec }, title(r, cur, rec))}
                 data-testid="perm-recommend" data-menu={m.key} data-role={r}>추천: {lv(rec)}</button>
             )}
           </td>

@@ -34,7 +34,7 @@ export function AiAsk({ space, examples, subject, compact, testId = 'ai-ask' }: 
         <button type="submit" className="shrink-0 rounded-input px-3 py-1 text-xs font-semibold text-white disabled:opacity-50" style={{ background: space === 'sales' ? '#1D4ED8' : '#7C3AED' }} disabled={!q.trim()} data-testid={`${testId}-send`}>요청</button>
       </div>
       <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid={`${testId}-examples`}>
-        {examples.map((x) => <button key={x} type="button" onClick={() => go(x)} className="rounded-full border border-line bg-slate-50 px-2 py-0.5 text-[11px] text-ink-2 hover:border-slate-300 hover:bg-white">{x}</button>)}
+        {examples.map((x) => <button key={x} type="button" onClick={() => go(x)} className="rounded-full border border-line bg-slate-50 px-2 py-0.5 text-[12px] text-ink-2 hover:border-slate-300 hover:bg-white">{x}</button>)}
       </div>
     </form>
   );

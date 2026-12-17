@@ -145,7 +145,7 @@ export function ReferenceBoard() {
                           className="relative block aspect-[4/5] w-full bg-canvas focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
                           {r.images[0] ? <img src={r.images[0]} alt="" className={cx('size-full object-cover', r.style?.faces && 'blur-sm')} loading="lazy" />
                             : <span className="flex size-full items-center justify-center px-2 text-center text-xs text-ink-3">90일이 지나 그림을 지웠습니다</span>}
-                          {r.images.length > 1 && <span className="absolute right-1.5 top-1.5 rounded-full bg-black/60 px-1.5 py-0.5 text-[11px] text-white">{r.images.length}장</span>}
+                          {r.images.length > 1 && <span className="absolute right-1.5 top-1.5 rounded-full bg-black/60 px-1.5 py-0.5 text-[12px] text-white">{r.images.length}장</span>}
                         </button>
                         <button type="button" onClick={() => setOpenId(r.id)} data-testid="ref-card" data-ref={r.id}
                           className="block min-w-0 flex-1 space-y-1 p-2.5 text-left hover:bg-canvas focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
@@ -254,7 +254,7 @@ function AddModal({ brands, defBrand, onClose, onDone }: { brands: Board['brands
           <div key={u} className="relative"><img src={u} alt="" className="h-24 w-20 rounded-input border border-line object-cover" />
             <button type="button" aria-label={`${n + 1}번째 그림 빼기`} data-testid="ref-preview-remove" className="absolute right-0.5 top-0.5 grid size-5 place-items-center rounded-full bg-surface/90 text-ink-2 ring-1 ring-line hover:text-ink"
               onClick={() => setFiles((prev) => prev.filter((_, i) => i !== n))}><X className="size-3" aria-hidden /></button></div>))}
-          <span className="self-end text-[11px] text-ink-3">{files.length}/3장 · 더 고르면 뒤에 붙습니다</span></div>}
+          <span className="self-end text-[12px] text-ink-3">{files.length}/3장 · 더 고르면 뒤에 붙습니다</span></div>}
         {brands.length > 1 && (
           <Field label="어느 브랜드용인가요">
             <select className={inputCls} value={brandId} onChange={(e) => setBrandId(e.target.value)} data-testid="ref-brand">

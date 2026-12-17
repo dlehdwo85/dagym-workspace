@@ -23,7 +23,7 @@ export function AiForecast() {
     } catch (e: any) { toast.error(e.message); }
   }
   const Stat = ({ label, value, sub, warn }: { label: string; value: string; sub?: string; warn?: boolean }) => (
-    <div className={cx('rounded-input border px-3 py-2', warn ? 'border-red-200 bg-red-50' : 'border-line')}><div className="text-[11px] text-ink-3">{label}</div><div className="text-base font-bold tabular-nums">{value}</div>{sub && <div className="text-[11px] text-ink-3">{sub}</div>}</div>
+    <div className={cx('rounded-input border px-3 py-2', warn ? 'border-red-200 bg-red-50' : 'border-line')}><div className="text-[12px] text-ink-3">{label}</div><div className="text-base font-bold tabular-nums">{value}</div>{sub && <div className="text-[12px] text-ink-3">{sub}</div>}</div>
   );
   return (
     <section id="ai-forecast" className="rounded-card border border-line bg-white p-3 shadow-card" data-testid="ai-forecast">
@@ -61,7 +61,7 @@ export function AiForecast() {
           <AiPricing p={data.pricing} />
         </div>
       </div>
-      <p className="mt-2 text-[11px] text-ink-3">확보 크레딧의 70%·90% 에 닿으면 운영자에게 알림. 코드 실행 시간 요금은 응답에 없어 빠져 있어 콘솔 청구와 다를 수 있습니다. 기존 기능 동작에는 영향 없음(계산·표시만).</p>
+      <p className="mt-2 text-[12px] text-ink-3">확보 크레딧의 70%·90% 에 닿으면 운영자에게 알림. 코드 실행 시간 요금은 응답에 없어 빠져 있어 콘솔 청구와 다를 수 있습니다. 기존 기능 동작에는 영향 없음(계산·표시만).</p>
     </section>
   );
 }
@@ -69,10 +69,10 @@ export function AiForecast() {
 const pct = (x: number | null) => (x === null ? '-' : `${Math.round(x * 100)}%`);
 /** 실측 1인 월 원가 기준 포함 AI·AI 크레딧의 원가율·마진 — 매출 ≥ 원가×2 면 적정 */
 function AiPricing({ p }: { p: any }) {
-  const Verdict = ({ ok }: { ok: boolean }) => <span className={cx('rounded px-1 text-[10px] font-semibold', ok ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700')}>{ok ? '적정' : '가격 조정 필요'}</span>;
+  const Verdict = ({ ok }: { ok: boolean }) => <span className={cx('rounded px-1 text-[12px] font-semibold', ok ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700')}>{ok ? '적정' : '가격 조정 필요'}</span>;
   return (
     <div className="mt-1 space-y-1.5 text-xs" data-testid="ai-pricing">
-      <p className="text-[11px] leading-snug text-ink-3">
+      <p className="text-[12px] leading-snug text-ink-3">
         기준 1인 월 원가({p.basis.source === 'measured' ? `실측 ${p.basis.users}명·${p.basis.days}일` : '가정값'}): 가벼움 {won(p.basis.light)} · 보통 {won(p.basis.medium)} · 많음 {won(p.basis.heavy)}.
         요금제는 &ldquo;1인 요금 × AI 몫 {Math.round(p.aiShare * 100)}%&rdquo;가 보통 사용자 원가(포함분 안)의 2배 이상이면 적정, 크레딧은 판매가가 쓸 수 있는 AI 원가의 2배 이상이면 적정입니다.
       </p>

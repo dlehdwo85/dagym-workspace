@@ -35,7 +35,7 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
           </ul>
         </>
       )}
-      <p className="mt-10 text-center text-[11px] text-ink-3">워크인(업무·일정 관리 서비스)으로 보낸 자료입니다 · 운영 {biz().name}</p>
+      <p className="mt-10 text-center text-[12px] text-ink-3">워크인(업무·일정 관리 서비스)으로 보낸 자료입니다 · 운영 {biz().name}</p>
     </main>
   );
 }

@@ -40,7 +40,7 @@ export const CH_STATE: Record<HomeCh['state'], string> = { connected: '연결됨
 export function ConnectButton({ ch, onNaver, label }: { ch: HomeCh; onNaver: () => void; label?: string }) {
   if (ch.connect === 'naver_form') return <Button size="sm" onClick={onNaver} data-testid={`home-connect-${ch.key}`}>{label ?? '연결'}</Button>;
   if (ch.connect) return <a href={ch.connect} className="rounded-input px-3 py-1.5 text-xs font-medium text-white" style={{ background: C }} data-testid={`home-connect-${ch.key}`}>{label ?? '연결'}</a>;
-  return <span className="text-[11px] text-ink-3" data-testid={`home-connect-${ch.key}`}>{ch.pending}</span>;
+  return <span className="text-[12px] text-ink-3" data-testid={`home-connect-${ch.key}`}>{ch.pending}</span>;
 }
 
 /** 처음 가입한 회사: 채널 고르기 → ① 계정 있나요? → ② 없으면 만들기 → ③ [연결] (연결 계정 화면으로 가지 않고 여기서) */
@@ -75,7 +75,7 @@ export function ApproveRow({ c, canDecide, onDone }: { c: CardContent; canDecide
     <li className="py-2 text-sm" data-testid="mkt-home-row">
       <div className="flex flex-wrap items-center gap-1.5">
         <Link href={`/s/marketing/approvals?c=${c.id}`} className="min-w-0 flex-1 truncate font-medium hover:underline">{c.title}</Link>
-        {c.deadline && <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-orange-800" data-testid="mkt-home-deadline">{whenLabel(c.deadline)}까지</span>}
+        {c.deadline && <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[12px] font-semibold text-orange-800" data-testid="mkt-home-deadline">{whenLabel(c.deadline)}까지</span>}
       </div>
       <p className="text-xs text-ink-2">{[c.brand, channelLabel(c.channel, c.kind)].filter(Boolean).join(' · ')} · {whenLabel(c.scheduled_at)} 게시{c.current_version > 1 ? ` · 수정본 v${c.current_version}` : ''}</p>
       {/* #516 (c): 시안 없는 글(홈은 첫 시안 id 만 받음)은 [승인] 대신 승인함 [지금 만들기]로 */}
@@ -126,13 +126,13 @@ function NewContent({ onClose, onDone, date }: { onClose: () => void; onDone: ()
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink-2" data-testid="mkt-mode"><span className="font-medium text-ink">용도</span><ModeToggle value={f.mode} onChange={(m) => setF({ ...f, mode: m })} testId="mkt-mode-toggle" /><span className="text-ink-3">{MODE_HINT[f.mode]}</span></div>
         <Field label="본문·캡션"><textarea className={inputCls} rows={5} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} data-testid="mkt-body" />
           {/* #95 스레드 500자 한도 — 스레드 채널이거나 '스레드에도' 체크면 글자 수 표시 */}
-          {(f.channel === 'threads' || f.cross.includes('threads')) && <span className={cx('mt-1 block text-right text-[11px] tabular-nums', [...f.body].length > 500 ? 'font-semibold text-red-600' : 'text-ink-3')} data-testid="mkt-threads-count">스레드 {[...f.body].length}/500자{[...f.body].length > 500 ? ' — 넘침' : ''}</span>}</Field>
+          {(f.channel === 'threads' || f.cross.includes('threads')) && <span className={cx('mt-1 block text-right text-[12px] tabular-nums', [...f.body].length > 500 ? 'font-semibold text-red-600' : 'text-ink-3')} data-testid="mkt-threads-count">스레드 {[...f.body].length}/500자{[...f.body].length > 500 ? ' — 넘침' : ''}</span>}</Field>
         <div className="space-y-1.5" data-testid="mkt-ai">
           <Button type="button" size="sm" variant="secondary" onClick={draft} disabled={aiBusy} data-testid="mkt-ai-draft">{aiBusy ? 'AI 가 쓰는 중…' : 'AI 로 캡션 초안 3개'}</Button>
           {ai && <ul className="space-y-1.5">{ai.captions.map((c, n) => (
             <li key={n}><button type="button" className="w-full whitespace-pre-wrap rounded-input border border-brand-200 bg-brand-50/40 p-2 text-left text-xs hover:border-brand-400" data-testid="mkt-ai-pick"
               onClick={() => { setF({ ...f, body: ai.hashtags.length ? `${c}\n\n${ai.hashtags.map((h) => `#${h}`).join(' ')}` : c }); setAi(null); }}>{c}</button></li>))}
-            <li className="text-[11px] text-ink-3">초안을 누르면 본문에 넣습니다(해시태그 포함). 사실·가격은 꼭 확인하세요.</li></ul>}
+            <li className="text-[12px] text-ink-3">초안을 누르면 본문에 넣습니다(해시태그 포함). 사실·가격은 꼭 확인하세요.</li></ul>}
         </div>
         <Field label="시안(승인하려면 1개 이상)"><MediaPick value={media} onChange={setMedia} /></Field>
         {/* 대표 10/20 18:00 ①: 근거 칸 — 승인함 카드·상세 '왜 이 글인가'에 보임 */}
@@ -257,7 +257,7 @@ function ContentDetail({ id, onClose, onChange }: { id: string; onClose: () => v
           <div className="space-y-2 rounded-input border border-brand-200 p-3" data-testid="mkt-decide">
             <input className={inputCls} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="수정 요청·보류는 이유를 적어 주세요" aria-label="결정 메모" />
             <div className="flex flex-wrap gap-2"><Button onClick={() => act('approve')} disabled={acting} data-testid="mkt-approve">승인</Button><Button variant="secondary" onClick={() => act('changes')} disabled={acting} data-testid="mkt-changes">{acting ? 'AI 가 고치는 중…' : '수정 요청'}</Button><Button variant="secondary" onClick={() => act('hold')} disabled={acting} data-testid="mkt-hold">보류</Button></div>
-            {c.auto && <p className="text-[11px] text-ink-3">자동 제작 글은 수정 요청을 적으면 AI 가 글과 시안을 함께 고친 수정본을 바로 다시 올립니다(횟수 제한 없음 · 회사 월 AI 예산 안에서, 같은 요청이 2번 연속 반영 안 되면 멈춤 · 마케팅 크레딧 0 — AI 이미지·영상 다시는 제작 요청 카드).</p>}
+            {c.auto && <p className="text-[12px] text-ink-3">자동 제작 글은 수정 요청을 적으면 AI 가 글과 시안을 함께 고친 수정본을 바로 다시 올립니다(횟수 제한 없음 · 회사 월 AI 예산 안에서, 같은 요청이 2번 연속 반영 안 되면 멈춤 · 마케팅 크레딧 0 — AI 이미지·영상 다시는 제작 요청 카드).</p>}
           </div>
         )}
         {data.canDecide && !['published', 'canceled'].includes(c.status) && (
@@ -289,7 +289,7 @@ function ContentDetail({ id, onClose, onChange }: { id: string; onClose: () => v
               <input type="checkbox" className="size-4 accent-brand-600" checked={pickedIds.includes(a.id)} onChange={(e) => setPicked({ ...picked, [a.id]: e.target.checked })} data-testid="mkt-publish-target" />{a.channel} {a.label}{a.shared ? ' · 공용' : a.brand ? ` · ${a.brand}` : ''}</label>)}</div>
             <div className="mt-2 flex flex-wrap gap-2"><Button size="sm" onClick={() => serverPublish(false)} disabled={pubBusy} data-testid="mkt-server-publish-now">지금 게시</Button>
               {c.scheduled_at && new Date(c.scheduled_at) > new Date() && <Button size="sm" variant="secondary" onClick={() => serverPublish(true)} disabled={pubBusy} data-testid="mkt-server-publish-at">예정 시각에 게시</Button>}
-              {data.publish.autoPublish && <span className="self-center text-[11px] text-emerald-800">자동 게시 켜짐 — 예정 시각이 되면 올라갑니다</span>}</div>
+              {data.publish.autoPublish && <span className="self-center text-[12px] text-emerald-800">자동 게시 켜짐 — 예정 시각이 되면 올라갑니다</span>}</div>
           </div>
         )}
         {c.status === 'approved' && c.approved_version === c.current_version && data.canDecide && !c.is_test && !data.publish?.canServer && (data.publish?.targets ?? []).some((t: any) => t.reason && t.reason !== 'none') && (
@@ -322,7 +322,7 @@ const INBOX_TABS: [string, string][] = [['all', '전체'], ['contents', '콘텐�
 const KIND_BADGE: Record<string, { badge: string; border: string }> = { contents: { badge: 'bg-emerald-100 text-emerald-800 border-emerald-300', border: 'border-emerald-400' }, proposals: { badge: 'bg-brand-100 text-brand-800 border-brand-300', border: 'border-brand-400' },
   budget: { badge: 'bg-orange-100 text-orange-800 border-orange-300', border: 'border-orange-400' }, concepts: { badge: 'bg-orange-100 text-orange-800 border-orange-300', border: 'border-orange-400' }, ads: { badge: 'bg-orange-100 text-orange-800 border-orange-300', border: 'border-orange-400' },
   goals: { badge: 'bg-blue-100 text-blue-800 border-blue-300', border: 'border-blue-400' }, briefs: { badge: 'bg-slate-100 text-ink-2 border-line', border: 'border-slate-300' } };
-const KindBadge = ({ k, n }: { k: string; n?: number }) => <span className={cx('rounded-full border px-2 py-0.5 text-[11px] font-semibold', KIND_BADGE[k]?.badge)} data-testid={`mkt-kind-badge-${k}`}>{INBOX_TABS.find(([x]) => x === k)?.[1] ?? k}{n ? ` ${n}건` : ''}</span>;
+const KindBadge = ({ k, n }: { k: string; n?: number }) => <span className={cx('rounded-full border px-2 py-0.5 text-[12px] font-semibold', KIND_BADGE[k]?.badge)} data-testid={`mkt-kind-badge-${k}`}>{INBOX_TABS.find(([x]) => x === k)?.[1] ?? k}{n ? ` ${n}건` : ''}</span>;
 export function Approvals() {
   const sp = useSearchParams();
   const [open, setOpen] = useState<string | null>(sp.get('c'));
@@ -343,7 +343,7 @@ export function Approvals() {
           <AiAsk space="marketing" examples={AI_ASK_EXAMPLES.mktContents} compact /><Button onClick={() => setNw(true)} data-testid="mkt-new-open">새 콘텐츠</Button></span></div>
       {!DAY_LABEL[day] && <div className="chip-row flex gap-1 overflow-x-auto pb-0.5" role="tablist" data-testid="mkt-inbox-tabs">{INBOX_TABS.map(([k, l]) => { const n = k === 'all' ? inbox.data?.total ?? 0 : counts ? counts[k as keyof Inbox['counts']] : 0; return (
         <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-testid={`mkt-inbox-tab-${k}`} data-count={n}
-          className={cx('shrink-0 rounded-full border px-3 py-1 text-xs', tab === k ? 'border-brand-600 bg-brand-50 font-semibold text-brand-800' : 'border-line bg-white text-ink-2')}>{l}{n ? <span className={cx('ml-1 rounded-full px-1.5 text-[11px] font-semibold', tab === k ? 'bg-brand-600 text-white' : 'bg-orange-100 text-orange-800')} data-testid={`mkt-inbox-count-${k}`}>{n}</span> : null}</button>); })}</div>}
+          className={cx('shrink-0 rounded-full border px-3 py-1 text-xs', tab === k ? 'border-brand-600 bg-brand-50 font-semibold text-brand-800' : 'border-line bg-white text-ink-2')}>{l}{n ? <span className={cx('ml-1 rounded-full px-1.5 text-[12px] font-semibold', tab === k ? 'bg-brand-600 text-white' : 'bg-orange-100 text-orange-800')} data-testid={`mkt-inbox-count-${k}`}>{n}</span> : null}</button>); })}</div>}
       {(data as any)?.paused && <p className="rounded-input border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800" data-testid="mkt-paused-banner">자동 생성 일시정지 중 — 대표가 디벨롭한 방향을 승인할 때까지 정기 칸·자동 시안·운영 제안 카드를 만들지 않습니다(운영실 › 자동 제작 설정에서 끔).</p>}
       {(tab === 'contents' || tab === 'all' || DAY_LABEL[day]) && <>
         {/* 요청 C §3-5: 대표(회사 소유자) 화면은 카드에 [승인]·[수정 요청] 두 단추만(simple) · '전체' 탭에서는 콘텐츠 묶음에 초록 띠 */}
@@ -422,7 +422,7 @@ function BriefDecisionCard({ b, canEdit, onChange }: { b: InboxBrief; canEdit: b
   }
   return (
     <article className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="inbox-brief" data-status={b.status}>
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px]"><span className="rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-800">{b.status === 'failed' ? '생성 실패 — 다시' : '프롬프트 준비'}</span>{b.brand && <span className="text-ink-2">{b.brand}</span>}<span className="text-ink-3">{channelLabel(b.channel)} · {b.kind} · {b.quantity}건{b.due_date ? ` · 마감 ${b.due_date}` : ''} · {b.created_by_name ?? ''} {fmtDateTime(b.created_at)}</span></div>
+      <div className="flex flex-wrap items-center gap-1.5 text-[12px]"><span className="rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-800">{b.status === 'failed' ? '생성 실패 — 다시' : '프롬프트 준비'}</span>{b.brand && <span className="text-ink-2">{b.brand}</span>}<span className="text-ink-3">{channelLabel(b.channel)} · {b.kind} · {b.quantity}건{b.due_date ? ` · 마감 ${b.due_date}` : ''} · {b.created_by_name ?? ''} {fmtDateTime(b.created_at)}</span></div>
       <h3 className="mt-1.5 text-sm font-bold">{b.message}</h3>
       {b.summary_ko && <p className="mt-1 whitespace-pre-wrap text-xs text-ink-2">{b.summary_ko.slice(0, 300)}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -674,15 +674,15 @@ function VideoRefill({ id, onDone }: { id: string; onDone: () => void }) {
     <Button size="sm" variant="secondary" disabled={busy} onClick={() => go()} data-testid="mkt-video-refill" title="글·대본은 그대로 두고, 이 글 앞 영상에 안 쓴 화면 캡처를 먼저 넣어 장면을 다시 합성합니다(서버 합성 — AI 생성 없음)">{busy ? '만드는 중…' : '새 화면 캡처로 장면 다시 채우기 · 0크레딧'}</Button>
     <Button size="sm" variant="secondary" disabled={busy} onClick={open} aria-expanded={!!list} data-testid="mkt-video-screens">장면 화면 고르기</Button>
     {list && <div className="basis-full space-y-2 rounded-input border border-line p-2" data-testid="mkt-video-screen-list">
-      <p className="text-[11px] text-ink-3">자료실 &apos;영상 화면 캡처&apos;에서 장면에 넣을 화면을 고르세요(최대 6장, 고른 차례대로 가운데 장면에 들어갑니다 · 남는 장면은 실사·그래픽 카드)</p>
+      <p className="text-[12px] text-ink-3">자료실 &apos;영상 화면 캡처&apos;에서 장면에 넣을 화면을 고르세요(최대 6장, 고른 차례대로 가운데 장면에 들어갑니다 · 남는 장면은 실사·그래픽 카드)</p>
       {list.length ? <ul className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-6">{list.map((f) => { const k = pick.indexOf(f.id); return <li key={f.id}>
         <button type="button" onClick={() => toggle(f.id)} aria-pressed={k >= 0} className={cx('relative block w-full overflow-hidden rounded-input border text-left', k >= 0 ? 'border-brand-500 ring-2 ring-brand-300' : 'border-line')} data-testid="mkt-video-screen-pick">
           <img src={`/api/library/${f.id}/download?inline=1`} alt="" loading="lazy" className="aspect-[9/16] w-full bg-slate-50 object-cover" />
-          {k >= 0 && <span className="absolute left-1 top-1 rounded-full bg-brand-600 px-1.5 text-[11px] font-semibold text-white">{k + 1}</span>}
-          <span className="block truncate px-1 py-0.5 text-[11px] text-ink-2" title={f.title}>{f.title}</span>
-          <span className="flex flex-wrap gap-1 px-1 pb-1 text-[11px]">{f.mine && <span className="text-brand-700">이 브랜드</span>}{f.now ? <span className="text-ink-3">지금 영상</span> : f.used ? <span className="text-ink-3">쓴 적 있음</span> : null}</span>
+          {k >= 0 && <span className="absolute left-1 top-1 rounded-full bg-brand-600 px-1.5 text-[12px] font-semibold text-white">{k + 1}</span>}
+          <span className="block truncate px-1 py-0.5 text-[12px] text-ink-2" title={f.title}>{f.title}</span>
+          <span className="flex flex-wrap gap-1 px-1 pb-1 text-[12px]">{f.mine && <span className="text-brand-700">이 브랜드</span>}{f.now ? <span className="text-ink-3">지금 영상</span> : f.used ? <span className="text-ink-3">쓴 적 있음</span> : null}</span>
         </button></li>; })}</ul>
-        : <p className="text-[11px] text-amber-800" data-testid="mkt-video-screen-empty">자료실 &apos;영상 화면 캡처&apos; 폴더에 화면이 없습니다 — 화면을 올린 뒤 다시 열어 주세요</p>}
+        : <p className="text-[12px] text-amber-800" data-testid="mkt-video-screen-empty">자료실 &apos;영상 화면 캡처&apos; 폴더에 화면이 없습니다 — 화면을 올린 뒤 다시 열어 주세요</p>}
       <div className="flex flex-wrap gap-2"><Button size="sm" disabled={busy || !pick.length} onClick={() => go(pick)} data-testid="mkt-video-screens-go">{busy ? '만드는 중…' : `고른 화면 ${pick.length}장으로 다시 만들기 · 0크레딧`}</Button>
         <Button size="sm" variant="ghost" onClick={() => setList(null)}>닫기</Button></div>
     </div>}
@@ -827,8 +827,8 @@ export function ContentCalendar() {
         <p className="mb-1 text-xs text-ink-2 sm:hidden" data-testid="mkt-week-scroll-hint">옆으로 밀면 나머지 요일이 보입니다</p>
         <ScrollX className="rounded-card border border-line bg-white shadow-card" data-testid="mkt-week">
           <div className="grid min-w-[560px] grid-cols-[5rem_repeat(7,minmax(0,1fr))] text-xs sm:min-w-[880px] sm:grid-cols-[7rem_repeat(7,minmax(0,1fr))]">
-            <div className="sticky left-0 z-10 border-b border-r border-line bg-slate-50 p-1.5 text-[11px] text-ink-3">{axis === 'brand' ? '브랜드' : '채널'}</div>
-            {week.map((d, i) => <div key={d} className={cx('border-b border-line p-1.5 text-center', d === today ? 'bg-brand-50 font-semibold text-brand-800' : 'bg-slate-50 text-ink-2')} data-testid={`mkt-week-col-${d}`} data-today={d === today ? '1' : undefined}>{'일월화수목금토'[i]} <span className="tabular-nums">{Number(d.slice(8))}</span>{d === today && <span className="ml-1 rounded bg-brand-600 px-1 text-[11px] text-white">오늘</span>}</div>)}
+            <div className="sticky left-0 z-10 border-b border-r border-line bg-slate-50 p-1.5 text-[12px] text-ink-3">{axis === 'brand' ? '브랜드' : '채널'}</div>
+            {week.map((d, i) => <div key={d} className={cx('border-b border-line p-1.5 text-center', d === today ? 'bg-brand-50 font-semibold text-brand-800' : 'bg-slate-50 text-ink-2')} data-testid={`mkt-week-col-${d}`} data-today={d === today ? '1' : undefined}>{'일월화수목금토'[i]} <span className="tabular-nums">{Number(d.slice(8))}</span>{d === today && <span className="ml-1 rounded bg-brand-600 px-1 text-[12px] text-white">오늘</span>}</div>)}
             {rows.map((r) => (
               <Fragment key={r.key || '__none'}>
                 <div className="sticky left-0 z-10 flex items-start gap-1.5 border-b border-r border-line bg-white p-1.5 font-medium" data-testid={`mkt-week-row-${r.key || 'none'}`}><i className="mt-1 inline-block size-2 shrink-0 rounded-full" style={{ background: r.color }} /><span className="truncate">{r.label}</span></div>
@@ -843,18 +843,18 @@ export function ContentCalendar() {
                           <div key={c.id} className={cx('relative mb-1 rounded-input border border-line bg-white p-1 shadow-sm', c.status === 'published' && 'opacity-70', canEdit && c.status !== 'published' && 'cursor-grab')} draggable={canEdit && c.status !== 'published'}
                             onDragStart={(e) => { e.dataTransfer.setData('text/plain', c.id); e.dataTransfer.effectAllowed = 'move'; }} data-testid="mkt-week-card" data-id={c.id} data-status={c.status}>
                             <button type="button" onClick={() => setOpen(c.id)} className="flex w-full items-start gap-1.5 text-left">
-                              {thumb ? <MediaThumb src={`/api/library/${thumb.id}/download?inline=1`} mime={thumb.mime} className="hidden size-10 shrink-0 rounded object-cover sm:block" /> : <span className="hidden size-10 shrink-0 items-center justify-center rounded bg-slate-100 text-[11px] text-ink-3 sm:flex">{c.media_count ? '시안' : '없음'}</span>}
+                              {thumb ? <MediaThumb src={`/api/library/${thumb.id}/download?inline=1`} mime={thumb.mime} className="hidden size-10 shrink-0 rounded object-cover sm:block" /> : <span className="hidden size-10 shrink-0 items-center justify-center rounded bg-slate-100 text-[12px] text-ink-3 sm:flex">{c.media_count ? '시안' : '없음'}</span>}
                               <span className="min-w-0 flex-1">
-                                <span className="block truncate text-[11px] font-medium" title={c.title}>{c.is_test ? '[시험] ' : ''}{c.title}</span>
-                                <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px]"><span className="inline-block size-1.5 rounded-full" style={{ background: CH_COLOR[c.channel] }} /><span className={cx('rounded px-1', STATUS_TONE[c.status] ?? 'bg-slate-100')}>{STATUS[c.status] ?? c.status}</span></span>
+                                <span className="block truncate text-[12px] font-medium" title={c.title}>{c.is_test ? '[시험] ' : ''}{c.title}</span>
+                                <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[12px]"><span className="inline-block size-1.5 rounded-full" style={{ background: CH_COLOR[c.channel] }} /><span className={cx('rounded px-1', STATUS_TONE[c.status] ?? 'bg-slate-100')}>{STATUS[c.status] ?? c.status}</span></span>
                               </span>
                             </button>
                             {canEdit && c.status !== 'published'
-                              ? <button type="button" onClick={() => setMoving(mv ? null : { id: c.id, date: dayOf(c), time: hmK(c.scheduled_at!) })} className="mt-0.5 text-[11px] tabular-nums text-brand-700 hover:underline" data-testid="mkt-card-move" title="날짜·시각 옮기기">{hmK(c.scheduled_at!)} ✎</button>
-                              : <span className="mt-0.5 block text-[11px] tabular-nums text-ink-3">{hmK(c.scheduled_at!)}</span>}
+                              ? <button type="button" onClick={() => setMoving(mv ? null : { id: c.id, date: dayOf(c), time: hmK(c.scheduled_at!) })} className="mt-0.5 text-[12px] tabular-nums text-brand-700 hover:underline" data-testid="mkt-card-move" title="날짜·시각 옮기기">{hmK(c.scheduled_at!)} ✎</button>
+                              : <span className="mt-0.5 block text-[12px] tabular-nums text-ink-3">{hmK(c.scheduled_at!)}</span>}
                             {mv && moving && <div className="absolute left-0 top-full z-20 mt-0.5 flex w-56 flex-wrap items-center gap-1 rounded-input border border-line bg-white p-1.5 shadow-card" data-testid="mkt-move-box" onClick={(e) => e.stopPropagation()}>
-                              <input type="date" className={cx(inputCls, 'h-7 flex-1 px-1 py-0 text-[11px]')} value={moving.date} onChange={(e) => setMoving({ ...moving, date: e.target.value })} aria-label="게시 날짜" data-testid="mkt-move-date" />
-                              <input type="time" className={cx(inputCls, 'h-7 w-20 px-1 py-0 text-[11px]')} value={moving.time} onChange={(e) => setMoving({ ...moving, time: e.target.value })} aria-label="게시 시각" data-testid="mkt-move-time" />
+                              <input type="date" className={cx(inputCls, 'h-7 flex-1 px-1 py-0 text-[12px]')} value={moving.date} onChange={(e) => setMoving({ ...moving, date: e.target.value })} aria-label="게시 날짜" data-testid="mkt-move-date" />
+                              <input type="time" className={cx(inputCls, 'h-7 w-20 px-1 py-0 text-[12px]')} value={moving.time} onChange={(e) => setMoving({ ...moving, time: e.target.value })} aria-label="게시 시각" data-testid="mkt-move-time" />
                               <Button size="sm" onClick={() => move(c.id, moving.date, moving.time)} data-testid="mkt-move-save">옮기기</Button><Button size="sm" variant="secondary" onClick={() => setMoving(null)}>취소</Button>
                             </div>}
                           </div>);
@@ -872,8 +872,8 @@ export function ContentCalendar() {
           {Array.from({ length: first }, (_, i) => <div key={`b${i}`} className="min-h-20 bg-white" />)}
           {Array.from({ length: last }, (_, i) => i + 1).map((d) => (
             <div key={d} className={cx('min-h-20 bg-white p-1', `${month}-${String(d).padStart(2, '0')}` === today && 'bg-brand-50/40')} data-testid={`mkt-day-${d}`}>
-              <button type="button" className="text-[11px] text-ink-3 hover:underline" onClick={() => setNw(`${month}-${String(d).padStart(2, '0')}`)} aria-label={`${m}월 ${d}일 새 콘텐츠`}>{d}</button>
-              {byDay(d).map((c) => <button key={c.id} type="button" onClick={() => setOpen(c.id)} className={cx('mt-0.5 block w-full truncate rounded px-1 text-left text-[11px] text-white', c.status === 'published' && 'opacity-60')} style={{ background: CH_COLOR[c.channel] }} title={`${c.title} · ${STATUS[c.status]}`}>{c.status === 'approved' ? '✓ ' : c.status === 'pending' ? '… ' : ''}{c.title}</button>)}
+              <button type="button" className="text-[12px] text-ink-3 hover:underline" onClick={() => setNw(`${month}-${String(d).padStart(2, '0')}`)} aria-label={`${m}월 ${d}일 새 콘텐츠`}>{d}</button>
+              {byDay(d).map((c) => <button key={c.id} type="button" onClick={() => setOpen(c.id)} className={cx('mt-0.5 block w-full truncate rounded px-1 text-left text-[12px] text-white', c.status === 'published' && 'opacity-60')} style={{ background: CH_COLOR[c.channel] }} title={`${c.title} · ${STATUS[c.status]}`}>{c.status === 'approved' ? '✓ ' : c.status === 'pending' ? '… ' : ''}{c.title}</button>)}
             </div>))}
         </div>
       )}

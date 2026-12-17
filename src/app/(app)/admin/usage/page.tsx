@@ -102,7 +102,7 @@ export default function UsagePage() {
         </div>
         {/* 382차 #1004: 영업 자동 수집 AI 는 회사 AI 사용량에 안 셈 — 따로 한 줄 */}
         {ai.system?.calls > 0 && <p className="mt-3 text-xs text-ink-2" data-testid="ai-usage-system">{ai.system.label} 이번 달 {ai.system.calls}번 — 지원사업 자동 판단·참가자격 읽기·사진 공고문 읽기. 회사 AI 사용량·한도에 넣지 않습니다.</p>}
-        <p className="mt-3 text-[11px] text-ink-3">80%·100% 에 알림, 100% 가 되면 AI 기능만 멈추고 업무·일정은 그대로입니다. 사람별·기능별은 이번 달 전체 사용에서 차지하는 비중입니다.</p>
+        <p className="mt-3 text-[12px] text-ink-3">80%·100% 에 알림, 100% 가 되면 AI 기능만 멈추고 업무·일정은 그대로입니다. 사람별·기능별은 이번 달 전체 사용에서 차지하는 비중입니다.</p>
       </section>
       <AiPeopleBudgets />
       {/* 12/04: 이번 달 화상회의 사용(사람·분) — 화상회의를 켠 회사만 */}
@@ -136,7 +136,7 @@ export default function UsagePage() {
           {topFiles.map((f: any) => (
             <li key={f.kind + f.id} className="flex items-center gap-2 py-1.5">
               <Link href={f.kind === 'library' ? `/library?file=${f.id}` : f.task_id ? `/tasks/${f.task_id}` : `/calendar?event=${f.event_id}`} className="min-w-0 flex-1 truncate hover:underline">{f.title}</Link>
-              {f.deleted_at && <span className="rounded bg-slate-100 px-1.5 text-[11px] text-ink-3">삭제됨(공간 차지)</span>}
+              {f.deleted_at && <span className="rounded bg-slate-100 px-1.5 text-[12px] text-ink-3">삭제됨(공간 차지)</span>}
               <span className="text-xs text-ink-3">{f.kind === 'library' ? '자료실' : '첨부'}</span>
               <span className="w-16 text-right text-xs tabular-nums">{fmtBytes(f.size)}</span>
             </li>
@@ -152,9 +152,9 @@ export default function UsagePage() {
             <tbody>
               {plans.map((p: any) => (
                 <tr key={p.code} className={cx('border-t border-line', p.code === s.planCode && 'bg-brand-50 font-semibold')}>
-                  <td className="py-1.5">{p.name}{p.description && <div className="text-[11px] font-normal text-ink-3">{p.description}</div>}</td>
+                  <td className="py-1.5">{p.name}{p.description && <div className="text-[12px] font-normal text-ink-3">{p.description}</div>}</td>
                   <td>{p.bandRows ? <div data-testid={`plan-bands-${p.code}`}>{p.bandRows.map((b: any) => <div key={b.label} className="whitespace-nowrap">{b.label} {b.perUserKrw ? `1인 ${won(b.perUserKrw)}${b.salesPerUserKrw ? ` + 영업 사용자 1인 ${won(b.salesPerUserKrw)}` : ''}` : won(b.krw)}</div>)}</div>
-                    : p.per_user_krw ? `1인 ${won(p.per_user_krw)}` : won(p.monthly_krw)}{p.min_users ? <div className="text-[11px] font-normal text-ink-3">최소 {p.min_users}인</div> : null}{(p.annual_per_user_krw || p.annual_monthly_krw) ? <div className="text-[11px] font-normal text-brand-700">연간 결제 시 {p.annual_per_user_krw ? `1인 ${won(p.annual_per_user_krw)}` : won(p.annual_monthly_krw)}</div> : null}</td><td className="whitespace-nowrap">{p.bandRows ? '구간별' : lim(p.limits.users, '명')}</td>
+                    : p.per_user_krw ? `1인 ${won(p.per_user_krw)}` : won(p.monthly_krw)}{p.min_users ? <div className="text-[12px] font-normal text-ink-3">최소 {p.min_users}인</div> : null}{(p.annual_per_user_krw || p.annual_monthly_krw) ? <div className="text-[12px] font-normal text-brand-700">연간 결제 시 {p.annual_per_user_krw ? `1인 ${won(p.annual_per_user_krw)}` : won(p.annual_monthly_krw)}</div> : null}</td><td className="whitespace-nowrap">{p.bandRows ? '구간별' : lim(p.limits.users, '명')}</td>
                   <td>{p.bandRows ? p.bandRows.map((b: any) => <div key={b.label} className="whitespace-nowrap">{b.label} {b.perUserStorageGb ? `1인 ${b.perUserStorageGb}GB` : `${b.storageGb}GB`}</div>) : p.limits.perUserStorageGb ? `1인 ${p.limits.perUserStorageGb}GB(합산)` : lim(p.limits.storageGb, 'GB')}</td><td className="whitespace-nowrap">{/* 대표 10/24 ② → 351차 #939 ③: AI 는 원·회 없이 '포함(회사 공유)' */}
                     포함(회사 공유)</td>
                 </tr>

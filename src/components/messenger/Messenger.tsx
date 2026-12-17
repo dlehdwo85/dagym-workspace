@@ -158,7 +158,7 @@ function SwipeRow({ r, open, setOpen, onPin, onMute, onLeave, children }: { r: R
   const [dx, setDx] = useState<number | null>(null);
   const narrow = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches;
   const x = dx !== null ? Math.max(-W - 24, Math.min(0, (open ? -W : 0) + dx)) : open ? -W : 0;
-  const btn = 'flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-white';
+  const btn = 'flex flex-1 flex-col items-center justify-center gap-0.5 text-[12px] font-semibold text-white';
   return (
     <li className="group relative overflow-hidden" data-testid="room-row">
       <div className="absolute inset-y-0 right-0 flex" style={{ width: W }} aria-hidden={!open} data-testid="room-swipe-actions">
@@ -244,7 +244,7 @@ export function RoomList({ activeId, onOpen, live, compact }: { activeId?: strin
       </div>
       {results ? (
         <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto" data-testid="chat-search-results">
-          <li className="px-3 py-1.5 text-[11px] text-ink-3">메시지 검색 결과 · <button className="underline" onClick={() => { setResults(null); setQ(''); }}>지우기</button></li>
+          <li className="px-3 py-1.5 text-[12px] text-ink-3">메시지 검색 결과 · <button className="underline" onClick={() => { setResults(null); setQ(''); }}>지우기</button></li>
           {results.map((m) => (
             <li key={m.id}><button className="w-full px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => { onOpen(m.room_id, m.id); setResults(null); setQ(''); }} data-testid="chat-search-hit">
               <div className="text-xs text-ink-3">{m.room_name ?? KIND_LABEL[m.room_kind as 'dm']} · {m.author_name} · {shortTime(m.created_at)}</div>
@@ -261,17 +261,17 @@ export function RoomList({ activeId, onOpen, live, compact }: { activeId?: strin
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
                     <span className="truncate text-sm font-semibold">{r.name ?? KIND_LABEL[r.kind]}</span>
-                    {r.kind === 'dm' && title(r.other_id) && <span className="shrink-0 text-[11px] text-ink-3">{title(r.other_id)}</span>}
-                    {r.kind !== 'dm' && <span className="shrink-0 text-[11px] text-ink-3">{r.kind === 'task' ? '업무' : r.member_count}</span>}
+                    {r.kind === 'dm' && title(r.other_id) && <span className="shrink-0 text-[12px] text-ink-3">{title(r.other_id)}</span>}
+                    {r.kind !== 'dm' && <span className="shrink-0 text-[12px] text-ink-3">{r.kind === 'task' ? '업무' : r.member_count}</span>}
                     {r.pinned && <Pin className="size-3 shrink-0 text-teal-700" aria-label="고정됨" />}
                     {levelOf(r) === 'mention' && <AtSign className="size-3 shrink-0 text-ink-3" aria-label="멘션만 알림" data-testid="room-level-mention" />}
                     {levelOf(r) === 'off' && <BellOff className="size-3 shrink-0 text-ink-3" aria-label="알림 꺼짐" data-testid="room-level-off" />}
-                    <span className="ml-auto shrink-0 text-[11px] text-ink-3">{shortTime(r.last_message_at)}</span>
+                    <span className="ml-auto shrink-0 text-[12px] text-ink-3">{shortTime(r.last_message_at)}</span>
                   </span>
                   <span className="mt-0.5 flex items-center gap-1.5">
                     <span className="min-w-0 flex-1 truncate text-xs text-ink-2">
                       {r.last_deleted ? '삭제된 메시지' : r.last_body || r.last_file ? `${r.kind !== 'dm' && r.last_author ? r.last_author + ': ' : ''}${lastPreview(r)}` : '아직 메시지가 없습니다'}</span>
-                    {r.unread > 0 && <span className={cx('shrink-0 rounded-full px-1.5 text-[11px] font-bold leading-5 text-white', levelOf(r) === 'all' || (r.mention_unread ?? 0) > 0 ? 'bg-red-500' : 'bg-slate-400')} data-testid="room-unread">{r.unread > 99 ? '99+' : r.unread}</span>}
+                    {r.unread > 0 && <span className={cx('shrink-0 rounded-full px-1.5 text-[12px] font-bold leading-5 text-white', levelOf(r) === 'all' || (r.mention_unread ?? 0) > 0 ? 'bg-red-500' : 'bg-slate-400')} data-testid="room-unread">{r.unread > 99 ? '99+' : r.unread}</span>}
                   </span>
                 </span>
               </button>
@@ -286,7 +286,7 @@ export function RoomList({ activeId, onOpen, live, compact }: { activeId?: strin
               <div className="grid grid-cols-3 gap-2">
                 {suggest.map((x) => (
                   <button key={x.id} onClick={() => startDm(x.id)} className="flex flex-col items-center gap-1 rounded-card p-2 text-xs hover:bg-slate-50" aria-label={`${x.name}와 대화`}>
-                    <Avatar id={x.id} name={x.name} size={36} badge={false} /><span className="w-full truncate text-center font-medium">{x.name}</span>{x.title && <span className="w-full truncate text-center text-[10px] text-ink-3">{x.title}</span>}
+                    <Avatar id={x.id} name={x.name} size={36} badge={false} /><span className="w-full truncate text-center font-medium">{x.name}</span>{x.title && <span className="w-full truncate text-center text-[12px] text-ink-3">{x.title}</span>}
                   </button>
                 ))}
               </div>
@@ -767,7 +767,7 @@ export function ChatRoom({ id, live, onRead, onBack, compact, onExpand, onClose,
               {room.canRename && <button type="button" onClick={() => setNameDraft(room.name)} className="shrink-0 rounded p-0.5 text-ink-3 hover:bg-slate-100 hover:text-ink" aria-label="대화방 이름 바꾸기" title="대화방 이름 바꾸기" data-testid="chat-room-rename"><Pencil className="size-3.5" /></button>}
             </div>
           )}
-          <div className="truncate text-[11px] text-ink-3">{room.kind === 'dm' ? dir.users.find((x) => x.id === other?.id)?.title ?? '1:1' : `${KIND_LABEL[room.kind]} · ${members.length}명`}
+          <div className="truncate text-[12px] text-ink-3">{room.kind === 'dm' ? dir.users.find((x) => x.id === other?.id)?.title ?? '1:1' : `${KIND_LABEL[room.kind]} · ${members.length}명`}
             {room.taskId && <> · <Link href={`/tasks/${room.taskId}`} className="text-accent-600 underline">업무 보기</Link></>}{live.mode === 'poll' && ' · 5초마다 새로 고침'}</div>
         </div>
         {meetOn && !compact /* 작은 떠 있는 창은 머리줄이 좁아 [크게 보기]에서 */ && <button className={cx(iconBtn, 'disabled:opacity-50')} onClick={startMeeting} disabled={meetBusy} aria-label="화상회의 시작" title="화상회의 — 이 방에 회의 주소를 올리고 바로 들어갑니다" data-testid="chat-meeting"><Video className="size-4" /></button>}
@@ -779,10 +779,10 @@ export function ChatRoom({ id, live, onRead, onBack, compact, onExpand, onClose,
             aria-haspopup="menu" aria-expanded={notifyOpen} data-testid="chat-mute" data-level={level}>{level === 'all' ? <Bell className="size-4" /> : level === 'mention' ? <AtSign className="size-4" /> : <BellOff className="size-4" />}</button>
           {notifyOpen && (
             <ul role="menu" className="absolute right-0 top-full z-30 mt-1 w-60 overflow-hidden rounded-card border border-line bg-white py-1 text-sm shadow-pop" data-testid="chat-notify-menu" onClick={(e) => e.stopPropagation()}>
-              <li className="px-3 pb-1 pt-0.5 text-[11px] font-semibold text-ink-3">이 방 알림</li>
+              <li className="px-3 pb-1 pt-0.5 text-[12px] font-semibold text-ink-3">이 방 알림</li>
               {NOTIFY_OPTS.map(([k, label, hint, Icon]) => (
                 <li key={k}><button role="menuitemradio" aria-checked={level === k} className={cx('flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-slate-50', level === k && 'text-teal-800')} onClick={() => setLevel(k)} data-testid={`chat-notify-${k}`}>
-                  <Icon className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 flex-1"><span className={cx('block', level === k && 'font-semibold')}>{label}</span><span className="block text-[11px] text-ink-3">{hint}</span></span>{level === k && <Check className="mt-0.5 size-4 shrink-0" />}</button></li>
+                  <Icon className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 flex-1"><span className={cx('block', level === k && 'font-semibold')}>{label}</span><span className="block text-[12px] text-ink-3">{hint}</span></span>{level === k && <Check className="mt-0.5 size-4 shrink-0" />}</button></li>
               ))}
             </ul>
           )}
@@ -839,13 +839,13 @@ export function ChatRoom({ id, live, onRead, onBack, compact, onExpand, onClose,
             const isText = (m.kind ?? 'text') === 'text' || (m.kind === 'forward' && !st && !m.event);
             const bare = !!st || album.length > 1 || ((img || vid) && !m.body) || !!m.poll || !!m.event; // 말풍선 없이(스티커·사진·카드)
             const showMenu = active === m.id || menu?.id === m.id;
-            const dateLine = newDay && <div className="my-3 flex items-center gap-2 text-[11px] text-ink-3" data-testid="chat-date"><span className="h-px flex-1 bg-line" />{dayLabel(m.created_at)}<span className="h-px flex-1 bg-line" /></div>;
+            const dateLine = newDay && <div className="my-3 flex items-center gap-2 text-[12px] text-ink-3" data-testid="chat-date"><span className="h-px flex-1 bg-line" />{dayLabel(m.created_at)}<span className="h-px flex-1 bg-line" /></div>;
             // B11 '여기까지 읽었습니다' — 방을 열 때 읽은 곳 바로 다음
-            const readLineEl = readLine === m.id && <div className="my-3 flex items-center gap-2 text-[11px] font-semibold text-teal-700" data-testid="chat-read-line"><span className="h-px flex-1 bg-teal-600/40" />여기까지 읽었습니다<span className="h-px flex-1 bg-teal-600/40" /></div>;
+            const readLineEl = readLine === m.id && <div className="my-3 flex items-center gap-2 text-[12px] font-semibold text-teal-700" data-testid="chat-read-line"><span className="h-px flex-1 bg-teal-600/40" />여기까지 읽었습니다<span className="h-px flex-1 bg-teal-600/40" /></div>;
             if (m.kind === 'system') return (
               <div key={m.id} data-msg-id={m.id}>
                 {dateLine}{readLineEl}
-                <div className="my-1.5 text-center"><span className="inline-block rounded-full bg-slate-200/70 px-3 py-0.5 text-[11px] text-ink-2" data-testid="chat-system">{m.body}</span></div>
+                <div className="my-1.5 text-center"><span className="inline-block rounded-full bg-slate-200/70 px-3 py-0.5 text-[12px] text-ink-2" data-testid="chat-system">{m.body}</span></div>
               </div>
             );
             const un = unreadOf(lastOf);
@@ -863,7 +863,7 @@ export function ChatRoom({ id, live, onRead, onBack, compact, onExpand, onClose,
                       ) : gone ? <span className="rounded-card bg-slate-100 px-3 py-1.5 text-sm italic text-ink-3">삭제된 메시지</span> : (
                         <div onClick={(e) => { e.stopPropagation(); setActive(active === m.id ? null : m.id); }}
                           className={cx('min-w-0 whitespace-pre-wrap break-words text-left text-sm', bare ? '' : cx('rounded-card px-3 py-1.5', m.mine ? 'rounded-tr-md bg-teal-700 text-white' : 'rounded-tl-md border border-line bg-white text-ink'), m.pinned_at && 'rounded-card ring-2 ring-amber-300')}>
-                          {m.kind === 'forward' && <div className={cx('mb-0.5 flex items-center gap-1 text-[11px]', m.mine && !bare ? 'text-white/75' : 'text-ink-3')} data-testid="chat-forwarded"><Forward className="size-3" />전달된 메시지</div>}
+                          {m.kind === 'forward' && <div className={cx('mb-0.5 flex items-center gap-1 text-[12px]', m.mine && !bare ? 'text-white/75' : 'text-ink-3')} data-testid="chat-forwarded"><Forward className="size-3" />전달된 메시지</div>}
                           {m.reply && (
                             <button type="button" onClick={(e) => { e.stopPropagation(); if (m.reply_to) jumpTo(m.reply_to); }} title="원래 메시지로 가기"
                               className={cx('mb-1 block w-full border-l-2 pl-2 text-left text-xs hover:opacity-80', m.mine ? 'border-white/60 text-white/80' : 'border-teal-600 text-ink-2')} data-testid="chat-reply-quote">
@@ -876,12 +876,12 @@ export function ChatRoom({ id, live, onRead, onBack, compact, onExpand, onClose,
                             : album.length > 1 ? <Album items={album} onOpen={setViewer} />
                             : m.file_name && (img
                               ? <button type="button" onClick={(e) => { e.stopPropagation(); setViewer(m.id); }} aria-label={`${m.file_name} 크게 보기`} data-testid="chat-image"><img src={fileUrl(m.id)} alt={m.file_name} loading="lazy" className="h-48 w-auto max-w-full rounded-xl border border-line bg-slate-100 object-cover" /></button>
-                              : vid ? <span className="block" onClick={(e) => e.stopPropagation()}><video src={fileUrl(m.id)} controls playsInline preload="metadata" className="max-h-64 w-auto max-w-full rounded-xl bg-black" data-testid="chat-video" /><button type="button" className="mt-0.5 text-[11px] text-ink-3 underline" onClick={() => setViewer(m.id)}>크게 보기</button></span>
+                              : vid ? <span className="block" onClick={(e) => e.stopPropagation()}><video src={fileUrl(m.id)} controls playsInline preload="metadata" className="max-h-64 w-auto max-w-full rounded-xl bg-black" data-testid="chat-video" /><button type="button" className="mt-0.5 text-[12px] text-ink-3 underline" onClick={() => setViewer(m.id)}>크게 보기</button></span>
                               : aud ? <audio src={fileUrl(m.id)} controls preload="none" className="w-60 max-w-full" onClick={(e) => e.stopPropagation()} data-testid="chat-audio" />
                               : <span className={cx('flex items-center gap-2 rounded-xl p-2', m.mine ? 'bg-white/15' : 'bg-slate-50')} data-testid="chat-file-card">
                                   <span className={cx('inline-flex size-9 shrink-0 flex-col items-center justify-center rounded-lg text-[9px] font-bold', m.mine ? 'bg-white/20' : 'bg-teal-50 text-teal-700')}><FileText className="size-4" />{(m.file_name.split('.').pop() ?? '').slice(0, 4).toUpperCase()}</span>
                                   <span className="min-w-0"><span className="block truncate font-medium">{m.file_name}</span>
-                                    <span className={cx('flex gap-2 text-[11px]', m.mine ? 'text-white/70' : 'text-ink-3')}>{fmtSize(m.file_size)}
+                                    <span className={cx('flex gap-2 text-[12px]', m.mine ? 'text-white/70' : 'text-ink-3')}>{fmtSize(m.file_size)}
                                       <a href={fileUrl(m.id, false)} onClick={(e) => e.stopPropagation()} className="underline">내려받기</a>
                                       {/\.pdf$/i.test(m.file_name) && <a href={fileUrl(m.id)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" data-testid="chat-file-preview">미리보기</a>}</span></span>
                                 </span>)}
@@ -891,7 +891,7 @@ export function ChatRoom({ id, live, onRead, onBack, compact, onExpand, onClose,
                         </div>
                       )}
                       {tail || (others > 0 && (un > 0 || m.mine)) ? (
-                        <span className="shrink-0 text-[10px] leading-tight text-ink-3">
+                        <span className="shrink-0 text-[12px] leading-tight text-ink-3">
                           {others > 0 && !gone && (un > 0 ? (
                             <button type="button" className="relative z-20 block text-amber-600 hover:underline" onClick={(e) => { e.stopPropagation(); showUnread(lastOf); }} title="안 읽은 사람 보기" data-testid="msg-unread">{un}</button>
                           ) : m.mine ? <span className="block text-teal-700">읽음</span> : null)}
@@ -907,7 +907,7 @@ export function ChatRoom({ id, live, onRead, onBack, compact, onExpand, onClose,
                         ))}
                       </div>
                     )}
-                    {whoUnread?.id === lastOf.id && <div className="mt-0.5 rounded-input border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-900" data-testid="msg-unread-names">안 읽음: {whoUnread.names.length ? whoUnread.names.join(', ') : '없음'}</div>}
+                    {whoUnread?.id === lastOf.id && <div className="mt-0.5 rounded-input border border-amber-200 bg-amber-50 px-2 py-1 text-[12px] text-amber-900" data-testid="msg-unread-names">안 읽음: {whoUnread.names.length ? whoUnread.names.join(', ') : '없음'}</div>}
                     {m.task_id && <Link href={`/tasks/${m.task_id}`} className="mt-0.5 inline-block text-xs text-accent-600 underline">→ 업무로 만듦</Link>}
                   </div>
                   {/* hover(휴대폰은 누르면) 메뉴 — 메시지마다 글자 링크를 늘어놓지 않는다 */}
@@ -920,7 +920,7 @@ export function ChatRoom({ id, live, onRead, onBack, compact, onExpand, onClose,
                       {menu?.id === m.id && menu.kind === 'react' && (
                         // B10 자주 쓰는 반응 6개(내가 많이 쓴 순) + 나머지
                         <div className={cx('absolute top-full z-20 mt-1 w-[13.5rem] rounded-card border border-line bg-white p-1.5 shadow-pop', m.mine ? 'right-0' : 'left-0')} data-testid="msg-react-panel">
-                          <div className="mb-0.5 px-0.5 text-[10px] font-semibold text-ink-3">자주 쓰는 반응</div>
+                          <div className="mb-0.5 px-0.5 text-[12px] font-semibold text-ink-3">자주 쓰는 반응</div>
                           <div className="flex gap-0.5">{quick.map((em) => <button key={em} className="rounded-full px-1 text-lg hover:bg-slate-100" onClick={() => react(m, em)} aria-label={`${em} 반응`} data-testid="react-quick">{em}</button>)}</div>
                           <div className="mt-1 grid grid-cols-8 gap-0.5 border-t border-line pt-1">{REACTIONS.filter((em) => !quick.includes(em)).map((em) => <button key={em} className="rounded px-0.5 text-base hover:bg-slate-100" onClick={() => react(m, em)} aria-label={`${em} 반응`}>{em}</button>)}</div>
                         </div>
@@ -1004,11 +1004,11 @@ export function ChatRoom({ id, live, onRead, onBack, compact, onExpand, onClose,
                 ['sticker', '스티커', StickerIcon, () => { setEmojiTab('sticker'); setEmojiOpen(true); }, 'bg-emerald-50 text-emerald-700'],
                 ['voice', voice ? '음성 모드 끄기' : '음성 모드', Headphones, toggleVoice, 'bg-indigo-50 text-indigo-700'],
               ] as const).map(([k, label, Icon, run, tone]) => (
-                <button key={k} type="button" onClick={run} className="flex flex-col items-center gap-1 rounded-input px-1 py-2 text-[11px] text-ink-2 hover:bg-slate-50" data-testid={`plus-${k}`}>
+                <button key={k} type="button" onClick={run} className="flex flex-col items-center gap-1 rounded-input px-1 py-2 text-[12px] text-ink-2 hover:bg-slate-50" data-testid={`plus-${k}`}>
                   <span className={cx('inline-flex size-10 items-center justify-center rounded-card', tone)}><Icon className="size-5" /></span>{label}
                 </button>
               ))}
-              <IosPickHint className="col-span-4 px-1 pt-1 text-[11px] leading-snug text-ink-3" />
+              <IosPickHint className="col-span-4 px-1 pt-1 text-[12px] leading-snug text-ink-3" />
             </div>
           )}
           <button type="button" className={iconBtn} onClick={() => { setPlusOpen((v) => !v); setEmojiOpen(false); }} aria-label="더 보내기(사진·파일·투표·일정·업무)" aria-expanded={plusOpen} title="사진·파일·투표·일정·업무" data-testid="chat-plus"><Plus className={cx('size-[18px] transition-transform', plusOpen && 'rotate-45')} /></button>
@@ -1065,7 +1065,7 @@ function StickerView({ s, small }: { s: NonNullable<ReturnType<typeof stickerOf>
   return (
     <span className={cx('inline-flex flex-col items-center justify-center rounded-3xl text-center ring-1', STICKER_TONE[s.tone], small ? 'size-[72px] gap-0.5' : 'size-28 gap-1')} data-testid="chat-sticker" data-sticker={s.code}>
       <span className={small ? 'text-2xl leading-none' : 'text-[40px] leading-none'} aria-hidden>{s.emoji}</span>
-      <span className={cx('px-1 font-bold leading-tight', small ? 'text-[10px]' : 'text-[13px]')}>{s.text}</span>
+      <span className={cx('px-1 font-bold leading-tight', small ? 'text-[12px]' : 'text-[13px]')}>{s.text}</span>
     </span>
   );
 }
@@ -1132,7 +1132,7 @@ function EmojiPanel({ tab, setTab, onEmoji, onSticker }: { tab: 'emoji' | 'stick
       </div>
       {tab === 'emoji' ? (
         <div className="max-h-56 overflow-y-auto">
-          {freq.length > 0 && <><div className="px-0.5 text-[10px] font-semibold text-ink-3">자주 쓰는</div><div className="mb-1 grid grid-cols-8 gap-0.5">{freq.map((em) => <button type="button" key={`f-${em}`} className="rounded p-0.5 text-lg hover:bg-slate-100" onClick={() => onEmoji(em)}>{em}</button>)}</div></>}
+          {freq.length > 0 && <><div className="px-0.5 text-[12px] font-semibold text-ink-3">자주 쓰는</div><div className="mb-1 grid grid-cols-8 gap-0.5">{freq.map((em) => <button type="button" key={`f-${em}`} className="rounded p-0.5 text-lg hover:bg-slate-100" onClick={() => onEmoji(em)}>{em}</button>)}</div></>}
           <div className="grid grid-cols-8 gap-0.5">{INSERT_EMOJI.map((em) => <button type="button" key={em} className="rounded p-0.5 text-lg hover:bg-slate-100" onClick={() => onEmoji(em)}>{em}</button>)}</div>
         </div>
       ) : (
@@ -1165,10 +1165,10 @@ function PollCard({ m, canClose, onChanged }: { m: Msg; canClose: boolean; onCha
   }
   return (
     <div className="w-64 max-w-full rounded-card border border-line bg-white p-3 text-ink shadow-card" data-testid="chat-poll" onClick={(e) => e.stopPropagation()}>
-      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-teal-700"><BarChart3 className="size-3.5" />투표
-        {p.closed && <span className="ml-auto rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-ink-2" data-testid="poll-closed">마감</span>}</div>
+      <div className="flex items-center gap-1.5 text-[12px] font-semibold text-teal-700"><BarChart3 className="size-3.5" />투표
+        {p.closed && <span className="ml-auto rounded-full bg-slate-100 px-1.5 py-0.5 text-[12px] font-medium text-ink-2" data-testid="poll-closed">마감</span>}</div>
       <p className="mt-1 whitespace-pre-wrap break-words text-sm font-semibold" data-testid="poll-question">{p.question}</p>
-      <p className="mt-0.5 text-[11px] text-ink-3">{[p.multi ? '여러 개 선택' : '하나만 선택', p.anonymous ? '익명' : null, p.closes_at && !p.closed ? `${fmtDateTime(p.closes_at)} 마감` : null].filter(Boolean).join(' · ')}</p>
+      <p className="mt-0.5 text-[12px] text-ink-3">{[p.multi ? '여러 개 선택' : '하나만 선택', p.anonymous ? '익명' : null, p.closes_at && !p.closed ? `${fmtDateTime(p.closes_at)} 마감` : null].filter(Boolean).join(' · ')}</p>
       <ul className="mt-2 space-y-1.5">
         {p.options.map((o, k) => {
           const mine = p.mine.includes(k); const pct = p.voters ? Math.round((p.counts[k] / p.voters) * 100) : 0;
@@ -1182,12 +1182,12 @@ function PollCard({ m, canClose, onChanged }: { m: Msg; canClose: boolean; onCha
                   <span className="min-w-0 flex-1 break-words">{o}</span><span className="shrink-0 text-xs tabular-nums text-ink-2" data-testid="poll-count">{p.counts[k]}</span>
                 </span>
               </button>
-              {showNames && !!p.names?.[k]?.length && <p className="mt-0.5 px-1 text-[11px] text-ink-3" data-testid="poll-names-line">{p.names[k].join(', ')}</p>}
+              {showNames && !!p.names?.[k]?.length && <p className="mt-0.5 px-1 text-[12px] text-ink-3" data-testid="poll-names-line">{p.names[k].join(', ')}</p>}
             </li>
           );
         })}
       </ul>
-      <div className="mt-2 flex items-center gap-2 text-[11px] text-ink-3">
+      <div className="mt-2 flex items-center gap-2 text-[12px] text-ink-3">
         {!p.anonymous && p.voters > 0 ? <button type="button" className="underline" onClick={() => setShowNames((v) => !v)} data-testid="poll-names">{p.voters}명 참여 · {showNames ? '이름 숨기기' : '누가 골랐나'}</button>
           : <span data-testid="poll-voters">{p.voters}명 참여</span>}
         {canClose && !p.closed && <button type="button" className="ml-auto rounded-input border border-line px-2 py-0.5 text-ink-2 hover:bg-slate-50" onClick={close} data-testid="poll-close">투표 마감</button>}
@@ -1206,12 +1206,12 @@ function EventCardView({ ev, onChanged }: { ev: EventCard; onChanged: (e: EventC
   const btn = (on: boolean) => cx('rounded-input border px-2 py-1 text-xs font-medium', on ? 'border-teal-700 bg-teal-700 text-white' : 'border-line text-ink-2 hover:bg-slate-50');
   return (
     <div className="w-64 max-w-full rounded-card border border-line bg-white p-3 text-ink shadow-card" data-testid="chat-event" onClick={(e) => e.stopPropagation()}>
-      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-700"><CalendarPlus className="size-3.5" />일정
-        {ev.cancelled && <span className="ml-auto rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-ink-2">취소됨</span>}</div>
+      <div className="flex items-center gap-1.5 text-[12px] font-semibold text-amber-700"><CalendarPlus className="size-3.5" />일정
+        {ev.cancelled && <span className="ml-auto rounded-full bg-slate-100 px-1.5 py-0.5 text-[12px] font-medium text-ink-2">취소됨</span>}</div>
       <p className={cx('mt-1 break-words text-sm font-semibold', ev.cancelled && 'text-ink-3 line-through')} data-testid="event-title">{ev.title}</p>
       <p className="mt-0.5 text-xs text-ink-2" data-testid="event-when">{whenText(new Date(ev.start_at), new Date(ev.end_at), ev.all_day)}</p>
       {ev.location && <p className="mt-0.5 flex items-center gap-1 text-xs text-ink-2"><MapPin className="size-3 shrink-0" />{ev.location}</p>}
-      <p className="mt-1 text-[11px] text-ink-3" data-testid="event-going">참석 {ev.going}명 · 초대 {ev.invited}명</p>
+      <p className="mt-1 text-[12px] text-ink-3" data-testid="event-going">참석 {ev.going}명 · 초대 {ev.invited}명</p>
       {!ev.cancelled && ev.response && (
         <div className="mt-2 grid grid-cols-2 gap-1.5">
           <button type="button" className={btn(ev.response === 'accepted')} aria-pressed={ev.response === 'accepted'} onClick={() => respond('accepted')} data-testid="event-accept">참석</button>
@@ -1371,7 +1371,7 @@ export function NewRoom({ open, onClose, onOpen }: { open: boolean; onClose: () 
         <ul className="max-h-72 overflow-y-auto rounded-input border border-line" data-testid="chat-new-list">
           {groups.map((g) => (
             <li key={g.label}>
-              <div className="sticky top-0 bg-slate-50 px-3 py-1 text-[11px] font-semibold text-ink-3">{g.label}</div>
+              <div className="sticky top-0 bg-slate-50 px-3 py-1 text-[12px] font-semibold text-ink-3">{g.label}</div>
               <ul className="divide-y divide-line">
                 {g.users.map((u) => (
                   <li key={`${g.label}-${u.id}`}>
@@ -1437,7 +1437,7 @@ function RoomInfo({ data, onClose, onChanged, onLeft }: { data: RoomData; onClos
             <div className="flex shrink-0 flex-col items-end gap-1">
               <input ref={photoRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadPhoto(f); }} data-testid="info-photo-input" />
               <Button size="sm" variant="secondary" onClick={() => photoRef.current?.click()} disabled={busy} data-testid="info-photo"><Camera />{room.photo ? '사진 바꾸기' : '방 사진'}</Button>
-              {room.photo && <button type="button" className="text-[11px] text-ink-3 underline" onClick={() => run(() => api(`/api/chat/rooms/${room.id}`, { method: 'PATCH', body: { photoKey: null } }), '방 사진을 지웠습니다')} disabled={busy} data-testid="info-photo-clear">사진 지우기</button>}
+              {room.photo && <button type="button" className="text-[12px] text-ink-3 underline" onClick={() => run(() => api(`/api/chat/rooms/${room.id}`, { method: 'PATCH', body: { photoKey: null } }), '방 사진을 지웠습니다')} disabled={busy} data-testid="info-photo-clear">사진 지우기</button>}
             </div>
           )}
         </div>
@@ -1450,7 +1450,7 @@ function RoomInfo({ data, onClose, onChanged, onLeft }: { data: RoomData; onClos
                 className={cx('flex items-center justify-center gap-1 rounded-[6px] px-2 py-1.5 text-xs', level === k ? 'bg-white font-semibold text-teal-800 shadow-card' : 'text-ink-2 hover:text-ink')} data-testid={`info-notify-${k}`}><Icon className="size-3.5" />{label}</button>
             ))}
           </div>
-          <p className="mt-1 text-[11px] text-ink-3">{NOTIFY_OPTS.find((o) => o[0] === level)![2]}</p>
+          <p className="mt-1 text-[12px] text-ink-3">{NOTIFY_OPTS.find((o) => o[0] === level)![2]}</p>
         </div>
         <div className="flex flex-wrap gap-1.5">
           <Button size="sm" variant="secondary" onClick={() => run(() => api(`/api/chat/rooms/${room.id}`, { method: 'PATCH', body: { pinned: !row?.pinned } }))} disabled={busy || !row} data-testid="info-pin">{row?.pinned ? <PinOff /> : <Pin />}{row?.pinned ? '목록 고정 해제' : '목록 맨 위 고정'}</Button>
@@ -1479,7 +1479,7 @@ function RoomInfo({ data, onClose, onChanged, onLeft }: { data: RoomData; onClos
             {members.map((m) => (
               <li key={m.id} className="flex items-center gap-2 px-3 py-2">
                 <Avatar id={m.id} name={m.name} size={28} badge={false} />
-                <span className="min-w-0 flex-1 truncate">{m.name}{m.id === user.id && <span className="text-ink-3"> (나)</span>} <RoleBadge role={dir.users.find((x) => x.id === m.id)?.role} guest={dir.users.find((x) => x.id === m.id)?.is_demo} />{m.title && <span className="text-ink-3"> · {m.title}</span>}{m.is_owner && <span className="ml-1 rounded-full bg-amber-100 px-1.5 text-[10px] text-amber-800">방장</span>}</span>
+                <span className="min-w-0 flex-1 truncate">{m.name}{m.id === user.id && <span className="text-ink-3"> (나)</span>} <RoleBadge role={dir.users.find((x) => x.id === m.id)?.role} guest={dir.users.find((x) => x.id === m.id)?.is_demo} />{m.title && <span className="text-ink-3"> · {m.title}</span>}{m.is_owner && <span className="ml-1 rounded-full bg-amber-100 px-1.5 text-[12px] text-amber-800">방장</span>}</span>
                 {m.id !== user.id && <button type="button" className="rounded-input px-1.5 py-0.5 text-xs text-teal-700 hover:bg-teal-50" onClick={() => dmWith(m.id)} aria-label={`${m.name}와 1:1 대화`}>1:1</button>}
                 {isGroup && room.canManage && m.id !== room.ownerId && <button type="button" className="rounded-input p-1 text-ink-3 hover:bg-amber-50 hover:text-amber-700" onClick={() => { if (confirm(`${m.name}님에게 방장을 넘길까요?`)) run(() => api(`/api/chat/rooms/${room.id}`, { method: 'PATCH', body: { ownerId: m.id } }), `${m.name}님이 방장이 되었습니다`); }} aria-label={`${m.name}에게 방장 넘기기`} title="방장 넘기기" data-testid={`info-owner-${m.id}`}><Crown className="size-4" /></button>}
                 {isGroup && room.canManage && m.id !== user.id && <button type="button" className="rounded-input p-1 text-ink-3 hover:bg-red-50 hover:text-red-600" onClick={() => { if (confirm(`${m.name}님을 내보낼까요?`)) run(() => api(`/api/chat/rooms/${room.id}/members`, { method: 'DELETE', body: { userId: m.id } }), `${m.name}님을 내보냈습니다`); }} aria-label={`${m.name} 내보내기`} title="내보내기" data-testid={`info-remove-${m.id}`}><UserMinus className="size-4" /></button>}

@@ -19,7 +19,7 @@ export function LinkedTaskList({ tasks, onUnlink, compact }: { tasks: any[]; onU
         <li key={t.id} className="flex items-center gap-2 px-2.5 py-1.5 text-sm">
           <StatusBadge status={t.status} />
           <Link href={`/tasks/${t.id}`} className={cx('min-w-0 flex-1 truncate hover:underline', t.status === 'done' && 'text-ink-3 line-through')}>{t.title}</Link>
-          {!compact && <span className="hidden rounded bg-slate-100 px-1.5 text-[11px] text-ink-2 sm:inline">{ROLE_LABEL[t.link_role] ?? '연결'}</span>}
+          {!compact && <span className="hidden rounded bg-slate-100 px-1.5 text-[12px] text-ink-2 sm:inline">{ROLE_LABEL[t.link_role] ?? '연결'}</span>}
           <DueChip due={t.due_date} status={t.status} />
           <Avatar id={t.assignee_id} name={t.assignee_name} size={20} />
           {onUnlink && t.link_role === 'link' && (

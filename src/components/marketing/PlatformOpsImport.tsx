@@ -43,8 +43,8 @@ export function PlatformOpsImport() {
                 <td className="p-1 text-ink-3">{r.sample?.join(', ') ?? '—'}{!!r.unmaskedPhones && <span className="ml-1 font-semibold text-amber-700">· 가리지 않은 전화번호 {r.unmaskedPhones}개 → 저장 전 뒤 4자리만 남김</span>}</td></>}
             </tr>))}</tbody></table></div>
       )}
-      {!!data.stored.length && <p className="mt-2 text-[11px] text-ink-3">저장됨: {data.stored.map((s) => `${s.tenant} ${s.key.replace(/^mkt:|:v1$/g, '')} ${s.count}`).join(' · ')}</p>}
-      {!!data.runs.length && <p className="mt-1 text-[11px] text-ink-3">최근 실행: {data.runs.slice(0, 3).map((r) => `${fmtDateTime(r.created_at)} ${r.mode === 'apply' ? '적용' : '미리보기'} ${r.status}${r.error ? `(${r.error})` : ''}`).join(' · ')}</p>}
+      {!!data.stored.length && <p className="mt-2 text-[12px] text-ink-3">저장됨: {data.stored.map((s) => `${s.tenant} ${s.key.replace(/^mkt:|:v1$/g, '')} ${s.count}`).join(' · ')}</p>}
+      {!!data.runs.length && <p className="mt-1 text-[12px] text-ink-3">최근 실행: {data.runs.slice(0, 3).map((r) => `${fmtDateTime(r.created_at)} ${r.mode === 'apply' ? '적용' : '미리보기'} ${r.status}${r.error ? `(${r.error})` : ''}`).join(' · ')}</p>}
     </section>
   );
 }

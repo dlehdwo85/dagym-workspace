@@ -47,14 +47,14 @@ export function DocJobCard({ id, onRefine }: { id: string; onRefine?: (text: str
       <div className="flex items-center gap-2 border-b border-line px-2.5 py-1.5 text-sm">
         <Icon className="size-4 shrink-0 text-brand-600" />
         <span className="min-w-0 flex-1 truncate font-semibold">{job?.title ?? '파일 작업'}</span>
-        {job && <span className="rounded-full bg-slate-100 px-1.5 text-[11px] font-medium text-ink-2">v{job.version}</span>}
-        {job?.pages ? <span className={cx('rounded-full px-1.5 text-[11px] font-medium', job.pages > 1 ? 'bg-amber-50 text-amber-700' : 'bg-green-50 text-green-700')}>{job.pages}쪽</span> : null}
+        {job && <span className="rounded-full bg-slate-100 px-1.5 text-[12px] font-medium text-ink-2">v{job.version}</span>}
+        {job?.pages ? <span className={cx('rounded-full px-1.5 text-[12px] font-medium', job.pages > 1 ? 'bg-amber-50 text-amber-700' : 'bg-green-50 text-green-700')}>{job.pages}쪽</span> : null}
       </div>
       {working ? (
         <p className="flex items-center gap-2 px-2.5 py-3 text-sm text-ink-2" data-testid="doc-job-working"><Loader2 className="size-4 animate-spin" />만드는 중… (1~3분, 미리보기를 확인하며 다듬는 중)</p>
       ) : job.status === 'failed' ? (
         <div className="px-2.5 py-3 text-sm text-red-700">만들지 못했습니다: {job.error ?? '오류'}
-          {job.debug ? <details className="mt-1 text-[11px] text-ink-3" data-testid="doc-job-debug"><summary className="cursor-pointer">진단 기록 (관리자)</summary><pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-1.5">{JSON.stringify(job.debug, null, 1)}</pre></details> : null}</div>
+          {job.debug ? <details className="mt-1 text-[12px] text-ink-3" data-testid="doc-job-debug"><summary className="cursor-pointer">진단 기록 (관리자)</summary><pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-1.5">{JSON.stringify(job.debug, null, 1)}</pre></details> : null}</div>
       ) : (
         <>
           {job.hasPreview && <>
@@ -65,7 +65,7 @@ export function DocJobCard({ id, onRefine }: { id: string; onRefine?: (text: str
             </Modal></>}
           {job.summary && <p className="whitespace-pre-wrap px-2.5 py-2 text-xs text-ink-2">{job.summary}</p>}
           {/* 351차 #939 ③(대표 11/04): '이번 작업 약 n원' 줄 없음 — 양식 채우기·모델 등급만 */}
-          {(job.mode === 'fill' || job.model) && <p className="px-2.5 pb-1.5 text-[11px] text-ink-3" data-testid="doc-job-note">{job.mode === 'fill' ? '양식 채우기' : /haiku/.test(job.model ?? '') ? '가벼운 모델' : '깊은 모델'}</p>}
+          {(job.mode === 'fill' || job.model) && <p className="px-2.5 pb-1.5 text-[12px] text-ink-3" data-testid="doc-job-note">{job.mode === 'fill' ? '양식 채우기' : /haiku/.test(job.model ?? '') ? '가벼운 모델' : '깊은 모델'}</p>}
           <div className="flex flex-wrap gap-1.5 px-2.5 pb-2.5">
             {job.hasFile && <a href={`/api/ai/doc-jobs/${id}/file`} className="inline-flex h-8 items-center gap-1 rounded-input bg-brand-600 px-2.5 text-xs font-semibold text-white hover:bg-brand-700" data-testid="doc-job-download"><Download className="size-3.5" />내려받기</a>}
             {job.hasFile && (job.savedFileId
@@ -76,7 +76,7 @@ export function DocJobCard({ id, onRefine }: { id: string; onRefine?: (text: str
             {onRefine && job.hasFile && <Button size="sm" variant="ghost" onClick={() => onRefine(`「${job.title}」 v${job.version}을 `)} data-testid="doc-job-refine"><PenLine />더 다듬기</Button>}
           </div>
           {versions.length > 1 && (
-            <div className="flex flex-wrap items-center gap-1 border-t border-line px-2.5 py-1.5 text-[11px] text-ink-3" data-testid="doc-job-versions">버전
+            <div className="flex flex-wrap items-center gap-1 border-t border-line px-2.5 py-1.5 text-[12px] text-ink-3" data-testid="doc-job-versions">버전
               {versions.map((v) => <a key={v.id} href={v.status === 'done' ? `/api/ai/doc-jobs/${v.id}/file` : undefined} className={cx('rounded px-1.5 py-0.5', v.id === id ? 'bg-brand-50 font-semibold text-brand-700' : 'hover:bg-slate-100')}>v{v.version}</a>)}
             </div>
           )}

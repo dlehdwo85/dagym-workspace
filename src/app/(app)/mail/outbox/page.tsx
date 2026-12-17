@@ -73,17 +73,17 @@ export default function SentMailPage() {
                   <div className="w-24 shrink-0 text-xs text-ink-2">{r.status === 'scheduled' ? <span className="text-sky-700">예약 {fmtDateTime(r.scheduledAt ?? r.at)}</span> : fmtDateTime(r.at)}</div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5 text-sm">
-                      <span className={cx('rounded px-1.5 text-[11px] font-semibold', st)} data-testid="sent-status-badge">{sl}</span>
+                      <span className={cx('rounded px-1.5 text-[12px] font-semibold', st)} data-testid="sent-status-badge">{sl}</span>
                       <span className="truncate font-medium">{r.subject || r.preview?.slice(0, 40) || '(제목 없음)'}</span>
-                      {r.files > 0 && <span className="inline-flex items-center gap-0.5 text-[11px] text-ink-2" aria-label={`첨부 ${r.files}개`}><Paperclip className="size-3" />{r.files}{r.asLink ? ' 링크' : ''}</span>}
+                      {r.files > 0 && <span className="inline-flex items-center gap-0.5 text-[12px] text-ink-2" aria-label={`첨부 ${r.files}개`}><Paperclip className="size-3" />{r.files}{r.asLink ? ' 링크' : ''}</span>}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-ink-3">
+                    <div className="mt-0.5 flex flex-wrap gap-x-2 text-[12px] text-ink-3">
                       <span data-testid="sent-to-cell">받는 사람 {who(r.to, r.toCount)}</span>
                       <span>{r.kindLabel} · {r.via}</span>
                       {(f.scope === 'all' || !r.mine) && <span>보낸 사람 {r.sender}</span>}
                       {r.task && <span className="text-brand-700">업무: {r.task.title}</span>}
                     </div>
-                    {r.error && <div className="mt-0.5 line-clamp-1 text-[11px] text-red-700">실패: {r.error}</div>}
+                    {r.error && <div className="mt-0.5 line-clamp-1 text-[12px] text-red-700">실패: {r.error}</div>}
                   </div>
                 </button>
               </li>
@@ -110,7 +110,7 @@ function SentDetail({ id, onClose, onChanged }: { id: string; onClose: () => voi
       {x && (
         <div className="space-y-3 text-sm" data-testid="sent-detail">
           <div className="flex flex-wrap items-center gap-2">
-            <span className={cx('rounded px-1.5 text-[11px] font-semibold', st)}>{sl}</span>
+            <span className={cx('rounded px-1.5 text-[12px] font-semibold', st)}>{sl}</span>
             <span className="text-xs text-ink-2">{x.kindLabel} · {x.via} · 보낸 사람 {x.sender}{x.fromName ? ` (${x.fromName})` : ''}</span>
           </div>
           <dl className="grid grid-cols-[5rem_1fr] gap-x-2 gap-y-1 text-xs">

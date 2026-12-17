@@ -49,7 +49,7 @@ export default async function CardPage({ params }: { params: Promise<{ token: st
         {c.email && <a href={`mailto:${c.email}`} className={btn}><Mail className="size-4" />메일</a>}
         <a href={`/api/public/card/${token}/vcf`} className={btn} data-testid="card-vcf"><UserPlus className="size-4" />연락처 저장</a>
       </div>
-      <p className="mt-10 text-center text-[11px] text-ink-3">워크인(업무·일정 관리 서비스)으로 보낸 명함입니다</p>
+      <p className="mt-10 text-center text-[12px] text-ink-3">워크인(업무·일정 관리 서비스)으로 보낸 명함입니다</p>
     </main>
   );
 }

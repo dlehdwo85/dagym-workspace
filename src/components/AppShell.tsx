@@ -65,7 +65,7 @@ const NAV: NavItem[] = [
 const ADMIN_ICON: Record<string, NavItem['icon']> = { '/reports': FileBarChart, '/revenue': BarChart3, '/admin/users': Users, '/contracts': FileSignature, '/agreements': FolderClock, '/admin/ops': Activity, '/admin/audit': ScrollText, '/admin/company': Building2, '/admin/mail': Mail, '/admin/usage': Gauge, '/admin/ai-logs': ScrollText, '/admin/approval-settings': Stamp };
 const ADMIN_MENU: NavItem[] = ADMIN_PAGES.filter((p) => p.sidebar).map((p) => ({ href: p.href, label: p.label, icon: ADMIN_ICON[p.href] ?? Activity }));
 /** #185: 사이드바 소분류 머리 글씨 — 공간 묶음(영업·마케팅)과 공통 묶음(내 일·소통·자료·현장·결재)이 같은 모양 */
-const GROUP_HEAD = 'px-2.5 pb-1 pt-2.5 text-[11px] font-semibold text-slate-400';
+const GROUP_HEAD = 'px-2.5 pb-1 pt-2.5 text-[12px] font-semibold text-slate-500';
 /** V14 7번: 관리 메뉴 ↔ 메뉴 권한 키 (꺼진 메뉴는 숨김) */
 const ADMIN_KEY: Record<string, string> = Object.fromEntries(ADMIN_PAGES.map((p) => [p.href, p.sideGate ?? p.gate ?? p.menu]));
 const SHORTCUTS: [string, string][] = [
@@ -449,9 +449,9 @@ export function AppShell({ session, children }: { session: Sess; children: React
       <Link key={n.href} href={n.href} prefetch={NAV_PREFETCH.has(n.href) ? undefined : false} aria-current={on ? 'page' : undefined} title={collapsed ? `${n.label}${why ? ` — ${why}` : ''}` : why} data-nav-why={why} {...pressHint(why)} style={on && space !== 'work' ? { background: sm.color } : undefined}
         className={cx('group relative flex h-9 items-center gap-2.5 rounded-input px-2.5 text-sm transition-colors', on ? 'bg-brand-600 font-semibold text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-ink', collapsed && 'justify-center px-0')}>
         <NavPending className="inset-x-2 bottom-0.5" />
-        <n.icon className={cx('size-[18px] shrink-0', on ? 'text-white' : 'text-slate-400 group-hover:text-slate-600')} aria-hidden />
+        <n.icon className={cx('size-[18px] shrink-0', on ? 'text-white' : 'text-slate-500 group-hover:text-slate-600')} aria-hidden />
         {!collapsed && <span className="flex-1 truncate">{n.label}</span>}
-        {!!badge && <span aria-hidden={quiet || undefined} data-nav-badge={quiet ? 'area' : undefined} className={cx('rounded-full bg-red-500 text-[10px] font-semibold leading-4 text-white tabular-nums', collapsed ? 'absolute ml-5 -mt-5 px-1' : 'px-1.5')}>{badge > 99 ? '99+' : badge}</span>}
+        {!!badge && <span aria-hidden={quiet || undefined} data-nav-badge={quiet ? 'area' : undefined} className={cx('rounded-full bg-red-500 text-[11px] font-semibold leading-4 text-white tabular-nums', collapsed ? 'absolute ml-5 -mt-5 px-1' : 'px-1.5')}>{badge > 99 ? '99+' : badge}</span>}
         {!badge && dot && <span role="img" aria-label="확인할 것 있음" title="확인할 것이 있습니다" data-nav-dot className={cx('size-2 rounded-full bg-red-500', collapsed && 'absolute ml-5 -mt-5')} />}
       </Link>
     );
@@ -476,10 +476,10 @@ export function AppShell({ session, children }: { session: Sess; children: React
                   <button key={sp} role="tab" aria-selected={on} onClick={() => goSpace(sp)} data-testid={`space-tab-${sp}`} title={`${SPACE_META[sp].label}${spaceText(sp) ? ` · ${spaceText(sp)}` : ''} (Ctrl ${i + 1})`}
                     className={cx('relative flex h-8 items-center justify-center gap-1 rounded-[8px] text-xs font-semibold transition-colors', on ? 'text-white shadow-sm' : 'text-slate-500 hover:text-ink')} style={on ? { background: SPACE_META[sp].color } : undefined}>
                     <SpaceIcon s={sp} />{!collapsed && <span>{SPACE_META[sp].short}</span>}
-                    {!on && spaceBadgeN(sp) > 0 && <SpaceBadge sp={sp} n={spaceBadgeN(sp)} label={`${SPACE_META[sp].short} 메뉴 숫자 합`} className="absolute -right-0.5 -top-1 min-w-[16px] px-1 text-[10px] leading-4" />}
+                    {!on && spaceBadgeN(sp) > 0 && <SpaceBadge sp={sp} n={spaceBadgeN(sp)} label={`${SPACE_META[sp].short} 메뉴 숫자 합`} className="absolute -right-0.5 -top-1 min-w-[16px] px-1 text-[11px] leading-4" />}
                   </button>); })}
               </div>
-              {!collapsed && <div className="truncate px-1 pt-1.5 text-[11px] text-slate-500"><span data-testid="space-current">{sm.label}</span>{session.tenant?.name && session.tenant.name !== '워크인' && <span> · {session.tenant.name}</span>}</div>}
+              {!collapsed && <div className="truncate px-1 pt-1.5 text-[12px] text-slate-500"><span data-testid="space-current">{sm.label}</span>{session.tenant?.name && session.tenant.name !== '워크인' && <span> · {session.tenant.name}</span>}</div>}
             </div>
           ) : spaces.length > 1 ? (
             // V41 공간 카드 → 드롭다운(공간·요약·단축키)
@@ -487,7 +487,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
               <button onClick={() => setSpaceMenu((v) => !v)} aria-haspopup="menu" aria-expanded={spaceMenu} aria-label="공간 전환" data-testid="space-switch"
                 className={cx('flex w-full items-center gap-2.5 rounded-[10px] border p-2 text-left', collapsed && 'justify-center border-transparent p-1')} style={{ background: sm.soft, borderColor: collapsed ? 'transparent' : sm.border }}>
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] text-white" style={{ background: sm.color }}><SpaceIcon s={space} /></span>
-                {!collapsed && <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-sm font-bold text-ink" data-testid="space-current">{sm.label}</span><span className="block truncate text-[11px] text-slate-500">{session.tenant?.name ?? '워크인'}</span></span>}
+                {!collapsed && <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-sm font-bold text-ink" data-testid="space-current">{sm.label}</span><span className="block truncate text-[12px] text-slate-500">{session.tenant?.name ?? '워크인'}</span></span>}
                 {!collapsed && <ChevronsUpDown className="size-4 shrink-0" style={{ color: sm.color }} />}
               </button>
               {spaceMenu && (<>
@@ -497,19 +497,19 @@ export function AppShell({ session, children }: { session: Sess; children: React
                   {spaces.map((sp, i) => (
                     <button key={sp} role="menuitem" onClick={() => goSpace(sp)} data-testid={`space-go-${sp}`} className="flex w-full items-center gap-2.5 rounded-[10px] p-2.5 text-left hover:bg-slate-50" style={sp === space ? { background: SPACE_META[sp].soft } : undefined}>
                       <span className="size-3 shrink-0 rounded-full" style={{ background: SPACE_META[sp].color }} />
-                      <span className="min-w-0 flex-1"><span className={cx('block text-sm', sp === space ? 'font-bold' : 'font-medium')}>{SPACE_META[sp].label}</span>{!!spaceText(sp) && <span className="block truncate text-[11px] text-ink-3" data-testid={`space-text-${sp}`}>{spaceText(sp)}</span>}</span>
+                      <span className="min-w-0 flex-1"><span className={cx('block text-sm', sp === space ? 'font-bold' : 'font-medium')}>{SPACE_META[sp].label}</span>{!!spaceText(sp) && <span className="block truncate text-[12px] text-ink-3" data-testid={`space-text-${sp}`}>{spaceText(sp)}</span>}</span>
                       {sp === space ? <span className="text-xs" style={{ color: SPACE_META[sp].color }}>지금</span> : <Kbd>Ctrl {i + 1}</Kbd>}
                     </button>
                   ))}
                   <div className="my-1 h-px bg-slate-100" />
-                  <p className="px-2 py-1.5 text-[11px] text-ink-3">{admin ? '관리자는 켠 공간을 모두 봅니다 · 공간 켜기와 직원 배정은 관리 › 사용자 › 공간' : '배정된 공간만 보입니다'}</p>
+                  <p className="px-2 py-1.5 text-[12px] text-ink-3">{admin ? '관리자는 켠 공간을 모두 봅니다 · 공간 켜기와 직원 배정은 관리 › 사용자 › 공간' : '배정된 공간만 보입니다'}</p>
                 </div>
               </>)}
             </div>
           ) : (
           <div className={cx('flex h-14 items-center gap-2.5 px-4', collapsed && 'justify-center px-0')}>
             <img src="/icon.svg" alt="" className="size-7" />
-            {!collapsed && <div className="min-w-0 leading-tight"><div className="truncate text-sm font-bold text-ink">워크인</div><div className="truncate text-[11px] text-slate-500">{session.tenant?.name ?? '워크인'}</div></div>}
+            {!collapsed && <div className="min-w-0 leading-tight"><div className="truncate text-sm font-bold text-ink">워크인</div><div className="truncate text-[12px] text-slate-500">{session.tenant?.name ?? '워크인'}</div></div>}
           </div>
           )}
           {locked.length > 0 && ( // #1139(대표 11/24 '영업·마케팅 페이지가 잠겨 보이게, 잠금 표시는 사이드바에서'): 회사가 켜지 않은 공간 = 자물쇠 + 상담 후 사용
@@ -518,24 +518,24 @@ export function AppShell({ session, children }: { session: Sess; children: React
                 <Link key={sp} href={`/spaces/locked?space=${sp}`} prefetch={false} data-testid={`space-locked-${sp}`} title={`${SPACE_META[sp].label} — 상담 후 사용`}
                   className={cx('flex items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-[13px] text-slate-500 hover:bg-slate-50 hover:text-ink', collapsed && 'justify-center px-0')}>
                   <span className="relative flex shrink-0 opacity-60"><SpaceIcon s={sp} />{collapsed && <Lock className="absolute -bottom-1 -right-1.5 size-3 rounded-full bg-white" aria-hidden />}</span>
-                  {!collapsed && <><span className="min-w-0 flex-1 truncate">{SPACE_META[sp].short}</span><span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-slate-400"><Lock className="size-3" aria-hidden />상담 후 사용</span></>}
+                  {!collapsed && <><span className="min-w-0 flex-1 truncate">{SPACE_META[sp].short}</span><span className="inline-flex shrink-0 items-center gap-1 text-[12px] text-slate-500"><Lock className="size-3" aria-hidden />상담 후 사용</span></>}
                 </Link>
               ))}
             </div>
           )}
           <nav className="scrollbar-thin flex-1 space-y-0.5 overflow-y-auto px-2 pb-3" aria-label="주 메뉴" data-menu-restore>
-            {v3 ? <div className={cx('mb-0.5 flex items-center gap-1.5 px-2.5 pb-1 pt-1 text-[11px] font-semibold text-slate-500', collapsed && 'sr-only')} data-testid="nav-space-head"><span className="h-3 w-1 shrink-0 rounded-full" style={{ background: sm.color }} aria-hidden />{sm.short} 메뉴</div>
-              : space !== 'work' && !collapsed && <div className="px-2.5 pb-1 pt-0.5 text-[11px] font-semibold text-slate-400">{sm.short}</div>}
+            {v3 ? <div className={cx('mb-0.5 flex items-center gap-1.5 px-2.5 pb-1 pt-1 text-[12px] font-semibold text-slate-500', collapsed && 'sr-only')} data-testid="nav-space-head"><span className="h-3 w-1 shrink-0 rounded-full" style={{ background: sm.color }} aria-hidden />{sm.short} 메뉴</div>
+              : space !== 'work' && !collapsed && <div className="px-2.5 pb-1 pt-0.5 text-[12px] font-semibold text-slate-500">{sm.short}</div>}
             {(v3 ? (space === 'work' ? [] : spaceNav) : space === 'work' ? nav : [...spaceNav, ...commonNav]).map((n, k) => (
               <div key={n.href}>
                 {/* 로컬 검수 10/19 → #481(대표 10/23): 마케팅 메뉴 묶음 계획·제작·게시·성과·설정 · #185: 영업 묶음 영업·영업 설정 */}
                 {n.more && !spaceNav[k - 1]?.more && !collapsed && <button type="button" onClick={() => setMktMore((v) => { writePref('wos_nav_mkt_more', v ? '0' : '1'); return !v; })} aria-expanded={mktOpen} data-testid="nav-mkt-more"
                   className="mt-1 flex h-8 w-full items-center gap-1.5 rounded-input px-2.5 text-[13px] text-ink-2 hover:bg-slate-100 hover:text-ink">
-                  <ChevronDown className={cx('size-3.5 shrink-0 transition-transform', !mktOpen && '-rotate-90')} aria-hidden /><span className="flex-1 text-left">더 보기 <span className="text-slate-400">{moreItems.length}</span></span>
-                  {!mktOpen && moreBadge > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-[11px] font-semibold text-white" data-testid="nav-mkt-more-badge">{moreBadge}</span>}</button>}
+                  <ChevronDown className={cx('size-3.5 shrink-0 transition-transform', !mktOpen && '-rotate-90')} aria-hidden /><span className="flex-1 text-left">더 보기 <span className="text-slate-500">{moreItems.length}</span></span>
+                  {!mktOpen && moreBadge > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-[12px] font-semibold text-white" data-testid="nav-mkt-more-badge">{moreBadge}</span>}</button>}
                 {n.more && !mktOpen && !collapsed ? null : <>
                 {k < spaceNav.length && n.group && n.group !== spaceNav[k - 1]?.group && <div className={cx(GROUP_HEAD, collapsed && 'sr-only')} data-testid="nav-group">{n.group}</div>}
-                {!v3 && space !== 'work' && k === spaceNav.length && <div className={cx('px-2.5 pb-1 pt-3 text-[11px] font-semibold text-slate-400', collapsed && 'sr-only')} data-testid="nav-common">공통</div>}
+                {!v3 && space !== 'work' && k === spaceNav.length && <div className={cx('px-2.5 pb-1 pt-3 text-[12px] font-semibold text-slate-500', collapsed && 'sr-only')} data-testid="nav-common">공통</div>}
                 {navRow(n)}</>}
                 {/* 즐겨찾는 프로젝트는 "프로젝트" 바로 아래 */}
                 {n.href === '/projects' && !collapsed && favorites.length > 0 && (
@@ -576,11 +576,11 @@ export function AppShell({ session, children }: { session: Sess; children: React
               <div className="pt-3" data-testid="nav-admin">
                 <div className="my-2 border-t border-line" />
                 {!collapsed && <button onClick={() => setAdminOpen((v) => { writePref('wos_nav_admin', v ? '0' : '1'); return !v; })} aria-expanded={adminOpen}
-                  className="flex w-full items-center gap-1 px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:text-slate-700">관리<ChevronDown className={cx('size-3 transition-transform', !adminOpen && '-rotate-90')} />{!adminOpen && adminGroups.reduce((n, g) => n + g.items.reduce((m, x) => m + menuBadge(x.href), 0), 0) > 0 && <span className="ml-auto rounded-full bg-red-500 px-1.5 text-[10px] font-semibold leading-4 text-white tabular-nums" data-testid="nav-admin-badge">{adminGroups.reduce((n, g) => n + g.items.reduce((m, x) => m + menuBadge(x.href), 0), 0)}</span>}</button>}
+                  className="flex w-full items-center gap-1 px-2.5 pb-1 text-[12px] font-semibold uppercase tracking-wide text-slate-500 hover:text-slate-700">관리<ChevronDown className={cx('size-3 transition-transform', !adminOpen && '-rotate-90')} />{!adminOpen && adminGroups.reduce((n, g) => n + g.items.reduce((m, x) => m + menuBadge(x.href), 0), 0) > 0 && <span className="ml-auto rounded-full bg-red-500 px-1.5 text-[11px] font-semibold leading-4 text-white tabular-nums" data-testid="nav-admin-badge">{adminGroups.reduce((n, g) => n + g.items.reduce((m, x) => m + menuBadge(x.href), 0), 0)}</span>}</button>}
                 {/* #185: 관리 소분류(사람·조직 / 계약·매출 / 회사 설정) */}
                 {(adminOpen || collapsed) && adminGroups.map((g) => (
                   <div key={g.key} data-testid="nav-admin-group" data-group={g.key}>
-                    <div className={cx('px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold text-slate-400', collapsed && 'sr-only')}>{g.label}</div>
+                    <div className={cx('px-2.5 pb-0.5 pt-1.5 text-[12px] font-semibold text-slate-500', collapsed && 'sr-only')}>{g.label}</div>
                     {g.items.map((n) => navRow(n))}{/* 대표 12/17: 관리 메뉴도 숫자(계약 관리 = 손쓸 계약 수) */}
                   </div>
                 ))}
@@ -624,7 +624,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
               )}
             </div>
             <Link prefetch={false} href="/notifications" aria-label={`알림${unread ? ` ${unread}건` : ''}`} className="relative inline-flex size-9 items-center justify-center rounded-input text-ink-2 hover:bg-slate-100">
-              <Bell className="size-[18px]" />{unread > 0 && <span className="absolute right-1 top-1 min-w-4 rounded-full bg-red-500 px-1 text-center text-[10px] font-semibold leading-4 text-white">{unread > 99 ? '99+' : unread}</span>}
+              <Bell className="size-[18px]" />{unread > 0 && <span className="absolute right-1 top-1 min-w-4 rounded-full bg-red-500 px-1 text-center text-[11px] font-semibold leading-4 text-white">{unread > 99 ? '99+' : unread}</span>}
             </Link>
             <div className="relative">
               <button onClick={() => setUserMenu((v) => !v)} aria-haspopup="menu" aria-expanded={userMenu} aria-label="내 계정 메뉴" className="flex items-center gap-2 rounded-full p-0.5 pr-2 hover:bg-slate-100">
@@ -671,7 +671,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
                 <button onClick={() => setPalette(true)} className="inline-flex size-11 items-center justify-center rounded-full text-ink-2 active:bg-slate-100" aria-label="검색"><Search className="size-[22px]" /></button>
                 {session.features.ai && <button onClick={() => setAiDock(true)} className="inline-flex size-11 items-center justify-center rounded-full text-ink-2 active:bg-slate-100" aria-label={aiName(space)} data-testid="mobile-ai"><MessageSquareText className="size-[22px]" /></button>}
                 <Link prefetch={false} href="/notifications" className="relative inline-flex size-11 items-center justify-center rounded-full text-ink-2 active:bg-slate-100" aria-label={`알림${unread ? ` ${unread}건` : ''}`} data-testid="mobile-bell">
-                  <Bell className="size-[22px]" />{unread > 0 && <span className="absolute right-1.5 top-1.5 min-w-4 rounded-full bg-red-500 px-1 text-center text-[10px] font-semibold leading-4 text-white">{unread > 99 ? '99+' : unread}</span>}
+                  <Bell className="size-[22px]" />{unread > 0 && <span className="absolute right-1.5 top-1.5 min-w-4 rounded-full bg-red-500 px-1 text-center text-[11px] font-semibold leading-4 text-white">{unread > 99 ? '99+' : unread}</span>}
                 </Link>
                 <button onClick={() => setMore(true)} className="relative inline-flex size-11 items-center justify-center rounded-full active:bg-slate-100" aria-label="프로필·메뉴" data-testid="profile-menu"><Avatar id={session.user.id} name={session.user.name} size={30} /></button>
               </span>
@@ -779,7 +779,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
                   {sp === space && <Check className="size-5" style={{ color: SPACE_META[sp].color }} aria-label="지금 공간" />}
                   {sp !== space && spaceBadgeN(sp) > 0 && <SpaceBadge sp={sp} n={spaceBadgeN(sp)} label={`${SPACE_META[sp].short} 메뉴 숫자 합`} className="min-w-[22px] px-1.5 text-xs leading-[22px]" />}
                 </button>))}</div>
-              <p className="px-2 pt-2 text-[11px] text-ink-3">{admin ? '관리자는 켠 공간을 모두 봅니다' : '배정된 공간만 보입니다'}</p>
+              <p className="px-2 pt-2 text-[12px] text-ink-3">{admin ? '관리자는 켠 공간을 모두 봅니다' : '배정된 공간만 보입니다'}</p>
             </div>
           </div>
         )}
@@ -838,7 +838,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
                     <div className="px-2 text-xs text-ink-3" data-testid="mobile-group-head">{g.label}</div>
                     <div className="mt-1 grid grid-cols-2 gap-1.5">{g.items.map((n) => { const b = n.href === '/messages' ? chatUnread : 0; return (
                       <Link prefetch={false} key={n.href} href={n.href} onClick={() => setMore(false)} className="flex min-h-[44px] items-center gap-2 rounded-xl border border-line px-3 text-sm" style={active(n.href) ? { background: sm.soft, borderColor: sm.color } : undefined}>
-                        <n.icon className="size-4 shrink-0 text-ink-2" aria-hidden /><span className="truncate">{n.label}</span>{!!b && <span className="ml-auto rounded-full bg-red-500 px-1.5 text-[10px] font-semibold leading-4 text-white">{b}</span>}</Link>); })}</div>
+                        <n.icon className="size-4 shrink-0 text-ink-2" aria-hidden /><span className="truncate">{n.label}</span>{!!b && <span className="ml-auto rounded-full bg-red-500 px-1.5 text-[11px] font-semibold leading-4 text-white">{b}</span>}</Link>); })}</div>
                   </div>))}
                 </div>
                 {adminGroups.length > 0 && (
@@ -865,7 +865,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
               <div className="border-t border-line px-1 pb-1 pt-2" data-testid="profile-links">
                 <div className="mt-1 grid grid-cols-2 gap-1.5">{sheetLinks.map((n) => { const b = n.href === '/messages' ? chatUnread : 0; return (
                   <Link prefetch={false} key={n.href} href={n.href} onClick={() => setMore(false)} className="flex min-h-[44px] items-center gap-2 rounded-xl border border-line px-3 text-sm" style={active(n.href) ? { background: sm.soft, borderColor: sm.color } : undefined}>
-                    <n.icon className="size-4 shrink-0 text-ink-2" aria-hidden /><span className="truncate">{n.label}</span>{!!b && <span className="ml-auto rounded-full bg-red-500 px-1.5 text-[10px] font-semibold leading-4 text-white">{b}</span>}</Link>); })}</div>
+                    <n.icon className="size-4 shrink-0 text-ink-2" aria-hidden /><span className="truncate">{n.label}</span>{!!b && <span className="ml-auto rounded-full bg-red-500 px-1.5 text-[11px] font-semibold leading-4 text-white">{b}</span>}</Link>); })}</div>
               </div>
               <div className="my-1 border-t border-line" />
               {(v3 ? [['/help', '도움말·문의', HelpCircle], ...(session.features.googleSync ? [['/settings/google', 'Google Calendar 연동(선택)', CalendarDays]] : []),
@@ -955,7 +955,7 @@ function TabLink({ n, on, badge, quiet, why }: { n: NavItem; on: boolean; badge?
     <Link href={n.href} title={why} data-nav-why={why} {...pressHint(why)} className={cx('relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 py-1.5 text-xs active:bg-slate-100', on ? 'font-bold text-brand-700' : 'font-medium text-ink-2')}>
       <NavPending className="inset-x-4 top-0" />
       <n.icon className="size-6" strokeWidth={on ? 2.4 : 1.8} aria-hidden />{n.label}
-      {!!badge && <span aria-hidden={quiet || undefined} data-nav-badge={quiet ? 'area' : undefined} className="absolute left-1/2 top-1 ml-2 min-w-4 rounded-full bg-red-500 px-1 text-center text-[10px] font-semibold leading-4 text-white">{badge > 99 ? '99+' : badge}</span>}
+      {!!badge && <span aria-hidden={quiet || undefined} data-nav-badge={quiet ? 'area' : undefined} className="absolute left-1/2 top-1 ml-2 min-w-4 rounded-full bg-red-500 px-1 text-center text-[11px] font-semibold leading-4 text-white">{badge > 99 ? '99+' : badge}</span>}
     </Link>
   );
 }

@@ -72,11 +72,11 @@ function LeadFollowUpDialog({ title, brief, onDone }: { title: string; brief: Br
             <Field label="다음 연락일"><input type="date" min={td} className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} aria-label="다음 연락일" data-testid="lead-fu-date" /></Field>
             <Field label="다음 할 일(선택)"><input className={inputCls} value={action} onChange={(e) => setAction(e.target.value)} maxLength={200} placeholder="예: 견적서 보내기" aria-label="다음 할 일" data-testid="lead-fu-action" /></Field>
           </div>
-          <p className="text-[11px] text-ink-3">그날 담당{brief.owner ? `(${brief.owner})` : ''}에게 ‘{brief.name} — {action.trim() || '다음 연락'}’ 업무가 생깁니다.</p>
+          <p className="text-[12px] text-ink-3">그날 담당{brief.owner ? `(${brief.owner})` : ''}에게 ‘{brief.name} — {action.trim() || '다음 연락'}’ 업무가 생깁니다.</p>
         </div> : !brief.canStage ? <p className="rounded-input bg-amber-50 p-2 text-xs text-amber-900" data-testid="lead-fu-no-stage">거래처 종결(단계 바꾸기)은 리드 담당{brief.owner ? `(${brief.owner})` : ''}·관리자만 할 수 있습니다 — 다음 연락일을 골라 주세요.</p>
           : <div className="space-y-2" data-testid="lead-fu-close">
             <div className="flex flex-wrap gap-1.5">{(['계약완료', '보류', '실패'] as const).map((st) => <button key={st} type="button" onClick={() => setClose(st)} className={chip(close === st)} aria-pressed={close === st} data-testid={`lead-fu-close-${st}`}>{st === '계약완료' ? `성사(${ST.name(st)})` : ST.name(st)}</button>)}</div>
-            {close === '계약완료' && <p className="text-[11px] text-ink-3">제안·계약 화면에 계약 기간을 적어 두면 끝나기 120일 전 ‘재계약 준비’ 업무가 자동으로 생깁니다.</p>}
+            {close === '계약완료' && <p className="text-[12px] text-ink-3">제안·계약 화면에 계약 기간을 적어 두면 끝나기 120일 전 ‘재계약 준비’ 업무가 자동으로 생깁니다.</p>}
             {(close === '보류' || close === '실패') && <>
               <div className="flex flex-wrap gap-1.5">{REASONS.map((r) => <button key={r} type="button" onClick={() => setReason(r)} className={chip(reason === r)} data-testid="lead-fu-reason-chip">{r}</button>)}</div>
               <Field label={`${close} 사유(필수)`}><input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} aria-label="사유" data-testid="lead-fu-reason" /></Field>
@@ -84,7 +84,7 @@ function LeadFollowUpDialog({ title, brief, onDone }: { title: string; brief: Br
                 <Field label="다시 볼 날(선택)" className="w-40"><input type="date" min={plus(1)} className={inputCls} value={revisit} onChange={(e) => setRevisit(e.target.value)} aria-label="다시 볼 날" data-testid="lead-fu-revisit" /></Field>
                 {REVISIT_CHIPS.map(([lb, f]) => <button key={lb} type="button" onClick={() => setRevisit(revisit === f() ? '' : f())} className={cx(chip(revisit === f()), 'mb-1')} data-testid="lead-fu-revisit-chip">{lb}</button>)}
               </div>
-              <p className="text-[11px] text-ink-3">다시 볼 날을 고르면 그날 담당자에게 ‘다시 연락(재접촉 검토)’ 업무가 생깁니다. 종결한 거래처는 목록의 ‘종결’ 보기에서 사유와 함께 보입니다.</p>
+              <p className="text-[12px] text-ink-3">다시 볼 날을 고르면 그날 담당자에게 ‘다시 연락(재접촉 검토)’ 업무가 생깁니다. 종결한 거래처는 목록의 ‘종결’ 보기에서 사유와 함께 보입니다.</p>
             </>}
           </div>}
         <div className="flex justify-end gap-2">
@@ -145,7 +145,7 @@ export function StageMoveDialog({ lead, to, onClose, onDone }: { lead: QuickLead
             </div>
           </div>
           : <Field label="메모(선택)"><input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} aria-label="메모" data-testid="lead-move-reason" /></Field>}
-        {to === '계약완료' && <p className="text-[11px] text-ink-3">제안·계약 화면에 계약 기간을 적어 두면 끝나기 120일 전 ‘재계약 준비’ 업무가 자동으로 생깁니다.</p>}
+        {to === '계약완료' && <p className="text-[12px] text-ink-3">제안·계약 화면에 계약 기간을 적어 두면 끝나기 120일 전 ‘재계약 준비’ 업무가 자동으로 생깁니다.</p>}
         {err && <p className="text-xs text-red-600" role="alert">{err}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose} data-testid="lead-move-cancel">취소</Button>
@@ -178,7 +178,7 @@ export function LeadQuickDialog({ mode, lead, onClose, onDone }: { mode: 'next' 
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="연락 종류">{LOG_TYPES.map((x) => <button key={x} type="button" onClick={() => setType(x)} className={chip(type === x)} aria-pressed={type === x} data-testid="lead-log-type">{x}</button>)}</div>
           <div className="flex flex-wrap gap-1.5">{LOG_CHIPS.map((x) => <button key={x} type="button" onClick={() => setContent(x)} className={chip(content === x)} data-testid="lead-log-chip">{x}</button>)}</div>
           <Field label="내용"><input className={inputCls} value={content} onChange={(e) => setContent(e.target.value)} maxLength={500} aria-label="내용" data-testid="lead-log-content" /></Field>
-          <p className="text-[11px] text-ink-3">다음 연락일(선택) — 고르면 리드의 다음 연락일과 영업 업무 마감도 같이 바뀝니다.</p>
+          <p className="text-[12px] text-ink-3">다음 연락일(선택) — 고르면 리드의 다음 연락일과 영업 업무 마감도 같이 바뀝니다.</p>
         </>}
         <NextPick td={td} keep={mode === 'next' ? keep : null} date={date} setDate={setDate} action={action} setAction={setAction} />
         {err && <p className="text-xs text-red-600" role="alert">{err}</p>}
@@ -217,9 +217,9 @@ export function BulkLeadDialog({ mode, ids, stages, onClose, onDone }: { mode: '
             {REVISIT_CHIPS.map(([lb, f]) => <button key={lb} type="button" onClick={() => setRevisit(revisit === f() ? '' : f())} className={cx(chip(revisit === f()), 'mb-1')} data-testid="lead-bulk-revisit-chip">{lb}</button>)}
           </div>
         </div>}
-        {mode === 'stage' && to && !closing && <p className="text-[11px] text-ink-3">다음 연락일(선택) — 비우면 거래처마다 지금 다음 연락일 그대로.</p>}
+        {mode === 'stage' && to && !closing && <p className="text-[12px] text-ink-3">다음 연락일(선택) — 비우면 거래처마다 지금 다음 연락일 그대로.</p>}
         {(mode === 'next' || (to && !closing)) && <NextPick td={td} keep={null} date={date} setDate={setDate} action={action} setAction={setAction} />}
-        <p className="text-[11px] text-ink-3">고른 거래처가 모두 같은 값으로 바뀌고 영업 업무 마감도 맞춰집니다. 내 담당이 아닌 거래처 등 바꿀 수 없는 건은 건너뛰고 이름과 이유를 알려 드립니다.</p>
+        <p className="text-[12px] text-ink-3">고른 거래처가 모두 같은 값으로 바뀌고 영업 업무 마감도 맞춰집니다. 내 담당이 아닌 거래처 등 바꿀 수 없는 건은 건너뛰고 이름과 이유를 알려 드립니다.</p>
         {err && <p className="text-xs text-red-600" role="alert">{err}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose} data-testid="lead-bulk-cancel">취소</Button>

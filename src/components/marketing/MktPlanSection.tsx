@@ -35,7 +35,7 @@ export function MktPlanSection() {
         return (
           <button key={k} type="button" disabled={!(data.canEditPlan ?? data.canEdit)} onClick={() => pick(k, p)} aria-pressed={cur} data-testid={`auto-plan-${k}`}
             className={cx('rounded-input border p-3 text-left text-xs disabled:cursor-default', cur ? 'border-brand-600 bg-brand-50 ring-1 ring-brand-600' : 'border-line hover:bg-slate-50')}>
-            <div className="text-sm font-semibold">{p.label}{cur && <span className="ml-1.5 rounded-full bg-brand-600 px-1.5 py-0.5 align-middle text-[11px] font-semibold text-white">지금 요금제</span>}
+            <div className="text-sm font-semibold">{p.label}{cur && <span className="ml-1.5 rounded-full bg-brand-600 px-1.5 py-0.5 align-middle text-[12px] font-semibold text-white">지금 요금제</span>}
               <span className="ml-1 font-normal text-ink-3">· 가격 {p.price ? `${Number(p.price).toLocaleString('ko-KR')}원/월` : '결정 전'}</span></div>
             <div className="mt-1 text-ink-2">주간 {Object.entries(p.weekly).map(([kk, n]) => `${KIND[kk] ?? kk} ${n}`).join(' · ')}</div>
             <div className="text-ink-2">월 크레딧 {limit} · 생성 영상 {p.videoMonthly}편 · 재생성 {p.regenMonthly}회</div>

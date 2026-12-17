@@ -50,7 +50,7 @@ export function SendContractModal({ preset, onClose, onSent }: { preset?: Contra
             <div key={d.signerId} className="rounded-input border border-line p-2.5" data-testid="contract-delivery" data-role={d.role}>
               <div className="flex flex-wrap items-center gap-2"><b>{ROLE[d.role]} {d.name}</b><span className="text-xs text-ink-3">{d.email ?? '이메일 없음'} · 메일 {d.mail === 'sent' ? '보냄' : d.mail === 'dev' ? '개발 모드(안 보냄)' : d.mail === 'none' ? '없음' : d.mail === 'skipped' ? '시험용 주소라 안 보냄' : '실패'}</span></div>
               <div className="mt-1 grid gap-1 text-xs sm:grid-cols-[auto_1fr_auto] sm:items-center">
-                <span className="text-ink-3">링크</span><input readOnly className={cx(inputCls, 'py-1 font-mono text-[11px]')} value={d.link} onFocus={(e) => e.target.select()} data-testid="contract-link" /><button type="button" onClick={() => copy(d.link)} className="inline-flex items-center gap-1 text-ink-2"><Copy className="size-3.5" />복사</button>
+                <span className="text-ink-3">링크</span><input readOnly className={cx(inputCls, 'py-1 font-mono text-[12px]')} value={d.link} onFocus={(e) => e.target.select()} data-testid="contract-link" /><button type="button" onClick={() => copy(d.link)} className="inline-flex items-center gap-1 text-ink-2"><Copy className="size-3.5" />복사</button>
                 <span className="text-ink-3">접속 코드</span><b className="font-mono text-base tracking-[0.3em]" data-testid="contract-code">{d.code}</b><button type="button" onClick={() => copy(d.code)} className="inline-flex items-center gap-1 text-ink-2"><Copy className="size-3.5" />복사</button>
               </div>
               <div className="mt-1.5 flex flex-wrap gap-2">
@@ -103,7 +103,7 @@ export function SendContractModal({ preset, onClose, onSent }: { preset?: Contra
             <label className="flex items-center gap-1"><input type="radio" checked={codeBy === 'sms'} onChange={() => setCodeBy('sms')} data-testid="contract-code-sms" />문자(내가 넘김 — 권장)</label>
             <label className="flex items-center gap-1"><input type="radio" checked={codeBy === 'mail'} onChange={() => setCodeBy('mail')} data-testid="contract-code-mail" />메일로 함께</label>
           </div>
-          {tpl && <details className="text-xs"><summary className="cursor-pointer text-ink-2">서식 본문 미리 보기</summary><pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-input bg-slate-50 p-2 text-[11px] leading-5">{tpl.body}</pre></details>}
+          {tpl && <details className="text-xs"><summary className="cursor-pointer text-ink-2">서식 본문 미리 보기</summary><pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-input bg-slate-50 p-2 text-[12px] leading-5">{tpl.body}</pre></details>}
           <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>취소</Button><Button onClick={send} disabled={busy || !emp.name.trim() || (!emp.email && !emp.phone)} data-testid="contract-send"><FileSignature />보내기</Button></div>
         </div>
       )}
@@ -139,7 +139,7 @@ export function ContractsTab({ onSend }: { onSend?: () => void }) {
                     <td className="p-2 font-mono text-xs">{c.doc_no}</td>
                     <td className="p-2"><div className="font-medium">{c.title}</div><div className="text-xs text-ink-3">{c.created_by_name}</div></td>
                     <td className="p-2 text-xs" data-testid="contract-progress">{signed}/{(c.signers ?? []).length}</td>
-                    <td className="p-2"><span className={cx('rounded px-1.5 py-0.5 text-[11px] font-semibold', cls)}>{sl}</span></td>
+                    <td className="p-2"><span className={cx('rounded px-1.5 py-0.5 text-[12px] font-semibold', cls)}>{sl}</span></td>
                     <td className="p-2 text-xs">{fmtDateTime(c.created_at)}</td>
                     <td className="p-2 text-right whitespace-nowrap"><Button size="sm" variant="ghost" onClick={() => setOpen(c.id)} data-testid="contract-open">상세</Button>{c.file_id && <a href={`/api/library/${c.file_id}/download`} className="ml-1 text-xs text-brand-700 underline">PDF</a>}</td>
                   </tr>
@@ -170,24 +170,24 @@ function ContractDetail({ id, canEdit, onClose }: { id: string; canEdit: boolean
     <Modal open onClose={onClose} title={c ? `${c.doc_no} · ${c.title}` : '전자계약서'}>
       {!d.data ? <Skeleton rows={5} /> : (
         <div className="space-y-3 text-sm" data-testid="contract-detail">
-          <div className="flex flex-wrap items-center gap-2"><span className={cx('rounded px-1.5 py-0.5 text-[11px] font-semibold', cls)}>{sl}</span><span className="text-xs text-ink-3">보냄 {fmtDateTime(c.created_at)}{c.expires_at ? ` · 기한 ${fmtDateTime(c.expires_at)}` : ''}{c.completed_at ? ` · 완료 ${fmtDateTime(c.completed_at)}` : ''}</span>
+          <div className="flex flex-wrap items-center gap-2"><span className={cx('rounded px-1.5 py-0.5 text-[12px] font-semibold', cls)}>{sl}</span><span className="text-xs text-ink-3">보냄 {fmtDateTime(c.created_at)}{c.expires_at ? ` · 기한 ${fmtDateTime(c.expires_at)}` : ''}{c.completed_at ? ` · 완료 ${fmtDateTime(c.completed_at)}` : ''}</span>
             {c.file_id && <a href={`/api/library/${c.file_id}/download`} className="ml-auto text-xs text-brand-700 underline" data-testid="contract-pdf">완료본 PDF</a>}</div>
           <div><b className="text-xs font-semibold text-ink-2">서명자</b>
             <ul className="mt-1 divide-y divide-line rounded-input border border-line">
               {d.data.signers.map((s) => (
                 <li key={s.id} className="flex flex-wrap items-center gap-2 px-2.5 py-1.5" data-testid="contract-signer" data-status={s.status}>
-                  <span className="w-5 text-center font-mono text-xs">{s.ord}</span><span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px]">{ROLE[s.role]}</span><b>{s.name}</b><span className="text-xs text-ink-3">{s.email}{s.phone ? ` · ${s.phone}` : ''}</span>
+                  <span className="w-5 text-center font-mono text-xs">{s.ord}</span><span className="rounded bg-slate-100 px-1.5 py-0.5 text-[12px]">{ROLE[s.role]}</span><b>{s.name}</b><span className="text-xs text-ink-3">{s.email}{s.phone ? ` · ${s.phone}` : ''}</span>
                   <span className={cx('ml-auto text-xs', s.status === 'signed' ? 'text-emerald-700' : s.status === 'declined' ? 'text-red-700' : s.status === 'locked' ? 'text-red-700' : 'text-ink-2')}>{s.status === 'signed' ? `서명 ${fmtDateTime(s.signed_at)} (${s.sign_method === 'stamp' ? '도장' : '그림'})` : s.status === 'declined' ? `거절: ${s.decline_reason ?? ''}` : s.status === 'locked' ? '코드 5회 오류로 잠김' : s.opened_at ? `열람 ${fmtDateTime(s.opened_at)}` : '아직 안 열어 봄'}</span>
                   {canEdit && s.status !== 'signed' && ['sent', 'partially_signed', 'draft'].includes(c.status) && <Button size="sm" variant="ghost" onClick={() => resend(s.id)} data-testid="contract-resend"><RefreshCw />다시 보내기</Button>}
                 </li>
               ))}
             </ul>
           </div>
-          {delivery && <div className="space-y-1.5 rounded-input bg-amber-50 p-2.5 text-xs" data-testid="contract-redelivery"><b>새 링크·접속 코드(예전 것은 무효)</b>{delivery.map((x) => <div key={x.signerId} className="flex flex-wrap items-center gap-2"><span>{x.name}</span><input readOnly className={cx(inputCls, 'min-w-0 flex-1 py-0.5 font-mono text-[11px]')} value={x.link} onFocus={(e) => e.target.select()} /><b className="font-mono tracking-[0.2em]" data-testid="contract-recode">{x.code}</b><button type="button" className="underline" onClick={() => { navigator.clipboard?.writeText(x.smsText); toast.ok('복사했습니다'); }}>문자 문구 복사</button></div>)}</div>}
+          {delivery && <div className="space-y-1.5 rounded-input bg-amber-50 p-2.5 text-xs" data-testid="contract-redelivery"><b>새 링크·접속 코드(예전 것은 무효)</b>{delivery.map((x) => <div key={x.signerId} className="flex flex-wrap items-center gap-2"><span>{x.name}</span><input readOnly className={cx(inputCls, 'min-w-0 flex-1 py-0.5 font-mono text-[12px]')} value={x.link} onFocus={(e) => e.target.select()} /><b className="font-mono tracking-[0.2em]" data-testid="contract-recode">{x.code}</b><button type="button" className="underline" onClick={() => { navigator.clipboard?.writeText(x.smsText); toast.ok('복사했습니다'); }}>문자 문구 복사</button></div>)}</div>}
           <details><summary className="cursor-pointer text-xs font-semibold text-ink-2">감사 추적 {d.data.events.length}건</summary>
-            <table className="mt-1 w-full text-xs" data-testid="contract-events"><tbody className="divide-y divide-line">{d.data.events.map((e) => <tr key={e.id}><td className="py-1 pr-2 whitespace-nowrap text-ink-3">{fmtDateTime(e.at)}</td><td className="py-1 pr-2 whitespace-nowrap">{e.who ?? '-'}</td><td className="py-1 pr-2 whitespace-nowrap font-medium">{EVENT[e.type] ?? e.type}</td><td className="py-1 pr-2 font-mono text-[11px] text-ink-3">{e.ip ?? ''}</td><td className="truncate py-1 text-[11px] text-ink-3" title={e.user_agent ?? ''}>{deviceLabel(e.user_agent)}</td></tr>)}</tbody></table>
+            <table className="mt-1 w-full text-xs" data-testid="contract-events"><tbody className="divide-y divide-line">{d.data.events.map((e) => <tr key={e.id}><td className="py-1 pr-2 whitespace-nowrap text-ink-3">{fmtDateTime(e.at)}</td><td className="py-1 pr-2 whitespace-nowrap">{e.who ?? '-'}</td><td className="py-1 pr-2 whitespace-nowrap font-medium">{EVENT[e.type] ?? e.type}</td><td className="py-1 pr-2 font-mono text-[12px] text-ink-3">{e.ip ?? ''}</td><td className="truncate py-1 text-[12px] text-ink-3" title={e.user_agent ?? ''}>{deviceLabel(e.user_agent)}</td></tr>)}</tbody></table>
           </details>
-          <details><summary className="cursor-pointer text-xs font-semibold text-ink-2">본문</summary><pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap rounded-input bg-slate-50 p-2 text-[11px] leading-5">{c.body}</pre></details>
+          <details><summary className="cursor-pointer text-xs font-semibold text-ink-2">본문</summary><pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap rounded-input bg-slate-50 p-2 text-[12px] leading-5">{c.body}</pre></details>
           <div className="flex justify-end gap-2">{canEdit && !['completed', 'cancelled'].includes(c.status) && <Button variant="danger" onClick={cancel} data-testid="contract-cancel">취소</Button>}{canDelete && <Button variant="danger" onClick={remove} data-testid="contract-delete">삭제</Button>}<Button variant="secondary" onClick={onClose}>닫기</Button></div>
         </div>
       )}

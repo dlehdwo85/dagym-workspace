@@ -16,7 +16,7 @@ export function RoleBadge({ role, guest, className, size = 'xs' }: { role: Role 
   const r = role as Role;
   const text = guest ? (mode === 'en' ? GUEST_BADGE : '게스트') : mode === 'en' ? ROLE_BADGE_EN[r] : ROLE_LABEL[r];
   if (!text) return null;
-  return <span className={cx('inline-flex shrink-0 items-center rounded-full px-1.5 font-medium leading-4', size === 'xs' ? 'text-[10px]' : 'text-[11px]', COLOR[guest ? 'guest' : r] ?? COLOR.staff, className)} data-testid="role-badge" data-role={guest ? 'guest' : r}>{text}</span>;
+  return <span className={cx('inline-flex shrink-0 items-center rounded-full px-1.5 font-medium leading-4', size === 'xs' ? 'text-[11px]' : 'text-[12px]', COLOR[guest ? 'guest' : r] ?? COLOR.staff, className)} data-testid="role-badge" data-role={guest ? 'guest' : r}>{text}</span>;
 }
 /** 서버·메일 등 React 밖에서 쓸 글자 */
 export const roleBadgeText = (role: Role | string | null | undefined, mode: 'en' | 'ko' | 'off', guest?: boolean | null, ROLE_LABEL: Record<Role, string> = TERMS_BASE.role) => {

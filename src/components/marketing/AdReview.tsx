@@ -88,7 +88,7 @@ export function AdReview() {
       </div>
       <p className="mt-1 text-xs text-ink-2">광고는 바꾸지 않고 제안만 합니다 — [적용]은 사람이 누릅니다. <button type="button" className="text-ink-3 underline" onClick={() => setInfo(!info)} aria-expanded={info} data-testid="review-info">{info ? '접기' : '언제 도나'}</button>
         {info && <span className="block text-ink-3">{data.schedule} · 돈이 늘어나는 바꿈은 대표·관리자만 적용합니다.</span>}</p>
-      <p className="mt-1 text-[11px] text-ink-3" data-testid="review-last">
+      <p className="mt-1 text-[12px] text-ink-3" data-testid="review-last">
         {L ? <>마지막 검수 {fmtDateTime(L.at)} · {L.period === 'week' ? '주간' : '월간'}({L.from}~{L.to}) · 제안 {L.count}개(AI {L.ai} · 규칙 {L.rule}{L.dropped ? ` · 확인에서 뺀 AI 제안 ${L.dropped}` : ''})
           · AI 비용 {krwOf(Number(L.costUsd ?? 0), data.usdKrw)}{L.aiError ? ` · AI 안 씀: ${L.aiError}` : ''}</> : '아직 검수한 적이 없습니다.'}
         {' '}· 이번 달 AI 검수 {data.aiMonth.runs}번 {krwOf(data.aiMonth.usd, data.usdKrw)}{!data.review.aiReview && ' · AI 검수 꺼짐(광고 점검 기준에서 켬)'}
@@ -119,25 +119,25 @@ export function AdReview() {
         {open.length ? <ul className="mt-1 space-y-2" data-testid="review-suggestions">
           {open.map((s) => <li key={s.id} className="rounded-input border border-line p-2 text-xs" data-testid="review-sug">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className={cx('rounded px-1.5 py-0.5 text-[11px] font-medium', s.source === 'ai' ? 'bg-blue-50 text-blue-800' : 'bg-slate-100 text-ink-2')}>{s.source === 'ai' ? 'AI' : '규칙'}</span>
-              <span className="text-[11px] text-ink-3">{CONF[s.confidence]}</span>
-              {s.recalc && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900" data-testid="review-recalc">계획 바뀜 — 다시 계산 필요</span>}
-              {s.need_check && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">{s.evidence?.[0]?.includes('이 제안은 반대 방향') ? '확인 필요(사람이 정한 값과 반대)' : '확인 필요(추적 덜 됨)'}</span>}
-              {s.money_up && !s.options && <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-800">돈 늘어남 · 관리자</span>}
-              {s.status === 'held' && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-ink-2">보류 중</span>}
+              <span className={cx('rounded px-1.5 py-0.5 text-[12px] font-medium', s.source === 'ai' ? 'bg-blue-50 text-blue-800' : 'bg-slate-100 text-ink-2')}>{s.source === 'ai' ? 'AI' : '규칙'}</span>
+              <span className="text-[12px] text-ink-3">{CONF[s.confidence]}</span>
+              {s.recalc && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[12px] font-medium text-amber-900" data-testid="review-recalc">계획 바뀜 — 다시 계산 필요</span>}
+              {s.need_check && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[12px] font-medium text-amber-800">{s.evidence?.[0]?.includes('이 제안은 반대 방향') ? '확인 필요(사람이 정한 값과 반대)' : '확인 필요(추적 덜 됨)'}</span>}
+              {s.money_up && !s.options && <span className="rounded bg-red-50 px-1.5 py-0.5 text-[12px] font-medium text-red-800">돈 늘어남 · 관리자</span>}
+              {s.status === 'held' && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[12px] text-ink-2">보류 중</span>}
               <span className="font-medium">{s.title}</span>
             </div>
             {s.reason && <p className="mt-1 text-ink-2">{s.reason}</p>}
             {s.evidence?.length > 0 && <ul className="mt-0.5 list-disc pl-4 text-ink-3">{s.evidence.map((e, i) => <li key={i}>{e}</li>)}</ul>}
             {s.expected && <p className="mt-0.5 text-ink-3">기대: {s.expected}</p>}
-            {s.options ? <fieldset className="mt-1.5 rounded-input border border-line p-1.5" data-testid="review-options"><legend className="px-1 text-[11px] text-ink-2">하나를 골라 [적용] · 그대로 두려면 [보류]</legend>
+            {s.options ? <fieldset className="mt-1.5 rounded-input border border-line p-1.5" data-testid="review-options"><legend className="px-1 text-[12px] text-ink-2">하나를 골라 [적용] · 그대로 두려면 [보류]</legend>
               {s.options.map((o, i) => <label key={o.key + i} className="flex cursor-pointer items-start gap-1.5 rounded px-1 py-1 hover:bg-slate-50" data-testid="review-option">
                 <input type="radio" className="mt-0.5" name={`opt-${s.id}`} checked={(pick[s.id] ?? 0) === i} onChange={() => { setPick({ ...pick, [s.id]: i }); setEdit({ ...edit, [s.id]: '' }); }} disabled={!data.canDecide} />
                 <span className="min-w-0"><span className="font-medium">{o.label}</span>
-                  {o.moneyUp && <span className="ml-1 rounded bg-red-50 px-1 py-0.5 text-[11px] font-medium text-red-800">돈 늘어남 · 관리자</span>}
+                  {o.moneyUp && <span className="ml-1 rounded bg-red-50 px-1 py-0.5 text-[12px] font-medium text-red-800">돈 늘어남 · 관리자</span>}
                   <span className="block break-words text-ink-2">{o.detail}</span>
                   {o.note && <span className="block text-ink-3">{o.note}</span>}
-                  {!o.applyable && !s.recalc && <span className="block text-[11px] text-ink-3">{s.plan_id ? '이 캠페인에서는 워크인으로 바꿀 수 없음 — 네이버 광고 화면에서' : '워크인에 연결 안 됨 — 먼저 가져오기'}</span>}</span>
+                  {!o.applyable && !s.recalc && <span className="block text-[12px] text-ink-3">{s.plan_id ? '이 캠페인에서는 워크인으로 바꿀 수 없음 — 네이버 광고 화면에서' : '워크인에 연결 안 됨 — 먼저 가져오기'}</span>}</span>
               </label>)}
             </fieldset>
             : s.proposed_value != null && !s.manual && <p className="mt-0.5">{s.current_value != null ? `${valueOf(s, s.current_value)} → ` : ''}<b>{valueOf(s, s.proposed_value)}</b></p>}
@@ -145,8 +145,8 @@ export function AdReview() {
               {(() => { const o = s.options?.[pick[s.id] ?? 0]; const ok = o ? o.applyable && valueEditable(o) : ['budget', 'group_bid', 'brand_plan'].includes(s.target) && s.applyable; const ph = o ? o.proposed : s.proposed_value;
                 return ok && <input className={cx(inputCls, 'h-7 !w-28 text-xs')} inputMode="numeric" placeholder={ph != null ? num(ph) : '금액'} value={edit[s.id] ?? ''} onChange={(e) => setEdit({ ...edit, [s.id]: e.target.value })} aria-label="적용할 값(원)" />; })()}
               {(s.options ? s.options[pick[s.id] ?? 0]?.applyable : s.applyable) ? <Button size="sm" onClick={() => decide(s, 'apply')} disabled={!!busy} data-testid="review-apply">{s.manual ? '확인함' : '적용'}</Button>
-                : s.recalc ? <span className="text-[11px] text-amber-900">월 계획이 바뀌어 적용할 수 없음 — [지금 검수]로 다시 계산</span>
-                : s.options ? <span className="text-[11px] text-ink-3">고른 항목은 여기서 바꿀 수 없음</span> : <span className="text-[11px] text-ink-3">{s.plan_id ? '이 캠페인에서는 워크인으로 바꿀 수 없음 — 네이버 광고 화면에서' : s.campaign_id ? '워크인에 연결 안 됨 — 먼저 가져오기' : ''}</span>}
+                : s.recalc ? <span className="text-[12px] text-amber-900">월 계획이 바뀌어 적용할 수 없음 — [지금 검수]로 다시 계산</span>
+                : s.options ? <span className="text-[12px] text-ink-3">고른 항목은 여기서 바꿀 수 없음</span> : <span className="text-[12px] text-ink-3">{s.plan_id ? '이 캠페인에서는 워크인으로 바꿀 수 없음 — 네이버 광고 화면에서' : s.campaign_id ? '워크인에 연결 안 됨 — 먼저 가져오기' : ''}</span>}
               {s.status !== 'held' && <Button size="sm" variant="secondary" onClick={() => decide(s, 'hold')} disabled={!!busy} data-testid="review-hold">보류</Button>}
               {reject?.id === s.id ? <span className="flex items-center gap-1"><input className={cx(inputCls, 'h-7 !w-48 max-w-full text-xs')} value={reject.reason} onChange={(e) => setReject({ id: s.id, reason: e.target.value })} placeholder="거절 사유(다음 검수에 참고)" aria-label="거절 사유" autoFocus />
                 <Button size="sm" variant="danger" onClick={() => decide(s, 'reject', reject.reason.trim())} disabled={!!busy || reject.reason.trim().length < 2} data-testid="review-reject-ok">거절</Button><Button size="sm" variant="ghost" onClick={() => setReject(null)}>취소</Button></span>
@@ -154,8 +154,8 @@ export function AdReview() {
             </div>}
           </li>)}
         </ul> : <p className="mt-1 text-xs text-ink-3">열린 제안이 없습니다{data.canEdit ? ' — [지금 주간 검수]로 만들 수 있습니다' : ''}.</p>}
-        {closed.length > 0 && <div className="mt-2"><button className="text-[11px] text-ink-2 underline" onClick={() => setDone(!done)}>처리한 제안 {closed.length}개 {done ? '접기' : '보기'}</button>
-          {done && <ul className="mt-1 space-y-1" data-testid="review-closed">{closed.map((s) => <li key={s.id} className="text-[11px]">
+        {closed.length > 0 && <div className="mt-2"><button className="text-[12px] text-ink-2 underline" onClick={() => setDone(!done)}>처리한 제안 {closed.length}개 {done ? '접기' : '보기'}</button>
+          {done && <ul className="mt-1 space-y-1" data-testid="review-closed">{closed.map((s) => <li key={s.id} className="text-[12px]">
             <span className={cx('mr-1 rounded px-1 py-0.5', s.status === 'applied' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-ink-2')}>{s.status === 'applied' ? (s.manual ? '확인함' : '적용') : '거절'}</span>
             {s.title}{s.decided_by_name ? ` · ${s.decided_by_name}` : ''}{s.decided_at ? ` · ${fmtDateTime(s.decided_at)}` : ''}{s.reject_reason ? ` · 사유: ${s.reject_reason}` : ''}
             {s.status === 'applied' && !s.manual && <span className="text-ink-3"> · {s.result?.summary ? `14일 결과: ${s.result.summary}` : '14일 뒤 결과를 붙입니다'}</span>}</li>)}</ul>}</div>}
@@ -165,7 +165,7 @@ export function AdReview() {
         {more ? '표·바뀐 기록 접기' : `사업·캠페인 ${period === 'week' ? '주별' : '월별'} 표와 설정값 바뀐 기록 보기${data.changes.length ? ` (바뀜 ${data.changes.length}건)` : ''}`}</button></div>
       {more && <>
       {data.brands.length > 0 && <div className="mt-3 overflow-x-auto"><h3 className="text-xs font-semibold">사업별 {period === 'week' ? '주별' : '월별'} 추적</h3>
-        <table className="mt-1 w-full min-w-[640px] text-[11px]" data-testid="review-brands">
+        <table className="mt-1 w-full min-w-[640px] text-[12px]" data-testid="review-brands">
           <thead><tr className="text-left text-ink-3"><th className="min-w-[7rem] py-1 pr-2 font-medium">사업</th>{W.map((w) => <th key={w.key} className="whitespace-nowrap py-1 pr-2 text-right font-medium">{w.label}{w.partial ? '(진행 중)' : ''}</th>)}</tr></thead>
           <tbody>{data.brands.map((b) => <tr key={b.brandId ?? 'none'} className="border-t border-line align-top">
             <td className="py-1 pr-2"><div className="font-medium">{b.name}</div>{b.plan ? <div className="text-ink-3">월 계획 {won(b.plan)}</div> : null}</td>
@@ -174,8 +174,8 @@ export function AdReview() {
           </tr>)}</tbody></table></div>}
 
       {data.campaigns.length > 0 && <div className="mt-3 overflow-x-auto"><h3 className="text-xs font-semibold">캠페인별 {period === 'week' ? '주별' : '월별'} 비용과 그 기간 끝 설정값</h3>
-        {data.settingsFrom && data.campaigns.some((c) => c.read && c.cells.some((x) => !x.read)) && <p className="mt-0.5 text-[11px] text-ink-3" data-testid="review-settings-from">설정값은 {md(data.settingsFrom)}부터 기록 — 그 전 기간은 비워 둡니다.</p>}
-        <table className="mt-1 w-full min-w-[720px] text-[11px]" data-testid="review-campaigns">
+        {data.settingsFrom && data.campaigns.some((c) => c.read && c.cells.some((x) => !x.read)) && <p className="mt-0.5 text-[12px] text-ink-3" data-testid="review-settings-from">설정값은 {md(data.settingsFrom)}부터 기록 — 그 전 기간은 비워 둡니다.</p>}
+        <table className="mt-1 w-full min-w-[720px] text-[12px]" data-testid="review-campaigns">
           <thead><tr className="text-left text-ink-3"><th className="min-w-[9rem] py-1 pr-2 font-medium">캠페인</th>{W.map((w) => <th key={w.key} className="whitespace-nowrap py-1 pr-2 text-right font-medium">{w.label}</th>)}</tr></thead>
           <tbody>{data.campaigns.map((c) => <tr key={`${c.accountId}:${c.campaignId}`} className="border-t border-line align-top">
             <td className="py-1 pr-2"><div className="font-medium">{c.name || c.campaignId}</div>
@@ -190,10 +190,10 @@ export function AdReview() {
           </tr>)}</tbody></table></div>}
 
       <div className="mt-3"><h3 className="text-xs font-semibold">설정값 바뀐 기록</h3>
-        {data.changes.length ? <ul className="mt-1 space-y-0.5 text-[11px]" data-testid="review-changes">{data.changes.slice(0, 30).map((x) => <li key={x.id}>
+        {data.changes.length ? <ul className="mt-1 space-y-0.5 text-[12px]" data-testid="review-changes">{data.changes.slice(0, 30).map((x) => <li key={x.id}>
           <span className="text-ink-3">{x.day.slice(5).replace('-', '/')}</span> {LEVEL[x.level] ?? x.level} <b>{x.level === 'keyword' ? x.item_name : x.level === 'adgroup' ? `${x.campaign_name} › ${x.adgroup_name}` : x.level === 'brand_plan' ? x.item_name : x.level === 'company_cap' ? '' : x.campaign_name}</b> {diff(x.prev, x.vals)}
           <span className="text-ink-3"> · {BY[x.changed_by] ?? x.changed_by}{x.actor_name ? `(${x.actor_name})` : ''}{x.pre ? ' (설정값 기록 전)' : ''}</span></li>)}</ul>
-          : <p className="mt-1 text-[11px] text-ink-3">이 기간 바뀐 설정값이 없습니다(처음 본 값은 기록만 하고 여기에 보이지 않습니다).</p>}
+          : <p className="mt-1 text-[12px] text-ink-3">이 기간 바뀐 설정값이 없습니다(처음 본 값은 기록만 하고 여기에 보이지 않습니다).</p>}
       </div>
       </>}
     </section>

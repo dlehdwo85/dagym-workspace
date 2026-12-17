@@ -25,7 +25,7 @@ export type MonthFlowView = { months: string[]; rows: { key: string; label: stri
 export type Mark = { final: boolean; text: string };
 export function ClientMark({ mark }: { mark?: Mark }) {
   const m = mark ?? { final: false, text: '초안 — 고객사 제출 금지' };
-  return <span className={`ml-2 inline-block rounded border px-1.5 py-0.5 align-middle text-[11px] font-semibold ${m.final ? 'border-teal-700 text-teal-800' : 'border-amber-500 text-amber-700'}`} data-testid="branch-client-mark">{m.text}</span>;
+  return <span className={`ml-2 inline-block rounded border px-1.5 py-0.5 align-middle text-[12px] font-semibold ${m.final ? 'border-teal-700 text-teal-800' : 'border-amber-500 text-amber-700'}`} data-testid="branch-client-mark">{m.text}</span>;
 }
 const STATE_TONE2: Record<string, string> = { '완료': 'text-emerald-700', '진행 중': 'text-sky-700', '확인 필요': 'text-amber-700' };
 /** #1116 최근 6개월 흐름(표 + 작은 막대) — 막대는 그 줄의 가장 큰 값 기준 */
@@ -39,7 +39,7 @@ export function FlowSection({ flow }: { flow: MonthFlowView }) {
           <tr key={r.key} data-testid={`branch-flow-${r.key}`}><td className={`${td} whitespace-nowrap`}>{r.label}</td>{r.vals.map((v, k) => (
             <td key={k} className={`${td} text-right tabular-nums`}>{v === null ? '-' : v.toLocaleString('ko-KR')}
               {v !== null && max > 0 && <div className="mt-0.5 h-1 rounded-sm bg-teal-700" style={{ width: `${Math.max(4, Math.round((v / max) * 100))}%`, marginLeft: 'auto', printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' }} />}</td>))}</tr>); })}</tbody></table>
-      {flow.notes.map((n) => <p key={n} className="mt-1 text-[11px] text-slate-500">{n}</p>)}
+      {flow.notes.map((n) => <p key={n} className="mt-1 text-[12px] text-slate-500">{n}</p>)}
     </section>
   );
 }
@@ -94,7 +94,7 @@ export function MembersSection({ m, title = true, sel }: { m: MembersBody; title
               <tr key={x.label} className={[x.drop && 'text-red-700', x.total && 'font-semibold'].filter(Boolean).join(' ') || undefined}><td className={td}>{x.label}</td><td className={td}>{x.prev === null ? '-' : num(x.prev, x.money)}</td><td className={td}>{num(x.cur, x.money)}</td>
                 <td className={td}>{signed(x.diff, x.money)}</td><td className={td}>{rateText(x.rate)}{x.drop ? ' (30% 넘게 줄어듦)' : ''}</td></tr>))}</tbody></table>
           {tb.folded && tb.folded.length > 0 && <details className="mt-1 text-[12px] text-slate-600"><summary className="cursor-pointer">활성 0인 강좌 {tb.folded.length}개</summary>{tb.folded.join(' · ')}</details>}
-          {tb.notes.map((n) => <p key={n} className="mt-1 text-[11px] text-slate-500">{n}</p>)}
+          {tb.notes.map((n) => <p key={n} className="mt-1 text-[12px] text-slate-500">{n}</p>)}
         </div>))}
     </section>
   );
@@ -143,7 +143,7 @@ export function MonthlyView({ unit, start, end, author, reportDay, body, mark }:
           <tbody>{body.usage.map((x, k) => { const d = delta(x.prev, x.cur); return <tr key={k}><td className={td}>{x.item}</td><td className={td}>{x.prev || '-'}</td><td className={td}>{x.cur || '-'}</td><td className={td}>{x.diff || d.diff || '-'}</td><td className={td}>{x.rate || d.rate || '-'}</td></tr>; })}
             <tr className="font-semibold"><td className={td}>{tot.item || '전 시설 합계'}</td><td className={td}>{tot.prev || '-'}</td><td className={td}>{tot.cur || '-'}</td><td className={td}>{tot.diff || td2.diff || '-'}</td><td className={td}>{tot.rate || td2.rate || '-'}</td></tr></tbody></table>
           : <p className="text-slate-500" data-testid="branch-usage-empty">{file ? `하이링크 이용현황 첨부: ${file.name} — 표를 읽지 못해 원본을 첨부했습니다` : '하이링크 이용현황 미첨부 — 월간 화면에서 하이링크 이용현황(PDF·엑셀)을 올려 주세요'}</p>}
-        <p className="mt-1 text-[11px] text-slate-500">{file ? `출처: 하이링크 이용현황(${file.name})${file.parsed ? '' : ' — 원본 첨부'}` : body.usage.length ? '직접 입력한 값' : ''}</p>
+        <p className="mt-1 text-[12px] text-slate-500">{file ? `출처: 하이링크 이용현황(${file.name})${file.parsed ? '' : ' — 원본 첨부'}` : body.usage.length ? '직접 입력한 값' : ''}</p>
       </section>
       {body.flow && <FlowSection flow={body.flow} />}
       {body.members && <MembersSection m={body.members} />}

@@ -46,7 +46,7 @@ export function AwardStats({ onOpen }: { onOpen: (id: string) => void }) {
             <li key={x.key} className={cx('rounded-card border bg-white text-sm', x.ours ? 'border-blue-300 bg-blue-50/40' : 'border-line')} data-testid="award-row" data-ours={x.ours || undefined}>
               <button type="button" onClick={() => setOpenKey(on ? null : x.key)} className="block w-full px-3 py-2 text-left" aria-expanded={on}>
                 <span className="flex min-w-0 items-center gap-2"><span className="w-5 shrink-0 text-right text-xs text-ink-3">{x.rank}</span>
-                  <b className="min-w-0 truncate">{x.name}</b>{x.ours && <span className="shrink-0 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white" data-testid="award-ours">우리 회사</span>}
+                  <b className="min-w-0 truncate">{x.name}</b>{x.ours && <span className="shrink-0 rounded-full bg-blue-600 px-1.5 py-0.5 text-[12px] font-semibold text-white" data-testid="award-ours">우리 회사</span>}
                   <span className="ml-auto shrink-0 text-xs font-semibold" style={{ color: C }}>낙찰 {x.wins}건</span>{on ? <ChevronUp className="size-4 shrink-0 text-ink-3" aria-hidden /> : <ChevronDown className="size-4 shrink-0 text-ink-3" aria-hidden />}</span>
                 <span className="mt-1 ml-7 block h-1 rounded-full bg-slate-100" aria-hidden><span className="block h-full rounded-full" style={{ width: `${Math.round((x.wins / max) * 100)}%`, background: C }} /></span>
                 <span className="mt-1 ml-7 block text-xs text-ink-2" data-testid="award-row-meta">{[won(x.amount) && `낙찰금액 합 ${won(x.amount)}`, x.rate != null && `평균 낙찰률 ${x.rate}%`, x.bidders != null && `평균 참가 ${x.bidders}곳`, x.regions.length ? x.regions.join('·') : null, md(x.last) && `최근 ${md(x.last)}`].filter(Boolean).join(' · ') || '금액·낙찰률 정보 없음'}</span>
@@ -57,9 +57,9 @@ export function AwardStats({ onOpen }: { onOpen: (id: string) => void }) {
                   {r.url && <a href={r.url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-ink-3 hover:text-ink" aria-label="원문 보기"><ExternalLink className="size-3.5" /></a>}</li>))}
                 {x.wins > x.recent.length && <li className="text-ink-3">그 밖 {x.wins - x.recent.length}건</li>}</ul>}
             </li>); })}</ol>}
-        {data.me && <p className="text-[11px] text-ink-3" data-testid="award-me">우리 회사로 보는 기준: {data.me.names.length ? data.me.names.join(' · ') : '이름 없음'}{data.me.biz ? ` · 사업자번호 ${data.me.biz}개` : ''}
+        {data.me && <p className="text-[12px] text-ink-3" data-testid="award-me">우리 회사로 보는 기준: {data.me.names.length ? data.me.names.join(' · ') : '이름 없음'}{data.me.biz ? ` · 사업자번호 ${data.me.biz}개` : ''}
           {data.me.noBiz.length > 0 && <span className="text-amber-700"> — {data.me.noBiz.map((n) => `'${n}'`).join(' · ')} 회사 정보에 사업자번호가 없어 이름으로만 찾습니다(관리 › 회사 정보·디자인에 넣으면 같은 이름의 다른 회사와 구분)</span>}</p>}
-        <p className="text-[11px] text-ink-3">맞춤 조건(관심 검색어·제외어·지역 등)에 맞는 공고의 결과만 셉니다(우리 회사 낙찰은 모두) · 업체는 법인 표시(㈜·주식회사 등)를 빼고 같은 이름끼리 묶습니다 · 낙찰률·참가 수·금액은 원천에 있을 때만</p>
+        <p className="text-[12px] text-ink-3">맞춤 조건(관심 검색어·제외어·지역 등)에 맞는 공고의 결과만 셉니다(우리 회사 낙찰은 모두) · 업체는 법인 표시(㈜·주식회사 등)를 빼고 같은 이름끼리 묶습니다 · 낙찰률·참가 수·금액은 원천에 있을 때만</p>
       </>}
     </div>
   );

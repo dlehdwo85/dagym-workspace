@@ -59,7 +59,7 @@ function StepChips({ steps, who }: { steps: Step[]; who: (s: Step) => string }) 
       {steps.map((s, i) => (
         <li key={i} className="flex items-center gap-1">
           <span className={cx('rounded-md px-2 py-0.5 font-medium', s.when ? 'border border-dashed border-amber-300 bg-white text-amber-800' : 'bg-amber-50 text-amber-800')} title={who(s)}>
-            {i + 1}차 {s.label}{s.when && <span className="ml-1 text-[11px] font-normal text-ink-3">({whenText(s.when)})</span>}
+            {i + 1}차 {s.label}{s.when && <span className="ml-1 text-[12px] font-normal text-ink-3">({whenText(s.when)})</span>}
           </span>
           {i < steps.length - 1 && <ChevronRight className="size-3.5 text-ink-3" />}
         </li>
@@ -164,7 +164,7 @@ function StepRow({ s, i, total, users, set, move, remove }: { s: EStep; i: numbe
     <li ref={setNodeRef} style={{ transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined, transition }}
       className={cx('rounded-input border border-line bg-white p-2', isDragging && 'relative z-10 shadow-pop ring-2 ring-accent-500/40')} data-testid="step-row">
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" {...attributes} {...listeners} className="cursor-grab touch-none rounded p-0.5 text-slate-400 hover:text-slate-600" aria-label={`${n} 단계 끌어서 순서 바꾸기`}><GripVertical className="size-4" /></button>
+        <button type="button" {...attributes} {...listeners} className="cursor-grab touch-none rounded p-0.5 text-slate-500 hover:text-slate-600" aria-label={`${n} 단계 끌어서 순서 바꾸기`}><GripVertical className="size-4" /></button>
         <span className="flex h-6 min-w-9 items-center justify-center rounded-full bg-amber-100 px-1.5 text-xs font-bold text-amber-800" data-testid="step-order">{n}</span>
         <input className={inputCls + ' h-9 !w-32'} value={s.label} onChange={(e) => set({ label: e.target.value })} placeholder="단계 이름" aria-label={`${n} 이름`} />
         <select className={inputCls + ' h-9 !w-28'} value={s.type} onChange={(e) => setType(e.target.value as EStep['type'])} aria-label={`${n} 결재자 방식`}>

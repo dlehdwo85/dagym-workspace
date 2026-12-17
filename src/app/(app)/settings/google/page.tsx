@@ -120,7 +120,7 @@ export default function GoogleSettings() {
           <li key={g.id} className={cx(g.status === 'error' && 'text-red-700', g.status === 'conflict' && 'text-amber-700')}>
             {fmtDateTime(g.created_at)} · {g.direction}/{g.action} · {g.status} {g.detail?.error ?? ''}{g.detail?.pulled ? ` 가져옴 ${g.detail.pulled.created + g.detail.pulled.updated + g.detail.pulled.deleted}건, 보냄 ${g.detail.pushed.inserted + g.detail.pushed.patched + g.detail.pushed.deleted}건` : ''}{g.detail?.winner ? ` 충돌→${g.detail.winner === 'google' ? 'Google' : '회사'} 우선` : ''}
           </li>))}
-          {!d.logs.length && <li className="text-slate-400">기록 없음</li>}
+          {!d.logs.length && <li className="text-slate-500">기록 없음</li>}
         </ul>
       </section>
       </>}

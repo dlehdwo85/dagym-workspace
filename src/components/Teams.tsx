@@ -100,11 +100,11 @@ export function TeamsTab() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="size-3 shrink-0 rounded-full" style={{ background: t.color }} />
                 <Link href={`/teams/${t.id}`} className="min-w-0 flex-1 font-semibold hover:underline" data-testid="team-title">{t.parent_path ? <span className="hidden font-normal text-ink-2 sm:inline">{t.parent_path} › </span> : null}{t.name}
-                  <span className={cx('ml-1.5 inline-block whitespace-nowrap rounded px-1 text-[11px] font-normal', KIND_CHIP[t.kind] ?? KIND_CHIP.dept)} data-testid="team-kind">{KIND_LABEL[t.kind] ?? '부서'}</span>
-                  {t.group && <span className="ml-1 inline-block whitespace-nowrap rounded bg-slate-100 px-1 text-[11px] font-normal text-ink-2" title="부서는 묶음만: 부서장만 두고 업무는 아래 팀에" data-testid="team-group">묶음</span>}
-                  {t.isolated && <span className="ml-1 inline-block whitespace-nowrap rounded bg-amber-50 px-1 text-[11px] font-normal text-amber-800" title="구성원은 자기 팀과 배정된 것만 봅니다">격리</span>}
-                  {!lead && <span className="ml-1 inline-block whitespace-nowrap rounded bg-red-50 px-1 text-[11px] font-normal text-red-700" title={`${LEAD_TITLE[t.kind] ?? '장'}을 정해 주세요`} data-testid="team-no-lead">{LEAD_TITLE[t.kind] ?? '장'} 없음</span>}
-                  {warn && <span className="ml-1 inline-block whitespace-nowrap rounded bg-amber-50 px-1 text-[11px] font-normal text-amber-800" title={warn} data-testid="team-name-kind">이름·종류 확인</span>}</Link>
+                  <span className={cx('ml-1.5 inline-block whitespace-nowrap rounded px-1 text-[12px] font-normal', KIND_CHIP[t.kind] ?? KIND_CHIP.dept)} data-testid="team-kind">{KIND_LABEL[t.kind] ?? '부서'}</span>
+                  {t.group && <span className="ml-1 inline-block whitespace-nowrap rounded bg-slate-100 px-1 text-[12px] font-normal text-ink-2" title="부서는 묶음만: 부서장만 두고 업무는 아래 팀에" data-testid="team-group">묶음</span>}
+                  {t.isolated && <span className="ml-1 inline-block whitespace-nowrap rounded bg-amber-50 px-1 text-[12px] font-normal text-amber-800" title="구성원은 자기 팀과 배정된 것만 봅니다">격리</span>}
+                  {!lead && <span className="ml-1 inline-block whitespace-nowrap rounded bg-red-50 px-1 text-[12px] font-normal text-red-700" title={`${LEAD_TITLE[t.kind] ?? '장'}을 정해 주세요`} data-testid="team-no-lead">{LEAD_TITLE[t.kind] ?? '장'} 없음</span>}
+                  {warn && <span className="ml-1 inline-block whitespace-nowrap rounded bg-amber-50 px-1 text-[12px] font-normal text-amber-800" title={warn} data-testid="team-name-kind">이름·종류 확인</span>}</Link>
                 {t.room_id && <Link href={`/messages?room=${t.room_id}`} className="text-ink-3 hover:text-ink" aria-label={`${t.name} 대화방`}><MessageCircle className="size-4" /></Link>}
                 {canEdit && <Button size="sm" variant="ghost" onClick={() => { setQ(''); setEdit({ id: t.id, name: t.name, color: t.color, parentId: t.parent_id, kind: t.kind, isolated: t.isolated, defaultSpaces: t.default_spaces ?? ['work'], members: t.members.map((m) => ({ userId: m.id, lead: m.lead })), adoptTopLevel: true }); }}>편집</Button>}
                 {canEdit && <Button size="sm" variant="ghost" onClick={() => archive(t)}>보관</Button>}
@@ -112,7 +112,7 @@ export function TeamsTab() {
               </div>
               <ul className="mt-2 flex flex-wrap gap-1.5 text-xs">
                 {t.members.map((m) => <li key={m.id} className={cx('inline-flex items-center gap-1 rounded-full px-2 py-0.5', m.lead ? 'bg-amber-50 text-amber-800' : 'bg-slate-100 text-ink-2')} title={m.primary ? '주 소속' : '겸직'} data-testid={m.lead ? 'team-lead-chip' : undefined}>
-                  {m.lead && <><Crown className="size-3" /><span className="font-medium">{LEAD_TITLE[t.kind] ?? '장'}</span></>}{m.name}{m.title ? ` · ${m.title}` : ''}{m.primary === false && <span className="text-[10px] text-ink-3">겸직</span>}</li>)}
+                  {m.lead && <><Crown className="size-3" /><span className="font-medium">{LEAD_TITLE[t.kind] ?? '장'}</span></>}{m.name}{m.title ? ` · ${m.title}` : ''}{m.primary === false && <span className="text-[12px] text-ink-3">겸직</span>}</li>)}
               </ul>
             </li>
           );
@@ -160,7 +160,7 @@ export function TeamsTab() {
                     return (
                       <label key={k} className={cx('flex cursor-pointer items-start gap-2 rounded-input border px-2.5 py-2 text-sm', edit.kind === k ? 'border-brand-600 bg-brand-50' : 'border-line bg-white', taken && 'cursor-not-allowed opacity-50')}>
                         <input type="radio" name="kind" className="mt-1" checked={edit.kind === k} disabled={taken} onChange={() => pickKind(k)} data-testid={`team-kind-${k}`} />
-                        <span><b className="font-semibold">{KIND_LABEL[k]}</b>{taken && <span className="ml-1 text-[11px] text-ink-3">(이미 {hq!.name})</span>}<span className="block text-xs text-ink-3">{KIND_HINT[k]}</span></span>
+                        <span><b className="font-semibold">{KIND_LABEL[k]}</b>{taken && <span className="ml-1 text-[12px] text-ink-3">(이미 {hq!.name})</span>}<span className="block text-xs text-ink-3">{KIND_HINT[k]}</span></span>
                       </label>
                     );
                   })}
@@ -184,11 +184,11 @@ export function TeamsTab() {
               {/* #216(대표 12/05): 팀 기본 공간 = 이 단위 사람이 실제로 쓰는 공간(사람별 예외는 사람 설정 ④). 영업·마케팅을 주고 빼는 것은 대표·관리자만(서버도 검사) */}
               <fieldset data-testid="team-spaces"><legend className="mb-1 text-xs font-medium text-ink-2">기본 공간 <span className="font-normal text-ink-3">— 이 {KIND_LABEL[edit.kind]} 사람은 이 공간을 씁니다(한 사람만 다르게: 사람 설정 ④)</span></legend>
                 <div className="flex gap-3 text-sm">{([['work', '업무'], ['sales', '영업'], ['marketing', '마케팅']] as const).map(([k, l]) => <label key={k} className={cx('flex items-center gap-1.5', k !== 'work' && !isAdminRole(user.role) && 'opacity-60')}><input type="checkbox" checked={k === 'work' || edit.defaultSpaces.includes(k)} disabled={k === 'work' || !isAdminRole(user.role)} onChange={(e) => setEdit({ ...edit, defaultSpaces: e.target.checked ? [...edit.defaultSpaces, k] : edit.defaultSpaces.filter((x) => x !== k) })} data-testid={`team-space-${k}`} />{l}</label>)}</div>
-                {!isAdminRole(user.role) && <p className="mt-1 text-[11px] text-ink-3">영업·마케팅 공간은 대표·관리자만 바꿉니다.</p>}</fieldset>
+                {!isAdminRole(user.role) && <p className="mt-1 text-[12px] text-ink-3">영업·마케팅 공간은 대표·관리자만 바꿉니다.</p>}</fieldset>
               {/* #216 2단계: 이 팀 사람의 메뉴 권한 = 권한 묶음(대표만 바꿈, 바꾸기 전 '바뀌는 사람 n명' 미리 보기). 새 단위는 저장한 뒤 붙입니다 */}
               {edit.id && <fieldset data-testid="team-perm"><legend className="mb-1 text-xs font-medium text-ink-2">권한 묶음 <span className="font-normal text-ink-3">— 이 {KIND_LABEL[edit.kind]} 사람의 메뉴 권한(한 사람만 다르게: 사람 설정 ⑤)</span></legend>
                 {user.role === 'owner' ? <TeamBundlePick teamId={edit.id} owner />
-                  : <p className="text-sm" data-testid="team-perm-ro">{all.find((t) => t.id === edit.id)?.bundle_name ?? '역할 기본(묶음 없음)'} <span className="text-[11px] text-ink-3">· 권한 묶음은 대표가 정합니다</span></p>}
+                  : <p className="text-sm" data-testid="team-perm-ro">{all.find((t) => t.id === edit.id)?.bundle_name ?? '역할 기본(묶음 없음)'} <span className="text-[12px] text-ink-3">· 권한 묶음은 대표가 정합니다</span></p>}
               </fieldset>}
               <div className="flex gap-1.5">{COLORS.map((c) => <button key={c} type="button" onClick={() => setEdit({ ...edit, color: c })} aria-label={`색 ${c}`} className={cx('size-7 rounded-full ring-offset-2', edit.color === c && 'ring-2 ring-ink')} style={{ background: c }} />)}</div>
               <input className={cx(inputCls, 'h-9')} placeholder="이름·직책으로 찾기" value={q} onChange={(e) => setQ(e.target.value)} aria-label="팀원 찾기" />
@@ -215,5 +215,5 @@ export function TeamsTab() {
 /** 사용자 목록 등 '장' 표시: 왕관 + 장 이름(대표·사업부장·부서장·팀장) — #681 */
 export function LeadChip({ kind, className }: { kind: string | null | undefined; className?: string }) {
   const title = kind && kind in LEAD_TITLE ? LEAD_TITLE[kind as OrgKind] : '장';
-  return <span className={cx('inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-1.5 text-[10px] font-medium text-amber-800', className)} data-testid="lead-chip"><Crown className="size-2.5" aria-hidden />{title}</span>;
+  return <span className={cx('inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-1.5 text-[12px] font-medium text-amber-800', className)} data-testid="lead-chip"><Crown className="size-2.5" aria-hidden />{title}</span>;
 }

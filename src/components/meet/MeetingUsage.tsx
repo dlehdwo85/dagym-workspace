@@ -29,7 +29,7 @@ export function MeetingUsageCard() {
       <h2 className="flex items-center gap-1.5 text-sm font-semibold"><Video className="size-4 shrink-0 text-ink-2" aria-hidden />이번 달 화상회의 사용</h2>
       <p className="mt-1 text-lg font-bold tabular-nums" data-testid="meeting-usage-minutes">{n(data.minutes)}분 <span className="text-sm font-normal text-ink-3">· {fmtMinutes(data.minutes)} · 참가 {n(data.sessions)}회</span></p>
       <p className="mt-0.5 text-xs text-ink-2" data-testid="meeting-usage-prev">{versus(data.minutes, data.prevMinutes)}{data.liveNow ? ` · 지금 ${data.liveNow}명이 회의 중` : ''}</p>
-      <p className="mt-2 text-[11px] leading-snug text-ink-3">회의에 들어온 사람마다 머문 시간을 더한 값입니다(사람·분). 3명이 20분 회의하면 60분입니다. 손님도 함께 셉니다.</p>
+      <p className="mt-2 text-[12px] leading-snug text-ink-3">회의에 들어온 사람마다 머문 시간을 더한 값입니다(사람·분). 3명이 20분 회의하면 60분입니다. 손님도 함께 셉니다.</p>
     </section>
   );
 }
@@ -73,7 +73,7 @@ export function PlatformMeetingUsage() {
         <Field label="포함 시간(분)" className="w-36"><input className={inputCls} inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value)} aria-label="화상회의 포함 시간(분)" data-testid="platform-meeting-minutes" /></Field>
         <Field label="포함 전송량(GB)" className="w-36"><input className={inputCls} inputMode="decimal" value={gb} onChange={(e) => setGb(e.target.value)} aria-label="화상회의 포함 전송량(GB)" data-testid="platform-meeting-gb" /></Field>
         <Button onClick={save} data-testid="platform-meeting-save">저장</Button>
-        <span className="min-w-0 basis-full text-[11px] text-ink-3">{data.included.custom ? '운영자가 넣은 값입니다.' : '기본값입니다(영상 서버 무료 요금제 포함량).'} 요금제를 바꾸면 여기 숫자도 맞춰 주세요. 이 화면에서 결제나 요금제 변경은 일어나지 않습니다.</span>
+        <span className="min-w-0 basis-full text-[12px] text-ink-3">{data.included.custom ? '운영자가 넣은 값입니다.' : '기본값입니다(영상 서버 무료 요금제 포함량).'} 요금제를 바꾸면 여기 숫자도 맞춰 주세요. 이 화면에서 결제나 요금제 변경은 일어나지 않습니다.</span>
       </div>
       {data.tenants.length ? (
         <div className="mt-3 overflow-x-auto">

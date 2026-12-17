@@ -22,7 +22,7 @@ export function PlatformQualityRules() {
   return (
     <section className="rounded-card border border-line bg-white p-3 shadow-card" data-testid="platform-quality-rules">
       <h2 className="text-sm font-semibold">글 품질 규칙 <span className="ml-1 text-xs font-normal text-ink-3">AI 원고·자막·광고 문구 검사 숫자{data.updatedAt ? ` · 마지막 저장 ${fmtDateTime(data.updatedAt)}` : ' · 지금은 기본값'}</span></h2>
-      <p className="mt-0.5 text-[11px] text-ink-3">훅 점수는 나쁜 훅을 거르는 데만 씁니다(통과한 훅끼리는 실제 성과로). 사람다움 점수가 기준 아래면 승인함에 &lsquo;다듬기 필요&rsquo;가 붙습니다. 채널 숫자는 플랫폼 정책이 바뀌면 여기서 고칩니다.</p>
+      <p className="mt-0.5 text-[12px] text-ink-3">훅 점수는 나쁜 훅을 거르는 데만 씁니다(통과한 훅끼리는 실제 성과로). 사람다움 점수가 기준 아래면 승인함에 &lsquo;다듬기 필요&rsquo;가 붙습니다. 채널 숫자는 플랫폼 정책이 바뀌면 여기서 고칩니다.</p>
       <form onSubmit={save} className="mt-2 space-y-2">
         {Object.entries(data.sections).map(([s, title]) => (
           <fieldset key={s} className="rounded-input border border-line px-2.5 pb-2 pt-1" data-testid={`qr-sec-${s}`}>

@@ -31,12 +31,12 @@ export default function NoticesPage() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                     {n.pinned && <Pin className="size-3.5 text-brand-600" aria-label="상단 고정" />}
-                    {n.important && <span className="rounded bg-red-100 px-1.5 text-[11px] font-semibold text-red-700">중요</span>}
+                    {n.important && <span className="rounded bg-red-100 px-1.5 text-[12px] font-semibold text-red-700">중요</span>}
                     <span className="truncate">{n.title}</span>
-                    {!n.published && <span className="rounded bg-slate-100 px-1.5 text-[11px] text-ink-2">예약 {fmtDateTime(n.publish_at)}</span>}
+                    {!n.published && <span className="rounded bg-slate-100 px-1.5 text-[12px] text-ink-2">예약 {fmtDateTime(n.publish_at)}</span>}
                   </div>
                   <div className="line-clamp-2 text-xs text-ink-2">{n.body}</div>
-                  <div className="mt-0.5 text-[11px] text-ink-3">{n.created_by_name} · {fmtDateTime(n.publish_at)} · 대상 {AUD[n.audience.type]}{n.file_ids.length ? ` · 첨부 ${n.file_ids.length}` : ''}</div>
+                  <div className="mt-0.5 text-[12px] text-ink-3">{n.created_by_name} · {fmtDateTime(n.publish_at)} · 대상 {AUD[n.audience.type]}{n.file_ids.length ? ` · 첨부 ${n.file_ids.length}` : ''}</div>
                 </div>
               </Link>
             </li>

@@ -37,7 +37,7 @@ export default function QuotesPage() {
                 <FileText className="size-5 shrink-0 text-emerald-600" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 text-sm font-medium"><span className="truncate">{q.to_name}</span><span className="text-xs font-normal text-ink-3">{q.quote_no}</span>
-                    <span className={cx('rounded px-1.5 text-[11px] font-semibold', q.status === 'sent' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-ink-2')}>{q.status === 'sent' ? `보냄 · ${VIA[q.sent_via ?? ''] ?? q.sent_via}` : '초안'}</span></div>
+                    <span className={cx('rounded px-1.5 text-[12px] font-semibold', q.status === 'sent' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-ink-2')}>{q.status === 'sent' ? `보냄 · ${VIA[q.sent_via ?? ''] ?? q.sent_via}` : '초안'}</span></div>
                   <div className="truncate text-xs text-ink-3">{q.company_name} · 유효 {q.valid_until} · {q.created_by_name} · {fmtDateTime(q.created_at)}{q.task_title && ` · 업무: ${q.task_title}`}</div>
                 </div>
                 <div className="text-right text-sm font-semibold tabular-nums">{won(q.total)}원</div>
@@ -74,13 +74,13 @@ function NewQuote({ companies, templates, onClose, onMade }: { companies: { key:
         <div className="space-y-3" data-testid="quote-form">
           <div className="grid gap-2 sm:grid-cols-2">
             <Field label="공급자(우리 회사)"><select className={inputCls} value={company} onChange={(e) => setCompany(e.target.value)} aria-label="공급자">{companies.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}</select>
-              {templates.filter((t) => t.company === company).length > 0 && <p className="mt-0.5 text-[11px] text-ink-3">양식: {templates.filter((t) => t.company === company).find((t) => t.isDefault)?.name ?? templates.filter((t) => t.company === company)[0].name}</p>}</Field>
+              {templates.filter((t) => t.company === company).length > 0 && <p className="mt-0.5 text-[12px] text-ink-3">양식: {templates.filter((t) => t.company === company).find((t) => t.isDefault)?.name ?? templates.filter((t) => t.company === company)[0].name}</p>}</Field>
             <Field label="받는 곳"><input className={inputCls} value={to.name} onChange={(e) => setTo({ ...to, name: e.target.value })} placeholder="회사·고객 이름" aria-label="받는 곳" data-testid="quote-to" /></Field>
             <Field label="담당자(선택)"><input className={inputCls} value={to.contact} onChange={(e) => setTo({ ...to, contact: e.target.value })} aria-label="담당자" /></Field>
             <div className="grid grid-cols-2 gap-2"><Field label="전화(선택)"><input className={inputCls} value={to.phone} onChange={(e) => setTo({ ...to, phone: e.target.value })} aria-label="전화" /></Field><Field label="이메일(선택)"><input className={inputCls} value={to.email} onChange={(e) => setTo({ ...to, email: e.target.value })} aria-label="이메일" /></Field></div>
           </div>
           <div>
-            <div className="mb-1 grid grid-cols-[1fr_90px_60px_110px_28px] gap-1 text-[11px] text-ink-3 sm:grid-cols-[1fr_120px_70px_130px_28px]"><span>품목</span><span>규격</span><span>수량</span><span>단가(원)</span><span /></div>
+            <div className="mb-1 grid grid-cols-[1fr_90px_60px_110px_28px] gap-1 text-[12px] text-ink-3 sm:grid-cols-[1fr_120px_70px_130px_28px]"><span>품목</span><span>규격</span><span>수량</span><span>단가(원)</span><span /></div>
             {items.map((it, i) => (
               <div key={i} className="mb-1 grid grid-cols-[1fr_90px_60px_110px_28px] gap-1 sm:grid-cols-[1fr_120px_70px_130px_28px]" data-testid="quote-item">
                 <input className={cx(inputCls, 'py-1')} value={it.name} onChange={(e) => set(i, 'name', e.target.value)} aria-label={`품목 ${i + 1}`} />
