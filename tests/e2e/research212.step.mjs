@@ -30,7 +30,8 @@ export async function research212({ owner, ctx, sql, BASE, SHOTS }) {
   assert.equal(await trow.getByTestId('row-sales-ref').count(), 0, '380차 #1017: 업무 줄에 출처 칩 없음(상세에 있음)');
   // 줄을 누르면 오른쪽 상세 — '후속조사' 칸에 '후속조사 중 · 담당 · 마감' 칩
   const det = owner.getByTestId('hub-detail'); const chip = det.getByTestId('hub-research-chip');
-  const openRow = async (nm) => { await owner.goto(`${BASE}/s/sales/hub?tab=facilities&q=E2E212`); await owner.getByTestId('sales-hub-item').filter({ hasText: nm }).click(); await det.waitFor(); };
+  const openRow = async (nm) => { const u = `${BASE}/s/sales/hub?tab=facilities&q=E2E212`; await owner.goto(u).catch(async (e) => { if (!/ERR_ABORTED/.test(String(e))) throw e; await owner.waitForTimeout(300); await owner.goto(u); }); // 12/17: 폭을 바꾼 직후 상세가 주소(?id)를 고치며 이동이 끊길 수 있음 → 한 번 더
+    await owner.getByTestId('sales-hub-item').filter({ hasText: nm }).click(); await det.waitFor(); };
   await openRow('E2E212 광교 단지'); await chip.waitFor();
   assert.match(await chip.innerText(), /^후속조사 중 · 담당 .+ · \d+\/\d+까지$/);
   assert.equal(await det.getByTestId('research-handoff').count(), 0, '후속조사 중이면 [후속조사 넘기기] 없음');
