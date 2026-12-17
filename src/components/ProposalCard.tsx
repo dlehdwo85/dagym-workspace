@@ -62,14 +62,14 @@ function SmsDraft({ p, sms, onDecided }: { p: ProposalLike; sms: NonNullable<Pro
       <div className="flex items-center gap-1 text-xs font-semibold text-sky-700"><MessageSquare className="size-3.5" />문자 시안 — AI 는 초안만, 보내기는 내 휴대폰 문자앱에서</div>
       {sms.taskTitle && <div className="text-xs text-ink-3">업무: {sms.taskTitle}</div>}
       {done ? <div className="mt-1 text-sm">{body}</div> : <>
-        <label className="mt-1 block text-[11px] text-ink-3">받는 번호(쉼표로 여러 명)
+        <label className="mt-1 block text-[12px] text-ink-3">받는 번호(쉼표로 여러 명)
           <SuggestInput className="mt-0.5 py-1 text-sm" value={to} onChange={setTo} kind="phone" multi placeholder="010-0000-0000 · 이름을 치면 회사 연락처에서" disabled={cancelled} ariaLabel="문자 받는 번호" testId="ai-sms-to" /></label>
-        <label className="mt-1 block text-[11px] text-ink-3">내용 <span className={cx('tabular-nums', bytes > 90 ? 'text-amber-700' : '')}>{bytes}바이트{bytes > 90 ? ' · 장문(LMS)' : ''}</span>
+        <label className="mt-1 block text-[12px] text-ink-3">내용 <span className={cx('tabular-nums', bytes > 90 ? 'text-amber-700' : '')}>{bytes}바이트{bytes > 90 ? ' · 장문(LMS)' : ''}</span>
           <textarea className={cx(inputCls, 'mt-0.5 min-h-20 py-1 text-sm')} value={body} onChange={(e) => setBody(e.target.value)} disabled={cancelled} aria-label="문자 내용" data-testid="ai-sms-body" /></label>
         {!cancelled && <div className="mt-1"><SmsCardToggle c={card} testId="ai-sms-card" /></div>}
       </>}
       {!!p.preview?.warnings?.length && <ul className="mt-1 rounded bg-amber-50 p-1.5 text-xs text-amber-800">{p.preview.warnings.map((w, k) => <li key={k}>⚠ {w}</li>)}</ul>}
-      <p className="mt-1 text-[11px] text-ink-3">내 휴대폰 번호로 발송됩니다. [보냈어요]를 눌러야 업무·고객 기록에 남습니다.</p>
+      <p className="mt-1 text-[12px] text-ink-3">내 휴대폰 번호로 발송됩니다. [보냈어요]를 눌러야 업무·고객 기록에 남습니다.</p>
       {done ? <div className="mt-1 text-xs text-green-700">✓ 보낸 기록 남김 {p.link && <Link href={p.link} className="underline">열기</Link>}</div>
         : cancelled ? <div className="mt-1 text-xs text-ink-3">보내지 않음</div>
         : opened ? (
@@ -103,7 +103,7 @@ function QuoteDraft({ p, q, onDecided }: { p: ProposalLike; q: QuotePreview; onD
       <div className="mt-1 text-right text-xs text-ink-2">공급가액 {won(q.supply)} · 부가세 {won(q.vat)} · <b className="text-sm text-ink">합계 {won(q.total)}원</b> (VAT 포함) · 유효 {q.validUntil}</div>
       {q.overflow && <div className="mt-1 rounded bg-red-50 p-1.5 text-xs text-red-700" data-testid="ai-quote-overflow">⚠ 1페이지 초과 — 품목을 묶어 주세요 (A4 한 장 고정, 2페이지로 넘기지 않습니다)</div>}
       {!!p.preview?.warnings?.length && <ul className="mt-1 rounded bg-amber-50 p-1.5 text-xs text-amber-800">{p.preview.warnings.map((w, k) => <li key={k}>⚠ {w}</li>)}</ul>}
-      <p className="mt-1 text-[11px] text-ink-3">금액은 서버가 다시 계산했습니다. [견적서 만들기]를 누르면 PDF 가 자료실 &ldquo;견적서&rdquo; 폴더에 저장되고(업무가 있으면 첨부) 견적서 화면에서 공유·메일·문자로 보냅니다.</p>
+      <p className="mt-1 text-[12px] text-ink-3">금액은 서버가 다시 계산했습니다. [견적서 만들기]를 누르면 PDF 가 자료실 &ldquo;견적서&rdquo; 폴더에 저장되고(업무가 있으면 첨부) 견적서 화면에서 공유·메일·문자로 보냅니다.</p>
       {done ? <div className="mt-1 text-xs text-green-700">✓ 견적서 만들었습니다 {p.link && <Link href={p.link} className="font-semibold underline" data-testid="ai-quote-open">열기 · 보내기</Link>}</div>
         : cancelled ? <div className="mt-1 text-xs text-ink-3">취소함</div> : (
           <div className="mt-1.5 flex flex-wrap gap-1.5">

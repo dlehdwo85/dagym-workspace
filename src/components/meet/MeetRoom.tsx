@@ -178,7 +178,7 @@ export function MeetRoom({ code }: { code: string }) {
             : <Field label="이름" hint="회의 참가자에게 보이는 이름입니다"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoComplete="name" placeholder="예: 홍길동" data-testid="meet-name" /></Field>}
           {pub.locked && <p className="text-xs text-red-700">회의가 잠겨 있어 지금은 들어갈 수 없습니다.</p>}
           <Button type="submit" className="w-full" disabled={busy || pub.locked || (!pub.staff && !name.trim())} data-testid="meet-join">{busy ? <Loader2 className="animate-spin" /> : <ShieldCheck />}{pub.staff ? '참가' : '참가 요청'}</Button>
-          {!pub.staff && <p className="text-[11px] text-ink-3">손님은 주최자가 허락하면 들어갑니다{pub.staffFirst ? ' · 주최 측 직원이 들어와 있어야 시작합니다' : ''}.</p>}
+          {!pub.staff && <p className="text-[12px] text-ink-3">손님은 주최자가 허락하면 들어갑니다{pub.staffFirst ? ' · 주최 측 직원이 들어와 있어야 시작합니다' : ''}.</p>}
         </form>
       </div>
     </Shell>

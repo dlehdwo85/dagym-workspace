@@ -32,9 +32,9 @@ export function TeamPicker({ teamIds, primaryTeamId, onChange, testid = 'invite-
                 <input type="checkbox" checked={on} onChange={(e) => toggle(t.id, e.target.checked)} data-testid={testid} aria-label={`${t.path} 소속`} />
                 <span className="size-2 shrink-0 rounded-full" style={{ background: t.color }} aria-hidden />
                 <span className="truncate">{t.name}</span>
-                <span className="shrink-0 text-[11px] text-ink-3">{kindLabel(t.kind)}{t.isolated ? ' · 격리' : ''}</span>
+                <span className="shrink-0 text-[12px] text-ink-3">{kindLabel(t.kind)}{t.isolated ? ' · 격리' : ''}</span>
               </label>
-              {on && <label className={cx('flex shrink-0 items-center gap-1 text-[11px]', primaryTeamId === t.id ? 'text-brand-700' : 'text-ink-3')}>
+              {on && <label className={cx('flex shrink-0 items-center gap-1 text-[12px]', primaryTeamId === t.id ? 'text-brand-700' : 'text-ink-3')}>
                 <input type="radio" name={`${testid}-primary`} checked={primaryTeamId === t.id} onChange={() => emit(teamIds, t.id)} data-testid={`team-primary-${t.id}`} aria-label={`${t.path} 주 소속`} />주 소속</label>}
             </div>
           );

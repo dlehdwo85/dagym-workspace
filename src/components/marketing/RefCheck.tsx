@@ -74,7 +74,7 @@ export function RefCheck() {
                     <tr key={r.id} className="border-b border-line/60 align-top" data-testid="refcheck-row" data-id={r.id}>
                       <td className="max-w-[220px] py-1.5 pr-2">
                         <Link href={`/s/marketing/approvals?c=${r.id}`} className="line-clamp-2 font-medium text-ink hover:underline">{r.title}</Link>
-                        <div className="text-[11px] text-ink-3">{[r.brand, KIND[r.kind ?? ''] ?? r.kind, STATUS[r.status] ?? r.status, r.scheduledAt ? new Date(r.scheduledAt).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' }) : ''].filter(Boolean).join(' · ')}</div>
+                        <div className="text-[12px] text-ink-3">{[r.brand, KIND[r.kind ?? ''] ?? r.kind, STATUS[r.status] ?? r.status, r.scheduledAt ? new Date(r.scheduledAt).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' }) : ''].filter(Boolean).join(' · ')}</div>
                       </td>
                       {COLS.map(([k]) => {
                         const it = r.items.find((i) => i.key === k) ?? (k === 'cover' ? r.items.find((i) => i.key === 'video') : undefined);
@@ -83,7 +83,7 @@ export function RefCheck() {
                             {!it ? <span className="text-ink-3">—</span>
                               : it.ok === null ? <Minus className="mx-auto size-4 text-ink-3" aria-label="대조 안 함" />
                                 : it.ok ? <Check className="mx-auto size-4 text-green-600" aria-label="통과" /> : <X className="mx-auto size-4 text-red-600" aria-label="미통과" />}
-                            {it && it.ok !== true && <div className="mx-auto mt-0.5 max-w-[110px] text-[11px] leading-tight text-ink-3">{it.detail}</div>}
+                            {it && it.ok !== true && <div className="mx-auto mt-0.5 max-w-[110px] text-[12px] leading-tight text-ink-3">{it.detail}</div>}
                           </td>
                         );
                       })}

@@ -52,14 +52,14 @@ export default function ContactsPage() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium">{c.name}{c.title && <span className="ml-1 text-xs font-normal text-ink-2">{c.title}</span>}{c.organization && <span className="ml-1 text-xs font-normal text-ink-3">· {c.organization}</span>}</div>
                   <div className="flex flex-wrap gap-x-3 text-xs text-ink-2">{c.phone && <span className="inline-flex items-center gap-1"><Phone className="size-3" />{c.phone}</span>}{c.email && <span className="inline-flex items-center gap-1"><Mail className="size-3" />{c.email}</span>}</div>
-                  <div className="text-[11px] text-ink-3">{SOURCE[c.source] ?? c.source}{c.owner_name && ` · 담당 ${c.owner_name}`}{c.task_count > 0 && ` · 업무 ${c.task_count}`}{c.last_contact_at && ` · 마지막 연락 ${fmtDateTime(c.last_contact_at)}`}{c.tags.length > 0 && ` · ${c.tags.map((t) => `#${t}`).join(' ')}`}</div>
+                  <div className="text-[12px] text-ink-3">{SOURCE[c.source] ?? c.source}{c.owner_name && ` · 담당 ${c.owner_name}`}{c.task_count > 0 && ` · 업무 ${c.task_count}`}{c.last_contact_at && ` · 마지막 연락 ${fmtDateTime(c.last_contact_at)}`}{c.tags.length > 0 && ` · ${c.tags.map((t) => `#${t}`).join(' ')}`}</div>
                 </div>
               </button>
             </li>
           ))}
         </ul>
       )}
-      {list.data && !trash && <p className="text-[11px] text-ink-3">전체 {list.data.total.toLocaleString('ko-KR')}명 · 열람은 같은 회사 직원, 고치기·지우기는 등록한 사람·담당 직원·관리자. 지운 연락처는 휴지통에 30일 보관됩니다.</p>}
+      {list.data && !trash && <p className="text-[12px] text-ink-3">전체 {list.data.total.toLocaleString('ko-KR')}명 · 열람은 같은 회사 직원, 고치기·지우기는 등록한 사람·담당 직원·관리자. 지운 연락처는 휴지통에 30일 보관됩니다.</p>}
       {edit && <EditModal init={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); list.reload(); }} />}
       {open && <DetailModal id={open} onClose={() => setOpen(null)} onEdit={(c) => { setOpen(null); setEdit(c); }} onChanged={() => { list.reload(); }} />}
       {imp && <ImportModal onClose={() => setImp(false)} onDone={() => { setImp(false); list.reload(); }} />}
@@ -98,7 +98,7 @@ function EditModal({ init, onClose, onSaved }: { init: Partial<C>; onClose: () =
           <Field label="담당 직원"><select className={inputCls} value={f.ownerId} onChange={set('ownerId')} aria-label="담당 직원"><option value="">없음</option>{dir.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></Field>
         </div>
         <Field label="메모"><textarea className={cx(inputCls, 'min-h-16')} value={f.memo} onChange={set('memo')} aria-label="메모" /></Field>
-        <p className="text-[11px] text-ink-3">휴대폰 번호나 이메일 중 하나는 있어야 합니다. 고객이 요청하면 지워 주세요(개인정보).</p>
+        <p className="text-[12px] text-ink-3">휴대폰 번호나 이메일 중 하나는 있어야 합니다. 고객이 요청하면 지워 주세요(개인정보).</p>
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>취소</Button><Button onClick={save} disabled={busy || !f.name.trim()} data-testid="cf-save">저장</Button></div>
       </div>
     </Modal>
@@ -127,7 +127,7 @@ function DetailModal({ id, onClose, onEdit, onChanged }: { id: string; onClose: 
             </div>
             {c.tags.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{c.tags.map((t) => <span key={t} className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">#{t}</span>)}</div>}
             {c.memo && <p className="mt-2 whitespace-pre-wrap rounded bg-slate-50 p-2 text-xs text-ink-2">{c.memo}</p>}
-            <p className="mt-1 text-[11px] text-ink-3">{SOURCE[c.source] ?? c.source}{c.created_by_name && ` · ${c.created_by_name} 등록`} · {fmtDateTime(c.created_at)}{c.owner_name && ` · 담당 ${c.owner_name}`}{c.deleted_at && ` · 휴지통 ${fmtDateTime(c.deleted_at)}`}</p>
+            <p className="mt-1 text-[12px] text-ink-3">{SOURCE[c.source] ?? c.source}{c.created_by_name && ` · ${c.created_by_name} 등록`} · {fmtDateTime(c.created_at)}{c.owner_name && ` · 담당 ${c.owner_name}`}{c.deleted_at && ` · 휴지통 ${fmtDateTime(c.deleted_at)}`}</p>
           </div>
           {st.data!.tasks.length > 0 && <div><h3 className="text-xs font-semibold text-ink-2">연결된 업무</h3><ul className="mt-1 space-y-0.5 text-xs" data-testid="cd-tasks">{st.data!.tasks.map((t) => <li key={t.id}><Link href={`/tasks/${t.id}`} className="underline">{t.title}</Link> <span className="text-ink-3">· {fmtDateTime(t.linked_at)}</span></li>)}</ul></div>}
           {st.data!.sent.length > 0 && <div><h3 className="text-xs font-semibold text-ink-2">보낸 기록</h3><ul className="mt-1 space-y-0.5 text-xs" data-testid="cd-sent">{st.data!.sent.map((s) => <li key={s.id}>{CHANNEL[s.channel] ?? s.channel} · {s.subject ?? ''} <span className="text-ink-3">· {s.sender} · {fmtDateTime(s.sent_at ?? s.created_at)}</span></li>)}</ul></div>}

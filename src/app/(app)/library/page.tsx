@@ -29,7 +29,7 @@ function BodyBar({ n, open, toggle, li }: { n: number; open: boolean; toggle: ()
 /** #249 '왜 나왔는지' — 제목·태그·폴더·설명·본문 중 검색어가 있는 곳 */
 function MatchNote({ m }: { m?: MatchIn[] | null }) {
   if (!m?.length) return null;
-  return <span className="shrink-0 text-[11px] text-ink-3" data-testid="lib-match-in">{m.map((x) => MATCH_LABEL[x]).join('·')}에서 찾음</span>;
+  return <span className="shrink-0 text-[12px] text-ink-3" data-testid="lib-match-in">{m.map((x) => MATCH_LABEL[x]).join('·')}에서 찾음</span>;
 }
 type F = { id: string; folder: string; title: string; file_name: string; mime_type: string; size_bytes: number; tags: string[]; description: string | null;
   created_at: string; updated_at: string; created_by: string; created_by_name: string; has_text: boolean; text_error: string | null; text_tried_at: string | null; snippet: string | null;
@@ -80,17 +80,17 @@ const whoOf = (r: { kind: Scope; name: string; parentKey: string | null; shared?
 /** #244 A 3번: 자료 줄의 보는 범위(회사 전체 · 부서 이름 · 나만) */
 function ScopeChip({ f }: { f: { scope?: Scope; team_name?: string | null } }) {
   const s = f.scope ?? 'company';
-  return <span className={cx('inline-flex max-w-[10rem] shrink-0 items-center truncate rounded px-1.5 text-[11px] font-semibold', s === 'team' ? 'bg-sky-50 text-sky-800' : s === 'mine' ? 'bg-slate-800 text-white' : 'bg-green-50 text-green-700')}
+  return <span className={cx('inline-flex max-w-[10rem] shrink-0 items-center truncate rounded px-1.5 text-[12px] font-semibold', s === 'team' ? 'bg-sky-50 text-sky-800' : s === 'mine' ? 'bg-slate-800 text-white' : 'bg-green-50 text-green-700')}
     title={s === 'team' ? `${f.team_name ?? '부서·팀'} 자료 — 그 구성원과 위 부서·대표·관리자가 봄` : s === 'mine' ? '내 파일 — 나만 봄' : (f as F & { task_id?: string | null }).task_id ? '업무 첨부 — 그 업무를 볼 수 있는 사람만 봄' : `${COMPANY_ROOT_NAME} — 전 직원이 봄`} data-testid={`scope-${s}`}>
     {s === 'team' ? (f.team_name ?? '부서·팀') : s === 'mine' ? '나만' : (f as F & { task_id?: string | null }).task_id ? '업무 볼 사람만' : '회사 전체'}</span>;
 }
 
 /** #197 '기밀 후보' — 회사 공통 전체를 본사로 옮기며 붙인 표시(등급은 그대로, 대표가 정함) */
 function CandBadge() {
-  return <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-red-50 px-1.5 text-[11px] font-semibold text-red-700" title="회사 전체에서 옮겨 온 자료 — 기밀로 정할지 대표가 고릅니다" data-testid="conf-cand"><Lock className="size-3" />기밀 후보</span>;
+  return <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-red-50 px-1.5 text-[12px] font-semibold text-red-700" title="회사 전체에서 옮겨 온 자료 — 기밀로 정할지 대표가 고릅니다" data-testid="conf-cand"><Lock className="size-3" />기밀 후보</span>;
 }
 function SecBadge({ s, suggested }: { s: Sec; suggested?: boolean }) {
-  return <span className={cx('inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 text-[11px] font-semibold', SEC[s].cls)} data-testid="sec-badge" data-sec={s}>
+  return <span className={cx('inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 text-[12px] font-semibold', SEC[s].cls)} data-testid="sec-badge" data-sec={s}>
     {s === 'confidential' && <Lock className="size-3" />}{SEC[s].label}{suggested && ' 제안'}</span>;
 }
 
@@ -243,8 +243,8 @@ export default function LibraryPage() {
                         </a>
                         <div className="p-2"><div className="flex items-center gap-1 text-sm font-medium"><span className="min-w-0 flex-1 truncate">{f.title}</span>{rootsOn && <ScopeChip f={f} />}{f.conf_cand && <CandBadge />}{f.effective_security !== 'internal' && <SecBadge s={f.effective_security} />}</div>
                           {query && <div className="truncate"><MatchNote m={f.match_in} /></div>}
-                          <div className="truncate text-[11px] text-ink-3">{kindLabel(f)} · {fmtSize(Number(f.size_bytes))} · {f.created_by_name}</div>
-                          <div className="truncate text-[11px] tabular-nums text-ink-3" data-testid="lib-grid-date">{fmtModified(f.updated_at)}</div></div>
+                          <div className="truncate text-[12px] text-ink-3">{kindLabel(f)} · {fmtSize(Number(f.size_bytes))} · {f.created_by_name}</div>
+                          <div className="truncate text-[12px] tabular-nums text-ink-3" data-testid="lib-grid-date">{fmtModified(f.updated_at)}</div></div>
                       </li>
   );
   const sub = query || review ? [] : children(cur);
@@ -613,7 +613,7 @@ export default function LibraryPage() {
               cur === c ? 'bg-brand-50 font-semibold text-brand-700' : 'text-ink-2 hover:bg-slate-100')} style={{ paddingLeft: 8 + depth * 14 }}>
             <Folder className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{nameOf(c)}</span>
             {secOf(c) === 'confidential' && <Lock className="size-3 shrink-0 text-red-600" aria-label="기밀 폴더" />}
-            <span className="text-[11px] text-ink-3">{countUnder(c)}</span>
+            <span className="text-[12px] text-ink-3">{countUnder(c)}</span>
           </button>
           {(cur === c || cur.startsWith(c + '/')) && children(c).length > 0 && <ul><Tree p={c} depth={depth + 1} /></ul>}
         </li>
@@ -684,14 +684,14 @@ export default function LibraryPage() {
           {/* #179 조직 폴더: 회사 공통 · 볼 수 있는 부서·팀(위 단위 아래로 들여쓰기) · 내 파일 */}
           {roots.length > 0 && (
             <nav aria-label="조직 폴더" className="rounded-card border border-line bg-white p-1.5 shadow-card" data-testid="library-roots">
-              <p className="px-2 pb-1 pt-0.5 text-[11px] font-semibold text-ink-3">조직 폴더</p>
+              <p className="px-2 pb-1 pt-0.5 text-[12px] font-semibold text-ink-3">조직 폴더</p>
               <ul className="max-h-72 space-y-0.5 overflow-y-auto">
                 {roots.map((r) => { const I = rootIcon(r.kind); const on = !vaultOn && curRoot === r.key; return (
                   <li key={r.key}><button type="button" onClick={() => pickRoot(r.key)} aria-current={on ? 'true' : undefined} data-root={r.key} data-depth={r.depth} title={r.path} {...rootDrop(r)}
                     className={cx('flex w-full items-center gap-1.5 rounded-input py-1.5 pr-2 text-left text-sm data-[over]:bg-accent-50 data-[over]:ring-1 data-[over]:ring-accent-500', on ? 'bg-ink font-semibold text-white' : 'text-ink-2 hover:bg-slate-100')} style={{ paddingLeft: 8 + Math.min(r.depth, 5) * 14 }}>
                     <I className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{r.name}</span>
-                    {(r.kind === 'company' || r.viewOnly) && <span className={cx('shrink-0 rounded px-1 text-[10px] font-semibold', on ? 'bg-white/20 text-white' : r.viewOnly ? 'bg-amber-50 text-amber-800' : 'bg-green-50 text-green-700')} data-testid="root-tag">{r.viewOnly ? '보기만' : '전 직원이 봄'}</span>}
-                    <span className={cx('shrink-0 text-[11px] tabular-nums', on ? 'text-white/80' : 'text-ink-3')}>{r.n}</span></button></li>); })}
+                    {(r.kind === 'company' || r.viewOnly) && <span className={cx('shrink-0 rounded px-1 text-[12px] font-semibold', on ? 'bg-white/20 text-white' : r.viewOnly ? 'bg-amber-50 text-amber-800' : 'bg-green-50 text-green-700')} data-testid="root-tag">{r.viewOnly ? '보기만' : '전 직원이 봄'}</span>}
+                    <span className={cx('shrink-0 text-[12px] tabular-nums', on ? 'text-white/80' : 'text-ink-3')}>{r.n}</span></button></li>); })}
               </ul>
               {/* #189 주요 자료 보관함 묶음 — 업무 공간 자료실에서만 */}
               {rootsOn && <VaultNav list={vaults.list} cur={vaultOn ? vault : null} onOpen={openVault} onNew={() => setVaultNew(true)} onLocked={setVaultLocked} />}
@@ -827,9 +827,9 @@ export default function LibraryPage() {
                         <Folder className="size-5 shrink-0 text-amber-500" /><span className="min-w-0 flex-1 truncate font-medium">{nameOf(c)}</span>
                         {secOf(c) === 'confidential' && <Lock className="size-3.5 shrink-0 text-red-600" />}
                         {rootsOn && rootInfo?.tag && (isAttachFolder(c)
-                          ? <span className="max-w-[9rem] shrink-0 truncate rounded bg-slate-100 px-1.5 text-[11px] font-semibold text-ink-2" title={`보는 사람: 업무 첨부는 그 업무를 볼 수 있는 사람만 · 이 폴더에 직접 올린 것은 ${whoShort ?? rootInfo.tag}`} data-testid="folder-scope" data-attach="1">업무 볼 사람만</span>
-                          : <span className="max-w-[7rem] shrink-0 truncate rounded bg-slate-100 px-1.5 text-[11px] font-semibold text-ink-2" title={`보는 사람: ${rootInfo.who ?? ''}`} data-testid="folder-scope">{rootInfo.tag}</span>)}
-                        {cn > 0 && <span className="shrink-0 rounded bg-red-50 px-1.5 text-[11px] font-semibold text-red-700" title="회사 전체에서 옮겨 온 기밀 후보 자료 수" data-testid="conf-cand-folder">후보 {cn}</span>}
+                          ? <span className="max-w-[9rem] shrink-0 truncate rounded bg-slate-100 px-1.5 text-[12px] font-semibold text-ink-2" title={`보는 사람: 업무 첨부는 그 업무를 볼 수 있는 사람만 · 이 폴더에 직접 올린 것은 ${whoShort ?? rootInfo.tag}`} data-testid="folder-scope" data-attach="1">업무 볼 사람만</span>
+                          : <span className="max-w-[7rem] shrink-0 truncate rounded bg-slate-100 px-1.5 text-[12px] font-semibold text-ink-2" title={`보는 사람: ${rootInfo.who ?? ''}`} data-testid="folder-scope">{rootInfo.tag}</span>)}
+                        {cn > 0 && <span className="shrink-0 rounded bg-red-50 px-1.5 text-[12px] font-semibold text-red-700" title="회사 전체에서 옮겨 온 기밀 후보 자료 수" data-testid="conf-cand-folder">후보 {cn}</span>}
                         <span className="shrink-0 text-xs text-ink-3">{countUnder(c)}</span>
                       </button>
                       {(canRootMove || (canMineMove && curRoot === 'mine' && !query)) && <SubFolderMenu name={nameOf(c)} onMove={() => setMoveReq({ mode: 'folder', folder: c, ...(curRoot === 'mine' ? { from: 'mine' } : {}) })} />}</li>
@@ -998,11 +998,11 @@ function FileRow({ f, hi, sel, onSel, onDrag, user, admin, manage, canDelete, co
       </a>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm font-medium">{isDoc(f) ? <a href={openHref(f)} className="min-w-0 truncate hover:underline" data-testid="doc-open">{f.title}</a> : onView ? <a href={openHref(f)} onClick={view} className="min-w-0 truncate hover:underline" data-testid="media-open">{f.title}</a> : <span className="min-w-0 truncate">{f.title}</span>}
-          {f.vision?.faces && <span className="inline-flex shrink-0 items-center rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800" title="얼굴이 나온 실사 — 홍보에 쓰려면 촬영·게시 동의를 받았는지 확인" data-testid="photo-faces">얼굴 · 동의 확인</span>}
+          {f.vision?.faces && <span className="inline-flex shrink-0 items-center rounded bg-amber-100 px-1.5 text-[12px] font-semibold text-amber-800" title="얼굴이 나온 실사 — 홍보에 쓰려면 촬영·게시 동의를 받았는지 확인" data-testid="photo-faces">얼굴 · 동의 확인</span>}
           {f.conf_cand && <CandBadge />}
           {f.effective_security !== 'internal' && <SecBadge s={f.effective_security} />}
           {showRoot !== false && <ScopeChip f={f} />}
-          {f.organized_by && <span className={cx('inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 text-[11px] font-semibold', f.needs_review ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-ink-2')}
+          {f.organized_by && <span className={cx('inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 text-[12px] font-semibold', f.needs_review ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-ink-2')}
             title={f.ai_confidence !== null ? `확신 ${Math.round(f.ai_confidence * 100)}%` : undefined} data-testid="ai-organized"><FolderCheck className="size-3" />{f.organized_by === 'ai' ? 'AI 정리됨' : '규칙 정리'}{f.needs_review && ' · 확인 필요'}</span>}
         </div>
         <div className="truncate text-xs text-ink-3">

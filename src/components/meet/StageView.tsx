@@ -199,7 +199,7 @@ export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeeti
         <span className="min-w-0 truncate font-semibold">{title}</span>
         <span className="tabular-nums text-slate-300" data-testid="meet-elapsed">{elapsed}</span>
         {engineNote}
-        <span className={cx('shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px]', !engineNote && 'ml-auto', live ? 'bg-emerald-700/70 text-emerald-50' : conn.state === 'error' ? 'bg-red-700/80' : 'bg-slate-700 text-slate-200')} data-testid="meet-live-state" data-state={conn.state}>
+        <span className={cx('shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[12px]', !engineNote && 'ml-auto', live ? 'bg-emerald-700/70 text-emerald-50' : conn.state === 'error' ? 'bg-red-700/80' : 'bg-slate-700 text-slate-200')} data-testid="meet-live-state" data-state={conn.state}>
           {live ? `연결됨 · ${n}명` : conn.state === 'reconnecting' ? '다시 연결 중…' : conn.state === 'error' ? '연결 안 됨' : '연결 중…'}</span>
       </header>
       {conn.state === 'reconnecting' && <p className="mx-3 rounded-input bg-amber-500/20 px-3 py-1.5 text-xs text-amber-100" role="status">네트워크가 불안정해 다시 연결하고 있습니다 — 잠시만 기다려 주세요</p>}
@@ -265,7 +265,7 @@ export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeeti
                 <button type="button" className="inline-flex items-center gap-1 rounded bg-brand-600 px-2 py-1 text-xs font-medium hover:bg-brand-700" disabled={host.busy} onClick={() => host.lobby('admit', [w.id])}><Check className="size-3.5" />들여보내기</button>
                 <button type="button" className="rounded px-2 py-1 text-xs text-slate-200 hover:bg-slate-600" disabled={host.busy} onClick={() => host.lobby('deny', [w.id])}>거절</button>
               </li>))}</ul>
-            {!waitN && <p className="mt-1 text-xs text-slate-400">지금은 없습니다. 손님이 회의 주소로 들어오면 여기에 뜨고, [들여보내기]를 누르면 회의에 들어옵니다.</p>}
+            {!waitN && <p className="mt-1 text-xs text-slate-500">지금은 없습니다. 손님이 회의 주소로 들어오면 여기에 뜨고, [들여보내기]를 누르면 회의에 들어옵니다.</p>}
           </div>}
           <ul className="space-y-1" data-testid="meet-people-list">{people.map((t) => <PersonRow key={t.key} t={t} level={conn.level} selfLabel={selfLabel} hand={!!hands[t.identity]} host={host} role={host?.people.find((x) => x.id === t.identity)?.role ?? t.role} />)}</ul>
           <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-700 pt-3">
@@ -298,26 +298,26 @@ export function StageView({ conn, title, elapsed, selfLabel, canShare, hostMeeti
               <div className="mt-1.5 flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded bg-slate-700/60 px-2.5 py-2 text-xs">{conn.mic ? <Mic className="size-4" /> : <MicOff className="size-4 text-red-300" />}내 마이크<LevelBar get={() => conn.level(selfId)} testid="meet-level-self" /></span>
                 <button type="button" className={ghost} disabled={!live} onClick={() => { void conn.reconnectMic(); setPanel(null); }} data-testid="meet-mic-reconnect"><RefreshCw className="size-4" />마이크 다시 연결</button></div>
-              <p className="mt-1 text-xs leading-relaxed text-slate-400">말할 때 막대가 움직이면 내 소리가 나가고 있습니다. 상대가 잘 못 들으면 이어폰을 쓰고, 같은 방에서 두 기기를 함께 켜지 마세요(서로 소리를 지워 작게 들립니다).</p></div>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">말할 때 막대가 움직이면 내 소리가 나가고 있습니다. 상대가 잘 못 들으면 이어폰을 쓰고, 같은 방에서 두 기기를 함께 켜지 마세요(서로 소리를 지워 작게 들립니다).</p></div>
             <div><p className={cap}>보기</p>
               <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                 <button type="button" className={cx(seg, view === 'gallery' && !pin && segOn)} onClick={() => { setView('gallery'); setPin(null); }} data-testid="meet-view-gallery"><LayoutGrid className="size-4" />나란히 보기</button>
                 <button type="button" className={cx(seg, view === 'speaker' && !pin && segOn)} onClick={() => { setView('speaker'); setPin(null); }} data-testid="meet-view-speaker"><UserRound className="size-4" />말하는 사람 크게</button></div>
-              <p className="mt-1 text-xs text-slate-400">칸을 누르면 그 사람을 크게 고정합니다(다시 누르면 풀림).</p></div>
+              <p className="mt-1 text-xs text-slate-500">칸을 누르면 그 사람을 크게 고정합니다(다시 누르면 풀림).</p></div>
             {conn.canFlip && <button type="button" className={ghost} disabled={!conn.cam} onClick={() => { conn.flipCam(); setPanel(null); }} data-testid="meet-flip"><Camera className="size-4" />카메라 전환(앞 ↔ 뒤)</button>}
             <div><p className={cap}>초대</p>
               <p className="mt-1 select-all break-all rounded-input bg-slate-700/60 px-2.5 py-2 font-mono text-xs" data-testid="meet-invite-url">{inviteUrl}</p>
               <div className="mt-1.5 flex gap-2"><button type="button" className={ghost} onClick={copyInvite}><Copy className="size-4" />주소 복사</button><button type="button" className={ghost} onClick={shareInvite}><Share2 className="size-4" />공유</button></div>
-              <p className="mt-1 text-xs text-slate-400">주소를 받은 사람은 설치 없이 들어옵니다.</p></div>
+              <p className="mt-1 text-xs text-slate-500">주소를 받은 사람은 설치 없이 들어옵니다.</p></div>
             {host?.m && <div className="space-y-2 border-t border-slate-700 pt-3" data-testid="meet-host">
               <p className={cap}>주최자 설정</p>
               <button type="button" className={cx(ghost, 'w-full justify-start')} disabled={host.busy} onClick={() => host.patch({ locked: !host.m!.locked })} data-testid="meet-lock">{host.m.locked ? <Lock className="size-4 text-amber-300" /> : <Unlock className="size-4" />}{host.m.locked ? '회의 잠김 — 풀기' : '회의 잠그기(새로 못 들어옴)'}</button>
               <label className="block text-xs text-slate-300">대기실
                 <select className="mt-0.5 block w-full rounded bg-slate-700 px-2 py-2 text-sm text-white" value={host.m.lobby} disabled={host.busy} onChange={(e) => host.patch({ lobby: e.target.value })} data-testid="meet-lobby-policy">{LOBBY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-                <span className="mt-1 block leading-relaxed text-slate-400" data-testid="meet-lobby-help">{LOBBY_HELP}</span></label>
+                <span className="mt-1 block leading-relaxed text-slate-500" data-testid="meet-lobby-help">{LOBBY_HELP}</span></label>
               <label className="block text-xs text-slate-300">화면·자료 공유
                 <select className="mt-0.5 block w-full rounded bg-slate-700 px-2 py-2 text-sm text-white" value={host.m.share} disabled={host.busy} onChange={(e) => host.patch({ share: e.target.value })} data-testid="meet-share-policy"><option value="all">누구나 공유할 수 있음</option><option value="host">주최자·공동 주최자만</option></select>
-                <span className="mt-1 block text-slate-400">바꾼 규칙은 그 뒤에 들어오는 사람부터 적용됩니다.</span></label>
+                <span className="mt-1 block text-slate-500">바꾼 규칙은 그 뒤에 들어오는 사람부터 적용됩니다.</span></label>
               <Button variant="danger" size="sm" className="w-full" disabled={host.busy} onClick={host.end} data-testid="meet-end">회의 끝내기(모두 나감)</Button>
             </div>}
           </div>
@@ -498,16 +498,16 @@ function ChatSheet({ chat, onClose, onSent }: { chat: ReturnType<typeof useChat>
     <Sheet title="채팅" onClose={onClose} testid="meet-chat-panel" flush>
       <div className="flex h-[60dvh] flex-col md:h-full">
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3" data-testid="meet-chat-list">
-          {!chat.msgs.length && <p className="pt-6 text-center text-xs text-slate-400">아직 글이 없습니다. 여기 쓴 글은 회의에 들어와 있는 모두에게 보입니다.</p>}
+          {!chat.msgs.length && <p className="pt-6 text-center text-xs text-slate-500">아직 글이 없습니다. 여기 쓴 글은 회의에 들어와 있는 모두에게 보입니다.</p>}
           {chat.msgs.map((m) => (
             <div key={m.id} className={cx('flex flex-col', m.mine ? 'items-end' : 'items-start')} data-testid="meet-chat-msg" data-mine={m.mine ? '1' : '0'}>
-              <span className="text-[11px] text-slate-400">{m.mine ? '나' : m.name} · {hhmm(m.at)}</span>
+              <span className="text-[12px] text-slate-500">{m.mine ? '나' : m.name} · {hhmm(m.at)}</span>
               <span className={cx('mt-0.5 max-w-[85%] whitespace-pre-wrap break-words rounded-card px-3 py-1.5 text-sm', m.mine ? 'bg-brand-600' : 'bg-slate-700')}>{m.text}</span>
             </div>))}
           <div ref={end} />
         </div>
         <form className="flex shrink-0 items-end gap-2 border-t border-slate-700 p-2" style={{ paddingBottom: 'max(8px, var(--sab))' }} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-          <textarea className="max-h-28 min-h-[40px] flex-1 resize-none rounded-input bg-slate-700 px-3 py-2 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500" rows={1} maxLength={1000} placeholder="모두에게 보내기" value={text}
+          <textarea className="max-h-28 min-h-[40px] flex-1 resize-none rounded-input bg-slate-700 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500" rows={1} maxLength={1000} placeholder="모두에게 보내기" value={text}
             onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); } }} aria-label="채팅 입력" data-testid="meet-chat-input" />
           <button type="submit" className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-600 hover:bg-brand-700 disabled:opacity-50" disabled={busy || !text.trim()} aria-label="보내기" data-testid="meet-chat-send">{busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}</button>
         </form>
@@ -524,7 +524,7 @@ function PersonRow({ t, level, selfLabel, hand, host, role }: { t: Tile; level: 
     <li className="rounded bg-slate-700/40" data-testid="meet-person" data-local={t.local ? '1' : '0'}>
       <div className="flex items-center gap-2 px-2 py-1.5">
         <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-slate-600 text-xs font-semibold">{(t.local ? selfLabel : t.name).slice(0, 1)}</span>
-        <span className="min-w-0 flex-1 truncate">{t.local ? `${selfLabel}${selfLabel === '나' ? '' : '(나)'}` : t.name}<span className="text-xs text-slate-400">{role === 'host' ? ' · 주최자' : role === 'cohost' ? ' · 공동 주최자' : ''}</span></span>
+        <span className="min-w-0 flex-1 truncate">{t.local ? `${selfLabel}${selfLabel === '나' ? '' : '(나)'}` : t.name}<span className="text-xs text-slate-500">{role === 'host' ? ' · 주최자' : role === 'cohost' ? ' · 공동 주최자' : ''}</span></span>
         {hand && <span aria-label="손 듦" title="손 듦">✋</span>}
         {t.micOn && <LevelBar get={() => level(t.identity)} testid="meet-person-level" />}
         {t.micOn ? <Mic className="size-4 text-slate-300" aria-label="마이크 켜짐" /> : <MicOff className="size-4 text-red-300" aria-label="마이크 꺼짐" />}
@@ -548,7 +548,7 @@ function PersonTile({ t, small, level, selfLabel, hand, react, pinned, onPin, on
     <div className={cx('relative size-full overflow-hidden rounded-card bg-slate-800 ring-2 transition-shadow', t.speaking ? 'ring-emerald-400' : pinned ? 'ring-brand-500' : 'ring-transparent', onPin && 'cursor-pointer')}
       onClick={onPin} data-testid={t.local ? 'meet-self' : 'meet-tile'} data-local={t.local ? '1' : '0'} data-speaking={t.speaking ? '1' : '0'} data-video={t.cam ? '1' : '0'}>
       {t.cam ? <SrcVideo src={t.cam} mirror={t.mirror} /> : <div className="absolute inset-0 flex items-center justify-center"><span className={cx('flex items-center justify-center rounded-full bg-slate-700 font-semibold', small ? 'size-9 text-sm' : 'size-16 text-xl')}>{t.local ? <UserRound className={small ? 'size-5' : 'size-8'} /> : t.name.slice(0, 1)}</span></div>}
-      <span className={cx('absolute bottom-1.5 left-1.5 flex max-w-[88%] items-center gap-1 truncate rounded bg-black/55 px-1.5 py-0.5', small ? 'text-[10px]' : 'text-xs')}>
+      <span className={cx('absolute bottom-1.5 left-1.5 flex max-w-[88%] items-center gap-1 truncate rounded bg-black/55 px-1.5 py-0.5', small ? 'text-[11px]' : 'text-xs')}>
         {t.micOn ? <LevelBar get={() => level(t.identity)} className={small ? 'h-2.5' : undefined} testid="meet-tile-level" /> : <MicOff className="size-3 shrink-0 text-red-300" aria-label="마이크 꺼짐" />}<span className="truncate">{t.local ? selfLabel : t.name}</span>{t.role === 'host' ? ' · 주최자' : t.role === 'cohost' ? ' · 공동 주최자' : ''}</span>
       {t.poor && <span className="absolute right-1.5 top-1.5 rounded bg-black/60 p-0.5" title="연결 약함"><SignalLow className="size-4 text-amber-300" /></span>}
       {pinned && <span className="absolute left-1.5 top-1.5 rounded bg-black/60 p-0.5" title="크게 고정됨"><Pin className="size-3.5" /></span>}
@@ -572,7 +572,7 @@ function ScreenArea({ src, label, mine, note, doc, onPage, onPick, onStop }: { s
       <span className="absolute left-2 top-2 max-w-[60%] truncate rounded bg-black/60 px-1.5 py-0.5 text-xs">{label}{doc ? ` · ${doc.name}` : ''}</span>
       {src && <div className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-black/60 p-0.5">
         <button type="button" className="rounded-full p-1.5 hover:bg-white/15 disabled:opacity-40" disabled={zoom <= 1} onClick={() => setZoom((z) => Math.max(1, z - 0.5))} aria-label="작게" data-testid="meet-zoom-out"><Minus className="size-4" /></button>
-        <span className="w-9 text-center text-[11px] tabular-nums" data-testid="meet-zoom">{Math.round(zoom * 100)}%</span>
+        <span className="w-9 text-center text-[12px] tabular-nums" data-testid="meet-zoom">{Math.round(zoom * 100)}%</span>
         <button type="button" className="rounded-full p-1.5 hover:bg-white/15 disabled:opacity-40" disabled={zoom >= 3} onClick={() => setZoom((z) => Math.min(3, z + 0.5))} aria-label="크게" data-testid="meet-zoom-in"><Plus className="size-4" /></button>
       </div>}
       {mine && onStop && <div className="absolute inset-x-2 bottom-2 flex flex-wrap items-center justify-center gap-1.5">
@@ -596,10 +596,10 @@ function SrcVideo({ src, mirror, contain }: { src: VideoSrc; mirror?: boolean; c
 function Tool({ on, active, danger, onClick, label, aria, children, testid, disabled, badge, count }: { on: boolean; active?: boolean; danger?: boolean; onClick: () => void; label: string; aria: string; children: React.ReactNode; testid: string; disabled?: boolean; badge?: string; count?: number }) {
   return (
     <button type="button" onClick={onClick} aria-label={aria} title={aria} aria-pressed={!on || !!active} disabled={disabled} data-testid={testid}
-      className="group relative flex min-w-0 max-w-[76px] flex-1 flex-col items-center gap-0.5 rounded-input py-0.5 text-[10px] text-slate-200 disabled:opacity-50 sm:text-[11px]">
+      className="group relative flex min-w-0 max-w-[76px] flex-1 flex-col items-center gap-0.5 rounded-input py-0.5 text-[12px] text-slate-200 disabled:opacity-50 sm:text-[12px]">
       <span className={cx('flex size-10 items-center justify-center rounded-full [&>svg]:size-5', danger ? 'bg-red-600 group-hover:bg-red-700' : !on ? 'bg-red-600 group-hover:bg-red-700' : active ? 'bg-brand-600 group-hover:bg-brand-700' : 'bg-slate-700 group-hover:bg-slate-600')}>{children}</span>
       <span className="whitespace-nowrap">{label}{count !== undefined ? ` ${count}` : ''}</span>
-      {badge && <span className="absolute right-[14%] top-0 min-w-[16px] rounded-full bg-red-500 px-1 text-center text-[10px] font-semibold leading-4 text-white" data-testid={`${testid}-badge`}>{badge}</span>}
+      {badge && <span className="absolute right-[14%] top-0 min-w-[16px] rounded-full bg-red-500 px-1 text-center text-[11px] font-semibold leading-4 text-white" data-testid={`${testid}-badge`}>{badge}</span>}
     </button>
   );
 }

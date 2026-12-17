@@ -33,10 +33,10 @@ export function CustomerRequests() {
         <ul className="mt-2 divide-y divide-line text-sm">{data.items.map((r) => (
           <li key={r.id} className="py-2" data-testid="req-row">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px]">{L.source[r.source] ?? r.source}</span>
+              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[12px]">{L.source[r.source] ?? r.source}</span>
               <button type="button" className="min-w-0 flex-1 truncate text-left font-medium hover:underline" onClick={() => { setOpen(open === r.id ? null : r.id); setReply(r.reply ?? ''); }}>{r.title}</button>
-              {r.test_company && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800" data-testid="req-test">시험 회사</span>}
-              {r.companies > 1 && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-800" data-testid="req-companies">요청 회사 {r.companies}곳</span>}
+              {r.test_company && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[12px] text-amber-800" data-testid="req-test">시험 회사</span>}
+              {r.companies > 1 && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[12px] font-semibold text-violet-800" data-testid="req-companies">요청 회사 {r.companies}곳</span>}
               <span className="text-xs text-ink-3">{r.tenant_name ?? '회사 미정'} · {fmtDateTime(r.created_at)}</span>
               <div className="flex shrink-0 gap-1.5">
                 <div className="w-44"><select className={cx(inputCls, 'h-8 py-0 text-xs')} value={r.category ?? ''} onChange={(e) => patch(r.id, { category: e.target.value || null }, '분류를 바꿨습니다')} aria-label="분류" data-testid="req-category"><option value="">분류 전</option>{Object.entries(L.category).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>

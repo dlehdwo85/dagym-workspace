@@ -86,7 +86,7 @@ export function PayTest() {
       )}
       {checkId && <CheckPanel id={checkId} onClose={() => setCheckId(null)} onChanged={home.reload} />}
       <div className="space-y-2 border-t border-line p-3" data-testid="pay-test-run">
-        <p className="flex flex-wrap items-center gap-2 text-sm font-medium">시험 결제<span className="rounded bg-amber-100 px-1.5 text-[11px] font-normal text-amber-800">늘 시험 상점 — 실제로 청구되지 않음</span></p>
+        <p className="flex flex-wrap items-center gap-2 text-sm font-medium">시험 결제<span className="rounded bg-amber-100 px-1.5 text-[12px] font-normal text-amber-800">늘 시험 상점 — 실제로 청구되지 않음</span></p>
         <div className="flex flex-wrap items-center gap-1.5">
           <select className={cx(inputCls, 'h-8 !w-auto py-0 text-xs')} value={plan} onChange={(e) => setPick({ ...pick, plan: e.target.value })} aria-label="요금제">
             {home.data?.plans.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}

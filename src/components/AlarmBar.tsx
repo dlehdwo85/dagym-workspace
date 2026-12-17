@@ -63,7 +63,7 @@ export function AlarmBar({ items, onChange }: { items: AlarmItem[]; onChange: (i
             <Link href={n.link} onClick={() => { setMuted(true); void act(n, 'dismiss', true); }} className="inline-flex min-h-[36px] items-center rounded-input border border-red-300 bg-white px-3 text-sm font-medium text-red-800" data-testid="alarm-open">열기</Link>
           </div>
         </div>))}
-      <button type="button" onClick={() => setMuted(!muted)} className={cx('absolute right-1 top-1 rounded-full p-1 text-[11px] text-red-700', muted && 'line-through')} aria-label={muted ? '진동 켜기' : '진동 끄기'} data-testid="alarm-mute"><X className="size-3.5" aria-hidden /></button>
+      <button type="button" onClick={() => setMuted(!muted)} className={cx('absolute right-1 top-1 rounded-full p-1 text-[12px] text-red-700', muted && 'line-through')} aria-label={muted ? '진동 켜기' : '진동 끄기'} data-testid="alarm-mute"><X className="size-3.5" aria-hidden /></button>
     </div>
   );
 }

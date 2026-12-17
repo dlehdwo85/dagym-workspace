@@ -28,11 +28,11 @@ export function AssigneeRulesTab() {
   const sections = ruleSections(data);
   return (
     <div className="space-y-3" data-testid="assignee-rules">
-      <p className="text-xs text-ink-2">자동으로 생기는 업무·카드·알림이 여기 정한 사람에게 갑니다. 한 사람이 맡은 것은 [사람] 탭 › [편집] › ⑥ 맡은 자동 업무에서도 보고 바꿀 수 있습니다. 주 담당이 <b>연차·출장</b>이면 부 담당에게, 둘 다 부재면 주 담당에게(복귀 후 확인). 규칙으로 배정된 업무는 목록에 <span className="rounded-full bg-violet-50 px-1.5 text-[10px] font-medium text-violet-800">규칙 배정</span> 표시.</p>
+      <p className="text-xs text-ink-2">자동으로 생기는 업무·카드·알림이 여기 정한 사람에게 갑니다. 한 사람이 맡은 것은 [사람] 탭 › [편집] › ⑥ 맡은 자동 업무에서도 보고 바꿀 수 있습니다. 주 담당이 <b>연차·출장</b>이면 부 담당에게, 둘 다 부재면 주 담당에게(복귀 후 확인). 규칙으로 배정된 업무는 목록에 <span className="rounded-full bg-violet-50 px-1.5 text-[12px] font-medium text-violet-800">규칙 배정</span> 표시.</p>
       {sections.map((sec) => (
         <section key={sec.kind} className="rounded-card border border-line bg-white p-3 shadow-card" data-testid={`assignee-${sec.kind}`}>
           <h2 className="text-sm font-semibold">{data.labels[sec.kind]}</h2>
-          <p className="mb-1 text-[11px] text-ink-3">{sec.hint}</p>
+          <p className="mb-1 text-[12px] text-ink-3">{sec.hint}</p>
           {sec.rows.length ? sec.rows.map((row) => { const rule = find(sec.kind, row.ref);
             return <RuleRow key={`${sec.kind}:${row.ref}:${rule?.id ?? ''}:${rule?.primaryUserId ?? ''}:${rule?.backupUserId ?? ''}`} kind={sec.kind} refKey={row.ref} label={row.label} rule={rule} people={data.options.people} onSaved={reload} />; })
             : <p className="text-xs text-ink-3">부서·팀이 없습니다</p>}
@@ -58,12 +58,12 @@ function RuleRow({ kind, refKey, label, rule, people, onSaved }: { kind: string;
   const opt = (x: { id: string; name: string; title: string | null }) => <option key={x.id} value={x.id}>{x.name}{x.title ? ` · ${x.title}` : ''}</option>;
   return (
     <div className={cx('grid gap-1.5 border-t border-line py-1.5 sm:grid-cols-[11rem_1fr_1fr_1fr_auto] sm:items-center', rule && 'bg-emerald-50/30')} data-testid="assignee-row" data-kind={kind} data-ref={refKey}>
-      <div className="text-sm font-medium">{label}{rule && <span className="ml-1 rounded-full bg-emerald-50 px-1.5 text-[10px] font-normal text-emerald-800" data-testid="assignee-set">지정됨</span>}</div>
+      <div className="text-sm font-medium">{label}{rule && <span className="ml-1 rounded-full bg-emerald-50 px-1.5 text-[12px] font-normal text-emerald-800" data-testid="assignee-set">지정됨</span>}</div>
       <select className={cx(inputCls, 'h-8 py-0 text-xs')} value={p} onChange={(e) => setP(e.target.value)} aria-label={`${label} 주 담당`} data-testid="assignee-primary"><option value="">주 담당</option>{people.map(opt)}</select>
       <select className={cx(inputCls, 'h-8 py-0 text-xs')} value={b} onChange={(e) => setB(e.target.value)} aria-label={`${label} 부 담당`} data-testid="assignee-backup"><option value="">부 담당(없음)</option>{people.filter((x) => x.id !== p).map(opt)}</select>
       <input className={cx(inputCls, 'h-8 py-0 text-xs')} value={note} onChange={(e) => setNote(e.target.value)} placeholder="메모(선택)" aria-label={`${label} 메모`} maxLength={300} />
       <div className="flex gap-1"><Button size="sm" onClick={save} disabled={busy} data-testid="assignee-save">저장</Button>{rule && <Button size="sm" variant="secondary" onClick={clear} disabled={busy} data-testid="assignee-clear">지우기</Button>}</div>
-      {rule?.primaryAway && <p className="text-[11px] text-amber-700 sm:col-span-5" data-testid="assignee-away">주 담당 {rule.primaryName} 지금 {rule.primaryAway} → {rule.backupUserId ? (rule.backupAway ? `부 담당 ${rule.backupName}도 ${rule.backupAway} — 주 담당에게 배정(복귀 후 확인)` : `부 담당 ${rule.backupName}에게 배정`) : '부 담당이 없어 그대로 배정(복귀 후 확인)'}</p>}
+      {rule?.primaryAway && <p className="text-[12px] text-amber-700 sm:col-span-5" data-testid="assignee-away">주 담당 {rule.primaryName} 지금 {rule.primaryAway} → {rule.backupUserId ? (rule.backupAway ? `부 담당 ${rule.backupName}도 ${rule.backupAway} — 주 담당에게 배정(복귀 후 확인)` : `부 담당 ${rule.backupName}에게 배정`) : '부 담당이 없어 그대로 배정(복귀 후 확인)'}</p>}
     </div>
   );
 }

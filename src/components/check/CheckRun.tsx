@@ -66,20 +66,20 @@ export function RunHome() {
         {!!h.open.length && (
           <ul className="mt-2 space-y-1 border-t border-line pt-2">
             {h.open.map((r) => <li key={r.id}><Link href={`/check/round/${r.id}`} className="flex items-center gap-2 rounded-input px-2 py-1.5 hover:bg-slate-50" data-testid="check-open-round">
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">이어서</span><span className="min-w-0 flex-1 truncate">{r.org_unit_name} · {r.course_name ?? h.kinds[r.kind] + ' 점검'}</span><span className="text-xs text-ink-3">{r.done}개 적음</span></Link></li>)}
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[12px] font-medium text-amber-800">이어서</span><span className="min-w-0 flex-1 truncate">{r.org_unit_name} · {r.course_name ?? h.kinds[r.kind] + ' 점검'}</span><span className="text-xs text-ink-3">{r.done}개 적음</span></Link></li>)}
           </ul>
         )}
       </section>
       <section className={box} data-testid="check-followups">
         <h2 className="flex items-center gap-2 border-b border-line px-3 py-2 font-semibold">보완 요청
-          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800" data-testid="check-count-waiting">확인 대기 {h.counts.waiting}</span>
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-ink-2">조치 중 {h.counts.requested}</span>
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[12px] font-medium text-amber-800" data-testid="check-count-waiting">확인 대기 {h.counts.waiting}</span>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[12px] text-ink-2">조치 중 {h.counts.requested}</span>
           <Link href={`/tasks?tag=${encodeURIComponent(FOLLOWUP_TAG)}`} className="ml-auto text-xs font-medium text-brand-700 underline" data-testid="check-tasks-link">업무 목록에서 보기</Link></h2>
         {!fus.data ? <div className="p-3"><Skeleton rows={2} /></div> : !fus.data.followups.length ? <p className="p-3 text-ink-3">열린 보완 요청이 없습니다.</p> : (
           <ul className="divide-y divide-line">
             {fus.data.followups.map((f) => (
               <li key={f.id}><button type="button" onClick={() => setOpen(f)} className="flex w-full items-start gap-2 px-3 py-2.5 text-left hover:bg-slate-50" data-testid="check-followup-row">
-                <span className={cx('mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium', STATE[f.state][1])}>{STATE[f.state][0]}</span>
+                <span className={cx('mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[12px] font-medium', STATE[f.state][1])}>{STATE[f.state][0]}</span>
                 <span className="min-w-0 flex-1"><span className="font-medium">{f.itemTitle}</span>{f.roundNo > 1 && <span className="ml-1 text-xs text-ink-3">{f.roundNo}차</span>}
                   <span className="mt-0.5 block text-xs text-ink-2">{f.orgUnitName}{f.placeTypeName ? ` · ${f.placeTypeName}` : ''} · {f.assigneeName ?? '담당 없음'}{f.dueDate ? ` · ${md(f.dueDate)}까지` : ''}</span></span>
               </button></li>
@@ -128,7 +128,7 @@ function FollowupSheet({ f, onClose, onDone }: { f: Followup; onClose: () => voi
   return (
     <Modal open onClose={onClose} title="보완 요청">
       <div className="space-y-3 text-sm" data-testid="check-followup">
-        <div><p className="font-semibold">{f.itemTitle} <span className={cx('ml-1 rounded-full px-2 py-0.5 text-[11px] font-medium', STATE[f.state][1])}>{STATE[f.state][0]}</span></p>
+        <div><p className="font-semibold">{f.itemTitle} <span className={cx('ml-1 rounded-full px-2 py-0.5 text-[12px] font-medium', STATE[f.state][1])}>{STATE[f.state][0]}</span></p>
           <p className="mt-0.5 text-xs text-ink-2">{f.orgUnitName}{f.placeTypeName ? ` · ${f.placeTypeName}` : ''} · {f.assigneeName ?? '담당 없음'}{f.dueDate ? ` · ${md(f.dueDate)}까지` : ''}{f.roundNo > 1 ? ` · ${f.roundNo}차` : ''}</p></div>
         <dl className="space-y-1 rounded-input bg-slate-50 p-2.5 text-xs">
           <div><dt className="inline font-medium">양호 기준: </dt><dd className="inline">{f.passCriteria || '-'}</dd></div>

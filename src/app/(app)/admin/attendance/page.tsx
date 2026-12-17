@@ -95,7 +95,7 @@ function Sites() {
           <Field label="경도"><input className={inputCls} value={f.lng} onChange={(e) => setF({ ...f, lng: e.target.value })} inputMode="decimal" aria-label="경도" data-testid="site-lng" /></Field>
           <Field label="반경(m)"><input className={inputCls} value={f.radiusM} onChange={(e) => setF({ ...f, radiusM: e.target.value })} inputMode="numeric" aria-label="반경" /></Field>
           <div className="flex items-end gap-2 sm:col-span-3"><Button variant="secondary" onClick={here}>현재 위치로 채우기</Button><Button onClick={save} disabled={busy || !f.name.trim() || !f.lat || !f.lng} data-testid="site-save"><Plus />현장 추가</Button></div>
-          <p className="text-[11px] text-ink-3 sm:col-span-6">위도·경도는 지도 앱에서 현장을 길게 눌러 복사하거나, 현장에서 [현재 위치로 채우기]를 누르면 됩니다.</p>
+          <p className="text-[12px] text-ink-3 sm:col-span-6">위도·경도는 지도 앱에서 현장을 길게 눌러 복사하거나, 현장에서 [현재 위치로 채우기]를 누르면 됩니다.</p>
         </div>
       )}
     </section>

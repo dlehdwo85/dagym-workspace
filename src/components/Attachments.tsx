@@ -287,7 +287,7 @@ export function Attachments({ items, taskId, eventId, canEdit, onChange, meId, r
                     <div key={a.id} className={cx('relative rounded-input', on && 'ring-2 ring-accent-500 ring-offset-1')} data-att-id={a.id}>
                       <a href={`/api/attachments/${a.id}/download?inline=1`} onClick={(e) => { e.preventDefault(); if (dragRef.current.moved) return; setView(a); }} className="group relative block aspect-square overflow-hidden rounded-input border border-line bg-slate-100" title={a.file_name} data-photo={a.id}>
                         <img src={`/api/attachments/${a.id}/download?inline=1`} alt={a.file_name} loading="lazy" className={cx('size-full object-cover transition-transform group-hover:scale-105', on && 'opacity-80')} onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
-                        {a.captured_at && <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/60 to-transparent px-1.5 pb-1 pt-4 text-[10px] text-white">{fmtDateTime(a.captured_at)}</span>}
+                        {a.captured_at && <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/60 to-transparent px-1.5 pb-1 pt-4 text-[11px] text-white">{fmtDateTime(a.captured_at)}</span>}
                       </a>
                       <button type="button" className={cx('absolute left-1 top-1 z-10 flex size-6 items-center justify-center rounded-full border-2 border-white shadow', on ? 'bg-accent-600' : 'bg-black/35 opacity-70 hover:opacity-100')} aria-label={`${a.file_name} 선택`} aria-pressed={on} onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleSel(a.id, e.shiftKey); }} data-testid="photo-check">{on && <Check className="size-3.5 text-white" />}</button>
                     </div>); })}
@@ -340,7 +340,7 @@ export function Attachments({ items, taskId, eventId, canEdit, onChange, meId, r
               <button type="button" onClick={() => startEdit(a)} className="inline-flex h-8 shrink-0 items-center gap-1 rounded-input border border-accent-200 bg-accent-50 px-2 text-xs font-medium text-accent-700 hover:bg-accent-100"
                 title={EDIT_TITLE[m]} data-testid="att-edit" data-mode={m}>{m === 'sheet' ? <Table2 className="size-3.5" /> : <PenLine className="size-3.5" />}{m === 'doc' && a.doc_id ? '편집 계속' : '고치기'}</button>); })()}
             {a.kind === 'file' && canEdit && <button type="button" onClick={() => { setVerTarget(a); verRef.current?.click(); }} className="flex size-11 shrink-0 items-center justify-center rounded-input text-ink-2 hover:bg-slate-100 sm:size-8" aria-label={`${a.file_name} 새 버전 올리기`} title="내려받아 고친 파일을 새 버전으로(이전 버전 보관)" data-testid="att-new-version"><Upload className="size-4" /></button>}
-            {a.kind === 'file' && !readOnly && (Number(a.version ?? 1) > 1 || a.doc_id) && <button type="button" onClick={() => setVersionsOf(a)} className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-slate-100 px-2 text-[11px] font-semibold text-ink-2 hover:bg-slate-200" title="버전 기록·되돌리기" data-testid="att-versions"><History className="size-3" />v{a.version ?? 1}</button>}
+            {a.kind === 'file' && !readOnly && (Number(a.version ?? 1) > 1 || a.doc_id) && <button type="button" onClick={() => setVersionsOf(a)} className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-slate-100 px-2 text-[12px] font-semibold text-ink-2 hover:bg-slate-200" title="버전 기록·되돌리기" data-testid="att-versions"><History className="size-3" />v{a.version ?? 1}</button>}
             {(a.created_by === meId || canEdit) && <button onClick={() => remove(a.id)} className="rounded p-1 text-ink-3 hover:bg-red-50 hover:text-red-600" aria-label="첨부 삭제"><Trash2 className="size-4" /></button>}
             </div>
                   </li>); })}
@@ -366,7 +366,7 @@ export function Attachments({ items, taskId, eventId, canEdit, onChange, meId, r
         <Button size="sm" variant="secondary" onClick={() => setLinkOpen(true)}><Link2 />문서 링크 연결</Button>
         {busy && <span className="inline-flex items-center gap-1.5 text-xs text-ink-2"><Loader2 className="size-3.5 animate-spin" />{busy}</span>}
       </div>
-      {canEdit && <IosPickHint className="mt-1 text-[11px] text-ink-3" />}
+      {canEdit && <IosPickHint className="mt-1 text-[12px] text-ink-3" />}
       {album && <PhotoAlbum photos={photos} canDel={canDel} onOpen={setView} onClose={() => setAlbum(false)} onChange={() => { onChange(); broadcastRefresh(); }} />}
       {/* 사진 크게 보기: 좌우로 넘기기 · 대표 10/27: 사진은 여기서 고치기·지우기(사진이 많으면 목록 줄이 없음) */}
       {view && (
@@ -651,7 +651,7 @@ export function FileKindIcon({ a, small }: { a: any; small?: boolean }) {
   const text = !small && k.key !== 'link' && ext.length <= 4;
   return (
     <span className={cx('flex shrink-0 items-center justify-center rounded-md', k.cls, small ? 'size-5' : 'size-8')} title={`${k.label} · ${ext}`} data-file-kind={k.key} data-ext={ext} aria-hidden>
-      {text ? <span className="text-[10px] font-extrabold leading-none tracking-tight">{ext}</span> : k.key === 'link' ? <Link2 className={small ? 'size-3' : 'size-4'} /> : k.key === 'img' ? <ImageIcon className={small ? 'size-3' : 'size-4'} /> : <FileText className={small ? 'size-3' : 'size-4'} />}
+      {text ? <span className="text-[12px] font-extrabold leading-none tracking-tight">{ext}</span> : k.key === 'link' ? <Link2 className={small ? 'size-3' : 'size-4'} /> : k.key === 'img' ? <ImageIcon className={small ? 'size-3' : 'size-4'} /> : <FileText className={small ? 'size-3' : 'size-4'} />}
     </span>
   );
 }
@@ -689,7 +689,7 @@ export function LibraryPickModal({ onClose, onPick, title = '자료실에서 가
           <select className={cx(inputCls, 'h-9 max-w-[12rem] py-0')} value={folder} onChange={(e) => setFolder(e.target.value)} aria-label="폴더" data-testid="lib-pick-folder"><option value="*">모든 폴더</option>{(data?.folders ?? []).map((f: any) => <option key={f.folder} value={f.folder}>{f.folder || '(최상위)'}{f.n ? ` (${f.n})` : ''}</option>)}</select>
         </form>
         {err && <p className="text-xs text-red-700">{err}</p>}
-        <p className="text-[11px] text-ink-3">{query ? `"${query}" 검색 결과` : '최근 올린 순'} · 줄을 누르면 내용 미리보기, 네모를 체크하면 선택 · 체크한 파일을 이 업무에 연결합니다(복사 아님 — 자료실에서 지우거나 등급을 바꾸면 업무에서도 같이 적용).</p>
+        <p className="text-[12px] text-ink-3">{query ? `"${query}" 검색 결과` : '최근 올린 순'} · 줄을 누르면 내용 미리보기, 네모를 체크하면 선택 · 체크한 파일을 이 업무에 연결합니다(복사 아님 — 자료실에서 지우거나 등급을 바꾸면 업무에서도 같이 적용).</p>
         <div className="flex gap-2 md:items-stretch">
         <ul className={cx('max-h-[50vh] min-w-0 flex-1 divide-y divide-line overflow-y-auto rounded-input border border-line', view && 'hidden md:block')} data-testid="lib-pick-list">
           {!data && !err && <li className="px-3 py-3 text-xs text-ink-3">불러오는 중…</li>}
@@ -698,7 +698,7 @@ export function LibraryPickModal({ onClose, onPick, title = '자료실에서 가
               <input type="checkbox" className="size-4 shrink-0 accent-brand-600" checked={on} onChange={() => toggle(f)} aria-label={`${f.title || f.file_name} 선택`} />
               <button type="button" onClick={() => setView(f)} className="flex min-w-0 flex-1 items-center gap-2.5 text-left" title="내용 미리보기" aria-label={`${f.title || f.file_name} 미리보기`} data-testid="lib-pick-view">
                 <FileKindIcon a={{ kind: 'file', mime_type: f.mime_type, file_name: f.file_name }} small />
-                <span className="min-w-0 flex-1"><span className="block truncate font-medium">{f.title || f.file_name}</span><span className="block truncate text-[11px] text-ink-3">{f.folder || '최상위'}{f.security === 'confidential' ? ' · 기밀' : ''} · {f.created_by_name ?? ''} · {fmtDate(dayKst(f.updated_at ?? f.created_at))}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate font-medium">{f.title || f.file_name}</span><span className="block truncate text-[12px] text-ink-3">{f.folder || '최상위'}{f.security === 'confidential' ? ' · 기밀' : ''} · {f.created_by_name ?? ''} · {fmtDate(dayKst(f.updated_at ?? f.created_at))}</span></span>
                 <span className="text-xs tabular-nums text-ink-3">{f.size_bytes ? fmtSize(Number(f.size_bytes)) : ''}</span>
                 <Eye className={cx('size-4 shrink-0', viewing ? 'text-accent-600' : 'text-ink-3')} aria-hidden />
               </button>
@@ -769,7 +769,7 @@ export function LibPreview({ f, onClose, action, backLabel, className }: { f: Li
       </dl>
       {kind !== 'image' && kind !== 'video' && (
         <div className="rounded-input border border-line bg-slate-50/60 p-2" data-testid="lib-preview-text">
-          <p className="mb-1 text-[11px] font-medium text-ink-3">본문 앞부분{text?.more ? ' (1,500자까지)' : ''}</p>
+          <p className="mb-1 text-[12px] font-medium text-ink-3">본문 앞부분{text?.more ? ' (1,500자까지)' : ''}</p>
           {textErr ? <p className="text-xs text-red-700">{textErr}</p>
             : !text ? <p className="text-xs text-ink-3"><Loader2 className="inline size-3 animate-spin" /> 불러오는 중…</p>
             : text.text ? <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-ink-1">{text.text}</pre>

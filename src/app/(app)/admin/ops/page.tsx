@@ -46,7 +46,7 @@ export default function Ops() {
         <ul className="space-y-1 text-xs">{data.jobs.map((j: any) => (
           <li key={j.id} className={cx(j.status === 'error' && 'text-red-700')}>{fmtDateTime(j.started_at)} · {j.job} ({TRIGGER_LABEL[j.trigger] ?? j.trigger}) · {j.status}
             {j.detail?.due && ` · 마감알림 ${j.detail.due.created}`}{j.detail?.recurring && ` · 반복생성 ${j.detail.recurring.spawned}`}{j.detail?.push && ` · 푸시 ${j.detail.push.sent}/${j.detail.push.claimed}`}</li>
-        ))}{!data.jobs.length && <li className="text-slate-400">아직 실행 기록이 없습니다 — 스케줄러 연결을 확인하세요</li>}</ul>
+        ))}{!data.jobs.length && <li className="text-slate-500">아직 실행 기록이 없습니다 — 스케줄러 연결을 확인하세요</li>}</ul>
       </section>
       {/* 371차 #994: AI 한도·크레딧으로 못 한 항목·수집기가 실패한 날 — 정상으로 돌아온 정기 실행이 오래된 것부터 다시 채움 */}
       <section className="rounded-lg border bg-white p-4" data-testid="ops-gaps">
@@ -103,17 +103,17 @@ export default function Ops() {
       </section>
       <section className="rounded-lg border bg-white p-4">
         <h2 className="mb-2 text-sm font-semibold">Google 동기화 오류·충돌</h2>
-        <ul className="space-y-1 text-xs">{data.syncErrors.map((s: any) => <li key={s.id}>{fmtDateTime(s.created_at)} · {s.name} · {s.action} · {s.status} {s.detail?.error ?? ''}</li>)}{!data.syncErrors.length && <li className="text-slate-400">없음</li>}</ul>
+        <ul className="space-y-1 text-xs">{data.syncErrors.map((s: any) => <li key={s.id}>{fmtDateTime(s.created_at)} · {s.name} · {s.action} · {s.status} {s.detail?.error ?? ''}</li>)}{!data.syncErrors.length && <li className="text-slate-500">없음</li>}</ul>
       </section>
       <section className="rounded-lg border bg-white p-4">
         <h2 className="mb-2 text-sm font-semibold">휴대폰 사진 고르기 진단 (최근 20건)</h2>
         <ul className="space-y-1 text-xs" data-testid="ops-pick-diag">{(data.pickDiag ?? []).map((e: any) => { const c = e.context ?? {}; const k = c.kinds ?? {};
           return <li key={e.id}>{fmtDateTime(e.created_at)} · {e.name ?? '?'} · {c.where === 'chat' ? '메신저' : '업무'} · {e.message}{c.kinds ? ` · HEIC ${k.heic ?? 0}·JPEG ${k.jpeg ?? 0}·PNG ${k.png ?? 0}·영상 ${k.video ?? 0}` : ''}{c.bytes ? ` · ${(c.bytes / 1048576).toFixed(1)}MB` : ''}{c.firstError ? ` · 첫 오류 ${c.firstError}` : ''} · {c.app ? '앱' : '웹'} · {String(c.ua ?? '').match(/(iPhone OS|Android) [\d_.]+/)?.[0]?.replace(/_/g, '.') ?? ''}</li>; })}
-          {!(data.pickDiag ?? []).length && <li className="text-slate-400">없음</li>}</ul>
+          {!(data.pickDiag ?? []).length && <li className="text-slate-500">없음</li>}</ul>
       </section>
       <section className="rounded-lg border bg-white p-4">
         <h2 className="mb-2 text-sm font-semibold">오류 기록</h2>
-        <ul className="space-y-1 text-xs">{data.errors.map((e: any) => <li key={e.id} className="text-red-700">{fmtDateTime(e.created_at)} · [{e.source}] {e.message}</li>)}{!data.errors.length && <li className="text-slate-400">없음</li>}</ul>
+        <ul className="space-y-1 text-xs">{data.errors.map((e: any) => <li key={e.id} className="text-red-700">{fmtDateTime(e.created_at)} · [{e.source}] {e.message}</li>)}{!data.errors.length && <li className="text-slate-500">없음</li>}</ul>
       </section>
     </div>
   );

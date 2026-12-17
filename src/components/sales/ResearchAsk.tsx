@@ -62,14 +62,14 @@ function ResearchDialog({ title, data, onDone }: { title: string; data: Data; on
             <li key={x.id} className="rounded-input border border-line p-2" data-testid="research-ask-row">
               <div className="flex flex-wrap items-baseline gap-x-1.5 text-xs"><b className="text-sm text-ink">{x.name}</b>
                 <span className="text-ink-3">{[x.region, x.households ? `${x.households}세대` : null, x.phone && `${T.office} ${x.phone}`].filter(Boolean).join(' · ')}</span>
-                {x.mgmt && <span className="basis-full text-[11px] text-ink-3" data-testid="research-ask-mgmt">관리회사(주택관리업자) {x.mgmt} — {T.operator}와 다를 수 있음</span>}
-                {(x.notices ?? 0) > 0 && <Link href={`/s/sales/hub?tab=bids&q=${encodeURIComponent(x.name)}`} target="_blank" className="rounded-full bg-blue-50 px-1.5 py-0.5 text-[11px] text-blue-800 hover:underline" data-testid="research-ask-notices">관련 공고 {x.notices}건</Link>}
-                <Link href={`/s/sales/hub?tab=facilities&q=${encodeURIComponent(x.name)}`} target="_blank" className="ml-auto text-[11px] text-ink-3 underline">카드 보기</Link></div>
-              <div className="mt-1.5 flex flex-wrap items-center gap-1" role="radiogroup" aria-label="통화" data-testid="research-ask-call"><span className="text-[11px] text-ink-3">통화</span>
+                {x.mgmt && <span className="basis-full text-[12px] text-ink-3" data-testid="research-ask-mgmt">관리회사(주택관리업자) {x.mgmt} — {T.operator}와 다를 수 있음</span>}
+                {(x.notices ?? 0) > 0 && <Link href={`/s/sales/hub?tab=bids&q=${encodeURIComponent(x.name)}`} target="_blank" className="rounded-full bg-blue-50 px-1.5 py-0.5 text-[12px] text-blue-800 hover:underline" data-testid="research-ask-notices">관련 공고 {x.notices}건</Link>}
+                <Link href={`/s/sales/hub?tab=facilities&q=${encodeURIComponent(x.name)}`} target="_blank" className="ml-auto text-[12px] text-ink-3 underline">카드 보기</Link></div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1" role="radiogroup" aria-label="통화" data-testid="research-ask-call"><span className="text-[12px] text-ink-3">통화</span>
                 {(['통화함', '안 받음', '번호 틀림'] as const).map((c) => <button key={c} type="button" role="radio" aria-checked={rows[i].call === c} onClick={() => set(i, 'call', rows[i].call === c ? '' : c)}
                   className={cx('h-7 rounded-full border px-3 text-xs', rows[i].call === c ? 'border-transparent bg-sky-600 font-semibold text-white' : 'border-line bg-white text-ink-2 hover:bg-slate-50')} data-testid={`research-ask-call-${c}`}>{c}</button>)}</div>
               {rows[i].call === '통화함' && <>
-                <div className="mt-1.5 flex flex-wrap items-center gap-1" role="radiogroup" aria-label="반응" data-testid="research-ask-reaction"><span className="text-[11px] text-ink-3">반응</span>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1" role="radiogroup" aria-label="반응" data-testid="research-ask-reaction"><span className="text-[12px] text-ink-3">반응</span>
                   {(['관심 있음', '보통', '관심 없음'] as const).map((c) => <button key={c} type="button" role="radio" aria-checked={rows[i].reaction === c} onClick={() => set(i, 'reaction', rows[i].reaction === c ? '' : c)}
                     className={cx('h-7 rounded-full border px-3 text-xs', rows[i].reaction === c ? 'border-transparent bg-sky-600 font-semibold text-white' : 'border-line bg-white text-ink-2 hover:bg-slate-50')} data-testid={`research-ask-reaction-${c}`}>{c}</button>)}</div>
                 <div className="mt-1.5 grid gap-1.5 sm:grid-cols-[1fr_11rem_9.5rem]">
@@ -91,13 +91,13 @@ function ResearchDialog({ title, data, onDone }: { title: string; data: Data; on
                 <input type="tel" className={cx(inputCls, 'h-8 text-xs')} value={rows[i].phone} onChange={(e) => set(i, 'phone', e.target.value)} maxLength={40} placeholder={`${T.office} 번호`} aria-label={`${T.office} 번호`} data-testid="research-ask-phone" />
               </div>
               <Questions x={x} T={T} />
-              <p className="mt-1 text-[11px] text-ink-2" data-testid="research-ask-summary">정리: {summaryOf(rows[i], T)}</p>
+              <p className="mt-1 text-[12px] text-ink-2" data-testid="research-ask-summary">정리: {summaryOf(rows[i], T)}</p>
               <input className={cx(inputCls, 'mt-1.5 h-8 text-xs')} value={rows[i].note} onChange={(e) => set(i, 'note', e.target.value)} maxLength={500} placeholder="메모(선택) — 예: 내년 3월 입찰 예정, 관리소장 통화" aria-label="메모" data-testid="research-ask-note" />
             </li>))}
         </ul>
         {err && <p className="text-xs text-red-700" data-testid="research-ask-err">{err}</p>}
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <span className="mr-auto text-[11px] text-ink-3" data-testid="research-ask-count">확인 {filled}곳 · 확인 못함 {rows.length - filled}곳</span>
+          <span className="mr-auto text-[12px] text-ink-3" data-testid="research-ask-count">확인 {filled}곳 · 확인 못함 {rows.length - filled}곳</span>
           <Button variant="secondary" onClick={() => onDone(null)} data-testid="research-ask-cancel">취소</Button>
           <Button onClick={save} disabled={busy} data-testid="research-ask-save">적고 완료</Button>
         </div>
@@ -118,7 +118,7 @@ function Questions({ x, T }: { x: Item; T: Data['terms'] }) {
     x.mgmt ? `관리회사(${x.mgmt})와 별도로 ${fac} 위탁 업체가 있나요? ${fac} 운영을 맡고 계신 분(직함)과 잠깐 뵐 수 있는 시간이 있을까요?` : `${fac} 운영을 맡고 계신 분(직함)과 잠깐 뵐 수 있는 시간이 있을까요?`, // 247차 #778 계약 만료일 대신 미팅
     (x.notices ?? 0) > 0 ? `다음 위탁 업체 선정(입찰) 공고는 언제쯤 내실 예정인가요? (지난 관련 공고 ${x.notices}건)` : x.moveIn && x.moveIn > new Date().toISOString().slice(0, 10) ? `아직 개관 전이면 ${fac} 운영사는 언제쯤 정하시나요?` : `다음 위탁 업체 선정(입찰)은 언제쯤 하실 예정인가요?`];
   return (
-    <details className="mt-1.5 rounded-input bg-slate-50 px-2 py-1 text-[11px] text-ink-2" data-testid="research-ask-help">
+    <details className="mt-1.5 rounded-input bg-slate-50 px-2 py-1 text-[12px] text-ink-2" data-testid="research-ask-help">
       <summary className="cursor-pointer">통화 도움 — 미리 아는 것{known.length ? ` ${known.length}가지` : ' 없음'} · 물어볼 말 3줄</summary>
       {known.length > 0 && <p className="mt-1" data-testid="research-ask-known">공개 자료: {known.join(' · ')}</p>}
       <ol className="mt-1 list-decimal space-y-0.5 pl-4" data-testid="research-ask-questions">{q.map((s) => <li key={s}>{s}</li>)}</ol>

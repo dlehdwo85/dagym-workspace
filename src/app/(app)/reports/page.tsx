@@ -64,7 +64,7 @@ function MonthlyCloses() {
                 const on = open === t.month;
                 return [
                   <tr key={t.month} className={cx('cursor-pointer hover:bg-slate-50', on && 'bg-brand-50/40')} onClick={() => setOpen(on ? null : t.month)} data-month-row={t.month}>
-                    <td className="px-3 py-2 font-semibold">{Number(t.month.slice(0, 4))}년 {Number(t.month.slice(5))}월{t.estimated && <span className="ml-1.5 rounded bg-amber-50 px-1 text-[10px] font-medium text-amber-700">추정</span>}</td>
+                    <td className="px-3 py-2 font-semibold">{Number(t.month.slice(0, 4))}년 {Number(t.month.slice(5))}월{t.estimated && <span className="ml-1.5 rounded bg-amber-50 px-1 text-[12px] font-medium text-amber-700">추정</span>}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{t.done_count}</td><td className="px-3 py-2 text-right tabular-nums">{t.carried_count}</td>
                     <td className={cx('px-3 py-2 text-right tabular-nums', t.overdue_count > 0 && 'text-red-600')}>{t.overdue_count}</td><td className="px-3 py-2 text-right tabular-nums">{t.created_count}</td>
                   </tr>,

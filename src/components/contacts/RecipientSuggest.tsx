@@ -40,8 +40,8 @@ export function SuggestList({ items, kind, onPick, active, testId }: { items: Su
             {s.kind === 'employee' ? <UserRound className="size-3.5 shrink-0 text-ink-3" /> : <Building2 className="size-3.5 shrink-0 text-ink-3" />}
             <span className="min-w-0 flex-1 truncate"><b>{s.name}</b>{s.title && <span className="text-ink-2"> {s.title}</span>}{s.organization && <span className="text-ink-3"> · {s.organization}</span>}</span>
             <span className="shrink-0 text-xs tabular-nums text-ink-2">{value}</span>
-            {s.linked && <span className="shrink-0 rounded bg-brand-50 px-1 text-[10px] font-medium text-brand-700">이 업무</span>}
-            {s.kind === 'employee' && <span className="shrink-0 rounded bg-slate-100 px-1 text-[10px] text-ink-3">직원</span>}
+            {s.linked && <span className="shrink-0 rounded bg-brand-50 px-1 text-[12px] font-medium text-brand-700">이 업무</span>}
+            {s.kind === 'employee' && <span className="shrink-0 rounded bg-slate-100 px-1 text-[12px] text-ink-3">직원</span>}
           </li>
         );
       })}

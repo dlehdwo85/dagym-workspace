@@ -81,7 +81,7 @@ export function CheckReport() {
               <Table title="보완이 잦은 항목" note="보완 필요가 많은 순 — 위에서 10개" testid="check-report-items" head={['', '양호율', '양호', '보완\n필요']}
                 rows={d.byItem.filter((x) => x.fix > 0).slice(0, 10).map((x) => [x.title, <b key="r" className={tone(x.rate)}>{rateText(x.rate)}</b>, x.ok, x.fix])} empty="이 기간에는 보완 필요로 적힌 항목이 없습니다." />
               <Table title="반복 항목" note="같은 곳에서 보완 필요가 2번 이상" testid="check-report-repeats" head={['', terms.unit.branch, '보완\n필요', '지금\n연속']}
-                rows={d.repeats.map((x) => [<span key="t">{x.title}{x.improvement && <span className="ml-1.5 rounded-full bg-violet-50 px-1.5 text-[11px] font-medium text-violet-700">개선 과제</span>}</span>, x.unitName, `${x.fix}번`, x.streak > 0 ? `${x.streak}번` : '—'])}
+                rows={d.repeats.map((x) => [<span key="t">{x.title}{x.improvement && <span className="ml-1.5 rounded-full bg-violet-50 px-1.5 text-[12px] font-medium text-violet-700">개선 과제</span>}</span>, x.unitName, `${x.fix}번`, x.streak > 0 ? `${x.streak}번` : '—'])}
                 empty="같은 곳에서 되풀이된 항목이 없습니다." />
               <section className={box} data-testid="check-report-fu">
                 <h2 className="border-b border-line px-3 py-2 font-semibold">보완 처리 기간 <span className="ml-1 text-xs font-normal text-ink-3">이 기간에 보낸 보완 요청 {d.followups.total}건</span></h2>

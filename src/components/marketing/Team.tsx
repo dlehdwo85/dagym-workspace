@@ -57,18 +57,18 @@ export function Team() {
         <section id="ideas" className="rounded-card border border-line bg-white p-3 shadow-card" data-testid="team-ideas">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm font-semibold"><Lightbulb className="mr-1 inline size-4 text-amber-500" />오늘 주제 <span className="font-normal text-ink-2">기획 담당 · 브랜드마다 3안 → 채택하면 디자인 담당이 바로 만듦</span></h2>
-            <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', planner?.enabled ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-ink-3')} data-testid="team-planner-state">{planner?.enabled ? `켜짐 · ${planner.next}` : '꺼짐 — 매일 자동으로 내지 않음'}</span>
+            <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-medium', planner?.enabled ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-ink-3')} data-testid="team-planner-state">{planner?.enabled ? `켜짐 · ${planner.next}` : '꺼짐 — 매일 자동으로 내지 않음'}</span>
             {data.canDecide && <Button size="sm" className="ml-auto" disabled={!!busy || !data.aiEnabled} data-testid="team-ideas-run"
               onClick={() => team({ action: 'run', role: 'planner' }, 'run:planner', (r) => (r.created ? `오늘 주제 ${r.created}개를 받았습니다${r.left?.length ? ` — 남은 브랜드 ${r.left.join(', ')}는 잠시 뒤 다시` : ''}` : '새 주제를 받지 못했습니다 — 기록을 확인하세요'))}>
               {busy === 'run:planner' ? '받는 중…' : '오늘 주제 받기'}</Button>}
           </div>
-          {!data.aiEnabled && <p className="mt-1 text-[11px] text-amber-800">AI 가 꺼져 있어 기획 담당이 주제를 낼 수 없습니다.</p>}
+          {!data.aiEnabled && <p className="mt-1 text-[12px] text-amber-800">AI 가 꺼져 있어 기획 담당이 주제를 낼 수 없습니다.</p>}
           {groups.length === 0 && <div className="mt-2 rounded-input border border-dashed border-line p-4 text-center text-xs text-ink-2" data-testid="team-ideas-empty">
             {planner?.enabled ? '아직 오늘 주제가 없습니다 — 07시 이후 점검 때 브랜드마다 하나씩 만듭니다' : '기획 담당이 꺼져 있습니다 — 아래 역할 카드에서 켜거나 [오늘 주제 받기]로 한 번 시험해 보세요'}</div>}
           {groups.map((g) => (
             <div key={g.id} className="mt-3" data-testid="team-idea-brand" data-brand={g.id}>
               <div className="flex items-center gap-2 text-xs"><b className="text-sm">{g.name}</b>
-                {data.canDecide && <button type="button" className="text-[11px] text-ink-2 underline disabled:opacity-50" disabled={!!busy || !data.aiEnabled} data-testid="team-idea-rerun"
+                {data.canDecide && <button type="button" className="text-[12px] text-ink-2 underline disabled:opacity-50" disabled={!!busy || !data.aiEnabled} data-testid="team-idea-rerun"
                   onClick={() => team({ action: 'run', role: 'planner', brandId: g.id }, `run:${g.id}`, (r) => `${g.name} 주제 ${r.created}개를 다시 받았습니다`)}>{busy === `run:${g.id}` ? '받는 중…' : '다시 받기'}</button>}</div>
               <div className="mt-1.5 grid gap-2 md:grid-cols-3">{g.items.map((x) => <IdeaCard key={x.id} x={x} data={data} busy={busy} call={call} />)}</div>
             </div>))}
@@ -91,24 +91,24 @@ function IdeaCard({ x, data, busy, call }: { x: Idea; data: View; busy: string |
     <div className={cx('rounded-input border p-2.5 text-xs', x.status === 'adopted' ? 'border-emerald-300 bg-emerald-50/40' : x.status === 'rejected' || x.status === 'expired' ? 'border-line bg-slate-50 opacity-70' : 'border-line bg-white')}
       data-testid="team-idea" data-id={x.id} data-status={x.status} data-format={x.format}>
       <div className="flex flex-wrap items-center gap-1">
-        <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-800">{data.formats[x.format] ?? x.format}</span>
+        <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[12px] font-medium text-brand-800">{data.formats[x.format] ?? x.format}</span>
         {x.score !== null && <ScoreChip label="첫 문장" score={x.score} pass={x.pass} />}
       </div>
       <p className="mt-1 text-sm font-semibold leading-snug" data-testid="team-idea-title">{x.title}</p>
       {x.hook && <p className="mt-0.5 text-ink-2">“{x.hook}”</p>}
-      {(x.product || x.angle) && <p className="mt-0.5 text-[11px] text-ink-3">{[x.product, x.angle].filter(Boolean).join(' · ')}</p>}
-      {x.basis.length > 0 && <ul className="mt-1 space-y-0.5" data-testid="team-idea-basis">{x.basis.map((b, k) => <li key={k} className="text-[11px]"><span className="mr-1 rounded bg-slate-100 px-1 text-ink-2">{data.basis[b.kind] ?? b.kind}</span>{b.text}</li>)}</ul>}
+      {(x.product || x.angle) && <p className="mt-0.5 text-[12px] text-ink-3">{[x.product, x.angle].filter(Boolean).join(' · ')}</p>}
+      {x.basis.length > 0 && <ul className="mt-1 space-y-0.5" data-testid="team-idea-basis">{x.basis.map((b, k) => <li key={k} className="text-[12px]"><span className="mr-1 rounded bg-slate-100 px-1 text-ink-2">{data.basis[b.kind] ?? b.kind}</span>{b.text}</li>)}</ul>}
       {x.status === 'pending' && data.canDecide && (rej === null
         ? <div className="mt-2 flex gap-1.5">
             <Button size="sm" disabled={!!busy} data-testid="team-idea-adopt" onClick={() => call(`adopt:${x.id}`, url, { action: 'adopt' }, (r) => (r.designer === 'queued' ? '채택했습니다 — 디자인 담당이 만드는 중입니다' : '채택했습니다 — 디자인 담당이 꺼져 있어 만들지는 않았습니다'))}>채택</Button>
             <Button size="sm" variant="secondary" disabled={!!busy} data-testid="team-idea-reject" onClick={() => setRej('')}>반려</Button></div>
         : <div className="mt-2 space-y-1.5" data-testid="team-idea-reject-form">
-            <div className="flex flex-wrap gap-1">{REJECT_CHIPS.map((c) => <button key={c} type="button" className={cx('rounded-full border px-2 py-0.5 text-[11px]', rej === c ? 'border-brand-500 bg-brand-50' : 'border-line')} onClick={() => setRej(c)}>{c}</button>)}</div>
+            <div className="flex flex-wrap gap-1">{REJECT_CHIPS.map((c) => <button key={c} type="button" className={cx('rounded-full border px-2 py-0.5 text-[12px]', rej === c ? 'border-brand-500 bg-brand-50' : 'border-line')} onClick={() => setRej(c)}>{c}</button>)}</div>
             <input className={cx(inputCls, 'h-8 text-xs')} value={rej} maxLength={200} placeholder="반려 사유(다음 주제에 반영)" onChange={(e) => setRej(e.target.value)} data-testid="team-idea-reject-note" />
             <div className="flex gap-1.5"><Button size="sm" variant="danger" disabled={!!busy} data-testid="team-idea-reject-go" onClick={async () => { const r = await call(`reject:${x.id}`, url, { action: 'reject', note: rej.trim() || undefined }, () => '반려했습니다 — 사유는 기획 담당이 기억합니다'); if (r) setRej(null); }}>반려하기</Button>
               <Button size="sm" variant="ghost" onClick={() => setRej(null)}>취소</Button></div></div>)}
-      {done && <p className="mt-2 text-[11px] text-ink-2">{x.status === 'adopted' ? '채택' : x.status === 'rejected' ? '반려' : '지난 주제'}{x.decided_by_name ? ` · ${x.decided_by_name}` : ''}{x.note ? ` — ${x.note}` : ''}</p>}
-      {x.status === 'adopted' && <div className="mt-1 rounded bg-white/70 px-2 py-1 text-[11px]" data-testid="team-idea-result" data-status={x.result_status ?? 'none'}>
+      {done && <p className="mt-2 text-[12px] text-ink-2">{x.status === 'adopted' ? '채택' : x.status === 'rejected' ? '반려' : '지난 주제'}{x.decided_by_name ? ` · ${x.decided_by_name}` : ''}{x.note ? ` — ${x.note}` : ''}</p>}
+      {x.status === 'adopted' && <div className="mt-1 rounded bg-white/70 px-2 py-1 text-[12px]" data-testid="team-idea-result" data-status={x.result_status ?? 'none'}>
         <b>디자인 담당</b> · {x.result_status === 'working' ? '만드는 중…' : x.result_note ?? (data.roles.find((r) => r.key === 'designer')?.enabled ? '대기' : '꺼져 있음')}
         {x.result_link && x.result_status !== 'working' && <Link href={x.result_link} className="ml-1 font-medium underline" style={{ color: C }} data-testid="team-idea-open">열기</Link>}
         {data.canDecide && (x.result_status === null || x.result_status === 'error') && <button type="button" className="ml-1 font-medium underline disabled:opacity-50" disabled={!!busy} data-testid="team-idea-make"
@@ -137,7 +137,7 @@ function GuideBox({ data, busy, team }: { data: View; busy: string | null; team:
   const have = Object.keys(data.guides).filter((k) => lineCount(data.guides[k]) > 0);
   return (
     <details className="mt-1 text-xs" data-testid="team-design-guide"><summary className="cursor-pointer text-ink-2">디자인 지침 {have.length ? have.map((k) => `${name(k)} ${lineCount(data.guides[k])}줄`).join(' · ') : '없음'}</summary>
-      <p className="mt-1 text-[11px] text-ink-3">한 줄에 하나씩 적으면 자동 제작 원고·수정본·카드뉴스·제작의뢰실 프롬프트에 그대로 들어갑니다(브랜드 글 = 회사 전체 + 그 브랜드 지침). 제작 메모에 &apos;반영: 디자인 지침 n개&apos;로 남습니다.</p>
+      <p className="mt-1 text-[12px] text-ink-3">한 줄에 하나씩 적으면 자동 제작 원고·수정본·카드뉴스·제작의뢰실 프롬프트에 그대로 들어갑니다(브랜드 글 = 회사 전체 + 그 브랜드 지침). 제작 메모에 &apos;반영: 디자인 지침 n개&apos;로 남습니다.</p>
       {gb.length > 0 && <select className={cx(inputCls, 'mt-1.5 h-8 w-auto text-xs')} value={scope} onChange={(e) => setScope(e.target.value)} aria-label="지침 범위" data-testid="team-guide-scope">
         <option value="">회사 전체{lineCount(data.guides.common) ? ` (${lineCount(data.guides.common)}줄)` : ''}</option>
         {gb.map((b) => <option key={b.id} value={b.id}>{b.name}{b.test ? ' · 시험 모드' : ''}{lineCount(data.guides[b.id]) ? ` (${lineCount(data.guides[b.id])}줄)` : ''}</option>)}</select>}
@@ -160,7 +160,7 @@ function RoleCard({ r, data, busy, team }: { r: RoleView; data: View; busy: stri
       <div className="flex items-start gap-2">
         <span className={cx('flex size-8 shrink-0 items-center justify-center rounded-input', r.enabled ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-ink-3')}><Icon className="size-4" /></span>
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5"><b className="text-sm">{r.name}</b><span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] text-ink-2">{r.schedule}</span></div>
+          <div className="flex flex-wrap items-center gap-1.5"><b className="text-sm">{r.name}</b><span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[12px] text-ink-2">{r.schedule}</span></div>
           <p className="mt-0.5 text-xs text-ink-2">{r.job}</p>
         </div>
         {r.mode === 'toggle' && data.canDecide
@@ -168,30 +168,30 @@ function RoleCard({ r, data, busy, team }: { r: RoleView; data: View; busy: stri
               className={cx('relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50', r.enabled ? 'bg-brand-600' : 'bg-slate-300')}
               onClick={() => team({ action: 'toggle', role: r.key, enabled: !r.enabled }, `toggle:${r.key}`, () => `${josa(r.name, '을를')} ${r.enabled ? '껐습니다' : '켰습니다'}`)}>
               <span className={cx('absolute top-0.5 size-5 rounded-full bg-white shadow transition-all', r.enabled ? 'left-[22px]' : 'left-0.5')} /></button>
-          : <span className={cx('shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium', r.enabled ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-ink-3')} data-testid="team-role-state">{state}</span>}
+          : <span className={cx('shrink-0 rounded-full px-2 py-0.5 text-[12px] font-medium', r.enabled ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-ink-3')} data-testid="team-role-state">{state}</span>}
       </div>
-      <p className="mt-1.5 text-[11px] text-ink-3">대표: {r.owner}{r.note ? ` · ${r.note}` : ''}{r.mode === 'toggle' && r.isDefault ? ` · 기본값(${r.enabled ? '켬' : '끔'})` : ''}</p>
-      <div className="mt-2 space-y-0.5 text-[11px]">
+      <p className="mt-1.5 text-[12px] text-ink-3">대표: {r.owner}{r.note ? ` · ${r.note}` : ''}{r.mode === 'toggle' && r.isDefault ? ` · 기본값(${r.enabled ? '켬' : '끔'})` : ''}</p>
+      <div className="mt-2 space-y-0.5 text-[12px]">
         <p data-testid="team-role-last">{r.last ? <><span className={cx('mr-1 inline-block size-1.5 rounded-full align-middle', REC_DOT[r.last.status] ?? 'bg-slate-300')} />마지막 {fmtDateTime(r.last.at)} · {r.last.summary}</> : <span className="text-ink-3">아직 일한 기록 없음</span>}</p>
         <p className="text-ink-2" data-testid="team-role-next">다음: {r.next ?? '꺼져 있음'}</p>
         {r.stats.map((s, k) => <p key={k} className="text-ink-2" data-testid="team-role-stat">{s}</p>)}
       </div>
-      {r.key === 'planner' && data.canDecide && data.brands.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-1 text-[11px]" data-testid="team-planner-brands"><span className="text-ink-3">주제 낼 브랜드</span>
+      {r.key === 'planner' && data.canDecide && data.brands.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-1 text-[12px]" data-testid="team-planner-brands"><span className="text-ink-3">주제 낼 브랜드</span>
         {data.brands.map((b) => <button key={b.id} type="button" aria-pressed={b.planned} disabled={!!busy} data-testid="team-planner-brand" data-id={b.id}
           className={cx('rounded-full border px-2 py-0.5', b.planned ? 'border-brand-400 bg-brand-50 text-brand-800' : 'border-line text-ink-3')}
           onClick={() => { const cur = data.brands.filter((x) => x.planned).map((x) => x.id); const next = b.planned ? cur.filter((x) => x !== b.id) : [...cur, b.id];
             team({ action: 'brands', brandIds: next.length === data.brands.length ? [] : next.length ? next : [b.id] }, `brands:${b.id}`); }}>{b.name}</button>)}</div>}
       <details className="mt-2 text-xs"><summary className="cursor-pointer text-ink-2">레시피 {r.recipe.length}단계</summary>
-        <ol className="ml-4 mt-1 list-decimal space-y-0.5 text-[11px] text-ink-2">{r.recipe.map((s, k) => <li key={k}>{s}</li>)}</ol></details>
+        <ol className="ml-4 mt-1 list-decimal space-y-0.5 text-[12px] text-ink-2">{r.recipe.map((s, k) => <li key={k}>{s}</li>)}</ol></details>
       <details className="mt-1 text-xs" data-testid="team-role-records"><summary className="cursor-pointer text-ink-2">기록 {r.records.length}</summary>
-        {r.records.length === 0 ? <p className="mt-1 text-[11px] text-ink-3">아직 없습니다</p>
-          : <ul className="mt-1 space-y-1">{r.records.map((l) => <li key={l.id} className="text-[11px]" data-testid="team-record" data-status={l.status}>
+        {r.records.length === 0 ? <p className="mt-1 text-[12px] text-ink-3">아직 없습니다</p>
+          : <ul className="mt-1 space-y-1">{r.records.map((l) => <li key={l.id} className="text-[12px]" data-testid="team-record" data-status={l.status}>
               <span className={cx('mr-1 inline-block size-1.5 rounded-full align-middle', REC_DOT[l.status] ?? 'bg-slate-300')} />
               {l.link ? <Link href={l.link} className="underline">{l.title}</Link> : l.title}<span className="ml-1 text-ink-3">{fmtDateTime(l.created_at)}</span>
               {l.detail && <span className="block text-red-700">{l.detail}</span>}</li>)}</ul>}</details>
       {r.ai && <details className="mt-1 text-xs" data-testid="team-role-memory"><summary className="cursor-pointer text-ink-2">기억 {r.memoryCount}</summary>
-        {r.memory.length === 0 ? <p className="mt-1 text-[11px] text-ink-3">아직 없습니다 — 채택·반려·수정 요청·대표 메모가 쌓이면 이 역할의 AI 지시문에 들어갑니다</p>
-          : <ul className="mt-1 space-y-1">{r.memory.map((m) => <li key={m.id} className="text-[11px]" data-testid="team-memory-item" data-kind={m.kind}>
+        {r.memory.length === 0 ? <p className="mt-1 text-[12px] text-ink-3">아직 없습니다 — 채택·반려·수정 요청·대표 메모가 쌓이면 이 역할의 AI 지시문에 들어갑니다</p>
+          : <ul className="mt-1 space-y-1">{r.memory.map((m) => <li key={m.id} className="text-[12px]" data-testid="team-memory-item" data-kind={m.kind}>
               <span className={cx('mr-1 rounded px-1', MEM_KIND[m.kind][1])}>{MEM_KIND[m.kind][0]}</span>{m.brand_name && <span className="mr-1 text-ink-3">[{m.brand_name}]</span>}{m.text}{m.reason && <span className="text-ink-2"> — {m.reason}</span>}
               <span className="ml-1 text-ink-3">{m.created_by_name ?? ''} {fmtDateTime(m.created_at)}</span>
               {data.canDecide && <button type="button" className="ml-1 text-ink-3 underline" disabled={!!busy} data-testid="team-memory-forget" onClick={() => team({ action: 'forget', id: m.id }, `forget:${m.id}`, () => '기억에서 지웠습니다')}>지우기</button>}</li>)}</ul>}

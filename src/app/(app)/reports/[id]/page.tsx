@@ -87,7 +87,7 @@ export default function ReportPage({ params }: { params: Promise<{ id: string }>
               {d.photos.map((p: any) => (
                 <figure key={p.id} className="overflow-hidden rounded-input border border-line">
                   <img src={`/api/attachments/${p.id}/download?inline=1`} alt={p.file_name} className="aspect-square w-full bg-slate-100 object-cover" />
-                  <figcaption className="p-1.5 text-[11px] text-ink-2"><span className="block truncate font-medium text-ink">{p.task_title}</span>{p.org_unit_name}</figcaption>
+                  <figcaption className="p-1.5 text-[12px] text-ink-2"><span className="block truncate font-medium text-ink">{p.task_title}</span>{p.org_unit_name}</figcaption>
                 </figure>
               ))}
             </div>

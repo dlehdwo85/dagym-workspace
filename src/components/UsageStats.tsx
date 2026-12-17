@@ -43,11 +43,11 @@ export function UsageStats() {
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="stats-summary">
         {[['오늘 접속', `${s.dau}명`, `사용자 ${s.users}명 중`], ['7일 접속', `${s.wau}명`, '최근 7일에 한 번이라도'], ['30일 접속', `${s.mau}명`, `${days}일 안 접속 ${s.activeInRange}명`], [`${days}일 업무`, `${s.tasksCreated} / ${s.tasksDone}`, '만든 수 / 끝낸 수']].map(([t, v, sub]) => (
-          <div key={t} className="rounded-card border border-line bg-white p-3 shadow-card"><div className="text-xs text-ink-2">{t}</div><div className="text-xl font-bold tabular-nums">{v}</div><div className="text-[11px] text-ink-3">{sub}</div></div>
+          <div key={t} className="rounded-card border border-line bg-white p-3 shadow-card"><div className="text-xs text-ink-2">{t}</div><div className="text-xl font-bold tabular-nums">{v}</div><div className="text-[12px] text-ink-3">{sub}</div></div>
         ))}
       </div>
       <section className="rounded-card border border-line bg-white p-4 shadow-card">
-        <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-sm font-semibold">날짜별</h2><span className="flex gap-3 text-[11px] text-ink-3"><i className="inline-flex items-center gap-1"><b className="inline-block size-2 rounded-sm bg-brand-500" />접속</i><i className="inline-flex items-center gap-1"><b className="inline-block size-2 rounded-sm bg-sky-400" />만든 업무</i><i className="inline-flex items-center gap-1"><b className="inline-block size-2 rounded-sm bg-emerald-500" />끝낸 업무</i></span></div>
+        <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-sm font-semibold">날짜별</h2><span className="flex gap-3 text-[12px] text-ink-3"><i className="inline-flex items-center gap-1"><b className="inline-block size-2 rounded-sm bg-brand-500" />접속</i><i className="inline-flex items-center gap-1"><b className="inline-block size-2 rounded-sm bg-sky-400" />만든 업무</i><i className="inline-flex items-center gap-1"><b className="inline-block size-2 rounded-sm bg-emerald-500" />끝낸 업무</i></span></div>
         <div className="mt-2 flex h-28 items-end gap-px overflow-hidden" data-testid="stats-daily">
           {daily.map((d) => (
             <div key={d.day} className="flex h-full min-w-0 flex-1 items-end justify-center gap-px" title={`${d.day} · 접속 ${d.active}명 · 만든 업무 ${d.created} · 끝낸 업무 ${d.done}`}>
@@ -55,7 +55,7 @@ export function UsageStats() {
             </div>
           ))}
         </div>
-        <div className="mt-1 flex justify-between text-[11px] text-ink-3"><span>{daily[0]?.day.slice(5)}</span><span>{daily[daily.length - 1]?.day.slice(5)}</span></div>
+        <div className="mt-1 flex justify-between text-[12px] text-ink-3"><span>{daily[0]?.day.slice(5)}</span><span>{daily[daily.length - 1]?.day.slice(5)}</span></div>
       </section>
       <section className="rounded-card border border-line bg-white p-4 shadow-card">
         <h2 className="text-sm font-semibold">사용자별 <span className="font-normal text-ink-3">— 제목을 눌러 정렬</span></h2>
@@ -65,7 +65,7 @@ export function UsageStats() {
             <tbody>
               {sorted.map((x) => (
                 <tr key={x.id} className={cx('border-t border-line', x.status !== 'active' && 'text-ink-3')} data-testid="stats-user-row" data-user={x.id}>
-                  <td className="py-1.5">{x.name}{x.title && <span className="ml-1 text-[11px] text-ink-3">{x.title}</span>}{x.status !== 'active' && <span className="ml-1 rounded bg-slate-100 px-1 text-[10px]">비활성</span>}</td>
+                  <td className="py-1.5">{x.name}{x.title && <span className="ml-1 text-[12px] text-ink-3">{x.title}</span>}{x.status !== 'active' && <span className="ml-1 rounded bg-slate-100 px-1 text-[12px]">비활성</span>}</td>
                   <td className="text-xs text-ink-2">{x.teams.join(', ') || '—'}</td>
                   <td className="text-right text-xs tabular-nums" data-testid="stats-last">{ago(x.last_active)}</td>
                   <td className="text-right tabular-nums">{x.active_days}</td><td className="text-right tabular-nums" data-testid="stats-created">{x.tasks_created}</td><td className="text-right tabular-nums" data-testid="stats-done">{x.tasks_done}</td><td className="text-right text-xs tabular-nums">{fmtBytes(x.storage_bytes)}</td>
@@ -84,7 +84,7 @@ export function UsageStats() {
           </table></div>
         )}
       </section>
-      <p className="text-[11px] text-ink-3">접속 = 그날 워크인(웹·앱)을 한 번이라도 연 사람. 끝낸 업무는 담당자 기준, 저장은 그 사람이 올린 파일 합계입니다.</p>
+      <p className="text-[12px] text-ink-3">접속 = 그날 워크인(웹·앱)을 한 번이라도 연 사람. 끝낸 업무는 담당자 기준, 저장은 그 사람이 올린 파일 합계입니다.</p>
     </div>
   );
 }

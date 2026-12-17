@@ -105,7 +105,7 @@ export function Prospects() {
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{p.name}</div>
                 <div className="truncate text-xs text-ink-2">{p.address ?? '주소 없음'}</div>
-                <div className="mt-1 flex flex-wrap gap-1.5 text-[11px]">
+                <div className="mt-1 flex flex-wrap gap-1.5 text-[12px]">
                   <span className="rounded-full bg-[#F1F5FA] px-1.5 text-[#1F3A5F]">{p.source_name}</span>
                   {p.biz_status && <span className={cx('rounded-full px-1.5', /폐업/.test(p.biz_status) ? 'bg-slate-100 text-ink-2' : 'bg-green-50 text-green-800')}>{p.biz_status}</span>}
                   {p.opened_on && <span className="text-ink-2">{p.detail ? '모집공고' : '개업'} {p.opened_on}</span>}{p.closed_on && <span className="text-ink-2">폐업 {p.closed_on}</span>}
@@ -121,13 +121,13 @@ export function Prospects() {
                 <HandoffButton kind="prospect" id={String(p.id)} name={p.name} onDone={reload} compact />
               </div>}
             </div>
-            {!p.lead_id && !!p.same?.length && <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-input bg-amber-50 px-2 py-1 text-[11px] text-amber-900" data-testid="prospect-same">
+            {!p.lead_id && !!p.same?.length && <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-input bg-amber-50 px-2 py-1 text-[12px] text-amber-900" data-testid="prospect-same">
               <span className="font-semibold">같은 곳 있음</span>
               {p.same.slice(0, 3).map((x) => <Link key={`${x.kind}:${x.id}`} prefetch={false} href={x.href} className="min-w-0 truncate underline">{SAME_KIND[x.kind] ?? x.kind} {x.name}{x.status ? ` · ${x.status}` : ''} → 그 카드로</Link>)}
               {p.same.length > 3 && <span>외 {p.same.length - 3}건</span>}
             </div>}
             {p.detail && (
-              <dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] text-ink-2" data-testid="prospect-detail">
+              <dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[12px] text-ink-2" data-testid="prospect-detail">
                 {p.category && <><dt className="text-ink-3">유형</dt><dd>{p.category}</dd></>}
                 {p.detail.developer && <><dt className="text-ink-3">시행</dt><dd className="truncate">{p.detail.developer}</dd></>}
                 {p.detail.builder && <><dt className="text-ink-3">시공</dt><dd className="truncate">{p.detail.builder}</dd></>}
@@ -139,7 +139,7 @@ export function Prospects() {
               </dl>
             )}
             <input className={cx(inputCls, 'mt-2 h-8 py-1 text-xs')} defaultValue={p.memo ?? ''} placeholder="메모(우리 회사만 봄)" onBlur={(e) => e.target.value !== (p.memo ?? '') && set(p, { memo: e.target.value })} aria-label={`${p.name} 메모`} />
-            <p className="mt-1.5 text-[10px] text-ink-3" data-testid="prospect-source">{p.attribution} · 데이터 기준일 {p.base_date}</p>
+            <p className="mt-1.5 text-[12px] text-ink-3" data-testid="prospect-source">{p.attribution} · 데이터 기준일 {p.base_date}</p>
           </li>))}</ul>
       )}
       {data && list.length < data.total && <button type="button" onClick={loadMore} disabled={busy} className="w-full rounded-card border border-line bg-white py-2 text-sm text-ink-2 hover:bg-slate-50 disabled:opacity-60" data-testid="prospects-more">
@@ -155,7 +155,7 @@ export function Prospects() {
               <Link prefetch={false} href={`/s/sales/hub?tab=${x.tab}&id=${encodeURIComponent(String(x.id))}`} className="min-w-0 flex-1 truncate hover:underline">{x.name}</Link>
               <span className="shrink-0 text-xs text-ink-2">{[x.moveIn ? `입주 ${x.moveIn.slice(0, 7)}` : (x.completion ?? x.date) ? `준공 ${String(x.completion ?? x.date).slice(0, 7)}` : null, Number(x.households) > 0 ? `${Number(x.households).toLocaleString('ko-KR')}세대` : null, x.tab === 'buildings' ? '신규 단지' : 'K-apt'].filter(Boolean).join(' · ')}</span>
             </li>))}</ul>}
-        {kapt.length > 30 && <p className="text-[11px] text-ink-3">그 밖 {kapt.length - 30}곳은 허브에서</p>}
+        {kapt.length > 30 && <p className="text-[12px] text-ink-3">그 밖 {kapt.length - 30}곳은 허브에서</p>}
       </section>}
     </div>
   );

@@ -110,7 +110,7 @@ export function BundlesSection({ menus, groups, bundles, teams, templates, reloa
           <li key={b.id} className="space-y-1.5 px-2.5 py-2" data-testid="bundle-row" data-name={b.name}>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <b className="min-w-0 break-keep text-sm" data-testid="bundle-name">{b.name}</b>
-              <span className="text-[11px] text-ink-3">{tp ? `추천 틀 '${tp.name}'${n ? `에서 ${n}칸 바꿈` : ' 그대로'}` : '직접 만듦'} · 켠 메뉴 {on}개</span>
+              <span className="text-[12px] text-ink-3">{tp ? `추천 틀 '${tp.name}'${n ? `에서 ${n}칸 바꿈` : ' 그대로'}` : '직접 만듦'} · 켠 메뉴 {on}개</span>
               <span className="ml-auto flex shrink-0 items-center gap-1">
                 <Button size="sm" variant="secondary" onClick={() => setEdit({ id: b.id, name: b.name, levels: { ...b.levels } })} data-testid="bundle-edit"><Pencil className="size-3.5" aria-hidden />고치기</Button>
                 <button type="button" className="hit inline-flex size-8 items-center justify-center rounded-input text-ink-2 hover:bg-slate-100" onClick={() => rename(b)} disabled={busy === b.id} aria-label={`${b.name} 이름 바꾸기`} data-testid="bundle-rename"><span className="text-xs">이름</span></button>
@@ -182,7 +182,7 @@ export function TeamBundlePick({ teamId, owner }: { teamId: string; owner: boole
       </select>
       {cur !== (team.bundle_id ?? '') && <Button type="button" size="sm" disabled={pv.busy} data-testid="team-bundle-preview"
         onClick={() => pv.preview(`${team.name}: ${name(team.bundle_id)} → ${name(cur || null)}`, { action: 'attach', teamId, bundleId: cur || null }, '권한 묶음을 바꿨습니다')}>미리 보기·적용</Button>}
-      <span className="text-[11px] text-ink-3">묶음은 [사용자 관리 › 권한 묶음]에서 만들고 고칩니다.</span>
+      <span className="text-[12px] text-ink-3">묶음은 [사용자 관리 › 권한 묶음]에서 만들고 고칩니다.</span>
       {pv.node}
     </div>
   );
@@ -204,7 +204,7 @@ export function PersonMenusSection({ userId, name, canEdit, onChange }: { userId
     catch (e: any) { toast.error(e.message); } finally { setBusy(''); }
   }
   const src = (m: PersonMenus['menus'][number]): ReactNode => m.source === 'owner' ? <span className="text-ink-3">{T.role.owner} — 늘 전부</span>
-    : m.source === 'personal' ? <><span className="rounded bg-amber-50 px-1 text-[11px] font-medium text-amber-800">개인 지정</span> <span className="text-ink-3">{m.inheritedVia.length ? `${m.inheritedVia.map((v) => v.team).join(', ')} 묶음은` : '역할 기본은'} {m.levels.find((l) => l.value === m.inherited)?.label ?? m.inherited}</span></>
+    : m.source === 'personal' ? <><span className="rounded bg-amber-50 px-1 text-[12px] font-medium text-amber-800">개인 지정</span> <span className="text-ink-3">{m.inheritedVia.length ? `${m.inheritedVia.map((v) => v.team).join(', ')} 묶음은` : '역할 기본은'} {m.levels.find((l) => l.value === m.inherited)?.label ?? m.inherited}</span></>
     : m.source === 'bundle' ? <span>{m.via.map((v) => `${v.team} 묶음 '${v.bundle}'`).join(', ')}에서 받음</span>
     : <span className="text-ink-3">역할 기본({T.role[d.role]})</span>;
   const groups = d.groups.map((g) => ({ ...g, rows: g.menus.map((k) => d.menus.find((m) => m.key === k)!).filter(Boolean).filter((m) => all || m.level !== 'none' || m.source === 'personal' || g.key === 'salesmkt' || g.key === 'library' || (m.key === 'team_tasks_all' && !d.admin)) })); // 팀 업무 보기는 지정 팀 칸이 있어 늘 보임 · #221 자료실(기밀 열람 포함)도 늘 보임
@@ -237,7 +237,7 @@ export function PersonMenusSection({ userId, name, canEdit, onChange }: { userId
         </fieldset>
       ))}
       {hidden > 0 && <button type="button" className="text-xs text-ink-2 underline" onClick={() => setAll(!all)} data-testid="person-menus-all">{all ? '켠 메뉴만 보기' : `안 보이는 메뉴 ${hidden}개도 보기`}</button>}
-      <p className="text-[11px] text-ink-3">단계를 고르면 바로 저장되고 &lsquo;개인 지정&rsquo;이 됩니다(이 사람만 다르게). 팀 전체를 바꾸려면 [권한 묶음] 탭에서 묶음을 고치세요.</p>
+      <p className="text-[12px] text-ink-3">단계를 고르면 바로 저장되고 &lsquo;개인 지정&rsquo;이 됩니다(이 사람만 다르게). 팀 전체를 바꾸려면 [권한 묶음] 탭에서 묶음을 고치세요.</p>
     </div>
   );
 }

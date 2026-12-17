@@ -16,5 +16,5 @@ export function carriedMonths(t: { status: string; due_date?: string | null; cre
 export function CarriedBadge({ t }: { t: { status: string; due_date?: string | null; created_at?: string | null } }) {
   const c = carriedMonths(t);
   if (!c) return null;
-  return <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-px text-[10px] font-medium text-ink-2" title="지난달부터 이어진 업무" data-testid="carried">{c.months >= 2 ? `이월 ${c.months}개월` : `이월 · ${c.from}월부터`}</span>;
+  return <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-px text-[12px] font-medium text-ink-2" title="지난달부터 이어진 업무" data-testid="carried">{c.months >= 2 ? `이월 ${c.months}개월` : `이월 · ${c.from}월부터`}</span>;
 }

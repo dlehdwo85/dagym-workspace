@@ -44,7 +44,7 @@ export default function Projects() {
                   <div className="mt-0.5 flex items-center gap-2 text-xs text-ink-2"><span className="truncate">{p.org_unit_name}</span><BrandDot brand={p.brand_id} /></div>
                 </div>
                 <button onClick={(e) => toggleFav(e, p)} aria-label={p.favorite ? `${p.name} 즐겨찾기 해제` : `${p.name} 즐겨찾기`} aria-pressed={p.favorite}
-                  className={cx('rounded-md p-1 transition-colors hover:bg-slate-100', p.favorite ? 'text-amber-400' : 'text-slate-300 group-hover:text-slate-400')}>
+                  className={cx('rounded-md p-1 transition-colors hover:bg-slate-100', p.favorite ? 'text-amber-400' : 'text-slate-300 group-hover:text-slate-500')}>
                   <Star className="size-[18px]" fill={p.favorite ? 'currentColor' : 'none'} />
                 </button>
               </div>

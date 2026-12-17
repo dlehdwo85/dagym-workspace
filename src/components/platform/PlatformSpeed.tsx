@@ -46,7 +46,7 @@ export function PlatformSpeed() {
     <section className="rounded-card border border-line bg-white shadow-card" data-testid="platform-speed">
       <div className="border-b border-line px-3 py-2">
         <h2 className="text-sm font-semibold">속도 <span className="ml-1 text-xs font-normal text-ink-3">핵심 API 는 {data.probe.everyMinutes}분마다 서버가 직접 검침 · 실제 화면은 사용자가 연 화면의 표시 시간(웹·앱) · 최근 {data.days.length}일</span></h2>
-        <p className="mt-0.5 text-[11px] text-ink-3">기준: API {api / 1000}초 · 화면 {screen / 1000}초. API 는 2번 연속, 화면은 이틀 연속 p75 가 넘으면 플랫폼 운영자에게 알림(하루 1번). p75 = 4번 중 3번은 이 시간 안.
+        <p className="mt-0.5 text-[12px] text-ink-3">기준: API {api / 1000}초 · 화면 {screen / 1000}초. API 는 2번 연속, 화면은 이틀 연속 p75 가 넘으면 플랫폼 운영자에게 알림(하루 1번). p75 = 4번 중 3번은 이 시간 안.
           {' '}마지막 검침 {data.probe.lastAt ? fmtDateTime(data.probe.lastAt) : '아직 없음'}{!data.probe.on && <span className="ml-1 text-amber-700">· 검침 꺼짐(PERF_PROBE=off 또는 APP_URL 없음)</span>}</p>
       </div>
       <div className="grid gap-3 p-3 md:grid-cols-2">
@@ -59,7 +59,7 @@ export function PlatformSpeed() {
                   <span className="w-4 text-right text-xs text-ink-3">{i + 1}</span>
                   <span className="min-w-0 flex-1 truncate">{s.kind === 'api' ? 'API' : '화면'} · {s.label}</span>
                   <span className={cx('tabular-nums', s.ratio > 1 ? 'font-semibold text-red-700' : 'text-ink-2')}>{sec(s.p75)}</span>
-                  <span className="text-[11px] text-ink-3">{s.ratio > 1 ? `기준의 ${s.ratio.toFixed(1)}배` : '기준 안'} · {s.n}번</span>
+                  <span className="text-[12px] text-ink-3">{s.ratio > 1 ? `기준의 ${s.ratio.toFixed(1)}배` : '기준 안'} · {s.n}번</span>
                 </li>
               ))}
             </ol>
@@ -78,7 +78,7 @@ export function PlatformSpeed() {
           <tbody>
             {data.targets.map((t) => (
               <tr key={t.key} className="border-t border-line" data-testid={`speed-target-${t.key}`}>
-                <td className={cell}><div>{t.label}</div><div className="text-[11px] text-ink-3">{t.path}</div></td>
+                <td className={cell}><div>{t.label}</div><div className="text-[12px] text-ink-3">{t.path}</div></td>
                 <td className={cx(cell, 'text-right tabular-nums', over(t.week?.p75, api) && 'font-semibold text-red-700')}>{sec(t.week?.p75)}</td>
                 <td className={cx(cell, 'text-right tabular-nums')}>{sec(t.week?.max)}</td>
                 <td className={cx(cell, 'text-right tabular-nums')}>{t.week?.n ?? 0}번{t.week?.bad ? <span className="ml-1 text-red-700">· 오류 {t.week.bad}</span> : null}</td>
@@ -98,7 +98,7 @@ export function PlatformSpeed() {
               {data.screens.map((s) => (
                 <tr key={`${s.client}|${s.screen}`} className="border-t border-line" data-testid="speed-screen-row">
                   <td className={cx(cell, 'font-mono text-xs')}>{s.screen}</td>
-                  <td className={cell}><span className={cx('rounded-full border px-1.5 py-0.5 text-[11px]', s.client === 'app' ? 'border-brand-300 bg-brand-50 text-brand-800' : 'border-line text-ink-2')}>{s.client === 'app' ? '앱' : '웹'}</span></td>
+                  <td className={cell}><span className={cx('rounded-full border px-1.5 py-0.5 text-[12px]', s.client === 'app' ? 'border-brand-300 bg-brand-50 text-brand-800' : 'border-line text-ink-2')}>{s.client === 'app' ? '앱' : '웹'}</span></td>
                   <td className={cx(cell, 'text-right tabular-nums', over(s.first?.p75, screen) && 'font-semibold text-red-700')}>{sec(s.first?.p75)}</td>
                   <td className={cx(cell, 'text-right tabular-nums text-ink-2')}>{sec(s.first?.today)}</td>
                   <td className={cx(cell, 'text-right tabular-nums', over(s.list?.p75, screen) && 'font-semibold text-red-700')}>{sec(s.list?.p75)}</td>

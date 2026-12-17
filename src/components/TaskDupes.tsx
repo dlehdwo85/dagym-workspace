@@ -20,7 +20,7 @@ export function DupeMergeButton({ sets, onDone, className }: { sets: DupeSet[]; 
   return (
     <>
       <Button variant="secondary" className={className} onClick={() => setOpen(true)} data-testid="dupes-open" title="사람마다 따로 만든 같은 업무를 공동 업무 1건으로 합칩니다">
-        <Users />공동 업무로 합치기<span className="rounded-full bg-violet-600 px-1.5 text-[11px] leading-4 text-white tabular-nums">{sets.length}</span>
+        <Users />공동 업무로 합치기<span className="rounded-full bg-violet-600 px-1.5 text-[12px] leading-4 text-white tabular-nums">{sets.length}</span>
       </Button>
       {open && <DupeMergeModal sets={sets} onClose={() => setOpen(false)} onDone={onDone} />}
     </>

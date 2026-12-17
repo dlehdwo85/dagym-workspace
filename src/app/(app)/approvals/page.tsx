@@ -64,7 +64,7 @@ export default function ApprovalsPage() {
       <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="결재 보기" data-testid="approval-tabs">
         {tabs.map(([v, l, n]) => (
           <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)} data-testid={`approval-tab-${v}`} className={cx('inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs font-medium', view === v ? 'border-brand-600 bg-brand-600 text-white' : 'border-line bg-white text-ink-2')}>
-            {l}{!!n && <span className={cx('min-w-4 rounded-full px-1 text-center text-[10px] font-bold leading-4', view === v ? 'bg-white/25 text-white' : v === 'todo' ? 'bg-red-500 text-white' : 'bg-slate-200 text-ink-2')} data-testid={`approval-count-${v}`}>{n}</span>}
+            {l}{!!n && <span className={cx('min-w-4 rounded-full px-1 text-center text-[11px] font-bold leading-4', view === v ? 'bg-white/25 text-white' : v === 'todo' ? 'bg-red-500 text-white' : 'bg-slate-200 text-ink-2')} data-testid={`approval-count-${v}`}>{n}</span>}
           </button>
         ))}
       </div>
@@ -85,11 +85,11 @@ export default function ApprovalsPage() {
             const stuckDays = r.stuck && r.status === 'pending' ? daysAgo(r.stuck.since) : 0;
             const inner = (
               <>
-                <span className={cx('mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold', cls)} data-testid="approval-badge" data-code={code}>{sl}</span>
+                <span className={cx('mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[12px] font-semibold', cls)} data-testid="approval-badge" data-code={code}>{sl}</span>
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium">{draft ? `[${KIND[r.kind] ?? r.kind}] 임시 저장 — ${firstValue(r.data) || '내용 없음'}` : r.title}{r.my_turn && <span className="ml-1.5 rounded bg-red-50 px-1 text-[10px] font-semibold text-red-600" data-testid="approval-my-turn">내 차례</span>}</div>
+                  <div className="truncate text-sm font-medium">{draft ? `[${KIND[r.kind] ?? r.kind}] 임시 저장 — ${firstValue(r.data) || '내용 없음'}` : r.title}{r.my_turn && <span className="ml-1.5 rounded bg-red-50 px-1 text-[12px] font-semibold text-red-600" data-testid="approval-my-turn">내 차례</span>}</div>
                   <div className="text-xs text-ink-3">
-                    {r.doc_no && <span className="mr-1 font-mono text-[11px] text-ink-2" data-testid="approval-doc-no">{r.doc_no}</span>}
+                    {r.doc_no && <span className="mr-1 font-mono text-[12px] text-ink-2" data-testid="approval-doc-no">{r.doc_no}</span>}
                     {r.requester_name} · {fmtDateTime(r.created_at)}
                     {r.steps?.length ? ` · ${r.steps.map((s) => `${s.label} ${s.status === 'approved' ? '✓' : s.status === 'rejected' ? '✗' : s.status === 'pending' ? '…' : '·'}`).join(' → ')}` : ''}
                     {r.event_id && <> · <CalendarCheck className="inline size-3.5 align-[-2px]" aria-hidden /> 캘린더 등록됨</>}
@@ -211,7 +211,7 @@ function LineChain({ p, loading }: { p: Preview | null | undefined; loading: boo
       {nodes.map((n, i) => (
         <li key={i} className="flex items-center gap-1">
           <span className={cx('inline-flex flex-col rounded-md border px-2 py-1 leading-tight', n.skipped ? 'border-dashed border-slate-300 bg-white text-ink-3 line-through decoration-slate-300' : n.me ? 'border-brand-200 bg-brand-50 text-brand-800' : n.names.length ? 'border-line bg-white' : 'border-red-200 bg-red-50 text-red-700')} data-testid="line-step" data-skipped={n.skipped ? '1' : undefined}>
-            <span className="text-[10px] font-semibold text-ink-3">{n.label}{n.cond ? ` · ${n.skipped ? '건너뜀 — ' : ''}${n.cond}` : ''}</span>
+            <span className="text-[12px] font-semibold text-ink-3">{n.label}{n.cond ? ` · ${n.skipped ? '건너뜀 — ' : ''}${n.cond}` : ''}</span>
             <span>{n.names.length ? n.names.slice(0, 3).join(', ') + (n.names.length > 3 ? ` 외 ${n.names.length - 3}` : '') : '결재자 없음'}</span>
           </span>
           {i < nodes.length - 1 && <span className="text-ink-3">→</span>}

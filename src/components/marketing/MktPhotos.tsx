@@ -28,7 +28,7 @@ const KIND: Record<VisionOk['kind'], string> = { photo: '실사', graphic: '글�
 const TEXT: Record<VisionOk['text'], string> = { none: '글자 없음', little: '글자 조금', much: '글자 많음' };
 const MARKED: Record<Mark | 'auto', string> = { auto: 'AI 판정대로 씁니다', none: '글자 없는 사진으로 고쳤습니다 — 시안 바탕으로 씁니다', has: '글자 있는 사진으로 고쳤습니다 — 시안 바탕에는 쓰지 않고 블로그 본문에는 씁니다', skip: '쓰지 않는 사진으로 표시했습니다 — 바탕·본문 모두 뺍니다' };
 const ok = (v: Item['vision']): v is VisionOk => !!v && 'caption' in v;
-const chip = 'rounded px-1.5 py-px text-[11px]';
+const chip = 'rounded px-1.5 py-px text-[12px]';
 const WARN: Record<'work' | 'tape' | 'screen', string> = { work: '작업 기록 장면', tape: '테이프·안내문', screen: '다른 회사 화면' };
 /** #174: 원본 긴 변 1,600px 미만 = 작은 원본(시안 사진 고르기에서 뒤로) */
 const smallLong = (v: VisionOk) => { const n = typeof v.w === 'number' && typeof v.h === 'number' && v.w > 0 && v.h > 0 ? Math.max(v.w, v.h) : 0; return n && n < 1600 ? n : 0; };
@@ -153,17 +153,17 @@ export function MktPhotos() {
                 {ok(v) && !!v.tags.length && <div className="mt-1 break-words text-ink-3">{v.tags.map((t) => `#${t}`).join(' ')}</div>}
                 {data.canEdit && (
                   <div className="mt-1 flex items-center gap-1">
-                    <span className="min-w-0 flex-1"><select className={cx(inputCls, 'h-7 py-0 text-[11px]')} value={it.mark ?? 'auto'} onChange={(e) => mark(it.id, e.target.value as Mark | 'auto')} aria-label={`${it.title} 글자 판정`} data-testid="photo-mark">
+                    <span className="min-w-0 flex-1"><select className={cx(inputCls, 'h-7 py-0 text-[12px]')} value={it.mark ?? 'auto'} onChange={(e) => mark(it.id, e.target.value as Mark | 'auto')} aria-label={`${it.title} 글자 판정`} data-testid="photo-mark">
                       <option value="auto">AI 판정대로</option><option value="none">글자 없음 — 바탕으로 씀</option><option value="has">글자 있음 — 바탕에만 안 씀</option><option value="skip">쓰지 않음 — 바탕·본문 모두</option></select></span>
                     <button type="button" className={cx('shrink-0 underline', it.ad ? 'text-ink-3' : 'font-medium text-emerald-800')} onClick={() => markAd(it.id, !it.ad)} aria-label={`${it.title} ${it.ad ? '광고에서 뺌' : '광고에 씀'}`} data-testid="photo-ad">{it.ad ? '광고에서 뺌' : '광고에 씀'}</button>
                     <button type="button" className="shrink-0 text-ink-3 underline disabled:opacity-50" disabled={!!busy || !data.ai} onClick={() => describe([it.id])} data-testid="photo-redo">{busy === it.id ? '…' : '다시'}</button>
                   </div>)}
                 {data.canEdit && it.noBrand && it.ad && !!data.brandList?.length && (
-                  <select className={cx(inputCls, 'mt-1 h-7 py-0 text-[11px]')} value="" onChange={(e) => setBrand(it.id, e.target.value)} aria-label={`${it.title} 브랜드 지정`} data-testid="photo-brand-set">
+                  <select className={cx(inputCls, 'mt-1 h-7 py-0 text-[12px]')} value="" onChange={(e) => setBrand(it.id, e.target.value)} aria-label={`${it.title} 브랜드 지정`} data-testid="photo-brand-set">
                     <option value="">브랜드 지정…</option>{data.brandList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>)}
                 {data.canEdit && data.regen?.ready && !it.gen && ok(v) && !v.faces && it.regen?.status !== 'generating' && (
-                  <button type="button" className={cx('mt-1 text-[11px] underline disabled:opacity-50', v.quality === 'poor' ? 'font-medium text-brand-800' : 'text-ink-3')} disabled={!!busy} onClick={() => regen(it)} data-testid="photo-regen">
+                  <button type="button" className={cx('mt-1 text-[12px] underline disabled:opacity-50', v.quality === 'poor' ? 'font-medium text-brand-800' : 'text-ink-3')} disabled={!!busy} onClick={() => regen(it)} data-testid="photo-regen">
                     {busy === `regen:${it.id}` ? '요청하는 중…' : `AI로 다시 만들기${data.regen.credits ? ` · 크레딧 ${data.regen.credits}` : ''}`}</button>)}
               </li>);
           })}</ul>

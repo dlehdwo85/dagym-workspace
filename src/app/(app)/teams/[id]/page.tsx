@@ -58,7 +58,7 @@ export default function TeamBoard({ params }: { params: Promise<{ id: string }> 
               {shared.map((t) => (
                 <li key={t.id}><Link href={`/tasks/${t.id}`} className={cx('block rounded-input border border-line bg-white p-2 text-sm shadow-card hover:border-slate-300', t.status === 'done' && 'opacity-60')}>
                   <div className="line-clamp-2 font-medium">{t.title}</div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5"><StatusBadge status={t.status} /><DueChip due={t.due_date} status={t.status} />{t.team_name && <span className="text-[11px] text-ink-3">주관 {t.team_name}</span>}{t.assignee_name && <span className="text-[11px] text-ink-3">· {t.assignee_name}</span>}</div>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5"><StatusBadge status={t.status} /><DueChip due={t.due_date} status={t.status} />{t.team_name && <span className="text-[12px] text-ink-3">주관 {t.team_name}</span>}{t.assignee_name && <span className="text-[12px] text-ink-3">· {t.assignee_name}</span>}</div>
                 </Link></li>
               ))}
             </ul>

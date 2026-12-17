@@ -12,6 +12,8 @@ export type SalesTerms = {
   kind: { bid: string; building: string; facility: string; vendor: string; lead: string };
   /** 허브 탭·요약 타일 */
   buildingsTab: string; facilitiesTab: string; vendorsTab: string;
+  /** 12/18 대표 '상업화하면 우리 말이 그대로 보임': 영업기회 찾기 탭(준공·신규 묶음) 이름 · 표 첫 칸 이름 · 날짜 칸 이름 */
+  infoTab: string; infoCol: string; dateCol: string;
   /** 상세 칸 이름 */
   unitName: string; facilityName: string; office: string; operator: string;
   /** #758(대표 10/28 '어떤 계약인지?'): 후속조사로 전화로 확인하는 것 — 이것을 직영·위탁·미개관 중 어떻게 운영하는지(위탁이면 현 위탁사·계약 만료일) */
@@ -51,6 +53,7 @@ export const stageKeyOf = (cfg: StageCfg | undefined, v: string) => { const t = 
 const T: Record<SalesTemplate, Omit<SalesTerms, 'stages'>> = {
   facility: {
     template: 'facility', label: '시설 운영·위탁', desc: '아파트·커뮤니티·체육시설 위탁 운영, 시설 관리',
+    infoTab: '시설 정보', infoCol: '시설', dateCol: '준공·입주',
     words: { site: '단지', scaleEx: '예: 1,200세대', facTypeEx: '아파트·오피스텔…', find: '단지·업체·공고', sameSite: '같은 단지의' },
     kind: { bid: '입찰', building: '신규단지', facility: '시설', vendor: '협력사', lead: '리드' },
     buildingsTab: '건설 예정/계획', facilitiesTab: '준공·입주 시설', vendorsTab: '협력사 등록', // #607 대표 결정 10/25 19:00: '신규 현장' → '건설 예정/계획'(단지라는 말 안 씀)
@@ -61,6 +64,7 @@ const T: Record<SalesTemplate, Omit<SalesTerms, 'stages'>> = {
   },
   construction: {
     template: 'construction', label: '건설·시공', desc: '건설·리모델링·인테리어·설비 시공',
+    infoTab: '현장 정보', infoCol: '현장', dateCol: '준공',
     words: { site: '현장', scaleEx: '예: 연면적 3,000㎡', facTypeEx: '아파트·상가·공장…', find: '현장·업체·공고', sameSite: '같은 현장의' },
     kind: { bid: '입찰', building: '신규 현장', facility: '준공 현장', vendor: '협력사', lead: '리드' },
     buildingsTab: '신규 현장', facilitiesTab: '준공 현장', vendorsTab: '협력사 등록',
@@ -71,6 +75,7 @@ const T: Record<SalesTemplate, Omit<SalesTerms, 'stages'>> = {
   },
   it: {
     template: 'it', label: 'IT·소프트웨어', desc: '소프트웨어 개발·SI·SaaS·IT 서비스',
+    infoTab: '고객 정보', infoCol: '고객사', dateCol: '준공',
     words: { site: '고객사', scaleEx: '예: 직원 200명', facTypeEx: '사무실·매장…', find: '고객사·업체·공고', sameSite: '같은 발주처의' },
     kind: { bid: '입찰', building: '신규 프로젝트', facility: '운영 고객', vendor: '파트너사', lead: '리드' },
     buildingsTab: '신규 프로젝트', facilitiesTab: '운영 중 고객', vendorsTab: '파트너 등록',
@@ -81,6 +86,7 @@ const T: Record<SalesTemplate, Omit<SalesTerms, 'stages'>> = {
   },
   general: {
     template: 'general', label: '일반', desc: '업종을 정하지 않은 회사 — 중립 용어',
+    infoTab: '거래처 정보', infoCol: '거래처', dateCol: '준공',
     words: { site: '거래처', scaleEx: '예: 직원 50명', facTypeEx: '사무실·매장…', find: '거래처·업체·공고', sameSite: '같은 발주처의' },
     kind: { bid: '입찰', building: '신규 기회', facility: '기존 거래처', vendor: '협력사', lead: '리드' },
     buildingsTab: '신규 기회', facilitiesTab: '기존 거래처', vendorsTab: '협력사 등록',

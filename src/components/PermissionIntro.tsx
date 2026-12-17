@@ -97,13 +97,13 @@ export function PermissionIntro({ userId }: { userId: string }) {
           {rows.map((r) => (
             <li key={r.key} className="flex items-center gap-3 px-3 py-2.5" data-testid={`perm-row-${r.key}`} data-ok={r.ok ? '1' : '0'}>
               <span className={cx('inline-flex size-9 shrink-0 items-center justify-center rounded-full', r.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-ink-2')}><Icon k={r.key} /></span>
-              <div className="min-w-0 flex-1"><div className="flex items-center gap-1.5 text-sm font-semibold">{r.title}<span className={cx('rounded-full px-1.5 text-[11px] font-medium', r.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800')}>{r.ok ? (r.key === 'widgets' ? `${st.widgets}개` : '허용됨') : '꺼짐'}</span></div>
+              <div className="min-w-0 flex-1"><div className="flex items-center gap-1.5 text-sm font-semibold">{r.title}<span className={cx('rounded-full px-1.5 text-[12px] font-medium', r.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800')}>{r.ok ? (r.key === 'widgets' ? `${st.widgets}개` : '허용됨') : '꺼짐'}</span></div>
                 <p className="text-xs text-ink-2">{r.ok ? '' : (r.hint ?? r.why)}</p></div>
               {r.ok ? <Check className="size-5 shrink-0 text-emerald-600" aria-label="허용됨" />
                 : r.action ? <button type="button" disabled={busy === r.key} onClick={() => act(r)} className="h-8 shrink-0 rounded-input bg-brand-600 px-3 text-xs font-semibold text-white disabled:opacity-60" data-testid={`perm-act-${r.key}`}>{busy === r.key ? '여는 중…' : r.action}</button> : null}
             </li>))}
         </ul>
-        <p className="mt-2 text-[11px] text-ink-3">허용은 언제든 {st.platform === 'ios' ? '아이폰 설정 › 워크인' : '휴대폰 설정 › 앱 › 워크인'}에서 바꿀 수 있습니다. 설정 › 알림에서 이 안내를 다시 볼 수 있습니다.</p>
+        <p className="mt-2 text-[12px] text-ink-3">허용은 언제든 {st.platform === 'ios' ? '아이폰 설정 › 워크인' : '휴대폰 설정 › 앱 › 워크인'}에서 바꿀 수 있습니다. 설정 › 알림에서 이 안내를 다시 볼 수 있습니다.</p>
         <div className="mt-3 flex justify-end gap-2">
           {!done && <button type="button" onClick={later} className="h-9 rounded-input px-3 text-sm text-ink-2 hover:bg-slate-100" data-testid="perm-later">나중에</button>}
           <button type="button" onClick={finish} className="h-9 rounded-input bg-brand-600 px-4 text-sm font-semibold text-white" data-testid="perm-done">{done ? '확인' : '다 했어요'}</button>

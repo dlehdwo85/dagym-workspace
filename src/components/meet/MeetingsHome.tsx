@@ -23,7 +23,7 @@ type Past = { id: string; title: string; kindLabel: string; hidden: boolean; at:
 type Overview = { live: Live[]; upcoming: Upcoming[]; past: Past[]; upcomingDays: number; minutesOn?: boolean; minutesQuota: { capMin: number; usedMin: number } | null };
 
 const card = 'rounded-card border border-line bg-white shadow-card';
-const chipBase = 'inline-flex max-w-full shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium';
+const chipBase = 'inline-flex max-w-full shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-medium';
 const chip = `${chipBase} bg-slate-100 text-ink-2`;
 const chipLive = `${chipBase} bg-emerald-100 text-emerald-800`;
 /** 줄 오른쪽 묶음(칩·링크·단추) — 좁은 화면에서는 묶음째 다음 줄로 */

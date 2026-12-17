@@ -290,7 +290,7 @@ function Coach({ run, admin, userId, onSample, onNext, onPrev, onClose }: { run:
         className="absolute w-[min(330px,calc(100vw-24px))] rounded-card bg-white p-4 shadow-pop motion-safe:transition-[left,top] motion-safe:duration-200"
         style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999, visibility: pos ? 'visible' : 'hidden' }}>
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold text-brand-700" data-testid="tour-count">{idx} / {n}</span>
+          <span className="text-[12px] font-semibold text-brand-700" data-testid="tour-count">{idx} / {n}</span>
           <button type="button" onClick={onClose} aria-label="안내 닫기" className="-mr-1 rounded p-1 text-ink-3 hover:bg-slate-100"><X className="size-4" /></button>
         </div>
         <h2 id="tour-title" className="mt-0.5 text-base font-bold text-ink" data-testid="tour-title">{text(st.title, c)}</h2>

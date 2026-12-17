@@ -29,7 +29,7 @@ export function SalesSetupWizard({ onDone }: { onDone: () => void }) {
     } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
   const dot = (n: number, label: string) => <li className={cx('flex items-center gap-1.5', step === n ? 'font-semibold text-[#1F3A5F]' : step > n || done ? 'text-ink-2' : 'text-ink-3')}>
-    <span className={cx('inline-flex size-5 items-center justify-center rounded-full text-[11px]', step > n || done ? 'bg-[#1F3A5F] text-white' : step === n ? 'border-2 border-[#1F3A5F]' : 'border border-line')}>{n}</span>{label}</li>;
+    <span className={cx('inline-flex size-5 items-center justify-center rounded-full text-[12px]', step > n || done ? 'bg-[#1F3A5F] text-white' : step === n ? 'border-2 border-[#1F3A5F]' : 'border border-line')}>{n}</span>{label}</li>;
   return (
     <section className="rounded-card border-2 border-[#93C5FD] bg-[#F1F5FA] p-4" data-testid="sales-setup-prompt">
       <h2 className="text-base font-bold text-[#1F3A5F]">영업 시작 준비 — 3단계면 끝납니다</h2>
@@ -52,7 +52,7 @@ export function SalesSetupWizard({ onDone }: { onDone: () => void }) {
             : <Button size="sm" onClick={start} disabled={busy || !industry.trim()} data-testid="setup-start">{busy ? '고르는 중…' : '수집 시작'}</Button>}
           <Link href="/s/sales/sources" className="ml-auto text-xs text-ink-3 underline" data-testid="sales-setup-go">데이터 설정에서 직접 고르기</Link>
         </div>
-        <p className="mt-2 text-[11px] text-ink-3" data-testid="sales-setup-template">화면 용어는 <b>{T.label}</b> 기준입니다({T.kind.building}·{T.kind.facility}) — 데이터 설정에서 바꿀 수 있습니다.</p>
+        <p className="mt-2 text-[12px] text-ink-3" data-testid="sales-setup-template">화면 용어는 <b>{T.label}</b> 기준입니다({T.kind.building}·{T.kind.facility}) — 데이터 설정에서 바꿀 수 있습니다.</p>
       </div>}
     </section>
   );

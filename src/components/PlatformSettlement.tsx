@@ -37,12 +37,12 @@ export function PlatformSettlement() {
         <h2 className="text-sm font-semibold">정산</h2>
         <div className="inline-flex items-center gap-1 text-xs"><button className="rounded px-1.5 py-0.5 hover:bg-slate-100" onClick={() => setMonth(shift(month, -1))} aria-label="이전 달">‹</button><b data-testid="settle-month">{month}</b><button className="rounded px-1.5 py-0.5 hover:bg-slate-100" onClick={() => setMonth(shift(month, 1))} aria-label="다음 달">›</button></div>
         <label className="inline-flex items-center gap-1 text-xs text-ink-2"><input type="checkbox" checked={test} onChange={(e) => setTest(e.target.checked)} />시험 결제 포함</label>
-        <span className="ml-auto text-[11px] text-ink-3">수수료 추정: 카드 {d.fee.cardPct}% · 계좌이체 {d.fee.bankPct}% · 가상계좌 {won(d.fee.vbankKrw)}/건 · 정산 D+{d.fee.settleDays} 영업일 — 실제 값은 대사 파일로 들어옵니다</span>
+        <span className="ml-auto text-[12px] text-ink-3">수수료 추정: 카드 {d.fee.cardPct}% · 계좌이체 {d.fee.bankPct}% · 가상계좌 {won(d.fee.vbankKrw)}/건 · 정산 D+{d.fee.settleDays} 영업일 — 실제 값은 대사 파일로 들어옵니다</span>
         <a href={`/api/platform/settlement/export?month=${month}${test ? '&test=1' : ''}`} className="inline-flex h-7 items-center gap-1 rounded-input border border-line bg-white px-2.5 text-xs hover:bg-slate-50" data-testid="settle-export"><Download className="size-3.5" />엑셀</a>
       </div>
       <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-3 lg:grid-cols-6" data-testid="settle-summary">
         {([['총결제', s.gross, d.prev.gross, `${s.count}건`], ['취소·환불', s.canceled, d.prev.canceled, ''], ['순매출', s.net, d.prev.net, `공급가 ${won(s.supply)}`], ['부가세', s.vat, d.prev.vat, ''], ['PG 수수료(추정)', s.fee, d.prev.fee, ''], ['입금 예정액', s.deposit, d.prev.deposit, `정산 완료 ${s.settled} · 대기 ${s.pending}${s.mismatch ? ` · 차이 ${s.mismatch}` : ''}`]] as [string, number, number, string][]).map(([t, v, pv, sub]) => (
-          <div key={t} className="rounded-input border border-line p-2"><div className="text-[11px] text-ink-2">{t}</div><div className="text-base font-bold tabular-nums">{won(v)}</div><div className="text-[11px] text-ink-3">전월 {diff(v, pv)}{sub ? ` · ${sub}` : ''}</div></div>
+          <div key={t} className="rounded-input border border-line p-2"><div className="text-[12px] text-ink-2">{t}</div><div className="text-base font-bold tabular-nums">{won(v)}</div><div className="text-[12px] text-ink-3">전월 {diff(v, pv)}{sub ? ` · ${sub}` : ''}</div></div>
         ))}
       </div>
       <div className="grid gap-3 px-3 pb-3 text-xs sm:grid-cols-2">
@@ -74,7 +74,7 @@ export function PlatformSettlement() {
               {!d.ledger.length && <tr><td colSpan={13} className="py-3 text-center text-ink-3">이 달 결제가 없습니다</td></tr>}
             </tbody>
           </table>
-          <p className="mt-1 text-[11px] text-ink-3">* 수수료 추정치. 입금 대사 파일을 올리면 실제 수수료·입금일로 바뀝니다.</p>
+          <p className="mt-1 text-[12px] text-ink-3">* 수수료 추정치. 입금 대사 파일을 올리면 실제 수수료·입금일로 바뀝니다.</p>
         </div>
       )}
       {tab === 'late' && (
@@ -149,12 +149,12 @@ export function TaxInvoiceButton({ payment }: { payment: { id: string; status: s
   const [f, setF] = useState<{ companyName: string; bizNo: string; ceo: string; address: string; email: string } | null>(null);
   if (!ok || !st.data?.defaults) return null; // 관리자(회사 정보 기본값이 오는 사람)만
   const mine = st.data?.requests.find((r) => r.payment_id === payment.id && r.status !== 'canceled');
-  if (mine) return <span className="text-[11px] text-ink-3" data-testid="tax-state">{mine.status === 'sent' ? '세금계산서 보냄' : mine.status === 'issued' ? '세금계산서 발행됨' : '세금계산서 요청됨'}</span>;
+  if (mine) return <span className="text-[12px] text-ink-3" data-testid="tax-state">{mine.status === 'sent' ? '세금계산서 보냄' : mine.status === 'issued' ? '세금계산서 발행됨' : '세금계산서 요청됨'}</span>;
   const start = () => { const d = st.data?.defaults; setF({ companyName: d?.companyName ?? '', bizNo: d?.bizNo ?? '', ceo: d?.ceo ?? '', address: d?.address ?? '', email: d?.email ?? '' }); setOpen(true); };
   const send = async () => { try { await api('/api/billing/tax-invoice', { body: { paymentId: payment.id, ...f, ceo: f?.ceo || undefined, address: f?.address || undefined } }); toast.ok('세금계산서를 요청했습니다 — 운영자가 발행 후 메일로 보내 드립니다'); setOpen(false); st.reload(); } catch (e: any) { toast.error(e.message); } };
   return (
     <>
-      <button className="text-[11px] text-brand-700 underline" onClick={start} data-testid="tax-request">세금계산서</button>
+      <button className="text-[12px] text-brand-700 underline" onClick={start} data-testid="tax-request">세금계산서</button>
       {open && f && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" role="dialog" aria-label="세금계산서 요청">
           <div className="w-full max-w-sm space-y-2 rounded-card bg-white p-4 text-sm shadow-pop" data-testid="tax-form">
@@ -164,7 +164,7 @@ export function TaxInvoiceButton({ payment }: { payment: { id: string; status: s
             <input className={inputCls} value={f.ceo} onChange={(e) => setF({ ...f, ceo: e.target.value })} placeholder="대표자(선택)" aria-label="대표자" />
             <input className={inputCls} value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder="사업장 주소(선택)" aria-label="사업장 주소" />
             <input className={inputCls} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="받을 이메일" aria-label="받을 이메일" data-testid="tax-email" />
-            <p className="text-[11px] text-ink-3">발행은 운영자가 홈택스에서 처리한 뒤 이 이메일로 보내 드립니다.</p>
+            <p className="text-[12px] text-ink-3">발행은 운영자가 홈택스에서 처리한 뒤 이 이메일로 보내 드립니다.</p>
             <div className="flex justify-end gap-2"><Button size="sm" variant="secondary" onClick={() => setOpen(false)}>취소</Button><Button size="sm" onClick={send} disabled={!f.companyName.trim() || !f.bizNo.trim() || !f.email.trim()} data-testid="tax-send">요청</Button></div>
           </div>
         </div>

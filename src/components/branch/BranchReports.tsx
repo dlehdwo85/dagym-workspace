@@ -154,7 +154,7 @@ function Editor({ r, rv, canWrite, onChange, onEvidence }: { r: any; rv?: Review
     setBusy(true); try { if (dirty) await api(`/api/branch-reports/${r.id}`, { method: 'PUT', body: b }); await api(`/api/branch-reports/${r.id}/submit`, { body: {} }); toast.ok('제출했습니다'); onChange(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   };
   const inp = cx(inputCls, 'h-8 px-2 py-1 text-[13px]');
-  const Ev = ({ refs }: { refs: string[] }) => refs.length ? <button type="button" onClick={() => onEvidence(refs)} className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-ink-2 hover:bg-slate-200" data-testid="branch-ev">근거 {refs.length}</button> : <span className="shrink-0 text-[11px] text-amber-700">근거 없음</span>;
+  const Ev = ({ refs }: { refs: string[] }) => refs.length ? <button type="button" onClick={() => onEvidence(refs)} className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[12px] text-ink-2 hover:bg-slate-200" data-testid="branch-ev">근거 {refs.length}</button> : <span className="shrink-0 text-[12px] text-amber-700">근거 없음</span>;
   const StateSel = ({ v, on }: { v: string; on: (s: string) => void }) => <select className={cx(inp, STATE_TONE[v])} value={v} onChange={(e) => on(e.target.value)} disabled={!canWrite} aria-label="처리 상태">{STATES.map((s) => <option key={s}>{s}</option>)}</select>;
   return (
     <section className="space-y-3 rounded-card border border-line bg-white p-3 shadow-card" data-testid="branch-editor">
@@ -282,18 +282,18 @@ function MembersPanel({ m, canWrite, busy, onKind }: { m: MembersBody; canWrite:
       </div>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5" data-testid="branch-member-cells">
         {cells.map(([label, n, pv, money]) => <div key={label} className="rounded-input border border-line px-2.5 py-1.5">
-          <div className="text-[11px] text-ink-3">{label}</div><div className="text-base font-semibold tabular-nums">{n.toLocaleString('ko-KR')}{money ? '원' : ''}</div>
-          <div className="text-[11px] text-ink-3">{pv === null ? '전달 없음' : `전달 대비 ${signed(n - pv, money)}`}</div></div>)}
+          <div className="text-[12px] text-ink-3">{label}</div><div className="text-base font-semibold tabular-nums">{n.toLocaleString('ko-KR')}{money ? '원' : ''}</div>
+          <div className="text-[12px] text-ink-3">{pv === null ? '전달 없음' : `전달 대비 ${signed(n - pv, money)}`}</div></div>)}
       </div>
       <MembersSection m={m} sel={v2 ? sel : undefined} title={false} />
       {v2 && names.length > 0 && <details open={nNew > 0} className="rounded-input border border-line px-3 py-2" data-testid="branch-pass-kinds">
         <summary className="cursor-pointer text-[13px] font-semibold">이용권명 분류 <span className="font-normal text-ink-3">— 이용권 {names.filter((x) => x.kind === 'use').length} · 수강권 {names.filter((x) => x.kind === 'class').length}</span>{nNew > 0 && <span className="ml-1 font-normal text-amber-700">· 새 이름 {nNew}개 — 분류 확인</span>}</summary>
-        <p className="my-1.5 text-[11px] text-ink-3">바꾸면 회사 전체에서 기억합니다(띄어쓰기만 다른 이름은 같은 이름). 제출한 보고서는 바뀌지 않습니다. 맞으면 지금 분류를 한 번 눌러 확인해 주세요.</p>
+        <p className="my-1.5 text-[12px] text-ink-3">바꾸면 회사 전체에서 기억합니다(띄어쓰기만 다른 이름은 같은 이름). 제출한 보고서는 바뀌지 않습니다. 맞으면 지금 분류를 한 번 눌러 확인해 주세요.</p>
         <ul className="divide-y divide-line">{names.map((x) => (
           <li key={x.key} className="flex flex-wrap items-center gap-2 py-1" data-testid="branch-pass-row" data-key={x.key}>
             <span className="min-w-0 flex-1 break-words">{x.name}</span>
             <span className="text-[12px] text-ink-3 tabular-nums">활성 {x.active}</span>
-            {x.isNew && <span className="rounded bg-amber-50 px-1.5 text-[11px] text-amber-800">새 이름 — 분류 확인</span>}
+            {x.isNew && <span className="rounded bg-amber-50 px-1.5 text-[12px] text-amber-800">새 이름 — 분류 확인</span>}
             <span className="inline-flex rounded-input border border-line p-0.5 text-[12px]">
               {(['use', 'class'] as const).map((k) => <button key={k} type="button" aria-pressed={x.kind === k} disabled={!canWrite || busy} onClick={() => onKind(x.key, k)} className={cx('rounded-[5px] px-2 py-0.5', x.kind === k ? 'bg-slate-800 text-white' : 'text-ink-2 hover:bg-slate-50')}>{PASS_KIND_LABEL[k]}</button>)}
             </span>
@@ -315,7 +315,7 @@ function MonthlyEditor({ r, rv, canWrite, onChange, onEvidence }: { r: any; rv?:
   const inp = cx(inputCls, 'h-8 px-2 py-1 text-[13px]');
   const ta = cx(inputCls, 'min-h-[36px] px-2 py-1 text-[13px]');
   const warn = (on?: boolean) => on && '!border-amber-400 !bg-amber-50';
-  const Ev = ({ refs }: { refs: string[] }) => refs.length ? <button type="button" onClick={() => onEvidence(refs)} className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-ink-2 hover:bg-slate-200" data-testid="branch-ev">근거 {refs.length}</button> : <span className="shrink-0 text-[11px] text-amber-700">근거 없음</span>;
+  const Ev = ({ refs }: { refs: string[] }) => refs.length ? <button type="button" onClick={() => onEvidence(refs)} className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[12px] text-ink-2 hover:bg-slate-200" data-testid="branch-ev">근거 {refs.length}</button> : <span className="shrink-0 text-[12px] text-amber-700">근거 없음</span>;
   const Del = ({ on }: { on: () => void }) => canWrite ? <button type="button" onClick={on} aria-label="빼기" className="text-ink-3"><Trash2 className="size-4" /></button> : null;
   const Add = ({ on, label }: { on: () => void; label: string }) => canWrite ? <button type="button" className="inline-flex items-center gap-1 text-xs text-brand-700" onClick={on}><Plus className="size-3.5" />{label}</button> : null;
   const calc = usageTotal(b.usage); const tot = b.usageTotal ?? { item: '전 시설 합계', prev: calc.prev, cur: calc.cur, diff: '', rate: '' }; const dt = delta(tot.prev, tot.cur);
@@ -395,7 +395,7 @@ function MonthlyEditor({ r, rv, canWrite, onChange, onEvidence }: { r: any; rv?:
         <Del on={() => set({ ...b, next: b.next.filter((_, j) => j !== k) })} /></div>)}
       <Add label="차월 목표" on={() => set({ ...b, next: [...b.next, { goal: '', actions: '' }] })} />
       {/* #1116 고객사 보고: 이번 달 민원·특이사항(주간보고에서 모음, 고치려면 그 주 주간보고에서) · 최근 6개월 흐름(올린 파일 숫자) — 읽기만 */}
-      {b.issuesMonth && <div className="rounded-input border border-line p-2 text-[13px]">{<MonthIssuesSection items={b.issuesMonth} />}<p className="mt-1 text-[11px] text-ink-3">그 달 제출된 주간보고의 특이사항·민원을 모은 것 — 고치려면 그 주 주간보고를 고친 뒤 다시 보세요.</p></div>}
+      {b.issuesMonth && <div className="rounded-input border border-line p-2 text-[13px]">{<MonthIssuesSection items={b.issuesMonth} />}<p className="mt-1 text-[12px] text-ink-3">그 달 제출된 주간보고의 특이사항·민원을 모은 것 — 고치려면 그 주 주간보고를 고친 뒤 다시 보세요.</p></div>}
       <h3 className="text-sm font-semibold">■ 미완료(다음 달 확인) <span className="font-normal text-xs text-ink-3">— 주간보고에서 마지막 상태가 완료가 아닌 것</span></h3>
       {b.unfinished.length ? b.unfinished.map((x, k) => <div key={k} className="flex items-center gap-2 text-[13px]" data-testid="branch-monthly-unfinished">
         <span className="min-w-0 flex-1">{x.title}</span><span className={cx('shrink-0 text-xs', STATE_TONE[x.state])}>{x.state}</span><span className="shrink-0 text-xs text-ink-3">{x.since}~{x.lastWeek}</span>

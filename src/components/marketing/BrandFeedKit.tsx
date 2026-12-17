@@ -116,7 +116,7 @@ export function BrandFeedKit({ brand, catalog, onSaved }: { brand: { id: string;
         </div>
         {shots && <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" data-testid="brand-feed-shots">{shots.map((s) => <li key={s.template} className="min-w-0" data-testid="brand-feed-shot">
           <img src={s.src} alt={`${s.label} 미리보기`} className="aspect-[4/5] w-full rounded-input border border-line object-cover" />
-          <p className="mt-1 font-medium text-ink">{s.label}</p>{s.note && <p className="text-[11px] text-amber-800">{s.note}</p>}</li>)}</ul>}
+          <p className="mt-1 font-medium text-ink">{s.label}</p>{s.note && <p className="text-[12px] text-amber-800">{s.note}</p>}</li>)}</ul>}
       </div>
     </details>
   );

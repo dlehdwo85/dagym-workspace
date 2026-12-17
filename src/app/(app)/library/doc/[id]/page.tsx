@@ -102,7 +102,7 @@ export default function DocPage() {
 function StatusBadge({ status, canEdit }: { status: PollStatus; canEdit: boolean }) {
   const [label, cls] = status === 'offline' ? ['연결 끊김 — 고친 내용은 이 기기에 남고 다시 연결되면 합쳐집니다', 'bg-amber-100 text-amber-800']
     : status === 'connecting' ? ['연결 중', 'bg-slate-100 text-ink-2'] : !canEdit || status === 'readonly' ? ['보기 전용', 'bg-slate-100 text-ink-2'] : ['실시간 저장', 'bg-emerald-50 text-emerald-700'];
-  return <span className={cx('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold', cls)} data-testid="doc-status" data-status={status}>{status === 'offline' && <WifiOff className="size-3" />}{label}</span>;
+  return <span className={cx('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-semibold', cls)} data-testid="doc-status" data-status={status}>{status === 'offline' && <WifiOff className="size-3" />}{label}</span>;
 }
 
 function DocEditor({ provider, canEdit, me, onEditor }: { provider: PollProvider; canEdit: boolean; me: { id: string; name: string; color: string }; onEditor: (e: Editor | null) => void }) {
@@ -223,7 +223,7 @@ function HistoryModal({ id, canEdit, editor, onClose }: { id: string; canEdit: b
           <li key={v.id} className="px-3 py-2 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">{fmtDateTime(v.createdAt)}</span>
-              <span className="rounded bg-slate-100 px-1.5 text-[11px] text-ink-2">{REASON[v.reason ?? ''] ?? v.reason}</span>
+              <span className="rounded bg-slate-100 px-1.5 text-[12px] text-ink-2">{REASON[v.reason ?? ''] ?? v.reason}</span>
               {v.by.length > 0 && <span className="text-xs text-ink-3">{v.by.join(', ')}</span>}
               <span className="ml-auto flex gap-1">
                 <button className="text-xs underline" onClick={() => api<{ text: string }>(`/api/library/docs/${id}/versions/${v.id}`).then((d) => setView({ id: v.id, text: d.text })).catch((e) => toast.error(e.message))}>보기</button>

@@ -47,7 +47,7 @@ function Chart({ year, thisY, prevY, target }: { year: number; thisY: number[]; 
         {ticks.map((v) => (
           <g key={v}>
             <line x1={L} x2={W} y1={y(v)} y2={y(v)} stroke="#eceef1" />
-            <text x={L - 6} y={y(v)} textAnchor="end" dominantBaseline="middle" className="fill-slate-500 text-[10px] tabular-nums">{fmtWon(v)}</text>
+            <text x={L - 6} y={y(v)} textAnchor="end" dominantBaseline="middle" className="fill-slate-500 text-[12px] tabular-nums">{fmtWon(v)}</text>
           </g>
         ))}
         {MONTHS.map((m, i) => {
@@ -59,7 +59,7 @@ function Chart({ year, thisY, prevY, target }: { year: number; thisY: number[]; 
               {bar(prevY[i], cx0 - bw - 1, C_PREV)}
               {bar(thisY[i], cx0 + 1, C_THIS)}
               {target[i] ? <line x1={cx0 - bw - 4} x2={cx0 + bw + 4} y1={y(target[i]!)} y2={y(target[i]!)} stroke="#334155" strokeWidth={2} strokeDasharray="4 3" /> : null}
-              <text x={cx0} y={H - 6} textAnchor="middle" className="fill-slate-500 text-[11px]">{i + 1}월</text>
+              <text x={cx0} y={H - 6} textAnchor="middle" className="fill-slate-500 text-[12px]">{i + 1}월</text>
             </g>
           );
         })}
@@ -210,7 +210,7 @@ export default function RevenuePage() {
                   <li key={u.id} className="py-3" data-unit={u.name}>
                     <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3">
                       <span className="font-medium">{u.name}</span>
-                      <span className="text-[11px] text-ink-3">{e?.source_file_ids?.map((id, k) => <a key={id} href={`/api/library/${id}/download`} target="_blank" rel="noreferrer" className="mr-1 text-accent-600 underline">근거 파일{e.source_file_ids!.length > 1 ? ` ${k + 1}` : ''}</a>)}{e ? `근거: ${e.source === 'csv' ? `CSV ${e.source_file ?? ''}` : e.source === 'gpt' ? 'GPT 연동' : e.source === 'ai' ? `AI 추출 ${e.source_file ?? ''}` : '직접 입력'} · ${e.updated_by_name ?? ''} ${fmtDateTime(e.updated_at)}` : '아직 입력 전'}</span>
+                      <span className="text-[12px] text-ink-3">{e?.source_file_ids?.map((id, k) => <a key={id} href={`/api/library/${id}/download`} target="_blank" rel="noreferrer" className="mr-1 text-accent-600 underline">근거 파일{e.source_file_ids!.length > 1 ? ` ${k + 1}` : ''}</a>)}{e ? `근거: ${e.source === 'csv' ? `CSV ${e.source_file ?? ''}` : e.source === 'gpt' ? 'GPT 연동' : e.source === 'ai' ? `AI 추출 ${e.source_file ?? ''}` : '직접 입력'} · ${e.updated_by_name ?? ''} ${fmtDateTime(e.updated_at)}` : '아직 입력 전'}</span>
                     </div>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.5fr)_auto]">
                       {([['revenue', '매출(원)'], ['expense', '지출(원)'], ['members', '회원 수'], ['target', '목표(원)']] as const).map(([k, l]) => (
@@ -294,7 +294,7 @@ function AiInputPanel({ units, onDone }: { units: { name: string }[]; onDone: ()
       <UploadProgress items={prog} />
       {res && (
         <div className="space-y-2" data-testid="revenue-ai-preview">
-          <p className="text-sm"><span className="mr-1.5 rounded bg-violet-600 px-1.5 py-0.5 text-[11px] font-semibold text-white">AI 추출</span>
+          <p className="text-sm"><span className="mr-1.5 rounded bg-violet-600 px-1.5 py-0.5 text-[12px] font-semibold text-white">AI 추출</span>
             {res.rows.length ? `${res.rows.length}개 숫자를 찾았습니다 — 확인하고 고친 뒤 반영하세요` : '자료에서 실적을 찾지 못했습니다'}</p>
           {res.notes && <p className="rounded-input bg-amber-50 p-2 text-xs text-amber-900">AI 메모: {res.notes}</p>}
           {!!res.rows.length && <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-sm">
@@ -312,7 +312,7 @@ function AiInputPanel({ units, onDone }: { units: { name: string }[]; onDone: ()
           </table></div>}
           {!!res.errors.length && <ul className="list-disc pl-5 text-xs text-red-700">{res.errors.slice(0, 10).map((e: any, i: number) => <li key={i}>{e.line ? `${e.line - 1}번째 줄: ` : ''}{e.message}</li>)}</ul>}
           <div className="flex gap-2">{!!res.rows.length && <Button size="sm" onClick={apply} data-testid="revenue-ai-apply">확인 후 반영</Button>}<Button size="sm" variant="secondary" onClick={() => setRes(null)}>취소</Button></div>
-          <p className="text-[11px] text-ink-3">원본은 자료실 &ldquo;매출 근거&rdquo; 폴더에 보관되고, 반영한 숫자마다 근거 파일로 연결됩니다.</p>
+          <p className="text-[12px] text-ink-3">원본은 자료실 &ldquo;매출 근거&rdquo; 폴더에 보관되고, 반영한 숫자마다 근거 파일로 연결됩니다.</p>
         </div>
       )}
     </Card>

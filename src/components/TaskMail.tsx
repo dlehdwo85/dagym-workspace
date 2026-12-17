@@ -40,7 +40,7 @@ function phConfirm(body: string, verb: '보낼' | '예약할') {
 }
 function PhHint({ body, testid }: { body: string; testid: string }) {
   const ph = phList(body); if (!ph.length) return null;
-  return <p className="-mt-1 text-[11px] text-amber-800" data-testid={testid}>빈칸 {ph.join(' ')} 이(가) 남아 있어요 — 날짜처럼 아직 정하지 않은 값은 그 문장을 지우고 보내도 됩니다(보내기 전에 한 번 더 묻습니다)</p>;
+  return <p className="-mt-1 text-[12px] text-amber-800" data-testid={testid}>빈칸 {ph.join(' ')} 이(가) 남아 있어요 — 날짜처럼 아직 정하지 않은 값은 그 문장을 지우고 보내도 됩니다(보내기 전에 한 번 더 묻습니다)</p>;
 }
 
 // ---- 대표 요청(10/19) 예약 보내기: KST 날짜·시각 → ISO(+09:00), 빠른 선택, 밤·주말 경고 ----
@@ -338,7 +338,7 @@ function Compose({ taskId, onClose, onSent, onAttach, initial }: { taskId: strin
           <span className="ml-2 text-xs text-ink-3">양식</span>
           <span className="w-40"><select className={cx(inputCls, 'py-1')} value={f.kind} onChange={(e) => pickKind(e.target.value)} aria-label="메일 양식">{d.kinds.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}</select></span>
           <Button size="sm" variant="ghost" onClick={() => aiDraft()} disabled={drafting} data-testid="mail-ai-draft"><PenLine />{drafting ? '쓰는 중…' : '초안 쓰기'}<AiMark /></Button>
-          {channel !== 'kakao' && <span className="flex flex-wrap items-center gap-1 text-[11px] text-ink-3" data-testid="mail-ai-intents">다시 쓰기:
+          {channel !== 'kakao' && <span className="flex flex-wrap items-center gap-1 text-[12px] text-ink-3" data-testid="mail-ai-intents">다시 쓰기:
             {Object.entries(INTENTS).map(([k, l]) => <button key={k} type="button" disabled={drafting} onClick={() => aiDraft(k)} className="rounded-full border border-line bg-white px-2 py-0.5 hover:bg-slate-50" data-testid={`mail-ai-intent-${k}`}>{l}</button>)}</span>}
         </div>
         {warn.length > 0 && <ul className="rounded-input bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="mail-draft-warn">{warn.map((w) => <li key={w}>⚠ {w}</li>)}</ul>}
@@ -425,7 +425,7 @@ function Compose({ taskId, onClose, onSent, onAttach, initial }: { taskId: strin
               {d.attachments.map((a) => (
                 <li key={a.id} data-testid="mail-file" data-source={a.source ?? 'upload'} data-blocked={a.blocked ?? undefined}><label className={cx('flex items-center gap-2 rounded-input border border-line px-2 py-1 text-sm', a.blocked ? 'opacity-60' : 'hover:bg-slate-50')} title={a.blocked === 'confidential' ? '기밀 자료는 메일·문자로 보낼 수 없습니다(자료실 폴더·이름 규칙)' : a.blocked === 'deleted' ? '자료실에서 지워진 파일' : undefined}>
                   <input type="checkbox" checked={f.files.includes(a.id)} disabled={!!a.blocked} onChange={(e) => set({ files: e.target.checked ? [...f.files, a.id] : f.files.filter((x) => x !== a.id) })} />
-                  <span className="min-w-0 flex-1 truncate">{a.name}</span>{a.source === 'library' && <span className="rounded-full bg-slate-100 px-1.5 text-[10px] text-ink-3">자료실</span>}{a.blocked && <span className="rounded-full bg-red-50 px-1.5 text-[10px] text-red-700">{a.blocked === 'confidential' ? '기밀 — 발송 불가' : '자료실에서 지워짐'}</span>}<span className="text-xs tabular-nums text-ink-3">{mb(a.size)}</span></label></li>
+                  <span className="min-w-0 flex-1 truncate">{a.name}</span>{a.source === 'library' && <span className="rounded-full bg-slate-100 px-1.5 text-[12px] text-ink-3">자료실</span>}{a.blocked && <span className="rounded-full bg-red-50 px-1.5 text-[12px] text-red-700">{a.blocked === 'confidential' ? '기밀 — 발송 불가' : '자료실에서 지워짐'}</span>}<span className="text-xs tabular-nums text-ink-3">{mb(a.size)}</span></label></li>
               ))}
             </ul>
           )}
@@ -495,7 +495,7 @@ function LibraryPick({ onPicked }: { onPicked: (f: { id: string; name: string; s
         <input className={cx(inputCls, 'py-1')} value={q} onChange={(e) => setQ(e.target.value)} placeholder="회사소개서·제안서·견적서…" aria-label="자료 검색" />
         <Button size="sm" type="submit" variant="secondary"><Search />찾기</Button>
       </form>
-      <p className="text-[11px] text-ink-3">이름을 누르면 바로 첨부 · 눈 아이콘을 누르면 내용을 먼저 봅니다</p>
+      <p className="text-[12px] text-ink-3">이름을 누르면 바로 첨부 · 눈 아이콘을 누르면 내용을 먼저 봅니다</p>
       <ul className="max-h-48 overflow-y-auto text-sm">
         {(res.data?.files ?? []).map((x) => (
           <li key={x.id} className={cx('flex items-center rounded hover:bg-slate-50', view?.id === x.id && 'bg-accent-50/50')} data-testid="mail-lib-item">
@@ -578,7 +578,7 @@ function CandChips({ items, current, onPick, testId }: { items: Cand[]; current:
   const rest = items.filter((c) => !have.has(norm(c.value)));
   if (!rest.length) return null;
   const SRC: Record<Cand['source'], string> = { inquiry: '문의자', contact: '연락처', lead: '리드', description: '업무 설명' };
-  return <div className="-mb-1 flex flex-wrap items-center gap-1 text-[11px]" data-testid={testId}><span className="text-ink-3">제안:</span>
+  return <div className="-mb-1 flex flex-wrap items-center gap-1 text-[12px]" data-testid={testId}><span className="text-ink-3">제안:</span>
     {rest.map((c) => <button key={c.value} type="button" onClick={() => onPick(c.value)} className="rounded-full border border-line bg-white px-2 py-0.5 hover:bg-slate-50" title={c.label} data-testid={`${testId}-chip`}>{c.value} <span className="text-ink-3">{c.source === 'description' ? SRC[c.source] : c.label.startsWith(SRC[c.source]) ? c.label : `${SRC[c.source]} ${c.label}`}</span></button>)}</div>;
 }
 function AddrChips({ value, onChange, testId, placeholder, warn, taskId }: { value: string; onChange: (v: string) => void; testId: string; placeholder?: string; warn?: boolean; taskId?: string | null }) {
