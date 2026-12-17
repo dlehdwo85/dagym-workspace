@@ -675,6 +675,10 @@ describe('일정 × 업무 통합 (S-1~S-10)', () => {
     await ctx.staffA.client.ok('POST', '/api/events', { calendarId: cal, title: '외부 교육', start: at(d, '09:00'), end: at(d, '12:00') });
     const me = (await ctx.staffA.client.ok('GET', `/api/availability?date=${d}`)).days[0];
     assert.equal(me.meetingMinutes, 180); assert.equal(me.capacity, 480); assert.equal(me.freeMinutes, 300);
+    // 12/18 업무량 전원 '과부하' 원인: 남의 개인 일정(바쁨 가림 포함)이 내 바쁜 시간으로 더해지면 안 됨
+    const mcal = (await ctx.managerA.client.ok('GET', '/api/calendars')).calendars.find((x) => x.type === 'personal').id;
+    await ctx.managerA.client.ok('POST', '/api/events', { calendarId: mcal, title: '관리자 개인 일정', start: at(d, '13:00'), end: at(d, '17:00') });
+    assert.equal((await ctx.staffA.client.ok('GET', `/api/availability?date=${d}`)).days[0].meetingMinutes, 180, '다른 사람 개인 일정은 세지 않음');
     assert.equal((await ctx.managerA.client.ok('GET', `/api/availability?userId=${ctx.staffA.id}&date=${d}`)).days[0].freeMinutes, 300);
     assert.equal((await ctx.staffB.client.get(`/api/availability?userId=${ctx.staffA.id}&date=${d}`)).status, 403);
   });

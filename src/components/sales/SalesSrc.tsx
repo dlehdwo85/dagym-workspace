@@ -1207,11 +1207,11 @@ function bidSt(n: any) {
   return { label: st[0], cls: st[1], dd };
 }
 /** 표 '마감' 칸 — 칩(오늘 10:00 · D-3) + 아래 '입찰 마감/사전규격 의견' */
-function bidDue(n: any): { chip: string; tone: 'red' | 'amber' | 'gray' | 'mute' | 'blue'; sub: string } {
+function bidDue(n: any): { chip: string; tone: 'hot' | 'red' | 'amber' | 'gray' | 'mute' | 'blue'; sub: string } {
   const s = bidSt(n); const t = String(n.deadline ?? '').slice(11, 16);
   // 대표 12/18 되살리기: 입찰은 3일 안 빨강(#608) · D-4~10 '준비 시작' 주황(대표 10/24 ③), 사전규격 의견 마감은 1일 안만 빨강
   if (s.dd !== null && s.dd >= 0 && !/^(취소|낙찰|마감|본공고 대기|정정 전 공고)$/.test(s.label)) { const prep = !n.pre && s.dd > 3 && s.dd <= PREP_DAYS;
-    return { chip: s.dd === 0 ? (t && t !== '00:00' ? `오늘 ${t}` : '오늘') : `D-${s.dd}${prep ? ' · 준비 시작' : ''}`, tone: s.dd <= (n.pre ? 1 : 3) ? 'red' : prep ? 'amber' : 'gray', sub: n.pre ? '사전규격 의견' : '입찰 마감' }; }
+    return { chip: s.dd === 0 ? (t && t !== '00:00' ? `오늘 ${t}` : '오늘') : `D-${s.dd}${prep ? ' · 준비 시작' : ''}`, tone: s.dd === 0 ? 'hot' /* 12/18 가독성 2차: 오늘 마감은 진한 빨강으로 3일 안과 구분 */ : s.dd <= (n.pre ? 1 : 3) ? 'red' : prep ? 'amber' : 'gray', sub: n.pre ? '사전규격 의견' : '입찰 마감' }; }
   if (/^(취소|마감|정정 전 공고)$/.test(s.label)) return { chip: s.label, tone: 'mute', sub: '' };
   if (/본공고 대기|입찰 예정|낙찰/.test(s.label)) return { chip: s.label, tone: /낙찰/.test(s.label) ? 'gray' : 'blue', sub: '' };
   return { chip: '마감일 없음', tone: 'gray', sub: '공고문 확인' };
@@ -1305,8 +1305,8 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
     { key: 'st', head: '상태', cls: 'w-24', wide: true, cell: (n) => { const [l, t] = bidWork(n); return <StateChip label={l} tone={t} />; } },
   ];
   const table = (xs: any[], foot?: React.ReactNode) => <Table rows={xs} cols={cols} rowKey={(n) => String(n.id)} active={open ? String(open.id) : null} onRow={setOpen} sel={canWrite ? sel : undefined} onSel={canWrite ? setSel : undefined} canSel={canPick} rowTestId="sales-bid" rowLabel={(n) => String(n.title ?? '공고')}
-    rowAttrs={(n) => { const red = bidDue(n).tone === 'red' || (briefDue(n)?.dd ?? 9) <= 3; return { 'data-urgent': red ? '1' : undefined, 'data-prep': !red && bidDue(n).chip.endsWith('준비 시작') ? '1' : undefined }; }}
-    rowStripe={(n) => (bidDue(n).tone === 'red' || (briefDue(n)?.dd ?? 9) <= 3 ? 'red' : bidDue(n).chip.endsWith('준비 시작') ? 'amber' : null)} empty={tab === 'skip' ? '취소한 공고가 없습니다' : '조건에 맞는 공고가 없습니다'} foot={foot} />;
+    rowAttrs={(n) => { const red = /^(hot|red)$/.test(bidDue(n).tone) || (briefDue(n)?.dd ?? 9) <= 3; return { 'data-urgent': red ? '1' : undefined, 'data-prep': !red && bidDue(n).chip.endsWith('준비 시작') ? '1' : undefined }; }}
+    rowStripe={(n) => (/^(hot|red)$/.test(bidDue(n).tone) || (briefDue(n)?.dd ?? 9) <= 3 ? 'red' : bidDue(n).chip.endsWith('준비 시작') ? 'amber' : null)} empty={tab === 'skip' ? '취소한 공고가 없습니다' : '조건에 맞는 공고가 없습니다'} foot={foot} />;
   const rowCard = (n: any) => <li key={n.id} className="relative">{canPick(n) && <input type="checkbox" className="absolute right-3 top-3 z-10 size-4" checked={sel.includes(n.id)} disabled={!sel.includes(n.id) && sel.length >= MAX_SEL} onChange={(e) => setSel((v) => e.target.checked ? (v.length >= MAX_SEL ? v : [...v, n.id]) : v.filter((x) => x !== n.id))} aria-label={`${n.title} 선택`} data-testid="bid-select" />}<BidCard n={n} onOpen={() => setOpen(n)} onChange={reload} canWrite={canWrite} /></li>;
   const cur = open ? (all.find((x: any) => x.id === open.id) ?? open) : null;
   const list = (<div className="space-y-3">

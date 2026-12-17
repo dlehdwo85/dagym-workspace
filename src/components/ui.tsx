@@ -334,10 +334,11 @@ export function DueChip({ due, status, time, className }: { due: string | null |
   // 349차(대표 11/04 01:0x #929 '모든 업무에 월·일 단어를 빼고 숫자만 + D-10 처럼 몇 일 남았는지'): 날짜는 늘 숫자(11/9 · 올해 아니면 27/1/5, '오늘'·'내일' 낱말도 숫자로)
   //   → 시간 → D-n(오늘은 D-day) · 지남은 '· n일 지남'(빨강) 그대로 · 완료는 날짜만(회색) · 색 규칙은 그대로
   const dday = done ? null : days === 0 ? 'D-day' : days > 0 ? `D-${days}` : null;
+  // 12/18 가독성 2차(GPT 화면 검수): 지난 마감은 시각을 빼고 '날짜 · n일 지남'만 — 136px 칸에서 '21일 지남'이 잘리던 것(시각은 마우스를 올리면)
   return (
     <span className={clsx('inline-flex min-w-0 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums', tone, className)}
-      title={`마감 ${fmtDate(due)}${dday ? ` · ${dday}` : !done && days < 0 ? ` · ${-days}일 지남` : ''}`} data-days={done ? undefined : days}>
-      <CalendarDays className="size-3.5 shrink-0 opacity-70" aria-hidden /><span className="shrink-0">{fmtNum(due)}{time ? ` ${hourLabel(time)}` : ''}</span>{dday && <span className="shrink-0 font-semibold" data-testid="due-dday">{dday}</span>}{!done && days < 0 && <span className="min-w-0 truncate font-semibold lg:max-xl:hidden" data-testid="due-over">· {-days}일 지남</span>}{/* #256(데스크톱 12/08 1280 공동 업무 '11/27 18시 · 11일 지남'이 옆 얼굴과 겹침): 칩은 칸 폭을 넘지 않고 '지남'이 먼저 … — 전체는 title */}
+      title={`마감 ${fmtDate(due)}${time ? ` ${hourLabel(time)}` : ''}${dday ? ` · ${dday}` : !done && days < 0 ? ` · ${-days}일 지남` : ''}`} data-days={done ? undefined : days}>
+      <CalendarDays className="size-3.5 shrink-0 opacity-70" aria-hidden /><span className="shrink-0">{fmtNum(due)}{time && (done || days >= 0) ? ` ${hourLabel(time)}` : ''}</span>{dday && <span className="shrink-0 font-semibold" data-testid="due-dday">{dday}</span>}{!done && days < 0 && <span className="min-w-0 truncate font-semibold lg:max-xl:hidden" data-testid="due-over">· {-days}일 지남</span>}{/* #256(데스크톱 12/08 1280 공동 업무 '11/27 18시 · 11일 지남'이 옆 얼굴과 겹침): 칩은 칸 폭을 넘지 않고 '지남'이 먼저 … — 전체는 title */}
     </span>
   );
 }

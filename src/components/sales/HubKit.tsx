@@ -96,6 +96,8 @@ export function useWide(px = 1280) { // 오른쪽 상세(380px)를 붙여도 공
 export function Split({ list, detail, title, onClose, empty }: { list: React.ReactNode; detail: React.ReactNode | null; title: string; onClose: () => void; empty?: string }) {
   const wide = useWide();
   if (!wide) return <>{list}{detail && <Modal open onClose={onClose} title={title} wide>{detail}</Modal>}</>;
+  // 12/18 가독성 2차(GPT 화면 검수): 고르기 전에는 빈 상세 칸(380px) 없이 표를 넓게 — 이름·기관이 덜 잘림
+  if (!detail) return <div className="min-w-0" data-testid="hub-split" data-empty="1">{list}</div>;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-4" data-testid="hub-split">
       <div className="min-w-0">{list}</div>
@@ -157,8 +159,8 @@ export function usePaged<T>(rows: T[], reset: unknown[]) {
 }
 
 /** 상태 칩 — 검토 전 회색 · 검토 중 노랑 · 영업 진행 파랑 · 끝남 초록 · 뺌 연회색 */
-export function StateChip({ label, tone, testId }: { label: string; tone: 'gray' | 'amber' | 'blue' | 'green' | 'mute' | 'red'; testId?: string }) {
-  const c = { gray: 'bg-slate-100 text-ink-2', amber: 'bg-amber-100 text-amber-900', blue: 'bg-[#F1F5FA] text-[#1F3A5F] ring-1 ring-inset ring-[#1F3A5F]/15', green: 'bg-emerald-50 text-emerald-800', mute: 'bg-slate-100 text-ink-3', red: 'bg-red-50 text-red-700' }[tone];
+export function StateChip({ label, tone, testId }: { label: string; tone: 'gray' | 'amber' | 'blue' | 'green' | 'mute' | 'red' | 'hot'; testId?: string }) {
+  const c = { gray: 'bg-slate-100 text-ink-2', amber: 'bg-amber-100 text-amber-900', blue: 'bg-[#F1F5FA] text-[#1F3A5F] ring-1 ring-inset ring-[#1F3A5F]/15', green: 'bg-emerald-50 text-emerald-800', mute: 'bg-slate-100 text-ink-3', red: 'bg-red-50 text-red-700', hot: 'bg-red-600 font-semibold text-white' }[tone];
   return <span className={cx('inline-block max-w-full truncate whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', c)} data-testid={testId ?? 'hub-state'}>{label}</span>;
 }
 /** 사업(브랜드) 점 + 이름 */
