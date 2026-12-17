@@ -251,10 +251,10 @@ export function Support() {
 /** #781 정렬·D-day·종류 칩(숫자 = 지금 탭·찾기 기준) — 고른 것은 사람별로 기억 */
 function ViewBar({ data, cur, onPick }: { data: ListData; cur: View; onPick: (p: Partial<View>) => void }) {
   // 12/18 대표 '영업 가독성'(12/16 정리 표: 필터 4줄 → 1줄): 칩 4줄 → 고르기 4칸 한 줄(숫자 = 지금 탭·찾기 기준, 고른 것은 사람별 기억)
-  const sel = 'h-8 rounded-input border border-line bg-white px-2 text-sm text-ink';
-  const lab = 'inline-flex items-center gap-1.5 text-xs text-ink-2';
+  const sel = 'h-8 min-w-0 flex-1 rounded-input border border-line bg-white px-2 text-sm text-ink lg:flex-none';
+  const lab = 'flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-ink-2';
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-line bg-white px-3 py-2" data-testid="support-viewbar">
+    <div className="grid grid-cols-2 items-center gap-x-3 gap-y-2 rounded-card border border-line bg-white px-3 py-2 lg:flex lg:flex-wrap lg:gap-x-4" data-testid="support-viewbar">
       <label className={lab}>정렬<select className={sel} value={data.sortUsed} onChange={(e) => onPick({ sort: e.target.value })} data-testid="support-sort">
         {SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
       <label className={lab}>마감<select className={sel} value={cur.dd} onChange={(e) => onPick({ dd: e.target.value })} data-testid="support-dd">
@@ -263,7 +263,7 @@ function ViewBar({ data, cur, onPick }: { data: ListData; cur: View; onPick: (p:
         {[['all', '전체'] as [string, string], ...Object.entries(data.kindLabel)].map(([k, l]) => <option key={k} value={k}>{l} ({data.chips?.kind[k] ?? 0})</option>)}</select></label>
       {data.audLabel && <label className={lab}>대상<select className={sel} value={cur.aud ?? 'all'} onChange={(e) => onPick({ aud: e.target.value })} data-testid="support-aud">
         {[['all', '전체'] as [string, string], ...Object.entries(data.audLabel)].map(([k, l]) => <option key={k} value={k}>{l} ({data.chips?.aud?.[k] ?? 0})</option>)}</select></label>}
-      {cur.aud === 'small' && <span className="text-[12px] text-ink-3" data-testid="support-aud-small-note">우리 회사에 해당 없는 소상공인 지원도 이유와 함께 보여 줍니다</span>}
+      {cur.aud === 'small' && <span className="col-span-2 text-[12px] text-ink-3" data-testid="support-aud-small-note">우리 회사에 해당 없는 소상공인 지원도 이유와 함께 보여 줍니다</span>}
     </div>
   );
 }
@@ -349,8 +349,8 @@ function WeeklyBox({ weekly, canEdit, auto, busy, onNow, onOpen }: { weekly: Wee
   const row = (x: (typeof all)[number]) => (
     <li key={x.id}><button type="button" onClick={() => onOpen(x.id)} className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left hover:bg-white" data-testid="support-weekly-item" data-by={x.by} data-days={x.d ?? ''}>
       <span className="w-16 shrink-0"><Dday d={x.d} /></span>
-      <span className="min-w-0 flex-1 truncate font-medium text-ink">{x.title}</span>
-      {x.agency && <span className="hidden max-w-[12rem] shrink-0 truncate text-xs text-ink-2 sm:inline">{x.agency}</span>}
+      <span className="min-w-[6rem] flex-1 truncate font-medium text-ink" title={x.title}>{x.title}</span>
+      {x.agency && <span className="hidden max-w-[12rem] shrink truncate text-xs text-ink-2 lg:inline">{x.agency}</span>}
       {x.applyEnd && <span className="hidden w-12 shrink-0 text-right text-xs tabular-nums text-ink-2 sm:inline">{String(x.applyEnd).slice(5, 10).replace('-', '/')}</span>}
     </button></li>);
   return (
