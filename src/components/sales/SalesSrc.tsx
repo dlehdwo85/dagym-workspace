@@ -1217,7 +1217,8 @@ function bidDue(n: any): { chip: string; tone: 'red' | 'amber' | 'gray' | 'mute'
 }
 /** 239차(#744) 대표 12/18 되살리기: 필수 현장설명 D-n — 3일 안이면 빨강(입찰 마감보다 먼저 다가옴) */
 function briefDue(n: any): { dd: number; label: string } | null {
-  const b = n.briefing; if (!b?.required || !b.at || /취소|낙찰|마감|정정/.test(bidSt(n).label)) return null;
+  const b = n.briefing; if (!b?.required || !b.at || /^(취소|낙찰|마감|정정 전 공고)$/.test(bidSt(n).label)) return null; // '오늘 마감 10:00'·'의견 마감 D-n' 은 그대로 보임
+  if (String(b.at).length > 10 && Date.parse(String(b.at)) < Date.now()) return null; // 오늘이라도 시각이 지났으면 뺌
   const dd = Math.round((Date.parse(String(b.at).slice(0, 10)) - Date.parse(today())) / 864e5); if (dd < 0) return null;
   return { dd, label: `현장설명 필수 ${dd === 0 ? '오늘' : `D-${dd}`}` };
 }
