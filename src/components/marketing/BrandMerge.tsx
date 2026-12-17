@@ -8,7 +8,7 @@ import { Button, cx, inputCls, toast } from '@/components/ui';
 function TestBrandDelete({ brand, onDone }: { brand: { id: string; name: string }; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   async function go() {
-    if (!confirm(`시험 브랜드 '${brand.name}'을(를) 지울까요?\n\n이 브랜드의 주간 규칙·월 목표·AI 팀 기록은 함께 지워지고, 이미 만든 시험 글은 브랜드 없이 남습니다. 되돌릴 수 없습니다.`)) return;
+    if (!confirm(`시험 브랜드 '${brand.name}'을(를) 지울까요?\n\n이 브랜드의 주간 규칙·월 목표·AI 팀 기록·채널 연결·캠페인 지정은 함께 지워지고, 이미 만든 시험 글은 브랜드 없이 남습니다. 되돌릴 수 없습니다.`)) return;
     setBusy(true);
     try { await api(`/api/marketing/auto/brands/${brand.id}`, { method: 'DELETE' }); toast.ok(`시험 브랜드 '${brand.name}'을(를) 지웠습니다`); onDone(); }
     catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
