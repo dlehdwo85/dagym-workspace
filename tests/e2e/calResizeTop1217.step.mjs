@@ -24,10 +24,11 @@ export async function calResizeTop1217({ browser, desk, owner, ctx, sql, BASE })
   const top = ev.locator('.fc-event-resizer-start');
   assert.equal(await top.count(), 1, '위 끝 손잡이가 있음');
   const tb = await top.boundingBox();
-  const x = tb.x + tb.width / 2, y = tb.y + tb.height / 2;
+  // 손잡이 가운데가 10:00 선 위라 15분 경계에 걸림 → 일정 안쪽(손잡이 아래쪽)을 잡고 정확히 1시간만 올림(12/17 CI: 2px 더 올려 08:45)
+  const x = tb.x + tb.width / 2, y = tb.y + tb.height * 0.8;
   await owner.mouse.move(x, y); await owner.mouse.down();
   await owner.mouse.move(x, y - slotH / 2, { steps: 6 });
-  await owner.mouse.move(x, y - slotH - 2, { steps: 6 }); await owner.waitForTimeout(150); await owner.mouse.up();
+  await owner.mouse.move(x, y - slotH, { steps: 6 }); await owner.waitForTimeout(150); await owner.mouse.up();
   let t = await waitStart('10:00');
   assert.deepEqual([t.s, t.e], ['09:00', '11:00'], `위 끝을 1시간 위로 → 시작 9:00, 끝은 그대로 11:00 (지금 ${t.s}~${t.e})`);
   await owner.mouse.move(eb.x + eb.width / 2, eb.y - slotH / 2);
@@ -56,9 +57,9 @@ export async function calResizeTop1217({ browser, desk, owner, ctx, sql, BASE })
     // 위 손잡이를 위로 끌기
     const mSlot = await m.locator('td.fc-timegrid-slot').first().evaluate((el) => el.getBoundingClientRect().height);
     const hb = await mtop.boundingBox();
-    const hx = hb.x + hb.width / 2, hy = hb.y + hb.height / 2;
+    const hx = hb.x + hb.width / 2, hy = hb.y + hb.height * 0.8; // PC 와 같은 까닭으로 경계 안쪽을 잡음
     await touch('touchStart', hx, hy); await m.waitForTimeout(80);
-    for (let i = 1; i <= 8; i++) { await touch('touchMove', hx, hy - ((mSlot + 2) * i) / 8); await m.waitForTimeout(40); }
+    for (let i = 1; i <= 8; i++) { await touch('touchMove', hx, hy - (mSlot * i) / 8); await m.waitForTimeout(40); }
     await m.waitForTimeout(150); await touch('touchEnd');
     t = await waitStart('09:00');
     assert.deepEqual([t.s, t.e], ['08:00', '11:00'], `휴대폰 위 손잡이 1시간 위로 → 시작 8:00, 끝 11:00 그대로 (지금 ${t.s}~${t.e})`);
