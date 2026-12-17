@@ -58,7 +58,7 @@ function VideoProgress({ p }: { p: Progress }) {
   return (
     <div className="mt-2 space-y-1.5 rounded-input border border-brand-100 bg-brand-50/30 p-2 text-xs" data-testid="studio-video" data-stage={p.stage}>
       <div className="font-semibold text-brand-900" data-testid="studio-video-stage">{p.label}{p.cast === 'ref' && <span className="ml-1.5 rounded-full bg-brand-100 px-2 py-0.5 text-[12px] font-normal text-brand-800" data-testid="studio-cast">출연진 고정</span>}</div>
-      {p.reuse && <div className="text-ink-2">이미 만든 영상을 새로 만들지 않고 다시 합성합니다(생성 크레딧 0)</div>}
+      {p.reuse && <div className="text-ink-2">이미 만든 영상을 새로 만들지 않고 다시 합성합니다(추가 비용 없음)</div>}
       {p.variants.map((v) => <div key={v.n} className="flex flex-wrap items-center gap-1">{p.variants.length > 1 && <span className="text-ink-3">{v.n + 1}편</span>}
         {v.scenes.map((s) => <span key={s.k} title={s.line} className={cx('rounded-full px-2 py-0.5', s.qa && !s.qa.ok ? 'bg-red-50 text-red-800' : SC[s.status] ?? 'bg-red-50 text-red-800')} data-testid="studio-scene" data-status={s.status} data-beat={s.beat ?? ''}>
           장면 {s.k + 1}{s.beat && BEAT[s.beat] ? ` ${BEAT[s.beat]}` : ''} · {s.seconds}초{s.status === 'keyframe' ? ' · 첫 사진' : ''}{s.screen ? ' · 실제 화면' : ''}{s.castOff ? ' · 글 묘사' : ''}{s.regens ? ' · 다시 만듦' : ''}{s.qa ? (s.qa.ok ? ' · 검수 ✓' : ' · 검수 ✕') : ''}</span>)}
@@ -173,7 +173,7 @@ export function Studio() {
           <Field label="톤(비우면 브랜드 키트)"><input className={inputCls} value={f.tone} onChange={(e) => setF({ ...f, tone: e.target.value })} maxLength={200} placeholder={data.brands.find((b) => b.id === f.brandId)?.tone ?? '친절하고 담백하게'} aria-label="톤" /></Field>
         </div>
         {spec?.media === 'video' && data.provider === 'higgsfield' && data.video && <p className="rounded-input bg-white px-2 py-1.5 text-xs text-ink-2" data-testid="studio-video-ready">영상은 장면 3~5개(각 3~5초)를 따로 만들어 AI 가 검수(외국어 글자·외국인·깨진 화면)한 뒤 서버에서 합성합니다 — 한국어 자막·끝 화면{data.video.tts.ready ? ` · 내레이션 ${data.video.tts.provider}` : ' · 내레이션 키 필요(자막만)'} · 실제 화면 캡처 {data.video.captures}장(자료실 &apos;영상 화면 캡처&apos;) · 배경음 {data.video.bgm}곡(자료실 &apos;영상 배경음&apos;)</p>}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2"><span>{spec ? `${spec.label} ${spec.aspect} · ${spec.px}` : ''}{model ? ` · 모델 ${model.name} · 예상 ${estLabel(model, f.quantity, data)}` : ''}</span><Button disabled={busy || f.message.trim().length < 2} data-testid="studio-submit">{busy ? 'AI 마케터가 쓰는 중…' : '의뢰하기'}</Button></div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2"><span>{spec ? `${spec.label} ${spec.aspect} · ${spec.px}` : ''}{model ? ` · ${model.name.match(/\((.+)\)/)?.[1] ?? '이미지'} · 예상 ${estLabel(model, f.quantity, data)}` : ''}{/* 12/18 정리 표: AI 모델 이름(SOUL 등)은 화면에서 빼고 종류만 */}</span><Button disabled={busy || f.message.trim().length < 2} data-testid="studio-submit">{busy ? 'AI 마케터가 쓰는 중…' : '의뢰하기'}</Button></div>
       </form>
       {data.canGenerate && <ReuseBox onStarted={reload} stamp={data} />}
       {/* M3 글 줄이기: 진행 중 의뢰는 모두, 끝난 의뢰는 최근 것만 — 나머지는 [지난 의뢰 더 보기] */}
