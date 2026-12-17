@@ -2276,14 +2276,14 @@ describe('V13 자료실 자동 정리·중복·폴더 권한 (가짜 Anthropic)'
     const st = await (await fetch(FAKE + '/__state')).json();
     assert.ok(JSON.stringify(st.anthropic.at(-1).body.messages).includes('브랜드/다짐/로고'));
   });
-  test('폴더 권한(대표만): "인사" 폴더를 직원에게 숨기면 목록·파일·내려받기·AI 검색에서 빠지고 하위 폴더도 상속', async () => {
+  test('폴더 권한(대표만): "총무" 폴더를 직원에게 숨기면 목록·파일·내려받기·AI 검색에서 빠지고 하위 폴더도 상속', async () => {
     await ctl({ anthropicQueue: [{ content: [{ type: 'text', text: 'x' }], stop_reason: 'end_turn' }] });
-    const hr = await up(ctx.owner, { fileName: '연봉표.txt', mimeType: 'text/plain', folder: '인사/2026' }, Buffer.from('연봉 비밀'));
-    assert.equal((await sql`select folder from library_files where id = ${hr.id}`)[0].folder, '인사/2026', '사용자가 정한 폴더는 유지');
-    assert.equal((await ctx.managerA.client.req('PUT', '/api/library/folder-perms', { folder: '인사', role: 'staff', level: 'none' })).status, 403);
-    await ctx.owner.ok('PUT', '/api/library/folder-perms', { folder: '인사', role: 'staff', level: 'none' });
+    const hr = await up(ctx.owner, { fileName: '연봉표.txt', mimeType: 'text/plain', folder: '총무/2026' }, Buffer.from('연봉 비밀'));
+    assert.equal((await sql`select folder from library_files where id = ${hr.id}`)[0].folder, '총무/2026', '사용자가 정한 폴더는 유지');
+    assert.equal((await ctx.managerA.client.req('PUT', '/api/library/folder-perms', { folder: '총무', role: 'staff', level: 'none' })).status, 403);
+    await ctx.owner.ok('PUT', '/api/library/folder-perms', { folder: '총무', role: 'staff', level: 'none' });
     const list = await ctx.staffA.client.ok('GET', '/api/library');
-    assert.ok(!list.files.some((f) => f.id === hr.id)); assert.ok(!list.folders.some((f) => f.folder.startsWith('인사')));
+    assert.ok(!list.files.some((f) => f.id === hr.id)); assert.ok(!list.folders.some((f) => f.folder.startsWith('총무')));
     assert.equal((await ctx.staffA.client.req('GET', `/api/library/${hr.id}`)).status, 404);
     assert.equal((await ctx.staffA.client.req('GET', `/api/library/${hr.id}/download`)).status, 404);
     assert.ok((await ctx.managerA.client.ok('GET', '/api/library')).files.some((f) => f.id === hr.id), '다른 등급은 그대로');
@@ -2294,11 +2294,11 @@ describe('V13 자료실 자동 정리·중복·폴더 권한 (가짜 Anthropic)'
     const res = (await (await fetch(FAKE + '/__state')).json()).anthropic.slice(before)[1].body.messages.at(-1).content;
     assert.ok(!JSON.stringify(res).includes(hr.id), 'AI 검색 결과에 숨긴 폴더 파일 없음');
     // 보기만 → 수정 403, 삭제 단계 없으면 남의 파일 삭제 403
-    await ctx.owner.ok('PUT', '/api/library/folder-perms', { folder: '인사', role: 'site_manager', level: 'view' });
-    assert.equal((await ctx.managerA.client.post('/api/library', { fileName: 'b.txt', size: 3, folder: '인사/2026' })).status, 403);
+    await ctx.owner.ok('PUT', '/api/library/folder-perms', { folder: '총무', role: 'site_manager', level: 'view' });
+    assert.equal((await ctx.managerA.client.post('/api/library', { fileName: 'b.txt', size: 3, folder: '총무/2026' })).status, 403);
     assert.equal((await ctx.managerA.client.req('DELETE', `/api/library/${auto}`)).status, 403);
     assert.ok((await sql`select 1 from audit_logs where action = 'library_folder_perm.set'`).length);
-    await ctx.owner.ok('PUT', '/api/library/folder-perms', { folder: '인사', role: 'site_manager', level: null });
+    await ctx.owner.ok('PUT', '/api/library/folder-perms', { folder: '총무', role: 'site_manager', level: null });
   });
 });
 
