@@ -42,3 +42,13 @@ test('시험 브랜드 지움(대문자 주소도): 목표 함께 지움 · 시�
   assert.deepEqual(plan.brand_plan.map((x) => x.monthly), [10000, 90000], '예산은 건드리지 않음');
   assert.equal((await sql`select count(*)::int n from mkt_brands where id = ${B.real.id}`)[0].n, 1);
 });
+
+test("예산 계획에만 걸린 시험 브랜드: ?budgets=remove 면 그 줄만 빼고 지움(다른 줄·총액 그대로) · 실제 글이 걸리면 여전히 400", async () => {
+  assert.equal((await ctx.owner.req('DELETE', `/api/marketing/auto/brands/${B.mixed.id}?budgets=remove`)).status, 400);
+  const r = await ctx.owner.ok('DELETE', `/api/marketing/auto/brands/${B.budget.id}?budgets=remove`);
+  assert.equal(r.budgetLinesRemoved, 1);
+  const [plan] = await sql`select total, brand_plan from mkt_ad_budgets where tenant = 'default' and month = '2026-12'`;
+  assert.deepEqual(plan.brand_plan.map((x) => [x.brandId, x.monthly]), [[B.real.id, 90000]]);
+  assert.equal(Number(plan.total), 100000);
+  assert.equal((await sql`select count(*)::int n from mkt_brands where id = ${B.budget.id}`)[0].n, 0);
+});
