@@ -1027,8 +1027,12 @@ export async function weeklyBundle(t: string, opt: { now?: Date; actor?: Session
       }
     }
   }
-  const v2 = await listView(actor, { tab: 'fit', limit: 200, sort: 'fit', dd: 'all', kind: 'all' });
-  const items: WeeklyItem[] = v2.items.filter((x) => x.ai?.verdict === 'fit' && !x.final.conflict).slice(0, 10) // #649 ③: 주간 묶음은 AI 가 '맞음'으로 판정한 공고만(1차 규칙만 맞는 건은 '확인 중')
+  // 12/18 GPT 검수: 목록은 200건까지라 맞춤 순만 보면 마감 임박 공고가 201번째로 밀릴 수 있음 → 마감 순 200건 + 맞춤 순 200건(상시 채우기)을 합쳐 고름
+  const [v2d, v2f] = [await listView(actor, { tab: 'fit', limit: 200, sort: 'deadline', dd: 'all', kind: 'all' }), await listView(actor, { tab: 'fit', limit: 200, sort: 'fit', dd: 'all', kind: 'all' })];
+  const v2 = { items: [...v2d.items, ...v2f.items.filter((x) => !v2d.items.some((y) => y.id === x.id))] };
+  // 12/18(대표 12/14 '순서 없이'): 마감 있는 것을 가까운 순으로 먼저, 마감 없는(상시·미정) 것은 남는 칸에만 — D-1 공고가 상시 공고에 밀려 빠지지 않게. 지난 것은 뺌
+  const fitAll = v2.items.filter((x) => x.ai?.verdict === 'fit' && !x.final.conflict && (x.dday == null || x.dday >= 0));
+  const items: WeeklyItem[] = [...fitAll.filter((x) => x.dday != null).sort((p, q) => p.dday! - q.dday!), ...fitAll.filter((x) => x.dday == null)].slice(0, 10) // #649 ③: 주간 묶음은 AI 가 '맞음'으로 판정한 공고만(1차 규칙만 맞는 건은 '확인 중')
     .map((x) => ({ id: x.id, title: x.title, by: x.ai ? 'ai' : 'rule', dday: x.dday, applyEnd: x.applyEnd, agency: x.agency, brands: x.ai?.brands ?? [], use: x.ai?.use[0] ?? null, auto: auto.has(x.id) }));
   const admins = await sql<{ id: string }[]>`select id from users where tenant = ${t} and status = 'active' and role in ('owner', 'admin')`;
   const owners = await sql<{ owner_id: string }[]>`select distinct owner_id from support_work where tenant = ${t} and status in ('interest', 'preparing') and owner_id is not null and withdrawn_at is null`;

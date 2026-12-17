@@ -30,22 +30,22 @@ export async function support249({ owner, ctx, sql, BASE, FAKE, SHOTS, tick }) {
     assert.match(await owner.getByTestId('support-profile-blanks').innerText(), /^빈칸 \d+개\([^)]*상시근로자 수[^)]*\)를 채우면 \d+건 더 판단합니다/);
     // #781 정렬·마감·종류 칩
     const first = async () => (await list.getByTestId('support-item').first().getAttribute('data-id'));
-    await owner.getByTestId('support-sort-amount').click();
+    await owner.getByTestId('support-sort').selectOption('amount'); // 12/18: 칩 4줄 → 고르기 한 줄
     await owner.waitForFunction((id) => document.querySelector('[data-testid="support-list"] [data-testid="support-item"]')?.getAttribute('data-id') === id, b);
-    assert.equal(await owner.getByTestId('support-sort-amount').getAttribute('aria-pressed'), 'true');
-    await owner.getByTestId('support-dd-d7').click();
+    assert.equal(await owner.getByTestId('support-sort').inputValue(), 'amount');
+    await owner.getByTestId('support-dd').selectOption('d7');
     await owner.waitForFunction(() => document.querySelectorAll('[data-testid="support-list"] [data-testid="support-item"]').length === 1);
-    assert.equal(await first(), a); assert.match(await owner.getByTestId('support-dd-d7').innerText(), /^D-7\s*1$/);
-    assert.match(await owner.getByTestId('support-dd-open').innerText(), /^상시·예산 소진\s*\d+$/);
-    assert.match(await owner.getByTestId('support-kind-money').innerText(), /^돈\s*1$/);
+    assert.equal(await first(), a); assert.match(await owner.locator('[data-testid="support-dd"] option[value="d7"]').innerText(), /^D-7 \(1\)$/);
+    assert.match(await owner.locator('[data-testid="support-dd"] option[value="open"]').innerText(), /^상시·예산 소진 \(\d+\)$/);
+    assert.match(await owner.locator('[data-testid="support-kind"] option[value="money"]').innerText(), /^돈 \(1\)$/);
     await owner.screenshot({ path: `${SHOTS}/595-support-viewbar.png` });
     // 사람별 기억 — 다시 열어도 그대로(찾기 글자는 안 남음)
     await owner.goto(`${BASE}/s/sales/support`);
     await owner.getByTestId('support-viewbar').waitFor();
-    assert.deepEqual([await owner.getByTestId('support-sort-amount').getAttribute('aria-pressed'), await owner.getByTestId('support-dd-d7').getAttribute('aria-pressed')], ['true', 'true']);
+    assert.deepEqual([await owner.getByTestId('support-sort').inputValue(), await owner.getByTestId('support-dd').inputValue()], ['amount', 'd7']);
     assert.deepEqual((await ctx.owner.ok('GET', '/api/sales/support')).view, { sort: 'amount', dd: 'd7', kind: 'all', aud: 'all' }); // 254차 대상 칩(aud)
-    await owner.getByTestId('support-dd-all').click(); await owner.getByTestId('support-sort-fit').click();
-    await owner.waitForFunction(() => document.querySelector('[data-testid="support-sort-fit"]')?.getAttribute('aria-pressed') === 'true');
+    await owner.getByTestId('support-dd').selectOption('all'); await owner.getByTestId('support-sort').selectOption('fit');
+    await owner.waitForFunction(() => document.querySelector('[data-testid="support-sort"]')?.value === 'fit');
     // 관리자 [여러 건 AI 판단] — 건수 × 예상 비용을 보고 누를 때만
     const lv = await ctx.owner.ok('GET', '/api/sales/support?tab=fit&limit=200&sort=fit&dd=all&kind=all');
     const n = Math.min(5, lv.pendingCount); assert.ok(n >= 2, `판단 전 ${lv.pendingCount}건`);
