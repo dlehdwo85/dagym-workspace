@@ -79,7 +79,7 @@ export function leadErrPlain(raw: string): string {
   const t = String(raw ?? '');
   if (/leads_retrieval/i.test(t)) return '놓친 문의를 불러오지 못했습니다 — 페이지 관리자 계정으로 [리드 광고 다시 연결]을 눌러 문의 읽기 권한을 허락해 주세요';
   if (/\b(190|OAuth|expired|만료)\b/i.test(t)) return '연결이 만료됐습니다 — [다시 연결]을 눌러 주세요';
-  if (/Meta API 오류|\(#\d+\)|[A-Za-z]{6,} [A-Za-z]{4,} [A-Za-z]{4,}/.test(t)) return '놓친 문의를 불러오지 못했습니다 — 잠시 뒤 다시 시도하고, 계속되면 [다시 연결]을 눌러 주세요';
+  if (/Meta API 오류|\(#\d+\)/.test(t) || !/[가-힣]/.test(t)) return '놓친 문의를 불러오지 못했습니다 — 잠시 뒤 다시 시도하고, 계속되면 [다시 연결]을 눌러 주세요';
   return t;
 }
 

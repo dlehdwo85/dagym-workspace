@@ -11,7 +11,7 @@ type Brief = { brandId: string | null; name: string; color: string | null; cost:
   leads: number; calls: number; balance: { krw: number; days: number | null; level: 'ok' | 'warn' | 'action'; accountId?: string } | null; good: Kw[]; waste: Kw[]; todos: string[] };
 type Data = { month: string; day: string; elapsedPct: number; tracked: boolean; judge: boolean; coverage: number | null; brands: Brief[]; unbranded: Brief | null };
 /** 12/18 정리 표: 같은 광고 계정 잔액을 여러 사업 카드가 함께 보여 줄 때 — 몇 개 사업이 나눠 쓰는지 */
-const shareN = (b: Brief, d: Data) => { const id = b.balance?.accountId; if (!id) return 1; return [...d.brands, ...(d.unbranded ? [d.unbranded] : [])].filter((x) => x.balance?.accountId === id).length; };
+const shareN = (b: Brief, d: Data) => { const id = b.balance?.accountId; if (!id) return 1; return d.brands.filter((x) => x.balance?.accountId === id).length; };
 const until = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}까지`;
 
 function Num({ label, value, sub, warn }: { label: string; value: string; sub: string; warn?: boolean }) {

@@ -58,7 +58,7 @@ function VideoProgress({ p }: { p: Progress }) {
   return (
     <div className="mt-2 space-y-1.5 rounded-input border border-brand-100 bg-brand-50/30 p-2 text-xs" data-testid="studio-video" data-stage={p.stage}>
       <div className="font-semibold text-brand-900" data-testid="studio-video-stage">{p.label}{p.cast === 'ref' && <span className="ml-1.5 rounded-full bg-brand-100 px-2 py-0.5 text-[12px] font-normal text-brand-800" data-testid="studio-cast">출연진 고정</span>}</div>
-      {p.reuse && <div className="text-ink-2">이미 만든 영상을 새로 만들지 않고 다시 합성합니다(추가 비용 없음)</div>}
+      {p.reuse && <div className="text-ink-2">이미 만든 영상을 새로 만들지 않고 다시 합성합니다(영상 생성 비용 없음)</div>}
       {p.variants.map((v) => <div key={v.n} className="flex flex-wrap items-center gap-1">{p.variants.length > 1 && <span className="text-ink-3">{v.n + 1}편</span>}
         {v.scenes.map((s) => <span key={s.k} title={s.line} className={cx('rounded-full px-2 py-0.5', s.qa && !s.qa.ok ? 'bg-red-50 text-red-800' : SC[s.status] ?? 'bg-red-50 text-red-800')} data-testid="studio-scene" data-status={s.status} data-beat={s.beat ?? ''}>
           장면 {s.k + 1}{s.beat && BEAT[s.beat] ? ` ${BEAT[s.beat]}` : ''} · {s.seconds}초{s.status === 'keyframe' ? ' · 첫 사진' : ''}{s.screen ? ' · 실제 화면' : ''}{s.castOff ? ' · 글 묘사' : ''}{s.regens ? ' · 다시 만듦' : ''}{s.qa ? (s.qa.ok ? ' · 검수 ✓' : ' · 검수 ✕') : ''}</span>)}
