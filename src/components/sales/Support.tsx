@@ -250,18 +250,20 @@ export function Support() {
 /** #568 이번 주 맞는 지원사업 묶음(월요일 아침 자동, 관리자는 [지금 다시 묶기]) — 칩을 누르면 상세 */
 /** #781 정렬·D-day·종류 칩(숫자 = 지금 탭·찾기 기준) — 고른 것은 사람별로 기억 */
 function ViewBar({ data, cur, onPick }: { data: ListData; cur: View; onPick: (p: Partial<View>) => void }) {
-  const chip = (on: boolean) => cx('rounded-full border px-2.5 py-0.5 text-xs', on ? 'border-[#1F3A5F] bg-[#F1F5FA] font-semibold text-[#1F3A5F]' : 'border-line bg-white text-ink-2');
+  // 12/18 대표 '영업 가독성'(12/16 정리 표: 필터 4줄 → 1줄): 칩 4줄 → 고르기 4칸 한 줄(숫자 = 지금 탭·찾기 기준, 고른 것은 사람별 기억)
+  const sel = 'h-8 rounded-input border border-line bg-white px-2 text-sm text-ink';
+  const lab = 'inline-flex items-center gap-1.5 text-xs text-ink-2';
   return (
-    <div className="space-y-1.5 rounded-card border border-line bg-white p-2" data-testid="support-viewbar">
-      <div className="flex flex-wrap items-center gap-1"><span className="w-10 shrink-0 text-[12px] text-ink-3">정렬</span>
-        {SORTS.map(([k, l]) => <button key={k} type="button" aria-pressed={data.sortUsed === k} className={chip(data.sortUsed === k)} onClick={() => onPick({ sort: k })} data-testid={`support-sort-${k}`}>{l}</button>)}</div>
-      <div className="flex flex-wrap items-center gap-1"><span className="w-10 shrink-0 text-[12px] text-ink-3">마감</span>
-        {DDS.map(([k, l, t]) => <button key={k} type="button" aria-pressed={cur.dd === k} title={t || undefined} className={chip(cur.dd === k)} onClick={() => onPick({ dd: k })} data-testid={`support-dd-${k}`}>{l} <span className="tabular-nums">{data.chips?.dd[k] ?? 0}</span></button>)}</div>
-      <div className="flex flex-wrap items-center gap-1"><span className="w-10 shrink-0 text-[12px] text-ink-3">종류</span>
-        {[['all', '전체'] as [string, string], ...Object.entries(data.kindLabel)].map(([k, l]) => <button key={k} type="button" aria-pressed={cur.kind === k} className={chip(cur.kind === k)} onClick={() => onPick({ kind: k })} data-testid={`support-kind-${k}`}>{l} <span className="tabular-nums">{data.chips?.kind[k] ?? 0}</span></button>)}</div>
-      {data.audLabel && <div className="flex flex-wrap items-center gap-1"><span className="w-10 shrink-0 text-[12px] text-ink-3">대상</span>
-        {[['all', '전체'] as [string, string], ...Object.entries(data.audLabel)].map(([k, l]) => <button key={k} type="button" aria-pressed={(cur.aud ?? 'all') === k} className={chip((cur.aud ?? 'all') === k)} onClick={() => onPick({ aud: k })} data-testid={`support-aud-${k}`}>{l} <span className="tabular-nums">{data.chips?.aud?.[k] ?? 0}</span></button>)}
-        {cur.aud === 'small' && <span className="text-[12px] text-ink-3" data-testid="support-aud-small-note">우리 회사에 해당 없는 소상공인 지원도 이유와 함께 보여 줍니다</span>}</div>}
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-line bg-white px-3 py-2" data-testid="support-viewbar">
+      <label className={lab}>정렬<select className={sel} value={data.sortUsed} onChange={(e) => onPick({ sort: e.target.value })} data-testid="support-sort">
+        {SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+      <label className={lab}>마감<select className={sel} value={cur.dd} onChange={(e) => onPick({ dd: e.target.value })} data-testid="support-dd">
+        {DDS.map(([k, l]) => <option key={k} value={k}>{l} ({data.chips?.dd[k] ?? 0})</option>)}</select></label>
+      <label className={lab}>종류<select className={sel} value={cur.kind} onChange={(e) => onPick({ kind: e.target.value })} data-testid="support-kind">
+        {[['all', '전체'] as [string, string], ...Object.entries(data.kindLabel)].map(([k, l]) => <option key={k} value={k}>{l} ({data.chips?.kind[k] ?? 0})</option>)}</select></label>
+      {data.audLabel && <label className={lab}>대상<select className={sel} value={cur.aud ?? 'all'} onChange={(e) => onPick({ aud: e.target.value })} data-testid="support-aud">
+        {[['all', '전체'] as [string, string], ...Object.entries(data.audLabel)].map(([k, l]) => <option key={k} value={k}>{l} ({data.chips?.aud?.[k] ?? 0})</option>)}</select></label>}
+      {cur.aud === 'small' && <span className="text-[12px] text-ink-3" data-testid="support-aud-small-note">우리 회사에 해당 없는 소상공인 지원도 이유와 함께 보여 줍니다</span>}
     </div>
   );
 }
@@ -335,19 +337,34 @@ function BulkAi({ pending, busy, onRun, onAll, run, onStop, onClose }: { pending
   );
 }
 
+/** 12/18(대표 12/14 '이번 주 맞는 지원사업 정리된 게 순서 없이 막 정리된 느낌'): 칩 → 한 줄에 공고 하나, 마감 가까운 순(지난 것 빼고), 마감 없는 것은 맨 아래 '마감 없음' */
+const daysTo = (end: string | null) => (end ? Math.round((Date.parse(String(end).slice(0, 10)) - Date.parse(new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10))) / 86400000) : null);
 function WeeklyBox({ weekly, canEdit, auto, busy, onNow, onOpen }: { weekly: Weekly | null; canEdit: boolean; auto: number; busy: boolean; onNow: () => void; onOpen: (id: string) => void }) {
-  const lead = weekly?.items.find((x) => x.use);
+  const [more, setMore] = useState(false);
+  const all = (weekly?.items ?? []).map((x) => ({ ...x, d: daysTo(x.applyEnd) })).filter((x) => x.d === null || x.d >= 0);
+  const dated = all.filter((x) => x.d !== null).sort((a, b) => a.d! - b.d!), open = all.filter((x) => x.d === null);
+  const SHOW = 5; const rows = more ? dated : dated.slice(0, SHOW); const openRows = more ? open : open.slice(0, Math.max(0, SHOW - dated.length));
+  const hidden = all.length - rows.length - openRows.length;
+  const lead = all.find((x) => x.use);
+  const row = (x: (typeof all)[number]) => (
+    <li key={x.id}><button type="button" onClick={() => onOpen(x.id)} className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left hover:bg-white" data-testid="support-weekly-item" data-by={x.by} data-days={x.d ?? ''}>
+      <span className="w-16 shrink-0"><Dday d={x.d} /></span>
+      <span className="min-w-0 flex-1 truncate font-medium text-ink">{x.title}</span>
+      {x.agency && <span className="hidden max-w-[12rem] shrink-0 truncate text-xs text-ink-2 sm:inline">{x.agency}</span>}
+      {x.applyEnd && <span className="hidden w-12 shrink-0 text-right text-xs tabular-nums text-ink-2 sm:inline">{String(x.applyEnd).slice(5, 10).replace('-', '/')}</span>}
+    </button></li>);
   return (
     <section className="rounded-card border border-emerald-200 bg-emerald-50/50 p-3 text-sm" data-testid="support-weekly" data-week={weekly?.week ?? ''}>
       <div className="flex flex-wrap items-center gap-2">
-        <b className="text-emerald-900">이번 주 맞는 지원사업 {weekly ? `${weekly.items.length}건` : ''}</b>
-        <span className="text-xs text-ink-2">{weekly ? `${kday(weekly.week)} 주 기준${weekly.aiCount ? ` · AI 세일즈가 새로 판단 ${weekly.aiCount}건` : ''}` : `월요일 아침마다 AI 판단에서 ‘해당’이 나온 공고를 묶어 드립니다${auto > 0 ? `(판단 전 공고는 ${auto}건까지 그때 판단)` : ''}`}</span>
+        <b className="text-emerald-900">이번 주 맞는 지원사업 {weekly ? `${all.length}건` : ''}</b>
+        <span className="text-xs text-ink-2">{weekly ? `${kday(weekly.week)} 주 기준 · 마감 가까운 순` : `월요일 아침마다 AI 판단에서 ‘해당’이 나온 공고를 묶어 드립니다${auto > 0 ? `(판단 전 공고는 ${auto}건까지 그때 판단)` : ''}`}</span>
         {canEdit && <Button size="sm" variant="secondary" className="ml-auto" disabled={busy} onClick={onNow} data-testid="support-weekly-now"><Layers className="size-3.5" aria-hidden />{busy ? '묶는 중…' : weekly ? '지금 다시 묶기' : '이번 주 묶음 만들기'}</Button>}
       </div>
-      {weekly && weekly.items.length > 0 && <ul className="mt-1.5 flex flex-wrap gap-1.5">{weekly.items.map((x) => (
-        <li key={x.id}><button type="button" onClick={() => onOpen(x.id)} className="rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-xs hover:underline" data-testid="support-weekly-item" data-by={x.by}>{x.by === 'ai' ? <CircleCheck className="mr-0.5 inline size-3.5 align-[-2px] text-emerald-700" aria-label="AI 판단" /> : ''}{x.title.slice(0, 40)}{x.dday != null ? ` · ${x.dday === 0 ? 'D-day' : `D-${x.dday}`}` : ''}</button></li>))}</ul>}
-      {weekly && !weekly.items.length && <p className="mt-1 text-xs text-ink-3">이번 주에는 AI 판단에서 ‘해당’이 나온 공고가 없습니다.</p>}
-      {lead?.use && <p className="mt-1 text-xs text-ink-2">접목: {lead.use}</p>}
+      {rows.length > 0 && <ul className="mt-1.5 divide-y divide-emerald-100" data-testid="support-weekly-list">{rows.map(row)}</ul>}
+      {openRows.length > 0 && <><p className="mt-2 px-2 text-xs font-semibold text-ink-2">마감 없음(상시·미정)</p><ul className="divide-y divide-emerald-100">{openRows.map(row)}</ul></>}
+      {(hidden > 0 || more) && <button type="button" className="mt-1 px-2 text-xs font-medium text-emerald-800 underline" onClick={() => setMore(!more)} data-testid="support-weekly-more">{more ? '접기' : `나머지 ${hidden}건 더 보기`}</button>}
+      {weekly && !all.length && <p className="mt-1 text-xs text-ink-3">이번 주에는 AI 판단에서 ‘해당’이 나온 공고가 없습니다.</p>}
+      {lead?.use && <p className="mt-1 px-2 text-xs text-ink-2">접목: {lead.use}</p>}
     </section>
   );
 }

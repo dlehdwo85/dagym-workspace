@@ -28,13 +28,13 @@ export function UTabs({ items, value, onChange, testId, tail }: { items: TabItem
   const st = (on: boolean) => (on ? { borderColor: NAVY } : undefined);
   const num = (n?: number | null) => (n === null || n === undefined ? null : <span className="text-xs font-normal tabular-nums text-ink-3">{n.toLocaleString('ko-KR')}</span>);
   return (
-    <div className="flex flex-wrap items-end gap-x-1 border-b border-line sm:flex-nowrap" data-testid={testId}>
+    <div className="flex flex-wrap items-end gap-x-1 border-b border-line lg:flex-nowrap" data-testid={testId}>
       <div className="-mb-px flex min-w-0 items-end gap-0.5 overflow-x-auto [scrollbar-width:none] sm:gap-1">
       {items.map((t) => t.href
         ? <Link key={t.key} href={t.href} prefetch={false} className={cls(false)} data-testid={t.testId}>{t.label}{num(t.n)}</Link>
         : <button key={t.key} type="button" onClick={() => onChange(t.key)} aria-pressed={value === t.key} className={cls(value === t.key)} style={st(value === t.key)} data-testid={t.testId}>{t.label}{num(t.n)}</button>)}
       </div>
-      {tail && <span className="order-first ml-auto flex w-full shrink-0 items-center justify-end gap-3 pb-1.5 sm:order-none sm:w-auto sm:gap-2 sm:pb-2 sm:pl-2">{tail}</span>}
+      {tail && <span className="order-first ml-auto flex w-full shrink-0 items-center justify-end gap-3 pb-1.5 lg:order-none lg:w-auto lg:gap-2 lg:pb-2 lg:pl-2">{tail}</span>}
     </div>
   );
 }
@@ -80,8 +80,8 @@ export function FilterRow({ lead, rest, active, testId }: { lead: React.ReactNod
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid={testId}>
       {lead}
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cx(selCls, 'sm:hidden', (open || active > 0) && 'border-[#1F3A5F] font-semibold')} data-testid="hub-filter-toggle">거르기{active ? ` ${active}` : ''}</button>
-      <div className={cx(open ? 'grid' : 'hidden', 'w-full grid-cols-2 items-center gap-2 sm:contents [&>*]:w-full sm:[&>*]:w-auto')}>{rest}</div>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cx(selCls, 'lg:hidden', (open || active > 0) && 'border-[#1F3A5F] font-semibold')} data-testid="hub-filter-toggle">거르기{active ? ` ${active}` : ''}</button>
+      <div className={cx(open ? 'grid' : 'hidden', 'w-full grid-cols-2 items-center gap-2 lg:contents [&>*]:w-full lg:[&>*]:w-auto')}>{rest}</div>
     </div>
   );
 }
@@ -108,7 +108,7 @@ export function Split({ list, detail, title, onClose, empty }: { list: React.Rea
   );
 }
 
-export type Col<T> = { key: string; head: React.ReactNode; cls?: string; cell: (r: T) => React.ReactNode; wide?: boolean /* 휴대폰에서는 숨김 */ };
+export type Col<T> = { key: string; head: React.ReactNode; cls?: string; cell: (r: T) => React.ReactNode; wide?: boolean /* 1024 미만(휴대폰·옆 창을 연 PC)에서는 숨기고 이름 아래 한 줄로 — 12/18 대표 '영업 가독성 떨어짐'(660px 폭에서 열이 찌그러짐) */ };
 /** 표 — 행을 누르면 상세. 행에는 선택칸만(행동 단추는 상세에) */
 export function Table<T>({ rows, cols, rowKey, rowLabel, active, onRow, sel, onSel, canSel, rowTestId, rowAttrs, rowStripe, empty, foot }: {
   rowLabel?: (r: T) => string; rows: T[]; cols: Col<T>[]; rowKey: (r: T) => string; active?: string | null; onRow: (r: T) => void;
@@ -122,13 +122,13 @@ export function Table<T>({ rows, cols, rowKey, rowLabel, active, onRow, sel, onS
       <table className="w-full table-fixed border-collapse text-sm">
         <thead><tr className="border-b border-line bg-slate-50/70 text-left text-xs text-ink-3">
           {onSel && <th className="w-10 px-3 py-2.5 font-normal"><input type="checkbox" className="size-4 align-middle" checked={allOn} disabled={!pickable.length} onChange={(e) => { if (!e.target.checked) { onSel((sel ?? []).filter((k) => !pickable.includes(k))); return; } const next = [...new Set([...(sel ?? []), ...pickable])]; if (next.length > MAX_SEL) toast.info(`한 번에 ${MAX_SEL}건까지 고를 수 있습니다`); onSel(next.slice(0, MAX_SEL)); }} aria-label="이 쪽 모두 고르기" data-testid="hub-select-all" /></th>}
-          {cols.map((c) => <th key={c.key} className={cx('px-3 py-2.5 font-medium', c.cls, c.wide && 'hidden sm:table-cell')}>{c.head}</th>)}
+          {cols.map((c) => <th key={c.key} className={cx('px-3 py-2.5 font-medium', c.cls, c.wide && 'hidden lg:table-cell')}>{c.head}</th>)}
         </tr></thead>
         <tbody>
           {rows.map((r) => { const k = rowKey(r); const on = active === k; return (
             <tr key={k} onClick={() => onRow(r)} tabIndex={0} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); onRow(r); } }} aria-label={rowLabel ? `${rowLabel(r)} 자세히` : undefined} className={cx('cursor-pointer border-b border-line align-middle outline-none last:border-b-0 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1F3A5F]/40', on && 'bg-slate-50')} style={on ? { boxShadow: `inset 3px 0 0 ${NAVY}` } : (() => { const t = rowStripe?.(r); return t ? { boxShadow: `inset 3px 0 0 ${t === 'red' ? '#EF4444' : '#FCD34D'}` } : undefined; })()} aria-selected={on} data-testid={rowTestId} data-id={k} {...(rowAttrs?.(r) ?? {})}>
               {onSel && <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>{(!canSel || canSel(r)) && <input type="checkbox" className="size-4 align-middle" checked={!!sel?.includes(k)} disabled={full && !sel?.includes(k)} title={full && !sel?.includes(k) ? `한 번에 ${MAX_SEL}건까지` : undefined} onChange={(e) => onSel(e.target.checked ? [...(sel ?? []), k] : (sel ?? []).filter((x) => x !== k))} aria-label={rowLabel ? `${rowLabel(r)} 고르기` : '고르기'} data-testid="hub-select" />}</td>}
-              {cols.map((c) => <td key={c.key} className={cx('px-3 py-3', c.cls, c.wide && 'hidden sm:table-cell')}>{c.cell(r)}</td>)}
+              {cols.map((c) => <td key={c.key} className={cx('px-3 py-3', c.cls, c.wide && 'hidden lg:table-cell')}>{c.cell(r)}</td>)}
             </tr>); })}
           {!rows.length && <tr><td colSpan={cols.length + (onSel ? 1 : 0)} className="px-3 py-10 text-center text-[13px] text-ink-3">{empty ?? '조건에 맞는 것이 없습니다'}</td></tr>}
         </tbody>
