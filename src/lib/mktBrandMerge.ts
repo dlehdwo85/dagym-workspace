@@ -70,7 +70,7 @@ export async function mergeBrand(u: SessionUser, fromId: string, i: z.infer<type
  * DB 가 브랜드 삭제를 받음: 주간 규칙·목표·AI 팀 기록·채널 연결·캠페인 지정은 함께 지워지고(cascade), 시안·콘텐츠·광고 연결 등은 브랜드 칸만 비움(set null — 시험 글은 is_test 가 남음).
  * 실제 글·광고 계정·광고 예산 계획이 걸린 브랜드는 지우지 않음(합치기로). 되돌리기 없음.
  */
-export async function deleteTestBrand(u: SessionUser, id: string) {
+export async function deleteTestBrand(u: SessionUser, id: string, opts: { removeBudgetLines?: boolean } = {}) {
   await assertSpace(u, 'marketing');
   if (!isAdmin(u)) throw forbidden('브랜드 지우기는 관리자가 합니다');
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
@@ -85,10 +85,22 @@ export async function deleteTestBrand(u: SessionUser, id: string) {
       (select count(*)::int from mkt_contents where tenant = ${t} and brand_id = ${id} and not coalesce(is_test, false)) as real,
       (select count(*)::int from mkt_ad_accounts where tenant = ${t} and brand_id = ${id}) as accounts,
       (select count(*)::int from mkt_ad_budgets where tenant = ${t} and brand_plan::text ilike ${`%${id}%`}) as budgets`;
+    // 대표 12/18 '빼고 지우기': 광고 예산 계획에만 걸린 경우 — 관리자가 한 번 더 확인하면 그 브랜드 줄만 빼고 지움(예산 줄을 잠그고, 뺀 줄은 감사 기록에 남김)
+    const removed: { budgetId: string; month: string; lines: any[] }[] = [];
+    if (use.budgets && !use.real && !use.accounts && opts.removeBudgetLines) {
+      const rows = await tx<{ id: string; month: string; brand_plan: any[] }[]>`select id, month, brand_plan from mkt_ad_budgets where tenant = ${t} and jsonb_typeof(brand_plan) = 'array' and brand_plan::text ilike ${`%${id}%`} for update`;
+      for (const x of rows) {
+        const lines = x.brand_plan.filter((y: any) => String(y?.brandId ?? '').toLowerCase() === id);
+        if (!lines.length) continue;
+        await tx`update mkt_ad_budgets set brand_plan = ${tx.json(x.brand_plan.filter((y: any) => String(y?.brandId ?? '').toLowerCase() !== id))} where id = ${x.id}`;
+        removed.push({ budgetId: x.id, month: x.month, lines });
+      }
+      use.budgets = 0;
+    }
     if (use.real || use.accounts || use.budgets) throw badRequest(`실제 자료가 걸려 있어 지울 수 없습니다(실제 글 ${use.real}건 · 광고 계정 ${use.accounts}개 · 광고 예산 계획 ${use.budgets}건) — [같은 브랜드면 합치기]를 쓰세요`);
     await tx`delete from mkt_brands where tenant = ${t} and id = ${id}`;
-    return { id: b.id, name: b.name };
+    return { id: b.id, name: b.name, budgetLinesRemoved: removed.reduce((a, x) => a + x.lines.length, 0), removed };
   });
-  await audit(db(), u.id, 'marketing.brand_delete_test', 'mkt_brand', id, { name: out.name }).catch(() => {});
+  await audit(db(), u.id, 'marketing.brand_delete_test', 'mkt_brand', id, { name: out.name, removedBudgetLines: out.removed }).catch(() => {});
   return out;
 }
