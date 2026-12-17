@@ -109,8 +109,9 @@ export async function restoreTaskEvents(u: SessionUser, taskIds: string[]) {
         back = x.length > 0;
       } else if (e.deleted_at) {
         // 함께 지운 그때 지워진 회차 변경 줄만(그 전에 '이번 일정만' 지운 회차는 그대로) — restoreEvent 와 같은 규칙
+        // 12/17: 빼는 날짜(exdates)를 앱에서 Date 배열로 넘기면 postgres.js 가 timestamptz 하나로 보내 1개 이상일 때 오류(PR #11 과 같은 종류) → DB 에서 직접 읽음(events.ts restoreEvent 와 같은 방식)
         await tx`update events x set deleted_at = null, version = x.version + 1, updated_at = now()
-          where (x.id = ${e.id} or (x.recurring_event_id = ${e.id} and not coalesce(x.original_start = any(${e.exdates ?? []}::timestamptz[]), false)))
+          where (x.id = ${e.id} or (x.recurring_event_id = ${e.id} and not coalesce((select x.original_start = any(m.exdates) from events m where m.id = ${e.id}), false)))
             and x.deleted_at >= ${e.deleted_at}::timestamptz - interval '5 seconds'`;
         back = true;
       }

@@ -1731,17 +1731,20 @@ describe('WORKIN 휴대폰 예약 알림', () => {
     // 다른 사람 목록에는 내 업무가 없음
     assert.ok(!(await ctx.managerA.client.ok('GET', '/api/reminders/upcoming')).reminders.some((r) => r.link === `/tasks/${t1}`));
     // 2026-10-15 대표: 모든 업무 기본 1시간 전 — 날짜만 있는 업무는 18시 기준 17시, 일정 기본도 1시간 전
-    // 대표 12/17 알림 묶음(같은 날 날짜만 있는 업무는 사람마다 1건): 다른 시험이 이 담당자에게 같은 날 업무를 만들면 묶음으로 와서
-    // 이 업무 하나를 확인할 수 없음 → 이 담당자에게 마감 업무 알림이 아직 없는 가장 가까운 날을 고름(GPT 검수: 묶음 키만 보면 t3 누락을 못 잡음)
-    const r0 = (await c.ok('GET', '/api/reminders/upcoming')).reminders;
-    const busy = (d) => r0.some((r) => /^(task|today|taskgroup|todaygroup):/.test(r.key ?? '') && (r.key ?? '').includes(`:${d}`));
-    const dd = [1, 2, 3, 4, 5].map((k) => addDays(today, k)).find((d) => !busy(d)) ?? tom;
-    const t3 = (await c.ok('POST', '/api/tasks', { title: '날짜만 업무', orgUnitId: ctx.siteA, assigneeId: ctx.staffA.id, dueDate: dd, approvalRequired: false })).id;
+    // 대표 12/17 알림 묶음(같은 날 날짜만 있는 업무는 사람마다 1건) 뒤: 이 직원은 다른 시험이 같은 날 업무를 만들면 묶음으로 오고,
+    // 겹치지 않는 먼 날을 고르면 예약 목록 64개 상한 밖으로 밀려 빠짐(12/17 CI) → 다른 알림이 없는 새 직원으로 업무 한 건만 확인
+    const inv = await ctx.owner.ok('POST', '/api/admin/users', { email: 'remind1217@dagym.test', name: '예약알림', role: 'staff', orgUnitIds: [ctx.siteA] });
+    const fresh = new Client('remind1217');
+    await fresh.ok('POST', `/api/invitations/${inv.path.split('/').pop()}/accept`, { password: 'remind1217-pass', ai: true });
+    const freshId = (await fresh.ok('GET', '/api/auth/me')).user.id;
+    const dd = tom;
+    const t3 = (await fresh.ok('POST', '/api/tasks', { title: '날짜만 업무', orgUnitId: ctx.siteA, assigneeId: freshId, dueDate: dd, approvalRequired: false })).id;
     const ev3 = (await ctx.managerA.client.ok('POST', '/api/events', { calendarId: cal, title: '기본 알림 회의', start: start.toISOString(), end: end.toISOString(), attendeeIds: [ctx.staffA.id] })).id;
     const r2 = (await c.ok('GET', '/api/reminders/upcoming')).reminders;
-    const d1 = r2.find((r) => r.link === `/tasks/${t3}` && /1시간 뒤 마감/.test(r.title));
-    assert.ok(d1, '날짜만 있는 업무도 1시간 전'); assert.equal(new Date(d1.fireAt).toISOString(), new Date(`${dd}T17:00:00+09:00`).toISOString());
-    assert.ok(r2.some((r) => r.link === `/tasks/${t3}` && /^오늘 마감/.test(r.title)), '아침 9시 "오늘 마감"은 그대로');
+    const f2 = (await fresh.ok('GET', '/api/reminders/upcoming')).reminders;
+    const d1 = f2.find((r) => r.link === `/tasks/${t3}` && /1시간 뒤 마감/.test(r.title));
+    assert.ok(d1, `날짜만 있는 업무도 1시간 전 (받은 목록: ${f2.map((r) => r.key).join(', ')})`); assert.equal(new Date(d1.fireAt).toISOString(), new Date(`${dd}T17:00:00+09:00`).toISOString());
+    assert.ok(f2.some((r) => r.link === `/tasks/${t3}` && /^오늘 마감/.test(r.title)), '아침 9시 "오늘 마감"은 그대로');
     const e1 = r2.find((r) => r.link === `/calendar?event=${ev3}`);
     assert.ok(e1 && /1시간 뒤 일정/.test(e1.title), '일정 기본 1시간 전'); assert.equal(new Date(e1.fireAt).getTime(), start.getTime() - 60 * 60000);
   });
