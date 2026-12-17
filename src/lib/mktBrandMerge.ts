@@ -27,6 +27,7 @@ export async function mergeBrand(u: SessionUser, fromId: string, i: z.infer<type
     const rows = await tx<Brand[]>`select * from mkt_brands where tenant = ${t} and id in (${fromId}, ${i.into}) for update`;
     const from = rows.find((b) => b.id === fromId), into = rows.find((b) => b.id === i.into);
     if (!from || !into) throw notFound('브랜드를 찾을 수 없습니다');
+    if (into.test_mode && !from.test_mode) throw badRequest('실제 브랜드를 시험 브랜드로 합칠 수 없습니다'); // 12/18 GPT 검수 P1: 합친 뒤 시험 브랜드 지우기로 실제 자료가 지워지는 길 막기
     // 같은 달 목표가 둘 다 있으면 남길 브랜드 것을 둠(목표 표는 회사·브랜드·달마다 하나)
     const dropGoals = await tx`delete from mkt_goals g where g.tenant = ${t} and g.brand_id = ${fromId}
       and exists (select 1 from mkt_goals x where x.tenant = g.tenant and x.brand_id = ${i.into} and x.month = g.month) returning g.id`;

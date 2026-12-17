@@ -18,7 +18,7 @@ function TestBrandDelete({ brand, onDone }: { brand: { id: string; name: string 
 
 export function BrandMerge({ brand, brands, onDone }: { brand: { id: string; name: string; test_mode?: boolean | null }; brands: { id: string; name: string }[]; onDone: () => void }) {
   const [into, setInto] = useState(''); const [busy, setBusy] = useState(false);
-  const others = brands.filter((b) => b.id !== brand.id);
+  const others = brands.filter((b) => b.id !== brand.id && !(b as { test_mode?: boolean | null }).test_mode); // 시험 브랜드로는 합치지 않음
   if (brand.test_mode) return <div className="text-xs sm:col-span-4 sm:pl-[8.5rem]"><TestBrandDelete brand={brand} onDone={onDone} /></div>;
   if (!others.length) return null;
   async function go() {
