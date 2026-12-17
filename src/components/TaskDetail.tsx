@@ -164,6 +164,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
   const descDirty = useRef(false);
   // 348차(대표 11/03 02:41 캡처 '길게 나와 있던 설명이 누르면 짧아짐 — 그 높이 그대로 두고 수정, 앱·웹'): 보던 칸 높이를 최소로, 글 길이에 맞춰 자동으로 늘어나고(최대 없음) 손으로도 늘릴 수 있게
   const descH = useRef(0);
+  const descAt = useRef<DescAt | null>(null); // 12/18 대표 '설명을 스크롤해 내리다 누르면 보던 곳이 아니라 다른 곳이 눌림': 누른 자리(글자 위치·화면 높이)를 고치기 칸으로 넘김
   async function saveText(field: 'title' | 'description', value: string) {
     try {
       await api(`/api/tasks/${id}`, { method: 'PATCH', body: { [field]: value } }); // 글자 입력은 버전 비교 없이(연속 저장 충돌 방지)
@@ -612,11 +613,11 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
           {t.sales_ref?.bidInfo && salesOn && <BidInfoBox info={t.sales_ref.bidInfo} />}{/* 335차: 공고 업무 고정 칸(세대수·입찰 마감·현장설명회) */}
           <h2 className="mb-1.5 text-sm font-semibold">설명</h2>
           {desc === null ? (
-            <div className="max-h-[min(50vh,560px)] min-h-[56px] cursor-text overflow-y-auto overscroll-contain rounded-card border border-line bg-slate-50/70 px-3 py-2.5 text-sm leading-relaxed hover:border-slate-300" onClick={(e) => { descH.current = e.currentTarget.offsetHeight; descSent.current = t.description; descRef.current = t.description ?? ''; setDesc(t.description ?? ''); }} data-testid="desc-view">
+            <div className="max-h-[min(50vh,560px)] min-h-[56px] cursor-text overflow-y-auto overscroll-contain rounded-card border border-line bg-slate-50/70 px-3 py-2.5 text-sm leading-relaxed hover:border-slate-300" onClick={(e) => { descH.current = e.currentTarget.offsetHeight; descAt.current = clickedAt(e, t.description ?? ''); descSent.current = t.description; descRef.current = t.description ?? ''; setDesc(t.description ?? ''); }} data-testid="desc-view">
               {t.description ? <RichText text={t.description} /> : <span className="text-ink-3">업무 내용·기준·참고 링크를 적어 주세요 (**굵게**, 링크 자동 연결)</span>}
             </div>
           ) : (
-            <DescEditor initial={desc} minH={Math.max(descH.current, 144)} live={descRef} onSave={saveDesc} onDone={closeDesc} />
+            <DescEditor initial={desc} minH={Math.max(descH.current, 144)} at={descAt.current} live={descRef} onSave={saveDesc} onDone={closeDesc} />
           )}
         </section>
 
@@ -1510,9 +1511,36 @@ function SourceFilesButton({ taskId, t, attachments, onDone }: { taskId: string;
   );
 }
 
+/** 12/18: 설명 보기 칸에서 누른 자리 — idx = 원문(마크다운) 안 글자 위치(못 찾으면 null), y = 칸 위쪽에서 누른 높이(px) */
+type DescAt = { idx: number | null; y: number; ratio: number }; // ratio = 보기 칸 안 스크롤 비율(글자 위치를 못 찾을 때 쓰는 예비값)
+function clickedAt(e: React.MouseEvent<HTMLElement>, raw: string): DescAt {
+  const box = e.currentTarget; const y = e.clientY - box.getBoundingClientRect().top;
+  const sr = box.scrollHeight > box.clientHeight ? box.scrollTop / (box.scrollHeight - box.clientHeight) : 0;
+  const d = document as any; let node: Node | null = null; let off = 0;
+  if (d.caretPositionFromPoint) { const p = d.caretPositionFromPoint(e.clientX, e.clientY); if (p) { node = p.offsetNode; off = p.offset; } }
+  if (!node && d.caretRangeFromPoint) { const r = d.caretRangeFromPoint(e.clientX, e.clientY); if (r) { node = r.startContainer; off = r.startOffset; } }
+  if (!raw || !node || node.nodeType !== 3 || !box.contains(node)) return { idx: null, y, ratio: sr };
+  const before = document.createRange(); before.selectNodeContents(box); before.setEnd(node, off);
+  const all = box.textContent ?? ''; const ratio = all.length ? before.toString().length / all.length : 0;
+  // 화면 글(굵게·링크·표 기호를 뺀 것)과 원문은 위치가 다름 → 누른 글자 조각을 원문에서 찾되, 여러 번 나오면 비율이 가장 가까운 곳
+  const s = node.textContent ?? ''; const a = Math.max(0, off - 12); const piece = s.slice(a, Math.min(s.length, off + 12));
+  if (!piece.trim()) return { idx: Math.round(ratio * raw.length), y, ratio: sr };
+  let best = -1; let bestD = Infinity;
+  for (let i = raw.indexOf(piece); i !== -1; i = raw.indexOf(piece, i + 1)) { const dd = Math.abs((i + off - a) / raw.length - ratio); if (dd < bestD) { bestD = dd; best = i; } }
+  return { idx: best === -1 ? Math.round(ratio * raw.length) : best + (off - a), y, ratio: sr };
+}
+/** 고치기 칸 안에서 i번째 글자가 있는 줄의 위쪽 높이(px, 칸 안 여백 포함) — 같은 글꼴·폭의 보이지 않는 상자로 잼 */
+function caretTop(t: HTMLTextAreaElement, i: number) {
+  const cs = getComputedStyle(t); const m = document.createElement('div');
+  for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize', 'paddingTop', 'paddingRight', 'paddingLeft', 'borderLeftWidth', 'borderRightWidth', 'borderTopWidth'] as const) (m.style as any)[k] = (cs as any)[k];
+  Object.assign(m.style, { position: 'absolute', visibility: 'hidden', left: '-9999px', top: '0', boxSizing: 'border-box', width: `${t.clientWidth + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth)}px`, whiteSpace: 'pre-wrap', overflowWrap: 'break-word', borderStyle: 'solid' });
+  m.textContent = t.value.slice(0, i); const mark = document.createElement('span'); mark.textContent = '\u200b'; m.appendChild(mark); m.appendChild(document.createTextNode(t.value.slice(i))); // 뒤 글자까지 넣어야 줄바꿈 자리가 같음
+  document.body.appendChild(m); const top = mark.offsetTop; m.remove(); return top;
+}
+
 /** #293 2차: 설명 고치기 칸 — 글자는 이 칸만 다시 그림(업무 상세 전체 X). 멈춘 지 3초 뒤 자동 저장, 칸을 벗어나면 바로.
  *  높이는 글을 칠 때 한 번(다음 그리기 때) 맞춤 — 그릴 때마다 배치 계산을 강제하지 않음 */
-function DescEditor({ initial, minH, live, onSave, onDone }: { initial: string; minH: number; live: React.MutableRefObject<string | null>; onSave: (v: string) => Promise<void>; onDone: (v: string) => void }) {
+function DescEditor({ initial, minH, at, live, onSave, onDone }: { initial: string; minH: number; at?: DescAt | null; live: React.MutableRefObject<string | null>; onSave: (v: string) => Promise<void>; onDone: (v: string) => void }) {
   const [v, setV] = useState(initial);
   const [state, setState] = useState<'' | 'saving' | 'saved' | 'error'>('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1526,11 +1554,15 @@ function DescEditor({ initial, minH, live, onSave, onDone }: { initial: string; 
     const shrink = full || t.value.length < lastLen.current; lastLen.current = t.value.length;
     if (shrink) { t.style.height = 'auto'; t.style.height = `${Math.max(t.scrollHeight + 2, minH)}px`; }
     else if (t.scrollHeight > t.clientHeight) t.style.height = `${Math.max(t.scrollHeight + 2, minH)}px`; };
-  useEffect(() => { grow(true); return () => { cancelAnimationFrame(frame.current); if (timer.current) clearTimeout(timer.current); }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { grow(true); const t = el.current;
+    // 12/18: 보던 자리 그대로 — 누른 글자에 커서를 두고, 그 줄이 누른 높이에 오도록 칸 안 스크롤을 맞춤(못 찾으면 맨 앞·맨 위)
+    if (t) { t.focus({ preventScroll: true }); if (at && at.idx !== null) { const i = Math.min(at.idx, t.value.length); t.setSelectionRange(i, i); t.scrollTop = Math.max(0, caretTop(t, i) - at.y); }
+      else if (at) t.scrollTop = at.ratio * Math.max(0, t.scrollHeight - t.clientHeight); }
+    return () => { cancelAnimationFrame(frame.current); if (timer.current) clearTimeout(timer.current); }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const save = (x: string) => { setState('saving'); onSave(x).then(() => setState((s) => (s === 'saving' ? 'saved' : s)), () => setState('error')); };
   return (
     <div>
-      <textarea autoFocus rows={6} ref={el} className={cx(inputCls, 'resize-y leading-relaxed')} style={native.current ? { minHeight: minH, maxHeight: 'max(60vh, 240px)', fieldSizing: 'content' } as React.CSSProperties : { minHeight: minH, maxHeight: 'max(60vh, 240px)' }} value={v} aria-label="설명"
+      <textarea rows={6} ref={el} className={cx(inputCls, 'resize-y leading-relaxed')} style={native.current ? { minHeight: minH, maxHeight: 'max(60vh, 240px)', fieldSizing: 'content' } as React.CSSProperties : { minHeight: minH, maxHeight: 'max(60vh, 240px)' }} value={v} aria-label="설명"
         onChange={(e) => { const x = e.target.value; setV(x); live.current = x; if (state) setState('');
           cancelAnimationFrame(frame.current); if (!native.current) frame.current = requestAnimationFrame(() => grow());
           if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => { timer.current = null; save(x); }, 3000); }}
