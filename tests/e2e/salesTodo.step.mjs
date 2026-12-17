@@ -14,9 +14,9 @@ export async function salesTodo({ owner, ctx, sql, BASE, SHOTS }) {
   await ctx.owner.ok('PUT', '/api/admin/spaces', { space: 'sales', on: true });
   await owner.setViewportSize({ width: 1366, height: 900 });
   // 허브 일괄: 단지 2건 체크 → [영업 진행으로] → 업무 2건
-  await owner.goto(`${BASE}/s/sales/hub?tab=buildings`);
-  await owner.getByLabel('E2E 할일 단지 A 선택').check();
-  await owner.getByLabel('E2E 할일 단지 B 선택').check();
+  await owner.goto(`${BASE}/s/sales/hub?tab=buildings&q=${encodeURIComponent('E2E 할일 단지')}`); // 12/16 ffa5da71: 표 30건씩 — 찾기로 첫 쪽에
+  await owner.getByLabel('E2E 할일 단지 A 고르기', { exact: true }).check(); // 12/16: 표 줄 고르기 칸('… 고르기')
+  await owner.getByLabel('E2E 할일 단지 B 고르기', { exact: true }).check();
   await owner.getByTestId('sales-bulk').getByText('2건 선택').waitFor();
   await owner.getByTestId('sales-bulk').locator('input[type=date]').fill(ymd(-1));
   await owner.getByTestId('sales-bulk-go').click();
@@ -59,7 +59,7 @@ export async function salesTodo({ owner, ctx, sql, BASE, SHOTS }) {
   await Promise.all([owner.waitForNavigation({ waitUntil: 'load' }), tpl.getByTestId('sales-template-it').click()]);
   await owner.getByTestId('sales-template').getByTestId('sales-template-state').filter({ hasText: 'IT·소프트웨어' }).waitFor();
   await owner.screenshot({ path: `${SHOTS}/180-sales-template.png` });
-  await owner.goto(`${BASE}/s/sales/hub`);
+  await owner.goto(`${BASE}/s/sales/hub?tab=buildings`); // 12/16 ffa5da71: '시설 정보' 탭 안 나눔 단추(운영 중·건설 예정)
   await owner.getByTestId('sales-hub-buildings').filter({ hasText: '신규 프로젝트' }).waitFor();
   await owner.goto(`${BASE}/tasks?space=sales`);
   await owner.getByTestId('row-title').filter({ hasText: 'E2E 할일 단지 A' }).first().waitFor(); // 380차 #1017: 줄의 출처 칩은 뺐음(업종 이름은 상세·영업 화면에서)

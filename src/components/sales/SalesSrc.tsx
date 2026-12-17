@@ -1350,7 +1350,8 @@ function BidPanel({ n, admin, pAdmin, canWrite, wide, onChange, onClose }: { n: 
   useEffect(() => { if (wide) setIdParam(String(n.id)); }, [wide, n.id]);
   const d = bidDue(n); const [wl, wt] = bidWork(n); const st = bidSt(n); const judge = n.pre?.judge;
   const atts = ((n.attachments ?? []) as any[]).map((a, i) => [a, i] as [any, number]).filter(([a]) => attUrl(a));
-  const method = ((n.termRows ?? []) as [string, string][]).find(([k]) => /입찰\s?방식|계약\s?방법|낙찰자\s?결정/.test(k))?.[1] ?? n.contractMethod ?? null;
+  // 12/17: 칸 이름(낙찰 방법·입찰 종류·입찰 방법)과 맞지 않아 늘 계약 방법만 나오던 것 → 예전 카드의 한 줄 요약(서버 termsLine: 적격심사 · 제한경쟁 · 신용평가 제출 · 보증금 5%)
+  const method = n.terms ?? ((n.termRows ?? []) as [string, string][]).find(([k]) => /낙찰\s?방법|입찰\s?(종류|방법|방식)|계약\s?방법/.test(k))?.[1] ?? n.contractMethod ?? null;
   const gap = judge?.can === 'gap' || !!n.qualificationGap;
   const live = !n.workLeadId && !n.workBid && !n.skipped;
   return (

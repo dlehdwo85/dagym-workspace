@@ -79,7 +79,7 @@ export async function agreements({ owner, staff, ctx, sql, BASE, SHOTS }) {
   await owner.waitForFunction(() => document.querySelector('[data-testid=agr-settings-days]')?.value === '90, 60, 30, 7');
   await sf.getByTestId('agr-settings-days').fill('60, 14');
   await sf.getByTestId('agr-settings-save').click();
-  await owner.getByText('만료 60·14일 전에 알림이 갑니다').waitFor();
+  await owner.getByText(/만료 60·14일 전 알림/).first().waitFor(); // 12/17 머리말 문구 '(만료 60·14일 전 알림)' 로 바뀜
   await ctx.owner.ok('PUT', '/api/agreements/settings', { alertDays: null });
   // 종료: 종료 탭으로
   await owner.getByTestId('agr-row').filter({ hasText: '지난 유지보수' }).click();

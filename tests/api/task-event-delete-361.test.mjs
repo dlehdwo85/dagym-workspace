@@ -157,3 +157,16 @@ test('같이 만든 묶음 지우기·여러 건 지우기도 같은 규칙 · �
   assert.deepEqual([bd.done.length, bd.eventsDeleted], [2, 1]);
   assert.equal((await O.req('GET', `/api/events/${m.id}`)).status, 404);
 });
+
+test('12/17 함께 지운 일정에 빼는 날짜(exdates)가 남아 있어도 업무 되살리기가 오류 없이 일정까지 되살림(PR #11 과 같은 종류 — Date 배열을 SQL 로 넘기던 곳)', async () => {
+  const O = ctx.owner;
+  const t = await newTask(O, '1217 빼는 날짜 남은 일정');
+  const m = await O.ok('POST', `/api/tasks/${t}/meeting`, { location: '본사', start: at(5, 1), end: at(5, 2) });
+  // 반복을 풀어 단일 일정이 됐어도 예전 빼는 날짜가 남아 있는 경우(2개)
+  await sql`update events set exdates = array[${at(12, 1)}::timestamptz, ${at(19, 1)}::timestamptz] where id = ${m.id}`;
+  const p = await plan(O, t);
+  assert.equal((await O.ok('DELETE', `/api/tasks/${t}?events=${p.events[0].key}`)).eventsDeleted, 1);
+  const back = await O.ok('POST', `/api/tasks/${t}/restore`, {});
+  assert.equal(back.eventsRestored, 1, '일정도 되살아남');
+  assert.equal((await O.ok('GET', `/api/events/${m.id}`)).event.title, '1217 빼는 날짜 남은 일정');
+});

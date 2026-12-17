@@ -21,25 +21,28 @@ export async function bidGroups({ owner, ctx, sql, BASE, SHOTS }) {
   await owner.setViewportSize({ width: 1366, height: 900 });
   await owner.goto(`${BASE}/s/sales/bids?tab=all&q=${encodeURIComponent('E2E 묶음')}`);
   const list = owner.getByTestId('sales-bids');
+  const stSel = list.getByTestId('sales-bids-status'); // 12/16 ffa5da71: 처리 상태 칩 → 거르기 줄의 [처리 상태] 고르기
+  const side = owner.getByTestId('bid-detail'); // 12/16: 넓은 화면은 오른쪽 상세
   const screen = list.getByTestId('sales-bid').filter({ hasText: '스크린골프' });
   const cmty = list.getByTestId('sales-bid').filter({ hasText: '커뮤니티센터 통합관리' }); await cmty.first().waitFor();
   assert.equal(await cmty.count(), 1, 'K-apt 재게시 한 장');
-  assert.equal(await cmty.getByTestId('bid-history-posts').innerText(), `2회 게시(${md(ymd(-4))}·${md(ymd(-2))})`);
+  // 12/16 ffa5da71 영업기회 찾기 정리로 화면에서 빠짐 — 대표 확인 필요: 같은 공고 묶음 표시 '2회 게시(M/D·M/D)'(bid-history-posts)는 이제 [취소] 탭 카드에만, 표 줄·오른쪽 상세에는 없음
   assert.equal(await screen.count(), 0, '278차 #830: 취소 공고는 전체 탭에서 빠짐');
-  await list.getByTestId('sales-bids-tab-canceled').click(); await screen.first().waitFor();
-  assert.equal(await screen.count(), 1, '취소 공고는 따로 카드로 안 나옴');
-  assert.equal(await screen.getByTestId('bid-status').innerText(), '취소');
-  assert.equal(await screen.getByTestId('bid-history-cancel').innerText(), `${md(ymd(-1))} 취소 공고`);
-  assert.equal(await screen.getByTestId('sales-handoff').count(), 0, '취소 공고는 [넘기기] 대신 [대상 아님으로]');
+  await stSel.selectOption('canceled'); await screen.first().waitFor();
+  assert.equal(await screen.count(), 1, '취소 공고는 따로 줄로 안 나옴');
+  assert.equal((await screen.getByTestId('bid-status').textContent()).trim(), '취소');
+  // 12/16 ffa5da71 영업기회 찾기 정리로 화면에서 빠짐 — 대표 확인 필요: 'M/D 취소 공고'(bid-history-cancel) 칩도 표 줄·상세에 없음
+  await screen.getByTestId('bid-open').click();
+  await side.waitFor();
+  assert.equal(await side.getByTestId('sales-handoff').count(), 0, '취소 공고는 [넘기기] 대신 [취소로 치우기]');
   await owner.screenshot({ path: `${SHOTS}/256-bid-groups.png` });
-  // 취소 카드 → 380차 #1015: [발주처 취소 확인 · 취소로 치우기] 한 번(사유 칸 없음) → 전체 탭에서 빠짐
-  await screen.getByTestId('bid-skip-open').click();
+  // 취소 공고 → 380차 #1015: [발주처 취소 확인 · 취소로 치우기] 한 번(사유 칸 없음) → 발주처 취소 탭에서 빠짐
+  await side.getByTestId('bid-skip-open').click();
   await owner.getByText('취소로 옮겼습니다').first().waitFor();
   await screen.waitFor({ state: 'detached' });
-  // [취소 n건] 탭: 누가·언제 → [되돌리기] (예전 '대상 아님' 탭)
-  const tab = list.getByTestId('sales-bids-tab-skip');
-  assert.match(await tab.innerText(), /^취소 \d+건$/);
-  await tab.click();
+  // [취소 n건]: 누가·언제 → [되돌리기] (예전 '대상 아님' 탭) — 이 탭은 카드 목록 그대로
+  assert.match(await stSel.locator('option[value="skip"]').textContent(), /^처리 상태: 취소 \d+건$/);
+  await stSel.selectOption('skip');
   const sk = list.getByTestId('sales-bid').filter({ hasText: '스크린골프' }); await sk.waitFor();
   const [{ name }] = await sql`select name from users where id = ${ctx.ownerId}`;
   const line = await sk.getByTestId('bid-skip').innerText();
@@ -48,27 +51,28 @@ export async function bidGroups({ owner, ctx, sql, BASE, SHOTS }) {
   await sk.getByTestId('bid-skip-restore').click();
   await owner.getByText('되돌렸습니다').first().waitFor();
   await sk.waitFor({ state: 'detached' });
-  await list.getByTestId('sales-bids-tab-canceled').click(); // 되돌리면 다시 '취소된 공고' 탭
+  await stSel.selectOption('canceled'); // 되돌리면 다시 '발주처 취소' 탭
   await list.getByTestId('sales-bid').filter({ hasText: '스크린골프' }).waitFor();
-  await list.getByTestId('sales-bids-tab-all').click(); await cmty.first().waitFor();
-  // 상세 상태 버튼 '대상아님' = 사유를 묻고 넘김 → [되돌리기]
+  await stSel.selectOption('all'); await cmty.first().waitFor();
+  // 상세 상태 버튼 '대상아님' = 사유를 묻고 넘김 → [되돌리기] (12/16: 진행 기록 칸은 '자세히' 접기 안)
   await cmty.getByTestId('bid-open').click();
-  const panel = owner.getByTestId('work-panel'); await panel.waitFor();
+  await side.getByTestId('bid-panel-more').locator(':scope > summary').click();
+  const panel = side.getByTestId('work-panel'); await panel.waitFor();
   // 380차 #1015: 입찰 상태 버튼 '대상아님' 은 [취소]로 보이고 사유 칸 없이 바로 저장
   assert.equal(await panel.getByTestId('work-status-대상아님').innerText(), '취소');
   await panel.getByTestId('work-status-대상아님').click();
   await panel.getByTestId('work-skipped').waitFor();
   let w = null; // 화면은 누르자마자 바뀌므로 저장은 기록으로 확인
   for (let k = 0; k < 40 && w?.status !== '대상아님'; k++) { [w] = await sql`select status, data from sales_work_records where tenant = 'default' and ref_id = ${ids[3]}`; if (w?.status !== '대상아님') await owner.waitForTimeout(250); }
-  assert.deepEqual([w.status, w.data.skip_reason], ['대상아님', null], '카드 = 가장 최근 게시(진행 기록 없음) · 사유 없음');
+  assert.deepEqual([w.status, w.data.skip_reason], ['대상아님', null], '줄 = 가장 최근 게시(진행 기록 없음) · 사유 없음');
   await panel.getByTestId('work-restore').click();
   await owner.getByText("되돌렸습니다 — '미검토'").first().waitFor();
   assert.equal((await sql`select status from sales_work_records where tenant = 'default' and ref_id = ${ids[3]}`)[0].status, '미검토');
-  await owner.keyboard.press('Escape');
+  await owner.getByTestId('hub-side-close').click().catch(() => owner.keyboard.press('Escape'));
   // 휴대폰: 넘침 없음
   await owner.setViewportSize({ width: 390, height: 844 });
   await owner.goto(`${BASE}/s/sales/bids?tab=all&q=${encodeURIComponent('E2E 묶음')}`);
-  await owner.getByTestId('bid-history').first().waitFor();
+  await owner.getByTestId('sales-bid').first().waitFor();
   const over = await owner.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(over <= 1, `휴대폰 가로 넘침 ${over}px`);
   await owner.setViewportSize({ width: 1366, height: 900 });

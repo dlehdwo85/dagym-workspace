@@ -1,5 +1,6 @@
 // 252차 #786(대표 10/29 00:20): 입찰 카드 '참가자격' 한 줄(공고문 '참가자격' 절에서 뽑은 요건) → 펼치면 원문 · '입찰 방식'(적격심사·제한경쟁) 따로 ·
 // 못 찾은 공고는 이유와 함께 · 상세 '참가자격' 상자(원문·공고문 이름·[공고문 다시 읽기]) · 휴대폰 폭. 끝나면 넣은 공고를 지움
+// 12/16 ffa5da71 표 + 오른쪽 상세로 바뀜: 참가자격 한 줄은 상세 '참가 자격' 칸, 원문·다시 읽기는 상세 '자세히' 안
 import assert from 'node:assert/strict';
 
 export async function elig252({ owner, ctx, sql, BASE, SHOTS }) {
@@ -23,43 +24,45 @@ export async function elig252({ owner, ctx, sql, BASE, SHOTS }) {
     await owner.goto(`${BASE}/s/sales/hub?tab=bids&bt=all&bq=${encodeURIComponent('모의252')}`);
     const one = owner.getByTestId('sales-bid').filter({ hasText: '모의252아파트' }); await one.waitFor();
     const two = owner.getByTestId('sales-bid').filter({ hasText: '모의252 체육센터' }); await two.waitFor();
-    // 참가자격 한 줄 → 펼치면 공고문 원문 · 입찰 방식은 따로
-    const el = one.getByTestId('bid-elig');
-    assert.equal(await el.getByTestId('bid-elig-line').innerText(), LINE);
-    assert.match(await one.getByTestId('bid-terms-more').locator('summary').innerText(), /^입찰 방식 적격심사 · 제한경쟁/);
-    assert.equal(await el.getByTestId('bid-elig-text').isVisible(), false);
-    await el.locator('summary').click();
-    assert.equal(await el.getByTestId('bid-elig-text').innerText(), TEXT);
-    assert.match(await el.innerText(), /공고문: 입찰공고문\.hwp · AI 가 사진에서 읽음 — 숫자는 원문 확인/);
-    // 아직 안 읽은 나라장터 공고 = API 지역만
-    assert.equal(await two.getByTestId('bid-elig-line').innerText(), '지역 경기도');
-    await one.scrollIntoViewIfNeeded();
-    await owner.screenshot({ path: `${SHOTS}/600-bid-elig-line.png`, clip: await one.boundingBox() });
-    // 상세: 참가자격 상자(원문) · [공고문 다시 읽기] — 첨부가 없는 공고는 이유와 함께
-    await one.getByTestId('bid-open').click();
-    const det = owner.getByTestId('bid-detail'); await det.waitFor();
+    // 12/16 ffa5da71: 목록 줄의 '참가자격' 한 줄·펼치기 → 오른쪽 상세 '참가 자격' 칸(뽑은 요건) + '자세히' 안 참가자격 상자(공고문 원문)
+    const det = owner.getByTestId('bid-detail');
+    const ddOf = (k) => det.getByTestId('bid-panel-dl').locator(`xpath=./dt[normalize-space(.)="${k}"]/following-sibling::dd[1]`);
+    const more = () => det.getByTestId('bid-panel-more').locator(':scope > summary').click();
+    // 참가자격 한 줄 · 입찰 방식은 따로(상세 칸 = 한 줄 요약, 원문 칸 표는 '자세히')
+    await one.getByTestId('bid-open').click(); await det.waitFor();
+    assert.equal(await ddOf('참가 자격').innerText(), LINE);
+    assert.match(await ddOf('입찰 방식').innerText(), /^적격심사 · 제한경쟁/); // 12/17 상세 칸 = 예전 카드 한 줄 요약(낙찰 방법 · 계약 방법 …)
+    await owner.screenshot({ path: `${SHOTS}/600-bid-elig-line.png` });
+    // 상세 '자세히': 참가자격 상자(원문) · 공고문 이름 · AI 사진 읽기 표시 · [공고문 다시 읽기]
+    await more();
     const box = det.getByTestId('bid-elig-detail');
     assert.equal(await box.getByTestId('bid-elig-detail-line').innerText(), LINE);
     assert.equal(await box.getByTestId('bid-elig-detail-text').innerText(), TEXT);
     assert.match(await box.innerText(), /공고문: 입찰공고문\.hwp · 읽은 때/);
     assert.equal(await box.getByTestId('bid-elig-vision').innerText(), 'AI 가 사진에서 읽음 — 숫자는 원문 확인');
-    assert.match(await det.getByTestId('bid-terms-detail').innerText(), /^입찰 방식 · 조건 · 현장설명/);
+    assert.match(await det.getByTestId('bid-terms-detail').innerText(), /^입찰 방식 · 조건 · 현장설명[\s\S]*낙찰 방법\s*적격심사/);
     await owner.screenshot({ path: `${SHOTS}/601-bid-elig-detail.png` });
-    await owner.keyboard.press('Escape'); await det.waitFor({ state: 'detached' });
+    await det.getByTestId('hub-side-close').click(); await det.waitFor({ state: 'detached' });
+    // 아직 안 읽은 나라장터 공고 = API 지역만 → [공고문 읽기] — 첨부가 없는 공고는 이유와 함께
     await two.getByTestId('bid-open').click(); await det.waitFor();
+    assert.equal(await ddOf('참가 자격').innerText(), '지역 경기도');
+    await more();
     assert.match(await det.getByTestId('bid-elig-detail').innerText(), /아직 공고문을 읽지 않았습니다/);
     await det.getByTestId('bid-elig-read').click();
     const miss = det.getByTestId('bid-elig-detail-miss'); await miss.waitFor();
     assert.equal(await miss.innerText(), '공고문에서 참가자격을 못 찾음 — 원문 확인(이유: 첨부 공고문 없음)');
     assert.equal((await sql`select row->'eligibility'->>'error' e from sales_src_rows where src_id = ${ID(2)}`)[0].e, '첨부 공고문 없음');
-    await owner.keyboard.press('Escape'); await det.waitFor({ state: 'detached' });
-    await two.getByTestId('bid-elig-miss').waitFor(); // 목록 줄에도 같은 말
-    assert.match(await two.getByTestId('bid-elig').innerText(), /참가자격 지역 경기도 · 공고문에서 참가자격을 못 찾음 — 원문 확인\(이유: 첨부 공고문 없음\)/);
-    // 휴대폰 폭
+    await det.getByTestId('hub-side-close').click(); await det.waitFor({ state: 'detached' });
+    // 다시 열어도 같은 말(저장된 값 — 예전 '목록 줄에도 같은 말')
+    await two.getByTestId('bid-open').click(); await det.waitFor(); await more();
+    assert.equal(await det.getByTestId('bid-elig-detail-miss').innerText(), '공고문에서 참가자격을 못 찾음 — 원문 확인(이유: 첨부 공고문 없음)');
+    assert.equal(await ddOf('참가 자격').innerText(), '지역 경기도');
+    await det.getByTestId('hub-side-close').click(); await det.waitFor({ state: 'detached' });
+    // 휴대폰 폭 — 상세는 아래에서 올라오는 창
     await owner.setViewportSize({ width: 390, height: 844 });
     await owner.goto(`${BASE}/s/sales/hub?tab=bids&bt=all&bq=${encodeURIComponent('모의252')}`);
-    await one.getByTestId('bid-elig').locator('summary').click();
-    await one.getByTestId('bid-elig-text').waitFor();
+    await one.getByTestId('bid-open').click(); await det.waitFor(); await more();
+    await det.getByTestId('bid-elig-detail-text').waitFor();
     assert.ok(await owner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '휴대폰 폭 가로 넘침 없음');
   } finally {
     await owner.setViewportSize({ width: 1366, height: 900 });
