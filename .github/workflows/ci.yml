@@ -52,8 +52,11 @@ jobs:
             echo "자정(KST)까지 ${left}초 — 바로 시작"
           fi
       - run: npm test
+      # 12/17: API 시험이 하나라도 깨지면 E2E 가 통째로 건너뛰어져 12/13 뒤로 화면 시험이 한 번도 안 돎 → API 시험이 실패해도 E2E 는 돌림(실행 결과는 그대로 실패)
       - run: npx playwright install --with-deps chromium
+        if: ${{ !cancelled() }}
       - run: npm run test:e2e
+        if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: e2e-screens, path: docs/screens, retention-days: 7 }
