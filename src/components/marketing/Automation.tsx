@@ -503,7 +503,7 @@ function RetouchTrial() {
             <div className="flex flex-wrap gap-1.5">
               {r.status === 'generating' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run({ action: 'check', runId: r.id })}>다시 확인</Button>}
               {r.compareId && <a className="inline-flex h-8 items-center rounded-input border border-line px-2 text-ink-2 hover:bg-canvas" href={`/api/library/${r.compareId}/download?inline=1`} target="_blank" rel="noreferrer" data-testid="trial-compare">원본 | 결과 비교 사진</a>}
-              {r.kind === 'image' && r.resultId && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run({ action: 'video', fileId: r.resultId, seconds: 5, aspect: va })} data-testid="trial-video">이 사진으로 영상 5초({va === 'auto' ? '원본 비율' : va})</Button>}
+              {r.kind === 'image' && r.resultId && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run({ action: 'video', fileId: r.resultId, seconds: 5, aspect: va })} className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left" data-testid="trial-video">이 사진으로 영상 5초({va === 'auto' ? '원본 비율' : va})</Button>}
             </div>
           </div>
         </li>))}{!data.runs.length && <li className="text-ink-3">아직 실행한 시험이 없습니다</li>}</ul>

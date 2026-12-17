@@ -26,8 +26,8 @@ export async function busyOf(userId: string, from: Date, to: Date, sql: Sql) {
   const intervals: Interval[] = [];
   const away = new Set<string>();
   for (const e of evs) {
-    const mine = e.attendees.some((a: any) => a.user_id === userId && a.response !== 'declined') || e.calendarType === 'personal'
-      || ((e.kind === 'vacation' || e.kind === 'half_day' || e.kind === 'outside' || e.kind === 'business_trip' || e.kind === 'task_block') && e.createdBy === userId);
+    const mine = e.attendees.some((a: any) => a.user_id === userId && a.response !== 'declined') || (e.calendarType === 'personal' && e.ownerId === userId) /* 12/18: 남의 개인 일정(바쁨 가림 포함)이 보여도 내 시간으로 세지 않음 — 업무량 전원 '과부하' 원인 */
+      || ((e.kind === 'vacation' || e.kind === 'half_day' || e.kind === 'outside' || e.kind === 'business_trip' || e.kind === 'task_block') && e.createdBy === userId && !(e.calendarType === 'personal' && e.ownerId !== userId)); // 12/18 GPT 검수: 남에게 배정한 휴가·출장·업무 시간은 만든 사람 것으로 세지 않음
     if (!mine) continue;
     const s = new Date(e.start).getTime(), en = new Date(e.end).getTime();
     if (e.kind === 'vacation' || e.kind === 'business_trip') { // 반차·외근은 하루 부재가 아니라 그 시간만 바쁨

@@ -33,8 +33,8 @@ export async function hubArchive({ owner, ctx, sql, BASE, SHOTS }) {
     const names = () => items.evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? '').replace(/ 자세히$/, ''))); // 줄 aria-label = '<이름> 자세히'
     await items.nth(1).waitFor();
     assert.equal(await items.count(), 2);
-    const [tb, sd] = [await hub.getByTestId('hub-table').boundingBox(), await hub.getByTestId('hub-side').boundingBox()];
-    assert.ok(tb && sd && sd.x >= tb.x + tb.width - 1, `1366: 표 오른쪽에 상세 칸(표 ${tb?.x}+${tb?.width} · 상세 ${sd?.x})`);
+    // 12/18 가독성 2차: 고르기 전에는 빈 상세 칸 없이 표만 넓게(상세 칸은 줄을 누르면 오른쪽에)
+    assert.equal(await hub.getByTestId('hub-side').count(), 0, '1366: 고르기 전 빈 상세 칸 없음');
     assert.ok(await owner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '1366 가로 넘침 없음');
     assert.deepEqual(await names(), ['E2E 보관함 시설 B', 'E2E 보관함 시설 A'], '기본 = 세대수 많은 순');
     await hub.getByTestId('hub-sort').selectOption('completion');
@@ -50,6 +50,8 @@ export async function hubArchive({ owner, ctx, sql, BASE, SHOTS }) {
     const cardA = items.filter({ hasText: 'E2E 보관함 시설 A' });
     await cardA.locator('p.font-medium').first().click();
     const hd = owner.getByTestId('hub-detail'); await hd.waitFor();
+    { const [tb, sd] = [await hub.getByTestId('hub-table').boundingBox(), await hub.getByTestId('hub-side').boundingBox()];
+      assert.ok(tb && sd && sd.x >= tb.x + tb.width - 1, `1366: 줄을 누르면 표 오른쪽에 상세 칸(표 ${tb?.x}+${tb?.width} · 상세 ${sd?.x})`); }
     await hd.getByTestId('hub-panel-more').locator(':scope > summary').click();
     await hd.getByTestId('work-status-대상아님').click();
     await hd.getByTestId('work-skip-reason').fill('이미 위탁 운영 중');
