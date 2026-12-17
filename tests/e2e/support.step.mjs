@@ -34,6 +34,7 @@ export async function supportPrograms({ owner, ctx, sql, BASE, FAKE, SHOTS }) {
   // [AI 판단] — 가짜 AI 응답
   await fetch(`${FAKE}/__ctl`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ anthropicReset: true, anthropicQueue: [{ content: [{ type: 'text', text: JSON.stringify({ verdict: 'fit',
     reasons: ['용인시 소재 중소기업 대상 — 본점 용인시라 해당', '기출원 건 지원 불가 — 상표·디자인은 선정 뒤 출원'], brands: ['하이링크', '워크인'], docs: ['사업자등록증', '중소기업 확인서', '출원 예정 목록'], summary: 'IP 전략 수립 컨설팅을 기업당 최대 1,000만원까지 지원', amount: '최대 1,000만원' }) }], stop_reason: 'end_turn' }] }) });
+  await i1.getByTestId('support-more-open').click(); // 12/18: AI 판단·목록에 담기·원문·숨기기는 ⋯ 안
   await i1.getByTestId('support-analyze').click();
   await owner.getByText(/AI 세일즈가 판단했습니다/).waitFor();
   await i1.getByTestId('support-ai-line').getByText(/용인시 소재 중소기업 대상/).waitFor();

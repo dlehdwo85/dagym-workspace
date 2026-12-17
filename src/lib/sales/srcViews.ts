@@ -521,7 +521,7 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     const wonLeads = new Set(contracts.filter((c) => inPeriod(pick(c, 'contract_date', 'start_date'))).map((c) => c.__lead_id ?? c.lead_id).filter(Boolean)).size;
     // 출처별 전환(운영시설 DB/입찰 DB/신규단지/협력사/직접): 리드가 어느 원천에서 넘어왔는지(sales_work_records.lead_id)
     const srcOf = formal ? new Map((await sql<{ lead_id: string; src_tbl: string }[]>`select lead_id, src_tbl from sales_work_records where tenant = ${t} and lead_id is not null`).map((x) => [x.lead_id, x.src_tbl])) : new Map();
-    const SRC_KO: Record<string, string> = { opportunity_work: `입찰·${terms.kind.building} DB`, operating_facility_prospects__progress: `${terms.kind.facility} DB`, vendor_registrations__progress: `${terms.kind.vendor} DB` };
+    const SRC_KO: Record<string, string> = { opportunity_work: `입찰·${terms.kind.building}`, operating_facility_prospects__progress: `${terms.kind.facility} 정보`, vendor_registrations__progress: `${terms.kind.vendor}` } // 12/18 정리 표: 'DB' 낱말 빼기;
     const bySource: Record<string, { leads: number; won: number }> = {};
     if (formal) for (const l of await sql<{ id: string }[]>`select id from sales_leads where tenant = ${t} and deleted_at is null`) { const k = SRC_KO[srcOf.get(l.id) ?? ''] ?? '직접'; (bySource[k] ??= { leads: 0, won: 0 }).leads++; }
     for (const c of contracts) { const lid = c.__lead_id ?? c.lead_id; if (!lid) continue; const k = SRC_KO[srcOf.get(lid) ?? ''] ?? '직접'; (bySource[k] ??= { leads: 0, won: 0 }).won++; }
