@@ -104,6 +104,7 @@ async function plan(u: SessionUser, i: MoveIn, withPeople: boolean) {
   const fromMine = i.from === 'mine';
   if (fromMine && mode === 'whole') throw badRequest('내 파일은 고른 자료나 폴더 단위로 옮기세요');
   const folder = mode === 'folder' ? cleanFolder(i.folder) : '';
+  if (mode === 'folder') await (await import('./library')).requireHrPathEdit(u, folder); // 대표 12/17: '인사' 폴더 옮기기 = 인사 쓰기
   if (mode === 'folder' && !folder) throw badRequest('옮길 폴더를 고르세요');
   if (mode === 'ids' && !i.ids?.length) throw badRequest('옮길 자료를 고르세요');
   if (i.from === i.to) throw badRequest('같은 곳으로는 옮길 수 없습니다');
@@ -124,6 +125,8 @@ async function plan(u: SessionUser, i: MoveIn, withPeople: boolean) {
       ${mode === 'folder' ? sql`and (f.folder = ${folder} or f.folder like ${like})` : mode === 'ids' ? sql`and f.id = any(${ids}::uuid[])` : sql``}
     order by f.folder, f.title`;
   if (mode === 'ids' && files.length < ids.length) throw notFound('고른 자료 중 이 자료실에 없는 것이 있습니다 — 새로 고친 뒤 다시 고르세요');
+  // 대표 12/17 · Codex 지적: 고른 자료 옮기기도 '인사' 폴더에서 꺼내거나 넣으면 인사 쓰기 필요(폴더 옮기기·한 건 옮기기와 같은 규칙)
+  if (mode === 'ids') await (await import('./library')).requireHrPathEdit(u, ...files.map((f) => f.folder), ...(toFolder !== null ? [toFolder] : []));
   // 부서·팀 자료는 업무 공간에서 사람이 올린 자료만(옮기기 한 건과 같은 규칙) — 업무 첨부·영업/마케팅 공간 자료는 회사 공통에 남김
   const keepTask = to.scope === 'team' ? files.filter((f) => f.task_id) : [];
   const keepSpace = to.scope === 'team' ? files.filter((f) => !f.task_id && f.space !== 'work') : [];

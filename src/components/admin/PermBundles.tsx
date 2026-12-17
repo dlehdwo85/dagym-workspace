@@ -13,7 +13,7 @@ import { type Role } from '@/lib/types';
  */
 type Level = { value: string; label: string };
 export type MenuDef = { key: string; label: string; levels: Level[] };
-export type Group = { key: string; label: string; menus: string[] };
+export type Group = { key: string; label: string; hint?: string; menus: string[] };
 export type Bundle = { id: string; name: string; levels: Record<string, string>; template: string | null; updated_at: string };
 export type TeamRow = { id: string; name: string; path: string; bundle_id: string | null; members: number };
 export type Template = { key: string; name: string; role: Role; hint: string; levels: Record<string, string> };
@@ -63,7 +63,7 @@ function LevelsEditor({ menus, groups, value, onChange, testid }: { menus: MenuD
     <div className="space-y-2" data-testid={testid}>
       {groups.map((g) => (
         <fieldset key={g.key} className="rounded-input border border-line" data-group={g.key}>
-          <legend className="ml-2 px-1 text-xs font-semibold text-ink-2">{g.label}</legend>
+          <legend className="ml-2 px-1 text-xs font-semibold text-ink-2">{g.label}{g.hint && <span className="ml-1 font-normal text-ink-3">— {g.hint}</span>}</legend>
           <ul className="divide-y divide-line">{g.menus.map((k) => { const m = menus.find((x) => x.key === k); if (!m) return null; return (
             <li key={k} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5 text-sm" data-menu={k}>
               <span className="min-w-0 flex-1 basis-48 break-keep">{m.label}</span>
@@ -220,7 +220,7 @@ export function PersonMenusSection({ userId, name, canEdit, onChange }: { userId
       </p>
       {groups.filter((g) => g.rows.length).map((g) => (
         <fieldset key={g.key} className="rounded-input border border-line" data-group={g.key}>
-          <legend className="ml-2 px-1 text-xs font-semibold text-ink-2">{g.label}</legend>
+          <legend className="ml-2 px-1 text-xs font-semibold text-ink-2">{g.label}{g.hint && <span className="ml-1 font-normal text-ink-3">— {g.hint}</span>}</legend>
           <ul className="divide-y divide-line">{g.rows.map((m) => (
             <li key={m.key} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2.5 py-1.5 text-sm" data-testid="person-menu" data-menu={m.key} data-level={m.level} data-source={m.source}>
               <span className="min-w-0 flex-1 basis-40 break-keep">{m.label}</span>

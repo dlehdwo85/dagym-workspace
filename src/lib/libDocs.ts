@@ -72,8 +72,12 @@ export async function docAccess(u: SessionUser, id: string) {
     if (!share) throw e;
     [f] = await sql<any[]>`select * from library_files where id = ${id} and tenant = ${tenantOf(u)} and deleted_at is null`;
     if (!f) throw notFound('문서가 없습니다');
+    const lib = await import('./library'); // 대표 12/17: 공유받았어도 인사 자료는 인사 권한이 있어야(권한을 거두면 바로 막힘)
+    if (f.created_by !== u.id && lib.isHrFile(f) && !(await lib.canSeeHrFiles(u))) throw notFound('문서가 없습니다');
   }
   if (!isDocMime(f.mime_type)) throw notFound('문서가 없습니다');
+  { const lib = await import('./library'); // Codex PR 리뷰 12/17: 인사 첨부에서 바꾼 편집 문서는 공유받았어도 인사 권한이 있어야(권한을 거두면 바로 막힘)
+    if (f.task_id && !(await lib.canSeeHrFiles(u)) && (await (await import('./attachments')).libFromHrAttach(tenantOf(u), f))) throw notFound('문서가 없습니다'); }
   const mine = f.created_by === u.id;
   const canEdit = mine || isAdmin(u) || share?.role === 'edit' || (!share && RANK[await menuLevel(u, 'library')] >= RANK.edit && (f.scope === 'team' || (f.scope === 'company' && RANK[await folderLevel(u, f.folder)] >= RANK.edit))); // 292차: 팀 문서는 그 팀(볼 수 있는 사람)이 고침
   return { file: f, canEdit, canShare: mine || isAdmin(u), shared: !!share };

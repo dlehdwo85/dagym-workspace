@@ -28,6 +28,7 @@ export function MenuPermsTab({ onOpenPerson }: { onOpenPerson: (id: string) => v
     <div className="space-y-4" data-testid="menu-perms">
       <p className="flex items-start gap-1.5 text-sm text-ink-2" data-testid="bundles-guide"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-brand-600" />
         <span>메뉴 권한은 <b>부서·팀에 권한 묶음</b>을 붙여 정하고, 사람마다 다른 것은 [사람] › 편집 › ⑤ 메뉴 권한에서 <b>예외</b>로 정합니다. 계산 순서: 개인 지정 → 속한 부서·팀 묶음(두 팀이면 높은 쪽) → 역할 기본. {T.role.owner}·{T.role.admin}는 묶음을 타지 않습니다. 꺼진 메뉴는 화면에서 사라지고 서버도 막습니다. 바꾼 내용은 감사 기록에 남습니다.</span></p>
+      <PeoplePerms onOpenPerson={onOpenPerson} />
       <BundlesSection menus={d.menus} groups={d.groups} bundles={d.bundles} teams={d.teams} templates={d.templates} reload={reload} />
       <h2 className="text-sm font-semibold" data-testid="role-defaults-title">역할 기본 <span className="font-normal text-ink-3">— 묶음이 없는 부서·팀, 소속이 없는 사람, {T.role.owner}·{T.role.admin}가 씁니다</span></h2>
       <div className="overflow-x-auto rounded-card border border-line bg-white">
@@ -35,7 +36,7 @@ export function MenuPermsTab({ onOpenPerson }: { onOpenPerson: (id: string) => v
           <thead><tr className="border-b border-line bg-slate-50 text-left text-xs text-ink-2"><th className="p-2">메뉴</th>{d.roles.map((r) => <th key={r} className="p-2">{T.role[r]}</th>)}</tr></thead>
           <tbody className="divide-y divide-line">
             {d.groups.flatMap((g) => [{ g }, ...g.menus.map((k) => d.menus.find((m) => m.key === k)!).filter(Boolean)]).map((x) => 'g' in x ? (
-              <tr key={`g-${x.g.key}`} data-testid="perm-group" data-group={x.g.key}><td colSpan={d.roles.length + 1} className="bg-slate-50 px-2 py-1 text-xs font-semibold text-ink-2">{x.g.label}
+              <tr key={`g-${x.g.key}`} data-testid="perm-group" data-group={x.g.key}><td colSpan={d.roles.length + 1} className="bg-slate-50 px-2 py-1 text-xs font-semibold text-ink-2">{x.g.label}{x.g.key !== 'library' && x.g.hint && <span className="ml-1.5 font-normal text-ink-3">— {x.g.hint}</span>}
                 {x.g.key === 'library' && <span className="ml-1.5 font-normal text-ink-3" data-testid="perm-library-hint">— 보기 · 올리기(파일 올리기만) · 삭제(파일·빈 폴더 지우기) · 자료 정리는 따로(폴더 만들기·옮기기·이름 바꾸기·새 문서)</span>}</td></tr>
             ) : <Row key={x.key} m={x} d={d} busy={busy} put={put} />)}
           </tbody>
@@ -190,3 +191,57 @@ function LibraryFolders({ roles }: { roles: Role[] }) {
     </div>
   );
 }
+
+type PP = { groups: (Group & { hint?: string })[]; menus: { key: string; label: string; levels: Level[] }[]; people: { id: string; name: string; role: Role; teams: string[]; levels: Record<string, string> }[] };
+const RANKS: Record<string, number> = { none: 0, view: 1, use: 2, edit: 2, delete: 3 };
+/**
+ * 대표 12/17 "권한 종류가 많이 나뉘어 있음 — 최대한 합치고 알아보기 쉽게 이름과 매칭": 8개 묶음 × 권한마다 '누가 쓰기·보기를 갖고 있나'를 이름으로.
+ * 계산은 서버와 같음(개인 지정 > 부서·팀 묶음 > 역할 기본, 대표는 전부). 이름을 누르면 그 사람 설정 ⑤(메뉴 권한)에서 고침
+ */
+function PeoplePerms({ onOpenPerson }: { onOpenPerson: (id: string) => void }) {
+  const T = useTerms();
+  const { data, error, reload } = useApi<PP>('/api/admin/menu-perms?view=people');
+  const [open, setOpen] = useState<Record<string, boolean>>({ people: true });
+  if (error) return <ErrorBox error={error} retry={reload} />;
+  if (!data) return <Skeleton rows={3} />;
+  const total = data.people.length;
+  const names = (ids: { id: string; name: string }[]) => ids.map((p, i) => <span key={p.id}>{i ? ', ' : ''}<button type="button" className="text-brand-700 hover:underline" onClick={() => onOpenPerson(p.id)} data-testid="pp-name">{p.name}</button></span>);
+  return (
+    <section className="rounded-card border border-line bg-white p-3" data-testid="people-perms">
+      <h2 className="text-sm font-semibold">권한별로 누가 갖고 있나 <span className="font-normal text-ink-3">— 지금 활동 중인 {total}명 기준 · 이름을 누르면 그 사람 권한을 고칩니다</span></h2>
+      <div className="mt-2 space-y-2">
+        {data.groups.map((g) => {
+          const rows = g.menus.map((k) => data.menus.find((m) => m.key === k)!).filter(Boolean);
+          const has = (k: string) => data.people.filter((p) => (RANKS[p.levels[k]] ?? 0) > 0);
+          const isOpen = !!open[g.key];
+          return (
+            <div key={g.key} className="rounded-input border border-line" data-testid="pp-group" data-group={g.key}>
+              <button type="button" className="flex w-full items-center gap-2 px-2.5 py-2 text-left" onClick={() => setOpen((o) => ({ ...o, [g.key]: !isOpen }))} aria-expanded={isOpen}>
+                {isOpen ? <ChevronDown className="size-4 text-ink-3" /> : <ChevronRight className="size-4 text-ink-3" />}
+                <span className="font-semibold text-sm">{g.label}</span>
+                <span className="min-w-0 flex-1 truncate text-xs text-ink-3">{g.hint}</span>
+                <span className="shrink-0 text-xs text-ink-3">권한 {rows.length}개</span>
+              </button>
+              {isOpen && <ul className="divide-y divide-line border-t border-line text-sm">{rows.map((m) => {
+                const top = m.levels[m.levels.length - 1]?.value;
+                const by = (v: string) => data.people.filter((p) => p.levels[m.key] === v);
+                const some = has(m.key);
+                return (
+                  <li key={m.key} className="grid gap-1 px-2.5 py-1.5 sm:grid-cols-[minmax(0,15rem)_1fr]" data-testid="pp-menu" data-menu={m.key} data-n={some.length}>
+                    <span className="inline-flex items-start gap-1 font-medium">{m.key === 'confidential' && <Lock className="mt-0.5 size-3.5 shrink-0 text-red-600" />}{m.label}</span>
+                    <span className="min-w-0 break-keep text-ink-2">
+                      {!some.length ? <span className="text-ink-3">아무도 없음({T.role.owner}만 늘 가짐)</span>
+                        : some.length === total && some.every((p) => p.levels[m.key] === top) ? <span>모든 사람({total}명)</span>
+                        : m.levels.slice(1).reverse().map((l) => { const ps = by(l.value); return ps.length ? <span key={l.value} className="mr-3 inline"><b className="font-medium text-ink">{m.levels.length > 2 ? (SHORT[l.value] && m.key !== 'library' ? SHORT[l.value] : l.label) : '켬'} {ps.length}명</b> {names(ps)}</span> : null; })}
+                    </span>
+                  </li>
+                );
+              })}</ul>}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+

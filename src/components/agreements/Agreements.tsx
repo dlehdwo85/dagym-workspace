@@ -3,20 +3,21 @@
 // 목록(임박한 것부터) · 등록·고치기 · 갱신 등록(기간 이력) · 종료 · 계약서 파일(계약 관리 권한이 있는 사람만 열고, 열람은 감사 기록에 남음) · 회사 기본 알림 날짜 · 엑셀.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Archive, ArchiveRestore, BellRing, Download, FileSignature, FileText, FolderClock, History, Loader2, Paperclip, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, BellRing, FolderCog, Download, FileSignature, FileText, FolderClock, History, Loader2, Paperclip, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { MultiUserSelect, UnitSelect, UserSelect } from '@/components/pickers';
 import { useSession } from '@/components/session';
 import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Skeleton, askConfirm, cx, fmtDate, inputCls, toast } from '@/components/ui';
 import { DropZone, putFile } from '@/components/upload';
 import Link from 'next/link';
-import { AGREEMENT_KINDS, agreementLeftText } from '@/lib/agreementLabel';
+import { agreementLeftText } from '@/lib/agreementLabel';
 
 type State = 'active' | 'soon' | 'notice_passed' | 'expired' | 'renew_check' | 'open_ended' | 'ended';
 type Agr = { id: string; kind: string; kindLabel: string; contractId: string | null; hrOnly: boolean; title: string; counterparty: string; amount: number | null; ownerId: string | null; ownerName: string | null; orgUnitId: string | null; orgUnitName: string | null; tags: string[]; memo: string | null;
   startDate: string | null; endDate: string | null; autoRenew: boolean; noticeDays: number | null; alertDays: number[] | null; notifyUserIds: string[]; reviewTask: boolean; termNo: number; status: 'active' | 'ended';
   endedReason: string | null; files: number; state: State; stateLabel: string; basis: string | null; basisKind: 'notice' | 'end' | null; daysLeft: number | null };
-type List = { kinds: Record<string, number>; units: { id: string; name: string; n: number }[]; canEmployment: boolean; agreements: Agr[]; counts: { total: number; in30: number; in90: number; attention: number; ended: number }; tags: string[]; alertDays: number[]; today: string };
+type KindDef = { key: string; label: string; hint: string; builtin: boolean; locked: boolean; hidden: boolean; n: number };
+type List = { kinds: Record<string, number>; kindDefs: KindDef[]; units: { id: string; name: string; n: number }[]; canEmployment: boolean; agreements: Agr[]; counts: { total: number; in30: number; in90: number; attention: number; ended: number }; tags: string[]; alertDays: number[]; today: string };
 type Detail = { agreement: Agr; terms: { term_no: number; start_date: string | null; end_date: string | null; amount: string | null; memo: string | null; by_name: string | null }[];
   files: { id: string; term_no: number; file_name: string; size_bytes: number; created_at: string; by_name: string | null }[]; notifyUsers: { id: string; name: string }[] };
 
@@ -42,7 +43,7 @@ export function AgreementsHome() {
   const list = useApi<List>(`/api/agreements${qs ? `?${qs}` : ''}`, [qs]);
   const [open, setOpen] = useState<string | null>(null);
   const [form, setForm] = useState<{ edit: Agr | null } | null>(null);
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState(false); const [kindsOpen, setKindsOpen] = useState(false);
   useEffect(() => { const id = sp.get('open'); if (id) setOpen(id); }, [sp]);
   const close = () => { setOpen(null); if (sp.get('open')) router.replace('/agreements'); };
   const c = list.data?.counts;
@@ -64,9 +65,11 @@ export function AgreementsHome() {
         <div className="rounded-card border border-line bg-white p-3 shadow-card"><p className="text-xs text-ink-2">챙길 것 <span className="text-ink-3">(만료·연장 확인·통보 기한 지남)</span></p><p className={cx('mt-0.5 text-xl font-bold tabular-nums', c.attention ? 'text-red-600' : 'text-ink')} data-testid="agr-attention">{c.attention}</p></div>
       </div>}
       {list.data && <div className="mb-2 flex gap-1 overflow-x-auto border-b border-line text-sm" role="tablist" aria-label="계약 종류" data-testid="agr-kinds">
-        {[['', '전체', Object.values(list.data.kinds).reduce((x, y) => x + y, 0)] as [string, string, number], ...AGREEMENT_KINDS.filter(([k]) => (list.data!.kinds[k] ?? 0) > 0 || kind === k).map(([k, l]) => [k, l, list.data!.kinds[k] ?? 0] as [string, string, number])].map(([k, l, n]) =>
+        {[['', '전체', Object.values(list.data.kinds).reduce((x, y) => x + y, 0)] as [string, string, number], ...list.data.kindDefs.map((k) => [k.key, k.label, k.n] as [string, string, number])].map(([k, l, n]) =>
           <button key={k || 'all'} role="tab" aria-selected={kind === k} onClick={() => setKind(k)} data-testid={`agr-kind-${k || 'all'}`}
             className={cx('-mb-px shrink-0 border-b-2 px-3 py-2 font-medium', kind === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-ink-2 hover:text-ink')}>{l} <span className="tabular-nums text-ink-3">{n}</span></button>)}
+        {/* 대표 12/17: 종류는 회사가 만들고·이름 바꾸고·순서 정리 */}
+        {canEdit && <button type="button" onClick={() => setKindsOpen(true)} className="ml-auto inline-flex shrink-0 items-center gap-1 px-2 py-2 text-xs font-medium text-ink-2 hover:text-ink" data-testid="agr-kinds-edit"><FolderCog className="size-4" />종류 정리</button>}
       </div>}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="chip-row flex gap-1 overflow-x-auto rounded-input border border-line bg-white p-0.5 text-sm shadow-card" role="tablist" aria-label="계약 상태">
@@ -105,7 +108,8 @@ export function AgreementsHome() {
         </ul>
       )}
       {open && <DetailModal id={open} canEdit={canEdit} onClose={close} onChanged={list.reload} onEdit={(a) => { setOpen(null); setForm({ edit: a }); }} />}
-      {form && <FormModal edit={form.edit} companyDays={list.data?.alertDays ?? [90, 60, 30, 7]} onClose={() => setForm(null)} onSaved={(id) => { setForm(null); list.reload(); setOpen(id); }} />}
+      {kindsOpen && list.data && <KindsModal kinds={list.data.kindDefs} canEmployment={list.data.canEmployment} onClose={() => setKindsOpen(false)} onSaved={() => { setKindsOpen(false); if (kind && !list.data?.kindDefs.some((k) => k.key === kind)) setKind(''); list.reload(); }} />}
+      {form && <FormModal kinds={list.data?.kindDefs ?? []} edit={form.edit} companyDays={list.data?.alertDays ?? [90, 60, 30, 7]} onClose={() => setForm(null)} onSaved={(id) => { setForm(null); list.reload(); setOpen(id); }} />}
       {settings && <SettingsModal onClose={() => setSettings(false)} onSaved={() => { setSettings(false); list.reload(); }} />}
     </div>
   );
@@ -127,9 +131,9 @@ function ArchivedRow({ a, owner, onDone }: { a: Agr; owner: boolean; onDone: () 
   );
 }
 
-function FormModal({ edit, companyDays, onClose, onSaved }: { edit: Agr | null; companyDays: number[]; onClose: () => void; onSaved: (id: string) => void }) {
+function FormModal({ kinds, edit, companyDays, onClose, onSaved }: { kinds: KindDef[]; edit: Agr | null; companyDays: number[]; onClose: () => void; onSaved: (id: string) => void }) {
   const sess = useSession();
-  const hrOk = (sess.menus?.admin_users ?? 'none') !== 'none'; // 근로 종류는 사용자 관리 권한자만(서버도 막음)
+  const hrEdit = (sess.menus?.hr ?? 'none') === 'edit'; // 인사 전용 표시 켜고 끄기 = 인사 쓰기
   const [f, setF] = useState(() => ({
     kind: edit?.kind ?? 'other', hrOnly: edit?.hrOnly ?? false, title: edit?.title ?? '', counterparty: edit?.counterparty ?? '', tags: (edit?.tags ?? []).join(', '), startDate: edit?.startDate ?? '', endDate: edit?.endDate ?? '', autoRenew: edit?.autoRenew ?? false,
     noticeDays: edit?.noticeDays != null ? String(edit.noticeDays) : '', amount: edit?.amount != null ? String(edit.amount) : '', ownerId: edit ? edit.ownerId : sess.user.id, orgUnitId: edit?.orgUnitId ?? '',
@@ -140,7 +144,7 @@ function FormModal({ edit, companyDays, onClose, onSaved }: { edit: Agr | null; 
     e.preventDefault();
     const days = f.ownDays ? parseDays(f.alertDays) : null;
     if (f.ownDays && !days?.length) { toast.error('알림 날짜를 숫자로 적어 주세요(예: 90, 30, 7)'); return; }
-    const body = { kind: f.kind, ...(hrOk ? { hrOnly: f.hrOnly } : {}), title: f.title, counterparty: f.counterparty, tags: f.tags.split(/[,，]/).map((t) => t.trim()).filter(Boolean), startDate: f.startDate || null, endDate: f.endDate || null, autoRenew: f.autoRenew,
+    const body = { kind: f.kind, ...(hrEdit ? { hrOnly: f.hrOnly } : {}), title: f.title, counterparty: f.counterparty, tags: f.tags.split(/[,，]/).map((t) => t.trim()).filter(Boolean), startDate: f.startDate || null, endDate: f.endDate || null, autoRenew: f.autoRenew,
       noticeDays: f.autoRenew && f.noticeDays !== '' ? Number(f.noticeDays) : null, amount: f.amount.replace(/[^0-9]/g, '') === '' ? null : Number(f.amount.replace(/[^0-9]/g, '')), ownerId: f.ownerId, orgUnitId: f.orgUnitId || null,
       notifyUserIds: f.notifyUserIds, alertDays: days, reviewTask: f.reviewTask, memo: f.memo.trim() || null };
     setBusy(true);
@@ -150,11 +154,12 @@ function FormModal({ edit, companyDays, onClose, onSaved }: { edit: Agr | null; 
   return (
     <Modal open onClose={onClose} title={edit ? '계약 고치기' : '계약 등록'} wide>
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={save} data-testid="agr-form">
-        <Field label="계약 종류" hint={AGREEMENT_KINDS.find(([k]) => k === f.kind)?.[2] || undefined}><select className={inputCls} value={f.kind} onChange={(e) => set({ kind: e.target.value })} data-testid="agr-kind">
-          {AGREEMENT_KINDS.filter(([k]) => k !== 'employment' || hrOk || f.kind === 'employment').map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        <Field label="계약 종류" hint={kinds.find((k) => k.key === f.kind)?.hint || undefined}><select className={inputCls} value={f.kind} onChange={(e) => set({ kind: e.target.value })} data-testid="agr-kind">
+          {kinds.filter((k) => (!k.hidden || k.key === edit?.kind) && (edit?.kind === 'employment' && !hrEdit ? k.key === 'employment' : k.key !== 'employment' || hrEdit)).map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
+          {!kinds.some((k) => k.key === f.kind) && <option value={f.kind}>{edit?.kindLabel ?? '기타'}</option>}</select></Field>
         <Field label="소속(지점·부서)" hint="선택"><UnitSelect value={f.orgUnitId} onChange={(v) => set({ orgUnitId: v })} allowEmpty="소속 없음" /></Field>
-        {hrOk && f.kind !== 'employment' && <label className="sm:col-span-2 -mt-1 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={f.hrOnly} onChange={(e) => set({ hrOnly: e.target.checked })} data-testid="agr-hr-only" />
-          <span><b className="font-medium">인사 권한자만 보기</b><span className="block text-xs text-ink-3">사용자 관리 권한이 있는 사람만 이 계약을 봅니다. 전자계약에서 온 계약은 처음에 켜져 있습니다 — 내용을 확인하고 풀어 주세요.</span></span></label>}
+        {hrEdit && f.kind !== 'employment' && <label className="sm:col-span-2 -mt-1 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={f.hrOnly} onChange={(e) => set({ hrOnly: e.target.checked })} data-testid="agr-hr-only" />
+          <span><b className="font-medium">인사 권한자만 보기</b><span className="block text-xs text-ink-3">인사 권한이 있는 사람만 이 계약을 봅니다. 전자계약에서 온 계약은 처음에 켜져 있습니다 — 내용을 확인하고 풀어 주세요.</span></span></label>}
         <Field label="계약명" className="sm:col-span-2"><input className={inputCls} value={f.title} onChange={(e) => set({ title: e.target.value })} maxLength={120} required placeholder="예: 본사 사무실 임대차" data-testid="agr-title" /></Field>
         <Field label="상대방"><input className={inputCls} value={f.counterparty} onChange={(e) => set({ counterparty: e.target.value })} maxLength={120} placeholder="예: 한빛빌딩" data-testid="agr-counterparty" /></Field>
         <Field label="꼬리표" hint="더 나눠 볼 말을 쉼표로(예: 본사, 2차)"><input className={inputCls} value={f.tags} onChange={(e) => set({ tags: e.target.value })} placeholder="본사, 2차" data-testid="agr-tags" /></Field>
@@ -316,6 +321,47 @@ function SettingsModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
         <Field label="회사 기본(일 전)" hint={`쉼표로 나눠 최대 6개 · 처음 값 ${daysText(s.data?.defaults ?? [90, 60, 30, 7])}`}><input className={inputCls} value={val} onChange={(e) => setV(e.target.value)} placeholder="90, 60, 30, 7" data-testid="agr-settings-days" /></Field>
         <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>취소</Button><Button type="submit" disabled={busy} data-testid="agr-settings-save">저장</Button></div>
       </form>
+    </Modal>
+  );
+}
+
+/** 대표 12/17 "계약 종류 칸을 사용자가 만들고 이름을 바꾸며 정리": 이름 고치기 · 순서 위아래 · 지우기(그 종류 계약은 '기타'로) · 새 종류 */
+function KindsModal({ kinds, canEmployment, onClose, onSaved }: { kinds: KindDef[]; canEmployment: boolean; onClose: () => void; onSaved: () => void }) {
+  // 인사 권한이 없으면 근로 종류는 목록에 오지 않음 → 저장 때 서버 목록의 근로를 그대로 붙여 보냄(지워지지 않게)
+  const [rows, setRows] = useState(() => kinds.filter((k) => !k.hidden).map((k) => ({ key: k.key as string | null, label: k.label, locked: k.locked, n: k.n, id: k.key })));
+  const [busy, setBusy] = useState(false);
+  const removed = kinds.filter((k) => !k.hidden && !rows.some((r) => r.key === k.key));
+  const move = (i: number, d: number) => setRows((r) => { const x = [...r]; const j = i + d; if (j < 0 || j >= x.length) return r; [x[i], x[j]] = [x[j], x[i]]; return x; });
+  async function save() {
+    const list = rows.map((r) => ({ key: r.key, label: r.label.trim() }));
+    if (list.some((r) => !r.label)) { toast.error('종류 이름을 적어 주세요'); return; }
+    const moving = removed.reduce((n, k) => n + k.n, 0);
+    if (moving && !(await askConfirm(`지운 종류의 계약 ${moving}건은 '기타'로 옮깁니다. 저장할까요?`))) return;
+    setBusy(true);
+    try {
+      const body = { kinds: canEmployment ? list : [...list, ...(await api<{ kinds: { key: string; label: string }[] }>('/api/agreements/kinds')).kinds.filter((k) => k.key === 'employment').map((k) => ({ key: k.key, label: k.label }))] };
+      const r = await api<{ moved: number }>('/api/agreements/kinds', { method: 'PUT', body });
+      toast.ok(r.moved ? `종류를 정리했습니다 — ${r.moved}건을 '기타'로 옮겼습니다` : '종류를 정리했습니다'); onSaved();
+    } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+  }
+  return (
+    <Modal open onClose={onClose} title="계약 종류 정리">
+      <p className="mb-2 text-xs text-ink-2">이름을 바꾸거나 순서를 옮기고, 필요 없는 종류는 지웁니다. 지운 종류의 계약은 &lsquo;기타&rsquo;로 옮겨집니다.{canEmployment && " '근로'는 인사 권한자만 보는 종류라 지울 수 없습니다."}</p>
+      <ul className="space-y-1.5" data-testid="agr-kinds-list">
+        {rows.map((r, i) => (
+          <li key={r.id} className="flex items-center gap-1.5" data-testid="agr-kind-row" data-key={r.key ?? ''}>
+            <input className={cx(inputCls, 'h-9 flex-1')} value={r.label} maxLength={20} onChange={(e) => setRows((x) => x.map((y, j) => (j === i ? { ...y, label: e.target.value } : y)))} aria-label="종류 이름" data-testid="agr-kind-name" />
+            <span className="w-10 shrink-0 text-right text-xs tabular-nums text-ink-3">{r.n}건</span>
+            <button type="button" className="hit rounded p-1.5 text-ink-2 hover:bg-slate-100 disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)} aria-label="위로"><ArrowUp className="size-4" /></button>
+            <button type="button" className="hit rounded p-1.5 text-ink-2 hover:bg-slate-100 disabled:opacity-30" disabled={i === rows.length - 1} onClick={() => move(i, 1)} aria-label="아래로"><ArrowDown className="size-4" /></button>
+            <button type="button" className="hit rounded p-1.5 text-ink-2 hover:bg-red-50 hover:text-red-600 disabled:opacity-30" disabled={r.locked} title={r.locked ? '지울 수 없는 종류입니다' : '지우기'}
+              onClick={() => setRows((x) => x.filter((_, j) => j !== i))} aria-label="지우기" data-testid="agr-kind-del"><Trash2 className="size-4" /></button>
+          </li>
+        ))}
+      </ul>
+      <Button variant="secondary" size="sm" className="mt-2" disabled={rows.length >= 30} onClick={() => setRows((x) => [...x, { key: null, label: '', locked: false, n: 0, id: `new-${Date.now()}` }])} data-testid="agr-kind-add"><Plus />종류 추가</Button>
+      {removed.some((k) => k.n) && <p className="mt-2 text-xs text-amber-800">{removed.filter((k) => k.n).map((k) => `${k.label} ${k.n}건`).join(', ')} → &lsquo;기타&rsquo;로 옮겨집니다</p>}
+      <div className="mt-4 flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>닫기</Button><Button onClick={save} disabled={busy} data-testid="agr-kinds-save">{busy ? <Loader2 className="animate-spin" /> : null}저장</Button></div>
     </Modal>
   );
 }

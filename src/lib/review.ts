@@ -127,7 +127,7 @@ async function seedSamples(tx: Sql, unitId: string, people: string[], reviewer: 
   const files: [string, string, string, string][] = [
     ['분기 매출 요약(예시).txt', 'text/plain', '경영지원', '4분기 매출 요약(예시)\n신규 거래처: 3곳\n재계약: 5곳\n다음 분기 목표: 기존 고객 재계약률 90%'],
     ['팀 일정표(예시).csv', 'text/csv', '운영', '이름,월,화,수,목,금\n체험 김팀장,사무실,외근,사무실,재택,사무실\n체험 박매니저,외근,사무실,재택,사무실,외근'],
-    ['신입 입사 안내.md', 'text/markdown', '인사', '# 첫 주 안내\n1. 계정·노트북 받기\n2. 팀 소개와 업무 도구 익히기\n3. 담당 거래처 인수인계\n4. 첫 주 돌아보기'],
+    ['신입 입사 안내.md', 'text/markdown', '업무 안내', '# 첫 주 안내\n1. 계정·노트북 받기\n2. 팀 소개와 업무 도구 익히기\n3. 담당 거래처 인수인계\n4. 첫 주 돌아보기'],
     ['체험 회사 로고.svg', 'image/svg+xml', '디자인', '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" rx="40" fill="#0d9488"/><text x="100" y="118" font-size="44" text-anchor="middle" fill="#fff" font-family="sans-serif">체험</text></svg>'],
   ];
   for (const [fileName, mime, folder, body] of files) {

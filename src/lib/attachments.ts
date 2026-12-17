@@ -87,9 +87,25 @@ export async function createAttachment(u: SessionUser, i: z.infer<typeof attachm
   return { id: a.id, upload: await uploadTargetFor(key, mime, i.size) }; // #109: 20MB 넘으면 조각 업로드
 }
 
+/** 이 첨부가 자료실 인사 자료에서 왔는가 — 판정은 DB 함수 attach_from_hr(334) 한 곳: 고친 판·PDF 원본·같은 파일을 다시 붙인 첨부까지 따라감, 지운 원본도 봄 */
+export async function attachFromHr(tenant: string, a: { id: string }) {
+  const [r] = await db()<{ hr: boolean }[]>`select attach_from_hr(${tenant}, ${a.id}::uuid) as hr`;
+  return !!r?.hr;
+}
+/** 자료실 행이 인사 첨부에서 왔는가 — 편집 문서(doc_id)·자료실에 등록한 첨부 사본(같은 파일). 판정은 DB 함수 lib_from_hr_attach(334) */
+export async function libFromHrAttach(tenant: string, f: { id: string; source?: string | null; storage_key?: string | null }) {
+  const [r] = await db()<{ hr: boolean }[]>`select lib_from_hr_attach(${tenant}, ${f.id}::uuid, ${f.source ?? null}, ${f.storage_key ?? null}) as hr`;
+  return !!r?.hr;
+}
+export async function hrAttachBlocked(u: SessionUser, a: { id: string; pdf_of?: string | null }) {
+  if (!(await attachFromHr(tenantOf(u), a))) return false;
+  return !(await (await import('./library')).canSeeHrFiles(u));
+}
 export async function loadAttachment(u: SessionUser, id: string, need: 'view' | 'edit' = 'view') {
   const [a] = await db()`select * from attachments where id = ${id} and deleted_at is null`;
   if (!a) throw notFound('첨부가 없습니다');
   const t = await assertAttachTarget(u, a.task_id, a.event_id, need === 'edit' ? 'view' : 'view');
+  // 대표 12/17(Codex PR 리뷰): 자료실 인사 자료에서 온 첨부는 업무를 볼 수 있어도 인사 권한(보기 이상)이 있어야 엶·내려받음(권한을 거두면 바로 막힘)
+  if (await hrAttachBlocked(u, a as { id: string; pdf_of?: string | null })) throw notFound('첨부가 없습니다');
   return { a, perms: t.perms };
 }
