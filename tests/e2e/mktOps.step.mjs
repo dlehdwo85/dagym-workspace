@@ -47,9 +47,8 @@ export async function mktOps({ owner, ctx, sql, BASE, SHOTS }) {
   await rg.getByTestId('revenue-save').click();
   await rg.getByText(/10,000,000원/).waitFor();
   await owner.screenshot({ path: `${SHOTS}/168-mkt-ops-budget.png`, fullPage: true });
-  // 마케팅 홈·영업 홈 막대
-  await owner.goto(`${BASE}/s/marketing`);
-  await owner.getByTestId('revenue-goal').getByText(/10,000,000원/).first().waitFor(); // 실적 내역 줄(계약 1건 10,000,000원)과 겹칠 수 있음
+  // 영업 홈 막대
+  // 12/17 마케팅 리뉴얼 1(대표 12/16 확정 시안): 마케팅 홈에서는 매출 목표 칸을 뺌 — 목표는 마케팅 계획 › 운영 계획(위)과 영업 홈에서 봄
   await owner.goto(`${BASE}/s/sales`);
   await owner.getByTestId('revenue-goal').getByText(/10,000,000원/).first().waitFor();
   // 월간 보고 CAC·ROI 칸
