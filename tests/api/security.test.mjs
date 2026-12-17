@@ -41,7 +41,7 @@ before(async () => {
     const c = new Client(k); await c.ok('POST', `/api/invitations/${inv.path.split('/').pop()}/accept`, { password: `${k}-pass-1234`, ai: true });
     D[k] = { c, id: (await c.ok('GET', '/api/auth/me')).user.id };
   }
-  D.conf = await up(ctx.owner, { fileName: '2026 급여 대장.csv', folder: '인사' }, '이름,급여\n김대표,9000000\n');
+  D.conf = await up(ctx.owner, { fileName: '2026 급여 대장.csv', folder: '경영지원' }, '이름,급여\n김대표,9000000\n');
   D.memo = await up(ctx.owner, { fileName: '회의록.csv', folder: '공용' }, '안건,내용\n신규 오픈,10월\n');
   await ctx.owner.ok('PATCH', `/api/library/${D.conf}`, { security: 'confidential' });
 });
@@ -60,7 +60,7 @@ describe('V14 15번 보안 등급 — 자료실', () => {
     const c = ctx.staffA.client;
     const all = await c.ok('GET', '/api/library');
     assert.ok(!all.files.some((f) => f.id === D.conf)); assert.ok(all.files.some((f) => f.id === D.memo));
-    assert.ok(!all.folders.some((f) => f.folder === '인사'), '기밀 파일만 있는 폴더는 이름도 안 보임');
+    assert.ok(!all.folders.some((f) => f.folder === '경영지원'), '기밀 파일만 있는 폴더는 이름도 안 보임');
     assert.equal((await c.ok('GET', '/api/library?q=' + encodeURIComponent('급여'))).files.length, 0);
     assert.equal((await c.ok('GET', '/api/library?q=9000000')).files.length, 0, '본문 검색으로도 안 나옴');
     assert.equal((await c.get(`/api/library/${D.conf}`)).status, 404);
@@ -168,6 +168,6 @@ describe('V14 18번 자료실 폴더', () => {
     assert.ok(!(await ctx.owner.ok('GET', '/api/library')).folders.some((f) => f.folder === '임시'));
     // 볼 수 없는 기밀 파일이 든 폴더는 권한 없는 사람이 옮길 수 없음
     await ctx.owner.ok('PUT', '/api/admin/menu-perms', { menu: 'library', userId: D.adm.id, level: 'delete' });
-    assert.equal((await D.adm.c.req('PATCH', '/api/library/folders', { from: '인사', to: '보관/인사' })).status, 403);
+    assert.equal((await D.adm.c.req('PATCH', '/api/library/folders', { from: '경영지원', to: '보관/경영지원' })).status, 403);
   });
 });
