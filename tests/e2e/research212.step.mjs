@@ -13,10 +13,12 @@ export async function research212({ owner, ctx, sql, BASE, SHOTS }) {
   await sql`insert into sales_cutover (tenant, writes_open, ok) values ('default', true, true) on conflict (tenant) do update set writes_open = true, ok = true`; // 체크 칸(일괄)은 쓰기 열림일 때
   await owner.setViewportSize({ width: 1366, height: 900 });
   await owner.goto(`${BASE}/s/sales/hub?tab=facilities&q=E2E212`);
-  const bar = owner.getByTestId('hub-research'); await bar.waitFor();
-  assert.match(await bar.getByTestId('hub-research-week').innerText(), /사람이 넘깁니다 — 자동 묶음 꺼짐/);
-  assert.equal(await bar.getByTestId('hub-research-run').count(), 0, '247차 #777 자동 묶음 꺼짐 — [지금 만들기] 없음');
-  for (const nm of ['E2E212 광교 단지', 'E2E212 동탄 단지']) await owner.getByLabel(`${nm} 선택`).check();
+  // 12/16 ffa5da71: 시설은 표 + 오른쪽 상세 — 후속조사 칩·[후속조사 넘기기]는 상세에, 머리 줄(hub-research)은 이번 주 묶음이 있을 때만
+  // (대표 12/16 '사람이 넘깁니다 — 자동 묶음 꺼짐' 같은 설정 안내는 띄우지 않음 → 자동 묶음 꺼짐은 API 값으로 확인)
+  const card = owner.getByTestId('sales-hub-item').filter({ hasText: 'E2E212 광교 단지' }); await card.waitFor();
+  assert.equal((await ctx.owner.ok('GET', '/api/sales/research')).auto, false, '247차 #777 자동 묶음 꺼짐');
+  assert.equal(await owner.getByTestId('hub-research-run').count(), 0, '247차 #777 자동 묶음 꺼짐 — [지금 만들기] 없음');
+  for (const nm of ['E2E212 광교 단지', 'E2E212 동탄 단지']) await owner.getByLabel(`${nm} 고르기`, { exact: true }).check();
   await owner.getByTestId('sales-bulk').getByTestId('research-handoff').click();
   const hd = owner.getByTestId('research-handoff-dialog'); await hd.waitFor();
   await hd.locator('[data-testid="research-handoff-person"][aria-checked="true"]').waitFor();
@@ -26,18 +28,19 @@ export async function research212({ owner, ctx, sql, BASE, SHOTS }) {
   await owner.goto(`${BASE}/tasks?space=sales`);
   const trow = owner.getByTestId('row-title').filter({ hasText: '[후속조사] 시설 2곳 — 연락(전화)' }).first(); await trow.waitFor();
   assert.equal(await trow.getByTestId('row-sales-ref').count(), 0, '380차 #1017: 업무 줄에 출처 칩 없음(상세에 있음)');
-  await owner.goto(`${BASE}/s/sales/hub?tab=facilities&q=E2E212`); await bar.waitFor();
-  const card = owner.getByTestId('sales-hub-item').filter({ hasText: 'E2E212 광교 단지' });
-  const chip = card.getByTestId('hub-research-chip'); await chip.waitFor();
+  // 줄을 누르면 오른쪽 상세 — '후속조사' 칸에 '후속조사 중 · 담당 · 마감' 칩
+  const det = owner.getByTestId('hub-detail'); const chip = det.getByTestId('hub-research-chip');
+  const openRow = async (nm) => { await owner.goto(`${BASE}/s/sales/hub?tab=facilities&q=E2E212`); await owner.getByTestId('sales-hub-item').filter({ hasText: nm }).click(); await det.waitFor(); };
+  await openRow('E2E212 광교 단지'); await chip.waitFor();
   assert.match(await chip.innerText(), /^후속조사 중 · 담당 .+ · \d+\/\d+까지$/);
-  assert.equal(await card.getByTestId('research-handoff').count(), 0, '후속조사 중이면 [후속조사 넘기기] 없음');
-  await card.scrollIntoViewIfNeeded();
+  assert.equal(await det.getByTestId('research-handoff').count(), 0, '후속조사 중이면 [후속조사 넘기기] 없음');
   await owner.screenshot({ path: `${SHOTS}/560-hub-research.png` });
-  await owner.setViewportSize({ width: 390, height: 844 });
-  await chip.waitFor();
+  await owner.setViewportSize({ width: 390, height: 844 }); // 휴대폰: 상세는 아래에서 올라오는 창
+  await openRow('E2E212 광교 단지'); await chip.waitFor();
   assert.ok(await owner.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) <= 1, '휴대폰 폭 넘침 없음');
-  // 카드 칩 → 업무 → [완료] = 곳마다 값을 적는 창
+  // 상세 칩 → 업무 → [완료] = 곳마다 값을 적는 창
   await owner.setViewportSize({ width: 1366, height: 900 });
+  await openRow('E2E212 광교 단지'); await chip.waitFor();
   // 300차 #850: 업무 링크는 지금 화면 위 오른쪽 패널(?task=id)로 열림(예전 주소 /tasks/:id 도 받음)
   await chip.click(); await owner.waitForURL((u) => /^\/tasks\/[0-9a-f-]{36}/.test(u.pathname) || /^[0-9a-f-]{36}$/.test(u.searchParams.get('task') ?? ''));
   const u0 = new URL(owner.url()); const taskId = u0.searchParams.get('task') ?? u0.pathname.match(/\/tasks\/([0-9a-f-]{36})/)[1];
@@ -81,13 +84,16 @@ export async function research212({ owner, ctx, sql, BASE, SHOTS }) {
   assert.deepEqual(Object.values((await sql`select title, due_date::text d from tasks where id = ${ra.result.nextTaskId}`)[0]), ['[영업] E2E212 광교 단지 — 다음 연락', ymd(10)], '다음 연락일 → 업무');
   const [rb] = await sql`select status from sales_research where src_id = 'E2E212-B' order by id desc limit 1`;
   assert.equal(rb.status, 'none', '비운 곳은 확인 못함');
-  // 카드: 현 위탁사·계약만료 · 칩 없음(다 채움) / 비운 곳은 '조사함(확인 못함)'
-  await owner.goto(`${BASE}/s/sales/hub?tab=facilities&q=E2E212`);
-  await card.waitFor();
-  assert.match(await card.getByTestId('hub-research-contact').innerText(), /^관리소장 · 반응 관심 있음 · 미팅 \d+\/\d+ 14:00$/, '247차 카드에 연락 결과');
-  assert.match(await card.innerText(), /현 위탁사 E2E바른운영 · 계약만료 2027\. 6\. 30\./);
-  assert.equal(await card.getByTestId('hub-research-chip').count(), 0);
-  assert.equal(await card.getByTestId('hub-research-mode').innerText(), '위탁', '#758 운영 방식 표시');
-  const cardB = owner.getByTestId('sales-hub-item').filter({ hasText: 'E2E212 동탄 단지' });
-  assert.match(await cardB.getByTestId('hub-research-chip').innerText(), /^미확인 · \d+\/\d+ 조사함\(확인 못함\)$/);
+  // 표 줄: 현 위탁사 · 상세: 계약만료 · 운영 방식 · 연락 결과 · 칩 없음(다 채움) / 비운 곳은 '조사함(확인 못함)'
+  await openRow('E2E212 광교 단지');
+  assert.match(await card.innerText(), /현 위탁사 E2E바른운영/);
+  const ddOf = (k) => det.getByTestId('hub-panel-dl').locator(`xpath=./dt[normalize-space(.)="${k}"]/following-sibling::dd[1]`);
+  assert.equal(await ddOf('현 위탁사').innerText(), 'E2E바른운영');
+  assert.match(await ddOf('계약만료').innerText(), /^2027\. 6\. 30\./);
+  assert.match(await det.getByTestId('hub-research-contact').innerText(), /^관리소장 · 반응 관심 있음 · 미팅 \d+\/\d+ 14:00$/, '247차 상세에 연락 결과');
+  assert.equal(await det.getByTestId('hub-research-chip').count(), 0);
+  assert.equal(await det.getByTestId('hub-research-mode').innerText(), '위탁', '#758 운영 방식 표시');
+  await det.getByTestId('hub-side-close').click(); await det.waitFor({ state: 'detached' });
+  await owner.getByTestId('sales-hub-item').filter({ hasText: 'E2E212 동탄 단지' }).click(); await det.waitFor();
+  assert.match(await det.getByTestId('hub-research-chip').innerText(), /^미확인 · \d+\/\d+ 조사함\(확인 못함\)$/);
 }

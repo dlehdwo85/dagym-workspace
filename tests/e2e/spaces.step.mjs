@@ -20,12 +20,14 @@ async function spacesLastView(owner, BASE, SHOTS) {
   // ⓪ 영업의 마지막 화면은 공통 화면(관리 › 사용자 관리)이었음 → Ctrl+2 = 그 화면 그대로, 공간도 영업
   await go(owner, () => owner.keyboard.press('Control+2'), /\/admin\/users$/);
   await owner.waitForFunction(() => document.querySelector('[data-testid="space-current"]')?.textContent === '워크인 · 영업');
-  // ① 영업 › 영업 기회 허브에서 거르기(대상 아님·완료 + 세대수 많은 순) · 스크롤
+  // ① 영업 › 영업 기회 허브 › 시설 정보 탭에서 거르기(대상 아님·완료 + 세대수 많은 순) · 스크롤
+  // (12/16 ffa5da71 영업기회 찾기 정리: 첫 탭이 '입찰'이 됨 — 거르기 줄(hub-toolbar)·정렬(hub-sort)·보관함 나눔(hub-box)은 '시설 정보' 탭에 그대로)
   await go(owner, () => aside.getByRole('link', { name: '영업 기회 허브' }).click(), /\/s\/sales\/hub/);
+  await owner.getByTestId('sales-hub-fac').click();
   await owner.getByTestId('hub-toolbar').waitFor();
   await owner.getByTestId('hub-box-archive').click();
   await owner.getByTestId('hub-sort').selectOption('households');
-  await owner.waitForFunction(() => /box=archive/.test(location.search) && /sort=households/.test(location.search));
+  await owner.waitForFunction(() => /tab=facilities/.test(location.search) && /box=archive/.test(location.search) && /sort=households/.test(location.search));
   const hubUrl = await owner.evaluate(() => location.pathname + location.search);
   const y0 = await owner.evaluate(() => { const max = document.documentElement.scrollHeight - innerHeight; window.scrollTo(0, Math.max(0, Math.min(180, max))); return Math.round(window.scrollY); });
   const atUrl = (u) => (url) => url.pathname + url.search === u;
@@ -47,7 +49,8 @@ async function spacesLastView(owner, BASE, SHOTS) {
   await owner.getByTestId('hub-toolbar').waitFor();
   assert.deepEqual(await lit(), ['영업 기회 허브']);
   await go(owner, () => aside.getByRole('link', { name: '영업 기회 허브' }).click(), /\/s\/sales\/hub$/);
-  await owner.waitForFunction(() => document.querySelector('[data-testid="hub-sort"]')?.value === '');
+  // 첫 모습 = 첫 탭(12/16 ffa5da71 뒤로는 '입찰')이 눌린 상태 · 보관함 나눔은 안 눌림
+  await owner.waitForFunction(() => document.querySelector('[data-testid="sales-hub-tabs"] button')?.getAttribute('aria-pressed') === 'true' && !document.querySelector('[data-testid="hub-box-archive"][aria-pressed="true"]'));
   // ③-2 스크롤: 긴 화면(설정)을 내려 보다 영업에 갔다 업무 탭 → 같은 화면·같은 위치
   await go(owner, () => owner.getByTestId('space-tab-work').click(), `${BASE}/`); // 업무에서 마지막으로 보던 화면 = 홈
   await owner.goto(`${BASE}/settings`);

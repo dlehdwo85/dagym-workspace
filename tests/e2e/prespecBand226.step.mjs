@@ -1,6 +1,7 @@
 // #226(로컬 12/05): 진행 중 탭 위 '사전규격 — 곧 입찰' 띠 — 의견 마감 임박순·배정예산·지역, 줄을 누르면 입찰 상세(참가자격 '본공고 때 확인'),
 // #228: 진행 중 목록 안에도 사전규격 카드(딱지·의견 마감 D-n·배정예산, 입찰과 함께 임박순) · 개수 '입찰 n + 사전규격 n',
 // [사전규격] 탭에서 모두 보기 · 1366·390 폭에서 겹침 0
+// 12/16 ffa5da71 영업기회 찾기 정리: 띠 → 거르기 줄 [전체|본공고|사전규격] 나눔 단추 + 표 안 사전규격 줄 · 판단·배정예산·의견 마감은 오른쪽 상세 · [사전규격]은 '처리 상태' 고르기
 import assert from 'node:assert/strict';
 import { findOverlaps, overlapText } from './overlap.mjs';
 
@@ -20,59 +21,74 @@ export async function prespecBand226({ owner, ctx, sql, BASE, SHOTS }) {
   await ctx.owner.ok('PUT', '/api/admin/spaces', { space: 'sales', on: true });
   const q = encodeURIComponent('E2E226');
   try {
+    const det = owner.getByTestId('bid-detail');
+    const ddOf = (k) => det.getByTestId('bid-panel-dl').locator(`xpath=./dt[normalize-space(.)="${k}"]/following-sibling::dd[1]`);
+    const rowOf = (t) => owner.getByTestId('sales-bid').filter({ hasText: t });
     for (const [w, h] of [[1366, 900], [390, 844]]) {
       await owner.setViewportSize({ width: w, height: h });
       await owner.goto(`${BASE}/s/sales/bids?tab=open&q=${q}`);
-      const band = owner.getByTestId('bids-prespec-band'); await band.waitFor();
-      const rows = band.getByTestId('bids-prespec-row');
-      assert.equal(await rows.count(), 2);
-      assert.equal(await rows.nth(0).getAttribute('data-id'), ids[0], '의견 마감 임박순');
-      assert.match(await rows.nth(0).innerText(), /D-1[\s\S]*의견 마감 .*23:59 · 배정예산 350,000,000원 · 세종 · 시험연구회/);
-      assert.match(await rows.nth(1).innerText(), /배정예산 120,000,000원 · 인천/);
-      assert.match(await band.innerText(), /사전규격 — 곧 입찰 2건/);
-      // 본 공고 B1: 배정예산·발주처 지역
-      const card = owner.getByTestId('sales-bid').filter({ hasText: 'E2E226 시험구' }); await card.waitFor();
-      assert.match(await card.innerText(), /부산광역시 시험구청 · 부산/);
-      assert.equal(await card.getByTestId('bid-prespec').count(), 0, '입찰 카드에는 사전규격 딱지 없음');
-      // #228(로컬 12/05): 진행 중 목록 안에도 사전규격 카드 — '사전규격' 딱지 · '의견 마감 D-n' · 배정예산 · 의견 마감 임박순(입찰과 함께) · 개수 '입찰 n + 사전규격 n'
-      assert.match(await owner.getByTestId('bids-count').innerText(), /입찰 2 \+ 사전규격 2/);
+      // 12/16 ffa5da71: 진행 중 위 '사전규격 — 곧 입찰' 띠 → 거르기 줄 나눔 단추 [전체 | 본공고 | 사전규격](개수) + 같은 표 안 사전규격 줄(입찰과 함께 마감 임박순)
+      const card = rowOf('E2E226 시험구'); await card.waitFor();
+      const seg = owner.getByTestId('bids-seg');
+      assert.match(await seg.getByTestId('bids-seg-all').innerText(), /전체\s*3/);
+      assert.match(await seg.getByTestId('bids-seg-main').innerText(), /본공고\s*1/);
+      assert.match(await seg.getByTestId('bids-seg-pre').innerText(), /사전규격\s*2/, "#228 개수 '입찰 n + 사전규격 n' → 나눔 단추 개수(관련 낮은 공고는 접힌 묶음에 따로)");
+      const main = owner.getByTestId('hub-table').first();
+      assert.deepEqual(await main.getByTestId('sales-bid').evaluateAll((els) => els.map((e) => e.getAttribute('data-id'))), [ids[0], ids[1], ids[2]], '의견 마감 D-1 → D-2 → 입찰 D-5');
+      // 사전규격 줄: 마감 칸 'D-n · 사전규격 의견'(입찰 줄은 '입찰 마감') · 지역 · 발주처 · 배정예산
+      // (휴대폰은 마감 칸 대신 제목 아래 칩 — 칸 순서가 달라 따로 봄)
+      const pc = rowOf('E2E226 시험연구단지'); const p2 = rowOf('E2E226 2027년');
+      for (const [r, re] of [[pc, /D-1\s*사전규격 의견/], [pc, /세종 · 시험연구회/], [p2, /D-2\s*사전규격 의견/], [p2, /인천/], [card, /D-5\s*입찰 마감/], [card, /부산광역시 시험구청/]]) assert.match(await r.innerText(), re);
+      if (w === 1366) { // 예산 칸은 넓은 화면만(휴대폰은 상세에서)
+        assert.match(await pc.innerText(), /3억 5,000만 원/);
+        assert.match(await p2.innerText(), /1억 2,000만 원/);
+      }
+      // #228 보완: 관련 낮은 공고는 접힘
       const low = owner.getByTestId('bids-pre-low');
       assert.match(await low.locator('summary').innerText(), /관련 낮은 공고 1건/);
       assert.equal(await low.evaluate((el) => el.open), false, '먼 일은 접혀 있음');
       assert.equal(await low.getByTestId('sales-bid').filter({ hasText: 'E2E226 시험동 국민체육센터 청소' }).count(), 1, '마감 D-1 이어도 관련 낮은 묶음 안');
-      const titles = await owner.getByTestId('sales-bid').allInnerTexts();
-      const at = (t) => titles.findIndex((x) => x.includes(t));
-      assert.ok(at('E2E226 시험연구단지') >= 0 && at('E2E226 시험연구단지') < at('E2E226 2027년') && at('E2E226 2027년') < at('E2E226 시험구'), '의견 마감 D-1 → D-2 → 입찰 D-5');
-      const pc = owner.getByTestId('sales-bid').filter({ hasText: 'E2E226 시험연구단지' });
-      assert.equal(await pc.getByTestId('bid-prespec').innerText(), '사전규격');
-      assert.equal(await pc.getByTestId('bid-status').innerText(), '의견 마감 D-1');
-      assert.match(await pc.innerText(), /배정예산 350,000,000원/);
-      // #232(데스크톱 12/05): 사전규격 카드에 자동 판단 한 줄(규칙 — 규격서를 아직 안 읽었으면 제목·분류로) + '의견 마감' 뜻 한 줄
-      const pj = pc.getByTestId('bid-pre-judge');
-      assert.equal(await pj.getAttribute('data-can'), 'yes', await pj.innerText());
-      assert.match(await pj.innerText(), /자동 판단 다짐 · 우리가 할 수 있는 일/);
-      assert.equal(await pj.getByTestId('bid-pre-basis').innerText(), '규격서 읽기 전 — 제목·분류로 판단');
-      assert.equal(await pc.getByTestId('bid-pre-due-note').innerText(), '의견 마감 = 본공고 전에 규격서에 의견을 내는 기한(입찰 마감 아님)');
-      assert.match(await band.getByTestId('bids-prespec-due-note').innerText(), /입찰 마감 아님/);
-      assert.equal(await card.getByTestId('bid-pre-judge').count(), 0, '입찰 카드에는 사전규격 판단 줄 없음');
-      assert.equal(await owner.getByTestId('bids-outside-row').filter({ hasText: 'E2E226 시험연구단지' }).count(), 0, "띠에 보인 사전규격은 '목록 밖'에 다시 안 나옴");
+      assert.equal(await owner.getByTestId('bids-outside-row').filter({ hasText: 'E2E226 시험연구단지' }).count(), 0, "표에 보인 사전규격은 '목록 밖'에 다시 안 나옴");
       const ov = await findOverlaps(owner); assert.equal(ov.issues.length, 0, `${w}: ${overlapText(ov)}`);
       await owner.screenshot({ path: `${SHOTS}/226-prespec-band-${w}.png` });
+      if (w === 1366) {
+        // 사전규격 상세(오른쪽): '사전규격' 딱지 · 배정예산 · 의견 마감 · #232 자동 판단 한 줄(규격서 읽기 전 — 제목·분류로)
+        await pc.getByTestId('bid-open').click(); await det.waitFor();
+        assert.equal(await det.getByTestId('bid-prespec').innerText(), '사전규격');
+        assert.equal(await ddOf('예산').innerText(), '350,000,000원 (배정예산)');
+        assert.match(await ddOf('마감').innerText(), /23:59 \(의견 마감\)$/);
+        assert.match(await det.getByTestId('bid-pre-judge').innerText(), /^다짐 · 우리가 할 수 있는 일/);
+        assert.match(await det.getByTestId('bid-fit').innerText(), /규격서 읽기 전 — 제목·분류로 판단/);
+        // 12/16 ffa5da71 영업기회 찾기 정리로 화면에서 빠짐 — 대표 확인 필요: '의견 마감 = 본공고 전에 규격서에 의견을 내는 기한(입찰 마감 아님)' 뜻 한 줄(bid-pre-due-note·bids-prespec-due-note), 판단 줄 data-can 표시
+        await det.getByTestId('hub-side-close').click(); await det.waitFor({ state: 'detached' });
+        // 본 공고 B1 상세: 사전규격 딱지·판단 줄 없음 · 발주처 지역
+        await card.getByTestId('bid-open').click(); await det.waitFor();
+        assert.match(await det.innerText(), /부산 · 부산광역시 시험구청/);
+        assert.equal(await det.getByTestId('bid-prespec').count(), 0, '입찰 상세에는 사전규격 딱지 없음');
+        assert.equal(await det.getByTestId('bid-pre-judge').count(), 0, '입찰 상세에는 사전규격 판단 줄 없음');
+        await det.getByTestId('hub-side-close').click(); await det.waitFor({ state: 'detached' });
+      }
+      // [사전규격]만 보기 — 의견 마감 임박순
+      await seg.getByTestId('bids-seg-pre').click();
+      await owner.waitForFunction(() => document.querySelectorAll('[data-testid="hub-table"]')[0]?.querySelectorAll('[data-testid="sales-bid"]').length === 2);
+      assert.deepEqual(await main.getByTestId('sales-bid').evaluateAll((els) => els.map((e) => e.getAttribute('data-id'))), [ids[0], ids[1]], '사전규격만 · 의견 마감 임박순');
     }
-    // 줄을 누르면 그 사전규격 상세 — 참가자격은 '본공고 때 확인'(오류·실패 표시 아님)
-    await owner.getByTestId('bids-prespec-row').first().click();
-    const det = owner.getByTestId('bid-detail'); await det.waitFor();
+    // 줄을 누르면 그 사전규격 상세(휴대폰은 아래에서 올라오는 창) — 참가자격은 '본공고 때 확인'(오류·실패 표시 아님, '자세히' 안 참가자격 상자)
+    await rowOf('E2E226 시험연구단지').getByTestId('bid-open').click();
+    await det.waitFor();
     assert.match(await det.innerText(), /E2E226 시험연구단지 체력단련실/);
+    await det.getByTestId('bid-panel-more').locator('summary').click();
     await det.getByTestId('bid-elig-detail-prespec').waitFor();
     assert.match(await det.getByTestId('bid-elig-detail-line').innerText(), /사전규격 — 참가자격은 본공고 때 확인/);
     assert.equal(await det.getByTestId('bid-elig-detail-miss').count(), 0);
     await owner.keyboard.press('Escape');
     await det.waitFor({ state: 'detached' });
-    // [사전규격] 탭에서 모두 보기
-    await owner.getByTestId('bids-prespec-all').click();
+    // [사전규격] 처리 상태에서 모두 보기(12/16: 띠의 [모두 보기] → 거르기 줄 '처리 상태' 고르기 — 휴대폰은 [거르기]를 펼쳐서)
+    await owner.getByTestId('hub-filter-toggle').click();
+    await owner.getByTestId('sales-bids-status').selectOption('prespec');
     await owner.waitForFunction(() => /tab=prespec|bt=prespec/.test(location.search));
-    await owner.getByTestId('sales-bid').filter({ hasText: 'E2E226 시험연구단지' }).waitFor();
-    assert.equal(await owner.getByTestId('bids-prespec-band').count(), 0, '[사전규격] 탭은 띠 없음');
+    await rowOf('E2E226 시험연구단지').waitFor();
+    assert.equal(await owner.getByTestId('bids-seg').count(), 0, '[사전규격] 처리 상태는 나눔 단추 없음');
   } finally {
     await sql`delete from sales_src_rows where src_id = any(${ids})`;
     await owner.setViewportSize({ width: 1366, height: 900 });

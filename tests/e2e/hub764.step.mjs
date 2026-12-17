@@ -27,20 +27,25 @@ export async function hub764({ owner, ctx, sql, BASE, SHOTS }) {
     await owner.waitForURL(/tab=facilities&q=E2E764&id=/);
     await owner.getByTestId('hub-detail').waitFor();
     await owner.keyboard.press('Escape');
-    // #765 입찰 카드 [대상 아님] 한 번 → 빠지고 [되돌리기]로 돌아옴
+    // #765 입찰 카드 [대상 아님] 한 번 → 빠지고 [되돌리기]로 돌아옴 (380차 #1015: 입찰은 글자 [취소])
+    // 12/16 ffa5da71: 카드 → 표 줄(sales-bid) · 줄에는 고르기 칸만, [취소]는 줄을 눌러 여는 오른쪽 상세(bid-detail)의 단추 줄 — 누르는 횟수는 상세를 연 뒤 한 번
     await owner.goto(`${BASE}/s/sales/hub?tab=bids&bt=open&bq=E2E764`);
     const card = owner.getByTestId('sales-bid').filter({ hasText: 'E2E764 칠육사아파트' }); await card.waitFor();
-    await card.getByTestId('sales-skip').click();
+    await card.getByTestId('bid-open').click();
+    await owner.getByTestId('bid-detail').getByTestId('sales-skip').click();
     await card.waitFor({ state: 'detached' });
     const t = owner.getByTestId('toast').filter({ hasText: '취소로 옮겼습니다' }); await t.waitFor();
     assert.equal((await sql`select status from sales_work_records where ref_id = ${N}`)[0]?.status, '대상아님');
     await t.getByRole('button', { name: '되돌리기' }).click();
     await card.waitFor();
     // 휴대폰: 탭 한 줄(가로 밀기) · 화면 넘침 없음
+    // 12/16 ffa5da71 밑줄 탭: 휴대폰은 '전체 검색·공공데이터·지역별' 글자 단추가 탭 위 한 줄로 따로 감(설계) → 틀 전체 높이 대신 탭 단추들이 한 줄(같은 높이)인지 봄
     await owner.setViewportSize({ width: 390, height: 844 });
     await owner.goto(`${BASE}/s/sales/hub?tab=all`);
     const tabs = owner.getByTestId('sales-hub-tabs'); await tabs.waitFor();
-    const box = await tabs.boundingBox(); assert.ok(box.height < 40, `탭 한 줄 높이 ${box.height}`);
+    const rowsN = await tabs.evaluate((el) => new Set([...el.firstElementChild.children].map((c) => Math.round(c.getBoundingClientRect().top))).size);
+    assert.equal(rowsN, 1, `탭 한 줄(줄 수 ${rowsN})`);
+    const sc = await tabs.evaluate((el) => getComputedStyle(el.firstElementChild).overflowX); assert.equal(sc, 'auto', '넘치는 탭은 가로 밀기');
     assert.ok(await owner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '휴대폰 폭 넘침 없음');
     await owner.screenshot({ path: `${SHOTS}/591-hub-tabs-390.png` });
   } finally {

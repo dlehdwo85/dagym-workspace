@@ -75,12 +75,13 @@ export async function backKeep({ owner, ctx, sql, BASE }) {
   assert.equal(await owner.getByTestId('leads-f-priority').inputValue(), pri, '리드: 우선순위 필터 그대로');
   assert.equal(q('chips'), chips);
   assert.equal(await chip.getAttribute('aria-pressed'), 'true', '리드: 칩 그대로');
+  // 12/16 ffa5da71 영업기회 찾기 정리: 첫 탭 = 입찰, 준공·입주 시설은 밑줄 탭 '시설 정보'(sales-hub-fac) · 눌린 탭 = aria-pressed(옛 칩의 흰 글자 대신)
   await owner.goto(`${BASE}/s/sales/hub`);
-  await owner.getByTestId('sales-hub-facilities').click();
+  await owner.getByTestId('sales-hub-fac').click();
   await owner.waitForFunction(() => new URLSearchParams(location.search).get('tab') === 'facilities');
   await leave();
   await back('/s/sales/hub');
-  await owner.waitForFunction(() => document.querySelector('[data-testid="sales-hub-facilities"]')?.className.includes('text-white'));
+  await owner.waitForFunction(() => document.querySelector('[data-testid="sales-hub-fac"]')?.getAttribute('aria-pressed') === 'true' && new URLSearchParams(location.search).get('tab') === 'facilities');
 
   // 5) 마케팅 콘텐츠 캘린더: 다음 주(또는 다음 달) → 다른 화면 → 뒤로 = 그 주(달)
   await ctx.owner.ok('PUT', '/api/admin/spaces', { space: 'marketing', on: true });

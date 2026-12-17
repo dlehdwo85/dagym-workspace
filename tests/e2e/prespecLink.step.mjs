@@ -23,9 +23,10 @@ export async function prespecLink({ owner, ctx, sql, BASE, SHOTS }) {
   // 본 공고를 대상 아님으로(상세 상태 버튼과 같은 API) → 전체 탭에서 둘 다 빠짐
   await ctx.owner.ok('POST', '/api/sales/work', { kind: 'bid', id: ids[1], status: '대상아님', reason: '우리 사업 아님' });
   await owner.reload();
-  await owner.waitForFunction(() => /^취소 \d+건/.test(document.querySelector('[data-testid="sales-bids-tab-skip"]')?.textContent ?? '')); // 380차 #1015 탭 이름 '취소'
+  // 12/16 ffa5da71: 처리 상태 탭 → 거르기 줄 '처리 상태' 고르기(sales-bids-status) — 380차 #1015 이름 '취소'
+  await owner.waitForFunction(() => /^처리 상태: 취소 \d+건/.test(document.querySelector('[data-testid="sales-bids-status"] option[value="skip"]')?.textContent ?? ''));
   assert.equal(await list.getByTestId('sales-bid').count(), 0, '사전규격도 함께 빠짐');
-  await list.getByTestId('sales-bids-tab-skip').click();
+  await list.getByTestId('sales-bids-status').selectOption('skip'); // [취소] 목록은 지금도 카드(SkipGroups · BidCard)
   const card = list.getByTestId('sales-bid').filter({ hasText: T }); await card.first().waitFor();
   assert.equal(await card.count(), 1, '[대상 아님] 탭은 한 장');
   const row = card.getByTestId('bid-skip-linked-row');
@@ -34,7 +35,7 @@ export async function prespecLink({ owner, ctx, sql, BASE, SHOTS }) {
   await card.getByTestId('bid-skip-restore').click();
   await owner.getByText('되돌렸습니다 — 같은 사업 1건과 함께 다시 목록에 나옵니다').first().waitFor();
   await card.waitFor({ state: 'detached' });
-  await list.getByTestId('sales-bids-tab-all').click();
+  await list.getByTestId('sales-bids-status').selectOption('all');
   await list.getByTestId('sales-bid').nth(1).waitFor();
   assert.equal(await list.getByTestId('sales-bid').count(), 2, '되돌리면 둘 다 목록에');
 }

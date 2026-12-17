@@ -24,65 +24,79 @@ export async function hubArchive({ owner, ctx, sql, BASE, SHOTS }) {
     await owner.getByTestId('sales-bids').waitFor();
     assert.equal(await owner.getByTestId('sidebar').getByRole('link', { name: '입찰·공고' }).count().catch(() => 0), 0, '#611 사이드바 입찰·공고 메뉴 없음');
     assert.equal(await owner.getByRole('link', { name: '입찰·공고', exact: true }).count(), 0);
-    // #609 허브 시설 탭 1열(두 카드의 왼쪽 x 가 같음) · #606 정렬 메뉴 → 주소 ?sort= 에 남고 새로 고침해도 유지
+    // #609 허브 시설 탭 1열 · #606 정렬 메뉴 → 주소 ?sort= 에 남고 새로 고침해도 유지
+    // 12/16 ffa5da71 영업기회 찾기 정리: 카드 목록 → 왼쪽 표(한 줄 = 한 곳) + 오른쪽 상세(1280 이상). 옛 '카드 폭 > 700(2열 아님)'은
+    // 표에서는 늘 1열이라 뜻이 없어 → 표·오른쪽 상세가 나란히(상세가 표 오른쪽) · 가로 넘침 없음으로 바꿈
     await owner.goto(`${BASE}/s/sales/hub?tab=facilities&q=${encodeURIComponent('E2E 보관함')}`);
-    const hub = owner.getByTestId('sales-hub');
-    await hub.getByTestId('sales-hub-item').nth(1).waitFor();
-    const boxes = await hub.getByTestId('sales-hub-item').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => [Math.round(r.left), Math.round(r.width)]));
-    assert.equal(boxes.length, 2); assert.equal(boxes[0][0], boxes[1][0], '1열(카드 왼쪽 x 같음)'); assert.ok(boxes[0][1] > 700, `카드 폭 ${boxes[0][1]} — 2열이 아님`);
-    assert.deepEqual(await hub.getByTestId('sales-hub-item').locator('button.font-semibold').allInnerTexts(), ['E2E 보관함 시설 B', 'E2E 보관함 시설 A'], '기본 = 세대수 많은 순');
+    const hub = owner.getByTestId('sales-hub').first(); // 시설/건설 나눔 단추 묶음도 testid 가 sales-hub 라 바깥 틀(첫 번째)만
+    const items = hub.getByTestId('sales-hub-item');
+    const names = () => items.evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? '').replace(/ 자세히$/, ''))); // 줄 aria-label = '<이름> 자세히'
+    await items.nth(1).waitFor();
+    assert.equal(await items.count(), 2);
+    const [tb, sd] = [await hub.getByTestId('hub-table').boundingBox(), await hub.getByTestId('hub-side').boundingBox()];
+    assert.ok(tb && sd && sd.x >= tb.x + tb.width - 1, `1366: 표 오른쪽에 상세 칸(표 ${tb?.x}+${tb?.width} · 상세 ${sd?.x})`);
+    assert.ok(await owner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '1366 가로 넘침 없음');
+    assert.deepEqual(await names(), ['E2E 보관함 시설 B', 'E2E 보관함 시설 A'], '기본 = 세대수 많은 순');
     await hub.getByTestId('hub-sort').selectOption('completion');
     await owner.waitForURL(/sort=completion/);
-    await owner.waitForFunction(() => document.querySelectorAll('[data-testid="sales-hub-item"] button.font-semibold')[0]?.textContent === 'E2E 보관함 시설 A');
+    await owner.waitForFunction(() => document.querySelectorAll('[data-testid="sales-hub-item"]')[0]?.getAttribute('aria-label') === 'E2E 보관함 시설 A 자세히');
     await owner.reload();
-    await hub.getByTestId('sales-hub-item').nth(1).waitFor();
+    await items.nth(1).waitFor();
     assert.equal(await hub.getByTestId('hub-sort').inputValue(), 'completion', '새로 고침해도 정렬 유지(?sort=)');
-    assert.deepEqual(await hub.getByTestId('sales-hub-item').locator('button.font-semibold').allInnerTexts(), ['E2E 보관함 시설 A', 'E2E 보관함 시설 B'], '준공일순');
+    assert.deepEqual(await names(), ['E2E 보관함 시설 A', 'E2E 보관함 시설 B'], '준공일순');
     await owner.screenshot({ path: `${SHOTS}/296-hub-one-column-sort.png` });
-    // #605 시설 [대상 아님](사유) → 기본 목록에서 빠짐 → '대상 아님·완료 1건' 보관함: 누가·언제·사유 → [되돌리기] → 복귀
-    const cardA = hub.getByTestId('sales-hub-item').filter({ hasText: 'E2E 보관함 시설 A' });
-    await cardA.getByRole('button', { name: 'E2E 보관함 시설 A' }).click();
+    // #605 시설 [대상 아님](사유) → 기본 목록에서 빠짐 → '대상 아님·완료 1' 보관함: 누가·언제·사유 → [되돌리기] → 복귀
+    // 12/16 ffa5da71: 줄을 누르면 오른쪽 상세(hub-detail) · 사유를 묻는 진행 상태 칸(work-panel)은 상세의 '자세히'(hub-panel-more) 안
+    const cardA = items.filter({ hasText: 'E2E 보관함 시설 A' });
+    await cardA.locator('p.font-medium').first().click();
     const hd = owner.getByTestId('hub-detail'); await hd.waitFor();
+    await hd.getByTestId('hub-panel-more').locator('summary').click();
     await hd.getByTestId('work-status-대상아님').click();
     await hd.getByTestId('work-skip-reason').fill('이미 위탁 운영 중');
     await hd.getByTestId('work-skip-go').click();
     await owner.getByText('완료 목록으로 옮깁니다').first().waitFor();
-    await owner.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
     await cardA.waitFor({ state: 'detached' });
-    await hub.getByTestId('hub-box-archive').filter({ hasText: '대상 아님·완료 1건' }).waitFor();
-    await hub.getByTestId('hub-box-archive').click();
+    const boxArch = owner.getByTestId('hub-box-archive'); // 나눔 단추: '대상 아님·완료' + 건수(숫자만)
+    await boxArch.filter({ hasText: /대상 아님·완료\s*1$/ }).waitFor();
+    await boxArch.click();
     await owner.waitForURL(/box=archive/);
-    const arch = hub.getByTestId('sales-hub-item').filter({ hasText: 'E2E 보관함 시설 A' }); await arch.waitFor();
-    const line = await arch.getByTestId('hub-archive').innerText();
+    const arch = items.filter({ hasText: 'E2E 보관함 시설 A' }); await arch.waitFor();
+    assert.equal(await items.count(), 1, '보관함에는 넘긴 건만');
+    await arch.locator('p.font-medium').first().click(); // 보관함 줄(상태·누가·언제·사유·되돌리기)도 오른쪽 상세에
+    await hd.waitFor();
+    const line = await hd.getByTestId('hub-archive').innerText();
     assert.ok(line.includes('대상아님') && line.includes(ownerName), line);
-    assert.equal(await arch.getByTestId('hub-archive-reason').innerText(), '· 사유: 이미 위탁 운영 중');
-    assert.equal(await hub.getByTestId('sales-hub-item').count(), 1, '보관함에는 넘긴 건만');
+    assert.equal(await hd.getByTestId('hub-archive-reason').innerText(), '· 사유: 이미 위탁 운영 중');
     await owner.screenshot({ path: `${SHOTS}/297-hub-archive.png` });
     // 보관함에서 현 위탁사·계약만료일 → 저장(계약만료·재입찰 탭으로)
-    await arch.getByTestId('hub-archive-operator').fill('E2E 현위탁');
-    await arch.getByTestId('hub-archive-end').fill(ymd(120));
-    await arch.getByTestId('hub-archive-contract-save').click();
+    await hd.getByTestId('hub-archive-operator').fill('E2E 현위탁');
+    await hd.getByTestId('hub-archive-end').fill(ymd(120));
+    await hd.getByTestId('hub-archive-contract-save').click();
     await owner.getByText('계약만료·재입찰 탭에서 봅니다').first().waitFor();
-    await arch.getByTestId('hub-archive-restore').click();
+    await hd.getByTestId('hub-archive-restore').click();
     await owner.getByText('되돌렸습니다 — 다시 기본 목록에 나옵니다').first().waitFor();
     await arch.waitFor({ state: 'detached' });
-    await hub.getByTestId('hub-box-open').click();
-    await hub.getByTestId('sales-hub-item').filter({ hasText: 'E2E 보관함 시설 A' }).waitFor();
-    assert.match(await hub.getByTestId('hub-box-archive').innerText(), /대상 아님·완료 0건/);
+    await owner.getByTestId('hub-box-open').click();
+    await items.filter({ hasText: 'E2E 보관함 시설 A' }).waitFor();
+    await boxArch.filter({ hasText: /대상 아님·완료\s*0$/ }).waitFor();
     const [wrec] = await sql`select status, data from sales_work_records where tenant = 'default' and ref_id = ${ids[0]}`;
     assert.deepEqual([wrec.status, wrec.data.current_operator, wrec.data.contract_end_date], ['미연락', 'E2E 현위탁', ymd(120)], '되돌려도 현 위탁사·계약만료일은 남음');
     // #610 ⓐ 넘긴 공고 카드 [되돌리기] → 원천 카드 원복 (196차 결정 15-35: 입찰은 입찰 업무로 — 되돌리면 업무·일정 취소)
     const h = await ctx.owner.ok('POST', '/api/sales/work/handoff', { kind: 'bid', id: ids[2], assigneeIds: [ctx.ownerId] });
     await owner.goto(`${BASE}/s/sales/hub?tab=bids&bt=working&bq=${encodeURIComponent('E2E 보관함 공고')}`);
+    // 12/16 ffa5da71: 공고 카드 → 표 줄(sales-bid) · 입찰 업무 칩·[되돌리기]·[넘기기]는 줄을 눌러 여는 오른쪽 상세(bid-detail)의 단추 줄
     const bid = owner.getByTestId('sales-bid').filter({ hasText: 'E2E 보관함 공고' }); await bid.waitFor();
-    await bid.getByTestId('sales-bid-task').waitFor();
-    await bid.getByTestId('sales-handoff-revert').click();
-    await bid.getByTestId('sales-handoff-revert-reason').fill('담당 재검토');
-    await bid.getByTestId('sales-handoff-revert-go').click();
+    await bid.getByTestId('bid-open').click();
+    const bd = owner.getByTestId('bid-detail'); await bd.waitFor();
+    await bd.getByTestId('sales-bid-task').first().waitFor(); // '자세히' 안 입찰 업무 칸에도 같은 칩이 있어 첫 번째(단추 줄)
+    await bd.getByTestId('sales-handoff-revert').click();
+    await bd.getByTestId('sales-handoff-revert-reason').fill('담당 재검토');
+    await bd.getByTestId('sales-handoff-revert-go').click();
     await owner.getByText('되돌렸습니다 — 입찰 업무').first().waitFor();
     await bid.waitFor({ state: 'detached' }); // 넘기기 전 진행 기록이 없던 공고라 '진행 기록 있음' 탭에서 빠짐
     await owner.goto(`${BASE}/s/sales/hub?tab=bids&bq=${encodeURIComponent('E2E 보관함 공고')}`); // 기본(진행 중) 탭
-    await owner.getByTestId('sales-bid').filter({ hasText: 'E2E 보관함 공고' }).getByTestId('sales-handoff').waitFor(); // 다시 [넘기기]
+    await owner.getByTestId('sales-bid').filter({ hasText: 'E2E 보관함 공고' }).getByTestId('bid-open').click();
+    await owner.getByTestId('bid-detail').getByTestId('sales-handoff').waitFor(); // 다시 [넘기기]
     const [rt] = await sql`select deleted_at from tasks where id = ${h.taskId}`; assert.ok(rt.deleted_at, '입찰 업무 취소'); assert.equal(h.leadId, null, '입찰은 리드를 만들지 않음');
     // #610 ⓑⓒ·#614 리드: 신규리드 [영업 진행으로] → 1차연락완료 · 실패(사유) → 기본 목록에서 빠지고 '보류·실패 n건' → [되돌리기]
     const r = await ctx.owner.ok('POST', '/api/sales/leads', { name: 'E2E 보관함 거래처', status: '신규리드', force: true }); leadId = r.id;

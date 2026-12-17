@@ -1,5 +1,6 @@
 // 239차(#743·#744 대표 10/28 '파일 열기 전에 참가자격 확인' · '현장설명회 일시도 표기'): 입찰 카드 — 현장설명 필수 D-n 배지(3일 안 빨강·카드 왼쪽 빨간 줄)
 // · '필수 여부 공고문 참조' · 자격·조건 한 줄 → 펼치면 원문 칸 표 · 상세 '참가 조건 · 현장설명' · 휴대폰 폭 넘침 없음. 끝나면 넣은 공고·맞춤 조건을 되돌림
+// 12/16 ffa5da71 표 + 오른쪽 상세로 바뀜: 현장설명·입찰 방식은 상세 칸, 원문 칸 표는 상세 '자세히' 안
 import assert from 'node:assert/strict';
 
 export async function terms239({ owner, ctx, sql, BASE, SHOTS }) {
@@ -25,43 +26,43 @@ export async function terms239({ owner, ctx, sql, BASE, SHOTS }) {
     await owner.goto(`${BASE}/s/sales/hub?tab=bids&bt=all&bq=${encodeURIComponent('모의239')}`);
     const one = owner.getByTestId('sales-bid').filter({ hasText: '모의239아파트 커뮤니티' }); await one.waitFor();
     const two = owner.getByTestId('sales-bid').filter({ hasText: '모의239이아파트' }); await two.waitFor();
-    // 필수 현장설명 D-2: 빨간 배지 · 카드 왼쪽 빨간 줄(입찰 마감은 9일 뒤여도) · 일시·장소
-    const b1 = one.getByTestId('bid-briefing');
-    assert.match(await b1.innerText(), new RegExp(`현장설명 필수 D-2\\s*${mdw(kst(2)).replace(/[()]/g, '\\$&')} 10:00 · 생활지원센터 회의실`));
-    assert.ok(await b1.locator('span').first().evaluate((e) => e.className.includes('bg-red-600')), '3일 안 필수 = 빨강');
-    assert.equal(await one.getAttribute('data-urgent'), '1', '필수 현장설명 3일 안이면 마감 임박 줄');
-    // 공고문 참조: 일시·장소 + '필수 여부 공고문 참조' · 배지는 회색 D-5
-    assert.match(await two.getByTestId('bid-briefing').innerText(), new RegExp(`현장설명 D-5\\s*${mdw(kst(5)).replace(/[()]/g, '\\$&')} 14:00 · 입주자대표회의실 · 필수 여부 공고문 참조`));
-    assert.equal(await two.getAttribute('data-urgent'), null);
-    // 입찰 방식 한 줄(252차: '자격·조건' → '입찰 방식', 참가자격은 공고문 절) → 펼치기
-    const more = one.getByTestId('bid-terms-more');
-    assert.match(await more.locator('summary').innerText(), /입찰 방식 적격심사 · 제한경쟁 · 신용평가 제출 · 실적증명 제출 · 보증금 5%/);
-    assert.match(await two.getByTestId('bid-terms-more').locator('summary').innerText(), /최저가 · 제한경쟁 · 공고문 참조: 신용평가·실적증명·보증금/);
-    await more.locator('summary').click();
-    const dl = more.locator('dl'); await dl.waitFor();
-    const t = await dl.innerText();
+    // 12/16 ffa5da71: 목록은 표 한 줄(마감·공고·사업·예산·상태) — 현장설명·입찰 방식·원문 칸 표는 오른쪽 상세('현장설명' 칸 · '자세히' 안 표)로
+    // 12/16 ffa5da71 영업기회 찾기 정리로 화면에서 빠짐 — 대표 확인 필요: 목록의 '현장설명 필수 D-n' 배지(3일 안 빨강)·필수 현장설명 임박 줄 표시(data-urgent 는 이제 입찰 마감 D-1 안만)·'입찰 방식' 한 줄(적격심사 · 제한경쟁 · 신용평가 제출 …)
+    const det = owner.getByTestId('bid-detail');
+    const ddOf = (k) => det.getByTestId('bid-panel-dl').locator(`xpath=./dt[normalize-space(.)="${k}"]/following-sibling::dd[1]`);
+    const yr = kst(0).slice(0, 4);
+    const kdw = (d) => { const [y, m, dd] = d.split('-').map(Number); return `${String(y) !== yr ? `${y}. ` : ''}${m}. ${dd}.(${WD[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()]})`; }; // 화면 kdt 날짜 꼴
+    // 필수 현장설명: 상세 '현장설명' 칸 = '필수 · 일시' · 입찰 방식 칸 = 한 줄 요약(예전 카드와 같음)
+    await one.getByTestId('bid-open').click(); await det.waitFor();
+    assert.equal(await ddOf('현장설명').innerText(), `필수 · ${kdw(kst(2))} 10:00`);
+    assert.equal(await ddOf('입찰 방식').innerText(), '적격심사 · 제한경쟁 · 신용평가 제출 · 실적증명 제출 · 보증금 5%'); // 12/17 상세 칸을 예전 카드 한 줄 요약으로 고침
+    // '자세히' → '입찰 방식 · 조건 · 현장설명' 원문 칸 표(예전 카드 펼치기와 같은 칸) · 8칸 펼치기의 현장설명
+    await det.getByTestId('bid-panel-more').locator('summary').click();
+    const td = det.getByTestId('bid-terms-detail'); await td.waitFor();
+    const t = await td.innerText();
+    assert.match(t, /입찰 방식 · 조건 · 현장설명[\s\S]*낙찰 방법[\s\S]*적격심사[\s\S]*입찰 보증금[\s\S]*입찰가격의 5% 이상 제출/);
     for (const w of ['입찰 보증금', '입찰가격의 5% 이상 제출', '신용평가등급확인서', '현장설명', `필수 ${mdw(kst(2))} 10:00 · 생활지원센터 회의실`, '지급 조건']) assert.ok(t.includes(w), `${w} — ${t}`);
     assert.ok(!t.includes('서류 제출 마감'), '입찰 마감과 같으면 뺌');
-    await one.scrollIntoViewIfNeeded();
-    await owner.screenshot({ path: `${SHOTS}/583-bid-terms.png`, clip: await one.boundingBox() });
-    // 상세: '입찰 방식 · 조건 · 현장설명' 표 · 8칸 펼치기의 현장설명(참가 자격 칸은 공고문 절 — 입찰 방식 줄을 넣지 않음)
-    await one.getByTestId('bid-open').click();
-    const det = owner.getByTestId('bid-detail'); await det.waitFor();
-    const td = det.getByTestId('bid-terms-detail'); await td.waitFor();
-    assert.match(await td.innerText(), /입찰 방식 · 조건 · 현장설명[\s\S]*낙찰 방법[\s\S]*적격심사[\s\S]*입찰 보증금[\s\S]*입찰가격의 5% 이상 제출/);
     await det.getByTestId('bid-detail-more').locator('summary').click();
     const d8 = await det.getByTestId('bid-detail-more').innerText();
     assert.ok(!d8.includes('적격심사 · 제한경쟁 · 신용평가 제출') && d8.includes(`현장설명 필수 ${mdw(kst(2))} 10:00 · 생활지원센터 회의실`), d8);
     assert.ok(!d8.includes('첨부 공고문 참조'), "과업 칸에 '첨부 공고문 참조'를 넣지 않음");
-    await owner.keyboard.press('Escape'); await det.waitFor({ state: 'detached' });
-    // 휴대폰 폭
+    await owner.screenshot({ path: `${SHOTS}/583-bid-terms.png` });
+    await det.getByTestId('hub-side-close').click(); await det.waitFor({ state: 'detached' });
+    // 공고문 참조: 상세 '현장설명' 칸은 일시만(필수 아님) · 원문 칸 표에 일시·장소 + '필수 여부 공고문 참조'
+    await two.getByTestId('bid-open').click(); await det.waitFor();
+    assert.equal(await ddOf('현장설명').innerText(), `${kdw(kst(5))} 14:00`);
+    await det.getByTestId('bid-panel-more').locator('summary').click();
+    assert.ok((await det.getByTestId('bid-terms-detail').innerText()).includes(`${mdw(kst(5))} 14:00 · 입주자대표회의실 · 필수 여부 공고문 참조`));
+    await det.getByTestId('hub-side-close').click(); await det.waitFor({ state: 'detached' });
+    // 휴대폰 폭 — 상세는 아래에서 올라오는 창
     await owner.setViewportSize({ width: 390, height: 844 });
     await owner.goto(`${BASE}/s/sales/hub?tab=bids&bt=all&bq=${encodeURIComponent('모의239')}`);
-    await one.getByTestId('bid-briefing').waitFor();
-    await one.getByTestId('bid-terms-more').locator('summary').click();
+    await one.getByTestId('bid-open').click(); await det.waitFor();
+    await det.getByTestId('bid-panel-more').locator('summary').click();
+    await det.getByTestId('bid-terms-detail').waitFor();
     assert.ok(await owner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '휴대폰 폭 가로 넘침 없음');
-    await one.scrollIntoViewIfNeeded();
-    await owner.screenshot({ path: `${SHOTS}/584-bid-terms-mobile.png`, clip: await one.boundingBox() });
+    await owner.screenshot({ path: `${SHOTS}/584-bid-terms-mobile.png` });
   } finally {
     await owner.setViewportSize({ width: 1366, height: 900 });
     await ctx.owner.ok('PUT', '/api/sales/digest/prefs', { keywords: orig.keywords, excludes: orig.excludes, regions: orig.regions, issuers: orig.issuers, itemCodes: orig.item_codes, amountMin: orig.amount_min, amountMax: orig.amount_max });

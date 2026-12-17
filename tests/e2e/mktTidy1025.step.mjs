@@ -42,9 +42,9 @@ export async function mktTidy1025({ owner, ctx, sql, BASE }) {
     assert.match(await top.getByTestId('ops-card-title').innerText(), /가나 \(일관성 42점\)/, '가장 최근 카드');
     assert.equal(await top.getByTestId('ops-card-same').innerText(), '같은 알림 3건 묶음');
     const more = g.getByTestId('ops-alert-more');
-    assert.match(await more.locator('summary').innerText(), /같은 종류 알림 1건 더 보기/);
+    assert.match(await more.locator(':scope > summary').innerText(), /같은 종류 알림 1건 더 보기/);
     assert.equal(await more.getByTestId('ops-card').first().isVisible(), false, '나머지는 접힘');
-    await more.locator('summary').click();
+    await more.locator(':scope > summary').click();
     assert.match(await more.getByTestId('ops-card-title').first().innerText(), /다라/);
     // [승인] → 묶인 옛 카드도 함께 닫힘(대기에서 사라짐)
     await top.getByTestId('ops-approve').click();

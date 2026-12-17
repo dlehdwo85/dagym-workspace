@@ -54,10 +54,10 @@ export async function mktPreview({ owner, ctx, sql, BASE, SHOTS }) {
   // 글: 접힌 상태는 첫 줄 끝에 '... 더 보기'(말줄임 한 번) → 누르면 해시태그까지 · 접기
   const cap = pv.locator('p', { has: owner.getByTestId('mkt-preview-more') });
   assert.equal(await cap.innerText(), 'e2e_preview 입주 3개월 전, 커뮤니티 운영사 정하셨나요? ... 더 보기');
-  assert.equal(await pv.locator('span.text-sky-800').count(), 0);
+  assert.equal(await pv.locator('span.text-blue-800').count(), 0);
   await pv.screenshot({ path: `${SHOTS}/237-preview-instagram.png` });
   await pv.getByTestId('mkt-preview-more').click();
-  await pv.locator('span.text-sky-800', { hasText: '#커뮤니티' }).waitFor();
+  await pv.locator('span.text-blue-800', { hasText: '#커뮤니티' }).waitFor();
   assert.equal(await pv.getByTestId('mkt-preview-more').innerText(), '접기');
   // 승인함 카드에서도 같은 틀 — 기본 접힘 → [게시 화면으로 보기] → 3장·계정 이름 → 접기
   await owner.goto(`${BASE}/s/marketing/approvals`);

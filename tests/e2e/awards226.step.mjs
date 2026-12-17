@@ -28,7 +28,7 @@ export async function awards226({ owner, ctx, sql, BASE, SHOTS }) {
   try {
     await owner.setViewportSize({ width: 1366, height: 900 });
     await owner.goto(`${BASE}/s/sales/hub?tab=bids`);
-    await owner.getByTestId('sales-bids-tab-awards').click();
+    await owner.getByTestId('sales-bids-status').selectOption('awards'); // 12/16 ffa5da71: [낙찰 분석] 탭 → 거르기 줄 '처리 상태' 고르기
     const box = owner.getByTestId('award-stats'); await box.waitFor();
     await owner.waitForURL(/bt=awards/);
     const mo = box.getByTestId('award-row').filter({ hasText: '(주)모의스포츠' });
@@ -56,11 +56,12 @@ export async function awards226({ owner, ctx, sql, BASE, SHOTS }) {
     assert.match(await recent.getByTestId('award-recent-open').first().innerText(), /모의일아파트 헬스장 위탁운영 · 1\.5억 · 88\.2% · 참가 5곳/, '최근 순');
     await box.scrollIntoViewIfNeeded();
     await owner.screenshot({ path: `${SHOTS}/579-award-stats.png`, clip: await box.boundingBox() });
-    // 최근 낙찰을 누르면 그 공고 상세
+    // 최근 낙찰을 누르면 그 공고 상세 — 12/16: 오른쪽 상세(낙찰 업체는 '자세히' 안 '낙찰' 칸) · 닫기는 상세 [X]
     await recent.getByTestId('award-recent-open').first().click();
     const det = owner.getByTestId('bid-detail'); await det.waitFor();
-    assert.match(await det.innerText(), /낙찰[\s\S]*\(주\)모의스포츠/);
-    await owner.keyboard.press('Escape'); await det.waitFor({ state: 'detached' });
+    await det.getByTestId('bid-panel-more').locator('summary').click();
+    assert.match(await det.getByTestId('bid-detail-body').innerText(), /낙찰\s*\(주\)모의스포츠/);
+    await det.getByTestId('hub-side-close').click(); await det.waitFor({ state: 'detached' });
     // 기간 칩 — 주소에 남음
     await box.getByTestId('award-days-30').click();
     await owner.waitForURL(/ad=30/);

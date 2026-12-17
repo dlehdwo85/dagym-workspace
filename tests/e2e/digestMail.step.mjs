@@ -51,20 +51,32 @@ export async function digestMail({ owner, ctx, sql, BASE, SHOTS }) {
   await pv.close();
   await owner.goto(`${BASE}/s/sales/bids?tab=all&id=${id}`); // 옛 주소(이미 보낸 메일) → 허브 입찰 탭으로 넘김
   await owner.waitForURL(/\/s\/sales\/hub\?tab=bids&bt=all&id=/);
+  // 12/16 ffa5da71: 넓은 화면(1280 이상)은 오른쪽 상세 — 닫기 = ?id 만 지움
+  const qs = () => new URL(owner.url()).searchParams;
+  const side = owner.getByTestId('hub-side'); await side.getByTestId('bid-detail').waitFor();
+  await side.getByText('E2E 시험구 국민체육센터 헬스장 위탁운영 용역').first().waitFor();
+  await side.getByTestId('hub-side-close').click();
+  await side.getByTestId('bid-detail').waitFor({ state: 'detached' });
+  await owner.waitForFunction(() => !new URL(location.href).searchParams.has('id'));
+  // #535: 좁은 화면(아래에서 올라오는 창) — 링크로 연 상세의 닫기 = ?id 만 지우고 목록에 남음 → 목록에서 다시 열면 ?id= 기록 → 뒤로가기는 상세만 닫힘
+  await owner.setViewportSize({ width: 1024, height: 900 });
+  await owner.goto(`${BASE}/s/sales/bids?tab=all&id=${id}`);
+  await owner.waitForURL(/\/s\/sales\/hub\?tab=bids&bt=all&id=/);
   await owner.getByTestId('bid-detail').waitFor();
   await owner.getByRole('dialog').getByText('E2E 시험구 국민체육센터 헬스장 위탁운영 용역').first().waitFor();
-  // #535: 링크로 연 상세의 닫기 = ?id 만 지우고 목록에 남음 → 목록에서 다시 열면 ?id= 기록 → 뒤로가기는 상세만 닫힘
-  const qs = () => new URL(owner.url()).searchParams;
-  await owner.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
+  await owner.getByRole('dialog').getByRole('button', { name: '닫기', exact: true }).click();
   await owner.getByTestId('bid-detail').waitFor({ state: 'hidden' });
   await owner.waitForFunction(() => !new URL(location.href).searchParams.has('id'));
   assert.equal(new URL(owner.url()).pathname, '/s/sales/hub');
+  await owner.getByTestId('bids-search').fill('E2E 시험구 국민체육센터'); // 표 30건씩 — 찾기로 첫 쪽에(주소 bq, bt 그대로)
+  await owner.waitForFunction(() => new URL(location.href).searchParams.has('bq')); // 찾기가 반영된 뒤(찾기를 바꾸면 열린 상세를 비움)
   await owner.getByTestId('bid-open').filter({ hasText: 'E2E 시험구 국민체육센터' }).first().click();
   await owner.getByTestId('bid-detail').waitFor();
   assert.equal(qs().get('id'), String(id), '목록에서 연 상세는 ?id= 기록');
   await owner.goBack();
   await owner.getByTestId('bid-detail').waitFor({ state: 'hidden' });
   assert.deepEqual([new URL(owner.url()).pathname, qs().get('id'), qs().get('bt')], ['/s/sales/hub', null, 'all'], '뒤로가기 = 공고 상세만 닫힘(허브 입찰 탭 그대로)');
+  await owner.setViewportSize({ width: 1366, height: 900 });
   // 되돌림
   await ctx.owner.ok('PUT', '/api/sales/digest/prefs', { digestEmails: [], digestFromName: null });
   await sql`delete from sales_src_rows where src_id = ${id}`;
