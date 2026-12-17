@@ -27,7 +27,7 @@ export function CollabPeople({ t, uid, className }: { t: CollabTask; uid: string
   if (!people.length) return null;
   // 280차 #826(대표 10/31 "같이 받은 사람 하단 탭을 없애고 위아래 높이를 줄여서"): 이름표만 한 줄(끝낸 사람은 ✓·초록, 진행 상태는 마우스를 올리면)
   return (
-    <div className={cx('flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[11px]', className)} data-testid="collab-people">
+    <div className={cx('flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[12px]', className)} data-testid="collab-people">
       {people.map((p) => <span key={p.id} title={p.state} className={cx('shrink-0 rounded-full border px-1.5 py-0', p.done ? 'border-green-200 bg-green-50 text-green-800' : 'border-line bg-white text-ink-2')} data-testid="collab-person" data-state={p.state}>{p.done ? '✓ ' : ''}{p.name}</span>)}
     </div>
   );
@@ -53,9 +53,9 @@ export function CollabFaces({ t, uid }: { t: CollabTask; uid: string }) {
             <Avatar id={p.id} name={p.name} size={22} badge={false} />
           </span>
         ))}
-        {all.length > 3 && <span className="inline-flex size-[22px] items-center justify-center rounded-full bg-slate-200 text-[10px] font-semibold text-slate-600 ring-2 ring-white" data-testid="collab-more">+{all.length - 3}</span>}
+        {all.length > 3 && <span className="inline-flex size-[22px] items-center justify-center rounded-full bg-slate-200 text-[12px] font-semibold text-slate-600 ring-2 ring-white" data-testid="collab-more">+{all.length - 3}</span>}
       </span>
-      <span className="text-[11px] tabular-nums text-ink-3" title={`끝낸 사람 ${done}명 / ${all.length}명`} data-testid="collab-count">{done}/{all.length}</span>
+      <span className="text-[12px] tabular-nums text-ink-3" title={`끝낸 사람 ${done}명 / ${all.length}명`} data-testid="collab-count">{done}/{all.length}</span>
     </span>
   );
 }

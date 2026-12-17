@@ -91,9 +91,9 @@ export function AgreementsHome() {
           {rows.map((a) => state === 'archived' ? <ArchivedRow key={a.id} a={a} owner={sess.user.role === 'owner'} onDone={list.reload} /> : (
             <li key={a.id}><button type="button" className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-slate-50" onClick={() => setOpen(a.id)} data-testid="agr-row" data-state={a.state}>
               <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-1.5">{!kind && <span className="rounded border border-line px-1.5 py-0.5 text-[11px] font-medium text-ink-2" data-testid="agr-row-kind">{a.kindLabel}</span>}{a.hrOnly && a.kind !== 'employment' && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-ink-2" data-testid="agr-row-hr">인사 전용</span>}<b className="truncate font-semibold text-ink">{a.title}</b>
-                  {a.autoRenew && <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium text-sky-700">자동 연장</span>}
-                  {a.tags.map((t) => <span key={t} className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-ink-2">{t}</span>)}</span>
+                <span className="flex flex-wrap items-center gap-1.5">{!kind && <span className="rounded border border-line px-1.5 py-0.5 text-[12px] font-medium text-ink-2" data-testid="agr-row-kind">{a.kindLabel}</span>}{a.hrOnly && a.kind !== 'employment' && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[12px] font-medium text-ink-2" data-testid="agr-row-hr">인사 전용</span>}<b className="truncate font-semibold text-ink">{a.title}</b>
+                  {a.autoRenew && <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[12px] font-medium text-sky-700">자동 연장</span>}
+                  {a.tags.map((t) => <span key={t} className="rounded bg-slate-100 px-1.5 py-0.5 text-[12px] text-ink-2">{t}</span>)}</span>
                 <span className="mt-0.5 block truncate text-xs text-ink-2">{[a.counterparty, a.orgUnitName, a.ownerName ? `담당 ${a.ownerName}` : null, a.amount !== null ? won(a.amount) : null].filter(Boolean).join(' · ')}</span>
               </span>
               {a.files > 0 && <span className="hidden shrink-0 items-center gap-0.5 text-xs text-ink-3 sm:inline-flex"><Paperclip className="size-3.5" />{a.files}</span>}

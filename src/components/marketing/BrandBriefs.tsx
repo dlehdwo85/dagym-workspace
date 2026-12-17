@@ -15,9 +15,9 @@ const until = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8,
 function Num({ label, value, sub, warn }: { label: string; value: string; sub: string; warn?: boolean }) {
   return (
     <div className="rounded-input bg-slate-50 p-2" data-testid="brief-num">
-      <dt className="text-[11px] text-ink-2">{label}</dt>
+      <dt className="text-[12px] text-ink-2">{label}</dt>
       <dd className={cx('text-lg font-bold tabular-nums leading-tight', warn ? 'text-red-700' : 'text-ink')}>{value}</dd>
-      <dd className="text-[11px] leading-snug text-ink-3">{sub}</dd>
+      <dd className="text-[12px] leading-snug text-ink-3">{sub}</dd>
     </div>
   );
 }
@@ -43,7 +43,7 @@ function Card({ b, d }: { b: Brief; d: Data }) {
             <div className={cx('h-2 rounded-full', b.planPct >= 100 ? 'bg-red-500' : fast ? 'bg-amber-500' : 'bg-emerald-500')} style={{ width: `${Math.min(100, b.planPct)}%` }} />
             <span className="absolute -top-0.5 h-3 w-0.5 bg-slate-700" style={{ left: `${Math.min(100, d.elapsedPct)}%` }} aria-hidden />
           </div>
-          <p className="mt-0.5 text-[11px] text-ink-3">계획의 {b.planPct}% 사용 · 세로 줄 = 이번 달 {d.elapsedPct}% 지남</p>
+          <p className="mt-0.5 text-[12px] text-ink-3">계획의 {b.planPct}% 사용 · 세로 줄 = 이번 달 {d.elapsedPct}% 지남</p>
         </div>)}
       {(b.good.length > 0 || b.waste.length > 0) && (
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -99,7 +99,7 @@ export function BrandBriefs({ compact, only }: { compact?: boolean; only?: strin
               <span className="tabular-nums">광고비 <b>{won(b.cost)}</b>{b.planPct !== null ? <span className="text-ink-3"> (계획의 {b.planPct}%)</span> : null}</span>
               <span className="tabular-nums text-ink-2">클릭 {n0(b.clicks)}</span>
               <span className={cx('tabular-nums', b.leads === 0 && data.tracked ? 'text-red-700' : 'text-ink-2')}>문의 {n0(b.leads)}건</span>
-              {b.balance && b.balance.level !== 'ok' && b.balance.days !== null && <span className="rounded-full bg-red-50 px-1.5 text-[11px] font-medium text-red-800">잔액 약 {b.balance.days}일분</span>}
+              {b.balance && b.balance.level !== 'ok' && b.balance.days !== null && <span className="rounded-full bg-red-50 px-1.5 text-[12px] font-medium text-red-800">잔액 약 {b.balance.days}일분</span>}
             </div>
             {b.todos[0] && <p className="mt-0.5 text-xs text-amber-900">할 일 · {b.todos[0]}</p>}
           </li>))}</ul>

@@ -44,24 +44,24 @@ export function VaultNav({ list, cur, onOpen, onNew, onLocked }: { list: VaultLi
   return (
     <div className="mt-1.5 border-t border-line pt-1.5" data-testid="vault-nav">
       <div className="flex items-center gap-1 px-2 pb-1">
-        <p className="min-w-0 flex-1 truncate text-[11px] font-semibold text-ink-3">보관함</p>
-        {list.canCreate && <button type="button" onClick={onNew} className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[11px] font-medium text-brand-700 hover:bg-slate-100" data-testid="vault-new"><Plus className="size-3 shrink-0" />새 보관함</button>}
+        <p className="min-w-0 flex-1 truncate text-[12px] font-semibold text-ink-3">보관함</p>
+        {list.canCreate && <button type="button" onClick={onNew} className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[12px] font-medium text-brand-700 hover:bg-slate-100" data-testid="vault-new"><Plus className="size-3 shrink-0" />새 보관함</button>}
       </div>
       <ul className="max-h-56 space-y-0.5 overflow-y-auto">
         {list.vaults.map((v) => { const on = cur === v.id; return (
           <li key={v.id}><button type="button" onClick={() => onOpen(v.id)} aria-current={on ? 'true' : undefined} data-vault={v.id} title={`${v.name} — 관리자 ${v.manager_name} · ${v.people}명이 봄`}
             className={cx('flex w-full items-center gap-1.5 rounded-input py-1.5 pl-2 pr-2 text-left text-sm', on ? 'bg-ink font-semibold text-white' : 'text-ink-2 hover:bg-slate-100')}>
-            <Lock className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{v.name}</span><span className={cx('shrink-0 text-[11px] tabular-nums', on ? 'text-white/80' : 'text-ink-3')}>{v.files}</span></button></li>); })}
+            <Lock className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{v.name}</span><span className={cx('shrink-0 text-[12px] tabular-nums', on ? 'text-white/80' : 'text-ink-3')}>{v.files}</span></button></li>); })}
         {!list.vaults.length && list.canCreate && <li className="px-2 py-1 text-xs text-ink-3" data-testid="vault-nav-empty">초대받은 사람만 보는 자료를 따로 둡니다</li>}
       </ul>
       {list.locked.length > 0 && (
         <div className="mt-1.5 border-t border-line pt-1.5" data-testid="vault-locked">
-          <p className="px-2 pb-1 text-[11px] font-semibold text-ink-3">내용을 볼 수 없는 보관함</p>
+          <p className="px-2 pb-1 text-[12px] font-semibold text-ink-3">내용을 볼 수 없는 보관함</p>
           <ul className="max-h-40 space-y-0.5 overflow-y-auto">
             {list.locked.map((v) => (
               <li key={v.id}><button type="button" onClick={() => onLocked(v)} data-vault-locked={v.id} className="flex w-full items-start gap-1.5 rounded-input px-2 py-1.5 text-left hover:bg-slate-100">
                 <EyeOff className="mt-0.5 size-4 shrink-0 text-ink-3" />
-                <span className="min-w-0 flex-1"><span className="block truncate text-sm text-ink-2">{v.name}</span><span className="block truncate text-[11px] text-ink-3">관리자 {v.manager_name} · {v.people}명</span></span></button></li>))}
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm text-ink-2">{v.name}</span><span className="block truncate text-[12px] text-ink-3">관리자 {v.manager_name} · {v.people}명</span></span></button></li>))}
           </ul>
         </div>)}
     </div>
@@ -119,7 +119,7 @@ export function LockedVaultModal({ v, onClose, onTaken }: { v: LockedVault; onCl
       <div className="space-y-3" data-testid="vault-locked-info">
         <dl className="grid grid-cols-[5rem_1fr] gap-x-2 gap-y-1.5 text-sm">
           <dt className="text-ink-3">이름</dt><dd className="min-w-0 break-words font-medium text-ink">{v.name}</dd>
-          <dt className="text-ink-3">관리자</dt><dd className="min-w-0 text-ink">{v.manager_name}{v.manager_gone && <span className="ml-1.5 rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800">회사를 떠남</span>}</dd>
+          <dt className="text-ink-3">관리자</dt><dd className="min-w-0 text-ink">{v.manager_name}{v.manager_gone && <span className="ml-1.5 rounded bg-amber-100 px-1.5 text-[12px] font-semibold text-amber-800">회사를 떠남</span>}</dd>
           <dt className="text-ink-3">볼 사람</dt><dd className="text-ink">{v.people}명</dd>
         </dl>
         <p className="rounded-input bg-slate-50 px-3 py-2 text-xs leading-relaxed text-ink-2">이 보관함은 초대받은 사람만 내용을 봅니다. 대표·관리자도 관리자({v.manager_name})가 초대해야 파일을 볼 수 있습니다.</p>
@@ -159,8 +159,8 @@ function PeopleModal({ d, onClose, onChanged, onDeleted }: { d: VDetail; onClose
             {d.members.map((m) => (
               <li key={m.id} className="flex items-center gap-2 px-2.5 py-1.5 text-sm" data-member={m.id}>
                 <span className="min-w-0 flex-1 truncate">{m.name}{m.title ? <span className="text-ink-3"> · {m.title}</span> : null}</span>
-                {m.status !== 'active' && <span className="shrink-0 rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800">회사를 떠남</span>}
-                {m.manager ? <span className="shrink-0 rounded bg-slate-100 px-1.5 text-[11px] font-semibold text-ink-2">관리자</span>
+                {m.status !== 'active' && <span className="shrink-0 rounded bg-amber-100 px-1.5 text-[12px] font-semibold text-amber-800">회사를 떠남</span>}
+                {m.manager ? <span className="shrink-0 rounded bg-slate-100 px-1.5 text-[12px] font-semibold text-ink-2">관리자</span>
                   : <button type="button" onClick={() => remove(m)} disabled={!!busy} className="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50" data-testid="vault-member-remove">빼기</button>}
               </li>))}
           </ul>
@@ -231,7 +231,7 @@ function FileViewer({ vaultId, f, canDownload, manager, onClose, onChanged }: { 
         {kind === 'doc' && (
           <div className="rounded-input border border-line bg-slate-50 p-3" data-testid="vault-viewer-text">
             {err ? <p className="text-xs text-red-700">{err}</p> : !text ? <Skeleton rows={3} />
-              : text.text ? <><p className="mb-1 text-[11px] font-medium text-ink-3">본문 앞부분</p><p className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">{text.text}{text.more ? ' …' : ''}</p></>
+              : text.text ? <><p className="mb-1 text-[12px] font-medium text-ink-3">본문 앞부분</p><p className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">{text.text}{text.more ? ' …' : ''}</p></>
               : <p className="text-xs text-ink-2">{text.text_error ?? '본문을 보여 줄 수 없는 파일입니다'}{canDownload ? ' — 내려받아 확인해 주세요' : ''}</p>}
           </div>)}
         {manager && (

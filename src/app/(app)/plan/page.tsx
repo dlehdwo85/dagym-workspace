@@ -161,7 +161,7 @@ export default function PlanPage() {
               return (
                 <div className="py-0.5 leading-tight">
                   <div>{a.text}</div>
-                  {d && <div className={cx('text-[10px] font-normal', !d.workday ? 'text-red-500' : d.freeMinutes < 120 ? 'text-amber-600' : 'text-ink-3')}>{d.holiday ?? (d.away ? '휴가·출장' : d.workday ? `가용 ${fmtMinutes(d.freeMinutes) || '0분'}` : '')}</div>}
+                  {d && <div className={cx('text-[12px] font-normal', !d.workday ? 'text-red-500' : d.freeMinutes < 120 ? 'text-amber-600' : 'text-ink-3')}>{d.holiday ?? (d.away ? '휴가·출장' : d.workday ? `가용 ${fmtMinutes(d.freeMinutes) || '0분'}` : '')}</div>}
                 </div>
               );
             }}

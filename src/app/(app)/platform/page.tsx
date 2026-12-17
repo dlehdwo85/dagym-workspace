@@ -121,11 +121,11 @@ function PlatformInner() {
                 const set = (patch: any) => setSubs({ ...subs, [t.id]: { ...e, ...patch } });
                 return (
                   <tr key={t.id} className={cx('border-t border-line align-top', t.overLimit && 'bg-red-50/50')}>
-                    <td className={cell}><div className="font-medium">{t.name}</div><div className="text-[11px] text-ink-3">{t.id}{t.overLimit && <b className="ml-1 text-red-600">한도 초과</b>}</div></td>
+                    <td className={cell}><div className="font-medium">{t.name}</div><div className="text-[12px] text-ink-3">{t.id}{t.overLimit && <b className="ml-1 text-red-600">한도 초과</b>}</div></td>
                     <td className={cx(cell, pctTone(t.pct.storage))}>{fmtBytes(t.usage.storageBytes)} / {lim(t.limits.storageGb, 'GB')}</td>
                     <td className={cx(cell, pctTone(t.pct.ai))}>{t.aiBudget && t.aiBudget.source !== 'legacy'
-                      ? <>{won(t.aiBudget.usedKrw)} / {t.aiBudget.limitKrw === null ? '무제한' : won(t.aiBudget.limitKrw)}<div className="text-[11px] text-ink-3">월 AI 예산 · {t.usage.aiRequests}회</div></>
-                      : <>{t.usage.aiRequests}회 / {lim(t.limits.aiRequests, '회')}<div className="text-[11px] text-ink-3">${t.usage.aiCostUsd}</div></>}</td>
+                      ? <>{won(t.aiBudget.usedKrw)} / {t.aiBudget.limitKrw === null ? '무제한' : won(t.aiBudget.limitKrw)}<div className="text-[12px] text-ink-3">월 AI 예산 · {t.usage.aiRequests}회</div></>
+                      : <>{t.usage.aiRequests}회 / {lim(t.limits.aiRequests, '회')}<div className="text-[12px] text-ink-3">${t.usage.aiCostUsd}</div></>}</td>
                     <td className={cx(cell, pctTone(t.pct.users))}>{t.usage.users}명 / {lim(t.limits.users, '명')}</td>
                     <td className={cell}>
                       <select className={small} value={e.planCode} onChange={(x) => set({ planCode: x.target.value })} aria-label={`${t.name} 요금제`}>
@@ -134,7 +134,7 @@ function PlatformInner() {
                     </td>
                     <td className={cell}>
                       {data.addons.map((a: any) => (
-                        <label key={a.code} className="mb-0.5 flex items-center gap-1 text-[11px]">
+                        <label key={a.code} className="mb-0.5 flex items-center gap-1 text-[12px]">
                           <input type="number" min={0} className={cx(small, 'w-14')} value={e.addons[a.code] ?? 0} onChange={(x) => set({ addons: { ...e.addons, [a.code]: Number(x.target.value) } })} aria-label={`${t.name} ${a.name}`} />{a.name}
                         </label>
                       ))}
@@ -240,7 +240,7 @@ function Signups() {
       <ul className="divide-y divide-line">{reqs.map((t: any) => { const i = t.signup_info ?? {}; return (
         <li key={t.id} className="flex flex-wrap items-start gap-3 px-3 py-2.5 text-sm" data-testid="signup-request" data-tenant={t.id}>
           <div className="min-w-0 flex-1">
-            <div className="font-medium">{i.company ?? t.name} <span className={cx('ml-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium', t.signup_status === 'pending' ? 'bg-amber-50 text-amber-800' : 'bg-slate-100 text-ink-2')}>{t.signup_status === 'pending' ? '승인 대기' : '거절'}</span></div>
+            <div className="font-medium">{i.company ?? t.name} <span className={cx('ml-1 rounded-full px-1.5 py-0.5 text-[12px] font-medium', t.signup_status === 'pending' ? 'bg-amber-50 text-amber-800' : 'bg-slate-100 text-ink-2')}>{t.signup_status === 'pending' ? '승인 대기' : '거절'}</span></div>
             <div className="mt-0.5 text-xs text-ink-2">{i.name ?? t.owner_name} · {i.email ?? t.owner_email}{t.signup_pending && <span className="ml-1 text-amber-700">메일 미확인</span>} · 연락처 <b data-testid="signup-request-contact">{i.contact ?? '없음'}</b></div>
             <div className="mt-0.5 text-xs text-ink-3">{i.mode === 'personal' ? '개인' : '팀'}{i.size ? ` · ${i.size}명` : ''}{i.industry ? ` · ${[i.industry, ...(i.industries ?? [])].join(', ')}` : ''} · {({ email: '이메일', google: '구글', kakao: '카카오', naver: '네이버', apple: '애플' } as Record<string, string>)[i.via] ?? '이메일'} 가입{i.utm && Object.values(i.utm).some(Boolean) ? ` · 유입 ${Object.entries(i.utm).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join(' ')}` : ''} · {fmtDateTime(t.created_at)}</div>
             {t.signup_status === 'rejected' && <div className="mt-0.5 text-xs text-ink-3">거절 사유: {t.signup_reason}{t.signup_decided_by_name ? ` (${t.signup_decided_by_name})` : ''}</div>}
@@ -261,10 +261,10 @@ function Signups() {
           <tbody>
             {data.tenants.map((t: any) => (
               <tr key={t.id} className={cx('border-t border-line', t.status !== 'active' && 'bg-slate-50 text-ink-3')}>
-                <td className={cell}><div className="font-medium">{t.name}</div><div className="text-[11px] text-ink-3">{t.kind === 'personal' ? '개인' : '팀'} · {t.id}</div></td>
-                <td className={cell}>{t.owner_email}{t.signup_pending && <span className="ml-1 text-[11px] text-amber-700">메일 미확인</span>}</td>
+                <td className={cell}><div className="font-medium">{t.name}</div><div className="text-[12px] text-ink-3">{t.kind === 'personal' ? '개인' : '팀'} · {t.id}</div></td>
+                <td className={cell}>{t.owner_email}{t.signup_pending && <span className="ml-1 text-[12px] text-amber-700">메일 미확인</span>}</td>
                 <td className={cell}>{t.users}명 · 업무 {t.tasks}</td>
-                <td className={cell}><div>{fmtDateTime(t.created_at)}</div><div className="text-[11px] text-ink-3">{t.created_ip}</div></td>
+                <td className={cell}><div>{fmtDateTime(t.created_at)}</div><div className="text-[12px] text-ink-3">{t.created_ip}</div></td>
                 <td className={cell} data-testid={`trial-${t.id}`}>
                   <div className="text-xs">{t.signup_status === 'rejected' ? <span className="text-ink-3" data-testid="trial-rejected">거절(체험 없음)</span> : t.sub_status === 'trial' ? (t.trial_ends_at ? `체험 ~${String(t.trial_ends_at).slice(0, 10)}` : '승인 대기(체험 전)') : t.sub_status === 'expired' ? '체험 끝(읽기 전용)' : t.plan_code ?? '-'}{t.chosen_plan && <span className="ml-1 text-brand-700">신청: {t.chosen_plan}</span>}</div>
                   {/* 로컬 11/21: 거절된 신청은 체험 단추 없음 — 다시 열려면 위 '가입 신청'의 [다시 승인] */}
@@ -359,7 +359,7 @@ function InquiryLink() {
                     {!list.length && <span className="text-ink-3">{scope ? `공통 설정 따름(${commonPeople(t)})` : '대표'}</span>}
                     {list.map((id, k) => (
                       <span key={id} className={cx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5', k === 0 ? 'border-brand-300 bg-brand-50' : 'border-line bg-white')}>
-                        {k === 0 && <span className="text-[10px] text-brand-700">주</span>}{uname(id)}
+                        {k === 0 && <span className="text-[12px] text-brand-700">주</span>}{uname(id)}
                         {k > 0 && <button type="button" className="text-ink-3" aria-label={`${uname(id)} 주 담당으로`} title="주 담당으로" onClick={() => setList(t, [id, ...list.filter((x) => x !== id)])}>↑</button>}
                         <button type="button" className="text-ink-3" aria-label={`${uname(id)} 빼기`} onClick={() => setList(t, list.filter((x) => x !== id))}><X className="size-3" /></button>
                       </span>
@@ -416,7 +416,7 @@ function TodayCards({ go }: { go: (k: TabKey) => void }) {
           <button key={c.label} type="button" onClick={() => go(c.k)} className={cx('rounded-card border p-3 text-left shadow-card transition hover:border-accent-300', c.warn ? 'border-amber-300 bg-amber-50' : 'border-line bg-white')} data-testid={`today-${c.k}`}>
             <div className="text-xs text-ink-2">{c.label}</div>
             <div className="mt-0.5 text-xl font-bold tabular-nums">{c.value}</div>
-            <div className="text-[11px] text-ink-3">{c.sub}</div>
+            <div className="text-[12px] text-ink-3">{c.sub}</div>
           </button>
         ))}
       </div>

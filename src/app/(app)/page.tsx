@@ -118,7 +118,7 @@ function Cell({ k, label, value, sub, href, tone, className, style }: CellProps 
       className={cx('min-w-0 rounded-input border border-line bg-white px-3 py-2.5 hover:border-slate-300 hover:bg-slate-50', className)}>
       <span className="block truncate text-xs text-ink-2">{label}</span>
       <span className={cx('block text-2xl font-bold tabular-nums leading-tight', tone === 'red' ? 'text-red-600' : tone === 'amber' ? 'text-amber-700' : 'text-ink')}>{value}</span>
-      {sub && <span className="block truncate text-[11px] text-ink-3">{sub}</span>}
+      {sub && <span className="block truncate text-[12px] text-ink-3">{sub}</span>}
     </Link>
   );
 }
@@ -156,8 +156,8 @@ function ListRow({ r, colors, today }: { r: WeekItem & { day: string }; colors: 
       <span className={cx('w-[3.25rem] shrink-0 text-xs tabular-nums', r.day === today || r.kind === 'overdue' ? 'font-semibold text-ink' : 'text-ink-2', !dayLabel && !r.time && 'max-sm:hidden')}>{dayLabel}{dayLabel && r.time ? <span className="block font-normal text-ink-2">{r.time}</span> : !dayLabel ? r.time : ''}</span>
       {isTask ? <span className="h-3.5 w-1 shrink-0 rounded-full" style={{ background: dot }} aria-hidden data-week-bar /> : <span className="size-2.5 shrink-0 rounded-full" style={{ background: dot }} aria-hidden />}
       <Link prefetch={false} href={r.href} className="min-w-0 flex-1 truncate font-medium hover:underline">{r.title}</Link>
-      {sm ? <span className="shrink-0 rounded px-1.5 text-[10px] font-medium" style={{ background: sm.soft, color: sm.color }}>{sm.short}</span>
-        : <span className={cx('shrink-0 rounded px-1.5 text-[10px] font-medium', r.kind === 'overdue' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-ink-2')}>{r.tag}</span>}
+      {sm ? <span className="shrink-0 rounded px-1.5 text-[12px] font-medium" style={{ background: sm.soft, color: sm.color }}>{sm.short}</span>
+        : <span className={cx('shrink-0 rounded px-1.5 text-[12px] font-medium', r.kind === 'overdue' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-ink-2')}>{r.tag}</span>}
     </li>
   );
 }
@@ -295,7 +295,7 @@ export default function Dashboard() {
           {/* 대표 11/26: 휴대폰·태블릿(lg 미만)은 카드 하나 안의 목록 줄(빈 자리 없음) · 데스크톱은 한 줄 칸(최대 4칸, 고르게) */}
           <ul className="divide-y divide-line rounded-input border border-line bg-white lg:hidden" data-testid="home-company-list">
             {companyCells.map((x) => <li key={x.k}><Link prefetch={false} href={x.href} className="flex min-w-0 items-center gap-3 px-3 py-2.5 hover:bg-slate-50" data-testid={`home-company-row-${x.k}`}>
-              <span className="min-w-0 flex-1"><span className="block truncate text-sm text-ink">{x.label}</span>{x.sub && <span className="block truncate text-[11px] text-ink-3">{x.sub}</span>}</span>
+              <span className="min-w-0 flex-1"><span className="block truncate text-sm text-ink">{x.label}</span>{x.sub && <span className="block truncate text-[12px] text-ink-3">{x.sub}</span>}</span>
               <span className={cx('shrink-0 text-lg font-bold tabular-nums', x.tone === 'red' ? 'text-red-600' : x.tone === 'amber' ? 'text-amber-700' : 'text-ink')}>{x.value}</span></Link></li>)}
           </ul>
           <BalancedCells cells={companyCells} mobileMax={2} deskMax={4} testid="home-company-grid" className="hidden lg:flex" />
@@ -335,9 +335,9 @@ export default function Dashboard() {
             {!data ? <div className="skeleton h-10 rounded" /> : data.notices.length ? (
               <ul className="divide-y divide-line text-sm">{data.notices.map((n) => (
                 <li key={n.id}><Link prefetch={false} href={`/notices/${n.id}`} className="flex items-center gap-1.5 py-1.5 hover:underline">
-                  {n.important && <span className="shrink-0 rounded bg-red-50 px-1.5 text-[11px] font-semibold text-red-700">중요</span>}
+                  {n.important && <span className="shrink-0 rounded bg-red-50 px-1.5 text-[12px] font-semibold text-red-700">중요</span>}
                   <span className={cx('min-w-0 flex-1 truncate', !n.read && 'font-semibold')}>{n.title}</span>
-                  {!n.read && <span className="shrink-0 text-[11px] text-accent-600">새 공지</span>}</Link></li>))}</ul>
+                  {!n.read && <span className="shrink-0 text-[12px] text-accent-600">새 공지</span>}</Link></li>))}</ul>
             ) : <p className="py-1.5 text-sm text-ink-3">공지가 없습니다.</p>}
           </section>
         </div>

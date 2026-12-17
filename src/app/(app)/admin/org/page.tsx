@@ -24,11 +24,11 @@ export default function Org() {
   if (loading && !data) return <Loading />;
   const units = data!.units;
   const render = (parent: string | null, depth: number): any[] => units.filter((u) => u.parent_id === parent).flatMap((u) => [
-    <li key={u.id} className={cx('flex items-center gap-2 py-1.5 text-sm', !u.active && 'text-slate-400')} style={{ paddingLeft: depth * 20 }}>
+    <li key={u.id} className={cx('flex items-center gap-2 py-1.5 text-sm', !u.active && 'text-slate-500')} style={{ paddingLeft: depth * 20 }}>
       <span className="rounded bg-slate-100 px-1.5 text-xs">{T.unit[u.type as UnitType]}</span>
       <span className="font-medium">{u.name}</span>
       {u.brand_id && <span className="text-xs text-slate-500">{dir.brands.find((b) => b.id === u.brand_id)?.name}</span>}
-      <span className="text-xs text-slate-400">구성원 {u.member_count}</span>
+      <span className="text-xs text-slate-500">구성원 {u.member_count}</span>
       {!u.active && <span className="text-xs">(비활성)</span>}
       {u.is_demo && <span className="rounded bg-amber-100 px-1.5 text-xs font-medium text-amber-800">앱 심사용 격리</span>}
       <span className="flex-1" />

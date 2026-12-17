@@ -58,7 +58,7 @@ export default function SignPage({ params }: { params: Promise<{ token: string }
               </Field>
               {err && <p className="text-sm text-red-600" role="alert" data-testid="sign-error">{err}</p>}
               <Button type="submit" disabled={busy || code.length < 6} className="w-full" data-testid="sign-open">{busy ? <Loader2 className="animate-spin" /> : <ShieldCheck />}계약서 열기</Button>
-              <p className="text-[11px] text-ink-3">열람·서명 시각과 접속 IP·기기 정보가 감사 추적으로 기록됩니다. 본인만 열어 주세요.</p>
+              <p className="text-[12px] text-ink-3">열람·서명 시각과 접속 IP·기기 정보가 감사 추적으로 기록됩니다. 본인만 열어 주세요.</p>
             </>
           )}
         </form>
@@ -107,7 +107,7 @@ export default function SignPage({ params }: { params: Promise<{ token: string }
           )}
         </div>
       )}
-      <p className="mt-8 text-[11px] text-ink-3">워크인 전자계약 · 서명 기록은 전자서명법에 따른 전자서명으로 보관됩니다.</p>
+      <p className="mt-8 text-[12px] text-ink-3">워크인 전자계약 · 서명 기록은 전자서명법에 따른 전자서명으로 보관됩니다.</p>
     </main>
   );
 }
@@ -142,7 +142,7 @@ function PdfSignDoc({ token, code, doc, canSign, onSigned }: { token: string; co
             const c = SIGNER_COLORS[f.signer % 6], act = canSign && f.mine;
             return (
               <button key={f.id} type="button" data-field={f.id} disabled={!act} onClick={() => setCur(f.id)} data-testid={f.mine ? 'sign-field-mine' : 'sign-field'}
-                className={cx('absolute flex items-center justify-center overflow-hidden whitespace-nowrap rounded-sm px-0.5 text-[11px] leading-tight', act ? 'cursor-pointer' : 'cursor-default', cur === f.id && 'ring-2 ring-offset-1')}
+                className={cx('absolute flex items-center justify-center overflow-hidden whitespace-nowrap rounded-sm px-0.5 text-[12px] leading-tight', act ? 'cursor-pointer' : 'cursor-default', cur === f.id && 'ring-2 ring-offset-1')}
                 style={{ left: `${f.x * 100}%`, top: `${f.y * 100}%`, width: `${f.w * 100}%`, height: `${f.h * 100}%`, border: `${f.mine ? 2 : 1}px ${f.mine ? 'solid' : 'dashed'} ${c}`, background: act ? `${c}1f` : 'transparent', color: f.mine ? '#111' : c }}>
                 {f.mine && canSign && (f.type === 'sign' || f.type === 'stamp') && sig ? <img src={sig.png} alt="" className="max-h-full max-w-full object-contain" />
                   : f.type === 'text' ? (f.mine && canSign ? vals[f.id] : f.value) || (f.mine && canSign ? <span style={{ color: c }}>{f.label || '입력'}{f.required ? ' *' : ''}</span> : '')

@@ -954,7 +954,7 @@ function MiniMonth({ anchor, holidays, onPick }: { anchor: string; holidays: Map
         </span>
       </div>
       <div className="grid grid-cols-7 text-center text-[11px]">
-        {'일월화수목금토'.split('').map((d, i) => <span key={d} className={cx('py-0.5 font-medium text-ink-3', i === 0 && 'text-red-400')}>{d}</span>)}
+        {'일월화수목금토'.split('').map((d, i) => <span key={d} className={cx('py-0.5 font-medium text-ink-3', i === 0 && 'text-red-600')}>{d}</span>)}
         {cells.map((d) => {
           const inMonth = d.slice(0, 7) === month;
           const sun = new Date(d + 'T00:00:00Z').getUTCDay() === 0;
@@ -1369,7 +1369,7 @@ function EventEditor({ id, occurrenceStart, draft, calendars, onClose, onSaved, 
               <Plus className="size-4" />업무 리스트에도 추가</button>
           ) : null}
           {(!d?.event?.recurring_event_id) && <div><div className="mb-1 text-xs font-medium text-slate-600">반복</div><RecurSelect value={f.rrule} onChange={set('rrule')} anchorDate={f.date} /></div>}
-          <div><div className="mb-1 text-xs font-medium text-slate-600">알림 {isRecurring && <span className="font-normal text-slate-400">(반복 일정 전체에 적용)</span>}</div><ReminderEditor value={f.reminders} onChange={set('reminders')} alarm={f.alarm ?? null} onAlarm={set('alarm')} /></div>
+          <div><div className="mb-1 text-xs font-medium text-slate-600">알림 {isRecurring && <span className="font-normal text-slate-500">(반복 일정 전체에 적용)</span>}</div><ReminderEditor value={f.reminders} onChange={set('reminders')} alarm={f.alarm ?? null} onAlarm={set('alarm')} /></div>
           <div><div className="mb-1 text-xs font-medium text-slate-600">참석자</div><MultiUserSelect value={f.attendeeIds} onChange={set('attendeeIds')} /></div>
           {conf.length > 0 && (
             <div className="rounded bg-amber-50 p-2 text-xs text-amber-900" role="alert" data-testid="conflicts">

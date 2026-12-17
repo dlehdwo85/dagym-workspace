@@ -51,12 +51,12 @@ export function OpsHistory() {
           <li key={k.key}><button type="button" onClick={() => { setKey(k.key); setOffset(0); }} data-testid="ops-key"
             className={cx('w-full rounded-card border bg-white p-3 text-left shadow-card hover:border-brand-300', key === k.key ? 'border-brand-500' : 'border-line')}>
             <span className="flex items-baseline gap-2"><b className="text-sm">{KEY_INFO[k.key]?.[0] ?? k.key}</b><span className="text-xs text-ink-2">{k.count.toLocaleString('ko-KR')}건</span></span>
-            <span className="mt-0.5 block text-[11px] text-ink-3">→ {KEY_INFO[k.key]?.[1] ?? '자리 미정'}</span></button></li>))}</ul>
+            <span className="mt-0.5 block text-[12px] text-ink-3">→ {KEY_INFO[k.key]?.[1] ?? '자리 미정'}</span></button></li>))}</ul>
       )}
       {cur && (
         <section className="rounded-card border border-line bg-white p-3 shadow-card" data-testid="ops-detail">
           <h2 className="text-sm font-semibold">{KEY_INFO[cur.key]?.[0] ?? cur.key} <span className="font-normal text-ink-3">({cur.key})</span></h2>
-          <p className="mt-1 text-[11px] text-ink-3" data-testid="ops-fields">칸: {cur.fields.map((f) => `${f.name}(${f.filled}/${cur.count})`).join(' · ') || '없음(값만 있는 목록)'}</p>
+          <p className="mt-1 text-[12px] text-ink-3" data-testid="ops-fields">칸: {cur.fields.map((f) => `${f.name}(${f.filled}/${cur.count})`).join(' · ') || '없음(값만 있는 목록)'}</p>
           {!items.data ? <Skeleton rows={4} /> : (
             <div className="mt-2 overflow-x-auto"><table className="w-full text-xs">
               <thead><tr className="border-b border-line text-left text-ink-3"><th className="py-1 pr-2">#</th>{cols.length ? cols.map((c) => <th key={c} className="py-1 pr-2">{c}</th>) : <th className="py-1">값</th>}</tr></thead>
@@ -125,7 +125,7 @@ function ConvertPanel() {
           {/* 로컬 10/19: 남는 미매칭 목록 전체 — 마케팅에 다시 물을 수 있게 복사 가능한 글로 */}
           {r.assets && (r.assets.missingCount > 0 || !!r.assets.dailyNoFiles?.length) && (
             <details className="text-amber-900" data-testid="ops-convert-missing"><summary className="cursor-pointer">미매칭 목록 보기(자산 {r.assets.missingCount} · 그림 없는 일일 항목 {r.assets.dailyNoFiles?.length ?? 0})</summary>
-              <textarea readOnly className="mt-1 h-32 w-full rounded border border-line p-1 font-mono text-[11px]" value={[...(r.assets.missing.length ? ['# 자산 id', ...r.assets.missing] : []), ...(r.assets.dailyNoFiles?.length ? ['# 일일 항목', ...r.assets.dailyNoFiles] : [])].join('\n')} aria-label="미매칭 목록" /></details>)}
+              <textarea readOnly className="mt-1 h-32 w-full rounded border border-line p-1 font-mono text-[12px]" value={[...(r.assets.missing.length ? ['# 자산 id', ...r.assets.missing] : []), ...(r.assets.dailyNoFiles?.length ? ['# 일일 항목', ...r.assets.dailyNoFiles] : [])].join('\n')} aria-label="미매칭 목록" /></details>)}
           <p className="font-medium">상태 매핑(원본 값 → 워크인)</p>
           <ul className="grid gap-x-4 sm:grid-cols-2">{Object.entries(r.mapping).map(([k, n]) => <li key={k}>{k.replace(/→ (\w+)$/, (_m, x) => `→ ${ST[x] ?? x}`)} · {n}건</li>)}</ul>
           <p>채널: {Object.entries(r.channels).map(([k, n]) => `${k} ${n}`).join(' · ')}</p>

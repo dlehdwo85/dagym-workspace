@@ -92,7 +92,7 @@ export default function ReportPage({ params }: { params: Promise<{ token: string
             )}
             {err && <p className="rounded-input bg-red-50 p-3 text-sm text-red-800" role="alert">{err}</p>}
             <Button type="submit" className="h-11 w-full" disabled={busy}>{busy ? <><Loader2 className="animate-spin" />보내는 중…</> : '신고 보내기'}</Button>
-            <p className="flex items-center justify-center gap-1 text-[11px] text-ink-3"><ShieldCheck className="size-3.5" />신고 내용은 이 현장 담당자만 봅니다</p>
+            <p className="flex items-center justify-center gap-1 text-[12px] text-ink-3"><ShieldCheck className="size-3.5" />신고 내용은 이 현장 담당자만 봅니다</p>
           </form>
         )}
       </div>

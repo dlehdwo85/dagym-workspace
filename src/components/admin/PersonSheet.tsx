@@ -37,7 +37,7 @@ export function SpaceChoiceSection({ enabled, canEdit, adminTarget, teams, choic
             <span className="font-medium">{SPACE_META[s].short}</span>
             <span className={cx('text-xs', eff ? 'text-emerald-700' : 'text-ink-3')}>{eff ? '씀' : '안 씀'}</span>
             <span className="order-last min-w-0 basis-full text-xs text-ink-2 sm:order-none sm:basis-auto" data-testid={`person-space-src-${s}`}>
-              {source === 'personal' ? <><span className="rounded bg-amber-50 px-1 text-[11px] font-medium text-amber-800">개인 지정</span> 팀 기본은 {team ? `켬(${names(from)})` : '끔'}</>
+              {source === 'personal' ? <><span className="rounded bg-amber-50 px-1 text-[12px] font-medium text-amber-800">개인 지정</span> 팀 기본은 {team ? `켬(${names(from)})` : '끔'}</>
                 : source === 'team' ? <>{names(from)}에서 받음</> : '받는 부서·팀 없음'}
             </span>
             {canEdit && <span className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -50,7 +50,7 @@ export function SpaceChoiceSection({ enabled, canEdit, adminTarget, teams, choic
           </li>
         );
       })}
-      <li className="text-[11px] text-ink-3">부서·팀을 바꾸면 그 팀의 기본 공간을 따라갑니다. 이 사람만 다르게 하려면 켜거나 끄세요(개인 지정). 바꾼 내용은 [저장]을 눌러야 반영됩니다.</li>
+      <li className="text-[12px] text-ink-3">부서·팀을 바꾸면 그 팀의 기본 공간을 따라갑니다. 이 사람만 다르게 하려면 켜거나 끄세요(개인 지정). 바꾼 내용은 [저장]을 눌러야 반영됩니다.</li>
     </ul>
   );
 }
@@ -95,7 +95,7 @@ export function AutoAssignSection({ userId, name, active }: { userId: string; na
       {mine.length ? <ul className="divide-y divide-line rounded-input border border-line">{mine.map((r) => (
         <li key={r.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2.5 py-1.5 text-sm" data-testid="person-rule" data-kind={r.kind} data-ref={r.ref}>
           <span className="min-w-0 flex-1 break-keep">{labelOf(r.kind, r.ref)}</span>
-          <span className={cx('rounded px-1.5 text-[11px] font-medium', r.primaryUserId === userId ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-ink-2')} data-testid="person-rule-as">{r.primaryUserId === userId ? `주 담당${r.backupName ? ` · 부 ${r.backupName}` : ''}` : `부 담당 · 주 ${r.primaryName}`}</span>
+          <span className={cx('rounded px-1.5 text-[12px] font-medium', r.primaryUserId === userId ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-ink-2')} data-testid="person-rule-as">{r.primaryUserId === userId ? `주 담당${r.backupName ? ` · 부 ${r.backupName}` : ''}` : `부 담당 · 주 ${r.primaryName}`}</span>
           <button type="button" className="text-xs text-ink-2 underline disabled:opacity-50" disabled={busy} onClick={() => drop(r)} data-testid="person-rule-drop">빼기</button>
         </li>))}</ul>
         : <p className="text-xs text-ink-3" data-testid="person-rules-empty">맡은 자동 업무가 없습니다.</p>}
@@ -109,7 +109,7 @@ export function AutoAssignSection({ userId, name, active }: { userId: string; na
           <Button size="sm" onClick={assign} disabled={busy || !slot} data-testid="person-rule-add">맡기기</Button>
         </div>
       ) : <p className="text-xs text-ink-3">사용 중인 사람만 자동 업무를 맡을 수 있습니다.</p>}
-      <p className="text-[11px] text-ink-3">여기서 바꾼 것은 바로 저장됩니다. 회사 전체 규칙은 [자동 담당] 탭에서 한눈에 봅니다. 주 담당이 연차·출장이면 부 담당에게 갑니다.</p>
+      <p className="text-[12px] text-ink-3">여기서 바꾼 것은 바로 저장됩니다. 회사 전체 규칙은 [자동 담당] 탭에서 한눈에 봅니다. 주 담당이 연차·출장이면 부 담당에게 갑니다.</p>
     </div>
   );
 }

@@ -174,10 +174,10 @@ function useSiteSort(people: TaskPerson[]) {
   return { sorted, el, hit, match: (p: TaskPerson, q: string) => !q || p.name.includes(q) || (p.title ?? '').includes(q) || (on && names(p).includes(q)) };
 }
 /** 고른 현장의 담당 표시(담당자 고르기 줄) */
-const SiteHit = () => <span className="shrink-0 rounded bg-brand-50 px-1 text-[10.5px] font-medium text-brand-700" data-testid="site-hit">현장 담당</span>;
+const SiteHit = () => <span className="shrink-0 rounded bg-brand-50 px-1 text-[12px] font-medium text-brand-700" data-testid="site-hit">현장 담당</span>;
 /** 대표 12/04: 내 사람 목록 밖의 본사 사람(업무 요청 전용)에 붙는 작은 표시 — 이 사람의 다른 업무·일정은 보이지 않는다 */
 export function HqTag({ p }: { p: TaskPerson }) {
-  return p.ask ? <span className="shrink-0 rounded bg-slate-100 px-1 text-[10.5px] font-medium text-ink-2" data-testid="hq-tag" title="본사 직원 — 업무를 요청할 수 있어요(이 사람의 다른 업무는 보이지 않습니다)">본사</span> : null;
+  return p.ask ? <span className="shrink-0 rounded bg-slate-100 px-1 text-[12px] font-medium text-ink-2" data-testid="hq-tag" title="본사 직원 — 업무를 요청할 수 있어요(이 사람의 다른 업무는 보이지 않습니다)">본사</span> : null;
 }
 /** 담당자 칩: 아바타를 누르면 사람 선택. role="요청자"면 요청자(업무를 부여한 사람) 선택 — 이름이 함께 보이는 작은 칩 */
 export function AssigneePicker({ value, name, onChange, size = 24, role = '담당자', withName, textOnly }: { value: string | null | undefined; name?: string | null; onChange: (id: string | null) => void; size?: number; role?: '담당자' | '요청자'; withName?: boolean; textOnly?: boolean }) {
@@ -237,7 +237,7 @@ export function MultiAssigneePicker({ values, onChange, mode = 'together', onMod
         <Avatar id={values[0] ?? null} name={names[0] ?? null} size={20} /><span className="truncate">{label}{values.length === 1 && all.find((u) => u.id === values[0])?.title && <span className="hidden text-ink-3 sm:inline"> · {all.find((u) => u.id === values[0])!.title}</span>}</span>
       </button>
       <Popover open={open} onClose={() => setOpen(false)} anchor={ref} title="담당자 선택 (여러 명 가능)">
-        <p className="px-2 pb-1 text-[11px] text-ink-3">여러 명 선택 — 처음 고른 사람이 주 담당{onMode ? ', 기본은 한 업무를 함께 담당' : ''}</p>
+        <p className="px-2 pb-1 text-[12px] text-ink-3">여러 명 선택 — 처음 고른 사람이 주 담당{onMode ? ', 기본은 한 업무를 함께 담당' : ''}</p>
         {onMode && values.length > 1 && <div className="mb-1 flex flex-wrap gap-2 px-2 text-xs" role="radiogroup" aria-label="여러 명 방식">
           <label className="flex items-center gap-1"><input type="radio" name="inlineMultiMode" checked={mode === 'together'} onChange={() => onMode('together')} data-testid="inline-multi-together" />함께 담당(1건)</label>
           <label className="flex items-center gap-1"><input type="radio" name="inlineMultiMode" checked={mode === 'each'} onChange={() => onMode('each')} data-testid="inline-multi-each" />각자 1건씩</label></div>}
@@ -274,7 +274,7 @@ function CollabPeople({ values, onChange, nudge }: { values: string[]; onChange:
     <div className="px-3 pb-2 pl-12" data-testid="collab-people">
       <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-xs font-semibold text-ink">함께 맡을 사람</span>
-        <span className={cx('text-[11px]', values.length < 2 ? 'text-violet-700' : 'text-ink-3')} data-testid="collab-people-count">{values.length}명 선택 · 2명 이상, 처음 고른 사람이 주 담당</span>
+        <span className={cx('text-[12px]', values.length < 2 ? 'text-violet-700' : 'text-ink-3')} data-testid="collab-people-count">{values.length}명 선택 · 2명 이상, 처음 고른 사람이 주 담당</span>
         {people.length > 8 && <input className="h-7 w-32 rounded-input border border-line px-2 text-xs" placeholder="이름·직책 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="함께 맡을 사람 검색" />}
         {ss.el && <span className="w-44 [&>select]:mb-0 [&>select]:h-7 [&>select]:text-xs">{ss.el}</span>}
       </div>
@@ -342,7 +342,7 @@ export function BellChip({ value, onChange, label = '미리 알림' }: { value: 
         <Bell className="size-3.5" />{cur.length ? `알림 ${cur.map(remindLabel).join('·')}` : '알림 기본'}
       </button>
       <Popover open={open} onClose={() => setOpen(false)} anchor={ref} title="미리 알림">
-        <p className="px-2.5 py-1 text-[11px] text-ink-3">최대 3개 — 안 고르면 각자 기본 알림</p>
+        <p className="px-2.5 py-1 text-[12px] text-ink-3">최대 3개 — 안 고르면 각자 기본 알림</p>
         {REMIND_OPTS.map(([m, l]) => { const on = cur.includes(m); return (
           <button key={m} type="button" disabled={!on && cur.length >= 3} onClick={() => { const n = on ? cur.filter((x) => x !== m) : [...cur, m].sort((a, b) => a - b); onChange(n.length ? n : null); }}
             className="flex w-full items-center justify-between rounded-input px-2.5 py-1.5 text-left text-sm hover:bg-slate-50 disabled:opacity-40" aria-pressed={on}>
@@ -478,7 +478,7 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
   return (
     <form onSubmit={(e) => { e.preventDefault(); submit(); }} className={cx('border-b border-line last:border-b-0 focus-within:bg-accent-50/40', muted ? 'bg-transparent' : 'bg-white')} data-testid="inline-add" data-collab={collab ? '1' : undefined}>
       <div className="flex min-h-[44px] items-center gap-2 px-3 py-1.5 sm:gap-3">
-        <span className="flex size-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-dashed border-slate-300 text-slate-400"><Plus className="size-3.5" /></span>
+        <span className="flex size-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-dashed border-slate-300 text-slate-500"><Plus className="size-3.5" /></span>
         {/* 휴대폰 키보드의 "완료/이동" 은 form 제출로 확실히 저장 (Enter 가 keyCode 229 로 오는 키보드 대비) */}
         <input ref={input} autoFocus={autoFocus} value={title} onChange={(e) => { setTitle(e.target.value); if (err) setErr(null); }} placeholder={placeholder} aria-label="업무 추가 제목" maxLength={200}
           enterKeyHint="done" autoComplete="off"
@@ -500,8 +500,8 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
         <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2 pl-12" data-testid="inline-chips">
           {/* 대표(10/16): 요청자 = 로그인한 사람 고정 — 만들 때 고르는 칸 없음(바꾸려면 업무 상세에서) */}
           <DuePicker value={due} onChange={back(setDue)} label="새 업무 마감일" time={dueTime} onTime={setDueTime} emptyText="마감 없음" />
-          {!collab && <span className="inline-flex items-center gap-1"><span className="text-[11px] text-ink-3">담당</span><MultiAssigneePicker values={assignees} onChange={setAssignees} mode={multiMode} onMode={setMultiMode} /></span>}
-          {needMore && !!title.trim() && <span className="text-[11px] text-violet-700" data-testid="inline-collab-hint">함께 맡을 사람을 2명 이상 고르세요</span>}
+          {!collab && <span className="inline-flex items-center gap-1"><span className="text-[12px] text-ink-3">담당</span><MultiAssigneePicker values={assignees} onChange={setAssignees} mode={multiMode} onMode={setMultiMode} /></span>}
+          {needMore && !!title.trim() && <span className="text-[12px] text-violet-700" data-testid="inline-collab-hint">함께 맡을 사람을 2명 이상 고르세요</span>}
           <RepeatChip value={rrule} anchorDate={due} onChange={back(setRrule)} />
           <BellChip value={remind} onChange={setRemind} />
           <PriorityPicker value={priority} onChange={back(setPriority)} />

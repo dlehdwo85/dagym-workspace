@@ -44,7 +44,7 @@ export function PlatformAudit() {
                       <td className="whitespace-nowrap p-2">{l.tenant ? company(l) : <span className="text-ink-3">{company(l)}</span>}</td>
                       <td className="whitespace-nowrap p-2">{l.actor_name ?? '-'}</td>
                       <td className="whitespace-nowrap p-2">{l.action}</td>
-                      <td className="max-w-xs truncate p-2 font-mono text-[11px] text-ink-3" title={JSON.stringify(l.detail)}>{JSON.stringify(l.detail)}</td>
+                      <td className="max-w-xs truncate p-2 font-mono text-[12px] text-ink-3" title={JSON.stringify(l.detail)}>{JSON.stringify(l.detail)}</td>
                       <td className="whitespace-nowrap p-2">{l.ip ?? ''}</td>
                     </tr>
                   ))}

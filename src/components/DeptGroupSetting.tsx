@@ -24,7 +24,7 @@ export function DeptGroupSetting({ onChanged }: { onChanged: () => void }) {
       <div className="flex flex-wrap items-start gap-2">
         <Layers className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold">부서는 묶음만 <span className={cx('ml-1 rounded px-1.5 py-0.5 text-[11px] font-medium', on ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-ink-2')} data-testid="dept-group-state">{on ? '켜짐' : '꺼짐'}</span></p>
+          <p className="text-sm font-semibold">부서는 묶음만 <span className={cx('ml-1 rounded px-1.5 py-0.5 text-[12px] font-medium', on ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-ink-2')} data-testid="dept-group-state">{on ? '켜짐' : '꺼짐'}</span></p>
           <p className="mt-0.5 text-xs text-ink-2">켜면 아래에 팀이 있는 부서는 팀을 묶는 데만 씁니다. 그 부서에는 부서장만 두고, 업무는 팀에 배정합니다. 업무의 부서·팀 고르기에서도 그 부서가 빠집니다. 아래에 팀이 없는 부서와 본사는 그대로입니다.</p>
         </div>
         {pv.data && (on
@@ -72,7 +72,7 @@ function PreviewModal({ onClose, onDone }: { onClose: () => void; onDone: () => 
               {!u.members.length && !(u.tasks.open + u.tasks.done) && <p className="mt-1 text-xs text-ink-3">옮길 것 없음</p>}
               {!!u.members.length && <ul className="mt-2 space-y-1.5">{u.members.map((m) => (
                 <li key={m.userId} className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 flex-1">{m.name}{m.primary && <span className="ml-1 text-[11px] text-ink-3">주 소속</span>}{m.alreadyInChild && <span className="ml-1 text-[11px] text-ink-3">이미 아래 팀에도 있음</span>}</span>
+                  <span className="min-w-0 flex-1">{m.name}{m.primary && <span className="ml-1 text-[12px] text-ink-3">주 소속</span>}{m.alreadyInChild && <span className="ml-1 text-[12px] text-ink-3">이미 아래 팀에도 있음</span>}</span>
                   <span className="text-xs text-ink-3" aria-hidden>→ 옮길 팀</span>
                   <select className={cx(inputCls, 'h-9 py-1 text-sm sm:!w-48')} value={mv[`${u.id}:${m.userId}`] ?? ''} onChange={(e) => setMv((x) => ({ ...x, [`${u.id}:${m.userId}`]: e.target.value }))} aria-label={`${m.name} 옮길 팀`} data-testid="dept-group-member-select" data-user={m.name}>
                     {u.children.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}

@@ -23,7 +23,7 @@ export function FoundFiles({ files, onAttach }: { files?: FoundFile[]; onAttach:
     <ul className="mt-1.5 space-y-1" data-testid="ai-found-files">{files.map((f) => (
       <li key={f.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-input border border-line bg-white px-2 py-1.5 text-xs" data-testid="ai-found-file">
         <FileText className="size-4 shrink-0 text-ink-3" aria-hidden />
-        <span className="min-w-0 flex-1"><b className="block truncate text-ink">{f.title}</b>{f.folder && <span className="block truncate text-[11px] text-ink-3">{f.folder}</span>}</span>
+        <span className="min-w-0 flex-1"><b className="block truncate text-ink">{f.title}</b>{f.folder && <span className="block truncate text-[12px] text-ink-3">{f.folder}</span>}</span>
         <span className="flex shrink-0 items-center gap-0.5">
           <Link href={`/library?${new URLSearchParams({ ...(f.folder ? { folder: f.folder } : {}), file: f.id })}`} className="rounded px-1.5 py-1 font-medium text-brand-700 hover:bg-slate-100">열기</Link>
           <a href={`/api/library/${f.id}/download`} className="rounded px-1.5 py-1 font-medium text-brand-700 hover:bg-slate-100">내려받기</a>
@@ -46,7 +46,7 @@ export function ReplyMeta({ m }: { m: ChatMsg }) {
   if (!t) return null;
   const sv = m.timing?.server;
   return (
-    <span className="mt-0.5 text-[10.5px] text-ink-3">
+    <span className="mt-0.5 text-[12px] text-ink-3">
       {t && <span data-testid="ai-timing" data-first-ms={m.timing?.firstMs ?? ''} data-done-ms={m.timing?.doneMs} data-chunks={m.timing?.chunks}
         title={`글자 조각 ${m.timing?.chunks}개${sv ? ` · 서버 기준 답 첫 글자 ${sv.answerMs !== null ? sec(sv.answerMs) : '-'} · 끝 ${sec(sv.totalMs)} · 조각 ${sv.chunks}개` : ''}`}>{t}</span>}
     </span>
@@ -192,7 +192,7 @@ export function ChatComposer({ value, onChange, onSend, onStop, busy, canSend, p
           ? <Button type="button" variant="secondary" onClick={onStop} aria-label="멈춤" title="답변 멈춤" data-testid="ai-stop"><Square className="fill-current" /></Button>
           : <Button type="button" onClick={onSend} disabled={!canSend} aria-label="보내기"><Send /></Button>}
       </div>
-      {!touch && <p className="mt-0.5 px-1 text-[10px] text-ink-3" data-testid="ai-enter-hint">Enter 보내기 · Shift+Enter 줄바꿈</p>}
+      {!touch && <p className="mt-0.5 px-1 text-[12px] text-ink-3" data-testid="ai-enter-hint">Enter 보내기 · Shift+Enter 줄바꿈</p>}
     </div>
   );
 }
@@ -201,7 +201,7 @@ export function ChatComposer({ value, onChange, onSend, onStop, busy, canSend, p
 export function MsgTools({ text, onEdit, onRegenerate, right }: { text: string; onEdit?: () => void; onRegenerate?: () => void; right?: boolean }) {
   const btn = 'inline-flex items-center gap-0.5 rounded px-1 py-0.5 hover:bg-slate-100 hover:text-ink';
   return (
-    <div className={cx('mt-0.5 flex gap-0.5 text-[11px] text-ink-3', right && 'justify-end')} data-testid="ai-msg-tools">
+    <div className={cx('mt-0.5 flex gap-0.5 text-[12px] text-ink-3', right && 'justify-end')} data-testid="ai-msg-tools">
       <button type="button" className={btn} onClick={() => { navigator.clipboard?.writeText(text).then(() => toast.ok('복사했습니다'), () => toast.error('복사하지 못했습니다')); }} aria-label="복사"><Copy className="size-3" />복사</button>
       {onEdit && <button type="button" className={btn} onClick={onEdit} aria-label="수정" data-testid="ai-edit-last"><Pencil className="size-3" />수정</button>}
       {onRegenerate && <button type="button" className={btn} onClick={onRegenerate} aria-label="다시 답하기" data-testid="ai-regenerate"><RotateCw className="size-3" />다시 답하기</button>}

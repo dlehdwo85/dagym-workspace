@@ -29,7 +29,7 @@ function RateBar({ r }: { r: NonNullable<PriceRef['rate']> }) {
         <div className="absolute inset-y-0 rounded-full bg-blue-200" style={{ left: at(r.q25), right: `calc(100% - ${at(r.q75)})` }} />
         <div className="absolute inset-y-[-2px] w-0.5 rounded bg-blue-700" style={{ left: at(r.q50) }} />
       </div>
-      <div className="mt-0.5 flex justify-between text-[11px] tabular-nums text-ink-3"><span>{fmtRate(r.min)}%</span><span>{fmtRate(r.max)}%</span></div>
+      <div className="mt-0.5 flex justify-between text-[12px] tabular-nums text-ink-3"><span>{fmtRate(r.min)}%</span><span>{fmtRate(r.max)}%</span></div>
     </div>);
 }
 
@@ -57,7 +57,7 @@ export function BidPriceBox({ id }: { id: string }) {
               {x.url ? <a href={x.url} target="_blank" rel="noopener noreferrer" className="underline">{x.title ?? x.bidNo}</a> : (x.title ?? x.bidNo)}
               <span className="text-ink-3"> · {[x.agency, x.opened, x.rate != null && `낙찰률 ${fmtRate(x.rate)}%`, x.bidders != null && `참가 ${fmtCount(x.bidders)}곳`].filter(Boolean).join(' · ')}</span></li>)}</ul></div>}
         </>}
-        <p className="text-[11px] text-ink-3">{data?.note}</p>
+        <p className="text-[12px] text-ink-3">{data?.note}</p>
       </div>
     </details>);
 }

@@ -66,7 +66,7 @@ export function CommandPalette({ open, onClose, onQuickAdd }: { open: boolean; o
             const head = it.group !== lastGroup ? (lastGroup = it.group) : null;
             return (
               <li key={it.key}>
-                {head && <div className="px-4 pb-1 pt-2 text-[11px] font-semibold text-slate-400">{head}</div>}
+                {head && <div className="px-4 pb-1 pt-2 text-[12px] font-semibold text-slate-500">{head}</div>}
                 <button onMouseEnter={() => setSel(i)} onClick={() => go(it)} className={cx('flex w-full items-center gap-2 px-4 py-2 text-left text-sm', i === sel && 'bg-brand-50')}>
                   <span className="min-w-0 flex-1"><span className="block truncate">{it.label}</span>{it.sub && <span className="block truncate text-xs text-slate-500">{it.sub}</span>}</span>
                   {it.badge}
@@ -76,7 +76,7 @@ export function CommandPalette({ open, onClose, onQuickAdd }: { open: boolean; o
           })}
           {res && !res.tasks.length && !res.projects.length && !res.events.length && !res.people.length && <li className="px-4 py-3 text-sm text-slate-500">검색 결과가 없습니다 (볼 수 있는 범위 안에서만 찾습니다)</li>}
         </ul>
-        <div className="border-t px-4 py-1.5 text-[11px] text-slate-400">↑↓ 이동 · Enter 열기 · Esc 닫기</div>
+        <div className="border-t px-4 py-1.5 text-[12px] text-slate-500">↑↓ 이동 · Enter 열기 · Esc 닫기</div>
       </div>
     </div>
   );

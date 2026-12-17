@@ -44,7 +44,7 @@ export default function QuotePage() {
           <h1 className="truncate text-base font-semibold" data-testid="quote-title">{q.to_name} 귀하 · {q.quote_no}</h1>
           <p className="truncate text-xs text-ink-3">{q.company_name} · 합계 <b className="text-ink">{won(q.total)}원</b>(VAT 포함) · 유효 {q.valid_until} · {q.created_by_name} {fmtDateTime(q.created_at)}{q.task_id && <> · <Link href={`/tasks/${q.task_id}`} className="underline">업무: {q.task_title}</Link></>}</p>
         </div>
-        <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', q.status === 'sent' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-ink-2')} data-testid="quote-status">{q.status === 'sent' ? `보냄 · ${VIA[q.sent_via ?? ''] ?? q.sent_via}${q.sent_to ? ` → ${q.sent_to}` : ''} · ${fmtDateTime(q.sent_at!)}` : '초안(아직 안 보냄)'}</span>
+        <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-semibold', q.status === 'sent' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-ink-2')} data-testid="quote-status">{q.status === 'sent' ? `보냄 · ${VIA[q.sent_via ?? ''] ?? q.sent_via}${q.sent_to ? ` → ${q.sent_to}` : ''} · ${fmtDateTime(q.sent_at!)}` : '초안(아직 안 보냄)'}</span>
       </div>
       <div className="flex flex-wrap gap-1.5">
         <Button size="sm" variant="secondary" onClick={share} data-testid="quote-share"><Share2 />{typeof navigator !== 'undefined' && /WorkInApp/.test(navigator.userAgent) ? '공유(카카오톡·문자…)' : 'PDF 내려받기'}</Button>
@@ -106,7 +106,7 @@ function SmsModal({ q, sms, onClose, onSent }: { q: Q; sms: { body: string; to: 
         <Field label="받는 번호"><input className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder="010-0000-0000" aria-label="받는 번호" data-testid="quote-sms-to" /></Field>
         <Field label="내용" hint={sms.shareUrl ? '견적서 보기 링크(14일)가 들어 있습니다' : '업무에 연결되지 않아 링크 없이 보냅니다 — PDF 는 따로 전달'}><textarea className={cx(inputCls, 'min-h-28')} value={body} onChange={(e) => setBody(e.target.value)} aria-label="문자 내용" data-testid="quote-sms-body" /></Field>
         <SmsCardToggle c={card} testId="quote-sms-card" />
-        <p className="text-[11px] text-ink-3">내 휴대폰 번호로 발송됩니다. [보냈어요]를 눌러야 기록이 남습니다.</p>
+        <p className="text-[12px] text-ink-3">내 휴대폰 번호로 발송됩니다. [보냈어요]를 눌러야 기록이 남습니다.</p>
         {opened ? (
           <div className="space-y-2">
             {opened.qr && <div className="flex items-center gap-2 rounded bg-slate-50 p-2 text-xs text-ink-2"><img src={opened.qr} alt="문자 QR" className="size-24" /><span>휴대폰 카메라로 QR 을 찍으면 문자앱이 열립니다. 또는 <a href={opened.url} className="underline">문자앱 열기</a></span></div>}

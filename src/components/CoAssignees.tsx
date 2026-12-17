@@ -57,7 +57,7 @@ export function Assignees({ t, canEdit, onPatch, onAdded, extra }: { t: any; can
           data-testid="assignee-chip" data-user={p.id} data-done={multi && p.done ? '1' : undefined}>
           <Avatar id={p.id} name={p.name} size={18} badge={false} />{p.name}
           {multi && p.done ? <span className="inline-flex items-center font-semibold" title="내 몫 완료"><Check className="size-3" />완료</span>
-            : !p.acked && t.status !== 'done' && <span className="text-[10.5px] text-red-600">확인 전</span>}
+            : !p.acked && t.status !== 'done' && <span className="text-[12px] text-red-600">확인 전</span>}
           {canEdit && <button type="button" onClick={() => save(ids.filter((x) => x !== p.id), `${p.name}님을 담당에서 뺐습니다`)} className="rounded-full p-0.5 text-ink-3 hover:bg-slate-100 hover:text-ink"
             aria-label={`${p.name} 담당에서 빼기`} data-testid="assignee-remove"><X className="size-3" /></button>}
         </span>

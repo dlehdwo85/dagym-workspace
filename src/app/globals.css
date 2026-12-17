@@ -11,7 +11,7 @@
 :root[data-space="marketing"] main, :root[data-space="marketing"] [role="dialog"], :root[data-space="sales"] main, :root[data-space="sales"] [role="dialog"] { --brand-50: 241 245 250; --brand-100: 226 233 243; --brand-200: 199 211 228; --brand-300: 160 179 205; --brand-400: 107 133 170; --brand-500: 59 91 135; --brand-600: 31 58 95; --brand-700: 25 47 77; --brand-800: 20 37 61; --brand-900: 15 28 46; }
 :root {
   --canvas: #f7f8fa; --surface: #ffffff; --line: #e5e7eb;
-  --ink: #111827; --ink-2: #4b5563; --ink-3: #6b7280; /* 흰 바탕 대비 4.8:1 (WCAG AA) */
+  --ink: #111827; --ink-2: #4b5563; --ink-3: #636b78; /* 흰 바탕 5.4:1 · 연회색(slate-100) 바탕 4.9:1 (WCAG AA) — 12/18 가독성 */
 }
 /* ⑤ PWA 제목줄(Window Controls Overlay)이 보일 때: 본문·고정 머리줄을 그 높이만큼 내림 */
 :root[data-wco] body { padding-top: var(--wco-h, 0px); }

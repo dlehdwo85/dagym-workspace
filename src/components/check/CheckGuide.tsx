@@ -19,7 +19,7 @@ type Item = { id: string; title: string; category_id: string | null; category_na
   pass_criteria: string; blind_spots: string[]; fix_action: Fix; cycle: string | null; basis_note: string | null; share_staff: boolean; version: number; active: boolean; photos: number };
 type Photo = { id: string; fileName: string | null };
 type Shared = { id: string; title: string; category_name: string | null; method: string; pass_criteria: string; blind_spots: string[]; photos: Photo[] };
-const chip = 'rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-ink-2';
+const chip = 'rounded-full bg-slate-100 px-2 py-0.5 text-[12px] text-ink-2';
 const photoSrc = (id: string) => `/api/check/photos/${id}`;
 
 export function CheckHome() {
@@ -113,7 +113,7 @@ function Guide({ canEdit }: { canEdit: boolean }) {
                         <span className={chip}>{list.data!.methods[it.method] ?? it.method}</span>
                         {it.cycle && <span className={chip}>{list.data!.cycles[it.cycle] ?? it.cycle}</span>}
                         {it.photos > 0 && <span className={chip}><Camera className="mr-0.5 inline size-3" />{it.photos}</span>}
-                        {it.share_staff && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700">{C.sharedBadge}</span>}
+                        {it.share_staff && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[12px] font-medium text-brand-700">{C.sharedBadge}</span>}
                       </span>
                     </span>
                   </button>

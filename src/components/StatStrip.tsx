@@ -17,7 +17,7 @@ export function StatStrip({ items, cols = 4, testid, className, big }: { items: 
         const body = <>
           <div className="truncate text-xs text-ink-2">{s.label}</div>
           <div className={cx('mt-0.5 font-semibold tabular-nums', big ? 'text-xl' : 'text-lg', s.alert ? 'text-red-600' : 'text-ink')} style={!s.alert && s.color ? { color: s.color } : undefined}>{s.value}</div>
-          {s.sub ? <div className="truncate text-[11px] text-ink-3">{s.sub}</div> : null}
+          {s.sub ? <div className="truncate text-[12px] text-ink-3">{s.sub}</div> : null}
         </>;
         return s.href
           ? <Link key={s.label} href={s.href} className="min-w-0 bg-white px-3 py-2.5 hover:bg-slate-50 focus-visible:relative focus-visible:z-10" data-testid={s.testid}>{body}</Link>

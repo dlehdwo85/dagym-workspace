@@ -21,9 +21,9 @@ function PromptCheckBox({ c }: { c: PCheck }) {
   const cls = c.score >= 88 ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : c.score >= 63 ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-red-200 bg-red-50 text-red-800';
   return (
     <div className="mt-1.5 rounded-input border border-line bg-white p-2" data-testid="studio-prompt-check">
-      <div className="flex flex-wrap items-center gap-1.5"><span className={cx('rounded-full border px-2 py-0.5 text-[11px] font-semibold', cls)} data-testid="studio-prompt-score">프롬프트 검사 {c.score}점</span>
-        {c.fixed.length > 0 && <span className="text-[11px] text-ink-2" data-testid="studio-prompt-fixed">처음 {c.before}점 → 빠진 칸 {c.fixed.map((k) => ITEM_SHORT[k] ?? k).join('·')} {c.by === 'ai' ? 'AI 가 쓴 칸으로 보강' : '기본값으로 보강'}</span>}</div>
-      <ul className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px]">{c.items.map((i) => <li key={i.key} className={i.ok ? 'text-emerald-800' : 'text-red-700'} title={i.note ?? i.label} data-testid="studio-prompt-item" data-ok={i.ok || undefined}>{i.ok ? '✓' : '✗'} {i.label}{!i.ok && i.note ? ` — ${i.note}` : ''}</li>)}</ul>
+      <div className="flex flex-wrap items-center gap-1.5"><span className={cx('rounded-full border px-2 py-0.5 text-[12px] font-semibold', cls)} data-testid="studio-prompt-score">프롬프트 검사 {c.score}점</span>
+        {c.fixed.length > 0 && <span className="text-[12px] text-ink-2" data-testid="studio-prompt-fixed">처음 {c.before}점 → 빠진 칸 {c.fixed.map((k) => ITEM_SHORT[k] ?? k).join('·')} {c.by === 'ai' ? 'AI 가 쓴 칸으로 보강' : '기본값으로 보강'}</span>}</div>
+      <ul className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[12px]">{c.items.map((i) => <li key={i.key} className={i.ok ? 'text-emerald-800' : 'text-red-700'} title={i.note ?? i.label} data-testid="studio-prompt-item" data-ok={i.ok || undefined}>{i.ok ? '✓' : '✗'} {i.label}{!i.ok && i.note ? ` — ${i.note}` : ''}</li>)}</ul>
     </div>
   );
 }
@@ -57,7 +57,7 @@ function CheckChips({ c }: { c: Checks }) {
 function VideoProgress({ p }: { p: Progress }) {
   return (
     <div className="mt-2 space-y-1.5 rounded-input border border-brand-100 bg-brand-50/30 p-2 text-xs" data-testid="studio-video" data-stage={p.stage}>
-      <div className="font-semibold text-brand-900" data-testid="studio-video-stage">{p.label}{p.cast === 'ref' && <span className="ml-1.5 rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-normal text-brand-800" data-testid="studio-cast">출연진 고정</span>}</div>
+      <div className="font-semibold text-brand-900" data-testid="studio-video-stage">{p.label}{p.cast === 'ref' && <span className="ml-1.5 rounded-full bg-brand-100 px-2 py-0.5 text-[12px] font-normal text-brand-800" data-testid="studio-cast">출연진 고정</span>}</div>
       {p.reuse && <div className="text-ink-2">이미 만든 영상을 새로 만들지 않고 다시 합성합니다(생성 크레딧 0)</div>}
       {p.variants.map((v) => <div key={v.n} className="flex flex-wrap items-center gap-1">{p.variants.length > 1 && <span className="text-ink-3">{v.n + 1}편</span>}
         {v.scenes.map((s) => <span key={s.k} title={s.line} className={cx('rounded-full px-2 py-0.5', s.qa && !s.qa.ok ? 'bg-red-50 text-red-800' : SC[s.status] ?? 'bg-red-50 text-red-800')} data-testid="studio-scene" data-status={s.status} data-beat={s.beat ?? ''}>
@@ -107,12 +107,12 @@ function ReuseBox({ onStarted, stamp }: { onStarted: () => void; stamp: unknown 
             {r.fileId ? <a href={`/api/library/${r.fileId}/download?inline=1`} target="_blank" rel="noreferrer" className="relative block h-24 w-14 shrink-0 overflow-hidden rounded-input bg-black" aria-label="원래 영상 보기" data-testid="reuse-preview">
                 <video src={`/api/library/${r.fileId}/download?inline=1#t=0.5`} preload="metadata" muted playsInline className="h-full w-full object-cover" />
                 <Play size={18} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 fill-white text-white drop-shadow" aria-hidden /></a>
-              : <span className="flex h-24 w-14 shrink-0 items-center justify-center rounded-input bg-slate-100 text-[11px] text-ink-3">없음</span>}
+              : <span className="flex h-24 w-14 shrink-0 items-center justify-center rounded-input bg-slate-100 text-[12px] text-ink-3">없음</span>}
             <div className="min-w-0 flex-1 basis-[calc(100%-4rem)] space-y-0.5 sm:basis-0">
-              <div className="flex flex-wrap items-center gap-1.5"><span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', cls)} data-testid="reuse-status">{label}</span>{r.brand && <span className="text-[11px] text-ink-3">{r.brand}</span>}<b className="min-w-0 break-words">{r.title}</b></div>
+              <div className="flex flex-wrap items-center gap-1.5"><span className={cx('rounded-full px-2 py-0.5 text-[12px] font-semibold', cls)} data-testid="reuse-status">{label}</span>{r.brand && <span className="text-[12px] text-ink-3">{r.brand}</span>}<b className="min-w-0 break-words">{r.title}</b></div>
               <div className="text-xs text-ink-2" data-testid="reuse-plan">{planText(r)}</div>
-              {r.lines.length > 0 && <div className="break-words text-[11px] text-ink-3" data-testid="reuse-lines">자막: {r.lines.join(' / ')}</div>}
-              <div className="break-words text-[11px] text-ink-3">{fmtDateTime(r.at)} 생성 · {r.credits}크레딧{r.endCta ? ` · 끝 화면 '${r.endCta}'` : ''}{r.plan && r.reason ? ` · ${r.reason}` : ''}</div>
+              {r.lines.length > 0 && <div className="break-words text-[12px] text-ink-3" data-testid="reuse-lines">자막: {r.lines.join(' / ')}</div>}
+              <div className="break-words text-[12px] text-ink-3">{fmtDateTime(r.at)} 생성 · {r.credits}크레딧{r.endCta ? ` · 끝 화면 '${r.endCta}'` : ''}{r.plan && r.reason ? ` · ${r.reason}` : ''}</div>
             </div>
             <div className="ml-16 shrink-0 sm:ml-0">{r.status === 'ready' || r.status === 'failed'
               ? <Button size="sm" onClick={() => start([r.ledgerId], String(r.ledgerId))} disabled={!!busy} data-testid="reuse-start">{busy === String(r.ledgerId) ? '시작 중…' : r.status === 'failed' ? '다시 시도' : '다시 합성'}</Button>
@@ -200,13 +200,13 @@ function BriefCard({ b, view, onChange }: { b: Brief; view: View; onChange: () =
   return (
     <li className="rounded-card border border-line bg-white p-3 text-sm shadow-card" data-testid="studio-brief" data-status={b.status}>
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', sc)} data-testid="studio-status">{sl}</span>
-        {b.brand && <span className="rounded-full bg-brand-600 px-2 py-0.5 text-[11px] font-semibold text-white">{b.brand}</span>}
-        <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] text-brand-800">{spec?.label ?? b.kind} · {view.purposes[b.purpose] ?? b.purpose}</span>
+        <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-semibold', sc)} data-testid="studio-status">{sl}</span>
+        {b.brand && <span className="rounded-full bg-brand-600 px-2 py-0.5 text-[12px] font-semibold text-white">{b.brand}</span>}
+        <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[12px] text-brand-800">{spec?.label ?? b.kind} · {view.purposes[b.purpose] ?? b.purpose}</span>
         <ModeChip mode={b.mode} />
-        {b.result?.provider === 'reuse' && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800" data-testid="studio-reuse-chip">기존 영상 다시 합성</span>}
+        {b.result?.provider === 'reuse' && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[12px] text-emerald-800" data-testid="studio-reuse-chip">기존 영상 다시 합성</span>}
         <b className="line-clamp-2 min-w-0 basis-full break-words sm:flex-1 sm:basis-auto" title={b.message}>{b.message}</b>
-        <span className="text-[11px] text-ink-3">{b.created_by_name ?? ''} · {fmtDateTime(b.created_at)}{b.quantity > 1 ? ` · ${b.quantity}장` : ''}{b.due_date ? ` · 마감 ${b.due_date}` : ''}{Number(b.est_credits) ? ` · 예상 ${view.pricing === 'usd' && view.models.find((m) => m.id === (b.prompt?.model ?? '')) ? estLabel(view.models.find((m) => m.id === b.prompt?.model)!, b.quantity, view) : `${b.est_credits}크레딧`}` : ''}</span>
+        <span className="text-[12px] text-ink-3">{b.created_by_name ?? ''} · {fmtDateTime(b.created_at)}{b.quantity > 1 ? ` · ${b.quantity}장` : ''}{b.due_date ? ` · 마감 ${b.due_date}` : ''}{Number(b.est_credits) ? ` · 예상 ${view.pricing === 'usd' && view.models.find((m) => m.id === (b.prompt?.model ?? '')) ? estLabel(view.models.find((m) => m.id === b.prompt?.model)!, b.quantity, view) : `${b.est_credits}크레딧`}` : ''}</span>
       </div>
       {b.error && <p className="mt-1 text-xs text-red-700">{b.error}</p>}
       {b.progress && <VideoProgress p={b.progress} />}

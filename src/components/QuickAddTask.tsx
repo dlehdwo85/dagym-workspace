@@ -305,7 +305,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
             <span className="font-medium"><MapPin className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />미팅 일정도 만들까요?</span>
             <input className={cx(inputCls, 'h-8 min-w-0 flex-1 py-1 text-xs')} value={meet.location} onChange={(e) => setMeet({ ...meet, location: e.target.value })} placeholder="장소(비우면 업무만)" maxLength={300} aria-label="미팅 장소" data-testid="quick-meeting-location" />
             <input type="time" step={900} className={cx(inputCls, 'h-8 w-28 py-1 text-xs')} value={meet.start} onChange={(e) => setMeet({ ...meet, start: e.target.value || '10:00' })} aria-label="미팅 시작 시각" data-testid="quick-meeting-start" />
-            <span className="text-[11px] text-rose-800/80">{f.dueDate ? '마감일' : '오늘'} · 1시간</span>
+            <span className="text-[12px] text-rose-800/80">{f.dueDate ? '마감일' : '오늘'} · 1시간</span>
           </div>
         )}
         {/* V8 9번: "내일 3시 @홍길동 !높음 #입찰 매주" 처럼 쓰면 알아봄 → 적용 */}
@@ -335,9 +335,9 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
             {Object.entries(PRIORITY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
           {/* 검수 20: 마감·담당·요청도 같은 칩 줄에 */}
-          <label className="inline-flex items-center gap-1 text-[11px] text-ink-3">마감<input type="date" className="min-h-8 rounded-md border border-line bg-white px-1.5 text-xs text-ink" value={f.dueDate ?? ''} onChange={(e) => set('dueDate')(e.target.value)} aria-label="마감일" /></label>
+          <label className="inline-flex items-center gap-1 text-[12px] text-ink-3">마감<input type="date" className="min-h-8 rounded-md border border-line bg-white px-1.5 text-xs text-ink" value={f.dueDate ?? ''} onChange={(e) => set('dueDate')(e.target.value)} aria-label="마감일" /></label>
           {f.dueDate && <TimePick className="min-h-8 rounded-md border border-line bg-white px-1.5 text-xs" value={f.dueTime} onChange={(v) => set('dueTime')(v ?? '')} ariaLabel="마감 시각" />}
-          <label className="inline-flex items-center gap-1 text-[11px] text-ink-3">담당<UserSelect className="min-h-8 max-w-[8.5rem] rounded-md border border-line bg-white px-1.5 text-xs text-ink" ariaLabel="담당자" value={f.assigneeId} onChange={set('assigneeId')} ask scope={scope} /></label>
+          <label className="inline-flex items-center gap-1 text-[12px] text-ink-3">담당<UserSelect className="min-h-8 max-w-[8.5rem] rounded-md border border-line bg-white px-1.5 text-xs text-ink" ariaLabel="담당자" value={f.assigneeId} onChange={set('assigneeId')} ask scope={scope} /></label>
           {/* 대표(10/16): 요청자 = 로그인한 사람 고정(고르는 칸 없음) */}
           <RepeatChip value={f.rrule ?? null} anchorDate={f.dueDate || null} onChange={set('rrule')} />
           <BellChip value={f.remind ?? null} onChange={set('remind')} />

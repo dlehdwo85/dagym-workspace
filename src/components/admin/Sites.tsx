@@ -78,7 +78,7 @@ export function SitesSection() {
             return (
               <li key={r.key} className="px-2 py-2" data-testid="site-row" data-name={r.name}>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="flex flex-col text-[10px] text-ink-3">
+                  <span className="flex flex-col text-[12px] text-ink-3">
                     <button type="button" className="h-4 w-6 leading-4" onClick={() => move(k, -1)} aria-label={`${r.name} 위로`} disabled={k === 0}>▲</button>
                     <button type="button" className="h-4 w-6 leading-4" onClick={() => move(k, 1)} aria-label={`${r.name} 아래로`} disabled={k === rows.length - 1}>▼</button>
                   </span>
@@ -91,7 +91,7 @@ export function SitesSection() {
                     className="inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-full border border-line px-2.5 text-xs text-ink-2 hover:bg-slate-50 disabled:opacity-50">
                     담당 {people.length}명<ChevronDown className={cx('size-3.5 transition-transform', isOpen && 'rotate-180')} />
                   </button>
-                  {r.reports ? <span className="whitespace-nowrap text-[11px] text-ink-3" title="보고서가 있는 현장은 지울 수 없습니다 — 숨김으로 두세요">보고서 {r.reports}</span>
+                  {r.reports ? <span className="whitespace-nowrap text-[12px] text-ink-3" title="보고서가 있는 현장은 지울 수 없습니다 — 숨김으로 두세요">보고서 {r.reports}</span>
                     : <button type="button" onClick={() => edit(rows.filter((x) => x.key !== r.key))} aria-label={`${r.name} 빼기`} className="inline-flex size-9 items-center justify-center text-ink-3 hover:text-red-600" data-testid="site-delete"><Trash2 className="size-4" /></button>}
                 </div>
                 {!isOpen && people.length > 0 && <p className="mt-1 truncate pl-8 text-xs text-ink-3" data-testid="site-people-names">{people.join(', ')}</p>}
@@ -118,7 +118,7 @@ export function SitesSection() {
         <Button size="sm" variant="secondary" onClick={addNames} disabled={!add.trim()} data-testid="site-add"><Plus />추가</Button>
         <Button size="sm" onClick={save} disabled={busy || !dirty || rows.some((r) => !r.name.trim())} className="ml-auto" data-testid="sites-save">저장</Button>
       </div>
-      {dirty && <p className="mt-1 text-right text-[11px] text-amber-700">바꾼 내용은 [저장]을 눌러야 반영됩니다</p>}
+      {dirty && <p className="mt-1 text-right text-[12px] text-amber-700">바꾼 내용은 [저장]을 눌러야 반영됩니다</p>}
     </section>
   );
 }

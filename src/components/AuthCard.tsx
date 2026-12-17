@@ -20,7 +20,7 @@ export function AuthCard({ title, sub, children, member }: { title: string; sub?
         <div className="relative">{/* 대표 10/20 로고 S3 확정: 어두운 판엔 다크 록업 */}
           {iosApp ? <img src="/brand/lockup-dark.svg" alt="WorkIn 워크인" className="h-12 w-auto" width={160} height={48} />
             : <a href={SITE_HOME} tabIndex={-1}><img src="/brand/lockup-dark.svg" alt="WorkIn 워크인" className="h-12 w-auto" width={160} height={48} /></a>}
-          <div className="mt-1 text-xs text-slate-400">업무 · 일정 · 알림을 한 곳에</div>
+          <div className="mt-1 text-xs text-slate-500">업무 · 일정 · 알림을 한 곳에</div>
         </div>
         <div className="relative">
           {/* #538 대표 선택 10/24: 왼쪽 큰 문구·셋째 줄 */}
@@ -33,7 +33,7 @@ export function AuthCard({ title, sub, children, member }: { title: string; sub?
               : <li className="flex items-center gap-3"><Gift className="size-5 text-orange-300" />14일 무료 체험으로 시작</li>}
           </ul>
         </div>
-        <div className="relative text-xs text-slate-400">{iosApp || member ? '회사 계정 전용' : '14일 무료 체험'}</div>{/* #466 대표 결정 10/23: 무료 = 14일 체험(5명 무료 폐지) */}
+        <div className="relative text-xs text-slate-500">{iosApp || member ? '회사 계정 전용' : '14일 무료 체험'}</div>{/* #466 대표 결정 10/23: 무료 = 14일 체험(5명 무료 폐지) */}
       </section>
       <section className="flex flex-1 flex-col items-center justify-center p-5">
         <div className="w-full max-w-sm">

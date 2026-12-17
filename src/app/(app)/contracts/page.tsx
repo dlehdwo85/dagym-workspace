@@ -71,7 +71,7 @@ export default function ContractsPage() {
             return (
               <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm" data-testid="contract-row">
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-semibold">{r.title}{r.is_pdf && <span className="ml-1.5 rounded bg-slate-100 px-1 text-[10px] font-normal text-ink-2">올린 계약서</span>}</div>
+                  <div className="truncate font-semibold">{r.title}{r.is_pdf && <span className="ml-1.5 rounded bg-slate-100 px-1 text-[12px] font-normal text-ink-2">올린 계약서</span>}</div>
                   <div className="text-xs text-ink-3">{r.doc_no} · 보낸 날 {day(r.created_at)}{['sent', 'partially_signed'].includes(r.status) && r.expires_at ? ` · ${dday(r.expires_at)}` : ''}</div>
                 </div>
                 <div className="flex items-center gap-1" title={ss.map((s) => `${s.ord}. ${s.name} ${s.status === 'signed' ? '서명' : s.openedAt ? '열람' : '대기'}`).join('\n')} data-testid="contract-progress">
@@ -191,7 +191,7 @@ function NewContract({ onClose }: { onClose: () => void }) {
           {officeNote ? <div className="rounded-input border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="contract-office-note">
             <b>{officeNote.name}</b> — {officeNote.why}. 서명 칸을 놓으려면 PDF 가 필요합니다. 그 파일을 열어 <b>[파일 › 다른 이름으로 저장 › PDF]</b> 한 뒤 올려 주세요.
             {' '}서명 없이 보관만 할 거면 <Link href="/agreements" className="font-semibold underline">계약 관리</Link>에 그대로 올릴 수 있습니다.</div>
-            : !conv && <p className="text-[11px] text-ink-3">워드(.docx)·엑셀(.xlsx)은 올리면 PDF 로 바꿔 드립니다. 한글·옛 워드(.doc)·옛 엑셀(.xls)은 [PDF로 저장]한 뒤 올려 주세요. 서명 없이 보관만 할 거면 <Link href="/agreements" className="underline">계약 관리</Link>에 그대로 올릴 수 있습니다.</p>}
+            : !conv && <p className="text-[12px] text-ink-3">워드(.docx)·엑셀(.xlsx)은 올리면 PDF 로 바꿔 드립니다. 한글·옛 워드(.doc)·옛 엑셀(.xls)은 [PDF로 저장]한 뒤 올려 주세요. 서명 없이 보관만 할 거면 <Link href="/agreements" className="underline">계약 관리</Link>에 그대로 올릴 수 있습니다.</p>}
           <Field label="계약명"><input className={inputCls} value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} data-testid="contract-title" /></Field>
           <Field label="전하는 말(선택)"><textarea className={cx(inputCls, 'min-h-16')} value={message} maxLength={1000} onChange={(e) => setMessage(e.target.value)} /></Field>
           <div className="grid grid-cols-2 gap-3">
@@ -227,7 +227,7 @@ function NewContract({ onClose }: { onClose: () => void }) {
               {signers.map((s, i) => <button key={i} onClick={() => setCur(i)} className={cx('rounded-full border-2 px-2 py-0.5 text-xs', cur === i ? 'font-semibold' : 'opacity-60')} style={{ borderColor: SIGNER_COLORS[i % 6], color: SIGNER_COLORS[i % 6] }} data-testid={`editor-signer-${i}`}>{i + 1}. {s.name}</button>)}
               <span className="mx-1 h-5 w-px bg-line" />
               {TOOLS.map(([k, label]) => <button key={k} onClick={() => setTool(tool === k ? null : k)} className={cx('rounded-input border px-2.5 py-1 text-xs', tool === k ? 'border-teal-700 bg-teal-700 text-white' : 'border-line hover:bg-slate-50')} data-testid={`tool-${k}`}>{label}</button>)}
-              <span className="text-[11px] text-ink-3">도구를 고르고 문서를 누르면 칸이 놓입니다 · 끌어서 옮기고 오른쪽 아래 점으로 크기 조절</span>
+              <span className="text-[12px] text-ink-3">도구를 고르고 문서를 누르면 칸이 놓입니다 · 끌어서 옮기고 오른쪽 아래 점으로 크기 조절</span>
             </div>
             {error && <p className="text-sm text-red-600">{error}</p>}
             {!pages && !error && <Skeleton rows={6} />}
@@ -236,13 +236,13 @@ function NewContract({ onClose }: { onClose: () => void }) {
                 <img src={p.url} alt={`${k + 1}쪽`} className="pointer-events-none block w-full" draggable={false} />
                 {fields.map((f, i) => f.page !== k + 1 ? null : (
                   <div key={i} onPointerDown={(e) => startDrag(e, i, 'move')} onClick={(e) => e.stopPropagation()} data-testid="editor-field"
-                    className={cx('absolute flex cursor-move items-center justify-center overflow-hidden rounded-sm text-[10px] font-semibold', sel === i && 'ring-2 ring-offset-1')}
+                    className={cx('absolute flex cursor-move items-center justify-center overflow-hidden rounded-sm text-[11px] font-semibold', sel === i && 'ring-2 ring-offset-1')}
                     style={{ left: `${f.x * 100}%`, top: `${f.y * 100}%`, width: `${f.w * 100}%`, height: `${f.h * 100}%`, border: `2px solid ${SIGNER_COLORS[f.signer % 6]}`, background: `${SIGNER_COLORS[f.signer % 6]}22`, color: SIGNER_COLORS[f.signer % 6] }}>
                     <span className="truncate px-0.5">{TOOLS.find((t) => t[0] === f.type)![1]}{f.label ? ` · ${f.label}` : ''} · {signers[f.signer]?.name}</span>
                     <span onPointerDown={(e) => startDrag(e, i, 'size')} className="absolute bottom-0 right-0 size-2.5 cursor-se-resize" style={{ background: SIGNER_COLORS[f.signer % 6] }} />
                   </div>
                 ))}
-                <span className="absolute right-1 top-1 rounded bg-black/40 px-1 text-[10px] text-white">{k + 1}/{pages.length}</span>
+                <span className="absolute right-1 top-1 rounded bg-black/40 px-1 text-[11px] text-white">{k + 1}/{pages.length}</span>
               </div>
             ))}
           </div>

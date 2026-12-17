@@ -133,7 +133,7 @@ export function AiDock({ open, onOpenChange, name = 'AI 비서' }: { open: boole
                 <div className="space-y-1.5">
                   <p className="text-xs text-ink-3">이 화면에 맞춰 물어보세요</p>
                   {SUGGEST[ctx.page].map((s) => <button key={s} onClick={() => send(s)} className="block w-full rounded-input border border-line px-3 py-2 text-left text-sm hover:bg-slate-50" data-testid="ai-dock-suggest">{s}</button>)}
-                  <p className="pt-1 text-[11px] text-ink-3"><Paperclip className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />사진·문서를 붙이고 “문서로 만들어줘”, “자료실에 정리해줘”라고 해 보세요</p>
+                  <p className="pt-1 text-[12px] text-ink-3"><Paperclip className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />사진·문서를 붙이고 “문서로 만들어줘”, “자료실에 정리해줘”라고 해 보세요</p>
                 </div>
               )}
               {msgs.map((m, i) => (
@@ -179,7 +179,7 @@ export function AiDock({ open, onOpenChange, name = 'AI 비서' }: { open: boole
                 trailing={<VoiceButton small value={text} onChange={setText} label="음성으로 요청" />} />
             </div>
             </div>
-            <p className="px-3 pb-1.5 text-[10px] text-ink-3">회사 업무용 · 관리자가 사용 내역을 볼 수 있습니다</p>
+            <p className="px-3 pb-1.5 text-[12px] text-ink-3">회사 업무용 · 관리자가 사용 내역을 볼 수 있습니다</p>
             </>}
           </section>
         </div>
@@ -202,8 +202,8 @@ function ThreadList({ ctx, current, onPick }: { ctx: Ctx; current: string | null
   const row = (t: Thread) => (
     <li key={t.id}><button onClick={() => onPick(t.id)} className={cx('flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-slate-50', current === t.id && 'bg-slate-100')} data-testid="ai-dock-thread">
       <span className="min-w-0 flex-1"><span className="flex items-center gap-1"><span className="truncate text-sm font-medium">{t.title}</span>{t.pinned && <Pin className="size-3 shrink-0 text-ink-2" />}</span>
-        <span className="block truncate text-[11px] text-ink-3">{t.task_title ? `업무: ${t.task_title} · ` : ''}{t.turns}번 물음</span></span>
-      <span className="shrink-0 text-[11px] text-ink-3">{when(t.updated_at)}</span>
+        <span className="block truncate text-[12px] text-ink-3">{t.task_title ? `업무: ${t.task_title} · ` : ''}{t.turns}번 물음</span></span>
+      <span className="shrink-0 text-[12px] text-ink-3">{when(t.updated_at)}</span>
     </button></li>
   );
   return (
@@ -214,8 +214,8 @@ function ThreadList({ ctx, current, onPick }: { ctx: Ctx; current: string | null
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {loading && !data && <p className="p-3 text-sm text-ink-3">불러오는 중…</p>}
-        {!!mine.length && <><p className="px-3 pt-2 text-[11px] font-semibold text-ink-2">{ctx.taskId ? '이 업무 관련' : '이 화면 관련'}</p><ul data-testid="ai-dock-related">{mine.map(row)}</ul></>}
-        {!!rest.length && <><p className="px-3 pt-2 text-[11px] font-semibold text-ink-3">{mine.length ? '다른 대화' : '최근 대화'}</p><ul>{rest.map(row)}</ul></>}
+        {!!mine.length && <><p className="px-3 pt-2 text-[12px] font-semibold text-ink-2">{ctx.taskId ? '이 업무 관련' : '이 화면 관련'}</p><ul data-testid="ai-dock-related">{mine.map(row)}</ul></>}
+        {!!rest.length && <><p className="px-3 pt-2 text-[12px] font-semibold text-ink-3">{mine.length ? '다른 대화' : '최근 대화'}</p><ul>{rest.map(row)}</ul></>}
         {data && !all.length && <p className="p-4 text-center text-sm text-ink-3">{sq ? '찾는 대화가 없습니다' : '아직 대화가 없습니다'}</p>}
       </div>
     </div>

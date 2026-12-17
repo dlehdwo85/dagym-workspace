@@ -71,7 +71,7 @@ export function MetaDraftCard({ r, canEdit, onChange }: { r: MetaPlanRow; canEdi
   }
   return (
     <article className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="meta-draft">
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px]"><span className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-900">광고 초안 · Meta 에 꺼진 채로 만듦</span>
+      <div className="flex flex-wrap items-center gap-1.5 text-[12px]"><span className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-900">광고 초안 · Meta 에 꺼진 채로 만듦</span>
         {r.brand && <span className="rounded-full bg-brand-50 px-2 py-0.5 font-medium text-brand-800">{r.brand}</span>}<span className="text-ink-3">{r.account_label} · {r.created_by_name ?? ''} · {fmtDateTime(r.created_at)}</span></div>
       <h3 className="mt-1.5 text-sm font-bold">{r.name}</h3>
       <MetaPlanSummary p={r.plan} />
@@ -112,7 +112,7 @@ export function MetaAuto() {
   return (
     <section className="rounded-card border border-line bg-white p-3 shadow-card" data-testid="meta-auto">
       <div className="flex flex-wrap items-center gap-2"><h2 className="text-sm font-semibold">메타 광고 자동 세팅</h2>
-        <span className="text-[11px] text-ink-3">소재·지시 → Meta 에 <b>꺼진 초안</b> → 승인함에서 승인하면 집행</span>
+        <span className="text-[12px] text-ink-3">소재·지시 → Meta 에 <b>꺼진 초안</b> → 승인함에서 승인하면 집행</span>
         {data.canEdit && <span className="ml-auto flex flex-wrap gap-2">
           {data.accounts.length > 0 && <a href={MANAGE_CONNECT} className="rounded-input border border-line px-2 py-1 text-xs" data-testid="meta-manage-connect">광고 만들기 권한으로 다시 연결</a>}
           <Button size="sm" onClick={() => setForm(true)} disabled={!data.accounts.length || !data.pages.length} data-testid="meta-plan-new">새 메타 광고</Button></span>}</div>
@@ -125,8 +125,8 @@ export function MetaAuto() {
         const st = p.external?.stats;
         return (
           <li key={p.id} className={cx('rounded-input border border-line p-2 text-sm', p.status === 'archived' && 'opacity-60')} data-testid="meta-plan" data-status={p.status}>
-            <div className="flex flex-wrap items-center gap-2"><b>{p.name}</b>{p.brand && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-800">{p.brand}</span>}
-              <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', cls)} data-testid="meta-plan-status">{label}</span>
+            <div className="flex flex-wrap items-center gap-2"><b>{p.name}</b>{p.brand && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[12px] font-medium text-brand-800">{p.brand}</span>}
+              <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-medium', cls)} data-testid="meta-plan-status">{label}</span>
               <span className="text-xs text-ink-3">{p.account_label} · {p.page_label ?? ''}</span></div>
             <MetaPlanSummary p={p.plan} />
             <p className="mt-0.5 truncate text-xs"><b className="text-emerald-800">{p.plan.creative.headline}</b> {p.plan.creative.primary}</p>
@@ -155,7 +155,7 @@ export function MetaAuto() {
       })}{!data.plans.length && <li className="text-xs text-ink-3">아직 메타 광고 세팅안이 없습니다</li>}</ul>
       {data.changes.length > 0 && <details className="mt-2 text-xs" data-testid="meta-changes"><summary className="cursor-pointer text-ink-2">메타 광고 변경 기록 {data.changes.length}건</summary>
         <ul className="mt-1 divide-y divide-line">{data.changes.map((c) => (
-          <li key={c.id} className="flex flex-wrap items-center gap-2 py-1"><span className="text-ink-3">{fmtDateTime(c.created_at)}</span><b>{KIND[c.kind] ?? c.kind}</b>{c.money_up && <span className="rounded-full bg-amber-50 px-1.5 text-[11px] text-amber-800">돈 나가는 변경</span>}
+          <li key={c.id} className="flex flex-wrap items-center gap-2 py-1"><span className="text-ink-3">{fmtDateTime(c.created_at)}</span><b>{KIND[c.kind] ?? c.kind}</b>{c.money_up && <span className="rounded-full bg-amber-50 px-1.5 text-[12px] text-amber-800">돈 나가는 변경</span>}
             <span>{data.plans.find((p) => p.id === c.plan_id)?.name ?? ''} {changeDesc(c)}</span><span className="text-ink-3">{c.actor_name ?? (c.kind === 'auto_pause' ? '워크인 자동' : '')}</span>
             {c.status === 'failed' && <span className="break-words text-red-700">실패: {c.error}</span>}</li>))}</ul></details>}
       {form && <MetaPlanForm d={data} edit={form === true ? undefined : form} onClose={() => setForm(false)} onDone={reload} />}
@@ -249,7 +249,7 @@ function MetaPlanForm({ d, edit, onClose, onDone }: { d: Data; edit?: MetaPlanRo
             <Field label="판단 시작 금액(원)"><input className={inputCls} inputMode="numeric" value={f.minSpend} onChange={(e) => set({ minSpend: digits(e.target.value) })} data-testid="meta-min-spend" /></Field>
           </div>
         </details>
-        <p className="text-[11px] text-ink-3">저장해도 Meta 에는 아직 만들지 않습니다. 목록에서 검사 결과를 보고 [Meta에 초안 만들기]를 누르면 캠페인·광고 세트·광고가 모두 <b>꺼진 상태</b>로 만들어지고, 승인함에서 관리자가 승인해야 켜집니다.</p>
+        <p className="text-[12px] text-ink-3">저장해도 Meta 에는 아직 만들지 않습니다. 목록에서 검사 결과를 보고 [Meta에 초안 만들기]를 누르면 캠페인·광고 세트·광고가 모두 <b>꺼진 상태</b>로 만들어지고, 승인함에서 관리자가 승인해야 켜집니다.</p>
         <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>취소</Button><Button type="submit" disabled={busy} data-testid="meta-save">세팅안 저장</Button></div>
       </form>
     </Modal>

@@ -37,7 +37,7 @@ export function DailyWelcome({ userId, name }: { userId: string; name: string })
       className={`pointer-events-none fixed inset-x-0 z-[80] flex justify-center px-4 transition-opacity duration-300 motion-reduce:transition-none${state === 'out' ? ' opacity-0' : ''}`}>
       <div className="flex max-w-full items-center gap-3 rounded-full border border-line bg-white py-2 pl-2.5 pr-4 shadow-pop animate-fade-up motion-reduce:animate-none">
         <img src="/icon.svg" alt="" width={32} height={32} className="size-8 shrink-0" data-testid="daily-welcome-icon" />
-        <div className="min-w-0 leading-tight"><div className="truncate text-sm font-semibold text-ink">{line.hello}, {name}님</div><div className="text-[11px] text-ink-3">{line.date}</div></div>
+        <div className="min-w-0 leading-tight"><div className="truncate text-sm font-semibold text-ink">{line.hello}, {name}님</div><div className="text-[12px] text-ink-3">{line.date}</div></div>
       </div>
     </div>
   );

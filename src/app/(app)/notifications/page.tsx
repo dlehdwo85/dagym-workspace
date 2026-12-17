@@ -148,7 +148,7 @@ export default function Notifications() {
           <Button size="sm" variant="secondary" onClick={() => read(picked, true)} disabled={!picked.length} data-testid="notif-sel-archive">보관</Button>
           <button type="button" className="text-xs text-ink-2 underline" onClick={() => setPicked((room ? visible.filter((n) => n.type === room) : visible).map((n) => n.id))}>모두 선택</button>
           <button type="button" className="text-xs text-ink-2 underline" onClick={() => { setSelecting(false); setPicked([]); }}>취소</button>
-          <span className="ml-auto text-[11px] text-ink-3">휴대폰: 왼쪽으로 밀면 읽음 · 오른쪽으로 밀면 보관 · 길게 누르면 선택</span>
+          <span className="ml-auto text-[12px] text-ink-3">휴대폰: 왼쪽으로 밀면 읽음 · 오른쪽으로 밀면 보관 · 길게 누르면 선택</span>
         </div>)}
       {tab === 'activity' ? (
         act.error ? <ErrorBox error={act.error} retry={act.reload} /> : !act.data ? <Loading /> : !act.data.items.length ? <Empty title="최근 활동이 없습니다">최근 30일 동안 내가 볼 수 있는 업무의 등록·완료·댓글이 여기에 보입니다.</Empty> : (
@@ -159,7 +159,7 @@ export default function Notifications() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate"><b className="font-semibold">{a.actor_name ?? '시스템'}</b> {a.kind === 'done' ? '완료' : a.kind === 'comment' ? '댓글' : a.kind === 'alarm_dismissed' ? '알람 해제' : a.kind === 'alarm_snoozed' ? '알람 미룸' : '등록'} ·<Link href={`/tasks/${a.task_id}`} className="hover:underline">{a.title}</Link></p>
                   {a.body && <p className="truncate text-xs text-ink-2">{a.body}</p>}
-                  <p className="text-[11px] text-ink-3">{fmtDateTime(a.at)}</p>
+                  <p className="text-[12px] text-ink-3">{fmtDateTime(a.at)}</p>
                 </div>
               </li>))}
           </ul>)
@@ -210,8 +210,8 @@ function RoomList({ groups, onOpen }: { groups: { key: string; label: string; it
                 <span className="block truncate text-sm text-ink-2" data-testid="notif-room-last">{last.title}</span>
               </span>
               <span className="flex shrink-0 flex-col items-end gap-1">
-                <span className="text-[11px] text-ink-3">{relTime(last.created_at)}</span>
-                {unread > 0 ? <span className="min-w-5 rounded-full bg-red-500 px-1.5 text-center text-[11px] font-semibold leading-5 text-white" data-testid="notif-room-unread">{unread > 99 ? '99+' : unread}</span> : <span className="h-5" />}
+                <span className="text-[12px] text-ink-3">{relTime(last.created_at)}</span>
+                {unread > 0 ? <span className="min-w-5 rounded-full bg-red-500 px-1.5 text-center text-[12px] font-semibold leading-5 text-white" data-testid="notif-room-unread">{unread > 99 ? '99+' : unread}</span> : <span className="h-5" />}
               </span>
             </button>
           </li>);
@@ -268,12 +268,12 @@ function Row({ n, archived, selecting, picked, onPick, onLongPress, onRead, onAr
           : <span className={cx('mt-1.5 h-2 w-2 shrink-0 rounded-full', n.read_at ? 'bg-transparent' : 'bg-brand-600')} />}
         {selecting ? (
           <button type="button" className="min-w-0 flex-1 text-left" onClick={onPick}>
-            <div className="text-xs text-slate-500">{n.space && SPACE_CHIP[n.space] && <span className="mr-1 rounded-full bg-slate-100 px-1.5 text-[10px] text-ink-2">{SPACE_CHIP[n.space]}</span>}{relTime(n.created_at)}</div>
+            <div className="text-xs text-slate-500">{n.space && SPACE_CHIP[n.space] && <span className="mr-1 rounded-full bg-slate-100 px-1.5 text-[12px] text-ink-2">{SPACE_CHIP[n.space]}</span>}{relTime(n.created_at)}</div>
             <div className="text-sm font-medium">{n.title}</div>
           </button>
         ) : (
           <Link href={n.link} onClick={onOpen} className="min-w-0 flex-1" draggable={false}>
-            <div className="text-xs text-slate-500">{n.space && SPACE_CHIP[n.space] && <span className="mr-1 rounded-full bg-slate-100 px-1.5 text-[10px] text-ink-2" data-testid="notif-space-chip">{SPACE_CHIP[n.space]}</span>}<span title={fmtDateTime(n.created_at)}>{relTime(n.created_at)}</span>{n.actor_name ? ` · ${n.actor_name}` : ''}{n.read_at && !archived ? ' · 읽음' : ''}</div>
+            <div className="text-xs text-slate-500">{n.space && SPACE_CHIP[n.space] && <span className="mr-1 rounded-full bg-slate-100 px-1.5 text-[12px] text-ink-2" data-testid="notif-space-chip">{SPACE_CHIP[n.space]}</span>}<span title={fmtDateTime(n.created_at)}>{relTime(n.created_at)}</span>{n.actor_name ? ` · ${n.actor_name}` : ''}{n.read_at && !archived ? ' · 읽음' : ''}</div>
             <div className="text-sm font-medium">{n.title}</div>
             {n.body && <div className="truncate text-sm text-slate-600">{n.body}</div>}
             {/* #104 ② 묶음 알림: 담긴 건을 펼쳐 보여 줌 */}
@@ -286,7 +286,7 @@ function Row({ n, archived, selecting, picked, onPick, onLongPress, onRead, onAr
           <span className="flex shrink-0 flex-col gap-1 self-center sm:flex-row" data-testid={n.type === 'review_requested' ? 'review-actions' : 'notif-actions'}>
             {n.actions.map((a: any, i: number) => <Button key={a.id} size="sm" variant={i === 0 ? 'primary' : 'secondary'} onClick={() => runAction(n, a)} data-testid={`na-${a.id}`}>{a.label}</Button>)}
           </span>) : null)}
-        {!selecting && <span className="flex shrink-0 flex-col items-end gap-1 self-center text-[11px] text-ink-3">
+        {!selecting && <span className="flex shrink-0 flex-col items-end gap-1 self-center text-[12px] text-ink-3">
           {archived ? <button type="button" className="rounded-full border border-line px-2 py-0.5 hover:bg-slate-50" onClick={onUnarchive} data-testid="notif-unarchive">되돌리기</button>
             : <>{!n.read_at && <button type="button" className="rounded-full border border-line px-2 py-0.5 hover:bg-slate-50" onClick={onRead} data-testid="notif-read">읽음</button>}
               <button type="button" className="rounded-full px-2 py-0.5 hover:bg-slate-50" onClick={onArchive} data-testid="notif-archive" title="보관함으로(목록에서 빠짐)">보관</button></>}

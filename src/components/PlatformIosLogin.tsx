@@ -25,7 +25,7 @@ export function PlatformIosLogin() {
   }
   return (
     <section className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="platform-ios-login">
-      <h2 className="text-base font-bold">아이폰 앱 간편 로그인 <span className={cx('ml-1 rounded-full px-2 py-0.5 text-[11px] font-semibold', data.on ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-ink-2')} data-testid="ios-login-state">{data.on ? `켜짐 · ${data.shown.map((p) => NAME[p] ?? p).join('·') || '보일 단추 없음'}` : '꺼짐 — 이메일 로그인만'}</span></h2>
+      <h2 className="text-base font-bold">아이폰 앱 간편 로그인 <span className={cx('ml-1 rounded-full px-2 py-0.5 text-[12px] font-semibold', data.on ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-ink-2')} data-testid="ios-login-state">{data.on ? `켜짐 · ${data.shown.map((p) => NAME[p] ?? p).join('·') || '보일 단추 없음'}` : '꺼짐 — 이메일 로그인만'}</span></h2>
       <p className="mt-1 text-xs leading-relaxed text-ink-2">켜면 아이폰·아이패드 앱 로그인 화면에 안드로이드 앱과 같은 간편 로그인 단추(키가 있는 것 모두)가 보입니다. Apple 키가 없으면 켤 수 없습니다(애플 심사 지침상 다른 간편 로그인이 있으면 Apple 도 함께). 구글·네이버·카카오·Apple 모두 앱 안 화면이 아니라 기기 브라우저 창에서 로그인합니다. 켜져 있으면 소셜로 가입한 사람에게 [비밀번호 만들기(아이폰 앱용)] 메일 링크를 보내지 않습니다. 가입·요금 안내는 그대로 보이지 않고, 처음 보는 소셜 계정은 가입 대신 “회사 관리자 초대” 안내를 받습니다. 앱이 운영 사이트를 불러오므로 켜는 즉시 설치된 앱과 심사 중인 앱에 함께 보입니다.</p>
       <ul className="mt-2 space-y-0.5 text-xs text-ink-2">
         <li>키가 있는 간편 로그인: {data.enabled.filter((p) => p !== 'apple').map((p) => NAME[p] ?? p).join('·') || '없음'} · Apple 키: {data.apple ? '있음' : <b className="text-rose-700">없음(켤 수 없음)</b>}</li>

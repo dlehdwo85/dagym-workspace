@@ -84,7 +84,7 @@ function NaverIds({ p }: { p: Plan }) {
     : Number(e.resumed) > 0 ? '실패 뒤 다시 눌러, 앞 시도에서 만든 캠페인을 이어 썼습니다(새로 만들지 않음)' : null;
   return (
     <p className="mt-0.5 break-all text-xs text-ink-2" data-testid="ad-plan-ids">
-      네이버: 캠페인 <code className="text-[11px]">{cid}</code>{gid && <> · 광고그룹 <code className="text-[11px]">{gid}</code></>}
+      네이버: 캠페인 <code className="text-[12px]">{cid}</code>{gid && <> · 광고그룹 <code className="text-[12px]">{gid}</code></>}
       {e.campaignName && e.campaignName !== p.name && <> · 네이버 이름 ‘{e.campaignName}’</>}
       {p.customer_id && <> · <a className="underline" href={naverManageUrl(p.customer_id, gid ? 'adgroups' : 'campaigns', gid ?? cid)} target="_blank" rel="noreferrer" data-testid="ad-plan-naver-link">네이버에서 보기</a></>}
       {from && <span className="block text-ink-3" data-testid="ad-plan-resumed">{from}</span>}
@@ -155,13 +155,13 @@ export function AdOps() {
       {show('summary') && <section className="rounded-card border border-line bg-white p-3 shadow-card" data-testid="ad-cap">
         <div className="flex flex-wrap items-baseline gap-2"><h2 className="text-sm font-semibold">이번 달 광고비 · 월 상한</h2>
           <span className="text-sm">{won(data.monthSpend)} / {data.cap ? <b>{won(data.cap.monthlyCap)}</b> : <span className="text-red-700">상한 없음</span>}</span>
-          {data.cap?.stoppedMonth === data.month && <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-800">상한 도달 — 자동 중지됨</span>}</div>
+          {data.cap?.stoppedMonth === data.month && <span className="rounded-full bg-red-50 px-2 py-0.5 text-[12px] font-medium text-red-800">상한 도달 — 자동 중지됨</span>}</div>
         {data.cap && <div className="mt-2 h-2 rounded-full bg-slate-100"><div className={cx('h-2 rounded-full', pct >= 100 ? 'bg-red-500' : pct >= 80 ? 'bg-amber-500' : 'bg-emerald-500')} style={{ width: `${pct}%` }} /></div>}
         {!data.cap && <p className="mt-1 text-xs text-red-700" data-testid="ad-cap-required">광고를 만들거나 켜려면 먼저 월 광고비 상한을 정해 주세요. 이번 달 광고비(모든 매체 합계)가 상한에 닿으면 워크인이 켠 광고를 자동으로 끕니다.</p>}
         {(data.canCap ?? data.canEdit) && (
           <div className="mt-2 flex flex-wrap items-center gap-2"><input className={cx(inputCls, 'w-40')} inputMode="numeric" value={capIn} onChange={(e) => setCapIn(e.target.value)} placeholder={data.cap ? String(data.cap.monthlyCap) : '예: 500000'} aria-label="월 광고비 상한(원)" data-testid="ad-cap-input" />
             <Button size="sm" onClick={saveCap} disabled={!capIn || busy === 'cap'} data-testid="ad-cap-save">상한 저장</Button>
-            <span className="text-[11px] text-ink-3">광고비는 하루 한 번 읽어 오므로 실제보다 하루 늦게 반영됩니다.</span></div>)}
+            <span className="text-[12px] text-ink-3">광고비는 하루 한 번 읽어 오므로 실제보다 하루 늦게 반영됩니다.</span></div>)}
         {data.savings && <p className="mt-2 text-xs text-ink-2" data-testid="ad-savings">이번 달 대행사 대비 절감액(추정) <b className="text-emerald-800">{won(data.savings.amount)}</b> — 광고비 {won(data.savings.spend)} × 대행 수수료율 {data.savings.pct}%{data.savings.custom ? '(회사 설정)' : '(기본값 — 통상 15~20%)'}
           {(data.canCap ?? data.canEdit) && <> · <button type="button" className="underline" data-testid="ad-fee-edit" onClick={() => { const v = prompt('대행 수수료율(%) — 비우면 기본 15%', String(data.savings!.pct)); if (v === null) return; const t = v.trim();
             if (t !== '' && !(Number(t) >= 0 && Number(t) <= 50)) return toast.error('0~50 사이 숫자로 적어 주세요'); run('fee', () => api('/api/marketing/ad-ops/fee', { method: 'PUT', body: { pct: t === '' ? null : Number(t) } }), '대행 수수료율을 저장했습니다'); }}>수수료율 바꾸기</button></>}</p>}
@@ -192,8 +192,8 @@ export function AdOps() {
           const [label, cls] = STATUS[p.status] ?? [p.status, 'bg-slate-100'];
           return (
             <li key={p.id} className="rounded-input border border-line p-2 text-sm" data-testid="ad-plan">
-              <div className="flex flex-wrap items-center gap-2"><b>{p.name}</b>{p.brand && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-800" data-testid="ad-plan-brand">{p.brand}</span>}<span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', cls)} data-testid="ad-plan-status">{label}</span>
-                {isImp(p) ? <><span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-ink-2" data-testid="ad-plan-imported">가져온 캠페인</span>
+              <div className="flex flex-wrap items-center gap-2"><b>{p.name}</b>{p.brand && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[12px] font-medium text-brand-800" data-testid="ad-plan-brand">{p.brand}</span>}<span className={cx('rounded-full px-2 py-0.5 text-[12px] font-medium', cls)} data-testid="ad-plan-status">{label}</span>
+                {isImp(p) ? <><span className="rounded-full bg-slate-100 px-2 py-0.5 text-[12px] font-medium text-ink-2" data-testid="ad-plan-imported">가져온 캠페인</span>
                   <span className="text-xs text-ink-2">{p.account_label} · 하루 {p.plan.dailyBudget ? won(p.plan.dailyBudget) : '제한 없음'} · 광고 그룹 {groupsOf(p).length}개</span></>
                   : <span className="text-xs text-ink-2">{p.account_label} · 하루 {won(p.plan.dailyBudget)} · 입찰 {won(p.plan.bidAmt)} · 키워드 {p.plan.keywords.length}개</span>}</div>
               {isImp(p) ? <ImportedGroups p={p} canEdit={data.canEdit} busy={busy === p.id} run={run} /> : <>
@@ -249,7 +249,7 @@ export function AdOps() {
           const canRevert = data.canEdit && c.status === 'applied' && REVERTIBLE.includes(c.kind) && !reverted.has(c.id);
           return (
             <li key={c.id} className="flex flex-wrap items-center gap-2 py-1.5" data-testid="ad-change">
-              <span className="text-ink-3">{fmtDateTime(c.created_at)}</span><b>{KIND[c.kind] ?? c.kind}</b>{c.money_up && <span className="rounded-full bg-amber-50 px-1.5 text-[11px] text-amber-800">돈 나가는 변경</span>}
+              <span className="text-ink-3">{fmtDateTime(c.created_at)}</span><b>{KIND[c.kind] ?? c.kind}</b>{c.money_up && <span className="rounded-full bg-amber-50 px-1.5 text-[12px] text-amber-800">돈 나가는 변경</span>}
               <span>{plan?.name ?? ''} {desc(c, data.plans)}</span><span className="text-ink-3">{c.actor_name ?? (c.kind === 'auto_pause' ? '워크인 자동' : '')}</span>
               {c.status === 'failed' && <span className="break-words text-red-700">실패: {c.error}</span>}
               {c.revert_of && <span className="text-ink-3">(되돌림)</span>}
@@ -287,7 +287,7 @@ function ImportedGroups({ p, canEdit, busy, run }: { p: Plan; canEdit: boolean; 
         <li key={g.id} className="flex flex-wrap items-center gap-2 px-2 py-1.5" data-testid="ad-import-group" data-group={g.id}>
           <span className="min-w-0 flex-1 break-words">{g.name || g.id}</span>
           <span className="whitespace-nowrap text-ink-2" data-testid="ad-import-group-bid">입찰 {won(g.bidAmt)}</span>
-          <span className={cx('whitespace-nowrap rounded-full px-1.5 text-[11px] font-medium', g.paused ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800')} data-testid="ad-import-group-state">{g.paused ? '꺼짐' : '켜짐'}</span>
+          <span className={cx('whitespace-nowrap rounded-full px-1.5 text-[12px] font-medium', g.paused ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800')} data-testid="ad-import-group-state">{g.paused ? '꺼짐' : '켜짐'}</span>
           {canEdit && <span className="flex gap-1">
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => bid([g.id], g.bidAmt)} data-testid="ad-import-group-bid-btn">입찰가</Button>
             {g.paused ? <Button size="sm" variant="secondary" disabled={busy} data-testid="ad-import-group-resume"
@@ -319,7 +319,7 @@ function ImportModal({ accounts, brands, onClose, onDone }: { accounts: Data['ac
         {list.error ? <ErrorBox error={list.error} retry={list.reload} /> : !list.data ? <Skeleton rows={3} /> : (
           <ul className="divide-y divide-line rounded-input border border-line text-xs">{list.data.campaigns.map((c) => (
             <li key={c.id} className="flex flex-wrap items-center gap-2 px-2 py-1.5" data-testid="ad-import-cand">
-              <span className="min-w-0 flex-1 break-words"><b>{c.name}</b> <code className="text-[11px] text-ink-3">{c.id}</code></span>
+              <span className="min-w-0 flex-1 break-words"><b>{c.name}</b> <code className="text-[12px] text-ink-3">{c.id}</code></span>
               <span className="whitespace-nowrap text-ink-2">{c.dailyBudget ? `하루 ${won(c.dailyBudget)}` : '하루 제한 없음'} · {c.on ? '켜짐' : '꺼짐'}</span>
               {c.linked ? <span className="text-ink-3">이미 연결됨</span>
                 : <Button size="sm" disabled={!!busy} onClick={() => go(c)} data-testid="ad-import-go">{busy === c.id ? '가져오는 중…' : '가져오기'}</Button>}
@@ -376,21 +376,21 @@ function PlanForm({ accounts, brands, budgetHint, edit, onClose, onDone }: { acc
         {brands.length > 0 && <Field label="브랜드(예산 집행 단위)"><select className={inputCls} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value })} aria-label="세팅안 브랜드" data-testid="plan-brand"><option value="">브랜드 없음</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>}
         <Field label="캠페인 이름"><input className={inputCls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={60} data-testid="ad-plan-name" />
           {/* #499-2 후속(a) 운영 10/24 code 3711: 네이버 이름 30자 — 광고그룹 = 이름 + ' 그룹' */}
-          <span className={cx('mt-1 block text-[11px]', len(f.name) > NAVER_NAME_MAX - 3 ? 'text-amber-800' : 'text-ink-3')} data-testid="ad-plan-name-len">{len(f.name) > NAVER_NAME_MAX - 3
+          <span className={cx('mt-1 block text-[12px]', len(f.name) > NAVER_NAME_MAX - 3 ? 'text-amber-800' : 'text-ink-3')} data-testid="ad-plan-name-len">{len(f.name) > NAVER_NAME_MAX - 3
             ? `${len(f.name)}자 — 네이버 이름은 30자까지라 ${len(f.name) > NAVER_NAME_MAX ? `캠페인 '${naverName(f.name)}', ` : ''}광고그룹 '${groupName(f.name)}'(으)로 줄여 만듭니다`
             : `${len(f.name)}/30자 · 광고그룹 이름은 뒤에 ' 그룹'을 붙여 만듭니다`}</span></Field>
         <div className="grid grid-cols-2 gap-2">
           <Field label="하루 예산(원)"><input className={inputCls} inputMode="numeric" value={f.dailyBudget} onChange={(e) => setF({ ...f, dailyBudget: e.target.value.replace(/\D/g, '') })} required data-testid="ad-plan-budget-input" /></Field>
           <Field label="기본 입찰가(원, 70~)"><input className={inputCls} inputMode="numeric" value={f.bidAmt} onChange={(e) => setF({ ...f, bidAmt: e.target.value.replace(/\D/g, '') })} required data-testid="ad-plan-bid" /></Field>
         </div>
-        <p className="-mt-2 text-[11px] text-ink-3" data-testid="ad-plan-budget-hint">{daily
+        <p className="-mt-2 text-[12px] text-ink-3" data-testid="ad-plan-budget-hint">{daily
           ? <>권장 하루 예산 {won(daily)} — 이번 달 승인된 네이버 예산{brandMonthly !== undefined ? '(이 브랜드 몫)' : ''} {won(monthly)} ÷ 30 × 1.5. 마지막 방어선은 월 상한입니다. <button type="button" className="underline" onClick={() => setF({ ...f, dailyBudget: String(daily) })} data-testid="ad-plan-budget-apply">넣기</button></>
           : '권장 하루 예산 = 월 예산 ÷ 30 × 1.5(넘치는 날을 받아 줌). 마지막 방어선은 월 상한입니다.'}</p>
         <Field label="광고할 웹사이트(네이버에 등록된 비즈채널)">
           {ch.data?.channels.length ? <select className={inputCls} value={f.channelId} onChange={(e) => setF({ ...f, channelId: e.target.value })} required data-testid="ad-plan-channel"><option value="">고르기</option>{ch.data.channels.map((c) => <option key={c.id} value={c.id}>{c.name}{c.url ? ` (${c.url})` : ''}{c.type && !/SITE/i.test(c.type) ? ` · ${c.type}` : ''}</option>)}</select>
             : <><input className={inputCls} value={f.channelId} onChange={(e) => setF({ ...f, channelId: e.target.value })} required data-testid="ad-plan-channel"
                 placeholder={!ch.data && !ch.error ? '불러오는 중…' : '비즈채널 id(bsn-…) 직접 입력'} />
-              {(ch.error || ch.data) && <span className="mt-1 block text-[11px] text-amber-800" data-testid="ad-plan-channel-hint">{ch.error ? `목록을 못 읽었습니다: ${ch.error.message}` : '이 계정에서 웹사이트 비즈채널을 찾지 못했습니다'} — 네이버 광고 시스템 › 도구 › 비즈채널 관리에서 id 를 복사해 넣어 주세요.</span>}</>}
+              {(ch.error || ch.data) && <span className="mt-1 block text-[12px] text-amber-800" data-testid="ad-plan-channel-hint">{ch.error ? `목록을 못 읽었습니다: ${ch.error.message}` : '이 계정에서 웹사이트 비즈채널을 찾지 못했습니다'} — 네이버 광고 시스템 › 도구 › 비즈채널 관리에서 id 를 복사해 넣어 주세요.</span>}</>}
         </Field>
         <Field label={`키워드(쉼표·줄바꿈으로 구분, ${PLAN_KEYWORDS_MAX}개까지) — 지금 ${kwCount}개`}><textarea className={cx(inputCls, kwCount > PLAN_KEYWORDS_MAX && 'border-red-400')} rows={3} value={f.keywords} onChange={(e) => setF({ ...f, keywords: e.target.value })} required data-testid="ad-plan-keywords" /></Field>
         {/* #499-2 키워드 N단 조합기 */}
@@ -414,7 +414,7 @@ function PlanForm({ accounts, brands, budgetHint, edit, onClose, onDone }: { acc
               <span><b>자동 추적 URL 파라미터</b>(추천) — 광고로 들어온 문의·전화에 검색 키워드가 함께 남아 키워드별 문의를 셉니다.</span></label>
             <Field label="노출 매체"><select className={inputCls} value={f.setup.media} onChange={(e) => setS({ media: e.target.value as Setup['media'] })} data-testid="setup-media">
               <option value="naver">네이버 매체만(추천 · 파트너 제외)</option><option value="all">전체 매체(네이버 기본 · 파트너 포함)</option></select>
-              <span className="mt-1 block text-[11px] text-ink-3">네이버 매체만 = 검색·콘텐츠 모두 네이버 안에서만 보입니다(네이버와 제휴한 파트너 사이트 제외).</span></Field>
+              <span className="mt-1 block text-[12px] text-ink-3">네이버 매체만 = 검색·콘텐츠 모두 네이버 안에서만 보입니다(네이버와 제휴한 파트너 사이트 제외).</span></Field>
             <div><p className="mb-1 font-medium">PC·모바일 입찰 가중치</p>
               <div className="flex flex-wrap gap-1">{WEIGHT_PRESETS.map(([label, pc, mo]) => { const on = f.setup.pcWeight === pc && f.setup.mobileWeight === mo; return (
                 <button key={label} type="button" aria-pressed={on} className={cx('rounded-full border px-2 py-0.5', on ? 'border-brand-500 bg-brand-600 text-white' : 'border-line bg-white')} onClick={() => setS({ pcWeight: pc, mobileWeight: mo })} data-testid="setup-weight-preset">{label}</button>); })}</div>
@@ -422,19 +422,19 @@ function PlanForm({ accounts, brands, budgetHint, edit, onClose, onDone }: { acc
                 <label className="flex items-center gap-1 whitespace-nowrap">PC <PctInput value={f.setup.pcWeight} onChange={(n) => setS({ pcWeight: n })} label="PC 입찰 가중치(%)" testId="setup-pc" />%</label>
                 <label className="flex items-center gap-1 whitespace-nowrap">모바일 <PctInput value={f.setup.mobileWeight} onChange={(n) => setS({ mobileWeight: n })} label="모바일 입찰 가중치(%)" testId="setup-mobile" />%</label>
                 <span className="text-ink-3" data-testid="setup-weight-bid">입찰 {won(bid)} → PC 약 {won((bid * f.setup.pcWeight) / 100)} · 모바일 약 {won((bid * f.setup.mobileWeight) / 100)} (10~500%)</span></div>
-              <p className="mt-0.5 text-[11px] text-ink-3">60·120 은 영상(의류 쇼핑몰)의 값입니다 — 우리 업종 PC·모바일 문의 실적을 보고 조정하세요.</p></div>
+              <p className="mt-0.5 text-[12px] text-ink-3">60·120 은 영상(의류 쇼핑몰)의 값입니다 — 우리 업종 PC·모바일 문의 실적을 보고 조정하세요.</p></div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <label className="flex items-center gap-1"><input type="checkbox" checked={f.setup.expSearch} onChange={(e) => setS({ expSearch: e.target.checked })} data-testid="setup-exp" /><b>확장 검색</b>(네이버 기본 켬)</label>
               {f.setup.expSearch && <label className="flex items-center gap-1 whitespace-nowrap">예산 비율 <PctInput value={f.setup.expRatio} onChange={(n) => setS({ expRatio: n })} label="확장 검색 예산 비율(%)" testId="setup-exp-ratio" />%</label>}
               {f.setup.expSearch && <label className="flex items-center gap-1"><input type="checkbox" checked={f.setup.aiMax} onChange={(e) => setS({ aiMax: e.target.checked })} data-testid="setup-aimax" />ADVoost Max(네이버 기본 켬)</label>}
             </div>
-            {f.setup.expSearch && <p className="text-[11px] text-ink-3">확장 검색은 등록 키워드와 비슷한 검색어에도 광고를 내고, 연결 페이지 내용으로 검색어를 맞춥니다. 예산 비율은 예산 중 확장 검색에 쓸 수 있는 몫(입찰 가중치가 아님)입니다. ADVoost Max 는 네이버가 확장 검색 그룹에 기본으로 켜는 AI 설정입니다.</p>}
+            {f.setup.expSearch && <p className="text-[12px] text-ink-3">확장 검색은 등록 키워드와 비슷한 검색어에도 광고를 내고, 연결 페이지 내용으로 검색어를 맞춥니다. 예산 비율은 예산 중 확장 검색에 쓸 수 있는 몫(입찰 가중치가 아님)입니다. ADVoost Max 는 네이버가 확장 검색 그룹에 기본으로 켜는 AI 설정입니다.</p>}
             {f.setup.expSearch && <Field label={`확장 검색 제외 키워드(쉼표로, 100개까지) — ${negs.length}개`}><textarea className={inputCls} rows={2} value={f.negText} onChange={(e) => setF({ ...f, negText: e.target.value })} placeholder="예: 구인, 채용, 알바" data-testid="setup-negatives" />
-              <span className="mt-1 flex flex-wrap gap-1">{NEG_STARTERS.filter((w) => !negs.includes(w)).map((w) => <button key={w} type="button" className="rounded-full border border-line px-2 py-0.5 text-[11px]" onClick={() => setF((x) => ({ ...x, negText: [...splitKw(x.negText), w].join(', ') }))} data-testid="setup-neg-chip">+ {w}</button>)}</span></Field>}
+              <span className="mt-1 flex flex-wrap gap-1">{NEG_STARTERS.filter((w) => !negs.includes(w)).map((w) => <button key={w} type="button" className="rounded-full border border-line px-2 py-0.5 text-[12px]" onClick={() => setF((x) => ({ ...x, negText: [...splitKw(x.negText), w].join(', ') }))} data-testid="setup-neg-chip">+ {w}</button>)}</span></Field>}
             <Field label="소재 노출 방식"><select className={inputCls} value={f.test.on ? 'ROUND_ROBIN' : f.setup.rolling} disabled={f.test.on} onChange={(e) => setS({ rolling: e.target.value as Setup['rolling'] })} data-testid="setup-rolling">
               <option value="PERFORMANCE">성과 기반(추천 — 성과 좋은 소재를 더 자주)</option><option value="ROUND_ROBIN">동일 비중(번갈아)</option></select>
-              {f.test.on && <span className="mt-1 block text-[11px] text-ink-3">3안 소액 테스트 중에는 공정하게 비교하도록 동일 비중으로 만듭니다.</span>}</Field>
-            <p className="text-[11px] text-ink-3">파워링크 이미지(썸네일 확장 소재)는 네이버 API로 만들 수 없어, 만든 뒤 네이버 광고 시스템에서 직접 등록합니다.</p>
+              {f.test.on && <span className="mt-1 block text-[12px] text-ink-3">3안 소액 테스트 중에는 공정하게 비교하도록 동일 비중으로 만듭니다.</span>}</Field>
+            <p className="text-[12px] text-ink-3">파워링크 이미지(썸네일 확장 소재)는 네이버 API로 만들 수 없어, 만든 뒤 네이버 광고 시스템에서 직접 등록합니다.</p>
           </div>
         </details>
         {f.ads.map((a, k) => (
@@ -442,10 +442,10 @@ function PlanForm({ accounts, brands, budgetHint, edit, onClose, onDone }: { acc
             <input className={inputCls} value={a.headline} onChange={(e) => setAd(k, { headline: e.target.value })} onBlur={(e) => setAd(k, { headline: fixAdText(e.target.value) })} placeholder={`제목(15자) ${len(a.headline)}/15`} aria-label={`소재 ${k + 1} 제목`} required data-testid="ad-plan-headline" />
             <input className={inputCls} value={a.description} onChange={(e) => setAd(k, { description: e.target.value })} onBlur={(e) => setAd(k, { description: fixAdText(e.target.value) })} placeholder={`설명(45자) ${len(a.description)}/45`} aria-label={`소재 ${k + 1} 설명`} required data-testid="ad-plan-desc" />
             <input className={inputCls} value={a.url} onChange={(e) => setAd(k, { url: e.target.value })} aria-label={`소재 ${k + 1} 연결 주소`} required data-testid="ad-plan-url" />
-            <span className={cx('text-[11px]', len(a.headline) > 15 || len(a.description) > 45 || badChars(a.headline + a.description) ? 'text-red-700' : 'text-ink-3')} data-testid="ad-plan-len">제목 {len(a.headline)}/15 · 설명 {len(a.description)}/45{badChars(a.headline + a.description) ? ` · 쓸 수 없는 문자 ${badChars(a.headline + a.description)}` : ''}</span>
+            <span className={cx('text-[12px]', len(a.headline) > 15 || len(a.description) > 45 || badChars(a.headline + a.description) ? 'text-red-700' : 'text-ink-3')} data-testid="ad-plan-len">제목 {len(a.headline)}/15 · 설명 {len(a.description)}/45{badChars(a.headline + a.description) ? ` · 쓸 수 없는 문자 ${badChars(a.headline + a.description)}` : ''}</span>
           </fieldset>))}
         {f.ads.length < 3 && <Button type="button" size="sm" variant="secondary" className="justify-self-start" onClick={() => setF({ ...f, ads: [...f.ads, { headline: '', description: '', url: f.ads[0].url }] })}>소재 추가(3개까지)</Button>}
-        <p className="text-[11px] text-ink-3">문구 팁: 연결 주소는 서비스별 페이지로, 제목엔 소구점(+ 물음표 질문형 한 안), 설명엔 무엇을 주는지(무료 상담·진단 등) — 저장하면 광고형 점수와 권고를 보여 드립니다(시작은 막지 않음). 가운뎃점(·)은 네이버가 받지 않아 쉼표(,)로, 긴 줄표(—)는 하이픈(-)으로 바꿔 저장합니다.</p>
+        <p className="text-[12px] text-ink-3">문구 팁: 연결 주소는 서비스별 페이지로, 제목엔 소구점(+ 물음표 질문형 한 안), 설명엔 무엇을 주는지(무료 상담·진단 등) — 저장하면 광고형 점수와 권고를 보여 드립니다(시작은 막지 않음). 가운뎃점(·)은 네이버가 받지 않아 쉼표(,)로, 긴 줄표(—)는 하이픈(-)으로 바꿔 저장합니다.</p>
         {/* 광고 최적화 1차 ① 3안 소액 테스트 */}
         <label className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={f.test.on} onChange={(e) => setF({ ...f, test: { ...f.test, on: e.target.checked } })} data-testid="ad-plan-ab" />
           <span><b>3안 소액 테스트</b> — 소재 2~3개를 같은 예산으로 비교하고, 이긴 안이 나오면 [이긴 안에 집중]으로 진 안을 끄고 예산을 모읍니다.</span></label>
@@ -454,8 +454,8 @@ function PlanForm({ accounts, brands, budgetHint, edit, onClose, onDone }: { acc
           <Field label="안마다 최소 노출"><input className={inputCls} inputMode="numeric" value={f.test.min} onChange={(e) => setF({ ...f, test: { ...f.test, min: e.target.value.replace(/\D/g, '') } })} data-testid="ad-plan-ab-min" /></Field>
           <Field label="이긴 뒤 하루 예산(원)"><input className={inputCls} inputMode="numeric" value={f.test.after} placeholder="비우면 그대로" onChange={(e) => setF({ ...f, test: { ...f.test, after: e.target.value.replace(/\D/g, '') } })} data-testid="ad-plan-ab-after" /></Field>
         </div>}
-        {f.test.on && <p className="text-[11px] text-ink-3">테스트 동안 하루 예산은 작게(예: 5,000원) 두세요. 판정은 서버가 숫자로 합니다 — 클릭률(전환이 10건을 넘으면 전환율), 1등이 다른 안보다 한쪽 95% 신뢰로 높을 때만 “이긴 안”. 예산을 올리는 것은 [이긴 안에 집중]을 누를 때(월 상한 검사).</p>}
-        <p className="text-[11px] text-ink-3">저장해도 네이버에는 아직 만들지 않습니다. 목록에서 검사 결과를 확인하고 [승인하고 시작]을 누르면 꺼진 상태로 만들어집니다.</p>
+        {f.test.on && <p className="text-[12px] text-ink-3">테스트 동안 하루 예산은 작게(예: 5,000원) 두세요. 판정은 서버가 숫자로 합니다 — 클릭률(전환이 10건을 넘으면 전환율), 1등이 다른 안보다 한쪽 95% 신뢰로 높을 때만 “이긴 안”. 예산을 올리는 것은 [이긴 안에 집중]을 누를 때(월 상한 검사).</p>}
+        <p className="text-[12px] text-ink-3">저장해도 네이버에는 아직 만들지 않습니다. 목록에서 검사 결과를 확인하고 [승인하고 시작]을 누르면 꺼진 상태로 만들어집니다.</p>
         <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>취소</Button><Button type="submit" disabled={busy} data-testid="ad-plan-save">세팅안 저장</Button></div>
       </form>
     </Modal>
@@ -512,8 +512,8 @@ function KwCombiner({ accountId, have, onPick }: { accountId: string; have: stri
         <Button type="button" size="sm" variant="secondary" disabled={!accountId || gs.length < 2 || !comb.keywords.length || busy} onClick={check} data-testid="kw-comb-check">{busy ? '확인 중…' : '검색량 확인'}</Button>
         <Button type="button" size="sm" variant="secondary" disabled={!fresh.length || busy} onClick={() => onPick(fresh)} data-testid="kw-comb-all">조합 {fresh.length}개 모두 넣기(검색량 확인 없이)</Button>
       </div>
-      {busy && comb.keywords.length > 50 && <p className="text-[11px] text-ink-3">조합이 많으면 30초 넘게 걸릴 수 있습니다.</p>}
-      {note && <p className="text-[11px] text-amber-800" data-testid="kw-comb-note">{note}</p>}
+      {busy && comb.keywords.length > 50 && <p className="text-[12px] text-ink-3">조합이 많으면 30초 넘게 걸릴 수 있습니다.</p>}
+      {note && <p className="text-[12px] text-amber-800" data-testid="kw-comb-note">{note}</p>}
       {rows && <>
         <label className="flex items-start gap-1"><input type="checkbox" className="mt-0.5" checked={low} onChange={(e) => toggleLow(e.target.checked)} data-testid="kw-comb-low" />
           <span>검색량 낮음(월 20 미만)도 함께 넣기 — 영상은 검색량 0인 조합도 등록하지만, 확장 검색을 켜면 그 이득이 줄어듭니다.</span></label>
@@ -522,13 +522,13 @@ function KwCombiner({ accountId, have, onPick }: { accountId: string; have: stri
           <tbody className="divide-y divide-line tabular-nums">{rows.map((x) => { const dup = haveSet.has(kwKey(x.keyword)); return (
             <tr key={x.keyword} className={cx(x.low && 'text-ink-3')} data-testid="kw-comb-row" data-low={x.low ? '1' : '0'}>
               <td className="pl-1"><input type="checkbox" checked={pick.has(x.keyword)} disabled={dup} onChange={() => toggle(x.keyword)} aria-label={`${x.keyword} 고르기`} /></td>
-              <td className="py-1">{x.keyword}{dup && <span className="ml-1 text-ink-3">(이미 있음)</span>}{x.low && <span className="ml-1 rounded bg-slate-100 px-1 text-[11px]">검색 거의 없음</span>}</td>
+              <td className="py-1">{x.keyword}{dup && <span className="ml-1 text-ink-3">(이미 있음)</span>}{x.low && <span className="ml-1 rounded bg-slate-100 px-1 text-[12px]">검색 거의 없음</span>}</td>
               <td className="pr-1 text-right">{x.pc === null ? '자료 없음' : `${n0(x.total)} (PC ${n0(x.pc)} · 모바일 ${n0(x.mobile ?? 0)})`}</td></tr>); })}</tbody></table></div>
         {related.length > 0 && <p className="flex flex-wrap gap-1" data-testid="kw-comb-related"><span className="text-ink-2">검색이 있는 연관 키워드:</span>{related.map((r) =>
           <button key={r.keyword} type="button" className={cx('rounded-full border px-2', pick.has(r.keyword) ? 'border-brand-400 bg-brand-50' : 'border-line')} onClick={() => toggle(r.keyword)}>{r.keyword} {n0(r.total)}</button>)}</p>}
         <Button type="button" size="sm" className="justify-self-start" disabled={!pick.size} onClick={() => onPick([...pick])} data-testid="kw-comb-pick">{pick.size}개 키워드에 넣기</Button>
       </>}
-      <p className="text-[11px] text-ink-3">순서: 핵심 키워드를 단어 그룹 3~4개로 나눔 → 같은 그룹끼리 꾸밀 수 없는 단어는 앞 그룹에도 넣음 → 조합 → 검색량 확인 → 넣기. 말이 안 되는 조합은 검색이 없어 넣어도 돈이 나가지 않습니다.</p>
+      <p className="text-[12px] text-ink-3">순서: 핵심 키워드를 단어 그룹 3~4개로 나눔 → 같은 그룹끼리 꾸밀 수 없는 단어는 앞 그룹에도 넣음 → 조합 → 검색량 확인 → 넣기. 말이 안 되는 조합은 검색이 없어 넣어도 돈이 나가지 않습니다.</p>
     </div>
   );
 }
@@ -545,7 +545,7 @@ function AbBox({ p, ab, canEdit, busy, run }: { p: Plan; ab: Ab; canEdit: boolea
   return (
     <div className="mt-2 rounded-input border border-brand-200 bg-brand-50/40 p-2" data-testid="ad-ab" data-status={ab.status}>
       <div className="flex flex-wrap items-center gap-2 text-xs"><b>{ab.on ? '3안 소액 테스트' : '소재 비교'}</b>
-        <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', cls)} data-testid="ad-ab-status">{label}</span>
+        <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-medium', cls)} data-testid="ad-ab-status">{label}</span>
         <span className="text-ink-3">기준 {ab.metric === 'ctr' ? '클릭률' : '전환율'} · {ab.days}일 · 안마다 노출 {n0(ab.minImpressions)}회 이상</span></div>
       <div className="mt-1 overflow-x-auto"><table className="w-full min-w-[600px] text-right text-xs">
         <thead><tr className="text-ink-2"><th className="py-1 text-left font-medium">안</th><th className="text-left font-medium">제목</th><th className="font-medium">노출</th><th className="font-medium">클릭</th><th className="font-medium">클릭률</th><th className="font-medium">전환</th><th className="font-medium">비용</th><th className="pl-2 text-left font-medium">상태</th><th /></tr></thead>
@@ -553,9 +553,9 @@ function AbBox({ p, ab, canEdit, busy, run }: { p: Plan; ab: Ab; canEdit: boolea
           <tr key={a.adId} data-testid="ad-ab-row" data-ad={a.label}>
             <td className="py-1 text-left font-medium">{a.label}</td><td className="max-w-[12rem] truncate text-left">{a.headline}</td>
             <td>{n0(a.impressions)}</td><td>{n0(a.clicks)}</td><td>{a.ctr === null ? '—' : `${a.ctr}%`}</td><td>{n0(a.conversions)}</td><td>{won(a.cost)}</td>
-            <td className="whitespace-nowrap pl-2 text-left">{ab.leader === a.adId && ab.status !== 'tie' && <span className="mr-1 rounded bg-emerald-600 px-1 text-[11px] font-semibold text-white" data-testid="ad-ab-win">이김</span>}
-              {ab.losers.includes(a.adId) && <span className="mr-1 rounded bg-slate-500 px-1 text-[11px] font-semibold text-white" data-testid="ad-ab-lose">짐</span>}{a.paused ? '꺼짐' : '켜짐'}</td>
-            <td>{canEdit && <button type="button" className="px-1 text-[11px] underline disabled:opacity-50" disabled={busy} data-testid="ad-ab-toggle"
+            <td className="whitespace-nowrap pl-2 text-left">{ab.leader === a.adId && ab.status !== 'tie' && <span className="mr-1 rounded bg-emerald-600 px-1 text-[12px] font-semibold text-white" data-testid="ad-ab-win">이김</span>}
+              {ab.losers.includes(a.adId) && <span className="mr-1 rounded bg-slate-500 px-1 text-[12px] font-semibold text-white" data-testid="ad-ab-lose">짐</span>}{a.paused ? '꺼짐' : '켜짐'}</td>
+            <td>{canEdit && <button type="button" className="px-1 text-[12px] underline disabled:opacity-50" disabled={busy} data-testid="ad-ab-toggle"
               onClick={() => act({ action: a.paused ? 'ad_resume' : 'ad_pause', adIds: [a.adId] }, a.paused ? `${a.label}를 켰습니다` : `${a.label}를 껐습니다`)}>{a.paused ? '켜기' : '끄기'}</button>}</td>
           </tr>))}</tbody></table></div>
       <p className="mt-1 text-xs" data-testid="ad-ab-message">{ab.message}</p>
@@ -622,18 +622,18 @@ function LocalFinder({ accountId, value, have, onChange, onPick, pickLabel }: { 
         <Button type="button" size="sm" variant="secondary" disabled={!v.center.trim() || busy !== ''} onClick={suggest} data-testid="local-ai">{busy === 'ai' ? '추천 중…' : 'AI로 동네 추천'}</Button>
         <Button type="button" size="sm" variant="secondary" disabled={!accountId || !v.areas.length || !splitKw(services).length || busy !== ''} onClick={check} data-testid="local-check">{busy === 'kw' ? '확인 중…' : '검색량 확인'}</Button>
       </div>
-      {note && <p className="text-[11px] text-ink-3" data-testid="local-note">{note}</p>}
+      {note && <p className="text-[12px] text-ink-3" data-testid="local-note">{note}</p>}
       {rows && <div className="overflow-x-auto" data-testid="local-rows"><table className="w-full min-w-[420px] text-left">
         <thead><tr className="text-ink-2"><th className="w-6" /><th className="py-1 font-medium">키워드</th><th className="text-right font-medium">월 검색(네이버)</th></tr></thead>
         <tbody className="divide-y divide-line tabular-nums">{rows.map((x) => { const dup = haveSet.has(kwKey(x.keyword)); return (
           <tr key={x.keyword} className={cx(x.low && 'text-ink-3')} data-testid="local-row" data-low={x.low ? '1' : '0'}>
             <td><input type="checkbox" checked={pick.has(x.keyword)} disabled={dup} onChange={() => toggle(x.keyword)} aria-label={`${x.keyword} 고르기`} /></td>
-            <td className="py-1">{x.keyword}{dup && <span className="ml-1 text-ink-3">(이미 있음)</span>}{x.low && <span className="ml-1 rounded bg-slate-100 px-1 text-[11px]">검색 거의 없음</span>}</td>
+            <td className="py-1">{x.keyword}{dup && <span className="ml-1 text-ink-3">(이미 있음)</span>}{x.low && <span className="ml-1 rounded bg-slate-100 px-1 text-[12px]">검색 거의 없음</span>}</td>
             <td className="text-right">{vol(x)}</td></tr>); })}</tbody></table></div>}
       {related.length > 0 && <p className="flex flex-wrap gap-1" data-testid="local-related"><span className="text-ink-2">검색이 있는 연관 동네 키워드:</span>{related.map((r) =>
         <button key={r.keyword} type="button" className={cx('rounded-full border px-2', pick.has(r.keyword) ? 'border-brand-400 bg-brand-50' : 'border-line')} onClick={() => toggle(r.keyword)}>{r.keyword} {n0(r.total)}</button>)}</p>}
       {rows && <Button type="button" size="sm" className="justify-self-start" disabled={!pick.size} onClick={() => onPick([...pick], v)} data-testid="local-pick">{pick.size}개 {pickLabel}</Button>}
-      <p className="text-[11px] text-ink-3">네이버 파워링크는 반경을 직접 지정할 수 없어 반경 안 동네 이름 키워드로 맞춥니다. 동네 이름은 AI 추정이라 실제 월 검색량(네이버 키워드 도구)으로 거릅니다. 반경은 세팅안에 남겨 두고, 구글·메타 광고를 연결하면 그대로 씁니다.</p>
+      <p className="text-[12px] text-ink-3">네이버 파워링크는 반경을 직접 지정할 수 없어 반경 안 동네 이름 키워드로 맞춥니다. 동네 이름은 AI 추정이라 실제 월 검색량(네이버 키워드 도구)으로 거릅니다. 반경은 세팅안에 남겨 두고, 구글·메타 광고를 연결하면 그대로 씁니다.</p>
     </div>
   );
 }
@@ -646,7 +646,7 @@ function RegionPicker({ region, abroad, onChange }: { region: string[]; abroad: 
         <button key={c} type="button" aria-pressed={on} className={cx('rounded-full border px-2 py-0.5', on ? 'border-brand-500 bg-brand-600 text-white' : 'border-line bg-white')} data-testid="region-chip" data-code={c}
           onClick={() => { const next = on ? region.filter((x) => x !== c) : [...region, c]; onChange(next, next.length ? abroad : false); }}>{name}</button>); })}</div>
       {region.length > 0 && <label className="mt-1 flex items-center gap-1"><input type="checkbox" checked={abroad} onChange={(e) => onChange(region, e.target.checked)} data-testid="region-abroad" />해외에서도 보이기</label>}
-      <p className="mt-0.5 text-[11px] text-ink-3">시·도를 고르면 국내 그 지역에서만 보입니다. 아무것도 안 고르면 네이버 기본(전국·해외). 시·군·구·동 단위는 네이버 API 공개 문서에 없어 동네 키워드로 맞춥니다.</p>
+      <p className="mt-0.5 text-[12px] text-ink-3">시·도를 고르면 국내 그 지역에서만 보입니다. 아무것도 안 고르면 네이버 기본(전국·해외). 시·군·구·동 단위는 네이버 API 공개 문서에 없어 동네 키워드로 맞춥니다.</p>
     </div>
   );
 }
@@ -689,22 +689,22 @@ function LeadsBox({ run }: { run: (key: string, fn: () => Promise<unknown>, ok: 
           {data.canEdit && <> · <button type="button" className="underline" data-testid="ad-leads-target" onClick={() => { const v = prompt('목표 전환당 비용(원) — 비우면 기간 평균', data.target.custom ? String(data.target.cpa) : ''); if (v === null) return;
             const n = Number(v.replace(/\D/g, '')); if (v.trim() && !(n >= 1000)) return toast.error('1,000원 이상 숫자로 적어 주세요');
             run('cpa', async () => { await api('/api/marketing/ad-ops/target-cpa', { method: 'PUT', body: { cpa: v.trim() ? n : null } }); reload(); }, '목표 전환당 비용을 저장했습니다'); }}>목표 바꾸기</button></>}</p>
-        <p className="text-[11px] text-ink-3" data-testid="ad-leads-coverage">광고 키워드를 모르는 전화 클릭 {n0(data.unknown.tel)} · 전화 기록 {n0(data.unknown.calls)} · 문의 {n0(data.unknown.inquiries)}
+        <p className="text-[12px] text-ink-3" data-testid="ad-leads-coverage">광고 키워드를 모르는 전화 클릭 {n0(data.unknown.tel)} · 전화 기록 {n0(data.unknown.calls)} · 문의 {n0(data.unknown.inquiries)}
           {data.coverage !== null ? ` — 키워드를 아는 비율 ${data.coverage}%` : ''}{!data.judge ? ' · 추적이 절반이 안 돼 0건 키워드 판단은 하지 않습니다' : ''}. 전화 = 전화 클릭과 전화 기록 중 큰 값(같은 전화를 두 번 세지 않게).</p>
         {data.workin && <WorkinConv w={data.workin} />}
         {data.rows.length ? <div className="mt-1 overflow-x-auto"><table className="w-full min-w-[720px] text-right text-xs">
           <thead><tr className="text-ink-2"><th className="py-1 text-left font-medium">키워드</th><th className="text-left font-medium">매체</th><th className="font-medium">광고비</th><th className="font-medium">클릭</th><th className="font-medium">전화</th><th className="font-medium">문의</th>{data.workin && <th className="font-medium" title="워크인 체험 신청 · 승인 · 실사용">체험 신청</th>}<th className="font-medium">전환당 비용</th><th className="pl-2 text-left font-medium">판단</th><th /></tr></thead>
           <tbody className="divide-y divide-line tabular-nums">{data.rows.map((r) => (
             <tr key={r.key} data-testid="ad-leads-row" data-flag={r.flag ?? ''}>
-              <td className="max-w-[14rem] py-1 text-left"><span className="font-medium">{r.keyword || '(키워드 없음)'}</span>{r.paused && <span className="ml-1 text-ink-3">(꺼짐)</span>}<span className="block truncate text-[11px] text-ink-3">{r.campaign || (r.itemId ? '' : '광고비 자료 없음')}</span></td>
+              <td className="max-w-[14rem] py-1 text-left"><span className="font-medium">{r.keyword || '(키워드 없음)'}</span>{r.paused && <span className="ml-1 text-ink-3">(꺼짐)</span>}<span className="block truncate text-[12px] text-ink-3">{r.campaign || (r.itemId ? '' : '광고비 자료 없음')}</span></td>
               <td className="text-left">{PROVIDER[r.provider] ?? r.provider}</td><td>{won(r.cost)}</td><td>{n0(r.clicks)}</td>
               <td title={`클릭 ${r.tel} · 기록 ${r.calls}`}>{n0(r.phone)}</td><td>{n0(r.inquiries)}</td>
               {data.workin && <td title={`신청 ${r.wkSignup ?? 0} · 승인 ${r.wkApproved ?? 0} · 실사용 ${r.wkActive ?? 0}`} data-testid="ad-leads-wk">{n0(r.wkSignup ?? 0)}{r.wkSignup ? <span className="text-ink-3"> ({n0(r.wkApproved ?? 0)}·{n0(r.wkActive ?? 0)})</span> : null}</td>}
               <td>{r.cpa === null ? '—' : won(r.cpa)}</td>
-              <td className="whitespace-nowrap pl-2 text-left">{r.flag && <span className={cx('rounded-full px-1.5 py-0.5 text-[11px] font-medium', FLAG[r.flag][1])} data-testid="ad-leads-flag">{FLAG[r.flag][0]}</span>}</td>
-              <td className="whitespace-nowrap pl-1">{data.canEdit && r.planId && r.itemId ? <button type="button" className="px-1 text-[11px] underline" data-testid="ad-leads-pause"
+              <td className="whitespace-nowrap pl-2 text-left">{r.flag && <span className={cx('rounded-full px-1.5 py-0.5 text-[12px] font-medium', FLAG[r.flag][1])} data-testid="ad-leads-flag">{FLAG[r.flag][0]}</span>}</td>
+              <td className="whitespace-nowrap pl-1">{data.canEdit && r.planId && r.itemId ? <button type="button" className="px-1 text-[12px] underline" data-testid="ad-leads-pause"
                 onClick={() => { const lp = r.planId!; run(lp, async () => { await api(`/api/marketing/ad-ops/plans/${lp}/action`, { body: { action: r.paused ? 'kw_resume' : 'kw_pause', keywordIds: [r.itemId] } }); reload(); }, r.paused ? `'${r.keyword}' 키워드를 켰습니다` : `'${r.keyword}' 키워드를 껐습니다`); }}>{r.paused ? '켜기' : '끄기'}</button>
-                : r.flag === 'waste' ? <span className="text-[11px] text-ink-3">네이버 화면에서 끄기</span> : null}</td>
+                : r.flag === 'waste' ? <span className="text-[12px] text-ink-3">네이버 화면에서 끄기</span> : null}</td>
             </tr>))}</tbody></table></div>
           : <p className="mt-1 text-xs text-ink-3">아직 키워드별 광고 성과가 없습니다 — 매체 키워드 성과는 하루 한 번 읽어 옵니다.</p>}
         <details className="mt-2 text-xs" data-testid="ad-leads-guide" open={!data.tracking.beacon && !data.tracking.calls}>
@@ -726,7 +726,7 @@ function WorkinConv({ w }: { w: Workin }) {
     <div className="mt-2 rounded-lg border border-line bg-slate-50 p-2 text-xs" data-testid="ad-leads-workin">
       <p className="text-ink-2">워크인 체험 신청 <b>{n0(w.signups)}</b> → 승인 <b>{n0(w.approved)}</b> → 실사용 <b>{n0(w.active)}</b>
         <span className="text-ink-3"> · 광고 키워드 앎 {n0(w.fromAds)} · 광고인데 키워드 모름 {n0(w.untracked)} · 광고 아님 {n0(w.organic)}</span></p>
-      <p className="text-[11px] text-ink-3">실사용 = 승인 뒤 가입 7일 안 업무 5건 이상 또는 3일 이상 접속(마케팅 퍼널과 같은 기준). 표의 체험 신청 칸 괄호는 (승인·실사용).</p>
+      <p className="text-[12px] text-ink-3">실사용 = 승인 뒤 가입 7일 안 업무 5건 이상 또는 3일 이상 접속(마케팅 퍼널과 같은 기준). 표의 체험 신청 칸 괄호는 (승인·실사용).</p>
       {w.byCampaign.length > 0 && <div className="mt-1 overflow-x-auto"><table className="w-full min-w-[560px] text-right" data-testid="ad-leads-workin-camp">
         <thead><tr className="text-ink-2"><th className="py-1 text-left font-medium">캠페인</th><th className="font-medium">광고비</th><th className="font-medium">신청</th><th className="font-medium">승인</th><th className="font-medium">실사용</th><th className="font-medium">신청당</th><th className="font-medium">실사용당</th></tr></thead>
         <tbody className="divide-y divide-line tabular-nums">{w.byCampaign.map((c) => (
@@ -771,9 +771,9 @@ function LeadAdsBox({ run }: { run: (key: string, fn: () => Promise<unknown>, ok
         <ul className="mt-2 space-y-1 text-xs" data-testid="lead-ads-pages">{data.pages.map((p) => (
           <li key={p.accountId} className="flex flex-wrap items-center gap-2 rounded-input bg-slate-50 px-2 py-1.5" data-testid="lead-ads-page" data-state={p.enabled ? 'on' : p.scopes ? 'off' : 'scopes'}>
             <span className="font-medium">{p.label}</span>
-            <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', p.enabled ? 'bg-emerald-50 text-emerald-800' : p.scopes ? 'bg-slate-100 text-ink-2' : 'bg-amber-50 text-amber-800')}>{p.enabled ? '받는 중' : p.scopes ? '꺼짐' : '리드 권한 필요'}</span>
+            <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-medium', p.enabled ? 'bg-emerald-50 text-emerald-800' : p.scopes ? 'bg-slate-100 text-ink-2' : 'bg-amber-50 text-amber-800')}>{p.enabled ? '받는 중' : p.scopes ? '꺼짐' : '리드 권한 필요'}</span>
             {p.enabled && <span className="text-ink-3" data-testid="lead-ads-webhook">웹후크 {p.webhookAt ? `마지막 수신 ${fmtDateTime(p.webhookAt)}` : '아직 받은 적 없음'} · 놓친 리드 확인 {p.polledAt ? fmtDateTime(p.polledAt) : '아직'}</span>}
-            {p.enabled && data.setup.devMode && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-900" data-testid="lead-ads-devmode">개발 모드: 실제 광고 리드는 30분마다 불러오기로 들어옵니다(앱 심사·라이브 뒤 실시간)</span>}
+            {p.enabled && data.setup.devMode && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[12px] text-amber-900" data-testid="lead-ads-devmode">개발 모드: 실제 광고 리드는 30분마다 불러오기로 들어옵니다(앱 심사·라이브 뒤 실시간)</span>}
             {data.canEdit && <span className="ml-auto flex flex-wrap gap-1.5">
               {p.enabled ? <><Button size="sm" variant="secondary" onClick={() => openTest(p)} data-testid="lead-ads-test">시험 리드 보내기</Button>
                 <Button size="sm" variant="secondary" data-testid="lead-ads-off" onClick={() => confirm(`'${p.label}' 의 리드 광고 받기를 끌까요? 새 신청이 영업 리드로 들어오지 않습니다.`) && run(`lp-${p.accountId}`, async () => { await api(`/api/marketing/lead-ads/pages/${p.accountId}`, { method: 'PUT', body: { enabled: false } }); reload(); }, '리드 광고 받기를 껐습니다')}>끄기</Button></>
@@ -782,29 +782,29 @@ function LeadAdsBox({ run }: { run: (key: string, fn: () => Promise<unknown>, ok
             {p.error && <span className="w-full break-words text-amber-800" data-testid="lead-ads-page-error">{p.error}</span>}
           </li>))}
           {!data.pages.length && <li className="text-ink-3">연결된 페이스북 페이지가 없습니다 — 설정 › 연결 계정에서 페이스북 페이지를 연결한 뒤 [리드 광고 받기]를 눌러 주세요.</li>}</ul>
-        {data.canEdit && !data.setup.webhook && data.pages.some((p) => p.enabled) && <p className="mt-1 text-[11px] text-amber-800" data-testid="lead-ads-no-webhook">웹후크 확인 토큰이 아직 설정되지 않았습니다(플랫폼 설정) — 그동안은 30분마다 놓친 리드를 불러와 등록합니다.</p>}
+        {data.canEdit && !data.setup.webhook && data.pages.some((p) => p.enabled) && <p className="mt-1 text-[12px] text-amber-800" data-testid="lead-ads-no-webhook">웹후크 확인 토큰이 아직 설정되지 않았습니다(플랫폼 설정) — 그동안은 30분마다 놓친 리드를 불러와 등록합니다.</p>}
         {data.recent.length ? <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[680px] text-left text-xs">
           <thead><tr className="text-ink-2"><th className="py-1 font-medium">신청</th><th className="font-medium">이름</th><th className="font-medium">양식 · 광고</th><th className="font-medium">담당</th><th className="font-medium">첫 연락</th><th className="font-medium">처리</th></tr></thead>
           <tbody className="divide-y divide-line">{data.recent.map((r) => (
             <tr key={r.id} data-testid="lead-ads-row" data-status={r.status}>
               <td className="whitespace-nowrap py-1 text-ink-2">{fmtDateTime(r.at)}</td>
-              <td className="whitespace-nowrap">{r.test && <span className="mr-1 rounded-full bg-slate-100 px-1.5 text-[11px]">시험</span>}{r.leadId ? <Link href={`/s/sales/leads?id=${r.leadId}`} className="underline" style={{ color: C }}>{r.name ?? '리드'}</Link> : (r.name ?? '—')}</td>
+              <td className="whitespace-nowrap">{r.test && <span className="mr-1 rounded-full bg-slate-100 px-1.5 text-[12px]">시험</span>}{r.leadId ? <Link href={`/s/sales/leads?id=${r.leadId}`} className="underline" style={{ color: C }}>{r.name ?? '리드'}</Link> : (r.name ?? '—')}</td>
               <td className="max-w-[14rem] truncate">{[r.form, r.ad].filter(Boolean).join(' · ') || '—'}</td>
               <td className="whitespace-nowrap">{r.owner ?? '—'}</td>
               <td className="whitespace-nowrap" data-testid="lead-ads-contact">{r.contactMin !== null ? <span className={r.contactMin <= 5 ? 'text-emerald-800' : 'text-amber-800'}>{r.contactMin}분 · {r.contactVia}</span>
                 : r.status === 'created' || r.status === 'merged' ? <span className={r.late ? 'font-medium text-red-700' : 'text-ink-3'}>{r.late ? '연락 전(재알림 보냄)' : '연락 전'}</span> : '—'}</td>
-              <td className="whitespace-nowrap"><span className={cx('rounded-full px-1.5 py-0.5 text-[11px] font-medium', (LA_STATUS[r.status] ?? [r.status, 'bg-slate-100'])[1])}>{(LA_STATUS[r.status] ?? [r.status])[0]}</span>
-                {(r.status === 'failed' || r.status === 'skipped') && data.canEdit && <button type="button" className="ml-1 text-[11px] underline" data-testid="lead-ads-retry"
+              <td className="whitespace-nowrap"><span className={cx('rounded-full px-1.5 py-0.5 text-[12px] font-medium', (LA_STATUS[r.status] ?? [r.status, 'bg-slate-100'])[1])}>{(LA_STATUS[r.status] ?? [r.status])[0]}</span>
+                {(r.status === 'failed' || r.status === 'skipped') && data.canEdit && <button type="button" className="ml-1 text-[12px] underline" data-testid="lead-ads-retry"
                   onClick={() => run(`lr-${r.id}`, async () => { await api(`/api/marketing/lead-ads/${r.id}/retry`, { body: {} }); reload(); }, '다시 처리했습니다')}>다시 처리</button>}
-                {r.error && <span className="block max-w-[16rem] whitespace-normal break-words text-[11px] text-red-700">{r.error}</span>}</td>
+                {r.error && <span className="block max-w-[16rem] whitespace-normal break-words text-[12px] text-red-700">{r.error}</span>}</td>
             </tr>))}</tbody></table></div>
           : <p className="mt-2 text-xs text-ink-3" data-testid="lead-ads-empty">이 기간에 들어온 리드 광고 신청이 없습니다.</p>}
         {data.byAd.length > 0 && <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[560px] text-right text-xs" data-testid="lead-ads-by-ad">
           <thead><tr className="text-ink-2"><th className="py-1 text-left font-medium">광고</th><th className="font-medium">리드</th><th className="font-medium">5분 안 연락</th><th className="font-medium">광고비</th><th className="font-medium">리드당 비용</th></tr></thead>
           <tbody className="divide-y divide-line tabular-nums">{data.byAd.map((g) => (
-            <tr key={g.key} data-testid="lead-ads-ad"><td className="max-w-[16rem] py-1 text-left"><span className="font-medium">{g.ad}</span>{g.campaign && <span className="block truncate text-[11px] text-ink-3">{g.campaign}</span>}</td>
+            <tr key={g.key} data-testid="lead-ads-ad"><td className="max-w-[16rem] py-1 text-left"><span className="font-medium">{g.ad}</span>{g.campaign && <span className="block truncate text-[12px] text-ink-3">{g.campaign}</span>}</td>
               <td>{n0(g.leads)}</td><td>{n0(g.fast)}/{n0(g.leads)}</td><td>{g.cost === null ? '—' : won(g.cost)}</td><td>{g.cpl === null ? '—' : won(g.cpl)}</td></tr>))}</tbody></table>
-          <p className="mt-0.5 text-[11px] text-ink-3">광고비는 메타 광고 계정 성과(하루 한 번 읽음)에서 — 광고 계정이 연결되지 않았으면 “—”.</p></div>}
+          <p className="mt-0.5 text-[12px] text-ink-3">광고비는 메타 광고 계정 성과(하루 한 번 읽음)에서 — 광고 계정이 연결되지 않았으면 “—”.</p></div>}
         <details className="mt-2 text-xs" data-testid="lead-ads-guide" open={!data.pages.some((p) => p.enabled)}>
           <summary className="cursor-pointer font-medium">리드 광고를 영업 리드로 받는 법</summary>
           <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-ink-2">
@@ -864,7 +864,7 @@ function CapiBox({ run }: { run: (key: string, fn: () => Promise<unknown>, ok: s
   return (
     <div className="mt-3 rounded-input border border-line p-2 text-xs" data-testid="capi" data-on={data.on ? '1' : '0'}>
       <div className="flex flex-wrap items-center gap-2"><b className="text-sm">리드 단계 → 메타에 알리기(전환 API)</b>
-        <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', data.on ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-ink-2')} data-testid="capi-state">{data.on ? '보내는 중' : '꺼짐'}</span>
+        <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-medium', data.on ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-ink-2')} data-testid="capi-state">{data.on ? '보내는 중' : '꺼짐'}</span>
         {data.canEdit && data.on && <Button size="sm" variant="secondary" className="ml-auto" disabled={busy !== ''} onClick={() => act('send')} data-testid="capi-send">{busy === 'send' ? '보내는 중…' : '지금 보내기'}</Button>}</div>
       <p className="mt-1 text-ink-2">영업 리드 단계(새 리드 → 1차 연락 → 미팅 … → 계약)를 메타에 돌려보내, 메타가 신청만 하는 사람보다 실제로 미팅·계약까지 가는 사람을 더 찾게 합니다(메타 &apos;전환 리드&apos; 최적화). 보내는 것은 <b>메타 리드 번호·단계 이름·바뀐 시각</b>뿐 — 이름·전화·이메일은 보내지 않습니다.</p>
       <p className="mt-1 text-ink-2" data-testid="capi-stats">지난 7일 보냄 {n0(data.stats.sent7)}건 · 대기 {n0(data.stats.pending)} · 실패 {n0(data.stats.failed)}{data.stats.skipped7 ? ` · 건너뜀 ${n0(data.stats.skipped7)}` : ''}{data.stats.lastSent ? ` · 마지막 ${fmtDateTime(data.stats.lastSent)}` : ''}</p>
@@ -883,14 +883,14 @@ function CapiBox({ run }: { run: (key: string, fn: () => Promise<unknown>, ok: s
             <tbody className="divide-y divide-line">{data.stages.map((s) => (
               <tr key={s}><td className="whitespace-nowrap py-1 pr-2">{s}</td>
                 <td><input className={cx(inputCls, 'h-8 py-1 text-xs')} value={v.map[s] ?? ''} maxLength={40} onChange={(e) => set({ map: { ...v.map, [s]: e.target.value } })} aria-label={`${s} 이벤트 이름`} placeholder="보내지 않음" data-testid="capi-map-input" /></td></tr>))}</tbody></table></div>
-          <p className="text-[11px] text-ink-3">같은 이름은 리드마다 한 번만 보냅니다. 단계를 건너뛰면(예: 새 리드 → 미팅) 건너뛴 앞 단계도 같은 시각으로 보냅니다. 메타 이벤트 관리자의 &apos;세일즈 퍼널 설정&apos;에서 이 이름들로 단계 순서를 고릅니다.</p>
+          <p className="text-[12px] text-ink-3">같은 이름은 리드마다 한 번만 보냅니다. 단계를 건너뛰면(예: 새 리드 → 미팅) 건너뛴 앞 단계도 같은 시각으로 보냅니다. 메타 이벤트 관리자의 &apos;세일즈 퍼널 설정&apos;에서 이 이름들로 단계 순서를 고릅니다.</p>
           <div className="flex flex-wrap gap-2"><Button size="sm" onClick={save} data-testid="capi-save">저장</Button>
             {f && <Button size="sm" variant="secondary" onClick={() => setF(null)}>되돌리기</Button>}</div>
           <div className="flex flex-wrap items-end gap-2 border-t border-line pt-2">
             <Field label="시험 이벤트 코드(이벤트 관리자 › 이벤트 테스트)"><input className={cx(inputCls, 'h-8 py-1 text-xs')} value={code} onChange={(e) => setCode(e.target.value.trim())} placeholder="예: TEST12345" data-testid="capi-test-code" /></Field>
             <Button size="sm" variant="secondary" disabled={!code || !data.datasetId || !data.hasToken || busy !== ''} onClick={() => act('test')} data-testid="capi-test">{busy === 'test' ? '보내는 중…' : '시험 보내기'}</Button>
           </div>
-          <ol className="list-decimal space-y-0.5 pl-5 text-[11px] text-ink-2" data-testid="capi-guide">
+          <ol className="list-decimal space-y-0.5 pl-5 text-[12px] text-ink-2" data-testid="capi-guide">
             <li>메타 이벤트 관리자 › 데이터 소스 연결 › <b>CRM</b> 으로 데이터 세트를 만들고(기존 것을 CRM 으로 바꿔도 됨) ID 를 넣습니다. 한 번 연결한 뒤에는 바꾸지 마세요(학습이 처음부터 다시 시작됨).</li>
             <li>그 데이터 세트의 설정 › 전환 API › <b>액세스 토큰 생성</b> → 위 칸에 붙여 넣고 저장합니다(워크인은 암호화해 보관하고 다시 보여 주지 않음).</li>
             <li>[시험 보내기] 뒤 이벤트 테스트 탭에 보이면 [켜기] — 켠 때로부터 7일 전 신청까지 보냅니다(메타가 받는 한도).</li>
@@ -903,7 +903,7 @@ function CapiBox({ run }: { run: (key: string, fn: () => Promise<unknown>, ok: s
         <thead><tr className="text-ink-2"><th className="py-1 font-medium">단계 시각</th><th className="font-medium">이벤트</th><th className="font-medium">리드</th><th className="font-medium">상태</th></tr></thead>
         <tbody className="divide-y divide-line">{data.recent.map((r) => { const [label, cls] = CAPI_STATUS[r.status] ?? [r.status, 'bg-slate-100']; return (
           <tr key={r.id} data-testid="capi-row" data-status={r.status}><td className="whitespace-nowrap py-1 text-ink-2">{fmtDateTime(r.event_time)}</td><td>{r.event_name} <span className="text-ink-3">({r.stage})</span></td><td className="text-ink-3">…{r.lead_tail}</td>
-            <td><span className={cx('rounded-full px-1.5 py-0.5 text-[11px] font-medium', cls)}>{label}</span>{r.error && <span className="block max-w-[18rem] whitespace-normal break-words text-[11px] text-red-700">{r.error}</span>}</td></tr>); })}</tbody></table></div>}
+            <td><span className={cx('rounded-full px-1.5 py-0.5 text-[12px] font-medium', cls)}>{label}</span>{r.error && <span className="block max-w-[18rem] whitespace-normal break-words text-[12px] text-red-700">{r.error}</span>}</td></tr>); })}</tbody></table></div>}
     </div>
   );
 }

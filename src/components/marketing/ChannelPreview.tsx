@@ -20,7 +20,7 @@ export const handleOf = (label: string | null | undefined, brand: string | null)
 function Avatar({ logo, color, name, size = 32, ring = false }: { logo?: string | null; color?: string | null; name: string; size?: number; ring?: boolean }) {
   const inner = logo
     ? <img src={src(logo)} alt="" className="size-full rounded-full bg-white object-contain" />
-    : <span className="flex size-full items-center justify-center rounded-full text-[11px] font-bold text-white" style={{ background: okColor(color) }}>{name.slice(0, 1)}</span>;
+    : <span className="flex size-full items-center justify-center rounded-full text-[12px] font-bold text-white" style={{ background: okColor(color) }}>{name.slice(0, 1)}</span>;
   return <span className={cx('inline-block shrink-0 rounded-full', ring && 'bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 p-[2px]')} style={{ width: size, height: size }} aria-hidden>{inner}</span>;
 }
 /** 앞에서 n글자(이모지가 반으로 잘리지 않게) */
@@ -73,7 +73,7 @@ export function Slides({ media, info, aspect, fit = false, dots = 'below', count
             </div>))}
         </div>
         {media.length > 1 && <>
-          {counter && <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-medium text-white" data-testid={`${tid}-counter`}>{i + 1}/{media.length}</span>}
+          {counter && <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[12px] font-medium text-white" data-testid={`${tid}-counter`}>{i + 1}/{media.length}</span>}
           {i > 0 && <button type="button" onClick={() => go(i - 1)} aria-label="이전 장" className="absolute left-1.5 top-1/2 -translate-y-1/2 rounded-full bg-white/85 p-1 shadow" data-testid={`${tid}-prev`}><ChevronLeft className="size-4" /></button>}
           {i < media.length - 1 && <button type="button" onClick={() => go(i + 1)} aria-label="다음 장" className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full bg-white/85 p-1 shadow" data-testid={`${tid}-next`}><ChevronRight className="size-4" /></button>}
           {dots === 'over' && <Dots />}
@@ -105,9 +105,9 @@ export function ChannelPreview(p: PreviewProps) {
       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-3 pb-3 pt-10">
         {story ? <div className="rounded-full border border-white/60 px-3 py-1.5 text-xs opacity-80">메시지 보내기</div> : <>
           <div className="flex items-center gap-2 text-xs"><Avatar logo={p.logo} color={p.color} name={name} size={26} /><b>{name}</b>
-            <span className={cx('rounded px-2 py-0.5 text-[11px] font-semibold', yt ? 'bg-white text-black' : 'border border-white/70')}>{yt ? '구독' : '팔로우'}</span></div>
+            <span className={cx('rounded px-2 py-0.5 text-[12px] font-semibold', yt ? 'bg-white text-black' : 'border border-white/70')}>{yt ? '구독' : '팔로우'}</span></div>
           <div className="mt-1.5 max-w-[85%]"><Rich text={yt ? p.title : p.body} clamp={1} more={more} onMore={toggle} tag="font-semibold text-white" /></div>
-          {!yt && <p className="mt-1 flex items-center gap-1 text-[11px] opacity-90"><Music2 className="size-3" />{name} · 오리지널 오디오</p>}
+          {!yt && <p className="mt-1 flex items-center gap-1 text-[12px] opacity-90"><Music2 className="size-3" />{name} · 오리지널 오디오</p>}
         </>}
       </div>
     </div>, true);
@@ -116,17 +116,17 @@ export function ChannelPreview(p: PreviewProps) {
   if (p.channel === 'blog') {
     const paras = p.body.split(/\n{2,}/).filter(Boolean); const shown = more ? paras : paras.slice(0, 3); const rest = p.media.slice(1);
     return shell('blog', <div>
-      <div className="flex items-center justify-between border-b border-line px-3 py-2 text-[11px] text-ink-3"><span className="font-semibold text-emerald-700">블로그</span><span>{name}의 블로그</span></div>
+      <div className="flex items-center justify-between border-b border-line px-3 py-2 text-[12px] text-ink-3"><span className="font-semibold text-emerald-700">블로그</span><span>{name}의 블로그</span></div>
       <div className="space-y-3 px-4 py-4">
-        <p className="text-[11px] text-emerald-700">마케팅</p>
+        <p className="text-[12px] text-emerald-700">마케팅</p>
         <h3 className="font-serif text-lg font-bold leading-snug">{p.title}</h3>
-        <div className="flex items-center gap-2 border-b border-line pb-3 text-[11px] text-ink-3"><Avatar logo={p.logo} color={p.color} name={name} size={22} /><span className="font-medium text-ink-2">{name}</span><span>· 방금</span></div>
+        <div className="flex items-center gap-2 border-b border-line pb-3 text-[12px] text-ink-3"><Avatar logo={p.logo} color={p.color} name={name} size={22} /><span className="font-medium text-ink-2">{name}</span><span>· 방금</span></div>
         {p.media[0] ? <MediaFull src={src(p.media[0])} mime={mimeOf(p.info, p.media[0])} className="w-full rounded-input object-cover" alt="표지" /> : <Empty className="aspect-video w-full rounded-input" />}
         {shown.map((t, k) => <div key={k} className="space-y-2"><p className="whitespace-pre-wrap text-[13px] leading-relaxed">{t}</p>
           {rest[k] && <MediaFull src={src(rest[k])} mime={mimeOf(p.info, rest[k])} className="w-full rounded-input object-cover" alt={`본문 사진 ${k + 1}`} lazy />}</div>)}
         {more && rest.slice(shown.length).map((m) => <MediaFull key={m} src={src(m)} mime={mimeOf(p.info, m)} className="w-full rounded-input object-cover" alt="" lazy />)}
         {paras.length > 3 && <button type="button" onClick={toggle} className="text-xs font-medium text-emerald-700" data-testid="mkt-preview-more">{more ? '접기' : `본문 더 보기(${paras.length - 3}문단)`}</button>}
-        <div className="flex gap-4 border-t border-line pt-2 text-[11px] text-ink-3"><span className="flex items-center gap-1"><Heart className="size-3.5" />공감</span><span className="flex items-center gap-1"><MessageCircle className="size-3.5" />댓글</span></div>
+        <div className="flex gap-4 border-t border-line pt-2 text-[12px] text-ink-3"><span className="flex items-center gap-1"><Heart className="size-3.5" />공감</span><span className="flex items-center gap-1"><MessageCircle className="size-3.5" />댓글</span></div>
       </div>
     </div>);
   }
@@ -136,9 +136,9 @@ export function ChannelPreview(p: PreviewProps) {
       {p.media[0] ? <MediaFull src={src(p.media[0])} mime={mimeOf(p.info, p.media[0])} poster={posterFrom(p.info, p.media[0]) ? src(posterFrom(p.info, p.media[0])!) : null} className="aspect-video w-full bg-black object-cover" alt="영상" /> : <Empty className="aspect-video w-full" />}
       <div className="space-y-2 px-3 py-2.5">
         <h3 className="line-clamp-2 text-[15px] font-semibold leading-snug">{p.title}</h3>
-        <p className="text-[11px] text-ink-3">조회수 0회 · 방금</p>
-        <div className="flex items-center gap-2 text-xs"><Avatar logo={p.logo} color={p.color} name={name} size={28} /><b className="truncate">{name}</b><span className="ml-auto rounded-full bg-black px-3 py-1 text-[11px] font-semibold text-white">구독</span></div>
-        <div className="flex gap-2 text-[11px]">{[[ThumbsUp, '좋아요'], [Share2, '공유'], [Bookmark, '저장']].map(([I, t]) => { const Ic = I as typeof ThumbsUp; return <span key={t as string} className="flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1"><Ic className="size-3.5" />{t as string}</span>; })}</div>
+        <p className="text-[12px] text-ink-3">조회수 0회 · 방금</p>
+        <div className="flex items-center gap-2 text-xs"><Avatar logo={p.logo} color={p.color} name={name} size={28} /><b className="truncate">{name}</b><span className="ml-auto rounded-full bg-black px-3 py-1 text-[12px] font-semibold text-white">구독</span></div>
+        <div className="flex gap-2 text-[12px]">{[[ThumbsUp, '좋아요'], [Share2, '공유'], [Bookmark, '저장']].map(([I, t]) => { const Ic = I as typeof ThumbsUp; return <span key={t as string} className="flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1"><Ic className="size-3.5" />{t as string}</span>; })}</div>
         <div className="rounded-input bg-slate-100 p-2"><Rich text={p.body} clamp={2} more={more} onMore={toggle} /></div>
       </div>
     </div>);
@@ -150,7 +150,7 @@ export function ChannelPreview(p: PreviewProps) {
       {k === 2 && extra > 0 && <span className="absolute inset-0 flex items-center justify-center bg-black/50 text-2xl font-semibold text-white">+{extra}</span>}</div>;
     return shell('facebook', <div>
       <div className="flex items-center gap-2 px-3 py-2"><Avatar logo={p.logo} color={p.color} name={name} size={36} />
-        <div className="min-w-0"><b className="block truncate text-[13px]">{name}</b><span className="flex items-center gap-1 text-[11px] text-ink-3">방금 · <Globe2 className="size-3" /></span></div>
+        <div className="min-w-0"><b className="block truncate text-[13px]">{name}</b><span className="flex items-center gap-1 text-[12px] text-ink-3">방금 · <Globe2 className="size-3" /></span></div>
         <MoreHorizontal className="ml-auto size-5 text-ink-3" /></div>
       <div className="px-3 pb-2"><Rich text={p.body} clamp={3} more={more} onMore={toggle} tag="text-blue-700" /></div>
       {!m.length ? <Empty className="aspect-square w-full" /> : m.length === 1 ? cell(m[0], 'max-h-[420px] w-full [&_img]:max-h-[420px]', 0)
@@ -178,6 +178,6 @@ export function ChannelPreview(p: PreviewProps) {
     <div className="flex items-center gap-2 px-3 py-2"><Avatar logo={p.logo} color={p.color} name={name} size={30} ring /><b className="truncate text-[13px]">{name}</b><MoreHorizontal className="ml-auto size-5" /></div>
     <Slides media={p.media} info={p.info} aspect="aspect-[4/5]" fit />
     <div className={cx('flex items-center gap-3.5 px-3', p.media.length > 1 ? 'pb-1' : 'py-2')} data-testid="mkt-preview-actions"><Heart className="size-6" /><MessageCircle className="size-6" /><Send className="size-6" /><Bookmark className="ml-auto size-6" /></div>
-    <div className="px-3 pb-3"><Rich text={p.body} clamp={2} lead={name} more={more} onMore={toggle} tag="text-blue-800" /><p className="mt-1 text-[11px] uppercase text-ink-3">방금</p></div>
+    <div className="px-3 pb-3"><Rich text={p.body} clamp={2} lead={name} more={more} onMore={toggle} tag="text-blue-800" /><p className="mt-1 text-[12px] uppercase text-ink-3">방금</p></div>
   </div>);
 }

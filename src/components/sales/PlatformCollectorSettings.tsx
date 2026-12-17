@@ -31,7 +31,7 @@ function SupportSources({ data, reload }: { data: S; reload: () => void }) {
     setBusy(true);
     try { await api('/api/platform/sales-collectors', { method: 'PUT', body }); toast.ok(msg); setBiz(''); setDg(''); setDirty(false); reload(); } catch (er: any) { toast.error(er.message); } finally { setBusy(false); }
   }
-  const K = ({ k, label }: { k: 'bizinfo' | 'datago'; label: string }) => { const st = data.supportKeys[k]; return <span className={cx('rounded-full px-2 py-0.5 text-[11px]', st.present ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800')} data-testid={`support-key-${k}`}>{label}: {st.present ? `있음(${KEY_FROM[st.from ?? ''] ?? ''} · ${st.hint})` : '입력 필요'}</span>; };
+  const K = ({ k, label }: { k: 'bizinfo' | 'datago'; label: string }) => { const st = data.supportKeys[k]; return <span className={cx('rounded-full px-2 py-0.5 text-[12px]', st.present ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800')} data-testid={`support-key-${k}`}>{label}: {st.present ? `있음(${KEY_FROM[st.from ?? ''] ?? ''} · ${st.hint})` : '입력 필요'}</span>; };
   return (
     <div className="mt-4 border-t border-line pt-3" data-testid="platform-support-sources">
       <h3 className="text-sm font-semibold">지원사업 원천(영업실 ‘지원사업’)</h3>

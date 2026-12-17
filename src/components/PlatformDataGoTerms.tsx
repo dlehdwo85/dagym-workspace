@@ -35,7 +35,7 @@ export function PlatformDataGoTerms() {
                     <div className="flex items-center gap-1">
                       <input type="date" value={v} onChange={(e) => setEdit((x) => ({ ...x, [r.id]: e.target.value }))} className="rounded-input border border-line-input px-1.5 py-0.5 text-xs" aria-label={`${r.name} 끝나는 날`} />
                       {edit[r.id] != null && edit[r.id] !== (r.end ?? '') && <Button size="sm" onClick={() => save(r, edit[r.id] || null)} disabled={busy === r.id}>저장</Button>}
-                      {r.edited && edit[r.id] == null && <button type="button" className="text-[11px] text-ink-2 underline" onClick={() => save(r, r.defaultEnd)} disabled={busy === r.id}>처음 값</button>}
+                      {r.edited && edit[r.id] == null && <button type="button" className="text-[12px] text-ink-2 underline" onClick={() => save(r, r.defaultEnd)} disabled={busy === r.id}>처음 값</button>}
                     </div>
                   </td>
                   <td className={cx('py-1.5 pr-2 text-right tabular-nums', late ? 'font-semibold text-rose-700' : warn ? 'font-semibold text-amber-700' : '')} data-testid="datago-term-left">{r.left == null ? '모름' : late ? '끝남' : `${r.left}일`}</td>

@@ -672,11 +672,11 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
                   try { await api(`/api/checklist/${c.id}`, { method: 'PATCH', body: { done } }); } catch (er: any) { toast.error(er.message); }
                   reload();
                 }} />
-                <span className={cx('min-w-0 flex-1 break-words', (c.done || c.skipped_at) && 'text-ink-3 line-through', !c.done && !c.skipped_at && itemOwner(c) === user.id && multiAssignee && 'font-semibold')}>{c.text}{c.skipped_at && !c.done && <span className="ml-1 rounded bg-slate-100 px-1 text-[10px] font-medium text-ink-3" data-testid="checklist-skipped">건너뜀(공고 취소)</span>}{!c.done && c.assignee_id === user.id && multiAssignee && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">내 몫</span>}</span>
+                <span className={cx('min-w-0 flex-1 break-words', (c.done || c.skipped_at) && 'text-ink-3 line-through', !c.done && !c.skipped_at && itemOwner(c) === user.id && multiAssignee && 'font-semibold')}>{c.text}{c.skipped_at && !c.done && <span className="ml-1 rounded bg-slate-100 px-1 text-[12px] font-medium text-ink-3" data-testid="checklist-skipped">건너뜀(공고 취소)</span>}{!c.done && c.assignee_id === user.id && multiAssignee && <span className="ml-1 rounded bg-amber-100 px-1 text-[12px] font-semibold text-amber-800">내 몫</span>}</span>
                 {/* 대표 검수 10/20: 항목마다 붙던 '미팅 일정 만들기' 버튼 제거(글자 깨짐·아래 큰 [미팅 일정] 버튼과 중복) · 담당 칩은 담당 여럿일 때만, 이미 다른 사람이 지정된 항목은 이름만 */}
-                {multiAssignee && perms.edit ? <UserSelect className="h-7 w-auto max-w-[7.5rem] rounded-full border border-line bg-white px-1.5 text-[11px] text-ink-2" placeholder="담당 없음" value={c.assignee_id}
+                {multiAssignee && perms.edit ? <UserSelect className="h-7 w-auto max-w-[7.5rem] rounded-full border border-line bg-white px-1.5 text-[12px] text-ink-2" placeholder="담당 없음" value={c.assignee_id}
                   ariaLabel={`${c.text} 담당`} onChange={async (v) => { await api(`/api/checklist/${c.id}`, { method: 'PATCH', body: { assigneeId: v } }).catch((er) => toast.error(er.message)); reload(); broadcastRefresh(); }} />
-                  : c.assignee_name && (multiAssignee || c.assignee_id !== t.assignee_id) && <span className="shrink-0 text-[11px] text-ink-3" data-testid="checklist-assignee-name">{c.assignee_name}</span>}
+                  : c.assignee_name && (multiAssignee || c.assignee_id !== t.assignee_id) && <span className="shrink-0 text-[12px] text-ink-3" data-testid="checklist-assignee-name">{c.assignee_name}</span>}
                 <button className="rounded p-0.5 text-ink-3 opacity-0 hover:text-red-600 group-hover:opacity-100 focus:opacity-100" onClick={async () => { await api(`/api/checklist/${c.id}`, { method: 'DELETE' }); reload(); }} aria-label="항목 삭제"><X className="size-3.5" /></button>
               </li>
             ))}
@@ -817,7 +817,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
             {showSpeed && t.status !== 'done' && <p className="px-2 pb-1 text-xs text-ink-3" data-testid="speed-detail">예상 처리 기간: {t.assignee_name}님은 보통 {data.speed.median_days}일(최근 90일 {data.speed.done}건{data.speed.late_rate != null ? ` · 지연 ${data.speed.late_rate}%` : ''})</p>}
             <Prop icon={Bell} label="미리 알림" asDiv><span className="pl-1" data-testid="detail-remind"><BellChip value={t.reminder_minutes ?? null} onChange={(v) => patch({ reminderMinutes: v })} /><span className="ml-1 text-xs text-ink-3">{t.reminder_minutes?.length ? '' : t.due_time ? '기본(설정의 업무 알림)' : '기본(마감일 09시)'}</span>
               {/* 로컬 10/20(대표): 마감 알림을 알람처럼(전체 화면·소리·[해제]) — 기본값은 설정(높음·긴급은 켬) */}
-              {perms.edit && <select className="ml-2 rounded-full border border-line bg-white px-1.5 py-0.5 text-[11px] text-ink-2" value={t.alarm === true ? 'on' : t.alarm === false ? 'off' : 'default'} onChange={(e) => patch({ alarm: e.target.value === 'on' ? true : e.target.value === 'off' ? false : null })} aria-label="알람처럼 울리기" data-testid="task-alarm">
+              {perms.edit && <select className="ml-2 rounded-full border border-line bg-white px-1.5 py-0.5 text-[12px] text-ink-2" value={t.alarm === true ? 'on' : t.alarm === false ? 'off' : 'default'} onChange={(e) => patch({ alarm: e.target.value === 'on' ? true : e.target.value === 'off' ? false : null })} aria-label="알람처럼 울리기" data-testid="task-alarm">
                 <option value="default">알람 기본{(t.priority === 'high' || t.priority === 'urgent') ? '(중요 → 켬)' : ''}</option><option value="on">알람처럼 울림</option><option value="off">알람 끔</option></select>}</span></Prop>
             {/* 대표 11/18: 검토는 담당자가 필요할 때 요청하는 것 — 완료의 조건으로 두지 않음. 요청자가 켜던 '검토 필수' 칸(#410 ②③)은 뺌 */}
             {/* R-15 5번: 우선순위는 마감일·미리 알림과 같은 묶음 */}
@@ -841,7 +841,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
         <section id="attach-section" className={cx('min-w-0 scroll-mt-20', data.attachments.length > 0 && '-mx-2 rounded-card bg-sky-50/60 px-2 py-2', wide && 'lg:col-start-1 lg:row-start-4')} data-testid="attach-section">
           {/* V35 1: 접혀 있어도 머리에 파란 배지 + 파일 종류 색 아이콘 3개까지 */}
           <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold"><FoldBtn open={!fold.att} onClick={() => toggleFold('att')} label="자료·첨부" />{data.attachments.length > 0 && <>
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-sky-600 px-1.5 text-[11px] font-bold tabular-nums text-white" data-testid="att-count"><Paperclip className="size-3" />{data.attachments.length}</span>
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-sky-600 px-1.5 text-[12px] font-bold tabular-nums text-white" data-testid="att-count"><Paperclip className="size-3" />{data.attachments.length}</span>
             <span className="flex gap-0.5">{data.attachments.slice(0, 3).map((a: any) => <FileKindIcon key={a.id} a={a} small />)}</span>
             <span className="truncate text-xs font-medium text-sky-800" data-testid="att-kinds">{attKindSummary(data.attachments)}</span>{/* 330차: 'HWP 2 · PDF 1' */}
           </>}</h2>
@@ -924,7 +924,7 @@ function HistLine({ h, userName }: { h: any; userName: (id: string | null) => st
     {h.action === 'sms_sent' && h.changes?.files?.length > 0 && <span className="ml-1" data-testid="hist-sms-files">· 첨부 {(h.changes.files as string[]).join(', ')}</span>}
     {h.action === 'file_edited' && <span className="ml-1">{h.changes?.name} v{h.changes?.version}</span>}
     {['assignee_added', 'assignee_removed'].includes(h.action) && <span className="ml-1" data-testid="hist-co">{(h.changes?.users ?? []).map(userName).join(', ')}</span>}
-    {h.action === 'file_attached' && h.changes?.from === 'library' && <span className="ml-1 rounded bg-slate-100 px-1 text-[11px] text-ink-2">자료실에서</span>}
+    {h.action === 'file_attached' && h.changes?.from === 'library' && <span className="ml-1 rounded bg-slate-100 px-1 text-[12px] text-ink-2">자료실에서</span>}
     {h.files?.length > 1 ? <span className="ml-1" data-testid="hist-files">{h.files.length}개 — {h.files.slice(0, 3).join(', ')}{h.files.length > 3 ? ` 외 ${h.files.length - 3}개` : ''}</span>
       : ['file_attached', 'file_opened_doc', 'file_downloaded', 'link_attached', 'attachment_removed', 'checklist_added', 'checklist_done', 'checklist_undone', 'checklist_removed'].includes(h.action) && <span className="ml-1">{h.changes?.name ?? h.changes?.title ?? h.changes?.text}</span>}
   </>;
@@ -959,7 +959,7 @@ function Prop({ icon: Icon, label, children, asDiv, className, hint }: { icon: L
   const inner = (
     <>
       {hint
-        ? <span className="flex min-h-8 w-24 shrink-0 flex-col justify-center text-[13px] text-ink-2 sm:w-[120px]"><span className="flex items-center gap-1.5 whitespace-nowrap sm:gap-2">{head}</span><span className="pl-[22px] text-[10.5px] leading-tight text-ink-3 sm:pl-6" data-testid="prop-hint">{hint}</span></span>
+        ? <span className="flex min-h-8 w-24 shrink-0 flex-col justify-center text-[13px] text-ink-2 sm:w-[120px]"><span className="flex items-center gap-1.5 whitespace-nowrap sm:gap-2">{head}</span><span className="pl-[22px] text-[12px] leading-tight text-ink-3 sm:pl-6" data-testid="prop-hint">{hint}</span></span>
         : <span className="flex min-h-8 w-24 shrink-0 items-center gap-1.5 whitespace-nowrap text-[13px] text-ink-2 sm:w-[120px] sm:gap-2">{head}</span>}
       <span className="flex min-h-8 min-w-0 flex-1 items-center">{children}</span>
     </>
@@ -1194,7 +1194,7 @@ function HelpTip({ children, testid }: { children: React.ReactNode; testid?: str
   return (
     <span className="relative inline-flex font-normal">
       <button type="button" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setShift(Math.min(0, window.innerWidth - 16 - (r.left + 256))); setOpen(!open); }} aria-expanded={open} aria-label="도움말" data-testid={testid}
-        className="inline-flex size-[18px] items-center justify-center rounded-full border border-line text-[11px] font-semibold text-ink-3 hover:border-slate-400 hover:text-ink">?</button>
+        className="inline-flex size-[18px] items-center justify-center rounded-full border border-line text-[12px] font-semibold text-ink-3 hover:border-slate-400 hover:text-ink">?</button>
       {/* 대표 검수 10/20: 휴대폰은 탭으로 열고(길게 누르기 아님) 화면 폭 안에 — 왼쪽 여백 기준 폭 제한 */}
       {open && <span role="note" className="absolute top-6 z-20 w-64 max-w-[calc(100vw-2rem)] rounded-card border border-line bg-white p-2.5 text-xs leading-relaxed text-ink-2 shadow-pop" style={{ left: shift }}>{children}</span>}
     </span>
@@ -1230,9 +1230,9 @@ function descValue(v: string, inline: (line: string) => React.ReactNode[]) {
   return (
     <span className="flex min-w-0 items-center gap-1.5" data-testid="desc-long">
       <span className="min-w-0 flex-1 truncate" title={full}>{full}</span>
-      <button type="button" className="shrink-0 rounded border border-line px-1.5 text-[11px] text-ink-2 hover:bg-slate-50" data-testid="desc-copy"
+      <button type="button" className="shrink-0 rounded border border-line px-1.5 text-[12px] text-ink-2 hover:bg-slate-50" data-testid="desc-copy"
         onClick={(e) => { e.stopPropagation(); navigator.clipboard?.writeText(full).then(() => toast.ok('복사했습니다'), () => toast.error('복사하지 못했습니다')); }}>복사</button>
-      {http && <a href={http} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="shrink-0 rounded border border-line px-1.5 text-[11px] text-ink-2 hover:bg-slate-50" data-testid="desc-open">열기</a>}
+      {http && <a href={http} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="shrink-0 rounded border border-line px-1.5 text-[12px] text-ink-2 hover:bg-slate-50" data-testid="desc-open">열기</a>}
     </span>
   );
 }
@@ -1354,7 +1354,7 @@ function CommentForm({ id, mobile, meId, users, reload, setCprog }: { id: string
               onKeyDown={(e) => { if (cMention.onKeyDown(e)) return; if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement).requestSubmit(); } }} aria-label="댓글" />
             <div className="flex items-center gap-2 border-t border-line px-2 py-1.5">
               <VoiceButton small value={comment} onChange={setComment} label="음성 입력" />
-              <span className="hidden text-[11px] text-ink-3 sm:inline" data-testid="mention-hint">@로 사람 부르기 · 이 업무를 볼 수 있는 사람만 · Ctrl+Enter 로 등록</span>
+              <span className="hidden text-[12px] text-ink-3 sm:inline" data-testid="mention-hint">@로 사람 부르기 · 이 업무를 볼 수 있는 사람만 · Ctrl+Enter 로 등록</span>
               <span className="flex-1" />
               <Button size="sm" type="submit" disabled={!comment.trim()}>등록</Button>
             </div>
@@ -1432,7 +1432,7 @@ function MateChecklists({ items }: { items: any[] }) {
           </div>
         ))}
       </div>
-      <p className="mt-1.5 text-[11px] text-ink-3">체크는 각자 자기 업무에서 합니다</p>
+      <p className="mt-1.5 text-[12px] text-ink-3">체크는 각자 자기 업무에서 합니다</p>
     </section>
   );
 }
@@ -1461,7 +1461,7 @@ function CommentItem({ c, meId, onChange, onReply, small }: { c: any; meId: stri
         {/* 대표 실기기: 이름이 왼쪽(아바타·직책)과 위(이름)에 두 번 → 위 한 줄만: 색 원 + 직책 + 이름 · 시각 (다른 화면의 "직책 + 이름" 한 줄과 같은 모양) */}
         <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ink-2" data-testid="comment-head">
           <Avatar id={c.author_id} name={c.author_name} size={small ? 20 : 22} /><b className="text-sm text-ink">{c.author_name}</b><RoleBadge role={dir.users.find((x) => x.id === c.author_id)?.role} guest={dir.users.find((x) => x.id === c.author_id)?.is_demo} /><span>· {fmtDateTime(c.created_at)}{c.edited_at && ' (수정됨)'}</span>
-          {c.from_name && <span className="rounded-full bg-violet-50 px-1.5 text-[11px] font-medium text-violet-700" data-testid="comment-from">{c.from_name} 업무에서</span>}
+          {c.from_name && <span className="rounded-full bg-violet-50 px-1.5 text-[12px] font-medium text-violet-700" data-testid="comment-from">{c.from_name} 업무에서</span>}
         </div>
         {edit === null ? <div className="mt-0.5 whitespace-pre-wrap leading-relaxed">{renderMentions(c.body)}</div> : (
           <form onSubmit={save} className="mt-1 flex gap-1.5"><input autoFocus className={cx(inputCls, 'h-8')} value={edit} onChange={(e) => setEdit(e.target.value)} aria-label="댓글 수정" onKeyDown={(e) => { if (e.key === 'Escape') setEdit(null); }} /><Button size="sm">저장</Button></form>

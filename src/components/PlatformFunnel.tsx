@@ -12,19 +12,19 @@ export function PlatformFunnel() {
   const Cells = ({ r }: { r: Row }) => (<>
     <td className="px-2 py-1 text-right tabular-nums">{r.signups}</td>
     <td className="px-2 py-1 text-right tabular-nums">{r.invited} <span className="text-ink-3">{rate(r.invited, r.signups)}</span></td>
-    <td className="px-2 py-1 text-right tabular-nums">{r.active} <span className="text-ink-3">{rate(r.active, r.signups)}</span>{r.maturing > 0 && <span className="ml-1 text-[10px] text-ink-3">(판정 중 {r.maturing})</span>}</td>
+    <td className="px-2 py-1 text-right tabular-nums">{r.active} <span className="text-ink-3">{rate(r.active, r.signups)}</span>{r.maturing > 0 && <span className="ml-1 text-[12px] text-ink-3">(판정 중 {r.maturing})</span>}</td>
   </>);
   return (
     <section className="rounded-card border border-line bg-white p-3 shadow-card" data-testid="platform-funnel">
       <h2 className="text-sm font-semibold">가입 흐름(주별·어디서 왔는지) <span className="ml-1 text-xs font-normal text-ink-3">최근 8주 · 회사 {data.total.signups} → 초대 {data.total.invited} → 실사용 {data.total.active}</span></h2>
-      <p className="mt-0.5 text-[11px] text-ink-3">초대 완료 = {data.definition.invited} · 실사용 = {data.definition.active} · 출처 = 가입 때 utm_source(없으면 direct). 내부·데모·개인 공간 제외.</p>
+      <p className="mt-0.5 text-[12px] text-ink-3">초대 완료 = {data.definition.invited} · 실사용 = {data.definition.active} · 출처 = 가입 때 utm_source(없으면 direct). 내부·데모·개인 공간 제외.</p>
       {/* V32 3 가입 단계별 이탈(최근 30일) */}
       {data.steps && (
         <div className="mt-2 flex flex-wrap gap-1.5 text-xs" data-testid="funnel-steps">
           {data.steps.map((st) => (
             <span key={st.step} className="rounded-input border border-line px-2 py-1"><b className="font-medium">{st.label}</b> {st.n}{st.fromPrev !== null && <span className={st.fromPrev < 50 ? 'ml-1 text-red-600' : 'ml-1 text-ink-3'}>({st.fromPrev}%)</span>}</span>
           ))}
-          <span className="self-center text-[11px] text-ink-3">최근 30일 · 괄호 = 앞 단계 대비 남은 비율</span>
+          <span className="self-center text-[12px] text-ink-3">최근 30일 · 괄호 = 앞 단계 대비 남은 비율</span>
         </div>
       )}
       {/* #949(대표 승인 11/04): 광고 유입 무료 미끼 — 입찰 공고 아침 메일 구독·열람·체험 전환(utm_source = bid_alert) */}

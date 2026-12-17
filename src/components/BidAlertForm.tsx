@@ -49,7 +49,7 @@ export function BidAlertForm({ regions, fields, consent, button, done }: { regio
       <label className="mt-4 flex items-start gap-2 text-xs text-ink-2"><input type="checkbox" className="mt-0.5" checked={agree} onChange={(e) => setAgree(e.target.checked)} data-testid="bid-alert-agree" />{consent}</label>
       {err && <p className="mt-2 text-sm text-red-700" role="alert" data-testid="bid-alert-error">{err}</p>}
       <button type="submit" disabled={busy} className="mt-4 inline-flex min-h-[48px] w-full items-center justify-center rounded-input bg-brand-600 px-6 py-3 text-base font-semibold text-white hover:bg-brand-700 disabled:opacity-60" data-testid="bid-alert-submit" data-track="bid-alert-subscribe">{busy ? '신청하는 중…' : button}</button>
-      <p className="mt-2 text-center text-[11px] text-ink-3">회사 가입·카드 없음 · 새 공고가 있는 날만 아침 한 통 · 메일 맨 아래에서 한 번에 수신 거부</p>
+      <p className="mt-2 text-center text-[12px] text-ink-3">회사 가입·카드 없음 · 새 공고가 있는 날만 아침 한 통 · 메일 맨 아래에서 한 번에 수신 거부</p>
     </form>
   );
 }

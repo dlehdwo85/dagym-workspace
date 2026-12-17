@@ -81,7 +81,7 @@ export function CarouselStudio() {
         </div>
         {topics && <div className="grid gap-2 sm:grid-cols-2" data-testid="carousel-topics">{topics.list.map((t) => (
           <button key={t.pattern} type="button" onClick={() => pick(t)} className={cx('rounded-input border p-2.5 text-left text-sm transition-colors', f.topic === t.topic ? 'border-brand-400 bg-brand-50' : 'border-line hover:bg-slate-50')} data-testid="carousel-topic" data-pattern={t.pattern} aria-pressed={f.topic === t.topic}>
-            <div className="flex items-center gap-1.5"><span className="rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-semibold text-brand-800">{data.patterns[t.pattern]}</span><ScoreChip label="훅" score={t.score} pass={t.score >= 40} testId="carousel-topic-score" /></div>
+            <div className="flex items-center gap-1.5"><span className="rounded-full bg-brand-100 px-2 py-0.5 text-[12px] font-semibold text-brand-800">{data.patterns[t.pattern]}</span><ScoreChip label="훅" score={t.score} pass={t.score >= 40} testId="carousel-topic-score" /></div>
             <div className="mt-1 font-semibold">{t.topic}</div>{t.why && <div className="mt-0.5 text-xs text-ink-2">{t.why}</div>}
           </button>))}</div>}
         <div className="grid gap-2 sm:grid-cols-[1fr_180px]">
@@ -182,7 +182,7 @@ function Editor({ it, view, reload }: { it: Item; view: View; reload: () => Prom
         <div className="min-w-0 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <ScoreChip label="표지 훅" score={it.check.score.score} pass={it.check.score.pass} testId="carousel-score" />
-            {it.source === 'template' && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800">AI 없이 만든 빈 틀</span>}
+            {it.source === 'template' && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[12px] text-amber-800">AI 없이 만든 빈 틀</span>}
             {it.input.changes && <span className="text-xs text-ink-2" data-testid="carousel-changes">최근 AI 수정: {it.input.changes}</span>}
             {designUsed(it.input.design) && <span className="text-xs text-brand-800" data-testid="carousel-design-used">{designUsed(it.input.design)}</span>}
           </div>
@@ -201,9 +201,9 @@ function Editor({ it, view, reload }: { it: Item; view: View; reload: () => Prom
               {s.kind === 'table'
                 ? <textarea className={cx(inputCls, 'mt-1.5 font-mono text-xs')} rows={Math.max(3, s.rowsText.split('\n').length)} value={s.rowsText} onChange={(e) => setSlide(k, { rowsText: e.target.value })} aria-label={`${k + 1}장 표(줄마다 한 행, 칸은 | 로)`} placeholder="머리줄 | 칸2&#10;내용 | 내용" data-testid="carousel-slide-rows" />
                 : <textarea className={cx(inputCls, 'mt-1.5')} rows={s.kind === 'cover' ? 1 : 3} maxLength={300} value={s.body} onChange={(e) => setSlide(k, { body: e.target.value })} aria-label={`${k + 1}장 본문`} placeholder={s.kind === 'cover' ? '부제 한 줄(선택)' : '줄마다 한 문장'} data-testid="carousel-slide-body" />}
-              {s.kind === 'table' && <p className="mt-1 text-[11px] text-ink-3">줄마다 한 행, 칸은 | 로 나눕니다(첫 줄 = 머리줄, 최대 7줄 × 3칸)</p>}
+              {s.kind === 'table' && <p className="mt-1 text-[12px] text-ink-3">줄마다 한 행, 칸은 | 로 나눕니다(첫 줄 = 머리줄, 최대 7줄 × 3칸)</p>}
               {(s.kind === 'cover' || s.kind === 'body') && <div className="mt-1.5 space-y-1">
-                {s.imagePlan && <p className="text-[11px] text-ink-2">사진 계획: {s.imagePlan}</p>}
+                {s.imagePlan && <p className="text-[12px] text-ink-2">사진 계획: {s.imagePlan}</p>}
                 <MediaPick label={s.imageId ? '사진 바꾸기' : '자료실 사진 넣기'} value={s.imageId ? [{ id: s.imageId, title: titles[s.imageId] ?? '사진' }] : []}
                   onChange={(v) => { const last = v.at(-1) ?? null; if (last) setTitles((x) => ({ ...x, [last.id]: last.title })); setSlide(k, { imageId: last?.id ?? null }); }} />
               </div>}
@@ -224,7 +224,7 @@ function Editor({ it, view, reload }: { it: Item; view: View; reload: () => Prom
           {dirty && <p className="text-xs text-amber-800" data-testid="carousel-dirty">고친 내용은 [저장]하면 그림에 반영됩니다</p>}
           <div className="flex gap-1.5 overflow-x-auto pb-1">{it.slides.map((_, k) => (
             <img key={`${k}-${it.updated_at}`} src={slideUrl(it, k + 1)} alt={`${k + 1}장`} loading="lazy" onClick={() => setSel(k)} className={cx('h-[70px] w-14 shrink-0 cursor-pointer rounded border bg-slate-100 object-cover', cur === k ? 'border-brand-500 ring-2 ring-brand-300' : 'border-line')} data-testid="carousel-thumb" />))}</div>
-          <p className="text-[11px] text-ink-3">1080×1350 · 제목 굵게·본문 보통 · 가운데 {view.brands.find((b) => b.id === it.brand_id)?.hasLogo ? '로고' : '브랜드 이름'} · 마지막 장 검정 바탕 CTA</p>
+          <p className="text-[12px] text-ink-3">1080×1350 · 제목 굵게·본문 보통 · 가운데 {view.brands.find((b) => b.id === it.brand_id)?.hasLogo ? '로고' : '브랜드 이름'} · 마지막 장 검정 바탕 CTA</p>
         </aside>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">

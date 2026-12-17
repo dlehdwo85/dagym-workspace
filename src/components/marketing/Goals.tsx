@@ -63,8 +63,8 @@ export function GoalCard({ g, canEdit, today, onChange }: { g: Goal; canEdit: bo
     <section className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="goal-card" data-status={g.status}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-base font-bold">{mk(g.month)}{g.brand ? ` · ${g.brand}` : ' · 회사 전체'}</h2>
-        <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', sc)} data-testid="goal-status">{sl}</span>{(g.version ?? 1) > 1 && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800" data-testid="goal-version">v{g.version} 반려 반영</span>}
-        <span className="text-[11px] text-ink-3">{g.source === 'ai' ? 'AI 초안' : g.source === 'template' ? '기본 초안(AI 없이)' : '직접 고침'}{g.approved_at ? ` · ${g.approved_by_name ?? ''} 승인 ${fmtDateTime(g.approved_at)}` : ''}</span>
+        <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-semibold', sc)} data-testid="goal-status">{sl}</span>{(g.version ?? 1) > 1 && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[12px] font-semibold text-amber-800" data-testid="goal-version">v{g.version} 반려 반영</span>}
+        <span className="text-[12px] text-ink-3">{g.source === 'ai' ? 'AI 초안' : g.source === 'template' ? '기본 초안(AI 없이)' : '직접 고침'}{g.approved_at ? ` · ${g.approved_by_name ?? ''} 승인 ${fmtDateTime(g.approved_at)}` : ''}</span>
         {!ro && <span className="ml-auto flex flex-wrap gap-1.5">
           {g.status === 'pending' && !edit && <Button size="sm" onClick={() => act({ action: 'approve' }, '승인했습니다 — 묶음 규칙이 이 달력의 주제를 씁니다')} disabled={busy} data-testid="goal-approve">승인</Button>}
           {!edit ? <Button size="sm" variant="secondary" onClick={() => setEdit(true)} data-testid="goal-edit">고치기</Button>
@@ -77,8 +77,8 @@ export function GoalCard({ g, canEdit, today, onChange }: { g: Goal; canEdit: bo
       </div>
       {reject !== null && <div className="mt-2 flex items-center gap-1.5" data-testid="goal-reject-row"><input className={cx(inputCls, 'h-8 flex-1 py-0 text-sm')} value={reject} onChange={(e) => setReject(e.target.value)} placeholder="반려 사유 — AI 가 반영해 다시 올립니다(최대 3회)" aria-label="목표 반려 사유" data-testid="goal-reject-note" />
         <Button size="sm" onClick={() => act({ action: 'reject', note: reject }, '반려했습니다')} disabled={busy || !reject.trim()} data-testid="goal-reject-go">반려 확정</Button><Button size="sm" variant="secondary" onClick={() => setReject(null)}>취소</Button></div>}
-      {g.reject_note && <p className="mt-2 text-[11px] text-ink-3" data-testid="goal-reject-note-shown">반려 사유: {g.reject_note}</p>}
-      {g.revision_note && <p className="mt-1 rounded-input border border-amber-200 bg-amber-50/50 px-2.5 py-1.5 text-[11px] text-ink-2" data-testid="goal-revision"><b className="text-amber-800">반려 사유 → 반영한 점</b> {g.revision_note}</p>}
+      {g.reject_note && <p className="mt-2 text-[12px] text-ink-3" data-testid="goal-reject-note-shown">반려 사유: {g.reject_note}</p>}
+      {g.revision_note && <p className="mt-1 rounded-input border border-amber-200 bg-amber-50/50 px-2.5 py-1.5 text-[12px] text-ink-2" data-testid="goal-revision"><b className="text-amber-800">반려 사유 → 반영한 점</b> {g.revision_note}</p>}
       {/* 목표 3·핵심 메시지·목표 수치 + 실적 막대 */}
       <div className="mt-3 grid gap-4 md:grid-cols-[1fr_16rem]">
         <div>
@@ -89,7 +89,7 @@ export function GoalCard({ g, canEdit, today, onChange }: { g: Goal; canEdit: bo
           </div> : <>
             <ol className="list-decimal space-y-0.5 pl-5 text-sm" data-testid="goal-objectives">{(g.goals.objectives ?? []).filter(Boolean).map((o, i) => <li key={i}>{o}</li>)}</ol>
             {g.goals.message && <p className="mt-2 rounded-input bg-brand-50/50 px-2.5 py-1.5 text-sm"><b className="text-brand-800">핵심 메시지</b> {g.goals.message}</p>}
-            {!!g.goals.channels?.length && <p className="mt-1 text-[11px] text-ink-3">채널: {g.goals.channels.join(' · ')}</p>}
+            {!!g.goals.channels?.length && <p className="mt-1 text-[12px] text-ink-3">채널: {g.goals.channels.join(' · ')}</p>}
           </>}
         </div>
         <div className="space-y-2 rounded-input border border-line p-2 text-xs" data-testid="goal-progress">
@@ -106,9 +106,9 @@ export function GoalCard({ g, canEdit, today, onChange }: { g: Goal; canEdit: bo
           {edit ? <><input className={cx(inputCls, 'mt-1 h-8 py-1 text-xs')} value={w.topic} onChange={(e) => setWeek(i, { topic: e.target.value })} maxLength={200} aria-label={`${w.week}주 주제`} data-testid={`goal-week-topic-${w.week}`} />
             <div className="mt-1 flex flex-wrap gap-1">{KINDS.map((k) => <label key={k} className={cx('rounded-full border px-1.5 py-0.5', w.kinds.includes(k) ? 'border-brand-300 bg-brand-50 text-brand-800' : 'border-line text-ink-3')}><input type="checkbox" className="sr-only" checked={w.kinds.includes(k)} onChange={(e) => setWeek(i, { kinds: e.target.checked ? [...w.kinds, k] : w.kinds.filter((x) => x !== k) })} />{k}</label>)}</div>
             <input className={cx(inputCls, 'mt-1 h-8 py-1 text-xs')} value={w.note ?? ''} onChange={(e) => setWeek(i, { note: e.target.value })} placeholder="메모" maxLength={300} aria-label={`${w.week}주 메모`} /></>
-            : <><p className="mt-1 font-medium">{w.topic}</p>{!!w.kinds?.length && <p className="text-[11px] text-ink-3">{w.kinds.join(' · ')}</p>}{w.note && <p className="text-[11px] text-ink-2">{w.note}</p>}
-              {rv && <p className="mt-1 rounded bg-slate-50 p-1 text-[11px] text-ink-2" data-testid="goal-week-review">리뷰: {rv.summary}</p>}
-              {g.status === 'approved' && w.to >= today && <Link href={`/s/marketing/automation?tab=studio&message=${encodeURIComponent(w.topic)}&kind=${encodeURIComponent((w.kinds ?? [])[0] === 'blog' ? 'blog_cover' : (w.kinds ?? [])[0] ?? 'feed')}&week=${w.week}${g.brand_id ? `&brand=${g.brand_id}` : ''}&due=${w.from}`} className="mt-1 inline-block text-[11px] font-medium text-brand-700 underline" data-testid="goal-week-brief">제작 의뢰</Link>}</>}
+            : <><p className="mt-1 font-medium">{w.topic}</p>{!!w.kinds?.length && <p className="text-[12px] text-ink-3">{w.kinds.join(' · ')}</p>}{w.note && <p className="text-[12px] text-ink-2">{w.note}</p>}
+              {rv && <p className="mt-1 rounded bg-slate-50 p-1 text-[12px] text-ink-2" data-testid="goal-week-review">리뷰: {rv.summary}</p>}
+              {g.status === 'approved' && w.to >= today && <Link href={`/s/marketing/automation?tab=studio&message=${encodeURIComponent(w.topic)}&kind=${encodeURIComponent((w.kinds ?? [])[0] === 'blog' ? 'blog_cover' : (w.kinds ?? [])[0] ?? 'feed')}&week=${w.week}${g.brand_id ? `&brand=${g.brand_id}` : ''}&due=${w.from}`} className="mt-1 inline-block text-[12px] font-medium text-brand-700 underline" data-testid="goal-week-brief">제작 의뢰</Link>}</>}
         </li>; })}</ol>
       {g.closing && <p className="mt-3 rounded-input border border-emerald-200 bg-emerald-50/50 px-3 py-2 text-sm" data-testid="goal-closing"><b className="text-emerald-800">월말 결산</b> {g.closing.summary}</p>}
     </section>

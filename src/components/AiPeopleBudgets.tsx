@@ -63,7 +63,7 @@ export function AiPeopleBudgets() {
           </ul>
         </details>
       )}
-      <p className="mt-2 text-[11px] text-ink-3">한도: 사람마다 기본값이 있고(대표는 더 큼) 대표가 기본값 대비 %로 바꿉니다. 하루는 월의 20%. 회사 월 한도와 둘 중 먼저 닿는 쪽에서 AI 만 멈춥니다(업무·일정은 그대로).</p>
+      <p className="mt-2 text-[12px] text-ink-3">한도: 사람마다 기본값이 있고(대표는 더 큼) 대표가 기본값 대비 %로 바꿉니다. 하루는 월의 20%. 회사 월 한도와 둘 중 먼저 닿는 쪽에서 AI 만 멈춥니다(업무·일정은 그대로).</p>
     </section>
   );
 }

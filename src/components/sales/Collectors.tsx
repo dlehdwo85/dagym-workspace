@@ -38,24 +38,24 @@ export function Collectors() {
         <li key={c.slug} className="py-2" data-testid="sales-collector" data-slug={c.slug} data-enabled={c.enabled} data-state={c.state ?? undefined}>
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{c.label}</span>
-            <span className={cx('rounded-full px-2 py-0.5 text-[11px]', c.bid ? 'bg-violet-50 text-violet-800' : c.support ? 'bg-teal-50 text-teal-800' : 'bg-slate-100 text-ink-2')}>{c.bid ? '입찰·공고' : c.support ? '지원사업' : '영업 DB'}</span>
-            {c.state && <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', STATE[c.state][1])} data-testid="sales-collector-state">{STATE[c.state][0]}</span>}
-            {st && <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', st[1])} data-testid="sales-collector-status">{st[0]}</span>}
-            {missing.length > 0 && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800">키 필요: {missing.map((m) => m.key).join(', ')}</span>}
-            {!c.globalEnabled && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-ink-3">플랫폼에서 꺼짐</span>}
+            <span className={cx('rounded-full px-2 py-0.5 text-[12px]', c.bid ? 'bg-violet-50 text-violet-800' : c.support ? 'bg-teal-50 text-teal-800' : 'bg-slate-100 text-ink-2')}>{c.bid ? '입찰·공고' : c.support ? '지원사업' : '영업 DB'}</span>
+            {c.state && <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-medium', STATE[c.state][1])} data-testid="sales-collector-state">{STATE[c.state][0]}</span>}
+            {st && <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-medium', st[1])} data-testid="sales-collector-status">{st[0]}</span>}
+            {missing.length > 0 && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[12px] text-amber-800">키 필요: {missing.map((m) => m.key).join(', ')}</span>}
+            {!c.globalEnabled && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[12px] text-ink-3">플랫폼에서 꺼짐</span>}
             <span className="text-xs text-ink-3">{(c.hours ?? [c.hourKst]).map((h) => `${String(h).padStart(2, '0')}:00`).join('·')} · {c.lastRunAt ? `마지막 ${fmtDateTime(c.lastRunAt)}` : '아직 안 돌음'}</span>
             <span className="ml-auto flex items-center gap-1.5">
               {data.canEdit && <Button size="sm" variant="secondary" onClick={() => run(c)} disabled={busy === c.slug || !c.globalEnabled} data-testid="sales-collector-run">{busy === c.slug ? '수집 중…' : '지금 수집'}</Button>}
               {data.canEdit && c.bid && <Button size="sm" variant="secondary" onClick={() => run(c, true)} disabled={busy === c.slug || !c.globalEnabled} title="놓친 공고 채우기 — 최근 14일을 다시 받습니다(최대 2분쯤 걸립니다)" data-testid="sales-collector-run-full">14일 다시 받기</Button>}
               {data.canEdit && <label className={cx('inline-flex min-h-[32px] cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium', c.enabled ? 'border-brand-200 bg-brand-50 text-brand-700' : 'border-line bg-white text-ink-3')}><input type="checkbox" className="size-4 accent-brand-600" checked={c.enabled} onChange={() => toggle(c, 'tenant')} aria-label={`${c.label} 사용`} data-testid="sales-collector-toggle" />{c.enabled ? '사용 중' : '사용 안 함'}</label>}
-              {data.platformAdmin && <button type="button" className="text-[11px] underline text-ink-3" onClick={() => toggle(c, 'global')}>{c.globalEnabled ? '플랫폼 끄기' : '플랫폼 켜기'}</button>}
+              {data.platformAdmin && <button type="button" className="text-[12px] underline text-ink-3" onClick={() => toggle(c, 'global')}>{c.globalEnabled ? '플랫폼 끄기' : '플랫폼 켜기'}</button>}
             </span>
           </div>
           {c.source && <p className="mt-0.5 text-xs text-ink-3">{c.source}</p>}
           {c.how && <details className="mt-0.5 text-xs text-ink-2"><summary className="cursor-pointer font-medium text-amber-800">방법 보기</summary><p className="mt-0.5" data-testid="sales-collector-how">{c.how}</p></details>}
           {c.last?.summary && <p className={cx('mt-0.5 text-xs', portalService(c.last.summary) ? 'text-amber-900' : 'text-ink-2')} data-testid="sales-collector-summary">{c.last.summary}<PortalApplyLink summary={c.last.summary} /></p>}
           {/* #522 원천별: 받은 줄·관련(저장) 줄·첫 줄 칸 이름(값 없이) — [지금 수집] 뒤 바로 확인 */}
-          {c.last?.detail?.sources && <ul className="mt-0.5 space-y-0.5 text-[11px] text-ink-2" data-testid="sales-collector-sources">{Object.entries(c.last.detail.sources).map(([k, v]) => (
+          {c.last?.detail?.sources && <ul className="mt-0.5 space-y-0.5 text-[12px] text-ink-2" data-testid="sales-collector-sources">{Object.entries(c.last.detail.sources).map(([k, v]) => (
             <li key={k} className={cx(!v.ok && 'text-red-700')} data-source={k}><b className="font-medium">{v.label}</b>: {v.ok ? `받음 ${v.received.toLocaleString('ko-KR')}줄${v.total && v.total !== v.received ? `(전체 ${v.total.toLocaleString('ko-KR')})` : ''} · 관련 ${v.kept}` : `실패 — ${v.error ?? '오류'}`}{v.note ? ` · ${v.note}` : ''}
               {v.keys?.length ? <details className="text-ink-3"><summary className="cursor-pointer">첫 줄 칸 이름 {v.keys.length}개(값 없이)</summary><p className="break-all" data-testid="sales-collector-keys">{v.keys.join(', ')}</p></details> : null}
               {!v.ok && (v.sent || v.head) ? <details className="text-ink-3"><summary className="cursor-pointer">보낸 주소·응답 앞부분(키는 ***)</summary><p className="break-all font-mono" data-testid="sales-collector-sent">{v.sent}</p>{v.head && <pre className="whitespace-pre-wrap break-all font-mono" data-testid="sales-collector-head">{v.head}</pre>}</details> : null}</li>))}</ul>}

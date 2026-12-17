@@ -24,6 +24,6 @@ export function StageChip({ k, className }: { k: unknown; className?: string }) 
   if (k === null || k === undefined || k === '') return null;
   const c = cfg?.[String(k)];
   return c?.color
-    ? <span className={cx('rounded-full px-1.5 text-[11px] font-medium text-white', className)} style={{ background: c.color }} data-stage={String(k)}>{c.label}</span>
-    : <span className={cx('rounded-full bg-[#EFF6FF] px-1.5 text-[11px] text-[#1D4ED8]', className)} data-stage={String(k)}>{stageName(cfg, k)}</span>;
+    ? <span className={cx('rounded-full px-1.5 text-[12px] font-medium text-white', className)} style={{ background: c.color }} data-stage={String(k)}>{c.label}</span>
+    : <span className={cx('rounded-full bg-[#EFF6FF] px-1.5 text-[12px] text-[#1D4ED8]', className)} data-stage={String(k)}>{stageName(cfg, k)}</span>;
 }

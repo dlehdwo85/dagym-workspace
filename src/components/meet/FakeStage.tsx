@@ -54,6 +54,6 @@ export function FakeStage({ stream, mic, cam, toggleMic, toggleCam, meetingId, s
     toggleMic, toggleCam, flipCam: noop, unblockAudio: noop, startScreen, shareCanvas, stopShare: stop, send: noop, onSignal, leave: view.onLeave, retry: noop, level, reconnectMic, audioTracks,
   }), [tiles, mic, cam, screen, toggleMic, toggleCam, noop, startScreen, shareCanvas, stop, onSignal, view.onLeave, level, reconnectMic, audioTracks]);
   return <StageView {...view} conn={conn}
-    engineNote={<span className="ml-auto shrink-0 whitespace-nowrap rounded-full bg-slate-700 px-2 py-0.5 text-[11px] text-slate-200" data-testid="meet-engine" title={fake ? '실제 영상은 오가지 않습니다' : '지금은 내 화면만 보입니다'}>
+    engineNote={<span className="ml-auto shrink-0 whitespace-nowrap rounded-full bg-slate-700 px-2 py-0.5 text-[12px] text-slate-200" data-testid="meet-engine" title={fake ? '실제 영상은 오가지 않습니다' : '지금은 내 화면만 보입니다'}>
       {fake ? <>시험 연결<span className="hidden sm:inline"> — 실제 영상은 오가지 않습니다</span></> : <>연결 준비 중<span className="hidden sm:inline"> — 지금은 내 화면만</span></>}</span>} />;
 }

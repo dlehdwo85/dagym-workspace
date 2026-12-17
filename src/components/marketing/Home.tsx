@@ -117,7 +117,7 @@ function CardSettings({ home, onClose, onDone }: { home: Home; onClose: () => vo
 
 const Thumb = ({ media, mime, channel, size = 'size-14' }: { media: string | null; mime?: string | null; channel: string; size?: string }) => media
   ? <MediaThumb src={`/api/library/${media}/download?inline=1`} mime={mime} className={cx(size, 'shrink-0 rounded-input object-cover')} />
-  : <span className={cx(size, 'flex shrink-0 items-center justify-center rounded-input border text-[11px] font-semibold')} style={{ background: `${CH_COLOR[channel] ?? CH_COLOR.other}12`, borderColor: `${CH_COLOR[channel] ?? CH_COLOR.other}33`, color: CH_COLOR[channel] ?? CH_COLOR.other }}>{channelLabel(channel).slice(0, 4)}</span>;
+  : <span className={cx(size, 'flex shrink-0 items-center justify-center rounded-input border text-[12px] font-semibold')} style={{ background: `${CH_COLOR[channel] ?? CH_COLOR.other}12`, borderColor: `${CH_COLOR[channel] ?? CH_COLOR.other}33`, color: CH_COLOR[channel] ?? CH_COLOR.other }}>{channelLabel(channel).slice(0, 4)}</span>;
 
 const STATE: Record<string, [string, string]> = { waiting: ['대기', 'bg-slate-100 text-ink-2'], running: ['실행 중', 'bg-blue-50 text-blue-800'], done: ['완료', 'bg-emerald-50 text-emerald-800'] };
 /** '확인 필요' 줄마다 단추 하나(대표 12/16 시안) — 제안 종류별 단추 이름 */
@@ -191,7 +191,7 @@ export function MarketingHome() {
       <CardHead title={<>AI 작업 진행 <span className="text-sm font-normal text-ink-3">대기 → 실행 중 → 완료</span></>} href="/s/marketing/automation" link="AI 콘텐츠 만들기" />
       {data.queue.length ? <ul className="mt-1 divide-y divide-line text-sm">{data.queue.map((q) => (
         <li key={`${q.kind}:${q.id}`} className="flex flex-wrap items-center gap-2 py-1.5" data-testid="mkt-queue-row" data-state={q.state}>
-          <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', STATE[q.state][1])}>{STATE[q.state][0]}</span>
+          <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-medium', STATE[q.state][1])}>{STATE[q.state][0]}</span>
           {q.night && <Moon className="size-3.5 text-ink-3" aria-label="야간 실행" />}
           <Link href={q.href} className="min-w-0 flex-1 truncate hover:underline">{q.title}</Link>
           {q.note && <span className="text-xs text-ink-3">{q.note}</span>}

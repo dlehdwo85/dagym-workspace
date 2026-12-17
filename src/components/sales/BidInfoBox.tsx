@@ -17,7 +17,7 @@ export function BidInfoBox({ info }: { info: BidInfoView }) {
   const b = info.briefing;
   const Cell = ({ label, children, testid, missing }: { label: string; children: React.ReactNode; testid: string; missing?: boolean }) => (
     <div className="min-w-0" data-testid={testid} data-missing={missing || undefined}>
-      <div className="text-[11px] text-ink-3">{label}</div>
+      <div className="text-[12px] text-ink-3">{label}</div>
       <div className={cx('text-sm font-semibold leading-snug', missing ? 'text-amber-700' : 'text-ink')}>{children}</div>
     </div>
   );
@@ -29,7 +29,7 @@ export function BidInfoBox({ info }: { info: BidInfoView }) {
       <Cell label="현장설명회" testid="bid-info-briefing" missing={!info.briefingNone && !b}>
         {info.briefingNone ? '없음' : b ? (<>
           {bidWhen(b.at) ?? '일시 확인 필요'}{' '}
-          {b.required ? <span className="rounded bg-red-50 px-1 text-[11px] font-medium text-red-700">필수</span> : b.kind ? <span className="rounded bg-slate-100 px-1 text-[11px] font-normal text-ink-2">{b.kind}</span> : null}
+          {b.required ? <span className="rounded bg-red-50 px-1 text-[12px] font-medium text-red-700">필수</span> : b.kind ? <span className="rounded bg-slate-100 px-1 text-[12px] font-normal text-ink-2">{b.kind}</span> : null}
           {b.place && <span className="block text-xs font-normal text-ink-2">{b.place}</span>}
         </>) : '확인 필요'}
       </Cell>

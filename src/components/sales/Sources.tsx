@@ -75,7 +75,7 @@ export function Sources() {
       <section className="rounded-card border border-line bg-white p-3 shadow-card" data-testid="sales-custom">
         <h2 className="text-sm font-semibold">직접 추가한 출처 <span className="font-normal text-ink-3">— 목록 밖 사이트·키워드·엑셀(자동으로 모으지는 않고 영업 출처로 기록)</span></h2>
         <ul className="mt-1 divide-y divide-line text-sm">{(data.custom ?? []).map((c) => (
-          <li key={c.id} className="flex items-center gap-2 py-1.5" data-testid="sales-custom-row"><span className="rounded bg-slate-100 px-1.5 text-[11px] text-ink-2">{KIND_LABEL[c.kind]}</span>
+          <li key={c.id} className="flex items-center gap-2 py-1.5" data-testid="sales-custom-row"><span className="rounded bg-slate-100 px-1.5 text-[12px] text-ink-2">{KIND_LABEL[c.kind]}</span>
             <span className="min-w-0 flex-1 truncate">{c.label}{c.value && (c.kind === 'site' ? <a href={c.value} target="_blank" rel="noopener" className="ml-1 text-xs text-[#1F3A5F] underline">열기</a> : <span className="ml-1 text-xs text-ink-3">{c.value}</span>)}</span>
             {data.canEdit && <button type="button" className="text-xs text-ink-3 hover:text-red-600" onClick={async () => { try { await api(`/api/sales/sources/custom/${c.id}`, { method: 'DELETE' }); reload(); } catch (e: any) { toast.error(e.message); } }} aria-label={`${c.label} 지우기`}>지우기</button>}</li>))}
           {!(data.custom ?? []).length && <li className="py-1.5 text-xs text-ink-3">아직 없습니다</li>}</ul>
@@ -92,7 +92,7 @@ export function Sources() {
             <li key={s.code} className="py-2 text-sm" data-testid={`source-${s.code}`}>
               <div className="flex items-center gap-2">
                 <input type="checkbox" className="size-4" checked={s.enabled} disabled={!data.canEdit} onChange={(e) => save(s, { enabled: e.target.checked })} aria-label={`${s.name} 켜기`} />
-                <span className="min-w-0 flex-1"><span className="font-medium">{s.name}</span>{s.common && <span className="ml-1 rounded bg-slate-100 px-1 text-[10px] text-ink-2">공통</span>}{(s as any).why && <span className="block text-[11px] text-ink-2">{(s as any).why}</span>}<span className="block text-[11px] text-ink-3">{s.provider} · {s.refresh} 갱신 · 모은 것 {s.total.toLocaleString('ko-KR')}건</span></span>
+                <span className="min-w-0 flex-1"><span className="font-medium">{s.name}</span>{s.common && <span className="ml-1 rounded bg-slate-100 px-1 text-[12px] text-ink-2">공통</span>}{(s as any).why && <span className="block text-[12px] text-ink-2">{(s as any).why}</span>}<span className="block text-[12px] text-ink-3">{s.provider} · {s.refresh} 갱신 · 모은 것 {s.total.toLocaleString('ko-KR')}건</span></span>
               </div>
               {/* 로컬 검수 10/17: [이대로 켜기] 뒤 다시 불러와도 칸이 옛 값(빈칸)으로 남던 것 → 값이 바뀌면 칸을 새로 그림 */}
               {s.enabled && data.canEdit && (
@@ -105,7 +105,7 @@ export function Sources() {
             </li>))}</ul>
         </section>
       ))}
-      <p className="text-[11px] text-ink-3">공공데이터는 워크인이 하루 한 번 모아 모든 회사가 같이 씁니다(출처: 각 기관, 공공데이터포털). 회사마다 다른 것은 켠 원천·검색어·지역과 진행 상태·메모뿐입니다. 광고성 문자·메일 일괄 발송 기능은 없습니다.</p>
+      <p className="text-[12px] text-ink-3">공공데이터는 워크인이 하루 한 번 모아 모든 회사가 같이 씁니다(출처: 각 기관, 공공데이터포털). 회사마다 다른 것은 켠 원천·검색어·지역과 진행 상태·메모뿐입니다. 광고성 문자·메일 일괄 발송 기능은 없습니다.</p>
     </div>
   );
 }
@@ -130,14 +130,14 @@ function SalesOptions() {
       <h2 className="text-sm font-semibold">쓰는 기능</h2>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium">입찰·공고</span>
-        <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', data.bids ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-ink-3')} data-testid="sales-bids-state">{data.bids ? '사용 중' : '사용 안 함'}{data.bidsAuto ? ' (기본값)' : ''}</span>
+        <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-medium', data.bids ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-ink-3')} data-testid="sales-bids-state">{data.bids ? '사용 중' : '사용 안 함'}{data.bidsAuto ? ' (기본값)' : ''}</span>
         {data.canEdit && <Button size="sm" variant={data.bids ? 'secondary' : 'primary'} onClick={() => set(!data.bids)} data-testid="sales-bids-toggle">{data.bids ? '끄기' : '켜기'}</Button>}
       </div>
       <p className="mt-1 text-xs text-ink-2">입찰을 하지 않는 회사는 꺼 두세요. 입찰·공고 메뉴와 현황 카드가 사라지고, 휴대폰 하단 탭의 입찰·공고 자리는 &lsquo;제안·계약&rsquo;이 됩니다. 공용으로 모으는 공고 데이터는 다른 회사에 영향이 없습니다.</p>
       <div id="template" className="mt-3 border-t border-line pt-3" data-testid="sales-template">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="font-medium">업종 템플릿</span>
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-ink-2" data-testid="sales-template-state">{data.template.label}{data.template.auto ? ' (업종으로 자동)' : ''}</span>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[12px] font-medium text-ink-2" data-testid="sales-template-state">{data.template.label}{data.template.auto ? ' (업종으로 자동)' : ''}</span>
         </div>
         <p className="mt-1 text-xs text-ink-2">영업 화면의 메뉴·칸 이름·예시 문구를 업종에 맞춥니다. 회사 정보의 업종으로 자동 고르고, 여기서 직접 바꿀 수 있습니다.</p>
         <div className="mt-2 flex flex-wrap gap-1.5">{data.templates.map((x) => (
@@ -145,7 +145,7 @@ function SalesOptions() {
             className={cx('rounded-full border px-3 py-1 text-xs', x.code === data.template.code ? 'border-brand-600 bg-brand-50 font-semibold text-brand-800' : 'border-line bg-white', !data.canEdit && 'cursor-default')}>{x.label}</button>))}
           {data.canEdit && !data.template.auto && <button type="button" onClick={() => setTemplate(null)} className="rounded-full border border-dashed border-line px-3 py-1 text-xs text-ink-2" data-testid="sales-template-auto">업종으로 자동</button>}
         </div>
-        <p className="mt-1.5 text-[11px] text-ink-3" data-testid="sales-template-preview">미리보기: {t.buildingsTab} · {t.facilitiesTab} · {t.vendorsTab} / 칸 이름 {t.unitName}·{t.office}·{t.operator}</p>
+        <p className="mt-1.5 text-[12px] text-ink-3" data-testid="sales-template-preview">미리보기: {t.buildingsTab} · {t.facilitiesTab} · {t.vendorsTab} / 칸 이름 {t.unitName}·{t.office}·{t.operator}</p>
       </div>
       <StageNames terms={t} canEdit={data.canEdit} />
     </section>
@@ -173,10 +173,10 @@ function StageNames({ terms, canEdit }: { terms: SalesTerms; canEdit: boolean })
         <li key={k} className="grid grid-cols-[2.25rem_minmax(0,1fr)_6.5rem] items-center gap-1.5" data-testid="sales-stage-row" data-stage={k}>
           <input type="color" className="h-8 w-9 cursor-pointer rounded border border-line" value={c.color ?? '#1F3A5F'} onChange={(e) => set(k, { color: e.target.value })} aria-label={`${k} 색`} disabled={!canEdit} />
           <div className="min-w-0"><input className={cx(inputCls, 'h-8 py-1')} value={c.label} onChange={(e) => set(k, { label: e.target.value })} maxLength={STAGE_LABEL_MAX} aria-label={`${k} 이름`} disabled={!canEdit} data-testid="sales-stage-label" />
-            {c.label.trim() !== k && <p className="mt-0.5 truncate text-[10px] text-ink-3">원래 이름: {k}</p>}</div>
+            {c.label.trim() !== k && <p className="mt-0.5 truncate text-[12px] text-ink-3">원래 이름: {k}</p>}</div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
             {HIDEABLE_STAGES.has(k) && <label className="inline-flex items-center gap-1"><input type="checkbox" checked={c.hidden} onChange={(e) => set(k, { hidden: e.target.checked })} disabled={!canEdit} data-testid="sales-stage-hide" />숨김</label>}
-            {c.color && canEdit && <button type="button" className="text-[11px] text-ink-3 underline" onClick={() => set(k, { color: null })}>기본 색</button>}</div>
+            {c.color && canEdit && <button type="button" className="text-[12px] text-ink-3 underline" onClick={() => set(k, { color: null })}>기본 색</button>}</div>
         </li>); })}</ul>
       {canEdit && <div className="mt-2 flex flex-wrap gap-2"><Button onClick={() => save()} disabled={busy || rows === null} data-testid="sales-stage-save">{busy ? '저장 중…' : '저장'}</Button>
         <Button variant="secondary" onClick={() => save(true)} disabled={busy} data-testid="sales-stage-reset">기본 이름으로</Button></div>}

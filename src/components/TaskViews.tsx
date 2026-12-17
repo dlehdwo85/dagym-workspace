@@ -449,7 +449,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
               <ViewChip key={v} on={(filters.view ?? '') === v && !filters.assigneeId} onClick={() => setView(v)} label={l} grid>
                 {(v === 'overdue' || v === 'review' || v === 'extend') && n > 0 && <span className={cx('size-1.5 shrink-0 rounded-full', v === 'overdue' ? 'bg-red-500' : 'bg-amber-500')} aria-hidden />}
                 <span className="truncate">{v === 'requested' || v === 'review' ? <><span className="sm:hidden">{v === 'review' ? '검토' : '내가 요청'}</span><span className="hidden sm:inline">{l}</span></> : l}</span>
-                {n > 0 && <span className={cx('absolute -right-1 -top-1.5 min-w-[18px] rounded-full border px-1 text-center text-[10px] font-bold leading-4 tabular-nums sm:static sm:min-w-0 sm:border-0 sm:bg-transparent sm:px-0 sm:text-[11px] sm:font-semibold sm:opacity-80', (filters.view ?? '') === v && !filters.assigneeId ? 'border-white bg-brand-700 text-white' : v === 'overdue' ? 'border-red-200 bg-red-50 text-red-700 sm:text-inherit' : 'border-line bg-white text-ink-2')} data-count={v}>{n}</span>}
+                {n > 0 && <span className={cx('absolute -right-1 -top-1.5 min-w-[18px] rounded-full border px-1 text-center text-[11px] font-bold leading-4 tabular-nums sm:static sm:min-w-0 sm:border-0 sm:bg-transparent sm:px-0 sm:text-[12px] sm:font-semibold sm:opacity-80', (filters.view ?? '') === v && !filters.assigneeId ? 'border-white bg-brand-700 text-white' : v === 'overdue' ? 'border-red-200 bg-red-50 text-red-700 sm:text-inherit' : 'border-line bg-white text-ink-2')} data-count={v}>{n}</span>}
               </ViewChip>
             );
           })}
@@ -473,7 +473,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
         {/* 대표(10/16): 보기 버튼과 직원 이름이 섞여 보임 → 직원 줄은 구분선·"직원별" 머리·둥근 이름표로 따로 */}
         {(people.length > 0 || roster.hasSub) && (
           <div className="flex items-center gap-2 border-t border-line pt-2" data-testid="people-row">
-            <span className="shrink-0 text-[11px] font-semibold text-ink-3">직원별</span>
+            <span className="shrink-0 text-[12px] font-semibold text-ink-3">직원별</span>
             <div className="chip-row -mr-3 flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 pr-3 sm:mr-0 sm:pr-0" data-testid="people-chips" aria-label="사람별 업무">
               {people.map((u) => {
                 const on = filters.assigneeId === u.id;
@@ -531,7 +531,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
         {(mode === 'list' || mode === 'board') && <Button variant={selOn ? 'primary' : 'secondary'} onClick={() => (selOn ? exitSel() : setSelOn(true))} aria-pressed={selOn} data-testid="select-mode">{selOn ? '선택 끝내기' : '선택'}</Button>}
         {mode === 'list' && !fixed?.view && <DupeMergeButton sets={dupes.sets} onDone={() => dupes.reload()} />}
         <Button variant="secondary" onClick={() => setFilterOpen(!filterOpen)} aria-expanded={filterOpen} data-testid="filter-toggle">
-          <SlidersHorizontal />필터{chips.length > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-[11px] leading-4 text-white">{chips.length}</span>}
+          <SlidersHorizontal />필터{chips.length > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-[12px] leading-4 text-white">{chips.length}</span>}
           <ChevronDown className={cx('!size-3.5 transition-transform', filterOpen && 'rotate-180')} />
         </Button>
         {/* 로컬 검수 10/17: 휴대폰은 목록 위 버튼 줄을 줄임 — 묶기·정렬은 [필터]를 열 때만 */}
@@ -680,9 +680,9 @@ function Meta({ t, compact, onPatch, collab }: { t: Task; compact?: boolean; onP
       {/* V11 1번: 휴대폰은 제목 아래 줄에 상태 칩(누르면 바로 변경) — PC 는 상태 열 */}
       {onPatch && <span className="inline-flex shrink-0 items-center lg:hidden"><StatusChip t={t} onPatch={onPatch} plain={collab} /></span>}
       {/* V32 4: 연장 요청 대기(요청자가 목록에서 바로 알아봄). 로컬 검수 10/17: 휴대폰 둘째 줄이 넘치면 잘리므로 상태 칩 바로 다음·짧게("연장→10/20") */}
-      {t.ext_pending && <span className="max-w-full shrink-0 truncate rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900" title={`${t.ext_pending.byName}: ${t.ext_pending.reason}`} data-testid="ext-chip">연장<span className="max-lg:hidden"> 요청</span> → {Number(t.ext_pending.to.slice(5, 7))}/{Number(t.ext_pending.to.slice(8))}</span>}
+      {t.ext_pending && <span className="max-w-full shrink-0 truncate rounded-full bg-amber-100 px-1.5 text-[12px] font-semibold text-amber-900" title={`${t.ext_pending.byName}: ${t.ext_pending.reason}`} data-testid="ext-chip">연장<span className="max-lg:hidden"> 요청</span> → {Number(t.ext_pending.to.slice(5, 7))}/{Number(t.ext_pending.to.slice(8))}</span>}
       {/* 381차(로컬 11/07 운영 확인 — #1017 '본사' 표기 39곳 남음): 팀 칩(본사·운영팀 등)도 줄에서 뺌 — 팀은 상세·팀 필터에 있음 */}
-      {(t.collab_teams?.length ?? 0) > 0 && <span className="inline-flex min-w-0 max-w-[8rem] truncate rounded-full bg-slate-100 px-1.5 text-[11px] font-medium text-ink-2 max-lg:hidden" title={`함께하는 부서: ${t.collab_teams!.join(', ')}`} data-testid="collab-chip">+{t.collab_teams![0]}{t.collab_teams!.length > 1 ? ` 외 ${t.collab_teams!.length - 1}` : ''}</span>}
+      {(t.collab_teams?.length ?? 0) > 0 && <span className="inline-flex min-w-0 max-w-[8rem] truncate rounded-full bg-slate-100 px-1.5 text-[12px] font-medium text-ink-2 max-lg:hidden" title={`함께하는 부서: ${t.collab_teams!.join(', ')}`} data-testid="collab-chip">+{t.collab_teams![0]}{t.collab_teams!.length > 1 ? ` 외 ${t.collab_teams!.length - 1}` : ''}</span>}
       {/* 검수(10/16): 휴대폰 둘째 줄은 상태·진행·경고만 — 요청자→담당·소속·브랜드·반복·일괄·연장 횟수는 숨김(오른쪽 아바타·상세에 있음) */}
       {/* 380차 #1017: 요청 ○○·본사(소속)·프로젝트(웹사이트 문의)·사업(다짐·하이링크) 표기는 줄에서 뺌 — 상세에 있음 */}
       {/* 308차 #866: 공동 업무 줄은 요청자 칸 대신 — 남이 요청했으면 '요청 이름' 한 마디(내가 요청했으면 안 보임) · 소속 이름(본사)은 뺌 */}
@@ -691,16 +691,16 @@ function Meta({ t, compact, onPatch, collab }: { t: Task; compact?: boolean; onP
       {/* V35 1: 첨부는 파란 칩으로 눈에 띄게, 고객에게 보냄 = 초록 · 고객이 열어 봄 = 진한 초록 */}
       {/* 대표 11/26 겹침 금지: 칩은 칸보다 넓어지지 않게(max-w-full) 하고 글자는 말줄임 — 옆 마감 칸 위로 넘쳐 그려지지 않게 */}
       {/* 330차(대표 11/02 15:2x): 개수 대신 종류 — 'PDF' · 'HWP 2 · PDF 1'(휴대폰 폭에서도 줄 바꿈 없이) */}
-      {t.attachment_count > 0 && <span className="inline-flex min-w-0 max-w-full shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-sky-100 px-1.5 text-[11px] font-semibold tabular-nums text-sky-800" title={`첨부 ${t.attachment_count}개${t.attachment_kinds?.length ? ` · ${attKindSummaryCounts(t.attachment_kinds)}` : ''}`} data-testid="att-chip" data-att-count={t.attachment_count}><Paperclip className="size-3 shrink-0" /><span className="min-w-0 truncate">{t.attachment_kinds?.length ? attKindSummaryCounts(t.attachment_kinds) : t.attachment_count}</span></span>}
-      {t.share_state && <span className={cx('max-w-full shrink-0 truncate rounded-full px-1.5 text-[11px] font-semibold', t.share_state === 'opened' ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-700')} title={t.share_state === 'opened' ? '고객이 자료를 열어 봄' : '고객에게 자료를 보냄'} data-testid="share-chip">{t.share_state === 'opened' ? '열람' : '보냄'}</span>}
+      {t.attachment_count > 0 && <span className="inline-flex min-w-0 max-w-full shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-sky-100 px-1.5 text-[12px] font-semibold tabular-nums text-sky-800" title={`첨부 ${t.attachment_count}개${t.attachment_kinds?.length ? ` · ${attKindSummaryCounts(t.attachment_kinds)}` : ''}`} data-testid="att-chip" data-att-count={t.attachment_count}><Paperclip className="size-3 shrink-0" /><span className="min-w-0 truncate">{t.attachment_kinds?.length ? attKindSummaryCounts(t.attachment_kinds) : t.attachment_count}</span></span>}
+      {t.share_state && <span className={cx('max-w-full shrink-0 truncate rounded-full px-1.5 text-[12px] font-semibold', t.share_state === 'opened' ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-700')} title={t.share_state === 'opened' ? '고객이 자료를 열어 봄' : '고객에게 자료를 보냄'} data-testid="share-chip">{t.share_state === 'opened' ? '열람' : '보냄'}</span>}
       {!!t.photo_required && <span className={cx('inline-flex items-center gap-0.5 tabular-nums', (t.photo_count ?? 0) >= t.photo_required ? 'text-green-600' : 'text-amber-700')} title="완료 증빙 사진"><Camera className="size-3.5" />{t.photo_count ?? 0}/{t.photo_required}</span>}
       {t.recurrence_rule && <span title="반복 업무" className="max-lg:hidden"><Repeat className="size-3.5" /></span>}
-      {!collab && t.batch && t.batch.total > 1 && <span className="max-lg:hidden rounded-full bg-violet-50 px-1.5 text-[11px] font-medium text-violet-700" title="담당자별로 같이 만든 업무 — 완료/전체" data-batch>일괄 {t.batch.total}건 · {t.batch.done}/{t.batch.total}</span>}
+      {!collab && t.batch && t.batch.total > 1 && <span className="max-lg:hidden rounded-full bg-violet-50 px-1.5 text-[12px] font-medium text-violet-700" title="담당자별로 같이 만든 업무 — 완료/전체" data-batch>일괄 {t.batch.total}건 · {t.batch.done}/{t.batch.total}</span>}
       {t.blocked_by_count > 0 && <span className="max-w-full shrink-0 truncate font-medium text-amber-700">선행 대기 {t.blocked_by_count}</span>}
       {/* V37 8: 연결 미팅 일정 📍장소·시간 (장소는 일정에 한 번만) */}
-      {t.meeting && <span className="inline-flex min-w-0 max-w-[12rem] shrink items-center gap-0.5 overflow-hidden rounded-full bg-rose-50 px-1.5 text-[11px] font-medium text-rose-800" title={`미팅 ${t.meeting.location} · ${meetingWhen(t.meeting.start)}`} data-testid="meeting-chip"><MapPin className="size-3 shrink-0" aria-hidden /><span className="min-w-0 truncate">{t.meeting.location}</span><span className="min-w-0 shrink-[0.1] truncate tabular-nums">· {meetingWhen(t.meeting.start)}</span></span>}{/* 대표 11/26 겹침 금지: 칸이 아주 좁으면 장소 먼저, 그다음 시각도 … 로 — 칩 밖으로 넘치지 않음 */}
-      {t.needs_schedule && salesOn && <span className="inline-flex min-w-0 max-w-full shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900" title={t.needs_schedule === 'meeting' ? '현장설명회 없음 — 필요하면 미팅 일정을 잡아 주세요' : '현장설명회·미팅 일정을 잡아 주세요'} data-testid="no-schedule-chip"><CalendarPlus className="size-3 shrink-0" aria-hidden /><span className="min-w-0 truncate">일정 없음</span></span>}
-      {!t.ext_pending && !!t.due_extend_count && <span className="max-lg:hidden max-w-full shrink-0 truncate rounded-full bg-slate-100 px-1.5 text-[11px] font-medium text-ink-2" data-testid="ext-count">연장 {t.due_extend_count}회</span>}
+      {t.meeting && <span className="inline-flex min-w-0 max-w-[12rem] shrink items-center gap-0.5 overflow-hidden rounded-full bg-rose-50 px-1.5 text-[12px] font-medium text-rose-800" title={`미팅 ${t.meeting.location} · ${meetingWhen(t.meeting.start)}`} data-testid="meeting-chip"><MapPin className="size-3 shrink-0" aria-hidden /><span className="min-w-0 truncate">{t.meeting.location}</span><span className="min-w-0 shrink-[0.1] truncate tabular-nums">· {meetingWhen(t.meeting.start)}</span></span>}{/* 대표 11/26 겹침 금지: 칸이 아주 좁으면 장소 먼저, 그다음 시각도 … 로 — 칩 밖으로 넘치지 않음 */}
+      {t.needs_schedule && salesOn && <span className="inline-flex min-w-0 max-w-full shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-amber-100 px-1.5 text-[12px] font-semibold text-amber-900" title={t.needs_schedule === 'meeting' ? '현장설명회 없음 — 필요하면 미팅 일정을 잡아 주세요' : '현장설명회·미팅 일정을 잡아 주세요'} data-testid="no-schedule-chip"><CalendarPlus className="size-3 shrink-0" aria-hidden /><span className="min-w-0 truncate">일정 없음</span></span>}
+      {!t.ext_pending && !!t.due_extend_count && <span className="max-lg:hidden max-w-full shrink-0 truncate rounded-full bg-slate-100 px-1.5 text-[12px] font-medium text-ink-2" data-testid="ext-count">연장 {t.due_extend_count}회</span>}
     </span>
   );
 }
@@ -812,7 +812,7 @@ function RowMarks({ t, tight }: { t: any; tight?: boolean }) {
   const review = !!t.review_required && !t.approval_line_id && t.status !== 'done';
   const lock = t.share === 'team';
   if (!dir && !review && !lock) return null;
-  const chip = 'inline-flex h-[18px] shrink-0 items-center gap-0.5 rounded-full px-1.5 text-[10px] font-medium';
+  const chip = 'inline-flex h-[18px] shrink-0 items-center gap-0.5 rounded-full px-1.5 text-[12px] font-medium';
   const txt = tight ? 'sr-only' : 'max-sm:sr-only';
   return (
     <>
@@ -885,13 +885,13 @@ function StatusChip({ t, onPatch, plain }: { t: Task; onPatch: (t: Task, b: any)
   // 휴대폰은 "확인 전"만(검수 10/16). 로컬 검수 10/19: PC 목록 상태 칸(112px)에 '진행 전 · 확인함'이 넘쳐 마감일과 겹침 → '확인함'은 넓은 화면(2xl)에서만 글자, 그 밖에는 툴팁
   // 대표 10/22(#427): PC 에서 '진행 전 · 확인 전'도 마감일 달력 아이콘 위로 넘쳤다 → PC 는 2xl 이상에서만 글자, 그 밖에는 빨간 점 + 툴팁(휴대폰은 그대로 글자)
   // 308차 #866(대표 '표기를 통합해서 깔끔하게'): 공동 업무 줄은 상태만(몫 완료 수·확인함은 사람 칸 얼굴로)
-  const sub = ack && !plain && <span className={cx('text-[10.5px] font-normal', ack === '확인 전' ? 'text-red-600 lg:hidden 2xl:inline' : 'hidden text-ink-3 2xl:inline')}>· {ack}</span>;
+  const sub = ack && !plain && <span className={cx('text-[12px] font-normal', ack === '확인 전' ? 'text-red-600 lg:hidden 2xl:inline' : 'hidden text-ink-3 2xl:inline')}>· {ack}</span>;
   if (coMode) return (
     <button type="button" onClick={async (e) => { e.stopPropagation(); setPartDone(false);
         const r = await onPatch(t, { myPart: 'open' });
         if (r === false) setPartDone(true); else toast.ok('내 몫 완료를 취소했습니다'); }}
       onPointerDown={(e) => e.stopPropagation()} aria-pressed aria-label={`${t.title} 내 몫 완료 ${k}/${parts.length} — 누르면 취소`} title={`내 몫 완료 — 담당 ${parts.length}명 중 ${k}명 완료, 모두 끝나면 업무 완료`} data-testid="row-part-chip" data-done="1"
-      className="hit inline-flex h-6 min-w-0 items-center gap-1 whitespace-nowrap rounded-full border border-green-200 bg-green-50/60 px-1.5 text-[11px] font-semibold text-green-800/80 transition active:scale-95 lg:h-7 lg:text-[12px]">
+      className="hit inline-flex h-6 min-w-0 items-center gap-1 whitespace-nowrap rounded-full border border-green-200 bg-green-50/60 px-1.5 text-[12px] font-semibold text-green-800/80 transition active:scale-95 lg:h-7 lg:text-[12px]">
       <Check className="size-3 shrink-0" aria-hidden />내 몫 완료{!plain && <> · {k}/{parts.length}</>}
     </button>
   );
@@ -905,10 +905,10 @@ function StatusChip({ t, onPatch, plain }: { t: Task; onPatch: (t: Task, b: any)
     <span className="relative inline-flex min-w-0">
       <button ref={ref} type="button" onClick={(e) => { e.stopPropagation(); setTip(false); setOpen(true); }} onPointerDown={(e) => e.stopPropagation()} aria-haspopup="dialog" aria-label={`${t.title} 상태: ${statusText(t)}`} title={statusText(t)} data-testid="row-status-chip"
         // 대표(10/16): 휴대폰에서 상태 버튼이 너무 큼 → 보이는 크기 24px·글자 11px(누르는 범위는 hit 로 44px 유지)
-        className={cx('hit inline-flex h-6 min-w-0 items-center gap-1 whitespace-nowrap rounded-full border pl-1.5 pr-1 text-[11px] font-semibold transition active:scale-95 lg:h-7 lg:text-[12px]', CHIP_TONE[t.status])}>
+        className={cx('hit inline-flex h-6 min-w-0 items-center gap-1 whitespace-nowrap rounded-full border pl-1.5 pr-1 text-[12px] font-semibold transition active:scale-95 lg:h-7 lg:text-[12px]', CHIP_TONE[t.status])}>
         <span className={cx('size-1.5 shrink-0 rounded-full', ack === '확인 전' && !plain ? 'bg-red-500' : CHIP_DOT[t.status])} aria-hidden />{STATUS_LABEL[t.status]}{multi && !plain && t.status !== 'done' && <span className="font-normal tabular-nums opacity-80" data-testid="row-parts">· {k}/{parts.length}</span>}{sub}<ChevronDown className="size-3 shrink-0 opacity-70" aria-hidden />
       </button>
-      {tip && <span className="pointer-events-none absolute left-full top-1/2 z-10 ml-2 -translate-y-1/2 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-[11px] text-white shadow-pop after:absolute after:right-full after:top-1/2 after:-translate-y-1/2 after:border-4 after:border-transparent after:border-r-ink" data-testid="status-tip">눌러서 상태 바꾸기</span>}
+      {tip && <span className="pointer-events-none absolute left-full top-1/2 z-10 ml-2 -translate-y-1/2 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-[12px] text-white shadow-pop after:absolute after:right-full after:top-1/2 after:-translate-y-1/2 after:border-4 after:border-transparent after:border-r-ink" data-testid="status-tip">눌러서 상태 바꾸기</span>}
       <Popover open={open} onClose={() => setOpen(false)} anchor={ref} title="상태 바꾸기" width={200}>
         {canSetStatus(t, user.id, quick, user.role) && quick !== t.status && (
           <button type="button" onClick={() => go(quick)} data-testid="status-quick"
@@ -1001,7 +1001,7 @@ function ListHeader({ sortBy, onSort, compact, stuck, headRef }: { sortBy: SortK
       className={cx('truncate text-left hover:text-ink', sortBy === k ? 'font-semibold text-accent-600' : '', className)}>{children}{sortBy === k ? ' ↓' : ''}</button>
   );
   return (
-    <div ref={headRef} className={cx('hidden items-center gap-3 lg:flex', compact ? 'border-x border-transparent px-3 pb-0.5 text-[11px] text-ink-3' : cx('sticky top-14 z-20 -mx-1 -mb-[29px] h-[29px] border-b border-line bg-canvas px-[17px] py-1.5 text-xs text-ink-3 transition-opacity', stuck ? 'opacity-100' : 'pointer-events-none opacity-0'))}
+    <div ref={headRef} className={cx('hidden items-center gap-3 lg:flex', compact ? 'border-x border-transparent px-3 pb-0.5 text-[12px] text-ink-3' : cx('sticky top-14 z-20 -mx-1 -mb-[29px] h-[29px] border-b border-line bg-canvas px-[17px] py-1.5 text-xs text-ink-3 transition-opacity', stuck ? 'opacity-100' : 'pointer-events-none opacity-0'))}
       data-testid={compact ? 'group-col-header' : 'list-header'} aria-hidden={(!compact && !stuck) || undefined}>
       <span className="w-4 shrink-0" /><span className="w-[22px] shrink-0" />
       <H k="title" className="min-w-0 flex-1">업무 이름</H>
@@ -1402,7 +1402,7 @@ function CollabSection({ tasks, onPatch }: { tasks: Task[]; onPatch: (t: Task, b
       </h2>
       {!folded && <div className="overflow-hidden rounded-card border border-violet-200 bg-white shadow-card" data-testid="task-list">
         {/* 308차 #866: 열 이름 한 줄(PC) — 줄의 [상태 132][마감 136][함께 132] 열과 같은 폭·간격 */}
-        <div className="hidden items-center gap-3 border-b border-line bg-slate-50/60 px-3 py-1 text-[11px] font-medium text-ink-3 lg:flex" data-testid="collab-head" aria-hidden>
+        <div className="hidden items-center gap-3 border-b border-line bg-slate-50/60 px-3 py-1 text-[12px] font-medium text-ink-3 lg:flex" data-testid="collab-head" aria-hidden>
           <span className="min-w-0 flex-1">업무</span><span className="w-[132px] shrink-0">상태</span><span className="w-[136px] shrink-0">마감</span><span className="w-[132px] shrink-0">함께</span>
         </div>
         {/* 12/03 대표 "워크인 공동 업무 → 업무 추가 칸이 안 보임": 공동 업무 묶음에도 추가 줄(맨 위) — 함께 맡을 사람 2명 이상 */}
@@ -1544,17 +1544,17 @@ const ListRow = memo(function ListRow({ t, onPatch, onAck, handle, onMove, dragH
                 원천 목록에 정보가 없으면 '현설 공고문 확인'(396차 — K-apt 아닌 공고, 노트북 11/13 다올이음터). 예전엔 일시가 있을 때만 보여 '없음'·'공고문 참조' 업무는 칩이 없었음 */}
             {(t.sales_ref?.bidInfo || t.sales_ref?.kind === 'bid') && (() => { const bi = t.sales_ref.bidInfo; const b = bi?.briefing;
               if (b?.at) { const dd = daysTo(String(b.at)); return (
-                <span className={cx('shrink-0 rounded-full px-1.5 text-[10px] font-medium min-[1600px]:min-w-[2.5rem] min-[1600px]:shrink-[4] min-[1600px]:truncate', dd < 0 ? 'bg-slate-100 text-ink-3' : dd <= 3 ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800')} data-testid="row-bid-briefing" data-kind="at" data-past={dd < 0 || undefined}
+                <span className={cx('shrink-0 rounded-full px-1.5 text-[11px] font-medium min-[1600px]:min-w-[2.5rem] min-[1600px]:shrink-[4] min-[1600px]:truncate', dd < 0 ? 'bg-slate-100 text-ink-3' : dd <= 3 ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800')} data-testid="row-bid-briefing" data-kind="at" data-past={dd < 0 || undefined}
                   title={`현장설명회${b.required ? '(필수)' : ''}${b.place ? ` · ${b.place}` : ''}`}>현설 {hourShort(String(b.at))}{b.required ? ' 필수' : ''}</span>); }
               const [label, kind, tone, tip] = bi?.briefingNone ? ['현설 없음', 'none', 'bg-slate-100 text-ink-2', '현장설명회 없음(원천 공고)']
                 : b?.kind === '공고문 참조' ? ['현설 공고문 참조', 'ref', 'bg-amber-50 text-amber-800', '현장설명회 여부·일시는 공고문에 — 공고문을 확인하세요']
                 : b?.kind === '필수' || b?.kind === '임의' ? [`현설 ${b.kind}`, 'kind', 'bg-amber-50 text-amber-800', `현장설명회 ${b.kind} — 일시는 공고문 확인`]
                 : ['현설 공고문 확인', 'unknown', 'bg-white text-ink-2 ring-1 ring-line', '원천 공고 목록에 현장설명회 정보가 없습니다(나라장터 등) — 공고문(첨부)에서 확인하세요. K-apt·KG2B 공고는 정기 실행이 다시 읽으면 바뀝니다'];
-              return <span className={cx('shrink-0 rounded-full px-1.5 text-[10px] font-medium min-[1600px]:min-w-[2.5rem] min-[1600px]:shrink-[4] min-[1600px]:truncate', tone)} data-testid="row-bid-briefing" data-kind={kind} title={tip}>{label}</span>; })()}
+              return <span className={cx('shrink-0 rounded-full px-1.5 text-[11px] font-medium min-[1600px]:min-w-[2.5rem] min-[1600px]:shrink-[4] min-[1600px]:truncate', tone)} data-testid="row-bid-briefing" data-kind={kind} title={tip}>{label}</span>; })()}
             {t.sales_ref?.bidInfo?.deadline && (() => { const dd = daysTo(String(t.sales_ref.bidInfo.deadline)); return (
-              <span className={cx('shrink-0 rounded-full px-1.5 text-[10px] font-medium min-[1600px]:min-w-[2.5rem] min-[1600px]:shrink-[4] min-[1600px]:truncate', dd < 0 ? 'bg-slate-100 text-ink-3' : 'bg-slate-100 text-ink-2')} data-testid="row-bid-close" title="입찰 마감(서류 제출)">입찰 마감 {hourShort(String(t.sales_ref.bidInfo.deadline))}</span>); })()}
-            {t.assigned_by_rule && <span className="shrink-0 rounded-full bg-violet-50 px-1.5 text-[10px] font-medium min-[1600px]:min-w-[2.5rem] min-[1600px]:shrink-[4] min-[1600px]:truncate text-violet-800" title="담당자 지정 규칙으로 배정됨" data-testid="row-rule-badge">규칙 배정</span>}
-            {t.space && SPACE_META[t.space as 'sales' | 'marketing'] && !(collab && t.sales_ref?.kind) && <span className="shrink-0 rounded-full px-1.5 text-[10px] font-medium min-[1600px]:min-w-[2.5rem] min-[1600px]:shrink-[4] min-[1600px]:truncate" style={{ background: SPACE_META[t.space as 'sales' | 'marketing'].soft, color: SPACE_META[t.space as 'sales' | 'marketing'].color }} data-testid="row-space">{SPACE_META[t.space as 'sales' | 'marketing'].short}</span>}
+              <span className={cx('shrink-0 rounded-full px-1.5 text-[11px] font-medium min-[1600px]:min-w-[2.5rem] min-[1600px]:shrink-[4] min-[1600px]:truncate', dd < 0 ? 'bg-slate-100 text-ink-3' : 'bg-slate-100 text-ink-2')} data-testid="row-bid-close" title="입찰 마감(서류 제출)">입찰 마감 {hourShort(String(t.sales_ref.bidInfo.deadline))}</span>); })()}
+            {t.assigned_by_rule && <span className="shrink-0 rounded-full bg-violet-50 px-1.5 text-[12px] font-medium min-[1600px]:min-w-[2.5rem] min-[1600px]:shrink-[4] min-[1600px]:truncate text-violet-800" title="담당자 지정 규칙으로 배정됨" data-testid="row-rule-badge">규칙 배정</span>}
+            {t.space && SPACE_META[t.space as 'sales' | 'marketing'] && !(collab && t.sales_ref?.kind) && <span className="shrink-0 rounded-full px-1.5 text-[12px] font-medium min-[1600px]:min-w-[2.5rem] min-[1600px]:shrink-[4] min-[1600px]:truncate" style={{ background: SPACE_META[t.space as 'sales' | 'marketing'].soft, color: SPACE_META[t.space as 'sales' | 'marketing'].color }} data-testid="row-space">{SPACE_META[t.space as 'sales' | 'marketing'].short}</span>}
             {/* 348차(대표 '아름까지만 검색해도 풀네임 다 보이게'): 어디에 맞았는지 한 줄 — 설명·댓글·체크리스트·첨부·하위 업무, 낱말 전체 */}
             {sq && t.match?.text && <span className="line-clamp-2 basis-full text-xs text-ink-2" data-testid="row-match">{t.match.in}: <Hi text={t.match.text} q={sq} /></span>}
           </span>
@@ -1721,7 +1721,7 @@ function TimelineView({ tasks, onPatch }: { tasks: Task[]; onPatch: (t: Task, b:
           {(Object.keys(ZOOMS) as Zoom[]).map((z) => <button key={z} role="tab" aria-selected={zoom === z} onClick={() => pickZoom(z)} className={cx('rounded px-2 py-1', zoom === z ? 'bg-brand-600 font-semibold text-white' : 'text-ink-2 hover:bg-slate-100')}>{ZOOMS[z].label}</button>)}
         </div>
       </div>
-      <div className="flex flex-wrap gap-3 border-b border-line px-3 py-1.5 text-[11px] text-ink-2" data-testid="timeline-legend">
+      <div className="flex flex-wrap gap-3 border-b border-line px-3 py-1.5 text-[12px] text-ink-2" data-testid="timeline-legend">
         {STATUSES.map((st) => <span key={st} className="inline-flex items-center gap-1"><i className="inline-block size-2.5 rounded-sm" style={{ background: TL_TONE[st] }} />{STATUS_LABEL[st]}</span>)}
         <span className="inline-flex items-center gap-1"><i className="inline-block h-2.5 w-4 rounded-sm bg-slate-300/60" />배정~마감(시작일 없음)</span>
         <span className="inline-flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-sm ring-2 ring-red-500" />기한 지남</span>
@@ -1738,7 +1738,7 @@ function TimelineView({ tasks, onPatch }: { tasks: Task[]; onPatch: (t: Task, b:
       </ul>
       <div className="hidden overflow-x-auto sm:block">
         <div style={{ minWidth: leftW + Math.max(560, DAYS * (zoom === '2w' ? 56 : zoom === '6w' ? 22 : 10)) }}>
-          <div className="flex border-b border-line bg-slate-50 text-[11px] text-ink-2">
+          <div className="flex border-b border-line bg-slate-50 text-[12px] text-ink-2">
             <div className="relative shrink-0 px-3 py-1.5 font-medium" style={{ width: leftW }}>업무
               <span role="separator" aria-label="업무 열 폭 조절" className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize hover:bg-accent-500/40"
                 onPointerDown={(e) => { e.preventDefault(); setResize({ x0: e.clientX, w0: leftW }); }} />
@@ -1776,7 +1776,7 @@ function TimelineView({ tasks, onPatch }: { tasks: Task[]; onPatch: (t: Task, b:
                       title={`${s} ~ ${e}`} aria-label={`마일스톤 ${t.title}`} />
                   )}
                   {visible && t.task_type !== 'milestone' && (
-                    <div className={cx('absolute top-1/2 flex h-6 -translate-y-1/2 select-none items-center rounded-md px-1.5 text-[11px] font-medium text-white shadow-card touch-none', late && 'ring-2 ring-red-500')}
+                    <div className={cx('absolute top-1/2 flex h-6 -translate-y-1/2 select-none items-center rounded-md px-1.5 text-[12px] font-medium text-white shadow-card touch-none', late && 'ring-2 ring-red-500')}
                       data-bar style={{ background: TL_TONE[t.status], left: `calc(${pct(from)} + ${drag?.id === t.id && drag.kind === 'move' ? dx : 0}px)`, width: `calc(${pct(to - from + 1)} + ${drag?.id === t.id && drag.kind === 'end' ? dx : 0}px)`, cursor: 'grab' }}
                       onPointerDown={(ev) => { (ev.target as HTMLElement).setPointerCapture?.(ev.pointerId); setDrag({ id: t.id, kind: 'move', x0: ev.clientX, dx: 0 }); }}
                       title={tip} data-range={`${s} ~ ${e}`} aria-label={tip}>
@@ -1897,7 +1897,7 @@ function DraggableRow({ t, onPatch }: { t: Task; onPatch: (t: Task, b: any) => v
 function CoBadge({ t }: { t: Task }) {
   const co = coOf(t);
   if (!co.length) return null;
-  return <span className="ml-0.5 shrink-0 rounded-full bg-slate-100 px-1 text-[10px] font-semibold tabular-nums text-ink-2" title={`담당: ${partsOf(t).map((c) => `${c.name}${c.done ? '(완료)' : ''}`).join(', ')}`} data-testid="row-co">+{co.length}</span>;
+  return <span className="ml-0.5 shrink-0 rounded-full bg-slate-100 px-1 text-[12px] font-semibold tabular-nums text-ink-2" title={`담당: ${partsOf(t).map((c) => `${c.name}${c.done ? '(완료)' : ''}`).join(', ')}`} data-testid="row-co">+{co.length}</span>;
 }
 
 /** 보드 열 = 섹션 */
@@ -1939,7 +1939,7 @@ function SwipeHint({ sortable }: { sortable: boolean }) {
   const on = useSwipeSetting();
   // V14 34번: 순서 바꾸기 안내는 "직접 순서"일 때만(⇅ 로 이동). 마감일순(기본)에서는 길게 누르면 선택
   const text = sortable ? (on ? '행을 오른쪽 끝까지 밀면 완료 · ⇅ 로 순서 바꾸기' : '⇅ 버튼으로 순서 바꾸기 · 꾹 누르면 선택') : on ? '행을 오른쪽 끝까지 밀면 완료 · 꾹 누르면 선택' : null;
-  return text ? <p className="border-b border-line bg-slate-50 px-3 py-1 text-[11px] text-ink-3 sm:hidden">{text}</p> : null;
+  return text ? <p className="border-b border-line bg-slate-50 px-3 py-1 text-[12px] text-ink-3 sm:hidden">{text}</p> : null;
 }
 
 /** V6 6번 엑셀 내려받기: 화면 필터 그대로 + 기간(마감일·완료일·생성일 기준) */

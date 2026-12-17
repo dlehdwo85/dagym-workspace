@@ -74,7 +74,7 @@ export default function AiLogsPage() {
             {open.thread.task_id && <Link href={`/tasks/${open.thread.task_id}`} className="text-xs text-accent-600 underline">연결된 업무 보기</Link>}
             {open.messages.map((m: any) => (
               <div key={m.id} className={cx('rounded-input px-3 py-2 text-sm', m.role === 'user' ? 'bg-brand-50' : m.status === 'blocked' ? 'bg-amber-50' : 'bg-slate-50')}>
-                <div className="mb-0.5 text-[11px] text-ink-3">{m.role === 'user' ? '질문' : 'AI'} · {fmtDateTime(m.created_at)}{m.status === 'blocked' && ' · 차단됨'}{m.cost_usd > 0 && ` · $${m.cost_usd.toFixed(4)}`}{m.file_names?.length ? ` · 첨부 ${m.file_names.join(', ')}` : ''}</div>
+                <div className="mb-0.5 text-[12px] text-ink-3">{m.role === 'user' ? '질문' : 'AI'} · {fmtDateTime(m.created_at)}{m.status === 'blocked' && ' · 차단됨'}{m.cost_usd > 0 && ` · $${m.cost_usd.toFixed(4)}`}{m.file_names?.length ? ` · 첨부 ${m.file_names.join(', ')}` : ''}</div>
                 <div className="whitespace-pre-wrap">{m.text}</div>
                 {m.proposals?.map((p: any) => <div key={p.id} className="mt-1 text-xs text-ink-2">제안: {p.summary} — {p.status === 'done' ? '실행됨' : p.status === 'cancelled' ? '취소됨' : '대기'}</div>)}
               </div>
