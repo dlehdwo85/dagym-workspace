@@ -16,7 +16,7 @@ export async function materials297({ owner, ctx, sql, BASE }) {
   try {
     await owner.setViewportSize({ width: 1366, height: 900 });
     await owner.goto(`${BASE}/s/marketing/approvals`);
-    await owner.getByTestId('mkt-group-tabs').getByRole('link', { name: '제출할 자료' }).click(); // 12/17 마케팅 리뉴얼 1: '승인·요청' 묶음 위쪽 탭(옛 메뉴 '자료 요청')
+    await owner.getByTestId('mkt-group-tabs').getByRole('tab', { name: '제출할 자료' }).click(); // 12/17 마케팅 리뉴얼 1: '승인·요청' 묶음 위쪽 탭(옛 메뉴 '자료 요청')
     await owner.waitForURL(/\/s\/marketing\/materials/);
     const card = owner.locator(`[data-testid=material-card][data-material="${r.id}"]`);
     await card.waitFor();

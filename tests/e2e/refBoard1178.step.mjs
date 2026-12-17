@@ -23,7 +23,7 @@ export async function refBoard1178({ browser, ctx, sql, BASE, FAKE, SHOTS, login
   try {
     const p = await login(pc, 'ceo@dagym.test', 'owner-pass-1234');
     await p.goto(`${BASE}/s/marketing/references`);
-    await p.getByTestId('mkt-group-tabs').getByRole('link', { name: '레퍼런스 보드' }).waitFor({ timeout: 20_000 }); // 12/17 마케팅 리뉴얼 1: '콘텐츠 제작' 묶음 위쪽 탭
+    await p.getByTestId('mkt-group-tabs').getByRole('tab', { name: '레퍼런스 보드' }).waitFor({ timeout: 20_000 }); // 12/17 마케팅 리뉴얼 1: '콘텐츠 제작' 묶음 위쪽 탭
     await p.getByTestId('ref-new').click();
     await p.getByTestId('ref-files').setInputFiles(file);
     // #262 C(채팅 세션 12/05): 다시 고르면 앞 그림 뒤에 더함 · 그림마다 [빼기]
