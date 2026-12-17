@@ -38,6 +38,7 @@ export async function collectorAlerts({ owner, ctx, sql, BASE, SHOTS }) {
   await owner.waitForURL(/\/s\/sales\/sources/, { timeout: 15000 }).catch(() => owner.goto(`${BASE}/s/sales/sources#collectors`));
   const card = owner.locator('[data-testid="sales-collector"][data-slug="public_agency_bids"]');
   await card.waitFor();
+  await card.getByTestId('sales-collector-diag').locator('summary').first().click(); // 12/18: 원천별 줄은 접힌 '진단 정보' 안
   const srcs = card.getByTestId('sales-collector-sources');
   assert.match(await srcs.locator('[data-source="lh_bid"]').innerText(), /LH 입찰공고: 받음 2줄 · 관련 1 · 날짜를 yyyy-MM-dd 로 다시 보냄/);
   const failed = srcs.locator('[data-source="onbid_lease"]');

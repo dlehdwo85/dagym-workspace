@@ -51,8 +51,10 @@ export function Collectors() {
               {data.platformAdmin && <button type="button" className="text-[12px] underline text-ink-3" onClick={() => toggle(c, 'global')}>{c.globalEnabled ? '플랫폼 끄기' : '플랫폼 켜기'}</button>}
             </span>
           </div>
-          {c.source && <p className="mt-0.5 text-xs text-ink-3">{c.source}</p>}
           {c.how && <details className="mt-0.5 text-xs text-ink-2"><summary className="cursor-pointer font-medium text-amber-800">방법 보기</summary><p className="mt-0.5" data-testid="sales-collector-how">{c.how}</p></details>}
+          {/* 12/18 대표 '어지러운 정리'(12/16 정리 표: 데이터 설정의 서비스·주소·내부 상세): 원천 주소·실행 요약·원천별 줄·오류는 접힌 '진단 정보' 안 */}
+          <details className="mt-0.5 text-xs" data-testid="sales-collector-diag"><summary className="cursor-pointer text-ink-3">진단 정보</summary>
+          {c.source && <p className="mt-0.5 text-xs text-ink-3">{c.source}</p>}
           {c.last?.summary && <p className={cx('mt-0.5 text-xs', portalService(c.last.summary) ? 'text-amber-900' : 'text-ink-2')} data-testid="sales-collector-summary">{c.last.summary}<PortalApplyLink summary={c.last.summary} /></p>}
           {/* #522 원천별: 받은 줄·관련(저장) 줄·첫 줄 칸 이름(값 없이) — [지금 수집] 뒤 바로 확인 */}
           {c.last?.detail?.sources && <ul className="mt-0.5 space-y-0.5 text-[12px] text-ink-2" data-testid="sales-collector-sources">{Object.entries(c.last.detail.sources).map(([k, v]) => (
@@ -60,6 +62,7 @@ export function Collectors() {
               {v.keys?.length ? <details className="text-ink-3"><summary className="cursor-pointer">첫 줄 칸 이름 {v.keys.length}개(값 없이)</summary><p className="break-all" data-testid="sales-collector-keys">{v.keys.join(', ')}</p></details> : null}
               {!v.ok && (v.sent || v.head) ? <details className="text-ink-3"><summary className="cursor-pointer">보낸 주소·응답 앞부분(키는 ***)</summary><p className="break-all font-mono" data-testid="sales-collector-sent">{v.sent}</p>{v.head && <pre className="whitespace-pre-wrap break-all font-mono" data-testid="sales-collector-head">{v.head}</pre>}</details> : null}</li>))}</ul>}
           {c.last?.error_log && <details className="mt-0.5 text-xs text-red-700"><summary className="cursor-pointer">오류 {c.last.errors}건</summary><pre className="whitespace-pre-wrap break-all">{c.last.error_log}</pre></details>}
+          </details>
         </li>); })}</ul>
       {data.full !== false && <details className="mt-2 text-xs" open={open === 'runs'} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open ? 'runs' : null)}><summary className="cursor-pointer text-ink-2">최근 실행 {data.runs.length}건</summary>
         <ul className="mt-1 space-y-0.5" data-testid="sales-collector-runs">{data.runs.map((r) => <li key={r.id} className="text-ink-2">{fmtDateTime(r.started_at)} · {r.slug} · {ST[r.status]?.[0] ?? r.status} · 신규 {r.inserted} 갱신 {r.updated} 변화없음 {r.unchanged}{r.errors ? ` 오류 ${r.errors}` : ''} · {r.trigger === 'manual' ? '수동' : r.trigger === 'retry' ? '다시 시도(14일)' : '자동'}</li>)}</ul></details>}
