@@ -230,15 +230,15 @@ export function Support() {
                 : <><Button size="sm" variant="secondary" disabled={!!busy} onClick={() => act(it, 'interest')} data-testid="support-interest">{busy === `${it.id}:interest` ? '…' : '관심'}</Button>
                   <Button size="sm" disabled={!!busy} onClick={() => act(it, 'preparing')} data-testid="support-prepare">{busy === `${it.id}:preparing` ? '…' : '신청 준비'}</Button></>}
               {/* 12/18 대표 '어지러운 정리'(12/16 정리 표: 공고마다 단추 6개 → 관심·신청 준비 + ⋯): AI 판단·목록에 담기·원문·숨기기는 ⋯ 안 */}
-              <details className="relative ml-auto" data-testid="support-more">
+              {(data.aiOn || !it.work || ['interest', 'preparing'].includes(it.work.status) || !!it.url) && <details className="relative ml-auto" data-testid="support-more" onToggle={(e) => { const d = e.currentTarget; if (d.open) document.querySelectorAll<HTMLDetailsElement>('[data-testid="support-more"][open]').forEach((x) => { if (x !== d) x.open = false; }); }}>
                 <summary className="flex h-8 cursor-pointer list-none items-center rounded-input border border-line bg-white px-2.5 text-sm text-ink-2 hover:bg-slate-50 [&::-webkit-details-marker]:hidden" aria-label="더 보기" data-testid="support-more-open">⋯</summary>
-                <div className="absolute right-0 z-20 mt-1 flex w-44 flex-col gap-0.5 rounded-card border border-line bg-white p-1 shadow-pop">
+                <div className="absolute right-0 z-20 mt-1 flex w-44 flex-col gap-0.5 rounded-card border border-line bg-white p-1 shadow-pop" onClick={(e) => { const d = e.currentTarget.closest('details'); if (d && (e.target as HTMLElement).closest('button,a')) d.open = false; }}>
                   {data.aiOn && <Button size="sm" variant="ghost" className="w-full justify-start" disabled={!!busy} onClick={() => analyze(it)} data-testid="support-analyze" title="회사 AI 예산에서 씁니다"><ScanSearch className="size-3.5" aria-hidden />{busy === `${it.id}:ai` ? '판단 중…' : it.ai ? '다시 판단' : 'AI 판단'}</Button>}
                   {(!it.work || ['interest', 'preparing'].includes(it.work.status)) && <Button size="sm" variant="ghost" className="w-full justify-start" disabled={!!busy} onClick={() => listIt(it, !it.listed)} data-testid="support-list-toggle" data-on={it.listed ? '1' : '0'}>{it.listed ? <><Check className="size-3.5" aria-hidden />목록에 담음</> : <><ListPlus className="size-3.5" aria-hidden />목록에 담기</>}</Button>}
                   {it.url && <a href={it.url} target="_blank" rel="noopener noreferrer" className="flex h-9 w-full items-center gap-1.5 rounded-input px-2 text-sm text-ink hover:bg-slate-50"><ExternalLink className="size-3.5" aria-hidden />원문</a>}
                   {!it.work && !it.manual && <button type="button" className="flex h-9 w-full items-center rounded-input px-2 text-left text-sm text-ink-2 hover:bg-slate-50" onClick={() => hide(it, !it.hidden)} data-testid="support-hide">{it.hidden ? '숨김 풀기' : '숨기기'}</button>}
                 </div>
-              </details>
+              </details>}
             </div>
           </li>))}
           {tab !== 'list' && !data.items.length && <li className="rounded-card border border-dashed border-line p-6 text-center text-sm text-ink-3" data-testid="support-empty">{tab === 'mine' ? '관심·신청 준비 중인 공고가 없습니다 — 맞춤 탭에서 [관심]·[신청 준비]를 누르세요' : tab === 'results' ? '신청·결과 기록이 없습니다 — 지난 신청은 [직접 추가]로 넣을 수 있습니다' : '조건에 맞는 공고가 없습니다'}</li>}
