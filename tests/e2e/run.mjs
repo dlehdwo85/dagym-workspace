@@ -106,6 +106,7 @@ import { hubArchive } from './hubArchive.step.mjs';
 import { leadList197 } from './leadList197.step.mjs';
 import { calSnap199 } from './calSnap199.step.mjs';
 import { calEdge389 } from './calEdge389.step.mjs';
+import { calResizeTop1217 } from './calResizeTop1217.step.mjs';
 import { calSticky391 } from './calSticky391.step.mjs';
 import { pageAlarms394 } from './pageAlarms394.step.mjs';
 import { bidChips1020 } from './bidChips1020.step.mjs';
@@ -3334,6 +3335,7 @@ await step('P2 조직 개편 4단(대표 10/26 · #679~#681): 종류 카드 4개
 await step('197차 영업 진행 목록 개편(#461·#460): 오늘 볼 것 띠 → 다음 행동 없음 경고 → 열 머리 정렬 · 열 고르기 · 보기 저장(새로 고침에도) → 업무 [완료] 다음 행동 창(1주 뒤 + 할 일 · 종결 보류·사유·다시 볼 날) → 종결 보기 · 휴대폰 카드', () => leadList197({ owner, ctx, sql, BASE, SHOTS }));
 await step('#690 캘린더 끌기 15분 단위(대표 10/26): 주 보기 일정 15분만큼 끌기 → 10:15(잡은 자리 그대로) · 클릭 = 누른 자리 15분 칸부터 1시간(#756) · 끌어 그리기 14:15~15:00 · PC [끌기 단위 30분] → 15분 끌어도 10:45 · 휴대폰 칩도 같은 기억', () => calSnap199({ owner, ctx, sql, BASE }));
 await step('389차 일정 끌어 다음 주로(대표 11/12 "드래그해서 다음주로 넘기는게 불가함"): 주 보기 일정을 오른쪽 끝에 잠깐 대면 다음 주로 넘어가고 끌기가 이어져 다음 주 월요일에 놓임 · 왼쪽 끝 = 지난주 · 놓으면 끝 칸 표시 사라짐', () => calEdge389({ owner, ctx, sql, BASE }));
+await step('대표 12/17 캘린더 위 끝 끌기·고른 일정 풀기: PC 일정 위 가장자리를 끌면 시작 시각만 바뀜 · 휴대폰 꾹 눌러 고르면 위·아래 손잡이, 위 손잡이 끌기 = 시작 시각 · 고른 상태에서 빈 칸 누름 = 선택만 풀림(빠른 입력 안 뜸), 다시 누르면 빠른 입력', () => calResizeTop1217({ browser, desk, owner, ctx, sql, BASE }));
 await step('391차 캘린더 날짜 줄 고정(대표 11/13 "화면을 내리면 위에 날짜가 안 보인다"): 휴대폰 주·3일·월 보기에서 페이지를 끝까지 내려도 날짜 줄이 앱 머리줄 바로 아래에 보임 · 올리면 제자리', () => calSticky391({ owner, BASE }));
 await step('394차 화면별 알림(대표 11/13 "각 페이지별 알람이 보일 수 있도록"): 업무 화면 위 "업무 새 알림 N건" · 왼쪽 메뉴 업무 숫자 · [보기] = 알림 화면 업무 알림만 · [모두 읽음] = 업무 것만 · 휴대폰 하단 탭 캘린더 숫자', () => pageAlarms394({ owner, ctx, sql, BASE }));
 await step('395차 #1020 업무 줄(대표 11/08 "할 일 개수는 빼고 댓글·첨부만 · 현설 표기"): 할 일·하위 업무 n/m 칩 없음 · 입찰 업무 현설 칩 늘(일시·필수 / 없음 / 공고문 참조 / 공고문 확인)', () => bidChips1020({ owner, ctx, sql, BASE }));
