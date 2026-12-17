@@ -15,8 +15,11 @@ import { zUuid } from './api';
 export const HOME_CARDS = ['chat', 'kpi', 'brief', 'approve', 'queue', 'week', 'perf', 'recent', 'channels'] as const;
 /** 399차 #1025: 저장해 둔 카드 구성에 붙이는 표식 — '사업별 광고 요약'(brief)이 생긴 뒤에 저장한 구성(없으면 brief 를 숫자 4칸 아래에 한 번 끼워 넣음) */
 const CARDS_V2 = '_v2';
+/** 대표 12/16 시안으로 홈을 다시 짠 뒤 저장한 구성 표식 — 이 표식이 없는 예전 구성은 새 기본(숫자·승인·확인 필요·이번 주)으로 되돌림 */
+const CARDS_V3 = '_v3';
+export const HOME_DEFAULT: HomeCard[] = ['kpi', 'approve', 'brief', 'week'];
 export type HomeCard = (typeof HOME_CARDS)[number];
-export const HOME_CARD_LABEL: Record<HomeCard, string> = { chat: 'AI 비서 입력창', kpi: '숫자 4칸', brief: '사업별 광고 요약', approve: '지금 승인할 것', queue: 'AI 작업 큐 · 밤사이 결과', week: '이번 주 게시 캘린더', perf: '성과 7일 · 광고', recent: '최근 게시물 · 다음 할 일 제안', channels: '채널 상태' };
+export const HOME_CARD_LABEL: Record<HomeCard, string> = { kpi: '숫자 4칸', approve: '승인할 콘텐츠', brief: '확인 필요 · 사업별 광고', week: '이번 주 게시', chat: 'AI 마케터 입력창', queue: 'AI 작업 진행 · 밤사이 결과', perf: '최근 7일 성과', recent: '최근 게시물 · 할 일을 업무로', channels: '채널 연결 상태' };
 /** 밤사이 비서 범위 4개(기본 모두 끔 → 대표가 켬). draft 만 지금 실행기가 처리, 나머지 셋은 저장만(다음 단계) */
 export const NIGHT_SCOPE = ['draft', 'lead_next', 'bid_summary', 'report', 'goal'] as const;
 export const NIGHT_LABEL: Record<(typeof NIGHT_SCOPE)[number], string> = { draft: '원고 초안(자동 제작 시안을 밤에 미리)', lead_next: '리드 다음 연락 제안', bid_summary: '입찰 요약', report: '보고서 초안', goal: '목표 설정·주간 계획·리뷰(밤에도)' };
@@ -34,13 +37,11 @@ async function cardsOf(u: SessionUser) {
   const [me] = await sql<{ c: HomeCard[] | null }[]>`select mkt_home_cards as c from user_settings where user_id = ${u.id}`;
   const [co] = await sql<{ value: HomeCard[] }[]>`select value from app_settings where key = ${`mkt_home_cards:${t}`}`;
   const pick = (v: unknown): HomeCard[] | null => {
-    if (!Array.isArray(v) || !v.length) return null;
+    if (!Array.isArray(v) || !v.length || !v.includes(CARDS_V3)) return null;
     const list = v.filter((x) => (HOME_CARDS as readonly string[]).includes(String(x))) as HomeCard[];
-    // brief 가 생기기 전에 저장한 구성: 숫자 4칸 바로 아래(없으면 맨 위)에 끼워 넣음 — 그 뒤에 다시 저장하면(표식) 끈 것도 그대로 지킴
-    if (!v.includes(CARDS_V2) && !list.includes('brief')) { const i = list.indexOf('kpi'); list.splice(i >= 0 ? i + 1 : (list[0] === 'chat' ? 1 : 0), 0, 'brief'); }
     return list.length ? list : null;
   };
-  return { cards: pick(me?.c) ?? pick(co?.value) ?? [...HOME_CARDS], mine: !!pick(me?.c), company: pick(co?.value) };
+  return { cards: pick(me?.c) ?? pick(co?.value) ?? [...HOME_DEFAULT], mine: !!pick(me?.c), company: pick(co?.value) };
 }
 
 export async function homeView(u: SessionUser) {
@@ -49,14 +50,18 @@ export async function homeView(u: SessionUser) {
   const { homeNow, approvableCount } = await import('./marketing');
   const { homeChannels } = await import('./mktChannels');
   const now = await homeNow(t);
-  const queueIds = now.queue.slice(0, 3).map((c: any) => c.id);
+  const queueIds = now.queue.slice(0, 4).map((c: any) => c.id);
   const thumbs = queueIds.length ? await sql<{ content_id: string; media: string | null; media_mime: string | null }[]>`select v.content_id, (select f.id::text from library_files f where f.id = any(v.media_ids) and f.deleted_at is null order by (f.mime_type like 'image/%') desc, array_position(v.media_ids, f.id) limit 1) as media, (select f.mime_type from library_files f where f.id = any(v.media_ids) and f.deleted_at is null order by (f.mime_type like 'image/%') desc, array_position(v.media_ids, f.id) limit 1) as media_mime from mkt_versions v join mkt_contents c on c.id = v.content_id and c.current_version = v.version where v.content_id = any(${queueIds}::uuid[])` : [];
   const thumb = new Map(thumbs.map((r) => [r.content_id, r.media])); const thumbMime = new Map(thumbs.map((r) => [r.content_id, r.media_mime]));
-  const approve = now.queue.slice(0, 3).map((c: any) => ({ ...c, media: thumb.get(c.id) ?? null, mediaMime: thumbMime.get(c.id) ?? null }));
+  const approve = now.queue.slice(0, 4).map((c: any) => ({ ...c, media: thumb.get(c.id) ?? null, mediaMime: thumbMime.get(c.id) ?? null }));
   // 1 숫자 4칸
   const [adp] = await sql<{ n: number }[]>`select count(*)::int as n from mkt_ad_plans where tenant = ${t} and status = 'draft'`;
-  const [wk] = await sql<{ done: number; planned: number }[]>`select count(*) filter (where status = 'published')::int as done, count(*) filter (where status in ('approved', 'pending', 'changes'))::int as planned
-    from mkt_contents where tenant = ${t} and not is_test and (scheduled_at at time zone 'Asia/Seoul')::date between (now() at time zone 'Asia/Seoul')::date and (now() at time zone 'Asia/Seoul')::date + 6`;
+  // 대표 12/16 시안 '이번 주' = 이번 주 월요일 ~ 일요일(KST) — 지난 요일은 게시 완료, 남은 요일은 예약·승인 전
+  const todayK = ymd(new Date()); const dow = (new Date(`${todayK}T12:00:00+09:00`).getUTCDay() + 6) % 7; // 월 = 0 (KST 정오 = UTC 같은 날 03시라 요일이 맞음)
+  const monNoon = Date.parse(`${todayK}T12:00:00+09:00`) - dow * 864e5; const weekDays = Array.from({ length: 7 }, (_, i) => ymd(new Date(monNoon + i * 864e5)));
+  // 이번 주 숫자 = 아래 7칸과 같은 기준: 완료(게시됨) · 예약(승인됨) · 승인 전(승인 대기·수정 요청·보류)
+  const [wk] = await sql<{ done: number; planned: number; before: number }[]>`select count(*) filter (where status = 'published')::int as done, count(*) filter (where status = 'approved')::int as planned, count(*) filter (where status in ('pending', 'changes', 'hold'))::int as "before"
+    from mkt_contents where tenant = ${t} and not is_test and deleted_at is null and (scheduled_at at time zone 'Asia/Seoul')::date between ${weekDays[0]}::date and ${weekDays[6]}::date`;
   const [ad] = await sql<{ accounts: number; cost7: number; clicks7: number; today: number }[]>`select (select count(*)::int from mkt_ad_accounts a where a.tenant = ${t} and a.status <> 'disconnected') as accounts,
       coalesce((select sum(s.cost_krw) from mkt_ad_stats s join mkt_ad_accounts a on a.id = s.account_id where a.tenant = ${t} and s.day >= (now() at time zone 'Asia/Seoul')::date - 6), 0)::float8 as cost7,
       coalesce((select sum(s.clicks) from mkt_ad_stats s join mkt_ad_accounts a on a.id = s.account_id where a.tenant = ${t} and s.day >= (now() at time zone 'Asia/Seoul')::date - 6), 0)::float8 as clicks7,
@@ -64,7 +69,7 @@ export async function homeView(u: SessionUser) {
   const [calls] = await sql<{ d7: number; open: number }[]>`select count(*) filter (where called_at >= now() - interval '7 days')::int as d7, count(*) filter (where status = 'new')::int as open from mkt_calls where tenant = ${t}`;
   const approvable = await approvableCount(t);
   const kpi = { approvals: approvable + adp.n, approvalsDetail: { contents: approvable, adPlans: adp.n }, today: now.todayPosts.map((c: any) => ({ id: c.id, channel: c.channel, kind: c.kind, at: c.scheduled_at, status: c.status })),
-    week: { done: wk.done, planned: wk.planned }, ads: ad.accounts > 0 ? { cost7: ad.cost7, clicks7: ad.clicks7, today: ad.today } : null, calls7: calls.d7 };
+    week: { done: wk.done, planned: wk.planned, before: wk.before }, ads: ad.accounts > 0 ? { cost7: ad.cost7, clicks7: ad.clicks7, today: ad.today } : null, calls7: calls.d7 };
   // 3 AI 작업 큐: 자동 제작 시안(대기·실행 중·완료 24시간) · 내 문서 작업 · 광고 개선안(승인 전) · 내 문자/견적 시안
   const contents = await sql<any[]>`select id, title, produce_at, produced_at, status, night_run, (exists (select 1 from mkt_production_requests q where q.content_id = c.id and q.kind = 'topic' and q.status = 'open')) as needs_topic
     from mkt_contents c where tenant = ${t} and auto and not is_test and (produced_at is null and status = 'draft' or produced_at >= now() - interval '24 hours') order by coalesce(produced_at, produce_at) desc nulls last limit 12`;
@@ -78,22 +83,22 @@ export async function homeView(u: SessionUser) {
       canRun: admin && !c.produced_at && !c.needs_topic, canNight: admin && !c.produced_at && !c.needs_topic && !c.night_run, note: c.needs_topic ? '주제 필요' : undefined })),
     ...docs.map((d): Q => ({ kind: 'doc', id: d.id, title: `문서: ${d.title}`, href: '/assistant?space=marketing', night: !!d.run_after, state: d.status === 'running' ? 'running' : d.status === 'queued' ? 'waiting' : 'done', at: d.finished_at ?? d.created_at,
       canRun: d.status === 'queued', canNight: d.status === 'queued' && !d.run_after, note: d.status === 'failed' ? '실패' : undefined })),
-    ...plans.map((p): Q => ({ kind: 'adplan', id: p.id, title: `광고 세팅안: ${p.name}`, href: '/s/marketing/ad-ops?tab=naver', night: false, state: p.status === 'draft' ? 'waiting' : 'done', at: p.created_at, canRun: false, canNight: false, note: p.status === 'draft' ? '대표 승인 필요' : undefined })),
+    ...plans.map((p): Q => ({ kind: 'adplan', id: p.id, title: `광고 세팅안: ${p.name}`, href: '/s/marketing/ad-ops?tab=naver', night: false, state: p.status === 'draft' ? 'waiting' : 'done', at: p.created_at, canRun: false, canNight: false, note: p.status === 'draft' ? '승인 필요' : undefined })),
     ...props.map((p): Q => ({ kind: 'proposal', id: p.id, title: p.summary, href: '/assistant?space=marketing', night: false, state: 'waiting', at: p.created_at, canRun: false, canNight: false, note: '사람이 [보내기]' })),
   ];
   // 대표 10/20 18:00 ③: 목표 설정·주간 계획·리뷰도 큐 종류 — 승인 대기 목표는 '대표 승인 필요', 승인된 이달 목표는 주간 리뷰 상태
   const { goalProgress } = await import('./mktGoals');
   const goal = await goalProgress(t).catch(() => null);
   const gq = await sql<any[]>`select id, month, status, updated_at, reviews, brand_id from mkt_goals where tenant = ${t} and (status = 'pending' or (status = 'approved' and month = to_char(now() at time zone 'Asia/Seoul', 'YYYY-MM'))) order by month desc limit 3`;
-  for (const g of gq) q.push({ kind: 'goal' as any, id: g.id, title: `${g.month.replace('-', '년 ')}월 운영 목표${g.status === 'pending' ? ' 초안' : ` · 주간 리뷰 ${(g.reviews ?? []).length}회`}`, href: '/s/marketing/goals', night: false, state: g.status === 'pending' ? 'waiting' : 'done', at: g.updated_at, canRun: false, canNight: false, note: g.status === 'pending' ? '대표 승인 필요' : undefined });
+  for (const g of gq) q.push({ kind: 'goal' as any, id: g.id, title: `${g.month.replace('-', '년 ')}월 운영 목표${g.status === 'pending' ? ' 초안' : ` · 주간 리뷰 ${(g.reviews ?? []).length}회`}`, href: '/s/marketing/goals', night: false, state: g.status === 'pending' ? 'waiting' : 'done', at: g.updated_at, canRun: false, canNight: false, note: g.status === 'pending' ? '승인 필요' : undefined });
   // 대표 10/20 20:00 ①②: 운영실 승인 요청 카드·광고 예산 계획(승인 대기)도 큐에
   // 대표 03:00 ②: 아침 한 줄 브리핑(07시 이후 하루 1번, AI 마케터 상시 운영) — 큐 맨 위 '완료' 줄
   const [brief] = await sql<any[]>`select day::text, brief, brief_at, status from mkt_ops_daily where tenant = ${t} and brief is not null order by day desc limit 1`;
   if (brief && brief.day === ymd(new Date())) q.push({ kind: 'ops' as any, id: `brief-${brief.day}`, title: `아침 브리핑: ${brief.brief}`, href: '/s/marketing/ops', night: false, state: 'done', at: brief.brief_at, canRun: false, canNight: false, note: brief.status === 'ok' ? '정상' : brief.status === 'warn' ? '주의' : '조치 필요' });
   const ops = await sql<any[]>`select id, kind, title, created_at from mkt_proposals where tenant = ${t} and status = 'pending' order by created_at desc limit 5`;
-  for (const o of ops) q.push({ kind: 'ops' as any, id: o.id, title: `AI 마케터 제안: ${o.title}`, href: '/s/marketing/ops', night: false, state: 'waiting', at: o.created_at, canRun: false, canNight: false, note: '대표 승인 필요' });
+  for (const o of ops) q.push({ kind: 'ops' as any, id: o.id, title: `AI 마케터 제안: ${o.title}`, href: '/s/marketing/ops', night: false, state: 'waiting', at: o.created_at, canRun: false, canNight: false, note: '승인 필요' });
   const [bud] = await sql<any[]>`select id, month, total, updated_at from mkt_ad_budgets where tenant = ${t} and status = 'pending' order by month desc limit 1`;
-  if (bud) q.push({ kind: 'ops' as any, id: bud.id, title: `${bud.month.replace('-', '년 ')}월 광고 예산 계획 ${Math.round(Number(bud.total)).toLocaleString('ko-KR')}원`, href: '/s/marketing/ops', night: false, state: 'waiting', at: bud.updated_at, canRun: false, canNight: false, note: '대표 승인 필요' });
+  if (bud) q.push({ kind: 'ops' as any, id: bud.id, title: `${bud.month.replace('-', '년 ')}월 광고 예산 계획 ${Math.round(Number(bud.total)).toLocaleString('ko-KR')}원`, href: '/s/marketing/ops', night: false, state: 'waiting', at: bud.updated_at, canRun: false, canNight: false, note: '승인 필요' });
   const order = { running: 0, waiting: 1, done: 2 };
   const briefRow = q.find((x) => String(x.id).startsWith('brief-')); // 대표 03:00 ②: 아침 브리핑은 큐 맨 위에 고정(완료 줄이라도 8줄에서 밀리지 않게)
   const queue = [...(briefRow ? [briefRow] : []), ...q.filter((x) => x !== briefRow).sort((a, b) => order[a.state] - order[b.state] || String(b.at ?? '').localeCompare(String(a.at ?? '')))].slice(0, 8);
@@ -102,10 +107,10 @@ export async function homeView(u: SessionUser) {
   const night = await sql<any[]>`select id, title, 'content' as kind from mkt_contents where tenant = ${t} and auto and not is_test and produced_at between ${nightFrom} and ${nightTo}
     union all select id, title, 'doc' from ai_doc_jobs where tenant = ${t} and user_id = ${u.id} and status = 'done' and finished_at between ${nightFrom} and ${nightTo} limit 10`;
   // 4 이번 주 게시 줄: 7일 × 채널 점
-  const weekRows = await sql<any[]>`select c.id, c.channel, c.status, (c.scheduled_at at time zone 'Asia/Seoul')::date::text as day, c.title from mkt_contents c
+  const weekRows = await sql<any[]>`select c.id, c.channel, c.kind, c.status, (c.scheduled_at at time zone 'Asia/Seoul')::date::text as day, c.title, b.name as brand from mkt_contents c left join mkt_brands b on b.id = c.brand_id
     where c.tenant = ${t} and not c.is_test and c.deleted_at is null and c.status in ('pending', 'changes', 'approved', 'published', 'hold')
-      and (c.scheduled_at at time zone 'Asia/Seoul')::date between (now() at time zone 'Asia/Seoul')::date and (now() at time zone 'Asia/Seoul')::date + 6 order by c.scheduled_at`;
-  const week = Array.from({ length: 7 }, (_, i) => { const d = ymd(new Date(Date.now() + i * 864e5)); return { day: d, posts: weekRows.filter((r) => r.day === d).map((r) => ({ id: r.id, channel: r.channel, status: r.status, title: r.title })) }; });
+      and (c.scheduled_at at time zone 'Asia/Seoul')::date between ${weekDays[0]}::date and ${weekDays[6]}::date order by c.scheduled_at`;
+  const week = weekDays.map((d) => { return { day: d, posts: weekRows.filter((r) => r.day === d).map((r) => ({ id: r.id, channel: r.channel, kind: r.kind ?? null, brand: r.brand ?? null, status: r.status, title: r.title })) }; });
   // 5 성과 7일(일별 광고비·클릭·문의) + 광고 카드(캠페인 켜짐/꺼짐·월 상한·오늘 지출·캠페인별 CTR/CPC·개선안 수)
   const daily = await sql<{ day: string; cost: number; clicks: number }[]>`select s.day::text as day, sum(s.cost_krw)::float8 as cost, sum(s.clicks)::float8 as clicks from mkt_ad_stats s join mkt_ad_accounts a on a.id = s.account_id
     where a.tenant = ${t} and s.day >= (now() at time zone 'Asia/Seoul')::date - 6 group by s.day`;
@@ -184,7 +189,7 @@ export async function homeAct(u: SessionUser, i: z.infer<typeof homeAction>) {
     return { ok: true, ids, count: picked.length };
   }
   // cards: 사람별 덮어쓰기(빈 목록 = 회사 기본으로 되돌림), 관리자는 회사 기본으로도
-  const stored = i.cards.length ? [...i.cards, CARDS_V2] : []; // 표식: brief 가 생긴 뒤에 저장한 구성(끈 것도 그대로)
+  const stored = i.cards.length ? [...i.cards, CARDS_V2, CARDS_V3] : []; // 표식: brief 가 생긴 뒤에 저장한 구성(끈 것도 그대로)
   if (i.company) {
     if (!isAdmin(u)) throw forbidden('회사 기본은 관리자만');
     await sql`insert into app_settings (key, value) values (${`mkt_home_cards:${t}`}, ${sql.json(stored as never)}) on conflict (key) do update set value = excluded.value`;
