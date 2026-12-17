@@ -30,7 +30,7 @@ import { AssignDialog } from '@/components/AssigneePicker';
 import { openTaskPanel } from '../TaskPanelHost';
 
 /** V41 단계 2 영업 공간 화면(V39 B) — 옮긴 영업관리 원본, 전환일까지 읽기 전용(고치는 것은 영업관리에서, 매일 다시 가져옴) */
-const C = '#1F3A5F';
+const C = 'rgb(var(--brand-600))';
 const q = (o: Record<string, string | undefined>) => new URLSearchParams(Object.entries(o).filter(([, v]) => v) as [string, string][]).toString();
 /** 338차(대표 11/02 #922): 날짜 칩 글자 'M/D(요일)' + 오늘이면 ' 오늘' */
 const dayLabel = (d: string, td?: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}(${'일월화수목금토'[new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))).getUTCDay()]})${d === td ? ' 오늘' : ''}`;
@@ -50,7 +50,7 @@ function Search({ value, onChange }: { value: string; onChange: (v: string) => v
 function Raw({ row }: { row: any }) {
   return <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-0.5 text-xs">{Object.entries(row ?? {}).filter(([k]) => k !== '__id').flatMap(([k, v]) => [<dt key={k} className="truncate font-mono text-ink-3">{k}</dt>, <dd key={k + ':v'} className="break-all">{v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd>])}</dl>;
 }
-const chip = (s: unknown) => s ? <span className="rounded-full bg-[#F1F5FA] px-1.5 text-[12px] text-[#1F3A5F]">{String(s)}</span> : null;
+const chip = (s: unknown) => s ? <span className="rounded-full bg-brand-50 px-1.5 text-[12px] text-brand-600">{String(s)}</span> : null;
 
 /* 대표 검수 10/20 ② 앱 영업 공간 정리: 영문 키·id 숨김, 날짜 10. 20.(화) 형식, 전화·문자 줄, 홈페이지·원문·공고문 칩, 한국어 상세 + 관리자 원본 접힘 */
 const digits = (p: unknown) => String(p).replace(/[^0-9+]/g, '');
@@ -147,7 +147,7 @@ export function HandoffButton({ kind, id, name, onDone, compact, primary }: { ki
   const SAME_KIND: Record<string, string> = { lead: '리드', facility: T.facilitiesTab, building: T.buildingsTab };
   if (!canHand) return null;
   return (<>
-    {primary ? <button type="button" onClick={() => setOpen(true)} className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-input px-4 text-sm font-semibold text-white" style={{ background: '#1F3A5F' }} data-testid="sales-handoff">{bid ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'}</button>
+    {primary ? <button type="button" onClick={() => setOpen(true)} className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-input px-4 text-sm font-semibold text-white" style={{ background: 'rgb(var(--brand-600))' }} data-testid="sales-handoff">{bid ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'}</button>
       : <button type="button" onClick={() => setOpen(true)} className={cx(linkCls, 'border-brand-600 text-brand-700')} data-testid="sales-handoff"><ArrowRight className="size-3.5" aria-hidden />{compact ? '넘기기' : bid ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'}</button>}
     {open && <Modal open onClose={() => { setOpen(false); setSame(null); }} title={bid ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'}>
       <div className="space-y-3 text-sm" data-testid="sales-handoff-dialog">
@@ -351,10 +351,10 @@ export function SalesHome() {
       {/* #264 B7: 새 회사 첫 화면 = 3단계 준비(업종 → 지역 → 관심 사업 → 수집 시작) */}
       {data.setupNeeded && <SalesSetupWizard onDone={reload} />}
       {/* #647(대표 10/25 22:20): 앱에서 지원사업이 잘 안 보여서 — 홈 상단 고정 카드 '이번 주 맞는 지원사업 n건'(7일 안 마감 맞춤) + 허브 '지원사업' 탭 */}
-      {data.support && <Link href="/s/sales/support?tab=fit" className="flex items-center gap-3 rounded-card border-2 border-[#BFDBFE] bg-[#F1F5FA] px-4 py-3 shadow-card hover:border-blue-400" data-testid="sales-support-pin">
-        <div className="min-w-0 flex-1"><div className="text-sm font-semibold text-[#1F3A5F]">{/* 12/18: 지원사업 화면의 '이번 주 맞는 지원사업(주간 묶음)'과 이름이 같아 0건·10건이 엇갈려 보이던 것 → 이 카드는 7일 안 마감만 */}7일 안 마감 · 맞는 지원사업 <span className="text-lg tabular-nums" data-testid="sales-support-pin-n">{data.support.fit}</span>건</div>
+      {data.support && <Link href="/s/sales/support?tab=fit" className="flex items-center gap-3 rounded-card border-2 border-[#BFDBFE] bg-brand-50 px-4 py-3 shadow-card hover:border-blue-400" data-testid="sales-support-pin">
+        <div className="min-w-0 flex-1"><div className="text-sm font-semibold text-brand-600">{/* 12/18: 지원사업 화면의 '이번 주 맞는 지원사업(주간 묶음)'과 이름이 같아 0건·10건이 엇갈려 보이던 것 → 이 카드는 7일 안 마감만 */}7일 안 마감 · 맞는 지원사업 <span className="text-lg tabular-nums" data-testid="sales-support-pin-n">{data.support.fit}</span>건</div>
           <div className="truncate text-[12px] text-ink-2">신청할 수 있는 맞춤 전체 {data.support.fitOpen ?? 0}건 · 관심·준비 중 {data.support.mineOpen ?? data.support.mine}건{data.support.pending ? ` · AI 판단 전 ${data.support.pending}건` : ''}</div></div>
-        <span className="shrink-0 text-xs font-medium text-[#1F3A5F]">지원사업 보기</span>
+        <span className="shrink-0 text-xs font-medium text-brand-600">지원사업 보기</span>
       </Link>}
       {data.today && <TodayRow date={data.today.date} cards={[
         ...(bids ? [['오늘 새 공고(전체)', data.today.newNotices, '/s/sales/hub?tab=bids&sub=today'] as [string, number, string]] : []), // #537 영업기회 › 입찰 › 오늘 새 공고 · #1171: 오늘 새로 올라온 관련 공고 전체(허브 '오늘 새 공고' 칩과 같은 수) — 공간 전환·허브 숫자는 '안 본 오늘 공고'(아침 공고 알림 묶음)
@@ -455,7 +455,7 @@ function BulkBar({ kind, ids, onDone, onClear }: { kind: 'bid' | 'building' | 'f
   }
   if (!ids.length) return null;
   return (
-    <div className="sticky bottom-[calc(4rem+var(--sab))] z-20 flex flex-wrap items-center gap-2 rounded-card border border-[#1F3A5F]/20 bg-[#F1F5FA] p-2 text-sm shadow-pop sm:bottom-2" data-testid="sales-bulk" data-dock-hide>
+    <div className="sticky bottom-[calc(4rem+var(--sab))] z-20 flex flex-wrap items-center gap-2 rounded-card border border-brand-600/20 bg-brand-50 p-2 text-sm shadow-pop sm:bottom-2" data-testid="sales-bulk" data-dock-hide>
       <b>{ids.length}건 선택</b>
       <input type="date" className={cx(inputCls, 'h-8 !w-auto')} value={next} onChange={(e) => setNext(e.target.value)} aria-label="다음 연락일" />
       {/* #1124(대표 11/22): 담당 고르기 — 입찰 [넘기기]처럼 여러 명, 처음 고른 사람이 주 담당(기본 = 원천 담당 규칙 또는 나) */}
@@ -1203,7 +1203,7 @@ function bidSt(n: any) {
     // 대표 10/24 추가 ③: 입찰 준비는 9~10일 전부터 — D-4~D-10 주황·굵게 '준비 시작' + 카드 왼쪽 주황 줄
     : dd !== null && dd <= PREP_DAYS ? [`D-${dd} · 준비 시작`, 'bg-amber-100 font-bold text-amber-800'] : dd !== null ? [`D-${dd}`, 'bg-slate-100 text-ink-2'] : ['마감일 없음', 'bg-slate-100 text-ink-2']; // 258차: '진행중' → 마감 칸이 비었음을 그대로
   // #228: 사전규격 — 마감 = 의견 마감('의견 마감 D-n'), 의견 마감이 지났고 본공고가 없으면 '본공고 대기'
-  if (n.pre && !/취소/.test(st[0])) { if (n.pre.wait) { st[0] = '본공고 대기'; st[1] = 'bg-[#F1F5FA] text-[#1F3A5F]'; } else if (dd !== null && dd >= 0) { st[0] = dd === 0 ? '의견 마감 오늘' : `의견 마감 D-${dd}`; st[1] = dd <= 1 ? 'bg-red-50 text-red-700' : 'bg-sky-50 text-sky-800'; } }
+  if (n.pre && !/취소/.test(st[0])) { if (n.pre.wait) { st[0] = '본공고 대기'; st[1] = 'bg-brand-50 text-brand-600'; } else if (dd !== null && dd >= 0) { st[0] = dd === 0 ? '의견 마감 오늘' : `의견 마감 D-${dd}`; st[1] = dd <= 1 ? 'bg-red-50 text-red-700' : 'bg-sky-50 text-sky-800'; } }
   return { label: st[0], cls: st[1], dd };
 }
 /** 표 '마감' 칸 — 칩(오늘 10:00 · D-3) + 아래 '입찰 마감/사전규격 의견' */
@@ -1379,7 +1379,7 @@ function BidPanel({ n, admin, pAdmin, canWrite, wide, onChange, onClose }: { n: 
       {n.pre && <p className="-mt-2 text-xs text-ink-3" data-testid="bid-pre-due-note">{PRE_DUE_NOTE}</p>}{/* 대표 12/18 되살리기 */}
       {(judge || n.license || n.partner) && <div className="rounded-input bg-slate-50 p-3 text-sm" data-testid="bid-fit">
         <div className="flex flex-wrap items-baseline gap-x-2"><b className="text-ink">우리 회사와 맞는지</b><span className="ml-auto text-xs text-ink-3">관심 조건·회사 정보 기준</span></div>
-        <ul className="mt-1 space-y-0.5 text-ink-2">{judge && <li className={cx('rounded-input px-2 py-1', judge.can === 'far' ? 'bg-white text-ink-2' : judge.can === 'gap' ? 'bg-amber-50 text-amber-900' : 'bg-[#F1F5FA] text-ink')} data-can={judge.can}><b className="font-semibold" data-testid="bid-pre-judge-by">{judge.ai ? 'AI 판단' : '자동 판단'}</b> <span data-testid="bid-pre-judge">{judge.cardLine || judge.canLabel}</span></li>}{n.license && <li data-testid="bid-license">{n.license}</li>}{n.partner && <li>{n.partner} — 면허를 가진 업체와 함께 참가</li>}</ul>
+        <ul className="mt-1 space-y-0.5 text-ink-2">{judge && <li className={cx('rounded-input px-2 py-1', judge.can === 'far' ? 'bg-white text-ink-2' : judge.can === 'gap' ? 'bg-amber-50 text-amber-900' : 'bg-brand-50 text-ink')} data-can={judge.can}><b className="font-semibold" data-testid="bid-pre-judge-by">{judge.ai ? 'AI 판단' : '자동 판단'}</b> <span data-testid="bid-pre-judge">{judge.cardLine || judge.canLabel}</span></li>}{n.license && <li data-testid="bid-license">{n.license}</li>}{n.partner && <li>{n.partner} — 면허를 가진 업체와 함께 참가</li>}</ul>
         {judge?.basis && <p className="mt-1 text-xs text-ink-3">{judge.basis}</p>}</div>}
       <section className="text-sm" data-testid="bid-docs"><b className="text-ink">공고문{atts.length ? ` ${atts.length}개` : ""}</b>
         <ul className="mt-1 divide-y divide-line">{atts.map(([a, i]) => <li key={i} className="flex items-center gap-2 py-1.5"><span className="min-w-0 flex-1 truncate text-ink-2">{attName(a, i)}</span><a href={attHref(a, i, bidCtx(n))} target="_blank" rel="noopener noreferrer" className="shrink-0 text-[13px] font-medium text-ink hover:underline" data-testid="bid-doc-file">받기</a></li>)}
@@ -1482,7 +1482,7 @@ const HUB_SORTS: Record<string, [string, string][]> = {
   facilities: [['', '기본(세대수·점수)'], ['completion', '준공일순'], ['moveIn', '입주일순'], ['elapsed', '경과일 긴 순'], ['households', '세대수 많은 순'], ['next', '다음 연락순']],
   vendors: [['', '기본 순서'], ['period', '모집 시기순'], ['rank', '순위순'], ['firstSeen', '목록에 추가된 최신순']],
 };
-const chipCls = (on: boolean) => cx('rounded-full border px-2.5 py-0.5', on ? 'border-[#1F3A5F] bg-[#F1F5FA] font-semibold text-[#1F3A5F]' : 'border-line bg-white text-ink-2');
+const chipCls = (on: boolean) => cx('rounded-full border px-2.5 py-0.5', on ? 'border-brand-600 bg-brand-50 font-semibold text-brand-600' : 'border-line bg-white text-ink-2');
 const ym = (v: unknown) => { const s = String(v ?? ''); return /^\d{4}-\d{2}/.test(s) ? `${s.slice(0, 4)}년 ${Number(s.slice(5, 7))}월` : s || null; };
 /** 허브 줄 상태 칩 — 검토 전 회색 · 검토 중·후속조사 노랑 · 연락 중·영업 진행 파랑 · 끝남 초록 · 대상 아님 연회색 */
 function hubState(tab: string, r: any): [string, 'gray' | 'amber' | 'blue' | 'green' | 'mute'] {
@@ -1766,7 +1766,7 @@ function BidCard({ n, onOpen, onChange, canWrite }: { n: any; onOpen?: () => voi
     // 대표 10/24 추가 ③: 입찰 준비는 9~10일 전부터 — D-4~D-10 주황·굵게 '준비 시작' + 카드 왼쪽 주황 줄
     : dd !== null && dd <= PREP_DAYS ? [`D-${dd} · 준비 시작`, 'bg-amber-100 font-bold text-amber-800'] : dd !== null ? [`D-${dd}`, 'bg-slate-100 text-ink-2'] : ['마감일 없음', 'bg-slate-100 text-ink-2']; // 258차: '진행중' → 마감 칸이 비었음을 그대로
   // #228: 사전규격 카드 — 마감 = 의견 마감('의견 마감 D-n'), 의견 마감이 지났고 본공고가 없으면 '본공고 대기'
-  if (n.pre && !/취소/.test(st[0])) { if (n.pre.wait) { st[0] = '본공고 대기'; st[1] = 'bg-[#F1F5FA] text-[#1F3A5F]'; } else if (dd !== null && dd >= 0) { st[0] = dd === 0 ? '의견 마감 오늘' : `의견 마감 D-${dd}`; st[1] = dd <= 1 ? 'bg-red-50 text-red-700' : 'bg-sky-50 text-sky-800'; } }
+  if (n.pre && !/취소/.test(st[0])) { if (n.pre.wait) { st[0] = '본공고 대기'; st[1] = 'bg-brand-50 text-brand-600'; } else if (dd !== null && dd >= 0) { st[0] = dd === 0 ? '의견 마감 오늘' : `의견 마감 D-${dd}`; st[1] = dd <= 1 ? 'bg-red-50 text-red-700' : 'bg-sky-50 text-sky-800'; } }
   const prep = dd !== null && dd > 3 && dd <= PREP_DAYS && st[0].endsWith('준비 시작');
   // 239차(#744): 필수 현장설명이 3일 안이면 마감 임박처럼(입찰 마감보다 먼저 다가옴)
   const bdd = n.briefing?.at && !/취소|낙찰/.test(st[0]) ? Math.round((Date.parse(String(n.briefing.at).slice(0, 10)) - Date.parse(td)) / 864e5) : null;
@@ -2008,7 +2008,7 @@ function HubAll({ term: t0, tabs }: { term: string; tabs: [string, string][] }) 
       {groups.map((g) => { const d = g.api.data; const n = d ? g.total(d) : null; return (
         <section key={g.key} className="rounded-card border border-line bg-white p-3" data-testid={`hub-all-${g.key}`}>
           <div className="flex items-center gap-2 text-sm"><b>{g.label}</b><span className="text-xs text-ink-3" data-testid="hub-all-count">{g.api.error ? '불러오지 못함' : n === null ? '찾는 중…' : `${n.toLocaleString('ko-KR')}건`}</span>
-            {!!n && <Link prefetch={false} href={g.key === 'prospects' ? `/s/sales/hub?tab=prospects&pq=${e}` : g.key === 'bids' ? `/s/sales/hub?tab=bids&bt=all&bq=${e}` : `/s/sales/hub?tab=${g.key}&q=${e}`} className="ml-auto text-xs text-[#1F3A5F] hover:underline">{g.label}에서 모두 보기</Link>}</div>
+            {!!n && <Link prefetch={false} href={g.key === 'prospects' ? `/s/sales/hub?tab=prospects&pq=${e}` : g.key === 'bids' ? `/s/sales/hub?tab=bids&bt=all&bq=${e}` : `/s/sales/hub?tab=${g.key}&q=${e}`} className="ml-auto text-xs text-brand-600 hover:underline">{g.label}에서 모두 보기</Link>}</div>
           {!!n && <ul className="mt-1 divide-y divide-line text-sm">{g.rows(d).map((r) => (
             <li key={r.id} className="flex min-w-0 items-baseline gap-2 py-1.5"><Link prefetch={false} href={r.href} className="min-w-0 flex-1 truncate hover:underline" data-testid="hub-all-row">{r.name}</Link><span className="hidden shrink-0 text-xs text-ink-3 sm:inline">{r.meta}</span></li>))}</ul>}
         </section>); })}

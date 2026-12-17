@@ -14,7 +14,7 @@ import { AdWatch } from './AdWatch';
 import { AdReview } from './AdReview';
 import { BrandBriefs } from './BrandBriefs';
 
-const C = '#1F3A5F';
+const C = 'rgb(var(--brand-600))';
 /** 네이버 소재 허용 문자(서버 검사와 같은 규칙, naverText) — 저장 전에 바로 표시 */
 const badChars = (t: string) => badList(t).join(' ');
 const won = (n: number) => `${Math.round(n).toLocaleString('ko-KR')}원`;

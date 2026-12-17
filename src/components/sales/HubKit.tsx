@@ -1,13 +1,13 @@
 'use client';
 /** 대표 12/16 '이 시안대로 진행'(docs/handoff/CHAT_REQUEST_2026-12-16_SALES_MKT_PAGE_CLEANUP.md D절) — 영업기회 찾기 공통 틀
  *  밑줄 탭 · 빠른 숫자 4칸(누르면 거르기) · 나눔 단추 · 왼쪽 표 + 오른쪽 상세(좁은 화면은 아래에서 올라오는 창) · 30건씩 쪽 나눔.
- *  색: 화면 안은 남색 #1F3A5F(공간 색은 틀에만 — 대표 12/16 '틀만 공간 색'). 글자 본문 14 · 보조 13 · 칩·열 머리만 11~12. */
+ *  색: 공간 색(영업 파랑) — 대표 12/18 '배경과 버튼색 통일'(12/16 '틀만 공간 색'·화면 안 남색은 폐기). 글자 본문 14 · 보조 13 · 칩·열 머리만 11~12. */
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Modal, cx, toast } from '@/components/ui';
 
-export const NAVY = '#1F3A5F';
+export const NAVY = 'rgb(var(--brand-600))';
 export const PAGE = 30;
 export const MAX_SEL = 100;
 
@@ -40,14 +40,14 @@ export function UTabs({ items, value, onChange, testId, tail }: { items: TabItem
 }
 
 export type Stat = { key: string; label: string; n: number | null | undefined; tone?: 'red' | 'amber' | 'blue' | 'ink'; on?: boolean; onClick?: () => void; title?: string };
-const TONE: Record<string, string> = { red: 'text-red-600', amber: 'text-amber-700', blue: 'text-[#1F3A5F]', ink: 'text-ink' };
+const TONE: Record<string, string> = { red: 'text-red-600', amber: 'text-amber-700', blue: 'text-brand-600', ink: 'text-ink' };
 /** 빠른 숫자 4칸 — 누르면 그 조건으로 거르기(다시 누르면 풀림) */
 export function QuickStats({ items }: { items: Stat[] }) {
   return (
     <div className="grid grid-cols-2 gap-2 lg:grid-cols-4 lg:gap-3" data-testid="hub-quick">
       {items.map((s) => (
         <button key={s.key} type="button" onClick={s.onClick} disabled={!s.onClick} aria-pressed={!!s.on} title={s.title}
-          className={cx('flex min-w-0 items-center justify-between gap-2 rounded-card border bg-white px-4 py-3 text-left shadow-card transition-colors', s.on ? 'border-[#1F3A5F] ring-1 ring-[#1F3A5F]' : 'border-line hover:border-slate-300', !s.onClick && 'cursor-default')}
+          className={cx('flex min-w-0 items-center justify-between gap-2 rounded-card border bg-white px-4 py-3 text-left shadow-card transition-colors', s.on ? 'border-brand-600 ring-1 ring-brand-600' : 'border-line hover:border-slate-300', !s.onClick && 'cursor-default')}
           data-testid={`hub-quick-${s.key}`}>
           <span className="min-w-0 truncate text-[13px] text-ink-2">{s.label}</span>
           <span className={cx('shrink-0 text-xl font-bold tabular-nums', TONE[s.tone ?? 'ink'])}>{s.n === null || s.n === undefined ? '–' : s.n.toLocaleString('ko-KR')}</span>
@@ -80,7 +80,7 @@ export function FilterRow({ lead, rest, active, testId }: { lead: React.ReactNod
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid={testId}>
       {lead}
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cx(selCls, 'lg:hidden', (open || active > 0) && 'border-[#1F3A5F] font-semibold')} data-testid="hub-filter-toggle">거르기{active ? ` ${active}` : ''}</button>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cx(selCls, 'lg:hidden', (open || active > 0) && 'border-brand-600 font-semibold')} data-testid="hub-filter-toggle">거르기{active ? ` ${active}` : ''}</button>
       <div className={cx(open ? 'grid' : 'hidden', 'w-full grid-cols-2 items-center gap-2 lg:contents [&>*]:w-full lg:[&>*]:w-auto')}>{rest}</div>
     </div>
   );
@@ -126,7 +126,7 @@ export function Table<T>({ rows, cols, rowKey, rowLabel, active, onRow, sel, onS
         </tr></thead>
         <tbody>
           {rows.map((r) => { const k = rowKey(r); const on = active === k; return (
-            <tr key={k} onClick={() => onRow(r)} tabIndex={0} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); onRow(r); } }} aria-label={rowLabel ? `${rowLabel(r)} 자세히` : undefined} className={cx('cursor-pointer border-b border-line align-middle outline-none last:border-b-0 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1F3A5F]/40', on && 'bg-slate-50')} style={on ? { boxShadow: `inset 3px 0 0 ${NAVY}` } : (() => { const t = rowStripe?.(r); return t ? { boxShadow: `inset 3px 0 0 ${t === 'red' ? '#EF4444' : '#FCD34D'}` } : undefined; })()} aria-selected={on} data-testid={rowTestId} data-id={k} {...(rowAttrs?.(r) ?? {})}>
+            <tr key={k} onClick={() => onRow(r)} tabIndex={0} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); onRow(r); } }} aria-label={rowLabel ? `${rowLabel(r)} 자세히` : undefined} className={cx('cursor-pointer border-b border-line align-middle outline-none last:border-b-0 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-600/40', on && 'bg-slate-50')} style={on ? { boxShadow: `inset 3px 0 0 ${NAVY}` } : (() => { const t = rowStripe?.(r); return t ? { boxShadow: `inset 3px 0 0 ${t === 'red' ? '#EF4444' : '#FCD34D'}` } : undefined; })()} aria-selected={on} data-testid={rowTestId} data-id={k} {...(rowAttrs?.(r) ?? {})}>
               {onSel && <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>{(!canSel || canSel(r)) && <input type="checkbox" className="size-4 align-middle" checked={!!sel?.includes(k)} disabled={full && !sel?.includes(k)} title={full && !sel?.includes(k) ? `한 번에 ${MAX_SEL}건까지` : undefined} onChange={(e) => onSel(e.target.checked ? [...(sel ?? []), k] : (sel ?? []).filter((x) => x !== k))} aria-label={rowLabel ? `${rowLabel(r)} 고르기` : '고르기'} data-testid="hub-select" />}</td>}
               {cols.map((c) => <td key={c.key} className={cx('px-3 py-3', c.cls, c.wide && 'hidden lg:table-cell')}>{c.cell(r)}</td>)}
             </tr>); })}
@@ -160,7 +160,7 @@ export function usePaged<T>(rows: T[], reset: unknown[]) {
 
 /** 상태 칩 — 검토 전 회색 · 검토 중 노랑 · 영업 진행 파랑 · 끝남 초록 · 뺌 연회색 */
 export function StateChip({ label, tone, testId }: { label: string; tone: 'gray' | 'amber' | 'blue' | 'green' | 'mute' | 'red' | 'hot'; testId?: string }) {
-  const c = { gray: 'bg-slate-100 text-ink-2', amber: 'bg-amber-100 text-amber-900', blue: 'bg-[#F1F5FA] text-[#1F3A5F] ring-1 ring-inset ring-[#1F3A5F]/15', green: 'bg-emerald-50 text-emerald-800', mute: 'bg-slate-100 text-ink-3', red: 'bg-red-50 text-red-700', hot: 'bg-red-600 font-semibold text-white' }[tone];
+  const c = { gray: 'bg-slate-100 text-ink-2', amber: 'bg-amber-100 text-amber-900', blue: 'bg-brand-50 text-brand-600 ring-1 ring-inset ring-brand-600/15', green: 'bg-emerald-50 text-emerald-800', mute: 'bg-slate-100 text-ink-3', red: 'bg-red-50 text-red-700', hot: 'bg-red-600 font-semibold text-white' }[tone];
   return <span className={cx('inline-block max-w-full truncate whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', c)} data-testid={testId ?? 'hub-state'}>{label}</span>;
 }
 /** 사업(브랜드) 점 + 이름 */

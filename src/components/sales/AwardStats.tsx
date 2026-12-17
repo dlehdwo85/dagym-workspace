@@ -13,7 +13,7 @@ type Lost = { id: string; title: string; date: string | null; issuer: string | n
   score?: { top: number | null; our: number; gap: number | null; rank: number; of: number } | null; docs?: boolean | null; hidden?: boolean };
 type Stats = { days: number; total: number; awarded: number; failed: number; companies: number; ours: number; top5Share: number; items: Co[]; me?: { names: string[]; biz: number; noBiz: string[] };
   participated?: number; lostCount?: number; lost?: Lost[] };
-const C = '#1F3A5F'; // 영업 색(SalesSrc 와 같음)
+const C = 'rgb(var(--brand-600))'; // 영업 색(SalesSrc 와 같음)
 const DAYS: [string, string][] = [['30', '30일'], ['90', '90일'], ['180', '180일'], ['365', '1년']];
 const won = (n: number | null) => (n == null ? null : n >= 1e8 ? `${(n / 1e8).toFixed(1).replace(/\.0$/, '')}억` : n >= 1e4 ? `${Math.round(n / 1e4).toLocaleString('ko-KR')}만원` : `${n.toLocaleString('ko-KR')}원`);
 const md = (d: string | null) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : null);

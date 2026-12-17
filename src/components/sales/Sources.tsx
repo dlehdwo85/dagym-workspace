@@ -40,14 +40,14 @@ export function Sources() {
   }
   return (
     <div className="space-y-4" data-testid="sales-sources">
-      <h1 className="text-xl font-bold text-[#1F3A5F]">데이터 설정</h1>
+      <h1 className="text-xl font-bold text-brand-600">데이터 설정</h1>
       <SalesOptions />
       <BizCats canEdit={data.canEdit} />
       <BidPrefs />
       <Collectors />
       <WatchSources />{/* #1181 상업화 마감 3번: 내 수집 원천 */}
       {data.canEdit && (
-        <section className="rounded-card border border-[#BFDBFE] bg-[#F1F5FA] p-4" data-testid="sales-ai-setup">
+        <section className="rounded-card border border-[#BFDBFE] bg-brand-50 p-4" data-testid="sales-ai-setup">
           <h2 className="flex items-center gap-1.5 text-sm font-semibold text-ink"><Settings2 className="size-4 text-ink-2" />AI 자동 세팅</h2>
           <p className="mt-1 text-xs text-ink-2">사업자등록증의 업태·종목(또는 하는 일)과 영업 지역을 넣으면 맞는 공공데이터와 검색어를 골라 드립니다. 켜기 전에 고칠 수 있습니다.</p>
           <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_10rem_auto]">
@@ -76,7 +76,7 @@ export function Sources() {
         <h2 className="text-sm font-semibold">직접 추가한 출처 <span className="font-normal text-ink-3">— 목록 밖 사이트·키워드·엑셀(자동으로 모으지는 않고 영업 출처로 기록)</span></h2>
         <ul className="mt-1 divide-y divide-line text-sm">{(data.custom ?? []).map((c) => (
           <li key={c.id} className="flex items-center gap-2 py-1.5" data-testid="sales-custom-row"><span className="rounded bg-slate-100 px-1.5 text-[12px] text-ink-2">{KIND_LABEL[c.kind]}</span>
-            <span className="min-w-0 flex-1 truncate">{c.label}{c.value && (c.kind === 'site' ? <a href={c.value} target="_blank" rel="noopener" className="ml-1 text-xs text-[#1F3A5F] underline">열기</a> : <span className="ml-1 text-xs text-ink-3">{c.value}</span>)}</span>
+            <span className="min-w-0 flex-1 truncate">{c.label}{c.value && (c.kind === 'site' ? <a href={c.value} target="_blank" rel="noopener" className="ml-1 text-xs text-brand-600 underline">열기</a> : <span className="ml-1 text-xs text-ink-3">{c.value}</span>)}</span>
             {data.canEdit && <button type="button" className="text-xs text-ink-3 hover:text-red-600" onClick={async () => { try { await api(`/api/sales/sources/custom/${c.id}`, { method: 'DELETE' }); reload(); } catch (e: any) { toast.error(e.message); } }} aria-label={`${c.label} 지우기`}>지우기</button>}</li>))}
           {!(data.custom ?? []).length && <li className="py-1.5 text-xs text-ink-3">아직 없습니다</li>}</ul>
         {data.canEdit && <form className="mt-2 grid gap-1.5 sm:grid-cols-[6rem_1fr_1fr_auto]" onSubmit={async (e) => { e.preventDefault(); try { await api('/api/sales/sources/custom', { body: { kind: cs.kind, label: cs.label, value: cs.value || undefined } }); setCs({ ...cs, label: '', value: '' }); reload(); } catch (er: any) { toast.error(er.message); } }}>
