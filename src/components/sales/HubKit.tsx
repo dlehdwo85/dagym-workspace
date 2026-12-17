@@ -108,9 +108,9 @@ export function Split({ list, detail, title, onClose, empty }: { list: React.Rea
 
 export type Col<T> = { key: string; head: React.ReactNode; cls?: string; cell: (r: T) => React.ReactNode; wide?: boolean /* 휴대폰에서는 숨김 */ };
 /** 표 — 행을 누르면 상세. 행에는 선택칸만(행동 단추는 상세에) */
-export function Table<T>({ rows, cols, rowKey, rowLabel, active, onRow, sel, onSel, canSel, rowTestId, rowAttrs, empty, foot }: {
+export function Table<T>({ rows, cols, rowKey, rowLabel, active, onRow, sel, onSel, canSel, rowTestId, rowAttrs, rowStripe, empty, foot }: {
   rowLabel?: (r: T) => string; rows: T[]; cols: Col<T>[]; rowKey: (r: T) => string; active?: string | null; onRow: (r: T) => void;
-  sel?: string[]; onSel?: (next: string[]) => void; canSel?: (r: T) => boolean; rowTestId?: string; rowAttrs?: (r: T) => Record<string, string | undefined>; empty?: React.ReactNode; foot?: React.ReactNode;
+  sel?: string[]; onSel?: (next: string[]) => void; canSel?: (r: T) => boolean; rowTestId?: string; rowAttrs?: (r: T) => Record<string, string | undefined>; rowStripe?: (r: T) => 'red' | 'amber' | null | undefined; empty?: React.ReactNode; foot?: React.ReactNode;
 }) {
   const pickable = onSel ? rows.filter((r) => !canSel || canSel(r)).map(rowKey) : [];
   const allOn = pickable.length > 0 && pickable.every((k) => sel?.includes(k));
@@ -124,7 +124,7 @@ export function Table<T>({ rows, cols, rowKey, rowLabel, active, onRow, sel, onS
         </tr></thead>
         <tbody>
           {rows.map((r) => { const k = rowKey(r); const on = active === k; return (
-            <tr key={k} onClick={() => onRow(r)} tabIndex={0} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); onRow(r); } }} aria-label={rowLabel ? `${rowLabel(r)} 자세히` : undefined} className={cx('cursor-pointer border-b border-line align-middle outline-none last:border-b-0 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1F3A5F]/40', on && 'bg-slate-50')} style={on ? { boxShadow: `inset 3px 0 0 ${NAVY}` } : undefined} aria-selected={on} data-testid={rowTestId} data-id={k} {...(rowAttrs?.(r) ?? {})}>
+            <tr key={k} onClick={() => onRow(r)} tabIndex={0} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); onRow(r); } }} aria-label={rowLabel ? `${rowLabel(r)} 자세히` : undefined} className={cx('cursor-pointer border-b border-line align-middle outline-none last:border-b-0 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1F3A5F]/40', on && 'bg-slate-50')} style={on ? { boxShadow: `inset 3px 0 0 ${NAVY}` } : (() => { const t = rowStripe?.(r); return t ? { boxShadow: `inset 3px 0 0 ${t === 'red' ? '#EF4444' : '#FCD34D'}` } : undefined; })()} aria-selected={on} data-testid={rowTestId} data-id={k} {...(rowAttrs?.(r) ?? {})}>
               {onSel && <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>{(!canSel || canSel(r)) && <input type="checkbox" className="size-4 align-middle" checked={!!sel?.includes(k)} disabled={full && !sel?.includes(k)} title={full && !sel?.includes(k) ? `한 번에 ${MAX_SEL}건까지` : undefined} onChange={(e) => onSel(e.target.checked ? [...(sel ?? []), k] : (sel ?? []).filter((x) => x !== k))} aria-label={rowLabel ? `${rowLabel(r)} 고르기` : '고르기'} data-testid="hub-select" />}</td>}
               {cols.map((c) => <td key={c.key} className={cx('px-3 py-3', c.cls, c.wide && 'hidden sm:table-cell')}>{c.cell(r)}</td>)}
             </tr>); })}
