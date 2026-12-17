@@ -20,7 +20,7 @@ export async function salesWorkFlow({ browser, desk, ctx, sql, BASE, SHOTS }) {
     const bid = p.getByTestId('sales-bid').filter({ hasText: 'E2E 진행 기록 공고' }); await bid.waitFor();
     await bid.getByTestId('bid-open').tap();
     // 12/16 ffa5da71: 상세는 아래에서 올라오는 창, 진행 기록 칸은 '자세히' 접기 안
-    await p.getByTestId('bid-detail').getByTestId('bid-panel-more').locator('summary').tap();
+    await p.getByTestId('bid-detail').getByTestId('bid-panel-more').locator(':scope > summary').tap();
     const panel = p.getByTestId('work-panel'); await panel.waitFor();
     assert.deepEqual(await panel.getByRole('group', { name: '진행 상태' }).getByRole('button').allInnerTexts(), ['미검토', '검토중', '연락중', '보류', '미참여', '취소', '완료'], '원본 상태 버튼(380차 #1015 대상아님 → 취소·완료)');
     await panel.getByTestId('work-status-연락중').tap();
@@ -54,7 +54,7 @@ export async function salesWorkFlow({ browser, desk, ctx, sql, BASE, SHOTS }) {
       (select title from tasks t where t.id::text = w.data->>'bid_task_id') as title, (select count(*)::int from events e where e.title like '[입찰] %E2E 넘기기%' and e.deleted_at is null) as events from sales_work_records w where w.ref_id = ${id2}`;
     assert.deepEqual([h.status, h.lead_id, h.leads, h.title, h.events], ['입찰 진행', null, 0, '[입찰] E2E 넘기기 단지 E2E 넘기기 공고', 2], '리드 없이 입찰 업무·입찰 진행·일정(현장설명회·입찰 마감)');
     // 입찰 상세: 입찰 업무 칸(업무 열기·결과 버튼, '자세히' 안) — [유찰] → 줄 상태 '유찰'
-    await bd.getByTestId('bid-panel-more').locator('summary').tap();
+    await bd.getByTestId('bid-panel-more').locator(':scope > summary').tap();
     const bp = bd.getByTestId('bid-task-panel'); await bp.waitFor();
     await bp.getByTestId('sales-bid-task').waitFor();
     await p.getByText('입찰 업무로 넘겼습니다').first().waitFor({ state: 'hidden', timeout: 12000 }).catch(() => {}); // 안내가 사라지고 시트가 다 올라온 뒤 캡처
@@ -67,7 +67,7 @@ export async function salesWorkFlow({ browser, desk, ctx, sql, BASE, SHOTS }) {
     await bid2.getByText('유찰').first().waitFor();
     // 입찰 공고는 리드로 넘기지 않음 — 상세 진행 칸에 [진행영업으로 넘기기] 대신 안내
     await bid.getByTestId('bid-open').tap();
-    await p.getByTestId('bid-detail').getByTestId('bid-panel-more').locator('summary').tap();
+    await p.getByTestId('bid-detail').getByTestId('bid-panel-more').locator(':scope > summary').tap();
     await p.getByTestId('work-bid-note').waitFor();
     assert.equal(await p.getByTestId('work-convert').count(), 0, '입찰은 진행영업(리드) 전환 없음');
     await close();

@@ -77,7 +77,7 @@ export async function prespecBand226({ owner, ctx, sql, BASE, SHOTS }) {
     await rowOf('E2E226 시험연구단지').getByTestId('bid-open').click();
     await det.waitFor();
     assert.match(await det.innerText(), /E2E226 시험연구단지 체력단련실/);
-    await det.getByTestId('bid-panel-more').locator('summary').click();
+    await det.getByTestId('bid-panel-more').locator(':scope > summary').click();
     await det.getByTestId('bid-elig-detail-prespec').waitFor();
     assert.match(await det.getByTestId('bid-elig-detail-line').innerText(), /사전규격 — 참가자격은 본공고 때 확인/);
     assert.equal(await det.getByTestId('bid-elig-detail-miss').count(), 0);

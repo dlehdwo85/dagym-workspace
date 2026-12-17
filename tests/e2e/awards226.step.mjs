@@ -59,7 +59,7 @@ export async function awards226({ owner, ctx, sql, BASE, SHOTS }) {
     // 최근 낙찰을 누르면 그 공고 상세 — 12/16: 오른쪽 상세(낙찰 업체는 '자세히' 안 '낙찰' 칸) · 닫기는 상세 [X]
     await recent.getByTestId('award-recent-open').first().click();
     const det = owner.getByTestId('bid-detail'); await det.waitFor();
-    await det.getByTestId('bid-panel-more').locator('summary').click();
+    await det.getByTestId('bid-panel-more').locator(':scope > summary').click();
     assert.match(await det.getByTestId('bid-detail-body').innerText(), /낙찰\s*\(주\)모의스포츠/);
     await det.getByTestId('hub-side-close').click(); await det.waitFor({ state: 'detached' });
     // 기간 칩 — 주소에 남음

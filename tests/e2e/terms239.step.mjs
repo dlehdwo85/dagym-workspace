@@ -37,7 +37,7 @@ export async function terms239({ owner, ctx, sql, BASE, SHOTS }) {
     assert.equal(await ddOf('현장설명').innerText(), `필수 · ${kdw(kst(2))} 10:00`);
     assert.equal(await ddOf('입찰 방식').innerText(), '적격심사 · 제한경쟁 · 신용평가 제출 · 실적증명 제출 · 보증금 5%'); // 12/17 상세 칸을 예전 카드 한 줄 요약으로 고침
     // '자세히' → '입찰 방식 · 조건 · 현장설명' 원문 칸 표(예전 카드 펼치기와 같은 칸) · 8칸 펼치기의 현장설명
-    await det.getByTestId('bid-panel-more').locator('summary').click();
+    await det.getByTestId('bid-panel-more').locator(':scope > summary').click();
     const td = det.getByTestId('bid-terms-detail'); await td.waitFor();
     const t = await td.innerText();
     assert.match(t, /입찰 방식 · 조건 · 현장설명[\s\S]*낙찰 방법[\s\S]*적격심사[\s\S]*입찰 보증금[\s\S]*입찰가격의 5% 이상 제출/);
@@ -52,14 +52,15 @@ export async function terms239({ owner, ctx, sql, BASE, SHOTS }) {
     // 공고문 참조: 상세 '현장설명' 칸은 일시만(필수 아님) · 원문 칸 표에 일시·장소 + '필수 여부 공고문 참조'
     await two.getByTestId('bid-open').click(); await det.waitFor();
     assert.equal(await ddOf('현장설명').innerText(), `${kdw(kst(5))} 14:00`);
-    await det.getByTestId('bid-panel-more').locator('summary').click();
+    assert.equal(await ddOf('입찰 방식').innerText(), '최저가 · 제한경쟁 · 공고문 참조: 신용평가·실적증명·보증금'); // 12/17 제출 조건이 공고문 참조인 공고도 한 줄 요약
+    await det.getByTestId('bid-panel-more').locator(':scope > summary').click();
     assert.ok((await det.getByTestId('bid-terms-detail').innerText()).includes(`${mdw(kst(5))} 14:00 · 입주자대표회의실 · 필수 여부 공고문 참조`));
     await det.getByTestId('hub-side-close').click(); await det.waitFor({ state: 'detached' });
     // 휴대폰 폭 — 상세는 아래에서 올라오는 창
     await owner.setViewportSize({ width: 390, height: 844 });
     await owner.goto(`${BASE}/s/sales/hub?tab=bids&bt=all&bq=${encodeURIComponent('모의239')}`);
     await one.getByTestId('bid-open').click(); await det.waitFor();
-    await det.getByTestId('bid-panel-more').locator('summary').click();
+    await det.getByTestId('bid-panel-more').locator(':scope > summary').click();
     await det.getByTestId('bid-terms-detail').waitFor();
     assert.ok(await owner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '휴대폰 폭 가로 넘침 없음');
     await owner.screenshot({ path: `${SHOTS}/584-bid-terms-mobile.png` });

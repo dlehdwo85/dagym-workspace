@@ -56,7 +56,7 @@ export async function bidGroups({ owner, ctx, sql, BASE, SHOTS }) {
   await stSel.selectOption('all'); await cmty.first().waitFor();
   // 상세 상태 버튼 '대상아님' = 사유를 묻고 넘김 → [되돌리기] (12/16: 진행 기록 칸은 '자세히' 접기 안)
   await cmty.getByTestId('bid-open').click();
-  await side.getByTestId('bid-panel-more').locator('summary').click();
+  await side.getByTestId('bid-panel-more').locator(':scope > summary').click();
   const panel = side.getByTestId('work-panel'); await panel.waitFor();
   // 380차 #1015: 입찰 상태 버튼 '대상아님' 은 [취소]로 보이고 사유 칸 없이 바로 저장
   assert.equal(await panel.getByTestId('work-status-대상아님').innerText(), '취소');

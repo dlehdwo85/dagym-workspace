@@ -121,7 +121,7 @@ export async function salesAppFlow({ browser, desk, ctx, sql, BASE, SHOTS }) {
     assert.match(dl, /사업\s*하이링크/);
     assert.equal(await d.getByTestId('bid-docs').getByTestId('bid-doc-file').count(), 1, '공고문 받기');
     assert.equal(await d.getByTestId('bid-docs').getByTestId('bid-doc-url').innerText(), '원문 열기');
-    await d.getByTestId('bid-panel-more').locator('summary').tap(); // 12/16: 옛 상세 전체는 '자세히' 접기 안
+    await d.getByTestId('bid-panel-more').locator(':scope > summary').tap(); // 12/16: 옛 상세 전체는 '자세히' 접기 안
     const dt = await d.innerText();
     for (const k of ['공고명', '단지', '발주처', '마감', '예산', '문서', '연락처', '상태', '메모', '다음 조치']) assert.ok(dt.includes(k), `상세 칸 ${k}`);
     assert.ok(!/source_url|office_phone|deadline_at/.test(dt), '영문 키 노출 없음(원본은 접힘)');

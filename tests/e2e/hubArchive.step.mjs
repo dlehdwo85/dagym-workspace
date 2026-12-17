@@ -50,7 +50,7 @@ export async function hubArchive({ owner, ctx, sql, BASE, SHOTS }) {
     const cardA = items.filter({ hasText: 'E2E 보관함 시설 A' });
     await cardA.locator('p.font-medium').first().click();
     const hd = owner.getByTestId('hub-detail'); await hd.waitFor();
-    await hd.getByTestId('hub-panel-more').locator('summary').click();
+    await hd.getByTestId('hub-panel-more').locator(':scope > summary').click();
     await hd.getByTestId('work-status-대상아님').click();
     await hd.getByTestId('work-skip-reason').fill('이미 위탁 운영 중');
     await hd.getByTestId('work-skip-go').click();

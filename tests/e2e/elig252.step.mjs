@@ -27,11 +27,11 @@ export async function elig252({ owner, ctx, sql, BASE, SHOTS }) {
     // 12/16 ffa5da71: 목록 줄의 '참가자격' 한 줄·펼치기 → 오른쪽 상세 '참가 자격' 칸(뽑은 요건) + '자세히' 안 참가자격 상자(공고문 원문)
     const det = owner.getByTestId('bid-detail');
     const ddOf = (k) => det.getByTestId('bid-panel-dl').locator(`xpath=./dt[normalize-space(.)="${k}"]/following-sibling::dd[1]`);
-    const more = () => det.getByTestId('bid-panel-more').locator('summary').click();
-    // 참가자격 한 줄 · 입찰 방식은 따로(상세 칸 = 계약 방법, 낙찰 방법은 '자세히' 원문 칸 표)
+    const more = () => det.getByTestId('bid-panel-more').locator(':scope > summary').click();
+    // 참가자격 한 줄 · 입찰 방식은 따로(상세 칸 = 한 줄 요약, 원문 칸 표는 '자세히')
     await one.getByTestId('bid-open').click(); await det.waitFor();
     assert.equal(await ddOf('참가 자격').innerText(), LINE);
-    assert.equal(await ddOf('입찰 방식').innerText(), '제한경쟁');
+    assert.match(await ddOf('입찰 방식').innerText(), /^적격심사 · 제한경쟁/); // 12/17 상세 칸 = 예전 카드 한 줄 요약(낙찰 방법 · 계약 방법 …)
     await owner.screenshot({ path: `${SHOTS}/600-bid-elig-line.png` });
     // 상세 '자세히': 참가자격 상자(원문) · 공고문 이름 · AI 사진 읽기 표시 · [공고문 다시 읽기]
     await more();
