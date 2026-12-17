@@ -38,9 +38,9 @@ export function Goals() {
         {data?.canEdit && <span className="ml-auto flex flex-wrap items-center gap-1.5">
           {data.brands.length > 0 && <select className={cx(inputCls, 'h-8 w-auto py-0 text-sm')} value={brandId} onChange={(e) => setBrandId(e.target.value)} aria-label="브랜드"><option value="">회사 전체</option>{data.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}
           <Button size="sm" onClick={draft} disabled={busy} data-testid="goals-draft">AI 초안 만들기</Button>
-          <Button size="sm" variant="secondary" onClick={backfill} disabled={busy} title="이달 자동 제작분에 '왜 이 글인가'를 목표·규칙 문장으로 채움(AI 비용 0)" data-testid="goals-backfill">이번 달 근거 채우기</Button></span>}
+          <Button size="sm" variant="secondary" onClick={backfill} disabled={busy} title="이달 자동 제작분에 '왜 이 글인가'를 목표·규칙 문장으로 채움" data-testid="goals-backfill">이번 달 근거 채우기</Button></span>}
       </div>
-      <p className="text-xs text-ink-2">매월 25일 AI 가 다음 달 초안을 올립니다 → 대표가 고치고 [승인] → 묶음 규칙 자동 제작이 그 주 주제를 쓰고 글마다 근거가 붙습니다 → 월요일 주간 리뷰 → 월말 결산. 돈·외부 발송은 사람이 합니다.</p>
+      <p className="text-xs text-ink-2" title="매월 25일 AI 초안 → 고쳐서 [승인] → 자동 제작이 그 주 주제로 글을 만들고 근거를 붙임 → 월요일 주간 리뷰 → 월말 결산. 돈·외부 발송은 사람이 합니다.">매월 25일 다음 달 초안이 올라옵니다. 고쳐서 승인하면 그 주 주제로 콘텐츠가 만들어집니다.</p>
       {!data ? <Skeleton rows={5} /> : data.goals.length === 0 ? <div className="rounded-card border border-dashed border-line p-8 text-center text-sm text-ink-2" data-testid="goals-empty">{mk(data.month)} 운영 목표가 아직 없습니다{data.canEdit ? ' — [AI 초안 만들기]를 누르면 지난달 실적·브랜드 키트로 초안을 만듭니다' : ''}</div>
         : data.goals.map((g) => <GoalCard key={g.id} g={g} canEdit={data.canEdit} today={data.today} onChange={reload} />)}
     </div>
