@@ -405,7 +405,8 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
     ...(filters.brandId ? [['brandId', `브랜드: ${dir.brands.find((b) => b.id === filters.brandId)?.name ?? filters.brandId}`]] : []),
     ...(filters.orgUnitId ? [['orgUnitId', `소속: ${unitName(filters.orgUnitId)}`]] : []),
     ...(filters.assigneeId ? [['assigneeId', `담당: ${dir.users.find((u) => u.id === filters.assigneeId)?.name ?? ''}`]] : []),
-    ...(filters.teamId ? [['teamId', `팀: ${teamList.data?.teams.find((t) => t.id === filters.teamId)?.name ?? ''}`]] : []),
+    // 12/18 정리(GPT 검수 반영): 고른 팀이 팀별 줄에 보이면 거기서 거기서 진하게 보이므로 '팀: 본사 ×' 칩을 또 띄우지 않음(같은 내용 두 번)
+    ...(filters.teamId && (fixed?.teamId || !teamChips.some((t) => t.id === filters.teamId)) ? [['teamId', `팀: ${teamList.data?.teams.find((t) => t.id === filters.teamId)?.name ?? ''}`]] : []),
     ...(filters.status ? [['status', `상태: ${filters.status.split(',').map((x) => STATUS_LABEL[x as TaskStatus] ?? x).join('·')}`]] : []),
     ...(filters.carried ? [['carried', '이월만']] : []),
     ...(filters.hasAttach ? [['hasAttach', '첨부 있음']] : []),
@@ -429,12 +430,12 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
         {/* 대표 11/19 #1070: 일정 없이 바로 회의 — 작은 단추(화상회의가 켜진 회사만). 오른쪽 단추 줄의 맨 앞이라 여기가 ml-auto 를 가짐 */}
         {!fixed?.view && <QuickMeetingButton className="ml-auto" />}
         {sess.tenant?.inquiries && !fixed?.view && <PhoneInquiryButton className={sess.features.meetings ? undefined : 'ml-auto'} />}
-        {!fixed?.view && <Link href="/tasks/import" className={cx('inline-flex items-center gap-1 rounded-input border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink-2 shadow-card hover:border-brand-600 hover:text-brand-700', !sess.tenant?.inquiries && !sess.features.meetings && 'ml-auto', 'max-sm:hidden')} data-testid="task-import-open"><FileSpreadsheet className="size-4" />엑셀로 가져오기</Link>}
+        {!fixed?.view && <Link href="/tasks/import" className={cx('inline-flex items-center gap-1 rounded-input border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink-2 shadow-card hover:border-brand-600 hover:text-brand-700', !sess.tenant?.inquiries && !sess.features.meetings && 'ml-auto', 'max-lg:hidden')} data-testid="task-import-open"><FileSpreadsheet className="size-4" />엑셀로 가져오기</Link>}
         <div className="flex rounded-input border border-line bg-white p-0.5 text-sm shadow-card" role="tablist" aria-label="보기 방식">
           {MODES.map(([m, l, I]) => (
-            <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
+            <button key={m} role="tab" aria-selected={mode === m} aria-label={l} title={l} onClick={() => setMode(m)}
               className={cx('inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium', mode === m ? 'bg-brand-600 text-white shadow-card' : 'text-ink-2 hover:bg-slate-100')}>
-              <I className="size-4" aria-hidden /><span className={cx(mode !== m && 'hidden sm:inline')}>{l}</span>
+              <I className="size-4" aria-hidden /><span className={cx(mode !== m && 'hidden lg:inline')}>{l}</span>
             </button>
           ))}
         </div>
@@ -442,25 +443,25 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
       {!fixed?.view && (
         // V14 42번: 보기 칩 7개는 휴대폰에서도 스크롤 없이 한눈에(4칸 격자 2줄, PC 는 한 줄) + 건수, 사람 칩은 둘째 줄 가로 스크롤
         <div className="space-y-1.5 text-sm" data-testid="view-chips">
-        <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:items-center">
+        <div className="grid grid-cols-4 gap-1.5 lg:flex lg:flex-wrap lg:items-center">
           {views.filter(([v]) => v !== 'done').map(([v, l]) => {
             const n = counts.data?.counts?.[v] ?? 0;
             return (
               <ViewChip key={v} on={(filters.view ?? '') === v && !filters.assigneeId} onClick={() => setView(v)} label={l} grid>
                 {(v === 'overdue' || v === 'review' || v === 'extend') && n > 0 && <span className={cx('size-1.5 shrink-0 rounded-full', v === 'overdue' ? 'bg-red-500' : 'bg-amber-500')} aria-hidden />}
-                <span className="truncate">{v === 'requested' || v === 'review' ? <><span className="sm:hidden">{v === 'review' ? '검토' : '내가 요청'}</span><span className="hidden sm:inline">{l}</span></> : l}</span>
-                {n > 0 && <span className={cx('absolute -right-1 -top-1.5 min-w-[18px] rounded-full border px-1 text-center text-[11px] font-bold leading-4 tabular-nums sm:static sm:min-w-0 sm:border-0 sm:bg-transparent sm:px-0 sm:text-[12px] sm:font-semibold sm:opacity-80', (filters.view ?? '') === v && !filters.assigneeId ? 'border-white bg-brand-700 text-white' : v === 'overdue' ? 'border-red-200 bg-red-50 text-red-700 sm:text-inherit' : 'border-line bg-white text-ink-2')} data-count={v}>{n}</span>}
+                <span className="truncate">{v === 'requested' || v === 'review' ? <><span className="lg:hidden">{v === 'review' ? '검토' : '내가 요청'}</span><span className="hidden lg:inline">{l}</span></> : l}</span>
+                {n > 0 && <span className={cx('absolute -right-1 -top-1.5 min-w-[18px] rounded-full border px-1 text-center text-[11px] font-bold leading-4 tabular-nums lg:static lg:min-w-0 lg:border-0 lg:bg-transparent lg:px-0 lg:text-[12px] lg:font-semibold lg:opacity-80', (filters.view ?? '') === v && !filters.assigneeId ? 'border-white bg-brand-700 text-white' : v === 'overdue' ? 'border-red-200 bg-red-50 text-red-700 lg:text-inherit' : 'border-line bg-white text-ink-2')} data-count={v}>{n}</span>}
               </ViewChip>
             );
           })}
           {/* V11 2번: "완료" 칩 — 다시 누르면 해제 */}
-          <span className="contents sm:block" data-testid="done-chip"><ViewChip on={filters.view === 'done' && !filters.assigneeId} onClick={() => setView("done")} label="완료" grid><CircleCheck className="size-3.5 shrink-0" />완료</ViewChip></span>
+          <span className="contents lg:block" data-testid="done-chip"><ViewChip on={filters.view === 'done' && !filters.assigneeId} onClick={() => setView("done")} label="완료" grid><CircleCheck className="size-3.5 shrink-0" />완료</ViewChip></span>
           {!views.some(([v]) => v === (filters.view ?? '')) && <ViewChip on onClick={() => setView('')} grid>{({ today: '오늘의 일정', risk: '마감 위험' } as Record<string, string>)[filters.view ?? ''] ?? filters.view}</ViewChip>}
         </div>
         {/* 대표 10/20 4): 팀별 보기 — 전체 · 부서 › 팀 칩(볼 수 있는 팀만), 누르면 그 팀 업무만(목록·보드 같은 필터). 권한은 사용자 관리 › 메뉴 권한 '팀 업무 보기'. #219 ④: 고른 칩(진한 바탕)의 '부서 ›' 글자는 흰색 계열 — 회색이면 안 보임 */}
         {!fixed?.teamId && teamChips.length > 0 && (
           <div className="flex items-center gap-2 border-t border-line pt-2" data-testid="team-chips">
-            <span className="shrink-0 text-xs font-medium text-ink-3">팀별</span>
+            <span className="w-11 shrink-0 text-xs font-semibold text-ink-3">팀별</span>
             <div ref={teamRowRef} className="chip-row scrollbar-none flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
               <ViewChip on={!filters.teamId} onClick={() => setFilters((f) => pickTeam(f, ''))} label="모든 팀">전체</ViewChip>
               {teamChips.map((t) => (
@@ -473,7 +474,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
         {/* 대표(10/16): 보기 버튼과 직원 이름이 섞여 보임 → 직원 줄은 구분선·"직원별" 머리·둥근 이름표로 따로 */}
         {(people.length > 0 || roster.hasSub) && (
           <div className="flex items-center gap-2 border-t border-line pt-2" data-testid="people-row">
-            <span className="shrink-0 text-[12px] font-semibold text-ink-3">직원별</span>
+            <span className="w-11 shrink-0 text-xs font-semibold text-ink-3">직원별</span>
             <div className="chip-row -mr-3 flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 pr-3 sm:mr-0 sm:pr-0" data-testid="people-chips" aria-label="사람별 업무">
               {people.map((u) => {
                 const on = filters.assigneeId === u.id;
@@ -522,7 +523,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
                 className="fixed inset-x-0 bottom-0 z-50 animate-fade-up rounded-t-card border-t border-line bg-white p-2 pb-[calc(var(--sab)+12px)] shadow-pop sm:absolute sm:inset-x-auto sm:bottom-auto sm:left-0 sm:z-40 sm:mt-1 sm:w-60 sm:rounded-card sm:border sm:p-1 sm:pb-1">
                 <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-slate-200 sm:hidden" aria-hidden />
                 <button role="menuitem" className="flex min-h-11 w-full items-center gap-2 rounded-input px-3 text-left text-sm hover:bg-slate-50" onClick={() => { setMoreMenu(false); setExportOpen(true); }}><FileSpreadsheet className="size-4 text-green-700" />엑셀로 내려받기</button>
-                {!fixed?.view && <Link role="menuitem" href="/tasks/import" className="flex min-h-11 w-full items-center gap-2 rounded-input px-3 text-sm hover:bg-slate-50 sm:hidden" onClick={() => setMoreMenu(false)}><FileSpreadsheet className="size-4 text-green-700" />엑셀로 가져오기</Link>}
+                {!fixed?.view && <Link role="menuitem" href="/tasks/import" className="flex min-h-11 w-full items-center gap-2 rounded-input px-3 text-sm hover:bg-slate-50 lg:hidden" onClick={() => setMoreMenu(false)}><FileSpreadsheet className="size-4 text-green-700" />엑셀로 가져오기</Link>}
                 <Link role="menuitem" href="/tasks/trash" className="flex min-h-11 w-full items-center gap-2 rounded-input px-3 text-sm hover:bg-slate-50" onClick={() => setMoreMenu(false)}><Trash2 className="size-4 text-ink-2" />휴지통 (30일 복원)</Link>
               </div>
             </>
@@ -530,20 +531,20 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
         </div>
         {(mode === 'list' || mode === 'board') && <Button variant={selOn ? 'primary' : 'secondary'} onClick={() => (selOn ? exitSel() : setSelOn(true))} aria-pressed={selOn} data-testid="select-mode">{selOn ? '선택 끝내기' : '선택'}</Button>}
         {mode === 'list' && !fixed?.view && <DupeMergeButton sets={dupes.sets} onDone={() => dupes.reload()} />}
-        <Button variant="secondary" onClick={() => setFilterOpen(!filterOpen)} aria-expanded={filterOpen} data-testid="filter-toggle">
+        <Button variant="secondary" className="lg:ml-auto" onClick={() => setFilterOpen(!filterOpen)} aria-expanded={filterOpen} data-testid="filter-toggle">
           <SlidersHorizontal />필터{chips.length > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-[12px] leading-4 text-white">{chips.length}</span>}
           <ChevronDown className={cx('!size-3.5 transition-transform', filterOpen && 'rotate-180')} />
         </Button>
         {/* 로컬 검수 10/17: 휴대폰은 목록 위 버튼 줄을 줄임 — 묶기·정렬은 [필터]를 열 때만 */}
         {mode === 'list' && !projectId && (
-          <label className={cx('inline-flex h-9 items-center gap-1.5 text-sm text-ink-2', !filterOpen && 'max-sm:hidden')}>묶기
+          <label className={cx('inline-flex h-9 items-center gap-1.5 text-sm text-ink-2', !filterOpen && 'max-lg:hidden')}>묶기
             <select className="h-9 rounded-input border border-line bg-white px-2 text-sm" value={group} onChange={(e) => pickGroup(e.target.value as GroupBy)} aria-label="묶기 기준" data-testid="group-by">
               <option value="assignee">담당자별</option><option value="requester">요청자별</option><option value="due">마감일</option><option value="project">프로젝트</option><option value="status">상태별</option><option value="team">팀별</option><option value="none">묶지 않음</option>
             </select>
           </label>
         )}
         {mode === 'list' && (
-          <label className={cx('inline-flex h-9 items-center gap-1.5 text-sm text-ink-2', !filterOpen && 'max-sm:hidden')}>정렬
+          <label className={cx('inline-flex h-9 items-center gap-1.5 text-sm text-ink-2', !filterOpen && 'max-lg:hidden')}>정렬
             <select className="h-9 rounded-input border border-line bg-white px-2 text-sm" value={sortBy} onChange={(e) => pickSort(e.target.value as SortKey)} aria-label="정렬" data-testid="sort-by">
               {SORTS.map((k) => <option key={k} value={k}>{SORT_LABEL[k]}</option>)}
             </select>
@@ -1020,7 +1021,7 @@ const DUE_DEFAULT: Record<string, () => string | null> = {
 function ViewChip({ on, onClick, children, label, grid }: { on: boolean; onClick: () => void; children: React.ReactNode; label?: string; grid?: boolean }) {
   return (
     <button onClick={onClick} aria-pressed={on} aria-label={label}
-      className={cx('inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 font-medium transition-colors', grid && 'relative min-w-0 justify-center gap-1 px-1.5 text-[13px] sm:justify-start sm:gap-1.5 sm:px-3 sm:text-sm', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-line bg-white text-ink-2 hover:border-slate-300')}>{children}</button>
+      className={cx('inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 font-medium transition-colors', grid && 'relative min-w-0 justify-center gap-1 px-1.5 text-[13px] lg:justify-start lg:gap-1.5 lg:px-3 lg:text-sm', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-line bg-white text-ink-2 hover:border-slate-300')}>{children}</button>
   );
 }
 
@@ -1529,12 +1530,12 @@ const ListRow = memo(function ListRow({ t, onPatch, onAck, handle, onMove, dragH
             1600 이상은 예전처럼 한 줄(제목 → 칩). 요청자 열도 1600부터(#258 데스크톱 12/08: 1440 이 한 줄 + 요청자 열이라 20/83 잘림·가장 좁은 제목 128px)
             #258(1280 입찰 칩이 '현설 …'·'입찰 …' 낱말 하나만 남게 잘림): 1600 미만 제목 줄은 높이 한 줄 고정 + 줄바꿈 — 제목 다음에 다 들어가지 않는 칩은 잘리지 않고 숨은 둘째 줄로(전체는 상세에서) */}
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 max-lg:contents min-[1600px]:flex-row min-[1600px]:items-center min-[1600px]:gap-3" data-testid="row-main">
-          <span className={cx('flex min-w-0 items-center gap-1.5 max-lg:basis-full lg:overflow-hidden min-[1600px]:min-w-[10rem] min-[1600px]:flex-1', sq ? 'flex-wrap' : 'lg:max-[1599px]:h-5 lg:max-[1599px]:flex-wrap lg:max-[1599px]:content-start')} data-testid="row-title">{/* #255(대표 12/08 '업무 이름이 잘 안 보임'): 제목 칸이 남는 폭을 다 씀(예전 55% 상한 → 제목 잘리고 요청자 앞 빈칸). 오른쪽 칩 칸(Meta)은 제 폭만 쓰고 모자라면 줄바꿈 · 대표 11/26 겹침 금지: 넘치는 건 이 칸 안에서 잘림 — 제목은 최소 8rem */}
+          <span className={cx('flex min-w-0 items-center gap-1.5 max-lg:basis-full max-lg:flex-wrap max-lg:gap-y-1 lg:overflow-hidden min-[1600px]:min-w-[10rem] min-[1600px]:flex-1', sq ? 'flex-wrap' : 'lg:max-[1599px]:h-5 lg:max-[1599px]:flex-wrap lg:max-[1599px]:content-start')} data-testid="row-title">{/* #255(대표 12/08 '업무 이름이 잘 안 보임'): 제목 칸이 남는 폭을 다 씀(예전 55% 상한 → 제목 잘리고 요청자 앞 빈칸). 오른쪽 칩 칸(Meta)은 제 폭만 쓰고 모자라면 줄바꿈 · 대표 11/26 겹침 금지: 넘치는 건 이 칸 안에서 잘림 — 제목은 최소 8rem */}
             {/* 308차 #866: 공동 업무 줄은 우선순위 열 대신 높음·긴급만 제목 앞 깃발(보통·낮음은 안 보임) */}
             {collab && (t.priority === 'urgent' || t.priority === 'high') && <Flag className={cx('size-3.5 shrink-0', t.priority === 'urgent' ? 'fill-red-500 text-red-600' : 'fill-orange-400 text-orange-500')} aria-label={t.priority === 'urgent' ? '긴급' : '높음'} data-testid="row-pri-flag" />}
             <TypeIcon t={t} />
             {/* 대표(10/16): 제목은 한 줄 전체 폭·길면 … (두 줄은 목록이 길어져 눈이 피로) — 전체 제목은 줄을 눌러 상세에서 */}
-            <TaskLink id={t.id} className={cx('min-w-0 text-sm font-medium text-ink hover:text-accent-600 hover:underline lg:min-w-[min(16rem,72%)] min-[1600px]:min-w-[8rem]', sq ? 'line-clamp-2 whitespace-normal break-words' : 'truncate', t.status === 'done' && 'text-ink-3 line-through', myPartDone(t, user.id) && 'text-ink-3')}>{sq ? <Hi text={t.title} q={sq} /> : t.title}</TaskLink>
+            <TaskLink id={t.id} className={cx('min-w-0 text-sm font-medium text-ink hover:text-accent-600 hover:underline max-lg:min-w-[min(100%_-_1.5rem,15rem)] lg:min-w-[min(16rem,72%)] min-[1600px]:min-w-[8rem]', sq ? 'line-clamp-2 whitespace-normal break-words' : 'truncate', t.status === 'done' && 'text-ink-3 line-through', myPartDone(t, user.id) && 'text-ink-3')}>{sq ? <Hi text={t.title} q={sq} /> : t.title}</TaskLink>
             <CarriedBadge t={t} />
             <RowMarks t={t} tight={!!(t.sales_ref?.bidInfo || t.sales_ref?.kind === 'bid')} />
             {/* 380차 #1017(대표 11/07 '입찰과 본사 그리고 요청, 웹사이트, 문의, 다짐 표기를 없애고 현설과 입찰 마감'): 출처 칩(입찰·리드) 뺌 — 상세에 있음 */}
@@ -1595,7 +1596,6 @@ function BoardCard({ t }: { t: Task }) {
         <TypeIcon t={t} />
         <TaskLink id={t.id} className={cx('line-clamp-2 text-sm font-medium leading-snug text-ink hover:text-accent-600 hover:underline', t.status === 'done' && 'text-ink-3 line-through')}>{t.title}</TaskLink>
         <CarriedBadge t={t} />
-        <RowMarks t={t} tight />
         <RowMarks t={t} tight />
       </div>
       <div className="mt-1.5"><Meta t={t} compact /></div>
