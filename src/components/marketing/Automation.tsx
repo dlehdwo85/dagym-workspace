@@ -120,9 +120,9 @@ export function Automation() {
   const num = (v: string) => (v === '' ? null : Number(v));
   return (
     <div className="mx-auto max-w-5xl space-y-4" data-testid="mkt-automation">
-      <div className="flex gap-1 border-b border-line" role="tablist">{([['rules', '자동 제작'], ['studio', '제작의뢰실'], ['cards', '카드뉴스']] as [string, string][]).map(([k, l]) => <Link key={k} href={k === 'rules' ? '/s/marketing/automation' : `/s/marketing/automation?tab=${k}`} role="tab" aria-selected={tab === k} className={cx('px-3 py-1.5 text-sm', tab === k ? 'border-b-2 font-semibold' : 'text-ink-2')} style={tab === k ? { borderColor: C, color: C } : undefined} data-testid={`auto-tab-${k}`}>{l}</Link>)}</div>
-      {tab === 'cards' ? <><h1 className="text-xl font-bold" style={{ color: C }}>카드뉴스</h1><CarouselStudio /></> : tab === 'studio' ? <><h1 className="text-xl font-bold" style={{ color: C }}>제작의뢰실</h1><Studio /></> : <>
-      <div className="flex flex-wrap items-center gap-2"><h1 className="text-xl font-bold" style={{ color: C }}>자동 제작</h1>
+      {/* 대표 12/16 메뉴 묶음: 자동 제작·제작의뢰실·카드뉴스 탭은 화면 위 '콘텐츠 제작' 묶음 탭(MktGroupTabs)으로 옮김 — 주소 ?tab= 그대로 */}
+      {tab === 'cards' ? <><h1 className="text-xl font-bold" style={{ color: C }}>카드뉴스</h1><CarouselStudio /></> : tab === 'studio' ? <><h1 className="text-xl font-bold" style={{ color: C }}>제작 요청</h1><Studio /></> : <>
+      <div className="flex flex-wrap items-center gap-2"><h1 className="text-xl font-bold" style={{ color: C }}>AI 콘텐츠 만들기</h1>
         {ed && <Button size="sm" variant="secondary" className="ml-auto" onClick={remake} disabled={busy} data-testid="auto-remake" title="기간 안 승인 대기·수정 요청 자동 시안을 휴지통으로 옮기고 같은 자리에 지금 규칙으로 다시 만듭니다">시안 다시 만들기</Button>}
         {ed && <Button size="sm" variant="secondary" onClick={runNow} disabled={busy} data-testid="auto-run">{busy ? '도는 중…' : '지금 한 번 돌리기'}</Button>}</div>
       {/* 400차 #1025(노트북 11/13 '자동 제작 15,276px·24,369자'): 한 화면에 길게 쌓여 있던 것을 보기로 나눔 — 주소 ?view= , '전체'는 예전처럼 한 화면 */}

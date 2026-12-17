@@ -54,7 +54,7 @@ export async function mktBrief1025({ owner, ctx, sql, BASE }) {
     // 마케팅 홈: 사업별 광고 요약 한 줄
     await owner.goto(`${BASE}/s/marketing`);
     const row = owner.locator(`[data-testid="mkt-home-brief-row"][data-brand="${NAME}"]`); await row.waitFor();
-    assert.match(await row.innerText(), /광고비\s*70,000원[\s\S]*계획의 35%[\s\S]*클릭 50[\s\S]*문의 1건/);
+    assert.match(await row.innerText(), /70,000원\s+35%\s+50\s+1건/); // 대표 12/16 시안: 사업별 광고 표 한 줄(사업 · 광고비 · 예산 대비 · 클릭 · 문의)
     // 휴대폰 폭: 옆으로 넘치지 않음
     await owner.setViewportSize({ width: 390, height: 844 });
     await owner.goto(`${BASE}/s/marketing/ad-ops`); await card.waitFor();

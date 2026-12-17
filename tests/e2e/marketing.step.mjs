@@ -26,33 +26,34 @@ export async function marketing({ owner, BASE, sql, SHOTS }) {
   await owner.getByTestId('home-connect-ads_naver').click();
   await owner.getByTestId('naver-form').waitFor(); // 연결 계정 화면으로 가지 않고 홈에서 바로 입력 창
   await owner.keyboard.press('Escape');
-  for (const id of ['mkt-home-now', 'mkt-home-week', 'mkt-home-perf', 'mkt-home-channels']) await owner.getByTestId(id).waitFor();
-  assert.equal(await owner.getByTestId('mkt-channel-dot').count(), 8);
+  // 대표 12/16 확정 시안: 제목·이달 목표 → 숫자 4칸 → 승인할 콘텐츠 | 확인 필요·사업별 광고 → 이번 주 게시 7칸. AI 마케터는 오른쪽 위 단추, 나머지 카드는 [화면 설정]에서 켬
+  for (const id of ['mkt-home-kpi', 'mkt-home-now', 'mkt-home-check', 'mkt-home-week']) await owner.getByTestId(id).waitFor();
   assert.equal(await owner.locator('aside a[aria-current="page"]').first().innerText(), '홈');
-  // ⑥ 마케팅 홈 디벨롭(대표 승인 10/20 오후): AI 비서 입력창(라벨 'AI 비서') → 숫자 4칸 → 승인 3 → AI 작업 큐 → 이번 주 7칸 → 성과·광고 → 최근·제안 → 채널. ⚙ 카드 구성으로 끄기·순서
-  await owner.getByTestId('mkt-home-chat').waitFor();
-  assert.equal(await owner.getByTestId('mkt-home-ask').getAttribute('aria-label'), 'AI 마케터'); // 대표 10/21 12:20: 마케팅 = AI 마케터
   assert.equal(await owner.getByTestId('mkt-kpi').count(), 4);
   assert.equal(await owner.getByTestId('mkt-week-day').count(), 7);
-  for (const id of ['mkt-home-queue', 'mkt-home-ads', 'mkt-home-recent', 'mkt-home-suggest']) await owner.getByTestId(id).waitFor();
+  for (const id of ['mkt-home-chat', 'mkt-home-queue', 'mkt-home-recent', 'mkt-home-channels']) assert.equal(await owner.getByTestId(id).count(), 0, `${id} 는 기본으로 꺼짐`);
+  await owner.getByTestId('mkt-home-ask-open').click();
+  assert.equal(await owner.getByTestId('mkt-home-ask').getAttribute('aria-label'), 'AI 마케터'); // 대표 10/21 12:20: 마케팅 = AI 마케터
+  await owner.keyboard.press('Escape'); await owner.getByTestId('mkt-home-ask').waitFor({ state: 'detached' });
   await owner.getByTestId('mkt-home-config').click();
-  await owner.getByTestId('mkt-card-recent').uncheck();
+  await owner.getByTestId('mkt-card-recent').check(); await owner.getByTestId('mkt-card-channels').check();
+  await owner.getByTestId('mkt-cards-save').click();
+  await owner.getByTestId('mkt-home-recent').waitFor(); await owner.getByTestId('mkt-home-suggest').waitFor();
+  assert.equal(await owner.getByTestId('mkt-channel-dot').count(), 8);
+  await owner.getByTestId('mkt-home-config').click();
+  await owner.getByTestId('mkt-card-recent').uncheck(); await owner.getByTestId('mkt-card-channels').uncheck();
   await owner.getByTestId('mkt-cards-save').click();
   await owner.getByTestId('mkt-home-recent').waitFor({ state: 'detached' });
-  await owner.getByTestId('mkt-home-config').click();
-  await owner.getByTestId('mkt-card-recent').check();
-  await owner.getByTestId('mkt-cards-save').click();
-  await owner.getByTestId('mkt-home-recent').waitFor();
   await owner.setViewportSize({ width: 390, height: 800 });
-  await owner.getByTestId('mkt-home-chat').waitFor();
-  assert.ok((await owner.getByTestId('mkt-home-kpi').boundingBox()).y > (await owner.getByTestId('mkt-home-chat').boundingBox()).y, '앱: 입력창 → 숫자 순서 한 열');
+  await owner.getByTestId('mkt-home-now').waitFor();
+  assert.ok((await owner.getByTestId('mkt-home-now').boundingBox()).y > (await owner.getByTestId('mkt-home-kpi').boundingBox()).y, '앱: 숫자 → 승인할 콘텐츠 순서 한 열');
   assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, '가로 넘침 없음');
   await owner.screenshot({ path: `${SHOTS}/145-mkt-home-mobile.png` });
   await owner.setViewportSize({ width: 1366, height: 900 });
   await owner.goto(`${BASE}/s/marketing`);
   await owner.screenshot({ path: `${SHOTS}/146-mkt-home.png` });
   assert.equal(await owner.evaluate(() => document.documentElement.dataset.space), 'marketing', '공간 강조색 = 마케팅 보라(버튼·모달 공통)');
-  await owner.getByRole('link', { name: '승인함' }).first().click(); // #481: 메뉴 이름 '승인함'
+  await owner.locator('aside').getByRole('link', { name: '승인·요청' }).click(); // 대표 12/16 메뉴 묶음: 승인함 → 승인·요청
   await owner.waitForURL(/\/s\/marketing\/approvals$/);
   if (await owner.getByTestId('ai-ask').count()) assert.equal(await owner.getByTestId('ai-ask').innerText(), 'AI에게 요청', '대표 10/20 5): 콘텐츠 목록 상단 AI 요청 진입점'); // AI 켜진 회사만
   await owner.getByTestId('mkt-new-open').click();
@@ -142,8 +143,8 @@ export async function marketing({ owner, BASE, sql, SHOTS }) {
   await owner.getByTestId('ads-provider-naver').click(); await owner.getByTestId('ads-by-provider').waitFor();
   await owner.getByTestId('ads-provider-all').click();
   await owner.getByTestId('ads-days-7').click(); await owner.getByText('이전 기간(', { exact: false }).first().waitFor(); // 머리줄 '이전 기간(…) 대비' — 숫자가 없어도 보임
-  // ① 사이트별 집계 화면(메뉴 '성과' 묶음) — 요약·표·비콘 안내
-  await owner.locator('aside').getByRole('link', { name: '사이트별 집계' }).click();
+  // ① 사이트별 성과 화면(광고·성과 묶음의 탭) — 요약·표·비콘 안내
+  await owner.getByTestId('mkt-group-tabs').getByRole('tab', { name: '사이트별 성과' }).click();
   await owner.getByTestId('mkt-sites').waitFor(); await owner.getByTestId('sites-summary').waitFor(); await owner.getByTestId('sites-snippet').waitFor();
   await owner.getByTestId('sites-table').waitFor(); // 브랜드가 없으면 빈 표(브랜드 줄은 브랜드를 만든 뒤)
   await owner.screenshot({ path: `${SHOTS}/174-mkt-sites.png`, fullPage: true });
@@ -153,11 +154,12 @@ export async function marketing({ owner, BASE, sql, SHOTS }) {
   const guide = await owner.getByTestId('sites-snippet').innerText();
   assert.ok(!/\?k=/.test(guide) && !guide.includes('연동토큰'), '브라우저 코드에 연동 토큰 자리 없음');
   assert.match(await owner.getByTestId('sites-server-code').innerText(), /Bearer \$\{process\.env\.WORKIN_INQUIRY_TOKEN\}/);
-  await owner.locator('aside').getByRole('link', { name: '광고 성과' }).click(); await owner.getByTestId('mkt-ads').waitFor(); // 원래 흐름으로
+  await owner.getByTestId('mkt-group-tabs').getByRole('tab', { name: '광고 성과' }).click(); await owner.getByTestId('mkt-ads').waitFor(); // 원래 흐름으로
   await owner.getByTestId('ads-days-7').click();
   await owner.getByText('최근 7일', { exact: true }).first().waitFor();
-  // 로컬 검수 10/19 → #481(대표 10/23): 사이드바 묶음 계획·제작·게시·성과·설정 · 계정 연결은 게시 › 연결 계정
-  assert.deepEqual(await owner.locator('aside').getByTestId('nav-group').allInnerTexts(), ['계획', '제작', '게시', '성과', '설정']);
+  // 대표 12/16 메뉴 묶음: 왼쪽은 홈 + 6묶음(마케팅 설정·이전 요청 기록만 '관리자' 머리), 묶음 안 화면은 위쪽 탭
+  assert.deepEqual(await owner.locator('aside').getByTestId('nav-group').allInnerTexts(), ['관리자']);
+  assert.equal(await owner.getByTestId('mkt-group-tabs').getAttribute('data-group'), 'ads');
   await owner.getByTestId('ads-accounts-link').getByRole('link', { name: /연결 계정/ }).click();
   await owner.getByTestId('mkt-connections').waitFor();
   // ⑤-2(대표 10/19): 채널마다 사용·[연결] 하나, 심사 전에는 게시 도우미
@@ -190,15 +192,16 @@ export async function marketing({ owner, BASE, sql, SHOTS }) {
   await owner.locator('aside').getByRole('link', { name: '이전 요청 기록' }).click();
   await owner.getByTestId('ops-history').getByText('옮겨 온 기록이 없습니다').waitFor();
   await owner.goBack(); await owner.getByTestId('mkt-connections').waitFor();
-  // #481: 제작의뢰실은 메뉴로(주소 ?tab=studio 그대로) — 누르면 자동 제작 화면의 제작의뢰실 탭
-  await owner.locator('aside').getByRole('link', { name: '제작의뢰실' }).click();
-  await owner.waitForURL(/\/s\/marketing\/automation\?tab=studio$/);
-  await owner.getByRole('heading', { level: 1, name: '제작의뢰실' }).waitFor();
-  assert.equal(await owner.locator('aside').getByRole('link', { name: '제작의뢰실' }).getAttribute('aria-current'), 'page', '제작의뢰실 메뉴 강조');
-  assert.equal(await owner.locator('aside').getByRole('link', { name: '자동 제작', exact: true }).getAttribute('aria-current'), null, '탭을 보는 동안 자동 제작은 강조 안 됨');
-  await owner.locator('aside').getByRole('link', { name: '자동 제작', exact: true }).click();
+  // 대표 12/16 메뉴 묶음: 왼쪽 '콘텐츠 제작' → AI 콘텐츠 만들기 · 위쪽 탭 제작 요청(주소 ?tab=studio 그대로) · 탭을 바꿔도 왼쪽 강조는 묶음 그대로
+  await owner.locator('aside').getByRole('link', { name: '콘텐츠 제작' }).click();
   await owner.waitForURL(/\/s\/marketing\/automation$/);
-  assert.equal(await owner.locator('aside').getByRole('link', { name: '자동 제작', exact: true }).getAttribute('aria-current'), 'page', '주소 칸만 바뀌어도 강조가 따라감');
+  await owner.getByRole('heading', { level: 1, name: 'AI 콘텐츠 만들기' }).waitFor();
+  await owner.getByTestId('mkt-group-tabs').getByRole('tab', { name: '제작 요청' }).click();
+  await owner.waitForURL(/\/s\/marketing\/automation\?tab=studio$/);
+  await owner.getByRole('heading', { level: 1, name: '제작 요청' }).waitFor();
+  assert.equal(await owner.getByTestId('auto-tab-studio').getAttribute('aria-selected'), 'true', '제작 요청 탭 강조');
+  assert.equal(await owner.getByTestId('auto-tab-rules').getAttribute('aria-selected'), 'false', '탭을 보는 동안 AI 콘텐츠 만들기 탭은 강조 안 됨');
+  assert.equal(await owner.locator('aside').getByRole('link', { name: '콘텐츠 제작' }).getAttribute('aria-current'), 'page', '왼쪽은 묶음 강조');
   // V44 ① 광고 운영: 상한 없으면 안내 → 상한 저장 → 막대 표시(네이버 계정 없으면 새 세팅안 잠김)
   await owner.goto(`${BASE}/s/marketing/ad-ops?tab=all`);
   await owner.getByTestId('ad-cap-required').waitFor();
@@ -256,7 +259,7 @@ export async function marketing({ owner, BASE, sql, SHOTS }) {
   await owner.getByTestId('ph-copy-body').waitFor();
   await owner.keyboard.press('Escape');
   // 상용화 ⑧ 월간 보고(관리자 메뉴): 카드 6·PDF 저장 버튼
-  await owner.locator('aside').getByRole('link', { name: '월간 보고' }).click();
+  await owner.goto(`${BASE}/s/marketing/ad-ops`); await owner.getByTestId('mkt-group-tabs').getByRole('tab', { name: '월간 보고' }).click();
   await owner.getByTestId('mkt-report').waitFor();
   assert.equal(await owner.getByTestId('report-card').count(), 10); // 대표 10/20 20:00 ③: 매출 실적·계약 등록·CAC·ROI 4칸 추가
   await owner.getByTestId('report-print').waitFor();

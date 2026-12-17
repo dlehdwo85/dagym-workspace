@@ -25,7 +25,7 @@ export async function mktTeam({ owner, ctx, sql, BASE, SHOTS }) {
   await ctx.owner.ok('POST', '/api/marketing/team', { action: 'brands', brandIds: [brand] }); // 앞 단계 브랜드는 빼고 이 브랜드만
   await owner.setViewportSize({ width: 1366, height: 900 });
   await owner.goto(`${BASE}/s/marketing/ops`);
-  await owner.locator('aside').getByRole('link', { name: 'AI 마케팅팀' }).click();
+  await owner.locator('aside').getByRole('link', { name: '마케팅 설정' }).click(); // 대표 12/16 메뉴 묶음: 마케팅 설정 첫 탭 = AI 마케팅팀
   await owner.waitForURL(/\/s\/marketing\/team$/);
   const team = owner.getByTestId('team'); await team.getByTestId('team-role').nth(6).waitFor(); // 불러온 뒤
   assert.equal(await team.getByTestId('team-role').count(), 7);

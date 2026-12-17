@@ -24,14 +24,20 @@ describe('⑥ 마케팅 홈', () => {
     await sql`insert into ai_doc_jobs (tenant, user_id, status, mode, kind, title, instructions) values (${tenant}, ${ctx.ownerId}, 'queued', 'create', 'docx', '10월 보고서', '표 하나')`;
     const h = await ctx.owner.ok('GET', '/api/marketing/home');
     assert.equal(h.canEdit, true);
-    assert.deepEqual(h.cards.cards, ['chat', 'kpi', 'brief', 'approve', 'queue', 'week', 'perf', 'recent', 'channels'], '기본 카드 순서(399차: 사업별 광고 요약)');
-    assert.deepEqual([h.kpi.approvals, h.kpi.approvalsDetail.contents, h.kpi.week.planned, h.kpi.ads, h.kpi.calls7], [1, 1, 1, null, 1], '광고 연결 없으면 7일 문의만');
+    assert.deepEqual(h.cards.cards, ['kpi', 'approve', 'brief', 'week'], '기본 카드(대표 12/16 시안: 숫자 · 승인할 콘텐츠 · 확인 필요+사업별 광고 · 이번 주 게시)');
+    assert.deepEqual([h.kpi.approvals, h.kpi.approvalsDetail.contents, h.kpi.ads, h.kpi.calls7], [1, 1, null, 1], '광고 연결 없으면 7일 문의만');
+    // 이번 주(월~일) 숫자: 승인 대기는 '예약'이 아니라 '승인 전' — 내일이 다음 주(오늘이 일요일)면 0
+    const inWeek = h.week.some((d) => d.day === new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(Date.now() + 864e5)));
+    assert.deepEqual([h.kpi.week.planned, h.kpi.week.before], [0, inWeek ? 1 : 0]);
     assert.equal(h.approve.length, 1); assert.equal(h.approve[0].title, '내일 인스타 피드'); assert.equal(h.approve[0].media, null, '시안 없으면 채널 색 카드');
     assert.ok(h.approve[0].deadline, '승인 마감');
     const c = h.queue.find((q) => q.kind === 'content'), d = h.queue.find((q) => q.kind === 'doc');
     assert.deepEqual([c.state, c.canRun, c.canNight, c.night], ['waiting', true, true, false]);
     assert.deepEqual([d.state, d.canRun, d.canNight, d.title], ['waiting', true, true, '문서: 10월 보고서']);
-    assert.equal(h.week.length, 7); assert.equal(h.week[1].posts.length, 1, '내일 칸에 점 하나');
+    assert.equal(h.week.length, 7); // 대표 12/16 시안: 이번 주 = 월 ~ 일(KST)
+    assert.equal(new Date(`${h.week[0].day}T12:00:00+09:00`).getUTCDay(), 1, '첫 칸은 월요일');
+    const tmw = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(Date.now() + 864e5));
+    const tmCell = h.week.find((d) => d.day === tmw); if (tmCell) assert.equal(tmCell.posts.length, 1, '내일 칸에 하나(일요일이면 다음 주라 없음)');
     assert.equal(h.perf.length, 7); assert.equal(h.ads, null); assert.deepEqual(h.recent, []);
     assert.deepEqual(h.suggestions.map((s) => s.key), ['approve', 'media', 'calls'], '승인 대기 · 시안 없는 예정 게시 · 미응답 문의');
     assert.equal(h.night.length, 0); assert.deepEqual(h.nightScope, {});
