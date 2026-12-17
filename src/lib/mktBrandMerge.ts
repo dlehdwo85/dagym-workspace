@@ -40,7 +40,7 @@ export async function mergeBrand(u: SessionUser, fromId: string, i: z.infer<type
       if (res.count) moved[r.tbl] = (moved[r.tbl] ?? 0) + res.count;
     }
     // 광고 예산 브랜드별 계획(jsonb [{brandId, monthly…}]) — from 줄을 into 로(같은 달에 둘 다 있으면 금액 더함)
-    const budgets = await tx<{ id: string; brand_plan: any[] }[]>`select id, brand_plan from mkt_ad_budgets where tenant = ${t} and jsonb_typeof(brand_plan) = 'array' and brand_plan::text like ${`%${fromId}%`}`;
+    const budgets = await tx<{ id: string; brand_plan: any[] }[]>`select id, brand_plan from mkt_ad_budgets where tenant = ${t} and jsonb_typeof(brand_plan) = 'array' and brand_plan::text like ${`%${fromId}%`} order by id for update`; // 12/18 GPT 검수: 동시 수정 덮어쓰기 막기
     for (const b of budgets) {
       const plan: any[] = []; for (const x of b.brand_plan) {
         const id = String(x?.brandId ?? '') === fromId ? i.into : x?.brandId; const same = plan.find((y) => y?.brandId && y.brandId === id);
@@ -88,19 +88,21 @@ export async function deleteTestBrand(u: SessionUser, id: string, opts: { remove
     // 대표 12/18 '빼고 지우기': 광고 예산 계획에만 걸린 경우 — 관리자가 한 번 더 확인하면 그 브랜드 줄만 빼고 지움(예산 줄을 잠그고, 뺀 줄은 감사 기록에 남김)
     const removed: { budgetId: string; month: string; lines: any[] }[] = [];
     if (use.budgets && !use.real && !use.accounts && opts.removeBudgetLines) {
-      const rows = await tx<{ id: string; month: string; brand_plan: any[] }[]>`select id, month, brand_plan from mkt_ad_budgets where tenant = ${t} and jsonb_typeof(brand_plan) = 'array' and brand_plan::text ilike ${`%${id}%`} for update`;
+      const rows = await tx<{ id: string; month: string; brand_plan: any[] }[]>`select id, month, brand_plan from mkt_ad_budgets where tenant = ${t} and jsonb_typeof(brand_plan) = 'array' and brand_plan::text ilike ${`%${id}%`} order by id for update`;
       for (const x of rows) {
         const lines = x.brand_plan.filter((y: any) => String(y?.brandId ?? '').toLowerCase() === id);
         if (!lines.length) continue;
-        await tx`update mkt_ad_budgets set brand_plan = ${tx.json(x.brand_plan.filter((y: any) => String(y?.brandId ?? '').toLowerCase() !== id))} where id = ${x.id}`;
+        await tx`update mkt_ad_budgets set brand_plan = ${tx.json(x.brand_plan.filter((y: any) => String(y?.brandId ?? '').toLowerCase() !== id))} where tenant = ${t} and id = ${x.id}`;
         removed.push({ budgetId: x.id, month: x.month, lines });
       }
-      use.budgets = 0;
+      // 다시 셈(뺀 뒤에도 남아 있으면 막음)
+      use.budgets = (await tx<{ n: number }[]>`select count(*)::int n from mkt_ad_budgets where tenant = ${t} and brand_plan::text ilike ${`%${id}%`}`)[0].n;
     }
     if (use.real || use.accounts || use.budgets) throw badRequest(`실제 자료가 걸려 있어 지울 수 없습니다(실제 글 ${use.real}건 · 광고 계정 ${use.accounts}개 · 광고 예산 계획 ${use.budgets}건) — [같은 브랜드면 합치기]를 쓰세요`);
     await tx`delete from mkt_brands where tenant = ${t} and id = ${id}`;
+    // GPT 검수 P1: 뺀 예산 줄은 복구 근거 — 감사 기록을 같은 트랜잭션에 넣어 실패하면 지우기도 취소
+    await audit(tx, u.id, 'marketing.brand_delete_test', 'mkt_brand', id, { name: b.name, removedBudgetLines: removed });
     return { id: b.id, name: b.name, budgetLinesRemoved: removed.reduce((a, x) => a + x.lines.length, 0), removed };
   });
-  await audit(db(), u.id, 'marketing.brand_delete_test', 'mkt_brand', id, { name: out.name, removedBudgetLines: out.removed }).catch(() => {});
   return out;
 }
