@@ -108,7 +108,9 @@ export async function marketing({ owner, BASE, sql, SHOTS }) {
   await owner.goto(`${BASE}/s/marketing/calls`);
   // 로컬 검수 10/17: 하위 메뉴에 있으면 공간 첫 화면(현황)은 같이 강조하지 않음 — 강조는 하나
   await owner.getByTestId('call-phone').waitFor();
-  assert.deepEqual(await owner.locator('aside a[aria-current="page"]').allInnerTexts(), ['전화 문의']);
+  // 12/17 마케팅 리뉴얼 1(메뉴 17 → 7): 왼쪽 메뉴는 묶음 '광고·성과' 하나만 강조, 화면 위 묶음 탭에서 '전화 문의'
+  assert.deepEqual(await owner.locator('aside a[aria-current="page"]').allInnerTexts(), ['광고·성과']);
+  assert.deepEqual(await owner.getByTestId('mkt-group-tabs').locator('a[aria-current="page"]').allInnerTexts(), ['전화 문의']);
   // 대표 지적(10/18): 공간 메뉴 아래 '공통'(업무·캘린더·메시지·자료실·AI 비서), 공통 메뉴로 가도 마케팅 공간 유지
   await owner.getByTestId('nav-common-v3').getByTestId('nav-cgroup').first().waitFor(); // #185: '공통' 머리 대신 소분류 머리(내 일·소통·자료·현장·결재)
   await owner.locator('aside').getByRole('link', { name: '업무', exact: true }).click();

@@ -52,7 +52,7 @@ test('① AI 마케터 제안 → 카드(대기) → 홈 큐 줄 → 반려(사�
   assert.ok(P.analysis.title.includes('CPC') && P.analysis.body.items.length === 1 && P.analysis.body.numbers.posts === 0, JSON.stringify(P.analysis.body));
   assert.ok(JSON.stringify(fake.state.anthropic.at(-1)?.body ?? {}).includes('90,000원'), 'AI 재료에 매체별 30일 광고비');
   const h = await ctx.owner.ok('GET', '/api/marketing/home');
-  assert.ok(h.queue.some((q) => q.kind === 'ops' && q.note === '대표 승인 필요'), '홈 큐에 운영실 카드');
+  assert.ok(h.queue.some((q) => q.kind === 'ops' && q.note === '승인 필요'), '홈 큐에 운영실 카드'); // 12/17 마케팅 리뉴얼 1: 문구 '대표 승인 필요' → '승인 필요'
   assert.ok((await sql`select 1 from notifications where user_id = ${ctx.ownerId} and type = 'review_requested' and link = '/s/marketing/ops'`).length >= 1, '승인자 알림');
   // 같은 종류 대기 중이면 다시 안 만듦
   assert.equal((await ctx.owner.ok('POST', '/api/marketing/ops', { kinds: ['analysis'] })).created, 0);
