@@ -27,6 +27,7 @@ export async function mergeBrand(u: SessionUser, fromId: string, i: z.infer<type
     const rows = await tx<Brand[]>`select * from mkt_brands where tenant = ${t} and id in (${fromId}, ${i.into}) for update`;
     const from = rows.find((b) => b.id === fromId), into = rows.find((b) => b.id === i.into);
     if (!from || !into) throw notFound('브랜드를 찾을 수 없습니다');
+    if (into.test_mode && !from.test_mode) throw badRequest('실제 브랜드를 시험 브랜드로 합칠 수 없습니다'); // 12/18 GPT 검수 P1: 합친 뒤 시험 브랜드 지우기로 실제 자료가 지워지는 길 막기
     // 같은 달 목표가 둘 다 있으면 남길 브랜드 것을 둠(목표 표는 회사·브랜드·달마다 하나)
     const dropGoals = await tx`delete from mkt_goals g where g.tenant = ${t} and g.brand_id = ${fromId}
       and exists (select 1 from mkt_goals x where x.tenant = g.tenant and x.brand_id = ${i.into} and x.month = g.month) returning g.id`;
@@ -61,5 +62,33 @@ export async function mergeBrand(u: SessionUser, fromId: string, i: z.infer<type
     return { from: { id: from.id, name: from.name }, into: { id: into.id, name: into.name }, moved, goalsDropped: dropGoals.length, budgets: budgets.length, aliases };
   });
   await audit(db(), u.id, 'marketing.brand_merge', 'mkt_brand', i.into, { from: out.from, into: out.into, moved: out.moved, goalsDropped: out.goalsDropped }).catch(() => {});
+  return out;
+}
+
+/**
+ * 대표 12/18 '[시험] 워크인 지워 주세요': 시험 브랜드(test_mode) 지우기 — 관리자만, 시험 브랜드만(실제 브랜드는 합치기로).
+ * DB 가 브랜드 삭제를 받음: 주간 규칙·목표·AI 팀 기록·채널 연결·캠페인 지정은 함께 지워지고(cascade), 시안·콘텐츠·광고 연결 등은 브랜드 칸만 비움(set null — 시험 글은 is_test 가 남음).
+ * 실제 글·광고 계정·광고 예산 계획이 걸린 브랜드는 지우지 않음(합치기로). 되돌리기 없음.
+ */
+export async function deleteTestBrand(u: SessionUser, id: string) {
+  await assertSpace(u, 'marketing');
+  if (!isAdmin(u)) throw forbidden('브랜드 지우기는 관리자가 합니다');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
+  id = id.toLowerCase();
+  const t = tenantOf(u);
+  const out = await db().begin(async (tx) => {
+    const [b] = await tx<{ id: string; name: string; test_mode: boolean }[]>`select id, name, coalesce(test_mode, false) as test_mode from mkt_brands where tenant = ${t} and id = ${id} for update`;
+    if (!b) throw notFound('브랜드를 찾을 수 없습니다');
+    if (!b.test_mode) throw badRequest('시험 브랜드만 지울 수 있습니다 — 실제 브랜드는 [같은 브랜드면 합치기]를 쓰세요');
+    // GPT 검수 P1: 실제 브랜드를 시험으로 바꾸거나 합친 뒤 지우는 길 막기 — 실제 글·광고 계정·광고 예산 계획이 걸려 있으면 지우지 않음(예산은 건드리지 않음)
+    const [use] = await tx<{ real: number; accounts: number; budgets: number }[]>`select
+      (select count(*)::int from mkt_contents where tenant = ${t} and brand_id = ${id} and not coalesce(is_test, false)) as real,
+      (select count(*)::int from mkt_ad_accounts where tenant = ${t} and brand_id = ${id}) as accounts,
+      (select count(*)::int from mkt_ad_budgets where tenant = ${t} and brand_plan::text ilike ${`%${id}%`}) as budgets`;
+    if (use.real || use.accounts || use.budgets) throw badRequest(`실제 자료가 걸려 있어 지울 수 없습니다(실제 글 ${use.real}건 · 광고 계정 ${use.accounts}개 · 광고 예산 계획 ${use.budgets}건) — [같은 브랜드면 합치기]를 쓰세요`);
+    await tx`delete from mkt_brands where tenant = ${t} and id = ${id}`;
+    return { id: b.id, name: b.name };
+  });
+  await audit(db(), u.id, 'marketing.brand_delete_test', 'mkt_brand', id, { name: out.name }).catch(() => {});
   return out;
 }
