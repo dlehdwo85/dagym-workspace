@@ -61,7 +61,10 @@ export async function assignNudgeJob(sql: Sql) {
   let sent = 0;
   for (const [userId, ids0] of byUser) {
     // 보내기 직전 다시 확인(그 사이 담당이 바뀌었거나 열어 봤으면 뺌)
-    const live = await sql<{ id: string; title: string }[]>`select t.id, t.title from tasks t where t.id = any(${ids0}::uuid[]) and ${UNACKED(sql, sql`${userId}::uuid`)} order by t.title`;
+    const live = await sql<{ id: string; title: string }[]>`select t.id, t.title from tasks t where t.id = any(${ids0}::uuid[]) and ${UNACKED(sql, sql`${userId}::uuid`)}
+      and (select max(n.created_at) from notifications n where n.user_id = ${userId} and n.entity_id = t.id and n.type = 'task_assigned'
+        and coalesce(n.dedupe_key, '') not like 'assign-nudge:%') < now() - interval '2 hours' -- 그 사이 다시 배정됐으면 그때부터 다시 셈(GPT 2회차 P1)
+    order by t.title`;
     if (!live.length) continue;
     const one = live.length === 1;
     const made = await notify(sql, { userIds: [userId], type: 'task_assigned',
