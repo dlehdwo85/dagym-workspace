@@ -1188,10 +1188,10 @@ export async function spawnNextRecurrence(sql: Sql, taskId: string, actorId: str
   const offset = t.start_date ? Math.round((Date.parse(t.due_date) - Date.parse(t.start_date)) / 86400000) : null;
   const [n] = await sql<{ id: string }[]>`
     insert into tasks (project_id, parent_id, org_unit_id, brand_id, title, description, status, priority, assignee_id,
-      start_date, due_date, due_time, tags, approval_required, recurrence_rule, recurrence_source_id, created_by, sort_order, complete_rule, team_id, space)
+      start_date, due_date, due_time, tags, approval_required, recurrence_rule, recurrence_source_id, created_by, sort_order, complete_rule, team_id, space, cal_minutes)
     values (${t.project_id}, ${t.parent_id}, ${t.org_unit_id}, ${t.brand_id}, ${t.title}, ${t.description}, 'todo', ${t.priority},
       ${t.assignee_id}, ${offset === null ? null : addDays(next, -offset)}, ${next}, ${t.due_time_s}, ${t.tags}, ${t.approval_required},
-      ${t.recurrence_rule}, ${root}, ${t.created_by}, extract(epoch from now()), ${t.complete_rule ?? 'primary'}, ${t.team_id ?? null}, ${t.space ?? null}) -- #285 다음 회차도 같은 부서·팀·공간
+      ${t.recurrence_rule}, ${root}, ${t.created_by}, extract(epoch from now()), ${t.complete_rule ?? 'primary'}, ${t.team_id ?? null}, ${t.space ?? null}, ${t.cal_minutes ?? null}) -- #285 다음 회차도 같은 부서·팀·공간 · 12/18 캘린더 블록 길이도
     returning id`;
   await sql`insert into task_collaborators (task_id, user_id) select ${n.id}, user_id from task_collaborators where task_id = ${taskId}`;
   await sql`insert into task_assignees (task_id, user_id, added_by) select ${n.id}, user_id, added_by from task_assignees where task_id = ${taskId} and user_id is distinct from ${t.assignee_id} on conflict do nothing`; // #475 다음 회차도 같은 공동 담당
