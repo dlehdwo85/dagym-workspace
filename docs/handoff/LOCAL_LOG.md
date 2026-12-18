@@ -10,6 +10,7 @@
 - 2026-10-13 · BOOK-29S4OTOLT7 · local/ops-setup · 새 Asana 시험 계정으로 L-11 완료, 대표 지시(Asana 참고만·더 높은 수준) 반영해 개발 과제 작성 · [BEYOND_ASANA_PLAN.md](BEYOND_ASANA_PLAN.md) · 다음: 클라우드 구현분 로컬 재검수
 - 2026-10-13 · BOOK-29S4OTOLT7 · local/ops-setup · 클라우드 5bbbbec merge, Windows 에서 `npm run db:migrate` 정상(R-1 확인), 대표 계정 로그인 재현(이 PC 정상), 디자인·UI/UX 검수 · [UIUX_REVIEW.md](UIUX_REVIEW.md) · 다음: 클라우드 디자인 개선분 재검수
 - 2026-10-13 · BOOK-29S4OTOLT7 · local/ops-setup · 클라우드 01b7f21 merge·빌드(UI/UX 개선 확인), 휴대폰 오류 원인 확인(Vercel 운영 DB 미설정), 일정×업무 통합 검수 · [TASK_SCHEDULE_INTEGRATION.md](TASK_SCHEDULE_INTEGRATION.md) · 다음: 대표 승인 시 L-1·L-2 운영 설정
+- 2026-12-19 · 데스크톱 · dagym-website PR #7·#8 · 다짐 홈페이지 하단 '회사' 메뉴에 신규 브랜드 사이트 링크(새 탭) 추가, 회사 주소 '강남서로9, 8층' → '강남서로 9, 7층'(대표 지시: 사업자등록증 기준·호수는 적지 않음) · 두 PR 모두 codex-gate 통과 뒤 자동 병합, 운영 사이트 첫 화면·회사 소개·문의 화면에서 7층 표시·8층 0건 확인 · 다음: 없음
 
 ## 클라우드 요청 (로컬이 적고 클라우드가 처리)
 - [2026-12-17 · 클라우드요청 · 결제 P0] 가입·결제 GPT 검수 결과 P0 12건(로컬이 4건 확인: 서버 중복 결제 방지 없음, 1개월 결제가 자동 갱신으로 바뀜, 요금제 변경 시 전액 재결제, 승인 뒤 반영 실패 복구 없음). 유료 판매 전 수정 요청 → [CHAT_REQUEST_2026-12-17_SIGNUP_BILLING_REVIEW.md](CHAT_REQUEST_2026-12-17_SIGNUP_BILLING_REVIEW.md)
