@@ -43,7 +43,7 @@ const ACTION_LABEL: Record<string, string> = {
   file_attached: '파일 첨부', file_edited: '파일 수정', file_opened_doc: '파일을 문서로 열어 편집', file_downloaded: '파일 내려받음', mail_queued: '메일 보내기 요청', mail_sent: '메일 보냄', mail_failed: '메일 발송 실패', share_created: '다운로드 링크 만듦', share_opened: '고객이 자료를 열어봄', link_attached: '문서 링크 연결', attachment_removed: '첨부 삭제', recurring_created: '반복 회차 생성',
 };
 const FIELD_LABEL: Record<string, string> = {
-  title: '제목', description: '설명', assigneeId: '담당자', requestedById: '요청자', priority: '우선순위', startDate: '시작일', dueDate: '마감일', dueTime: '마감 시각', status: '상태',
+  title: '제목', description: '설명', assigneeId: '담당자', requestedById: '요청자', priority: '우선순위', startDate: '시작일', dueDate: '마감일', dueTime: '마감 시각', calMinutes: '캘린더 블록 길이(분)', status: '상태',
   tags: '태그', projectId: '프로젝트', sectionId: '섹션', brandId: '브랜드', orgUnitId: '소속', collaborators: '협업자', approvalRequired: '검토 필요', recurrenceRule: '반복', dependsOn: '선행 업무',
   coAssignees: '공동 담당', coAssigneeIds: '공동 담당', completeRule: '완료 규칙', collabTeams: '함께하는 부서',
 };
