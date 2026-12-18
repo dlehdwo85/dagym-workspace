@@ -42,6 +42,8 @@ export const taskInput = z.object({
   approvalLineId: zUuid.nullable().optional(),
   /** S-6 예상 소요 시간(분) */
   estimateMinutes: z.number().int().min(0).max(100000).nullable().optional(),
+  /** 대표 12/18: 캘린더 블록 길이(분) — 블록 끝 = 마감 시각. 비우면 1시간 */
+  calMinutes: z.number().int().min(15).max(1440).nullable().optional(),
   /** 캘린더에 표시 (기본 켜짐) */
   showOnCalendar: z.boolean().optional(),
   sortOrder: z.number().optional(),
@@ -93,7 +95,7 @@ export const TASK_COLS = (sql: Sql, uid: string | null = null) => sql`
   t.assignee_id, t.start_date, t.due_date, to_char(t.due_time, 'HH24:MI') as due_time, t.tags, t.approval_required, t.review_required,
   t.review_requested_at, t.approved_at, t.approved_by, t.completed_at, t.recurrence_rule, t.recurrence_stopped,
   t.version, t.created_by, t.created_at, t.updated_at, t.sort_order, t.section_id, t.assignee_ack_at, t.task_type, t.photo_required, t.approval_line_id, t.review_of,
-  t.estimate_minutes, t.show_on_calendar, t.requested_by, rq.name as requested_by_name, t.batch_id, t.reminder_minutes, t.alarm, t.lead_id, t.sales_ref, t.assigned_by_rule,
+  t.estimate_minutes, t.cal_minutes, t.show_on_calendar, t.requested_by, rq.name as requested_by_name, t.batch_id, t.reminder_minutes, t.alarm, t.lead_id, t.sales_ref, t.assigned_by_rule,
   ${NEEDS_SCHEDULE_SQL(sql)} as needs_schedule,
   t.complete_rule, t.assignee_done_at is not null as assignee_done, t.share, ${coAssigneesCol(sql)},
   t.due_extend_count, (select json_build_object('id', x.id, 'from', to_char(x.from_date, 'YYYY-MM-DD'), 'to', to_char(x.to_date, 'YYYY-MM-DD'), 'toTime', to_char(x.to_time, 'HH24:MI'), 'reason', x.reason, 'by', x.requested_by, 'byName', xu.name)
@@ -758,7 +760,7 @@ export async function updateTask(u: SessionUser, id: string, i: Partial<TaskInpu
     const fields: [keyof TaskInput, string][] = [
       ['title', 'title'], ['description', 'description'], ['projectId', 'project_id'], ['brandId', 'brand_id'],
       ['assigneeId', 'assignee_id'], ['priority', 'priority'], ['startDate', 'start_date'], ['dueDate', 'due_date'],
-      ['tags', 'tags'], ['approvalRequired', 'approval_required'], ['reviewRequired', 'review_required'], ['orgUnitId', 'org_unit_id'], ['sectionId', 'section_id'], ['sortOrder', 'sort_order'], ['taskType', 'task_type'], ['photoRequired', 'photo_required'], ['approvalLineId', 'approval_line_id'], ['estimateMinutes', 'estimate_minutes'], ['showOnCalendar', 'show_on_calendar'], ['requestedById', 'requested_by'], ['reminderMinutes', 'reminder_minutes'], ['alarm', 'alarm'], ['teamId', 'team_id'],
+      ['tags', 'tags'], ['calMinutes', 'cal_minutes'], ['approvalRequired', 'approval_required'], ['reviewRequired', 'review_required'], ['orgUnitId', 'org_unit_id'], ['sectionId', 'section_id'], ['sortOrder', 'sort_order'], ['taskType', 'task_type'], ['photoRequired', 'photo_required'], ['approvalLineId', 'approval_line_id'], ['estimateMinutes', 'estimate_minutes'], ['showOnCalendar', 'show_on_calendar'], ['requestedById', 'requested_by'], ['reminderMinutes', 'reminder_minutes'], ['alarm', 'alarm'], ['teamId', 'team_id'],
     ];
     for (const [k, col] of fields) {
       if (i[k] === undefined) continue;

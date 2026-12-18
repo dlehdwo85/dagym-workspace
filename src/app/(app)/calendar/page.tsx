@@ -385,10 +385,11 @@ function CalendarPage() {
       // V7 4번: 일정과 같은 모양 — 업무는 왼쪽 굵은 선(V14 37번, 동그라미 없음), 다른 사람 업무는 머리글자
       id: `task|${t.id}`, title: t.title,
       // V14 13번: 시간 있는 업무는 마감 직전 1시간 블록(한 칸 높이) — 얇게 찌그러지지 않게
-      start: t.due_time ? new Date(Math.max(new Date(`${t.due_date}T${t.due_time}:00+09:00`).getTime() - 60 * 60000, new Date(`${t.due_date}T00:00:00+09:00`).getTime())).toISOString() : t.due_date, // 자정 넘지 않게
+      // 대표 12/18: 블록 길이 = cal_minutes(위·아래 끝 끌어 바꿈), 비어 있으면 1시간
+      start: t.due_time ? new Date(Math.max(new Date(`${t.due_date}T${t.due_time}:00+09:00`).getTime() - (Number(t.cal_minutes) || 60) * 60000, new Date(`${t.due_date}T00:00:00+09:00`).getTime())).toISOString() : t.due_date, // 자정 넘지 않게
       end: t.due_time ? `${t.due_date}T${t.due_time}:00+09:00` : undefined, // 검수 11: 주석 안에 있던 end 를 살림
       allDay: !t.due_time, backgroundColor: isPersonalTask(t) ? calColors.personal : calColors.company, borderColor: t.status !== 'done' && t.due_date < seoulDate(new Date()) ? '#ef4444' : 'rgba(15,23,42,0.35)', // V14 37번: 왼쪽 굵은 선 = 업무
-      textColor: '#ffffff', classNames: ['task-item', ...(t.status === 'done' ? ['is-done'] : [])], extendedProps: { type: 'task', task: t, ...whoOf(t.assignee_id && t.assignee_id !== user.id && t.assignee_name ? t.assignee_id : null, t.assignee_name) }, durationEditable: false,
+      textColor: '#ffffff', classNames: ['task-item', ...(t.status === 'done' ? ['is-done'] : [])], extendedProps: { type: 'task', task: t, ...whoOf(t.assignee_id && t.assignee_id !== user.id && t.assignee_name ? t.assignee_id : null, t.assignee_name) }, durationEditable: !!t.due_time, // 대표 12/18: 앱에서 꾹 눌러 위·아래 손잡이로 시간 늘리기(시각 있는 업무만)
     })) : []),
   ], [events, tasks, hidden, showTasks, showDone, hol.data, who, JSON.stringify(calColors), agenda.data, teamSel, teamList.data]); // eslint-disable-line react-hooks/exhaustive-deps -- #270 팀 칩을 바꾸면 다시 거름
   // 날짜별 종일 항목(여러 날 종일 일정은 날마다) — 시간 격자의 '종일 n' 칩·목록 시트
@@ -424,16 +425,16 @@ function CalendarPage() {
     const p = info.event.extendedProps;
     if (p.type === 'holiday') { info.revert(); return; }
     if (p.type === 'task') {
-      // 대표 12/17 위 끝 손잡이: 업무 블록은 '마감 = 블록 끝'이라 위 끝(시작)만 끈 것은 바꿀 것이 없음 → 제자리
-      const sd = info.startDelta; if (sd && (sd.milliseconds || sd.days || sd.months || sd.years)) { info.revert(); return; }
+      // 대표 12/18: 위·아래 끝 끌기(eventResize, delta 없음) = 블록 길이(cal_minutes)·마감 시각 — 위 끝은 길이만, 아래 끝은 마감 시각과 길이
+      const resized = !('delta' in info);
       const t = p.task;
       const nd = seoulDate(info.event.start);
       try {
         const shift = Math.round((Date.parse(nd) - Date.parse(t.due_date)) / 86400000);
         // 블록 끝 = 마감 시각 (블록은 마감 1시간 전부터)
         const dueAt = info.event.end ?? new Date(info.event.start.getTime() + 60 * 60000);
-        await api(`/api/tasks/${t.id}`, { method: 'PATCH', body: { dueDate: info.event.allDay ? nd : seoulDate(dueAt), ...(!info.event.allDay ? { dueTime: seoulTime(dueAt) } : t.due_time ? { dueTime: null } : {}), ...(t.start_date ? { startDate: addDays(t.start_date, shift) } : {}), version: t.version } });
-        toast.ok('업무 마감을 옮겼습니다'); broadcastRefresh();
+        await api(`/api/tasks/${t.id}`, { method: 'PATCH', body: { dueDate: info.event.allDay ? nd : seoulDate(dueAt), ...(!info.event.allDay ? { dueTime: seoulTime(dueAt) } : t.due_time ? { dueTime: null } : {}), ...(t.start_date ? { startDate: addDays(t.start_date, shift) } : {}), ...(resized && !info.event.allDay && info.event.end ? { calMinutes: Math.min(1440, Math.max(15, Math.round((info.event.end.getTime() - info.event.start.getTime()) / 60000))) } : {}), version: t.version } });
+        toast.ok(resized ? '업무 시간을 바꿨습니다' : '업무 마감을 옮겼습니다'); broadcastRefresh();
       } catch (e: any) { toast.error(e.message); info.revert(); }
       load();
       return;
