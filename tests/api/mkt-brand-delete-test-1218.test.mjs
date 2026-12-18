@@ -10,6 +10,7 @@ before(async () => {
   await ctx.owner.ok('PUT', '/api/admin/spaces', { space: 'marketing', on: true });
   [B.test] = await sql`insert into mkt_brands (tenant, name, test_mode) values ('default', '[시험] 워크인', true) returning id`;
   [B.real] = await sql`insert into mkt_brands (tenant, name) values ('default', '워크인') returning id`;
+  await sql`insert into tenants (id, name) values ('t_del1218', '남의 회사') on conflict do nothing`; // mkt_brands.tenant 외래 키
   [B.otherTenant] = await sql`insert into mkt_brands (tenant, name, test_mode) values ('t_del1218', '[시험] 남의 브랜드', true) returning id`;
   await sql`insert into mkt_contents (tenant, title, brand_id, is_test) values ('default', '[시험] 시험 글', ${B.test.id}, true), ('default', '진짜 글', ${B.real.id}, false)`;
   await sql`insert into mkt_goals (tenant, brand_id, month) values ('default', ${B.test.id}, '2026-12'), ('default', ${B.real.id}, '2026-12')`;
