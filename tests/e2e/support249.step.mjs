@@ -24,7 +24,7 @@ export async function support249({ owner, ctx, sql, BASE, FAKE, SHOTS, tick }) {
     const v = ia.getByTestId('support-verdict');
     assert.equal(await v.innerText(), '규칙상 맞음 · AI 판단 전'); assert.equal(await v.getAttribute('data-pending'), '1');
     assert.match(await owner.getByTestId('support-auto-note').innerText(), /규칙상 맞음 · AI 판단 전 \d+건[\s\S]*\[AI 판단\]을 눌러야[\s\S]*새 공고 자동 판단이 꺼져 있습니다/);
-    assert.match(await ia.getByTestId('support-analyze').innerText(), /^AI 판단$/);
+    assert.match(await ia.getByTestId('support-analyze').textContent(), /^AI 판단$/); // 12/18: ⋯ 메뉴 안(접혀 있어 innerText 는 빈 글자)
     assert.equal(await owner.getByText('AI 확인 중', { exact: true }).count(), 0);
     // #784 빈칸 안내 — 1인 창조기업 공고가 상시근로자 수 빈칸 때문에 '확인 필요'
     assert.match(await owner.getByTestId('support-profile-blanks').innerText(), /^빈칸 \d+개\([^)]*상시근로자 수[^)]*\)를 채우면 \d+건 더 판단합니다/);
