@@ -428,12 +428,14 @@ function CalendarPage() {
       // 대표 12/18: 위·아래 끝 끌기(eventResize, delta 없음) = 블록 길이(cal_minutes)·마감 시각 — 위 끝은 길이만, 아래 끝은 마감 시각과 길이
       const resized = !('delta' in info);
       const t = p.task;
-      const nd = resized && info.event.end ? seoulDate(info.event.end) : seoulDate(info.event.start); // 끝 끌기는 마감일 기준(위 끝을 전날로 끌어도 시작일이 밀리지 않게 — GPT 검수 P1)
+      // 아래 끝을 자정(24:00)까지 끌면 그날 23:59 마감으로(다음 날 00:00 이 되지 않게 — GPT 검수 P1)
+      const endAt: Date | null = resized && info.event.end && info.event.end > info.event.start && seoulTime(info.event.end) === '00:00' ? new Date(info.event.end.getTime() - 60000) : info.event.end;
+      const nd = resized && endAt ? seoulDate(endAt) : seoulDate(info.event.start); // 끝 끌기는 마감일 기준(위 끝을 전날로 끌어도 시작일이 밀리지 않게 — GPT 검수 P1)
       try {
         const shift = Math.round((Date.parse(nd) - Date.parse(t.due_date)) / 86400000);
         // 블록 끝 = 마감 시각 (블록은 마감 1시간 전부터)
-        const dueAt = info.event.end ?? new Date(info.event.start.getTime() + 60 * 60000);
-        await api(`/api/tasks/${t.id}`, { method: 'PATCH', body: { dueDate: info.event.allDay ? nd : seoulDate(dueAt), ...(!info.event.allDay ? { dueTime: seoulTime(dueAt) } : t.due_time ? { dueTime: null } : {}), ...(t.start_date ? { startDate: addDays(t.start_date, shift) } : {}), ...(resized && !info.event.allDay && info.event.end ? { calMinutes: Math.min(1440, Math.max(15, Math.round((info.event.end.getTime() - Math.max(info.event.start.getTime(), new Date(`${seoulDate(info.event.end)}T00:00:00+09:00`).getTime())) / 60000))) } : {}), version: t.version } });
+        const dueAt = endAt ?? new Date(info.event.start.getTime() + 60 * 60000);
+        await api(`/api/tasks/${t.id}`, { method: 'PATCH', body: { dueDate: info.event.allDay ? nd : seoulDate(dueAt), ...(!info.event.allDay ? { dueTime: seoulTime(dueAt) } : t.due_time ? { dueTime: null } : {}), ...(t.start_date ? { startDate: addDays(t.start_date, shift) } : {}), ...(resized && !info.event.allDay && endAt ? { calMinutes: Math.min(1440, Math.max(15, Math.round((endAt.getTime() - Math.max(info.event.start.getTime(), new Date(`${seoulDate(endAt)}T00:00:00+09:00`).getTime())) / 60000))) } : {}), version: t.version } });
         toast.ok(resized ? '업무 시간을 바꿨습니다' : '업무 마감을 옮겼습니다'); broadcastRefresh();
       } catch (e: any) { toast.error(e.message); info.revert(); }
       load();
