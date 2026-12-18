@@ -677,8 +677,10 @@ describe('일정 × 업무 통합 (S-1~S-10)', () => {
     assert.equal(me.meetingMinutes, 180); assert.equal(me.capacity, 480); assert.equal(me.freeMinutes, 300);
     // 12/18 업무량 전원 '과부하' 원인: 남의 개인 일정(바쁨 가림 포함)이 내 바쁜 시간으로 더해지면 안 됨
     const mcal = (await ctx.managerA.client.ok('GET', '/api/calendars')).calendars.find((x) => x.type === 'personal').id;
-    await ctx.managerA.client.ok('POST', '/api/events', { calendarId: mcal, title: '관리자 개인 일정', start: at(d, '13:00'), end: at(d, '17:00') });
+    const mev = (await ctx.managerA.client.ok('POST', '/api/events', { calendarId: mcal, title: '관리자 개인 일정', start: at(d, '13:00'), end: at(d, '17:00') })).id;
     assert.equal((await ctx.staffA.client.ok('GET', `/api/availability?date=${d}`)).days[0].meetingMinutes, 180, '다른 사람 개인 일정은 세지 않음');
+    // 뒤 Google 동기화 시험이 managerA 개인 캘린더를 연결해 '5건 가져옴'을 세므로 남기지 않음(12/18 6 !== 5)
+    await ctx.managerA.client.ok('DELETE', `/api/events/${mev}`);
     assert.equal((await ctx.managerA.client.ok('GET', `/api/availability?userId=${ctx.staffA.id}&date=${d}`)).days[0].freeMinutes, 300);
     assert.equal((await ctx.staffB.client.get(`/api/availability?userId=${ctx.staffA.id}&date=${d}`)).status, 403);
   });
