@@ -81,10 +81,10 @@ function Hi({ text, q }: { text: string; q: string }) {
   return <>{parts}</>;
 }
 
-function TaskLink({ id, className, children }: { id: string; className?: string; children: React.ReactNode }) {
+function TaskLink({ id, className, children, touchToRow }: { id: string; className?: string; children: React.ReactNode; touchToRow?: boolean }) {
   const open = useContext(OpenTaskCtx);
   return (
-    <a href={`/tasks/${id}`} className={className} data-open-task={id} onPointerDown={(e) => { if (e.pointerType !== 'touch') e.stopPropagation(); }} /* 12/18: 제목이 줄 폭을 넓게 쓰게 된 뒤(#24) 휴대폰에서 제목을 꾹 누르면 선택 모드가 안 됐음 — 터치는 줄까지 올려 보냄(꾹 누른 뒤 클릭은 줄이 버림) */
+    <a href={`/tasks/${id}`} className={className} data-open-task={id} onPointerDown={(e) => { if (!(touchToRow && e.pointerType === 'touch')) e.stopPropagation(); }} /* 12/18: 목록 줄은 제목이 줄 폭을 넓게 쓰게 된 뒤(#24) 휴대폰에서 제목을 꾹 누르면 선택 모드가 안 됐음 — 목록 줄만 터치를 줄까지 올려 보냄(꾹 누른 뒤 클릭은 줄이 버림) · 보드 카드는 그대로(끌기로 상태가 바뀌지 않게) */
       onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); open(id); }}>{children}</a>
   );
 }
@@ -1536,7 +1536,7 @@ const ListRow = memo(function ListRow({ t, onPatch, onAck, handle, onMove, dragH
             <TypeIcon t={t} />
             {/* 대표(10/16): 제목은 한 줄 전체 폭·길면 … (두 줄은 목록이 길어져 눈이 피로) — 전체 제목은 줄을 눌러 상세에서 */}
             {/* 대표 12/18 '공동업무에 글자가 안보입니다': 깃발 뒤 긴 제목이 글자 폭 그대로 줄바꿈 판정을 받아 둘째 줄(높이 h-5 밖)로 밀려 안 보였음 → 제목 기본 폭을 칸의 72%로 잡아 깃발 옆 첫 줄에 남게 */}
-            <TaskLink id={t.id} className={cx('min-w-0 text-sm font-medium text-ink hover:text-accent-600 hover:underline max-lg:min-w-[min(100%_-_1.5rem,15rem)] max-lg:flex-[1_1_15rem] lg:min-w-[min(16rem,72%)] lg:flex-[1_1_min(16rem,72%)] min-[1600px]:min-w-[8rem]', sq ? 'line-clamp-2 whitespace-normal break-words' : 'truncate', t.status === 'done' && 'text-ink-3 line-through', myPartDone(t, user.id) && 'text-ink-3')}>{sq ? <Hi text={t.title} q={sq} /> : t.title}</TaskLink>
+            <TaskLink touchToRow id={t.id} className={cx('min-w-0 text-sm font-medium text-ink hover:text-accent-600 hover:underline max-lg:min-w-[min(100%_-_1.5rem,15rem)] max-lg:flex-[1_1_15rem] lg:min-w-[min(16rem,72%)] lg:flex-[1_1_min(16rem,72%)] min-[1600px]:min-w-[8rem]', sq ? 'line-clamp-2 whitespace-normal break-words' : 'truncate', t.status === 'done' && 'text-ink-3 line-through', myPartDone(t, user.id) && 'text-ink-3')}>{sq ? <Hi text={t.title} q={sq} /> : t.title}</TaskLink>
             <CarriedBadge t={t} />
             <RowMarks t={t} tight={!!(t.sales_ref?.bidInfo || t.sales_ref?.kind === 'bid')} />
             {/* 380차 #1017(대표 11/07 '입찰과 본사 그리고 요청, 웹사이트, 문의, 다짐 표기를 없애고 현설과 입찰 마감'): 출처 칩(입찰·리드) 뺌 — 상세에 있음 */}
