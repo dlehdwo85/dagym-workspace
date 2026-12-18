@@ -647,10 +647,11 @@ export function attKindSummary(files: { kind?: string; file_name?: string | null
 }
 export function FileKindIcon({ a, small }: { a: any; small?: boolean }) {
   const k = fileKind(a); const ext = fileExt(a);
+  // 12/18: 글자 12px 로 올린 뒤 'HWPX' 가 32px 칸을 넘쳐 큰 칸 폭 40px(높이 32px 그대로)
   // 330차: 큰 칸(32px)에는 아이콘 대신 확장자 글자(4자까지) — 한글(HWP)인지 PDF 인지 바로 보이게 · 작은 칸·링크·긴 확장자는 아이콘
   const text = !small && k.key !== 'link' && ext.length <= 4;
   return (
-    <span className={cx('flex shrink-0 items-center justify-center rounded-md', k.cls, small ? 'size-5' : 'size-8')} title={`${k.label} · ${ext}`} data-file-kind={k.key} data-ext={ext} aria-hidden>
+    <span className={cx('flex shrink-0 items-center justify-center rounded-md', k.cls, small ? 'size-5' : 'h-8 w-10')} title={`${k.label} · ${ext}`} data-file-kind={k.key} data-ext={ext} aria-hidden>
       {text ? <span className="text-[12px] font-extrabold leading-none tracking-tight">{ext}</span> : k.key === 'link' ? <Link2 className={small ? 'size-3' : 'size-4'} /> : k.key === 'img' ? <ImageIcon className={small ? 'size-3' : 'size-4'} /> : <FileText className={small ? 'size-3' : 'size-4'} />}
     </span>
   );

@@ -49,6 +49,9 @@ export async function moveIn186({ owner, ctx, sql, BASE, SHOTS }) {
   await owner.goto(`${BASE}/s/sales/sources#collectors`);
   const card = owner.locator('[data-testid="sales-collector"][data-slug="kapt_new_complexes"]');
   await card.waitFor();
+  // 12/18 정리: 원천 설명·서비스 번호는 접힌 '진단 정보' 안 — 펼친 뒤 읽음
+  const diag = card.getByTestId('sales-collector-diag');
+  if (await diag.count()) await diag.locator('summary').first().click();
   const text = await card.innerText();
   assert.match(text, /신규 공동주택 단지\(K-apt 단지 목록\)/);
   assert.match(text, /09:00·11:00·13:00·15:00/);

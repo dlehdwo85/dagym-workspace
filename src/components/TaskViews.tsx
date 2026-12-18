@@ -84,7 +84,7 @@ function Hi({ text, q }: { text: string; q: string }) {
 function TaskLink({ id, className, children }: { id: string; className?: string; children: React.ReactNode }) {
   const open = useContext(OpenTaskCtx);
   return (
-    <a href={`/tasks/${id}`} className={className} data-open-task={id} onPointerDown={(e) => e.stopPropagation()}
+    <a href={`/tasks/${id}`} className={className} data-open-task={id} onPointerDown={(e) => { if (e.pointerType !== 'touch') e.stopPropagation(); }} /* 12/18: 제목이 줄 폭을 넓게 쓰게 된 뒤(#24) 휴대폰에서 제목을 꾹 누르면 선택 모드가 안 됐음 — 터치는 줄까지 올려 보냄(꾹 누른 뒤 클릭은 줄이 버림) */
       onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); open(id); }}>{children}</a>
   );
 }
