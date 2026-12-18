@@ -243,6 +243,7 @@ export async function runTick(trigger: string, opt: { forceDigest?: boolean } = 
   await step('recurring', recurringTasks);
   await step('due', dueNotifications);
   await step('eventReminders', () => eventReminders());
+  await step('assignNudge', async () => (await import('./newAssigned')).assignNudgeJob(db())); // 대표 12/18: 배정받고 2시간 넘게 확인 전이면 한 번 더 알림
   await step('automations', async () => (await import('./automation')).dueSoonAutomations());
   await step('seriesTasks', async () => (await import('./eventtasks')).seriesTasksJob());
   await step('deadlineRisk', async () => (await import('./availability')).riskNotifyJob());
