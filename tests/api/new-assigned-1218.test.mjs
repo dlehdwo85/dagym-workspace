@@ -43,3 +43,26 @@ test('2시간 넘게 확인 전 → 한 번 더 알림(한 번만) · 확인했�
   const r = await na(a);
   assert.equal(r.items.filter((x) => x.id === t3.id).length, 1, '목록에는 업무 하나로');
 });
+
+test('여러 건이면 사람마다 1건으로 묶음 · 담당이 바뀐 업무는 옛 담당에게 안 감 · 다시 배정되면 그때부터 다시 셈', async () => {
+  const b = ctx.staffB;
+  const ts = [];
+  for (const n of [1, 2, 3]) ts.push(await ctx.owner.ok('POST', '/api/tasks', { title: `묶음 시험 ${n}`, assigneeId: b.id, approvalRequired: false }));
+  await sql`update notifications set created_at = now() - interval '3 hours' where type = 'task_assigned' and entity_id = any(${ts.map((t) => t.id)}::uuid[])`;
+  // 3번은 다른 사람에게 넘김(옛 담당 staffB 에게는 다시 알림 안 감)
+  const cur = await ctx.owner.ok('GET', `/api/tasks/${ts[2].id}`);
+  await ctx.owner.ok('PATCH', `/api/tasks/${ts[2].id}`, { assigneeId: ctx.managerA.id, version: (cur.task ?? cur).version });
+  await sql`update notifications set created_at = now() - interval '3 hours' where type = 'task_assigned' and entity_id = ${ts[2].id}`;
+  await tick();
+  const mine = await sql`select title, meta from notifications where user_id = ${b.id} and dedupe_key like 'assign-nudge:%'`;
+  assert.equal(mine.length, 1, '한 사람에게 1건');
+  assert.equal(mine[0].title, '확인 전 업무 2건');
+  assert.deepEqual([...mine[0].meta.taskIds].sort(), [ts[0].id, ts[1].id].sort(), '넘긴 업무는 빠짐');
+  // 1번을 다른 사람에게 넘겼다가 방금 다시 staffB 에게 → 2시간 전이므로 아직 다시 알림 없음
+  const c1 = await ctx.owner.ok('GET', `/api/tasks/${ts[0].id}`);
+  await ctx.owner.ok('PATCH', `/api/tasks/${ts[0].id}`, { assigneeId: ctx.managerA.id, version: (c1.task ?? c1).version });
+  const c2 = await ctx.owner.ok('GET', `/api/tasks/${ts[0].id}`);
+  await ctx.owner.ok('PATCH', `/api/tasks/${ts[0].id}`, { assigneeId: b.id, version: (c2.task ?? c2).version });
+  await tick();
+  assert.equal((await sql`select count(*)::int n from notifications where user_id = ${b.id} and dedupe_key like 'assign-nudge:%'`)[0].n, 1, '방금 다시 배정된 업무는 2시간 뒤에');
+});
