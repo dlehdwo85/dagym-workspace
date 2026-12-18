@@ -429,7 +429,7 @@ function CalendarPage() {
       const resized = !('delta' in info);
       const t = p.task;
       // 아래 끝을 자정(24:00)까지 끌면 그날 23:59 마감으로(다음 날 00:00 이 되지 않게 — GPT 검수 P1)
-      const endAt: Date | null = resized && info.event.end && info.event.end > info.event.start && seoulTime(info.event.end) === '00:00' ? new Date(info.event.end.getTime() - 60000) : info.event.end;
+      const endAt: Date | null = resized && info.event.end && info.event.end > info.event.start && ['00:00', '24:00'].includes(seoulTime(info.event.end)) ? new Date(info.event.end.getTime() - 60000) : info.event.end;
       const nd = resized && endAt ? seoulDate(endAt) : seoulDate(info.event.start); // 끝 끌기는 마감일 기준(위 끝을 전날로 끌어도 시작일이 밀리지 않게 — GPT 검수 P1)
       try {
         const shift = Math.round((Date.parse(nd) - Date.parse(t.due_date)) / 86400000);
