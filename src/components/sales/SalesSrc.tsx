@@ -1304,7 +1304,7 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
     { key: 'amt', head: <span className="block text-right">예산</span>, cls: 'w-32 text-right tabular-nums', wide: true, cell: (n) => man(n.amount) ?? <span className="text-ink-3">공고문 확인</span> },
     { key: 'st', head: '상태', cls: 'w-24', wide: true, cell: (n) => { const [l, t] = bidWork(n); return <StateChip label={l} tone={t} />; } },
   ];
-  const table = (xs: any[], foot?: React.ReactNode) => <Table rows={xs} cols={cols} rowKey={(n) => String(n.id)} active={open ? String(open.id) : null} onRow={setOpen} sel={canWrite ? sel : undefined} onSel={canWrite ? setSel : undefined} canSel={canPick} rowTestId="sales-bid" rowLabel={(n) => String(n.title ?? '공고')}
+  const table = (xs: any[], foot?: React.ReactNode) => <Table rows={xs} cols={cols} rowKey={(n) => String(n.id)} active={open ? String(open.id) : null} onRow={setOpen} sel={canWrite ? sel : undefined} onSel={canWrite ? setSel : undefined} canSel={canPick} noSel={(n) => n.workBid ? '업무 있음' : n.workLeadId ? '진행 중' : null} rowTestId="sales-bid" rowLabel={(n) => String(n.title ?? '공고')}
     rowAttrs={(n) => { const red = /^(hot|red)$/.test(bidDue(n).tone) || (briefDue(n)?.dd ?? 9) <= 3; return { 'data-urgent': red ? '1' : undefined, 'data-prep': !red && bidDue(n).chip.endsWith('준비 시작') ? '1' : undefined }; }}
     rowStripe={(n) => (/^(hot|red)$/.test(bidDue(n).tone) || (briefDue(n)?.dd ?? 9) <= 3 ? 'red' : bidDue(n).chip.endsWith('준비 시작') ? 'amber' : null)} empty={tab === 'skip' ? '취소한 공고가 없습니다' : '조건에 맞는 공고가 없습니다'} foot={foot} />;
   const rowCard = (n: any) => <li key={n.id} className="relative">{canPick(n) && <input type="checkbox" className="absolute right-3 top-3 z-10 size-4" checked={sel.includes(n.id)} disabled={!sel.includes(n.id) && sel.length >= MAX_SEL} onChange={(e) => setSel((v) => e.target.checked ? (v.length >= MAX_SEL ? v : [...v, n.id]) : v.filter((x) => x !== n.id))} aria-label={`${n.title} 선택`} data-testid="bid-select" />}<BidCard n={n} onOpen={() => setOpen(n)} onChange={reload} canWrite={canWrite} /></li>;
@@ -1590,7 +1590,7 @@ export function Hub({ initialSub }: { initialTab?: string; initialDay?: string; 
       {tab === 'facilities' && !box && <ResearchBar onDone={reload} />}
       <Split title="자세히" onClose={closeDetail}
         list={!data ? <Skeleton rows={8} /> : <Table rows={pg.slice} cols={cols} rowKey={(r) => String(r.id)} active={cur ? String(cur.id) : null} onRow={(r) => setDetail({ tab, r })}
-          sel={canWrite && !box ? sel : undefined} onSel={canWrite && !box ? setSel : undefined} canSel={canPick} rowTestId="sales-hub-item" rowLabel={(r) => String(r.name ?? '')}
+          sel={canWrite && !box ? sel : undefined} onSel={canWrite && !box ? setSel : undefined} canSel={canPick} noSel={(r: any) => (r.work?.status === '진행영업 전환' || r.work?.leadId || r.leadId ? '진행 중' : null)} rowTestId="sales-hub-item" rowLabel={(r) => String(r.name ?? '')}
           empty={box === 'archive' ? '보관함이 비어 있습니다 — 대상 아님·완료로 넘긴 건이 여기에 모입니다' : '조건에 맞는 것이 없습니다'}
           foot={<><span data-testid="hub-count">조건에 맞는 {(data.total ?? items.length).toLocaleString('ko-KR')}건{(data.total ?? 0) > items.length ? `(앞 ${items.length}건까지)` : ''} · 한 쪽에 30건</span>
             {asOf && <span className="cursor-help underline decoration-dotted underline-offset-2" title={`자료 기준일 · ${asOf}`} data-testid="hub-source-asof">자료 기준일</span>}
