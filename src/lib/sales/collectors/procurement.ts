@@ -72,7 +72,8 @@ export function sideService(title: string | null | undefined): string | null {
     const after = ops.index + ops[0].length;
     if (m.index >= after && /및|포함/.test(t.slice(after, m.index))) return null; // 시설 운영 뒤에 딸린 부대 용역('… 관리위탁 및 셔틀버스 운행')
     const before = t.slice(0, ops.index).trim().split(/\s+/).pop() ?? '';
-    if (before === '및' && m.index < ops.index) return null; // 부대 일과 시설 운영을 함께 맡김('헬스장 청소 및 위탁운영 사업자') — 시설 운영
+    // Codex PR #45 지적: 셔틀·매점·세탁 같은 별도 사업의 운영('셔틀버스 임차 및 운영 용역')은 아님 — 시설 관리 일(청소·경비·소방·승강기…)과 함께 맡기는 시설 운영만
+    if (before === '및' && m.index < ops.index && !/셔틀|버스|차량|운송|운행|세탁|매점|자판기|용품|판매점|전기\s*차|충전/.test(m[0])) return null; // 부대 일과 시설 운영을 함께 맡김('헬스장 청소 및 위탁운영 사업자') — 시설 운영
     if (before && !SIDE_SVC.test(before) && !/^\d|년$|층$|내$|^(?:및|운행|운송|임차|용역|처리|사업|업체|관리|운영)$/.test(before)) return null; // 맡기는 대상이 시설('헬스장 위탁운영')
   }
   return m[0].replace(/\s+/g, ' ');

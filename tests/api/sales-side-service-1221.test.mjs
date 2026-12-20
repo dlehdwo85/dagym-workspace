@@ -80,3 +80,8 @@ test('본문 속 낱말의 일부 "요가"(필요가·개요가)는 요가 시�
   assert.equal(P.matchFit('OO아파트 위탁 관리 용역', null, '관리 인력이 필요가 있음 사업개요가 다음과 같음', '공동주택').fit, null);
   assert.equal(P.matchFit('OO아파트 주민공동시설 위탁운영', null, '요가실 운영', '공동주택').fit, '다짐');
 });
+
+test('Codex PR #45 지적: 별도 부대 사업의 운영(셔틀버스 임차 및 운영)은 시설 운영 아님 — 청소 및 위탁운영은 그대로', () => {
+  for (const t of ['체육센터 셔틀버스 임차 및 운영 용역', '스포츠센터 매점 임대 및 운영 사업자 모집']) assert.equal(P.matchFit(t).fit, null, t);
+  assert.equal(P.matchFit('헬스장 청소 및 위탁운영 사업자 선정').fit, '다짐');
+});
