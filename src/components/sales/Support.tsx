@@ -174,12 +174,12 @@ export function Support() {
   if (error && !data) return <ErrorBox error={error} retry={reload} />;
   const noKeys = data && !data.keys.bizinfo && !data.keys.datago;
   return (
-    <div className="mx-auto max-w-5xl space-y-3" data-testid="sales-support">
+    <div className="max-w-5xl space-y-3" data-testid="sales-support">
       <AssignDialog open={!!ask} onClose={() => setAsk(null)} title={ask?.status === 'interest' ? '관심 — 담당 고르기' : '신청 준비 — 담당 고르기'} space="sales" kind="support" busy={!!busy}
         note={ask ? <>‘{ask.it.title.slice(0, 60)}’ 업무를 고른 사람에게 만듭니다(처음 고른 사람이 담당). 회색은 영업 공간 권한이 없는 사람입니다.</> : null}
         okLabel={ask?.status === 'interest' ? '관심으로 두기' : '신청 준비 만들기'} onOk={(ids) => { if (ask) void doAct(ask.it, ask.status, ids[0] ?? null); }} />
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-bold" style={{ color: C }}>지원사업</h1>
+        <h2 className="text-base font-bold text-ink">지원사업</h2>{/* 대표 12/21: 제목은 위 영업기회 찾기 머리 — 여기는 탭 안 소제목 */}
         <span className="text-xs text-ink-2">정부·지자체 지원사업 공고를 우리 회사 기준으로 걸러 봅니다</span>
         <span className="ml-auto flex flex-wrap gap-1.5">
           <DebouncedInput className={cx(inputCls, 'h-8 w-40 py-1 text-sm')} value={q} onValue={setQ} placeholder="찾기" aria-label="공고 찾기" data-testid="support-search" />

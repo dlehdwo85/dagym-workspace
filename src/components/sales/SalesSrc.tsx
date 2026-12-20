@@ -10,12 +10,13 @@ import Link from 'next/link';
 import { StatStrip } from '@/components/StatStrip';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, CalendarDays, Circle, CircleCheck, ClipboardList, Copy, Download, ExternalLink, FileText, Handshake, MessageCircle, MessageSquare, Paperclip, Phone, RefreshCw, X, type LucideIcon } from 'lucide-react';
-import { ActionBar, BizDot, DL, FilterRow, MAX_SEL, NAVY, PageHead, Pager, QuickStats, Seg, Sel, Split, StateChip, Table, UTabs, man, selCls, usePaged, useWide, type Col, type Stat, type TabItem } from '@/components/sales/HubKit';
+import { ActionBar, BizDot, DL, FilterRow, MAX_SEL, NAVY, PageHead, Pager, QuickStats, Seg, Sel, Split, StateChip, Table, man, selCls, usePaged, useWide, type Col, type Stat } from '@/components/sales/HubKit';
 import type { SearchHint } from '@/lib/sales/sourceLink';
 import { mdhm } from '@/lib/sales/bidTerms';
 import { AI_ITEMS_NOTE, ELIG_FAIL, ELIG_MISS, PRE_DUE_NOTE, VISION_NOTE } from '@/lib/sales/eligibilityText';
 import { api, useApi } from '@/components/client';
 import { useSalesTerms, useSession, useTerms } from '@/components/session';
+import { HubHead } from '@/components/sales/HubNav';
 import { Prospects } from '@/components/sales/Prospects';
 import { CollectorAlerts } from '@/components/sales/Collectors';
 import { SalesSetupWizard } from '@/components/sales/SetupWizard';
@@ -1521,20 +1522,8 @@ export function Hub({ initialSub }: { initialTab?: string; initialDay?: string; 
   useEffect(() => { if (!reopen.current || !data?.items) return; const r = data.items.find((x: any) => String(x.id) === reopen.current); reopen.current = null; if (r) setDetail({ tab, r }); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   const items: any[] = data?.items ?? [];
   const pg = usePaged(items, [tab, s, day, box, sort, region, hh, period, st, my]);
-  const tabItems: TabItem[] = [
-    ...(keys.includes('bids') ? [{ key: 'bids', label: '입찰', testId: 'sales-hub-bids' }] : []),
-    ...(facKey ? [{ key: facKey, label: T.infoTab, testId: 'sales-hub-fac' }] : []),
-    ...(keys.includes('vendors') ? [{ key: 'vendors', label: T.vendorsTab, testId: 'sales-hub-vendors' }] : []),
-    ...(keys.includes('contracts') ? [{ key: 'contracts', label: '재입찰 예정', testId: 'sales-hub-contracts' }] : []),
-    { key: 'support', label: '지원사업', href: '/s/sales/support', testId: 'sales-hub-support' }, // #647: 수집 종류 설정과 무관하게 항상
-  ];
   const tabVal = tab === 'buildings' && facKey ? facKey : tab;
-  const more = [['all', '전체 검색'], ...(keys.includes('prospects') ? [['prospects', '공공데이터']] : []), ...(keys.includes('regions') ? [['regions', '지역별']] : [])] as [string, string][];
-  const head = (<>
-    <PageHead title="영업기회 찾기" sub="관심 사업에 맞는 입찰·시설·모집 공고를 한곳에서 봅니다" action={<Link href="/s/sales/sources" className="inline-flex h-9 shrink-0 items-center rounded-input border border-line bg-white px-3 text-[13px] font-medium text-ink hover:bg-slate-50" data-testid="hub-prefs">관심 조건 바꾸기</Link>} />
-    <UTabs testId="sales-hub-tabs" items={tabItems} value={tabVal} onChange={(k) => { setDetail(null); setIdParam(null); setTab(k); }}
-      tail={more.length ? <>{more.map(([k, l]) => <button key={k} type="button" onClick={() => { setDetail(null); setTab(k); }} aria-pressed={tab === k} className={cx('text-[13px]', tab === k ? 'font-semibold text-ink underline underline-offset-4' : 'text-ink-3 hover:text-ink')} data-testid={`sales-hub-${k}`}>{l}</button>)}</> : null} />
-  </>);
+  const head = <HubHead tab={tabVal} onTab={(k) => { setDetail(null); setIdParam(null); setTab(k); }} />; // 대표 12/21: 지원사업 화면과 같은 머리(HubNav)
   if (sub) return (
     <div className="space-y-4" data-testid="sales-hub">{head}
       {tab === 'bids' ? <Bids embedded initialTab={['today', 'soon', 'open', 'working', 'all'].includes(initialSub ?? '') ? initialSub : undefined} />
