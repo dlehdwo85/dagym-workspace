@@ -47,3 +47,11 @@ test('온비드 체육시설 힌트(fit_hint)는 지금 규칙이 다짐을 뺀 
   assert.deepEqual([by.S2.related, by.S2.fit_business], [false, null]);
   assert.deepEqual([by.S3.related, by.S3.fit_business], [true, '다짐']);
 });
+
+test('Codex PR #40 지적: 공공 시설 운영 맡김(관리위탁·수탁기관 모집) 뒤에 딸린 셔틀버스는 시설 운영 — 그대로 다짐', () => {
+  for (const t of ['OO체육공원 관리위탁 및 셔틀버스 운행', 'OO국민체육센터 수탁기관 모집 및 셔틀버스 운행']) {
+    assert.equal(P.sideService(t), null, t);
+    assert.equal(P.matchFit(t).fit, '다짐', t);
+  }
+  assert.equal(P.sideService('OO체육센터 셔틀버스 운행 관리위탁'), '셔틀', '맡기는 대상이 셔틀 운행이면 부대 용역');
+});

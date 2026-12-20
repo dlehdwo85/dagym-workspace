@@ -82,8 +82,12 @@ export async function bidAiTick(o: { deadline?: number; max?: number; today?: st
     const basis: CompanyBasis = await companyBasis(tenant, sql);
     const prevRows = await sql<Row[]>`select * from sales_notice_ai where tenant = ${tenant} and notice_id = any(${cand.map((c) => c.id)}::text[])`;
     const prevOf = new Map(prevRows.map((r) => [String(r.notice_id), { sig: r.sig, at: new Date(r.at).toISOString(), related: r.related, biz: r.biz, reason: r.reason, tries: r.tries, ...(r.skip ? { skip: r.skip } : {}), ...(r.error ? { error: r.error } : {}) } as PreAi]));
+    // 같은 공고(원천 종류 + 원천 번호)의 여러 줄(원본 복사·수집기 줄)은 한 번만 부르고 결과는 모든 줄에(Codex PR #41 지적 — 판정 안 된 다른 줄로 목록·메일에 남지 않게)
+    const keyOf = (c: { id: string; row: Row }) => `${c.row.source_type}:${c.row.source_external_id ?? c.id}`;
+    const copies = new Map<string, string[]>(); for (const c of cand) { const k = keyOf(c); copies.set(k, [...(copies.get(k) ?? []), c.id]); }
     const seen = new Set<string>();
-    const todo = cand.filter((c) => { const k = `${c.row.source_type}:${c.row.source_external_id ?? c.id}`; if (seen.has(k)) return false; seen.add(k); return prespecAiDue(prevOf.get(c.id), bidAiSig(c.row, basis)); });
+    const todo = cand.filter((c) => { const k = keyOf(c); if (seen.has(k)) return false; seen.add(k);
+      const sig = bidAiSig(c.row, basis); return (copies.get(k) ?? [c.id]).some((id) => prespecAiDue(prevOf.get(id), sig)); });
     due += todo.length;
     for (const c of todo) {
       if (done >= max || !left || Date.now() > deadline) break;
@@ -91,8 +95,8 @@ export async function bidAiTick(o: { deadline?: number; max?: number; today?: st
         .catch((e) => { tried.push(`${tenant} ${String(c.row.source_external_id ?? c.id).slice(0, 24)} 오류(${String((e as Error)?.message ?? e).slice(0, 40)})`); return null; });
       done++; if (!a) continue;
       if (a.related !== null || a.error) left--;
-      await sql`insert into sales_notice_ai (tenant, notice_id, sig, related, biz, reason, model, usd, tries, skip, error, at)
-        values (${tenant}, ${c.id}, ${a.sig}, ${a.related}, ${a.biz ?? null}, ${a.reason ?? null}, ${a.model ?? null}, ${a.usd ?? null}, ${a.tries ?? 0}, ${a.skip ?? null}, ${a.error ?? null}, ${a.at})
+      for (const id of copies.get(keyOf(c)) ?? [c.id]) await sql`insert into sales_notice_ai (tenant, notice_id, sig, related, biz, reason, model, usd, tries, skip, error, at)
+        values (${tenant}, ${id}, ${a.sig}, ${a.related}, ${a.biz ?? null}, ${a.reason ?? null}, ${a.model ?? null}, ${a.usd ?? null}, ${a.tries ?? 0}, ${a.skip ?? null}, ${a.error ?? null}, ${a.at})
         on conflict (tenant, notice_id) do update set sig = excluded.sig, related = excluded.related, biz = excluded.biz, reason = excluded.reason, model = excluded.model, usd = excluded.usd,
           tries = excluded.tries, skip = excluded.skip, error = excluded.error, at = excluded.at`;
       if (a.related === true) related++; else if (a.related === false) unrelated++;

@@ -10,7 +10,7 @@ import { usdKrw } from './provider';
  * - 안전 상한만 둠(기본 월 20,000원, 플랫폼 운영 › AI·제작 도구에서 바꿈) — 닿으면 그 달은 멈추고 슈퍼관리자에게 알림(달마다 한 번)
  * - 사용량 화면에는 '자동 수집(회사 한도 밖)' 줄로 보임
  */
-export const SYSTEM_PURPOSES = ['sales_support_auto', 'sales_eligibility_items', 'sales_eligibility_vision', 'sales_prespec_ai'] as const;
+export const SYSTEM_PURPOSES = ['sales_support_auto', 'sales_eligibility_items', 'sales_eligibility_vision', 'sales_prespec_ai', 'sales_bid_ai'] as const;
 export const SYSTEM_LABEL = '자동 수집(회사 한도 밖)';
 const KEY = 'ai_system_cap';
 const DEFAULT_CAP_KRW = 20_000;
