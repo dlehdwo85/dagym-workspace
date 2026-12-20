@@ -42,10 +42,10 @@ describe('S1-4 공고 첨부 중계', () => {
     assert.equal((await get('/api/bids/file?u=notaurl', ctx.owner.cookie)).status, 400);
     assert.equal((await get(`/api/bids/file?u=${encodeURIComponent('http://www.g2b.go.kr/x.hwp')}`, ctx.owner.cookie)).status, 400, '공공 사이트도 https 만');
   });
-  test('허용 사이트 첨부는 octet-stream 으로 그대로, 이름(n) 유지·한글 이름 인코딩', async () => {
+  test('허용 사이트 첨부는 확장자 형식으로 그대로, 이름(n) 유지·한글 이름 인코딩', async () => {
     const r = await get(`/api/bids/file?u=${encodeURIComponent(fakeBase + '/ok.hwp')}&n=${encodeURIComponent('공고문 (최종).hwp')}`, ctx.owner.cookie);
     assert.equal(r.status, 200);
-    assert.equal(r.headers.get('content-type'), 'application/octet-stream');
+    assert.equal(r.headers.get('content-type'), 'application/x-hwp', '대표 12/21: 형식을 확장자로(예전 octet-stream 은 앱에서 .bin)');
     assert.match(r.headers.get('content-disposition'), /attachment;.*filename\*=UTF-8''%EA%B3%B5%EA%B3%A0%EB%AC%B8/);
     assert.equal(r.headers.get('cache-control'), 'private, no-store');
     assert.equal(await r.text(), 'HWP-CONTENT');
@@ -96,5 +96,24 @@ describe('S1-4 공고 첨부 중계', () => {
     assert.ok(!kapt.calls.some((c) => c.path === '/kapt/bid/bidFileDown.do'), '옛 주소는 K-apt 에 직접 부르지 않음');
     const gone = await get('/api/bids/kapt-file?bid=20261021092205298&seq=999', ctx.owner.cookie);
     assert.equal(gone.status, 502); const gh = await gone.text(); assert.match(gh, /첨부 목록에 없는 파일/); assert.match(gh, /K-apt 원문 열기/); assert.ok(gh.includes('/kapt/bid/bidDetail.do?bidNum=20261021092205298'));
+  });
+  test('대표 12/21 File.bin: 앱(WorkInApp)에서 열면 이름 붙은 주소로 한 번 넘기고, 그 주소에서 이름·형식 그대로 받음 · 웹 브라우저는 그대로', async () => {
+    const app = (path) => fetch(`${BASE}${path}`, { headers: { cookie: ctx.owner.cookie, 'user-agent': 'Mozilla/5.0 (Linux; Android 14; wv) WorkInApp' }, redirect: 'manual' });
+    const q = `u=${encodeURIComponent(fakeBase + '/ok.hwp')}&n=${encodeURIComponent('공고문 (최종).hwp')}`;
+    const r = await app(`/api/bids/file?${q}`);
+    assert.equal(r.status, 302);
+    const loc = r.headers.get('location');
+    assert.ok(loc.startsWith(`/api/bids/file/${encodeURIComponent('공고문 (최종).hwp')}?`), loc);
+    assert.ok(loc.includes(`u=${encodeURIComponent(fakeBase + '/ok.hwp')}`.replace(/%20/g, '+')) || loc.includes(encodeURIComponent(fakeBase + '/ok.hwp')), '원래 질의 그대로');
+    const r2 = await app(loc);
+    assert.equal(r2.status, 200, '같은 이름이면 다시 넘기지 않음');
+    assert.equal(r2.headers.get('content-type'), 'application/x-hwp');
+    assert.equal(await r2.text(), 'HWP-CONTENT');
+    const k = await app('/api/bids/kapt-file?bid=20261021092205298&seq=4329887');
+    assert.equal(k.status, 302); assert.match(decodeURIComponent(k.headers.get('location')), /^\/api\/bids\/kapt-file\/과업지시서\.pdf\?/);
+    const k2 = await app(k.headers.get('location'));
+    assert.equal(k2.status, 200); assert.equal(k2.headers.get('content-type'), 'application/pdf');
+    const web = await get(`/api/bids/file?${q}`, ctx.owner.cookie);
+    assert.equal(web.status, 200, '웹 브라우저는 넘기지 않음');
   });
 });

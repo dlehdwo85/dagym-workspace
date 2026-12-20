@@ -260,17 +260,34 @@ export function pageGuide(rawUrl: string, opt: { origin?: string | null; bid?: s
 }
 
 /** 허용 사이트의 첨부를 받아 그대로 흘려보낸다(Response). 웹페이지가 오면 안내 화면. 그 밖 실패는 HttpError */
-export async function relayFile(rawUrl: string, name?: string | null, opt: { fallback?: string | null; origin?: string | null; bid?: string | null } = {}): Promise<Response> {
+/** 대표 12/21 "핸드폰에서 공고 파일이 안 열립니다 — File.bin": 안드로이드 앱은 내려받을 때 기기 기본 이름 짐작(URLUtil.guessFileName)을 쓰는데,
+ *  이것이 `filename*=UTF-8''…`(한글 이름) 머리를 못 읽어 주소 끝 'file' + 형식 모름(octet-stream → .bin) = File.bin 이 됐다.
+ *  ① 형식(content-type)을 확장자로 정확히 보냄(pdf·hwp·xlsx …) ② 앱(WorkInApp)에서 연 첨부는 이름을 주소 끝에 붙인 주소(/api/bids/file/<이름>?…)로
+ *  한 번 넘겨 보냄 — 기기가 주소 끝에서 이름·확장자를 읽음. 앱을 다시 올리지 않아도 되는 서버 쪽 고침 */
+export const pathFileName = (n: string) => n.replace(/[?#%/\\]/g, '_');
+export type RelayPath = { base: '/api/bids/file' | '/api/bids/kapt-file'; name: string | null; app: boolean; query: string };
+export const relayPathOf = (req: { headers: Headers; nextUrl: URL }, base: RelayPath['base'], name?: string | null): RelayPath => {
+  let n = name ?? null; if (n) { try { n = decodeURIComponent(n); } catch { /* 이미 풀린 이름 */ } }
+  return { base, name: n, app: /WorkInApp/i.test(req.headers.get('user-agent') ?? ''), query: req.nextUrl.searchParams.toString() };
+};
+export const mimeOfName = (fname: string) => MIME[extOf(fname)] ?? 'application/octet-stream';
+export async function relayFile(rawUrl: string, name?: string | null, opt: { fallback?: string | null; origin?: string | null; bid?: string | null; path?: RelayPath } = {}): Promise<Response> {
   let o: Opened;
   try { o = await openFile(rawUrl, opt.bid); }
   catch (e) { if (e instanceof HttpError && PAGE_CODES.has(e.code)) return pageGuide(rawUrl, { ...opt, reason: e.message.replace(/ — .*$/, '') }); throw e; }
   if (o.page && !/^html?$/.test(extOf(name ?? ''))) { await o.body.cancel().catch(() => {}); return pageGuide(rawUrl, opt); }
+  const fname = fileNameOf({ given: name, header: o.r.headers.get('content-disposition'), hint: o.nameHint, url: o.u, head: o.head, fallback: opt.fallback });
+  // 앱: 주소 끝 이름이 실제 파일 이름과 다르면 이름 붙은 주소로 한 번 넘김(다음 요청은 이름이 같아 그대로 받음)
+  const pn = pathFileName(fname);
+  if (opt.path?.app && opt.path.name !== pn) {
+    await o.body.cancel().catch(() => {});
+    return new Response(null, { status: 302, headers: { location: `${opt.path.base}/${encodeURIComponent(pn)}${opt.path.query ? `?${opt.path.query}` : ''}`, 'cache-control': 'private, no-store' } });
+  }
   // 크기 상한: content-length 가 없거나 거짓이어도 30MB 에서 끊는다
   let total = 0;
   const limited = o.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(chunk, ctrl) { total += chunk.byteLength; if (total > MAX) { ctrl.error(new Error('too big')); return; } ctrl.enqueue(chunk); } }));
-  const fname = fileNameOf({ given: name, header: o.r.headers.get('content-disposition'), hint: o.nameHint, url: o.u, head: o.head, fallback: opt.fallback });
   return new Response(limited, { status: 200, headers: {
-    'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${encodeURIComponent(fname).replace(/%20/g, ' ').slice(0, 60)}"; filename*=UTF-8''${encodeURIComponent(fname)}`,
+    'content-type': mimeOfName(fname), 'content-disposition': `attachment; filename="${encodeURIComponent(fname).replace(/%20/g, ' ').slice(0, 60)}"; filename*=UTF-8''${encodeURIComponent(fname)}`,
     'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', ...(o.len ? { 'content-length': String(o.len) } : {}) } });
 }
 
