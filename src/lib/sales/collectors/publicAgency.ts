@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { db } from '../../db';
 import { dataGoKey } from '../collect';
 import { callDataGo, type DataGoStats } from './g2b';
-import { matchFit, onbidSale } from './procurement';
+import { matchFit, onbidSale, sideService } from './procurement';
 import { regionFromAddress } from './files';
 import { noticeLinks, upsertNotices } from './store';
 import { onbidDetailUrl } from '../sourceLink';
@@ -18,7 +18,7 @@ const pick = (it: any, ...keys: string[]) => { for (const k of keys) { const v =
 export const D2B_WORDS = ['체력단련', '헬스', '피트니스', '체육', '수영', '골프', '출입통제', '키오스크', '위탁운영'];
 /** 온비드 공고명 검색어(onbidPbancNm) — 21라인에만 있던 '진영스포츠센터 내 용품점 및 자판기 사용·수익허가(3차)'는 '스포츠'로 잡힘 */
 export const ONBID_WORDS = ['스포츠', '체육', '헬스', '수영장', '골프', '커뮤니티', '카페'];
-/** 온비드 체육시설 임대·사용수익허가는 제외 낱말(자판기·매점)이 섞여도 다짐 대상으로 */
+/** 온비드 체육시설 임대·사용수익허가는 다짐 힌트 — 대표 12/21: 매점·자판기·용품점·전기차 충전 같은 시설 부대 용역은 뺌(sideService) */
 const SPORTS = /스포츠|체육|헬스|피트니스|휘트니스|수영장|골프|운동시설|체력단련/;
 const ymd8 = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(d).replace(/-/g, '');
 const ymdDash = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(d);
@@ -67,7 +67,8 @@ const onbidIds = (it: any) => {
 const ONBID_ATT_KEYS = ['atchFileUrl', 'attachFileUrl', 'fileUrl', 'pbancFileUrl']; // 첨부 주소 칸 후보(응답 칸 이름은 운영에서 확인 — 수집 결과 원천 줄에 있음/없음을 남김)
 export function onbidPayload(it: any): Record<string, unknown> | null {
   const no = pick(it, 'onbidPbancNo', 'pbancMngNo', 'pbctNo'), title = pick(it, 'onbidPbancNm'); if (!no || !title) return null;
-  const sports = title.match(SPORTS)?.[0]; const dsps = pick(it, 'dspsMthodNm');
+  // 대표 12/21: 체육시설 안 매점·자판기·용품점·전기차 충전 같은 부대 용역 임대는 다짐 힌트를 주지 않음(시설 운영이 아님)
+  const sports = sideService(title) ? undefined : title.match(SPORTS)?.[0]; const dsps = pick(it, 'dspsMthodNm');
   if (pick(it, 'dspsMthodCd') === '0001' || onbidSale({ source_type: 'onbid_lease', bid_category: dsps, title })) return null; // #537 후속2: 매각(재산 팔기)은 영업 대상 아님 — 임대·사용허가만
   const ids = onbidIds(it); const att = pick(it, ...ONBID_ATT_KEYS);
   // #261(로컬 12/09): 온비드공고번호(onbidPbancNo, 숫자 내부 번호) + 공매번호(pbctNo)로 공고 상세 바로가기(쿠키 없이 열림). 화면의 '공고번호'(202612-44147-00)는 공고관리번호(pbancMngNo)
