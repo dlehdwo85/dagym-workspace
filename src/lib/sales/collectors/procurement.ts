@@ -63,10 +63,13 @@ const SIDE_FAC = /스포츠|체육|헬스|피트니스|휘트니스|수영장|�
 /** 제목이 시설 부대 용역이면 그 낱말(없거나 시설 운영에 딸린 것이면 null) */
 export function sideService(title: string | null | undefined): string | null {
   const t = String(title ?? ''); const m = t.match(SIDE_SVC); if (!m) return null;
-  const ops = t.match(DIRECT_OPS);
-  if (ops && ops.index != null) {
+  // Codex PR #40 지적: 공공 시설 운영 맡김('관리위탁'·'수탁기관 모집'·'운영자 모집' — PUB_OPS)도 시설 운영으로 봄
+  const ops = t.match(DIRECT_OPS) ?? t.match(PUB_OPS);
+  if (ops && ops.index != null && m.index != null) {
+    const after = ops.index + ops[0].length;
+    if (m.index >= after && /및|포함/.test(t.slice(after, m.index))) return null; // 시설 운영 뒤에 딸린 부대 용역('… 관리위탁 및 셔틀버스 운행')
     const before = t.slice(0, ops.index).trim().split(/\s+/).pop() ?? '';
-    if (before && !SIDE_SVC.test(before) && !/^\d|년$|층$|내$/.test(before)) return null; // 맡기는 대상이 시설('헬스장 위탁운영')
+    if (before && !SIDE_SVC.test(before) && !/^\d|년$|층$|내$|^(?:운행|운송|임차|용역|처리|사업|업체|관리|운영)$/.test(before)) return null; // 맡기는 대상이 시설('헬스장 위탁운영')
   }
   return m[0].replace(/\s+/g, ' ');
 }
