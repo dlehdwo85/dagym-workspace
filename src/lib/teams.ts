@@ -4,13 +4,13 @@ import { badRequest, forbidden, notFound } from './errors';
 import { audit } from './log';
 import { requireMenu } from './menuPerms';
 import { todaySeoul } from './time';
-import { GENERIC_ORG, KIND_LABEL, LEAD_TITLE, ORG_KINDS, ORG_SHAPES, PARENT_KINDS, canParent, eulReul, topAllowed, type OrgKind, type OrgShapeKey } from './orgKinds';
+import { GENERIC_ORG, KIND_LABEL, ORG_KINDS, ORG_SHAPES, PARENT_KINDS, canParent, eulReul, topAllowed, type OrgKind, type OrgShapeKey } from './orgKinds';
 import { applyShape } from './termsServer';
 import type { SessionUser } from './types';
 
 /**
  * V14 8번 팀: 조직 구성(org_units — 본사·지점·현장, 데이터 접근 범위)과 별개인 업무 묶음(마케팅팀·운영팀…).
- * 한 사람이 여러 팀, 팀장 1명 이상. 팀을 만들면 팀 대화방이 자동으로 생기고 팀원이 바뀌면 대화방 멤버도 맞춘다.
+ * 한 사람이 여러 팀, 팀장은 선택(대표 12/20: 장 없이도 저장). 팀을 만들면 팀 대화방이 자동으로 생기고 팀원이 바뀌면 대화방 멤버도 맞춘다.
  * 팀 관리 = 메뉴 권한 "사용자 관리"(조회/편집). 팀 업무 열람·편집 = "팀 업무"·"다른 팀 업무 보기"(access.ts).
  */
 import { tenantOf } from './types';
@@ -49,7 +49,7 @@ export async function listTeams(u: SessionUser) {
 export const teamInput = z.object({
   name: z.string().trim().min(1).max(40),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#0F766E'),
-  /** 구성원(장 1명). 비우면 '장 없음'으로 남는다(조직도 틀을 먼저 만들고 사람은 나중에) */
+  /** 구성원(장은 선택). 장을 정하지 않으면 '장 없음'으로 남는다(대표 12/20) */
   members: z.array(z.object({ userId: z.string().uuid(), lead: z.boolean().default(false) })).max(200),
   /** 위 단위. 종류마다 올 수 있는 위 단위가 정해져 있다(orgKinds PARENT_KINDS) */
   parentId: z.string().uuid().nullable().optional(),
@@ -94,8 +94,7 @@ async function checkPlacement(sql: Sql, u: SessionUser, teamId: string | null, p
   }
 }
 async function syncMembers(sql: Sql, u: SessionUser, teamId: string, members: z.infer<typeof teamInput>['members'], kind: OrgKind) {
-  // #681: 구성원이 있으면 장 1명은 정한다(비워 두면 '장 없음' — 조직도 틀만 먼저 만들 때)
-  if (members.length && !members.some((m) => m.lead)) throw badRequest(`${LEAD_TITLE[kind]}${eulReul(LEAD_TITLE[kind])} 1명 정하세요`);
+  // #681 → 대표 12/20: 장은 선택 — 구성원이 있어도 장 없이 저장된다('장 없음' 표시)
   const ids = [...new Set(members.map((m) => m.userId))];
   const ok = ids.length ? await sql<{ id: string }[]>`select id from users where id = any(${ids}::uuid[]) and status = 'active' and tenant = ${tenantOf(u)}` : [];
   if (ok.length !== ids.length) throw badRequest('넣을 수 없는 사람이 있습니다');
