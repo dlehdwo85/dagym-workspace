@@ -85,3 +85,8 @@ test('Codex PR #45 지적: 별도 부대 사업의 운영(셔틀버스 임차 �
   for (const t of ['체육센터 셔틀버스 임차 및 운영 용역', '스포츠센터 매점 임대 및 운영 사업자 모집']) assert.equal(P.matchFit(t).fit, null, t);
   assert.equal(P.matchFit('헬스장 청소 및 위탁운영 사업자 선정').fit, '다짐');
 });
+
+test('운영 확인(12/21 05시)에서 나온 공고: 의무실·구급차 위탁운영은 시설 운영 아님', () => {
+  const f = P.matchFit('2027년 창원레포츠파크 선수동 의무실 및 구급차 위탁운영');
+  assert.equal(f.fit, null); assert.ok(f.dropped?.some((x) => x.business === '다짐'));
+});
