@@ -216,9 +216,12 @@ export async function buildDigest(tenant: string, day = kstDay()) {
     or row->>'result_at' >= ${from} or row->>'result_filled_at' >= ${from} or src_id = any(${[...sentIds]}::text[]) or row->>'source_external_id' = any(${[...sentNos]}::text[])) limit 5000`;
   const skipped: Record<string, number> = {}; const skip = (why: string) => { skipped[why] = (skipped[why] ?? 0) + 1; };
   const notTarget = await notTargets(tenant);
+  // 대표 12/21: 이 회사 기준 AI 가 '관련 없음'으로 본 본공고는 메일에서 뺌(결과가 없으면 그대로)
+  const aiNo = await (await import('./bidAi')).bidAiUnrelated(tenant, sql);
   const cands: Cand[] = [];
   for (const { src_id, row } of rows) {
     const r = base ? row : plainNotice(row);
+    if (aiNo.has(String(r.id ?? src_id))) { skip('AI 판단 관련 없음'); continue; }
     const slug = SLUG_OF[String(r.source_type)] ?? ''; if (slug && off.has(slug)) continue;
     if (!base && r.source_type === 'vendor_recruit') continue; // 협력사 모집 감시(건설사 공지)는 기본 회사 원천
     const seen = at(r.first_seen_at); const upd = at(r.updated_at);
@@ -262,6 +265,7 @@ export async function buildDigest(tenant: string, day = kstDay()) {
   const soonCands: Cand[] = [];
   for (const { src_id, row } of soonRows) {
     const r = base ? row : plainNotice(row);
+    if (aiNo.has(String(r.id ?? src_id))) continue; // 대표 12/21 AI 판단 관련 없음
     const slug = SLUG_OF[String(r.source_type)] ?? ''; if (slug && off.has(slug)) continue;
     if (todayKeys.has(nk(r, String(r.id ?? src_id))) || notTarget(String(r.id ?? src_id), r)) continue;
     const seen = at(r.first_seen_at); if (seen != null && seen >= sinceMs) continue;
