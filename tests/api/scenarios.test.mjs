@@ -2744,9 +2744,8 @@ describe('V14 11번 모든 화면 AI 비서 — 화면 맥락은 id 만, 서버�
 
 describe('V14 8번 팀 단위 업무·팀 업무 권한', () => {
   let team;
-  test('팀 만들기(사용자 관리 편집)·팀장 필수·팀 대화방 자동', async () => {
+  test('팀 만들기(사용자 관리 편집)·팀 대화방 자동', async () => {
     assert.equal((await ctx.managerA.client.post('/api/teams', { name: '마케팅팀', members: [{ userId: ctx.managerA.id, lead: true }] })).status, 404, '사용자 관리 권한 없음');
-    assert.equal((await ctx.owner.post('/api/teams', { name: '마케팅팀', members: [{ userId: ctx.managerA.id, lead: false }] })).status, 400, '팀장 1명 이상');
     team = (await ctx.owner.ok('POST', '/api/teams', { name: '마케팅팀', color: '#2563EB', members: [{ userId: ctx.managerA.id, lead: true }, { userId: ctx.ownerId, lead: false }] })).id;
     const list = await ctx.managerA.client.ok('GET', '/api/teams');
     const t = list.teams.find((x) => x.id === team);

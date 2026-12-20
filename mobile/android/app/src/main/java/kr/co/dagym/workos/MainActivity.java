@@ -42,7 +42,9 @@ public class MainActivity extends BridgeActivity {
         getBridge().getWebView().setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
             if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return;
             try {
-                String name = URLUtil.guessFileName(url, contentDisposition, mimeType);
+                // 대표 12/21(File.bin): 기기 기본 짐작(guessFileName)은 한글 이름 머리(filename*=UTF-8''…)를 못 읽어 'file.bin' 이 됐다 — 먼저 직접 읽는다
+                String name = dispositionName(contentDisposition);
+                if (name == null) name = URLUtil.guessFileName(url, contentDisposition, mimeType);
                 DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
                 String cookie = CookieManager.getInstance().getCookie(url);
                 if (cookie != null) req.addRequestHeader("Cookie", cookie);
@@ -57,6 +59,19 @@ public class MainActivity extends BridgeActivity {
                 Toast.makeText(this, "내려받기에 실패했습니다", Toast.LENGTH_SHORT).show();
             }
         });
+    }
+
+    /** Content-Disposition 의 filename*=UTF-8''<퍼센트 인코딩>(RFC 6266) → 파일 이름. 없거나 못 읽으면 null(기기 기본 짐작으로) */
+    static String dispositionName(String cd) {
+        if (cd == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("filename\\*\\s*=\\s*(?:UTF-8|utf-8)''([^;]+)").matcher(cd);
+        if (!m.find()) return null;
+        try {
+            String n = java.net.URLDecoder.decode(m.group(1).trim().replace("+", "%2B"), "UTF-8").replaceAll("[\\\\/:*?\"<>|\\r\\n]", "_").trim();
+            return n.isEmpty() ? null : n;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** intent:// · kakaolink:// · kakaotalk:// · market:// 을 기기 앱으로 연다. 앱이 없으면 Play 스토어(또는 fallback 주소). */

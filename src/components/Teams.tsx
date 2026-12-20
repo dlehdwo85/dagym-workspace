@@ -78,13 +78,14 @@ export function TeamsTab() {
   /** 맨 위에 있는 사업부·부서(본사로 만들 때 아래로 옮길 후보) */
   const topOthers = (selfId?: string) => all.filter((t) => !t.parent_id && t.id !== selfId && (t.kind === 'division' || t.kind === 'dept'));
   const toggle = (userId: string, on: boolean) => setEdit((x) => x && { ...x, members: on ? [...x.members, { userId, lead: x.members.length === 0 }] : x.members.filter((m) => m.userId !== userId) });
-  const setLead = (userId: string) => setEdit((x) => x && { ...x, members: x.members.map((m) => ({ ...m, lead: m.userId === userId })) }); // 단위마다 장 1명
+  const setLead = (userId: string) => setEdit((x) => x && { ...x, members: x.members.map((m) => ({ ...m, lead: m.userId === userId })) }); // 단위마다 장 1명까지
+  const clearLead = () => setEdit((x) => x && { ...x, members: x.members.map((m) => ({ ...m, lead: false })) }); // 대표 12/20: 장 없이 저장
   if (loading && !data) return <Skeleton rows={4} />;
   const noHq = all.length > 0 && !hqOf();
   return (
     <div className="space-y-3" data-testid="teams-tab">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="min-w-0 flex-1 text-sm text-ink-2">조직은 <b className="font-semibold text-ink">본사 › 사업부 › 부서 › 팀</b> 4단입니다. 위 단위는 아래 단위 업무를 모두 보고, 아래 단위는 위 단위 업무를 보지 못합니다(본인이 참여한 업무는 예외). 단위마다 장 1명 — 대표·사업부장·부서장·팀장. 다른 부서와 같이 하는 업무는 업무 상세에서 ‘함께하는 부서’를 붙이면 그 부서와 위 단위가 같이 봅니다. 대화방은 자동으로 생깁니다.</p>
+        <p className="min-w-0 flex-1 text-sm text-ink-2">조직은 <b className="font-semibold text-ink">본사 › 사업부 › 부서 › 팀</b> 4단입니다. 위 단위는 아래 단위 업무를 모두 보고, 아래 단위는 위 단위 업무를 보지 못합니다(본인이 참여한 업무는 예외). 단위마다 장은 1명까지 — 대표·사업부장·부서장·팀장(정하지 않아도 저장됩니다). 다른 부서와 같이 하는 업무는 업무 상세에서 ‘함께하는 부서’를 붙이면 그 부서와 위 단위가 같이 봅니다. 대화방은 자동으로 생깁니다.</p>
         <span className="flex flex-wrap items-center justify-end gap-2">
           <ShareModeButton /> {/* #184 업무 보기 범위(자기 부서·팀만 / 부서·팀별 / 회사 전체) — 보기는 누구나, 바꾸기는 대표 */}
           {canEdit && <Button onClick={() => setEdit(fresh())} data-testid="team-new"><Plus />부서·팀 만들기</Button>}
@@ -103,7 +104,7 @@ export function TeamsTab() {
                   <span className={cx('ml-1.5 inline-block whitespace-nowrap rounded px-1 text-[12px] font-normal', KIND_CHIP[t.kind] ?? KIND_CHIP.dept)} data-testid="team-kind">{KIND_LABEL[t.kind] ?? '부서'}</span>
                   {t.group && <span className="ml-1 inline-block whitespace-nowrap rounded bg-slate-100 px-1 text-[12px] font-normal text-ink-2" title="부서는 묶음만: 부서장만 두고 업무는 아래 팀에" data-testid="team-group">묶음</span>}
                   {t.isolated && <span className="ml-1 inline-block whitespace-nowrap rounded bg-amber-50 px-1 text-[12px] font-normal text-amber-800" title="구성원은 자기 팀과 배정된 것만 봅니다">격리</span>}
-                  {!lead && <span className="ml-1 inline-block whitespace-nowrap rounded bg-red-50 px-1 text-[12px] font-normal text-red-700" title={`${LEAD_TITLE[t.kind] ?? '장'}을 정해 주세요`} data-testid="team-no-lead">{LEAD_TITLE[t.kind] ?? '장'} 없음</span>}
+                  {!lead && <span className="ml-1 inline-block whitespace-nowrap rounded bg-slate-100 px-1 text-[12px] font-normal text-ink-2" title={`${LEAD_TITLE[t.kind] ?? '장'}을 정하지 않았습니다 — [편집]에서 정할 수 있습니다`} data-testid="team-no-lead">{LEAD_TITLE[t.kind] ?? '장'} 없음</span>}
                   {warn && <span className="ml-1 inline-block whitespace-nowrap rounded bg-amber-50 px-1 text-[12px] font-normal text-amber-800" title={warn} data-testid="team-name-kind">이름·종류 확인</span>}</Link>
                 {t.room_id && <Link href={`/messages?room=${t.room_id}`} className="text-ink-3 hover:text-ink" aria-label={`${t.name} 대화방`}><MessageCircle className="size-4" /></Link>}
                 {canEdit && <Button size="sm" variant="ghost" onClick={() => { setQ(''); setEdit({ id: t.id, name: t.name, color: t.color, parentId: t.parent_id, kind: t.kind, isolated: t.isolated, defaultSpaces: t.default_spaces ?? ['work'], members: t.members.map((m) => ({ userId: m.id, lead: m.lead })), adoptTopLevel: true }); }}>편집</Button>}
@@ -203,7 +204,9 @@ export function TeamsTab() {
                   );
                 })}
               </ul>
-              <p className={cx('text-xs', edit.members.length && !leadUser ? 'text-red-700' : 'text-ink-3')} data-testid="team-lead-summary">구성원 {edit.members.length}명 · {lt} {leadUser ? dir.users.find((u) => u.id === leadUser.userId)?.name ?? '1명' : edit.members.length ? `없음 — ${lt}${eulReul(lt)} 1명 정하세요` : `없음 — 구성원 없이 저장하면 ‘${lt} 없음’으로 표시됩니다`}</p>
+              <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-3" data-testid="team-lead-summary"><span>구성원 {edit.members.length}명 · {lt} {leadUser ? dir.users.find((u) => u.id === leadUser.userId)?.name ?? '1명' : `없음 — 정하지 않아도 저장되고 ‘${lt} 없음’으로 표시됩니다`}</span>
+                {/* 대표 12/20: 장은 선택 — 정한 장을 비울 수 있게 */}
+                {leadUser && <button type="button" className="text-brand-700 underline underline-offset-2" onClick={clearLead} data-testid="team-lead-clear">{lt} 지정 안 함</button>}</p>
               <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setEdit(null)}>취소</Button><Button type="submit" disabled={busy} data-testid="team-save">저장</Button></div>
             </form>
           );

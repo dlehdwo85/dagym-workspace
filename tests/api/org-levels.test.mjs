@@ -58,11 +58,14 @@ describe('조직 4단: 본사 › 사업부 › 부서 › 팀', () => {
     const toTeam = await ctx.owner.req('PATCH', `/api/teams/${T['영업부']}`, { kind: 'team' });
     assert.equal(toTeam.status, 400); assert.match(toTeam.body?.error?.message ?? '', /팀 아래에는 조직을 둘 수 없습니다/);
     assert.equal((await ctx.owner.req('PATCH', `/api/teams/${T['영업부']}`, { kind: 'division' })).status, 400);
-    // 구성원이 있으면 장 1명(종류에 맞는 이름), 구성원이 없으면 장 없이 저장
+    // 대표 12/20: 장은 선택 — 구성원이 있어도 장 없이 저장된다(목록에 '장 없음')
     const noLead = await ctx.owner.req('PATCH', `/api/teams/${T['영업2팀']}`, { members: [{ userId: P.t2Mem.id, lead: false }] });
-    assert.equal(noLead.status, 400); assert.match(noLead.body?.error?.message ?? '', /팀장을 1명 정하세요/);
-    const noLeadHq = await ctx.owner.req('PATCH', `/api/teams/${T['플랫폼사업부']}`, { members: [{ userId: P.divLead.id, lead: false }] });
-    assert.match(noLeadHq.body?.error?.message ?? '', /사업부장을 1명 정하세요/);
+    assert.equal(noLead.status, 200, '팀장 없이 저장');
+    const noLeadDiv = await ctx.owner.req('PATCH', `/api/teams/${T['플랫폼사업부']}`, { members: [{ userId: P.divLead.id, lead: false }] });
+    assert.equal(noLeadDiv.status, 200, '사업부장 없이 저장');
+    const afterNoLead = (await byName())['플랫폼사업부'];
+    assert.equal(afterNoLead.members.length, 1); assert.equal(afterNoLead.members.some((x) => x.lead), false, '장 없음으로 남음');
+    await ctx.owner.ok('PATCH', `/api/teams/${T['플랫폼사업부']}`, { members: lead(P.divLead.id) }); // 아래 시험을 위해 되돌림(영업2팀은 아래에서 다시 정함)
     // 아래 단위가 있으면 보관 안 됨, 잎은 보관됨
     assert.equal((await ctx.owner.req('PATCH', `/api/teams/${T['경영지원부']}`, { archived: true })).status, 400, '아래에 회계팀·총무팀');
     await ctx.owner.ok('PATCH', `/api/teams/${T['총무팀']}`, { archived: true });
