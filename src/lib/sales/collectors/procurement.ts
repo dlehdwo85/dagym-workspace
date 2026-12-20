@@ -53,6 +53,24 @@ const FACILITY_SERVICE_RE = /청소|경비|소독|방역|안전점검|정기점�
 const OPERATION_ONLY = new Set(['위탁운영', '운영위탁', '운영업체', '강사', '조식']);
 /** 227차(로컬 10/28 ①② '국회도서관 정보기기·보안관제 위탁운영'): 위탁 대상이 시설이 아니라 정보기기·전산·관제·유지관리·콜센터인 공고 */
 const IT_TARGET = /정보\s*기기|전산|정보\s*(?:시스템|화|통신|보호)|보안\s*관제|관제\s*(?:시스템|센터|용역|업무)|유지\s*관리|유지\s*보수|콜\s*센터|서버|네트워크|홈페이지|소프트웨어/;
+/** 대표 12/21("기흥국민체육센터 전기차 충전시설 사용허가"·"시민체육센터 셔틀버스 임차 운송 용역"·"계양체육관 2층 매점 운영사업자"·"체육시설 수건·헬스복 세탁 용역" — 관련 없음,
+ *  "상업화했을 때도 이런 일이 발생되지 않도록"): 시설 낱말(체육센터·헬스·스포츠센터…)이 맞아도 실제 일이 시설 부대 용역(셔틀·차량 운행, 세탁, 매점·자판기·용품점,
+ *  전기차 충전)이면 다짐 아님 — 다짐은 시설 자체의 운영. 운영 맡김 낱말(위탁운영·운영자…) 바로 앞 낱말이 부대 용역이 아니면(예 '체육센터 위탁운영 및 셔틀버스 운행',
+ *  '매점 헬스장 위탁운영') 시설 운영이라 그대로. 이 규칙은 기본 회사 판정(matchFit)만 — 다른 회사는 자기 검색어·제외어와 AI 관련 확인으로(셔틀·세탁 회사도 있으므로 공용으로 빼지 않음) */
+export const SIDE_SVC = /셔틀|통근\s*버스|스쿨\s*버스|버스\s*(?:임차|운행|운송)|차량\s*(?:임차|운행|운송|렌트)|운송\s*용역|운행\s*용역|세탁|매점|자판기|용품\s*(?:점|샵|판매)|판매점|전기\s*차|충전\s*(?:기|시설|소|설비|구역)/;
+/** 부대 용역 시설 낱말 — 이 낱말이 있어야 부대 용역 까닭을 남김(다시 판정·온비드 힌트가 예전 판정을 내리게) */
+const SIDE_FAC = /스포츠|체육|헬스|피트니스|휘트니스|수영장|골프|운동\s*시설|체력\s*단련|커뮤니티|주민\s*공동|공원|캠핑|야영|썰매|스케이트|물놀이/;
+/** 제목이 시설 부대 용역이면 그 낱말(없거나 시설 운영에 딸린 것이면 null) */
+export function sideService(title: string | null | undefined): string | null {
+  const t = String(title ?? ''); const m = t.match(SIDE_SVC); if (!m) return null;
+  const ops = t.match(DIRECT_OPS);
+  if (ops && ops.index != null) {
+    const before = t.slice(0, ops.index).trim().split(/\s+/).pop() ?? '';
+    if (before && !SIDE_SVC.test(before) && !/^\d|년$|층$|내$/.test(before)) return null; // 맡기는 대상이 시설('헬스장 위탁운영')
+  }
+  return m[0].replace(/\s+/g, ' ');
+}
+const sideWhy = (w: string) => `'${w}' — 시설 부대 용역, 시설 운영 아님`;
 
 /** 372차 #995(로컬 21라인 대조: 나라장터 '기타' R26BK01813410 안동 '엄마까투리 상상놀이터 관리위탁 운영자 모집'이 빠짐) — 미리 보기로 시작한 규칙.
  *  381차 #1008(대표 11/07 "켜 주세요 — 단 놀이터는 우리가 위탁하지 않음"): matchFit 에 넣음(다짐). 놀이터는 시설 낱말에서 뺌 — 캠핑장·야영장·파크골프 등 나머지는 그대로.
@@ -71,6 +89,7 @@ export function publicFacilityFit(title: string, cat?: string | null): { hit: bo
   const facility = facs[0] ?? null;
   if (!ops || !facility) return { hit: false, ops, facility, why: !ops ? '운영 맡김 낱말 없음' : PLAYGROUND.test(t) ? "'놀이터'는 위탁하지 않음" : '시설 낱말 없음' };
   if (excluded(norm(head))) return { hit: false, ops, facility, why: '제외 주제' };
+  const side = sideService(t); if (side) return { hit: false, ops, facility, why: sideWhy(side) }; // 대표 12/21
   const build = t.match(BUILD_RE)?.[0] ?? t.match(CONSTRUCTION_RE)?.[0] ?? t.match(FACILITY_SERVICE_RE)?.[0] ?? t.match(PUB_NOISE)?.[0] ?? null;
   if (build) return { hit: false, ops, facility, why: `제목에 '${build}'` };
   const it = t.match(IT_TARGET)?.[0];
@@ -95,7 +114,8 @@ export function matchFit(...texts: (string | null | undefined)[]): FitResult {
   const title = String(texts[0] ?? '');
   const upper = norm(text), titleU = norm(parts[0] ?? ''), headU = norm(`${parts[0] ?? ''} ${parts[1] ?? ''}`);
   const has = (k: string) => upper.includes(norm(k));
-  if (excluded(headU)) return { fit: null, matched: [], direct: false };
+  // 대표 12/21: 제외 주제(매점·자판기…)라도 시설 부대 용역이면 까닭을 남김 — 온비드 체육시설 힌트·다시 판정이 예전 '다짐' 판정을 내리게
+  if (excluded(headU)) { const s = SIDE_FAC.test(title) ? sideService(title) : null; return { fit: null, matched: [], direct: false, ...(s ? { dropped: [{ business: '다짐' as const, why: sideWhy(s) }] } : {}) }; }
   const noisy = NOISE_KEYWORDS.some((k) => titleU.includes(norm(k)));
   const apt = APT_CONTEXT.test(text);
   // 185차 A2: '통합관리시스템'은 제목에 '커뮤니티'가 같이 있으면 강한 낱말(커뮤니티센터 통합관리시스템 = 하이링크 핵심 공고)
@@ -142,6 +162,9 @@ export function matchFit(...texts: (string | null | undefined)[]): FitResult {
     if (why) { dropped.push({ business: '다짐', why }); d = []; }
   }
   // 381차 #1008: 다짐 낱말이 안 잡혔고(191·227차 규칙으로 뺀 것은 그대로 뺌) 제목이 공공 시설 관리위탁·운영자 모집이면 다짐 — 운영을 맡기는 공고라 즉시 검토
+  // 대표 12/21: 시설 부대 용역(셔틀·세탁·매점·자판기·전기차 충전)은 시설 낱말이 맞아도 다짐 아님
+  const side = SIDE_FAC.test(title) || d.length ? sideService(title) : null;
+  if (side) { dropped.push({ business: '다짐', why: sideWhy(side) }); d = []; }
   let pub = false;
   if (!d.length && !dropped.some((x) => x.business === '다짐')) {
     const pf = publicFacilityFit(parts[0] ?? '', parts[1] ?? null);
@@ -270,7 +293,9 @@ export function validateNoticePayload(p: Record<string, unknown>, now: Date): No
   const hint = txt(p.fit_hint) as FitBusiness | null;
   // 대표 11/27(로컬 6): 공고문 본문으로 관련이 된 공고(body_fit) — 다음 수집(제목·분류만)이 '관련 아님'으로 되돌리지 않게. 지금 규칙이 뺀 공고(광고·공사 등)는 그대로 뺌
   const bodyFit = bodyFitOf(p.body_fit, fit0);
-  const fit: FitResult = fit0.fit ? fit0 : bodyFit ? bodyFit : !hint ? fit0 : { fit: hint, matched: Array.isArray(p.fit_words) ? (p.fit_words as string[]).slice(0, 5) : [], direct: false };
+  // 대표 12/21: 지금 규칙이 그 사업을 뺀 공고(시설 부대 용역 등)는 수집기 힌트를 쓰지 않음
+  const hintOk = !!hint && !fit0.dropped?.some((x) => String(hint).includes(x.business));
+  const fit: FitResult = fit0.fit ? fit0 : bodyFit ? bodyFit : !hintOk ? fit0 : { fit: hint, matched: Array.isArray(p.fit_words) ? (p.fit_words as string[]).slice(0, 5) : [], direct: false };
   const winner = txt(p.winner_name);
   const row: NoticeRow = {
     source_type: sourceType, source_external_id: ext, source_url: url, notice_file_url: txt(p.notice_file_url), issuer: txt(p.issuer), title, region: txt(p.region),

@@ -494,7 +494,8 @@ function agency522(u, send) {
   if (u.pathname === '/agency/d2b_fclty') return json(ok([], true));
   if (u.pathname === '/agency/onbid_lease') {
     if (q.resultType !== 'json' || q.cltrTypeCd !== '0001' || q.prptDivCd !== '0002,0010,0005' || !/^\d{8}$/.test(q.opbdDtStart ?? '')) return json({ header: { resultCode: '10', resultMsg: '필수 입력 누락' }, body: {} });
-    return json(ok(q.onbidPbancNm === '스포츠' ? [{ onbidPbancNo: '917760', pbancMngNo: '202610-36613-00', pbctNo: '10127936', onbidPbancNm: '진영스포츠센터 내 용품점 및 자판기 사용·수익허가(3차)', orgNm: '김해시도시개발공사', rspbSbrNm: '시설운영팀', pbancYmd: ymd8(0), cltrBidBgngDt: `${ymd8(1)}1000`, cltrBidEndDt: `${ymd8(3)}1700`, cltrOpbdDt: `${ymd8(4)}1000`, dspsMthodNm: '임대', prptDivNm: '공유재산', pbancKindNm: '일반공고', bidDivNm: '인터넷', pbctNsq: '3' }]
+    return json(ok(q.onbidPbancNm === '스포츠' ? [{ onbidPbancNo: '917760', pbancMngNo: '202610-36613-00', pbctNo: '10127936', onbidPbancNm: '진영스포츠센터 헬스장 사용·수익허가(3차)', orgNm: '김해시도시개발공사', rspbSbrNm: '시설운영팀', pbancYmd: ymd8(0), cltrBidBgngDt: `${ymd8(1)}1000`, cltrBidEndDt: `${ymd8(3)}1700`, cltrOpbdDt: `${ymd8(4)}1000`, dspsMthodNm: '임대', prptDivNm: '공유재산', pbancKindNm: '일반공고', bidDivNm: '인터넷', pbctNsq: '3' },
+      { onbidPbancNo: '917761', pbancMngNo: '202610-36614-00', pbctNo: '10127937', onbidPbancNm: '진영스포츠센터 내 용품점 및 자판기 사용·수익허가(3차)', orgNm: '김해시도시개발공사', pbancYmd: ymd8(0), cltrBidBgngDt: `${ymd8(1)}1000`, cltrBidEndDt: `${ymd8(3)}1700`, cltrOpbdDt: `${ymd8(4)}1000`, dspsMthodNm: '임대', prptDivNm: '공유재산', pbancKindNm: '일반공고' }] // 대표 12/21: 체육시설 안 용품점·자판기(부대 용역)는 다짐 아님
       : q.onbidPbancNm === '골프' ? [{ onbidPbancNo: '202610-90589-00', onbidPbancNm: '골프장 27홀 매각 수의계약 공고', orgNm: '시험 레스포타운', pbancYmd: ymd8(0), cltrBidBgngDt: `${ymd8(1)}1000`, cltrBidEndDt: `${ymd8(5)}1700`, cltrOpbdDt: `${ymd8(6)}1000`, dspsMthodNm: '매각', prptDivNm: '기타일반재산', pbancKindNm: '수의계약공고' }] : [], true)); // #537 후속2: 매각은 영업 대상 아님
   }
   if (u.pathname.startsWith('/agency/kwater_')) return json(ok([], true)); // 384차 #1005 수자원공사·마사회(빈 응답 — 자세한 시험은 sales-agency-1005)
@@ -502,7 +503,7 @@ function agency522(u, send) {
   return send(404, 'nope');
 }
 
-test('#522 LH·국방·온비드 새 주소·칸: LH(body.item·날짜 형식 다시)·사전규격(번호 없음·담당자 개인정보 안 씀)·국방(나라장터와 같은 공고는 한 줄)·온비드(체육시설 임대는 자판기 섞여도) · 원천별 받은 줄·관련·첫 줄 칸 이름 기록', async () => {
+test('#522 LH·국방·온비드 새 주소·칸: LH(body.item·날짜 형식 다시)·사전규격(번호 없음·담당자 개인정보 안 씀)·국방(나라장터와 같은 공고는 한 줄)·온비드(체육시설 임대 — 대표 12/21 용품점·자판기 같은 부대 용역은 뺌) · 원천별 받은 줄·관련·첫 줄 칸 이름 기록', async () => {
   agencyV2 = true; hits = [];
   const r = await ctx.owner.ok('POST', '/api/sales/collectors/public_agency_bids/run', {});
   assert.equal(r.status, 'success', JSON.stringify(r));
@@ -513,7 +514,7 @@ test('#522 LH·국방·온비드 새 주소·칸: LH(body.item·날짜 형식 �
   assert.equal(r.sources.lh_bid.sent, undefined, '성공한 원천은 보낸 주소를 안 남김');
   assert.ok(r.sources.lh_bid.keys.includes('bidnmKor') && r.sources.lh_bid.keys.includes('zoneRstrct1'), '첫 줄 칸 이름(값 없이)');
   assert.ok(!JSON.stringify(r.sources).includes('행복주택'), '값은 안 남김');
-  assert.match(r.summary, /LH 입찰공고 받음 2·관련 1/); assert.match(r.summary, /온비드 공고\(차세대\) 받음 2·관련 1/, '매각 1건은 받았지만 관련 아님(#537 후속2)'); assert.match(r.summary, /나라장터와 같은 국방 공고 1건은 나라장터 줄로/);
+  assert.match(r.summary, /LH 입찰공고 받음 2·관련 1/); assert.match(r.summary, /온비드 공고\(차세대\) 받음 3·관련 1/, '매각 1건(#537 후속2)·용품점·자판기 임대 1건(대표 12/21 부대 용역)은 받았지만 관련 아님'); assert.match(r.summary, /나라장터와 같은 국방 공고 1건은 나라장터 줄로/);
   const row = async (st, ext) => (await sql`select row from sales_src_rows where tbl = 'procurement_notices' and row->>'source_type' = ${st} and row->>'source_external_id' = ${ext} and not gone`)[0]?.row;
   const lh = await row('lh_bid', '2026-0001-0');
   assert.deepEqual([lh.title, lh.estimated_amount, lh.base_amount, lh.region_restriction, lh.demand_agency, lh.fit_business, lh.deadline_at.slice(0, 16)], ['행복주택 커뮤니티 피트니스 운영 위탁 용역', 50000000, 55000000, '경기도, 서울특별시', '경기남부지역본부', '다짐', `${plus(6)}T17:00`]);
@@ -525,10 +526,11 @@ test('#522 LH·국방·온비드 새 주소·칸: LH(body.item·날짜 형식 �
   assert.deepEqual([d2b.notice_no, d2b.source_url], ['2026-D-77', 'https://www.d2b.go.kr'], '#543 원천 사이트에서 검색할 공고번호(차수 뺌)');
   assert.equal(await row('d2b_bid', '2026-D-78-1'), undefined, '나라장터(20261021001)에 이미 있는 국방 공고는 따로 안 만듦');
   const on = await row('onbid_lease', '917760');
-  assert.deepEqual([on.title, on.issuer, on.fit_business, on.related, on.notice_type, on.deadline_at.slice(0, 16)], ['진영스포츠센터 내 용품점 및 자판기 사용·수익허가(3차)', '김해시도시개발공사', '다짐', true, '공유재산 임대', `${plus(3)}T17:00`]);
+  assert.deepEqual([on.title, on.issuer, on.fit_business, on.related, on.notice_type, on.deadline_at.slice(0, 16)], ['진영스포츠센터 헬스장 사용·수익허가(3차)', '김해시도시개발공사', '다짐', true, '공유재산 임대', `${plus(3)}T17:00`]);
   assert.equal(on.notice_no, '202610-36613-00', '#261 화면의 공고번호 = 공고관리번호(pbancMngNo)');
   assert.equal(on.source_url, 'https://www.onbid.co.kr/op/cltrpbancinf/pbanc/pbancdtlinf/PbancDtlInqController/mvmnPbancDtl.do?onbidPbancNo=917760&pbctNo=10127936', '#261 온비드공고번호·공매번호로 공고 상세 바로가기');
   assert.deepEqual([on.onbid_ids.onbidPbancNo, on.onbid_ids.pbctNo, on.onbid_ids.pbancMngNo], ['917760', '10127936', '202610-36613-00']);
+  assert.equal(await row('onbid_lease', '917761'), undefined, '대표 12/21: 체육시설 안 용품점·자판기 임대는 시설 부대 용역 — 다짐 힌트 없음, 저장 안 함');
   assert.equal(await row('onbid_lease', '202610-90589-00'), undefined, '#537 후속2(로컬 10/24 12:58): 온비드 매각(재산 팔기)은 저장 안 함 — 임대·사용허가만');
   const oq = hits.find((h) => h.path === '/agency/onbid_lease' && h.q.onbidPbancNm === '스포츠').q;
   assert.deepEqual([oq.resultType, oq.cltrTypeCd, oq.prptDivCd, oq.opbdDtStart, oq.opbdDtEnd], ['json', '0001', '0002,0010,0005', ymd8(0), ymd8(60)]);
