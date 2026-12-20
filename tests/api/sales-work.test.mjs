@@ -103,6 +103,12 @@ describe('S1-2 진행 기록 쓰기', () => {
     const c2 = await ctx.owner.ok('POST', '/api/sales/work/convert', { kind: 'facility', id: 'F1' });
     assert.ok(c2.leadId); assert.equal((await ctx.owner.ok('GET', '/api/sales/src?view=hub&tab=facilities')).items.find((x) => x.id === 'F1').contact, '진행영업 전환');
   });
+  test('12/21 GPT 검수: 넘기기 세부 줄을 끈 직원은 [진행영업으로 넘기기](convert) 403', async () => {
+    await ctx.owner.ok('PUT', '/api/admin/spaces/members', { userId: ctx.staffA.id, spaces: ['sales'] });
+    await ctx.owner.ok('PUT', '/api/admin/menu-perms', { menu: 'sales_handoff', userId: ctx.staffA.id, level: 'none' });
+    assert.equal((await ctx.staffA.client.req('POST', '/api/sales/work/convert', { kind: 'vendor', id: 'V1', force: true })).status, 403);
+    await ctx.owner.ok('PUT', '/api/admin/menu-perms', { menu: 'sales_handoff', userId: ctx.staffA.id, level: null });
+  });
   test('제안·계약 등록 → 제안·계약 화면(리드 이름)·리드 상세 · 담당 아닌 직원 403 · 다른 회사 404', async () => {
     const lead = (await ctx.owner.ok('GET', '/api/sales/src?view=leads')).leads.find((l) => l.name === '판교 새단지');
     const p = await ctx.owner.ok('POST', `/api/sales/leads/${lead.id}/records`, { kind: 'proposals', title: '위탁운영 제안서 v1', amount: 385000000, date: today });

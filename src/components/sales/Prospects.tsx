@@ -35,7 +35,7 @@ function miLabel(mi: string) {
 type MoveInfo = { from: string; to: string; months: { ym: string; n: number }[] };
 type Kapt = { id: string; name: string; date?: string | null; completion?: string | null; moveIn?: string | null; households?: number | string | null; address?: string | null; region?: string | null };
 
-export function Prospects() {
+export function Prospects({ embedded }: { embedded?: boolean } = {}) {
   // 414차 G-43: 입주 시기·세대수 거르기 줄은 주택 자료(청약홈·K-apt)용 — 시설 운영·위탁/건설 묶음 회사에만 보임(다른 묶음은 주소에 ?mi= 가 있을 때만)
   const housing = ['facility', 'construction'].includes(useSalesTerms().template);
   const [status, setStatus] = useState('');
@@ -68,7 +68,7 @@ export function Prospects() {
   return (
     <div className="space-y-3" data-testid="prospects">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-bold text-brand-600">영업기회</h1>
+        {embedded ? <h2 className="text-base font-bold text-ink">공공데이터</h2> /* 12/21: '영업기회 찾기' 아래 '영업기회' 반복 → 탭 이름 소제목 */ : <h1 className="text-xl font-bold text-brand-600">영업기회</h1>}
         <div className="flex gap-1">{[['', '전체'], ['new', '새로'], ['contacting', '연락 중'], ['lead', '영업 중'], ['skip', '제외']].map(([k, l]) => (
           <button key={k} type="button" onClick={() => setStatus(k)} aria-pressed={status === k} className={chip(status === k)}>{l}</button>))}</div>
         <form onSubmit={(e) => { e.preventDefault(); setQuery(q.trim()); }} className="ml-auto w-full sm:w-64"><input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} placeholder="이름·주소 검색" aria-label="영업기회 검색" /></form>
@@ -146,10 +146,10 @@ export function Prospects() {
         {busy ? '불러오는 중…' : `더 보기 (${list.length.toLocaleString('ko-KR')} / ${data.total.toLocaleString('ko-KR')})`}</button>}
       {/* 242차 #759: 같은 해·달 K-apt 준공·입주(사용승인) 단지·신규 단지 — 영업기회 허브 목록(회사 거르기·진행 상태 그대로) */}
       {my && (fac.data || bld.data) && <section className="space-y-1.5 rounded-card border border-line bg-white p-3" data-testid="prospects-kapt">
-        <div className="flex flex-wrap items-center gap-2 text-sm"><b>K-apt·신규 단지 준공·입주 {miLabel(my).replace(' 입주', '')} {kaptTotal}곳</b>
+        <div className="flex flex-wrap items-center gap-2 text-sm"><b>공동주택·신규 단지 준공·입주 {miLabel(my).replace(' 입주', '')} {kaptTotal}곳</b>
           <span className="text-xs text-ink-3">입주일(없으면 준공·사용승인일) 기준</span>
           <Link prefetch={false} href={`/s/sales/hub?tab=facilities&my=${my}&sort=moveIn`} className="ml-auto text-xs text-brand-600 hover:underline" data-testid="prospects-kapt-all">허브에서 모두 보기</Link></div>
-        {!kapt.length ? <p className="text-xs text-ink-3">이 기간 K-apt 준공·입주 단지가 없습니다.</p>
+        {!kapt.length ? <p className="text-xs text-ink-3">이 기간 준공·입주한 공동주택 단지가 없습니다.</p>
           : <ul className="divide-y divide-line text-sm">{kapt.slice(0, 30).map((x) => (
             <li key={`${x.tab}:${x.id}`} className="flex min-w-0 items-center gap-2 py-1.5" data-testid="prospects-kapt-row">
               <Link prefetch={false} href={`/s/sales/hub?tab=${x.tab}&id=${encodeURIComponent(String(x.id))}`} className="min-w-0 flex-1 truncate hover:underline">{x.name}</Link>

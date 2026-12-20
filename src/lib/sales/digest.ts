@@ -50,7 +50,9 @@ export async function getPrefs(u: SessionUser) {
   const people = await db()<{ id: string; name: string; email: string; role: string }[]>`select u.id, u.name, u.email, u.role from users u where u.tenant = ${t} and u.status = 'active' and (u.role in ('owner', 'admin') or exists (select 1 from space_members_eff m where m.user_id = u.id and m.spaces @> array['sales']::text[])) order by u.name`;
   const [last] = await db()<any[]>`select day, counts, items, mailed, notified, created_at from sales_digests where tenant = ${t} order by day desc limit 1`;
   const prefs = await prefsOf(t);
-  return { prefs, people, last: last ?? null, canEdit: isAdmin(u), mail: await mailRoute(t, prefs) };
+  // 12/21 GPT 검수: 관리자가 아니면(설정을 못 바꿈) 직원 메일 주소·직접 넣은 받는 주소는 내려보내지 않음
+  if (!isAdmin(u)) { const p0 = { ...prefs, digest_emails: [], digest_reply_to: null }; return { prefs: p0, people: people.map((p) => ({ ...p, email: '' })), last: last ?? null, canEdit: false, mail: await mailRoute(t, p0) }; } // 답장 주소도(mail.replyTo) 직접 넣은 주소가 새지 않게
+  return { prefs, people, last: last ?? null, canEdit: true, mail: await mailRoute(t, prefs) };
 }
 export async function savePrefs(u: SessionUser, i: z.infer<typeof prefsInput>) {
   await assertSpace(u, 'sales'); if (!isAdmin(u)) throw forbidden('맞춤 설정은 관리자가 바꿉니다');

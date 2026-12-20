@@ -127,6 +127,7 @@ export async function convertToLead(u: SessionUser, i: z.infer<typeof convertInp
   await assertSpace(u, 'sales');
   // 결정 15-35(대표 10/26 17:00): 입찰 공고는 리드로 넘기지 않음 — [입찰 업무로 넘기기](업무)로
   if (i.kind === 'bid') throw badRequest('입찰 공고는 리드로 넘기지 않습니다 — [입찰 업무로 넘기기]로 업무를 만드세요');
+  await (await import('../menuPerms')).requireUse(u, 'sales_handoff'); // 12/21 GPT 검수: [진행영업으로 넘기기]도 일괄 넘기기처럼 세부 줄 '입찰·영업 넘기기'를 봄
   const t = tenantOf(u); const sql = db();
   const r = await item(sql, i.kind, i.id, t);
   await assertWritesOpen(t);
@@ -219,6 +220,8 @@ export async function deleteRecord(u: SessionUser, id: string) {
   const [r] = await sql<{ data: any; kind: string }[]>`select data, kind from sales_lead_records where id = ${id} and tenant = ${t} and kind in ('proposals', 'contracts', 'sales_costs')`;
   if (!r) throw notFound();
   if (!['owner', 'admin'].includes(u.role) && r.data?.created_by !== u.id) throw new HttpError(403, 'forbidden', '본인이 적은 것만 지울 수 있습니다');
+  await assertWritesOpen(t); // 12/21 GPT 검수: 등록처럼 지우기도 쓰기 막힘(결제 정지 등)을 봄
   await sql`delete from sales_lead_records where id = ${id}`;
+  await audit(sql, u.id, 'sales_record.delete', r.kind, id, { title: r.data?.title ?? r.data?.item ?? null, amount: r.data?.amount ?? null, lead: r.data?.lead_name ?? null }).catch(() => {}); // 지운 것 기록(누가·무엇)
   return { ok: true };
 }
