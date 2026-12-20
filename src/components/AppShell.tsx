@@ -12,6 +12,7 @@ import Link, { useLinkStatus } from 'next/link';
 import { Fragment, Suspense } from 'react';
 import { AiDock } from './AiDock';
 import { AlarmBar, type AlarmItem } from './AlarmBar';
+import { NewAssigned, type NewAssignedItem } from './NewAssigned';
 import { BioLock } from './BioLock';
 import { MessengerDock } from './MessengerDock';
 import { VersionWatch } from './VersionWatch';
@@ -83,7 +84,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const inApp = useInApp(); // 스토어 심사: 앱 안에서는 결제 링크·버튼 없음
   const router = useRouter();
   // 302차 #862: 관리자가 휴대폰 브라우저·PC 에서 결제한 뒤 앱으로 돌아오면 다시 열지 않아도 읽기 전용 띠·체험 상태가 풀리게 — 앱이 앞으로 올 때 화면 정보 새로 읽기(20초에 한 번까지)
-  useEffect(() => { let last = Date.now(); onAppActive(() => { if (Date.now() - last < 20_000) return; last = Date.now(); router.refresh(); }); }, [router]);
+  useEffect(() => { let last = Date.now(); onAppActive(() => { if (Date.now() - last < 20_000) return; last = Date.now(); router.refresh(); void pollRef.current(); /* 12/18: 앱을 다시 열면 새 배정도 바로 */ }); }, [router]);
   // #205(대표 12/05 '사용자를 추가했는데 업무 직원별에 안 보임'): 사람 목록(dir)은 처음 열 때 한 번만 받아 와서 새로 고침 전까지 옛 목록이었다 →
   //   사람·부서·팀을 바꾸는 요청이 성공하면(client.ts dirChanged) 이 탭은 바로, 다른 탭은 BroadcastChannel 로 다시 불러오고(가려진 탭은 다음 포커스 때),
   //   다른 사람이 바꾼 것은 포커스 때(5분에 한 번까지) 다시 불러온다
@@ -107,6 +108,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const [navC, setNavC] = useState<{ counts: Record<string, number>; dots: string[]; sums: Record<string, number>; why: Record<string, string> } | null>(null);
   const pollRef = useRef<() => Promise<void> | void>(() => {});
   const [readyPath, setReadyPath] = useState(''); // 394차: 이 화면 자동 읽음(V32 0)이 끝난 주소 — 그 뒤에 남은 것만 화면 위 줄로(떴다 사라지지 않게)
+  const [newAssigned, setNewAssigned] = useState<{ items: NewAssignedItem[]; count: number } | null>(null); // 대표 12/18: 남이 배정했는데 확인 전인 업무
   const [alarms, setAlarms] = useState<AlarmItem[]>([]); // 로컬 10/20(대표): 웹 알람 띠(알람처럼 울리는 알림, 해제 전)
   const [approvalsTodo, setApprovalsTodo] = useState(0); // #114 ⑦ 휴대폰 상단 '결재할 것 n건'(알림 폴링에 실려 옴)
   const [chatUnread, setChatUnread] = useState(0);
@@ -325,7 +327,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
     let alive = true;
     const poll = async () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return; // 10/21 DB 쿼터 장애: 가려진 탭은 폴링하지 않음
-      try { const r = await api('/api/notifications?unread=1'); if (alive) { setUnread(r.unread); setAlarms(r.alarms ?? []); setApprovalsTodo(r.approvalsTodo ?? 0); setAreas(r.areas ?? {}); setNavC(r.counts ? { counts: r.counts, dots: r.dots ?? [], sums: r.sums ?? {}, why: r.why ?? {} } : null); } } catch {}
+      try { const r = await api('/api/notifications?unread=1'); if (alive) { setUnread(r.unread); setAlarms(r.alarms ?? []); setNewAssigned(r.newAssigned ?? null); setApprovalsTodo(r.approvalsTodo ?? 0); setAreas(r.areas ?? {}); setNavC(r.counts ? { counts: r.counts, dots: r.dots ?? [], sums: r.sums ?? {}, why: r.why ?? {} } : null); } } catch {}
       try { const c = await api('/api/chat/unread'); if (alive) setChatUnread(c.unread); } catch {}
     };
     poll(); pollRef.current = poll;
@@ -686,6 +688,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
           {/* 대표(10/19): 휴대폰 상단 공간 메뉴 칩 줄은 없앰 — 하단 탭 + 더보기 › 공간 메뉴로(하단 탭과 겹치고 깔끔하지 않음) */}
           <PushRehome appHost={session.features.appHost} />{/* 198차 주소 분리: app. 에서 브라우저 알림 다시 켜기 안내(스위치 켰을 때만) */}
           <AlarmBar items={alarms} onChange={(id) => { setAlarms((a) => a.filter((x) => x.id !== id)); window.dispatchEvent(new Event('wos-refresh')); }} />
+          <NewAssigned data={newAssigned} blocked={!!session.tenant?.onboarding} onChange={() => pollRef.current()} />
           <main className="mx-auto max-w-7xl p-3 sm:p-6 sm:pb-24">{/* 12/18 대표 '어지러운 정리'(12/16 정리 표·GPT 화면 검수): '공간 전환 칸의 n 숫자 = …' 설명 줄은 뺌(숫자 뜻은 공간 칸 숫자에 마우스를 올리면) — 확인할 것이 있을 때만 한 줄 */}{atSpaceHome && homeDots.length > 0 && <div data-testid="space-badge-line"
             className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border px-3 py-2 text-xs text-ink-2" style={{ borderColor: sm.border, background: sm.soft }}>
             

@@ -22,6 +22,8 @@ export async function task265({ browser, ctx, sql, BASE, SHOTS, login }) {
   const mk = (title, teamId, assigneeId) => ctx.owner.ok('POST', '/api/tasks', { title, teamId, assigneeId, orgUnitId: ctx.hq, approvalRequired: false });
   const naTask = (await mk('E2E265 나팀 업무', NA, p)).id;
   await mk('E2E265 가팀 업무', GA, p);
+  // 12/18 새 배정 띠(#36): 이 시험은 팀 칩만 보므로 미리 확인 처리 — 띠가 늦게 나타나며 화면이 밀려 칩 누르기가 빗나가지 않게
+  await sql`update tasks set assignee_ack_at = now() where assignee_id = ${p}`;
   await mk('E2E265 팀 없는 업무', undefined, lone);
 
   const ctxs = [];
@@ -59,8 +61,10 @@ export async function task265({ browser, ctx, sql, BASE, SHOTS, login }) {
     assert.equal(await pressed(s, '모든 팀'), 'true');
     // 켜진 팀 칩을 다시 눌러 끄면 전체(주 소속으로 되돌아가지 않음)
     await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 가팀' }).click();
+    await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 가팀', pressed: true }).waitFor();
     await s.getByText('E2E265 나팀 업무').first().waitFor({ state: 'detached' });
     await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 가팀' }).click();
+    await s.getByTestId('team-chips').getByRole('button', { name: '모든 팀', pressed: true }).waitFor();
     await s.getByText('E2E265 나팀 업무').first().waitFor();
     assert.equal(await pressed(s, '모든 팀'), 'true');
     // 3) 메뉴로 다시 들어오면(거르기 없는 주소) 다시 주 소속
@@ -90,6 +94,7 @@ export async function task265({ browser, ctx, sql, BASE, SHOTS, login }) {
     await m.goto(`${BASE}/tasks`);
     await m.getByText('E2E265 나팀 업무').first().waitFor();
     const chip = m.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 하팀' });
+    await m.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 하팀', pressed: true }).waitFor(); // 팀 목록을 받은 뒤 확정(1번과 같이)
     assert.equal(await chip.getAttribute('aria-pressed'), 'true');
     await m.waitForFunction(() => {
       const row = document.querySelector('[data-testid="team-chips"] .chip-row'), el = row?.querySelector('button[aria-pressed="true"]');

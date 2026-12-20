@@ -81,10 +81,10 @@ function Hi({ text, q }: { text: string; q: string }) {
   return <>{parts}</>;
 }
 
-function TaskLink({ id, className, children }: { id: string; className?: string; children: React.ReactNode }) {
+function TaskLink({ id, className, children, touchToRow }: { id: string; className?: string; children: React.ReactNode; touchToRow?: boolean }) {
   const open = useContext(OpenTaskCtx);
   return (
-    <a href={`/tasks/${id}`} className={className} data-open-task={id} onPointerDown={(e) => e.stopPropagation()}
+    <a href={`/tasks/${id}`} className={className} data-open-task={id} onPointerDown={(e) => { if (!(touchToRow && e.pointerType === 'touch')) e.stopPropagation(); }} /* 12/18: 목록 줄은 제목이 줄 폭을 넓게 쓰게 된 뒤(#24) 휴대폰에서 제목을 꾹 누르면 선택 모드가 안 됐음 — 목록 줄만 터치를 줄까지 올려 보냄(꾹 누른 뒤 클릭은 줄이 버림) · 보드 카드는 그대로(끌기로 상태가 바뀌지 않게) */
       onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); open(id); }}>{children}</a>
   );
 }
@@ -124,10 +124,14 @@ function listSearch(cur: string, mode: string, filters: Record<string, string>, 
 /** V14 40번: 진행 중·대기 중인 끌기(dnd-kit) 취소 — 센서는 창 resize 에 취소되며 문서 클릭 가로채기도 걷어 낸다 */
 const NO_SENSORS: never[] = [];
 /** V14 40번: 꾹 눌러 선택한 뒤 손을 뗄 때 오는 클릭 한 번은 어디에 떨어져도(행이 움직여 옆 행이어도) 버린다 */
+/** 꾹 누른 손을 뗄 때 오는 클릭 하나를 버린다. 12/18: 안드로이드는 꾹 누른 뒤 클릭이 안 오는 경우가 있어, 0.9초 동안 켜 두면 손을 떼자마자 다른 줄을 누른 탭까지 먹었음(V14 40번 '1건 선택')
+ *  → 돌려주는 함수로 손을 뗀 뒤 0.3초 또는 다음 터치가 닿는 순간 끈다(뗄 때 오는 클릭은 그 안에 옴). 손 떼기를 못 받으면 0.9초 뒤 저절로 꺼짐 */
 function swallowNextClick() {
   const h = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
   document.addEventListener('click', h, { capture: true, once: true });
-  setTimeout(() => document.removeEventListener('click', h, { capture: true }), 900);
+  const off = () => document.removeEventListener('click', h, { capture: true });
+  const t = setTimeout(off, 900);
+  return () => { clearTimeout(t); setTimeout(off, 300); document.addEventListener('pointerdown', off, { capture: true, once: true }); }; // 새 손가락이 닿으면 바로 끔(그 탭은 살림)
 }
 function cancelDrag() { try { window.dispatchEvent(new Event('resize')); } catch {} }
 
@@ -1474,10 +1478,11 @@ const ListRow = memo(function ListRow({ t, onPatch, onAck, handle, onMove, dragH
     if (e.pointerType === 'touch' && selc && !selc.on) lp.current = setTimeout(() => {
       // 꾹 눌러 끌기(0.4초)가 이미 시작됐으면 선택 모드로 바꾸지 않는다 — 바꾸면 목록이 다시 그려져 끌기가 취소됨
       if (document.querySelector('[data-dragging]')) return;
-      selc.enter(t.id); lpFired.current = true; swallowNextClick(); try { navigator.vibrate?.(20); } catch {} }, 550);
+      selc.enter(t.id); lpFired.current = true; swallowOff.current = swallowNextClick(); try { navigator.vibrate?.(20); } catch {} }, 550);
   };
   const lpFired = useRef(false);
-  const hintStop = () => { if (hintTimer.current) { clearTimeout(hintTimer.current); hintTimer.current = null; } if (lp.current) { clearTimeout(lp.current); lp.current = null; } };
+  const swallowOff = useRef<(() => void) | null>(null);
+  const hintStop = () => { if (swallowOff.current) { swallowOff.current(); swallowOff.current = null; } if (hintTimer.current) { clearTimeout(hintTimer.current); hintTimer.current = null; } if (lp.current) { clearTimeout(lp.current); lp.current = null; } };
   const right = nextStatusOnCheck(t, user.role);
   const swipe = async (to: TaskStatus) => {
     const before = t.status;
@@ -1536,7 +1541,7 @@ const ListRow = memo(function ListRow({ t, onPatch, onAck, handle, onMove, dragH
             <TypeIcon t={t} />
             {/* 대표(10/16): 제목은 한 줄 전체 폭·길면 … (두 줄은 목록이 길어져 눈이 피로) — 전체 제목은 줄을 눌러 상세에서 */}
             {/* 대표 12/18 '공동업무에 글자가 안보입니다': 깃발 뒤 긴 제목이 글자 폭 그대로 줄바꿈 판정을 받아 둘째 줄(높이 h-5 밖)로 밀려 안 보였음 → 제목 기본 폭을 칸의 72%로 잡아 깃발 옆 첫 줄에 남게 */}
-            <TaskLink id={t.id} className={cx('min-w-0 text-sm font-medium text-ink hover:text-accent-600 hover:underline max-lg:min-w-[min(100%_-_1.5rem,15rem)] max-lg:flex-[1_1_15rem] lg:min-w-[min(16rem,72%)] lg:flex-[1_1_min(16rem,72%)] min-[1600px]:min-w-[8rem]', sq ? 'line-clamp-2 whitespace-normal break-words' : 'truncate', t.status === 'done' && 'text-ink-3 line-through', myPartDone(t, user.id) && 'text-ink-3')}>{sq ? <Hi text={t.title} q={sq} /> : t.title}</TaskLink>
+            <TaskLink touchToRow id={t.id} className={cx('min-w-0 text-sm font-medium text-ink hover:text-accent-600 hover:underline max-lg:min-w-[min(100%_-_1.5rem,15rem)] max-lg:flex-[1_1_15rem] lg:min-w-[min(16rem,72%)] lg:flex-[1_1_min(16rem,72%)] min-[1600px]:min-w-[8rem]', sq ? 'line-clamp-2 whitespace-normal break-words' : 'truncate', t.status === 'done' && 'text-ink-3 line-through', myPartDone(t, user.id) && 'text-ink-3')}>{sq ? <Hi text={t.title} q={sq} /> : t.title}</TaskLink>
             <CarriedBadge t={t} />
             <RowMarks t={t} tight={!!(t.sales_ref?.bidInfo || t.sales_ref?.kind === 'bid')} />
             {/* 380차 #1017(대표 11/07 '입찰과 본사 그리고 요청, 웹사이트, 문의, 다짐 표기를 없애고 현설과 입찰 마감'): 출처 칩(입찰·리드) 뺌 — 상세에 있음 */}

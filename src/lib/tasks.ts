@@ -42,6 +42,8 @@ export const taskInput = z.object({
   approvalLineId: zUuid.nullable().optional(),
   /** S-6 예상 소요 시간(분) */
   estimateMinutes: z.number().int().min(0).max(100000).nullable().optional(),
+  /** 대표 12/18: 캘린더 블록 길이(분) — 블록 끝 = 마감 시각. 비우면 1시간 */
+  calMinutes: z.number().int().min(15).max(1440).nullable().optional(),
   /** 캘린더에 표시 (기본 켜짐) */
   showOnCalendar: z.boolean().optional(),
   sortOrder: z.number().optional(),
@@ -93,7 +95,7 @@ export const TASK_COLS = (sql: Sql, uid: string | null = null) => sql`
   t.assignee_id, t.start_date, t.due_date, to_char(t.due_time, 'HH24:MI') as due_time, t.tags, t.approval_required, t.review_required,
   t.review_requested_at, t.approved_at, t.approved_by, t.completed_at, t.recurrence_rule, t.recurrence_stopped,
   t.version, t.created_by, t.created_at, t.updated_at, t.sort_order, t.section_id, t.assignee_ack_at, t.task_type, t.photo_required, t.approval_line_id, t.review_of,
-  t.estimate_minutes, t.show_on_calendar, t.requested_by, rq.name as requested_by_name, t.batch_id, t.reminder_minutes, t.alarm, t.lead_id, t.sales_ref, t.assigned_by_rule,
+  t.estimate_minutes, t.cal_minutes, t.show_on_calendar, t.requested_by, rq.name as requested_by_name, t.batch_id, t.reminder_minutes, t.alarm, t.lead_id, t.sales_ref, t.assigned_by_rule,
   ${NEEDS_SCHEDULE_SQL(sql)} as needs_schedule,
   t.complete_rule, t.assignee_done_at is not null as assignee_done, t.share, ${coAssigneesCol(sql)},
   t.due_extend_count, (select json_build_object('id', x.id, 'from', to_char(x.from_date, 'YYYY-MM-DD'), 'to', to_char(x.to_date, 'YYYY-MM-DD'), 'toTime', to_char(x.to_time, 'HH24:MI'), 'reason', x.reason, 'by', x.requested_by, 'byName', xu.name)
@@ -758,7 +760,7 @@ export async function updateTask(u: SessionUser, id: string, i: Partial<TaskInpu
     const fields: [keyof TaskInput, string][] = [
       ['title', 'title'], ['description', 'description'], ['projectId', 'project_id'], ['brandId', 'brand_id'],
       ['assigneeId', 'assignee_id'], ['priority', 'priority'], ['startDate', 'start_date'], ['dueDate', 'due_date'],
-      ['tags', 'tags'], ['approvalRequired', 'approval_required'], ['reviewRequired', 'review_required'], ['orgUnitId', 'org_unit_id'], ['sectionId', 'section_id'], ['sortOrder', 'sort_order'], ['taskType', 'task_type'], ['photoRequired', 'photo_required'], ['approvalLineId', 'approval_line_id'], ['estimateMinutes', 'estimate_minutes'], ['showOnCalendar', 'show_on_calendar'], ['requestedById', 'requested_by'], ['reminderMinutes', 'reminder_minutes'], ['alarm', 'alarm'], ['teamId', 'team_id'],
+      ['tags', 'tags'], ['calMinutes', 'cal_minutes'], ['approvalRequired', 'approval_required'], ['reviewRequired', 'review_required'], ['orgUnitId', 'org_unit_id'], ['sectionId', 'section_id'], ['sortOrder', 'sort_order'], ['taskType', 'task_type'], ['photoRequired', 'photo_required'], ['approvalLineId', 'approval_line_id'], ['estimateMinutes', 'estimate_minutes'], ['showOnCalendar', 'show_on_calendar'], ['requestedById', 'requested_by'], ['reminderMinutes', 'reminder_minutes'], ['alarm', 'alarm'], ['teamId', 'team_id'],
     ];
     for (const [k, col] of fields) {
       if (i[k] === undefined) continue;
@@ -1186,10 +1188,10 @@ export async function spawnNextRecurrence(sql: Sql, taskId: string, actorId: str
   const offset = t.start_date ? Math.round((Date.parse(t.due_date) - Date.parse(t.start_date)) / 86400000) : null;
   const [n] = await sql<{ id: string }[]>`
     insert into tasks (project_id, parent_id, org_unit_id, brand_id, title, description, status, priority, assignee_id,
-      start_date, due_date, due_time, tags, approval_required, recurrence_rule, recurrence_source_id, created_by, sort_order, complete_rule, team_id, space)
+      start_date, due_date, due_time, tags, approval_required, recurrence_rule, recurrence_source_id, created_by, sort_order, complete_rule, team_id, space, cal_minutes)
     values (${t.project_id}, ${t.parent_id}, ${t.org_unit_id}, ${t.brand_id}, ${t.title}, ${t.description}, 'todo', ${t.priority},
       ${t.assignee_id}, ${offset === null ? null : addDays(next, -offset)}, ${next}, ${t.due_time_s}, ${t.tags}, ${t.approval_required},
-      ${t.recurrence_rule}, ${root}, ${t.created_by}, extract(epoch from now()), ${t.complete_rule ?? 'primary'}, ${t.team_id ?? null}, ${t.space ?? null}) -- #285 다음 회차도 같은 부서·팀·공간
+      ${t.recurrence_rule}, ${root}, ${t.created_by}, extract(epoch from now()), ${t.complete_rule ?? 'primary'}, ${t.team_id ?? null}, ${t.space ?? null}, ${t.cal_minutes ?? null}) -- #285 다음 회차도 같은 부서·팀·공간 · 12/18 캘린더 블록 길이도
     returning id`;
   await sql`insert into task_collaborators (task_id, user_id) select ${n.id}, user_id from task_collaborators where task_id = ${taskId}`;
   await sql`insert into task_assignees (task_id, user_id, added_by) select ${n.id}, user_id, added_by from task_assignees where task_id = ${taskId} and user_id is distinct from ${t.assignee_id} on conflict do nothing`; // #475 다음 회차도 같은 공동 담당

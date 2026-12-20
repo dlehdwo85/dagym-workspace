@@ -33,6 +33,8 @@ export const GET = handler(async ({ req, user }) => {
   // #1171: 메뉴 숫자(counts)·설정 경고 점(dots)·공간 전환 숫자(sums = 그 공간 메뉴 숫자의 합)를 같은 곳에서 셈(navCounts.ts)
   const nav = unreadOnly ? await (await import('@/lib/navCounts')).navCounts(sql, user, { approvalsTodo }) : undefined;
   const areas = nav?.areas;
+  // 대표 12/18: 남이 나에게 배정했는데 아직 확인 전인 업무 — 앱·웹 맨 위 띠와 처음 열 때 창(같은 폴링에 실어 보냄)
+  const newAssigned = unreadOnly ? await (await import('@/lib/newAssigned')).newAssigned(sql, user.id).catch(() => undefined) : undefined;
   // #618: 푸시는 모든 알림에 [확인]이 붙지만, 웹 목록은 줄마다 [읽음]·[보관]이 있으므로 [확인]만 있는 줄은 버튼 없이(webActions)
-  return { items: items.map((n) => ({ ...n, actions: webActions(actionsFor(n as NotifRow), !(n as { read_at?: string | null }).read_at) })), unread: c.c, ...(alarms ? { alarms } : {}), ...(approvalsTodo !== undefined ? { approvalsTodo } : {}), ...(areas ? { areas } : {}), ...(nav ? { counts: nav.counts, dots: nav.dots, sums: nav.sums, hubUnseen: nav.hubUnseen, why: nav.why } : {}), ...(area ? { area } : {}) };
+  return { items: items.map((n) => ({ ...n, actions: webActions(actionsFor(n as NotifRow), !(n as { read_at?: string | null }).read_at) })), unread: c.c, ...(alarms ? { alarms } : {}), ...(newAssigned ? { newAssigned } : {}), ...(approvalsTodo !== undefined ? { approvalsTodo } : {}), ...(areas ? { areas } : {}), ...(nav ? { counts: nav.counts, dots: nav.dots, sums: nav.sums, hubUnseen: nav.hubUnseen, why: nav.why } : {}), ...(area ? { area } : {}) };
 });
