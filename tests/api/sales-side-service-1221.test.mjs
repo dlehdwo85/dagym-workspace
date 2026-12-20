@@ -55,3 +55,8 @@ test('Codex PR #40 지적: 공공 시설 운영 맡김(관리위탁·수탁기�
   }
   assert.equal(P.sideService('OO체육센터 셔틀버스 운행 관리위탁'), '셔틀', '맡기는 대상이 셔틀 운행이면 부대 용역');
 });
+
+test('운영 다시 판정(12/21 새벽)에서 남은 공고: 레포츠 시설 세탁물 용역도 다짐 아님', () => {
+  const f = P.matchFit('2027년 창원레포츠파크 선수숙소 세탁물 위탁관리 용역');
+  assert.equal(f.fit, null); assert.ok(f.dropped?.some((x) => x.business === '다짐' && x.why.includes('세탁')));
+});
