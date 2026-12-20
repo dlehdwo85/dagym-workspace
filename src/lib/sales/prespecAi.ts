@@ -45,21 +45,24 @@ export async function companyBasis(tenant = BASE, sql: Sql = db()): Promise<Comp
 }
 
 /** AI 에 주는 공고 글(사업명·기관·분류·과업 범위·규격서 앞부분·걸릴 자격) */
-export function noticeText(row: Row): string {
-  const s = (row.pre_spec ?? null) as PreSpec | null;
+/** 12/21 본공고 AI 확인(bidAi.ts)도 같은 글 — kind 'bid' 면 규격서 줄 대신 '공고문 본문 없음' */
+export function noticeText(row: Row, kind: 'prespec' | 'bid' = 'prespec'): string {
+  const s = kind === 'bid' ? null : (row.pre_spec ?? null) as PreSpec | null;
   return [
     `사업명: ${one(row.title).slice(0, 200)}`,
     one(row.issuer ?? row.demand_agency) ? `발주·수요기관: ${one(row.issuer ?? row.demand_agency).slice(0, 80)}` : '',
     one(row.bid_category) ? `분류: ${one(row.bid_category).slice(0, 60)}` : '',
     one(row.task_scope) ? `과업 범위: ${one(row.task_scope).slice(0, 300)}` : '',
     // #237: 규격서를 아직 안 읽었거나 못 읽은 경우는 같은 글 — 제목으로 먼저 판단한 뒤 읽기에 실패해도 지문이 같아 다시 부르지 않음(읽으면 앞부분이 붙어 다시 판단)
-    s && !s.error && s.head ? `규격서 앞부분: ${one(s.head).slice(0, 900)}` : '(규격서 본문 없음 — 사업명·분류로만 판단)',
+    s && !s.error && s.head ? `규격서 앞부분: ${one(s.head).slice(0, 900)}` : kind === 'bid' ? '(공고문 본문 없음 — 사업명·분류·기관으로 판단)' : '(규격서 본문 없음 — 사업명·분류로만 판단)',
     s && !s.error && s.quals?.length ? `걸릴 자격·면허: ${s.quals.join(' · ')}` : '',
   ].filter(Boolean).join('\n');
 }
 /** 판단 방식 판 — 부르는 방식을 고쳐 예전 결과(특히 빈 답 오류)를 한 번씩 다시 볼 때 올림(#237: 답 길이 300 → 2000) */
 const AI_VER = '2';
 export const aiSig = (row: Row, basis: CompanyBasis) => hash(`${noticeText(row)}\n${basis.sig}\nv${AI_VER}`);
+/** 12/21 본공고 지문 — 공고 글(본공고 모양) + 회사 기준 */
+export const bidAiSig = (row: Row, basis: CompanyBasis) => hash(`bid\n${noticeText(row, 'bid')}\n${basis.sig}\nv${AI_VER}`);
 
 /** 다시 볼 차례 — 처음 · 공고 글이나 회사 기준이 바뀜 · 건너뜀(설정·예산)이나 실패 뒤 20시간 지남(실패는 3번까지) */
 export function prespecAiDue(a: PreAi | null | undefined, sig: string, now = Date.now()): boolean {
@@ -69,11 +72,12 @@ export function prespecAiDue(a: PreAi | null | undefined, sig: string, now = Dat
 }
 
 /** 공고 1건 → AI 판단. 설정·예산 이유로 못 부르면 skip(횟수 안 셈), 그 밖 오류는 error(tries +1) */
-export async function prespecAiFor(row: Row, basis: CompanyBasis, prev: PreAi | null | undefined, o: { provider?: AiProvider; sql?: Sql } = {}): Promise<PreAi> {
-  const sql = o.sql ?? db(); const sig = aiSig(row, basis); const at = new Date().toISOString();
+export async function prespecAiFor(row: Row, basis: CompanyBasis, prev: PreAi | null | undefined, o: { provider?: AiProvider; sql?: Sql; kind?: 'prespec' | 'bid'; purpose?: string; off?: string | null } = {}): Promise<PreAi> {
+  const kind = o.kind ?? 'prespec';
+  const sql = o.sql ?? db(); const sig = kind === 'bid' ? bidAiSig(row, basis) : aiSig(row, basis); const at = new Date().toISOString();
   const tries = prev && prev.sig === sig ? prev.tries ?? 0 : 0;
   const empty = { sig, at, related: null, biz: null, reason: null } as const;
-  const off = prespecAiOff(); if (off) return { ...empty, skip: off, tries };
+  const off = o.off !== undefined ? o.off : prespecAiOff(); if (off) return { ...empty, skip: off, tries };
   const { visionPayer } = await import('./eligibilityVision');
   const payer = await visionPayer(sql); if ('why' in payer) return { ...empty, skip: payer.why, tries };
   try {
@@ -82,17 +86,20 @@ export async function prespecAiFor(row: Row, basis: CompanyBasis, prev: PreAi | 
   } catch (e) { return { ...empty, skip: `AI 예산·한도: ${String((e as Error)?.message ?? e).slice(0, 60)}`, tries }; }
   // #237(운영 첫 실행 8건 중 3건 '빈 답'): 빠른 모델은 생각이 기본으로 켜져 있어 답 길이 300 이면 생각만 하다 끝남 — 넉넉히(실제 답은 짧아 원가는 그대로에 가까움)
   const provider = o.provider ?? anthropicProvider({ tier: 'fast', maxTokens: 2000 });
-  const system = `공공 입찰의 사전규격(본공고 전에 미리 공개하는 사업 내용)입니다. 아래 회사가 이 사업을 직접 맡아 할 수 있는 일인지(우리와 관련 있는 일인지) 판단하세요.
+  const head = kind === 'bid' ? '입찰 공고(본공고)입니다. 아래 회사가 이 일을 직접 맡아 할 수 있는 일인지(우리와 관련 있는 일인지) 판단하세요.'
+    : '공공 입찰의 사전규격(본공고 전에 미리 공개하는 사업 내용)입니다. 아래 회사가 이 사업을 직접 맡아 할 수 있는 일인지(우리와 관련 있는 일인지) 판단하세요.';
+  const system = `${head}
 [회사]
 ${basis.text || '(회사 정보 없음)'}
 [판단 기준]
 - related=true: 사업의 실제 일(과업)이 회사 관심 사업 중 하나를 직접 하는 일일 때 — 시설을 맡아 운영·관리하는 일, 회사가 파는 제품·시스템을 납품·설치·유지보수하는 일 등.
 - related=false: 낱말만 겹치고 실제 일은 다른 업종일 때 — 예: 정보보안 관제·보안 소프트웨어·백신 라이선스, 체육대회·축제 같은 행사 대행, SNS·홍보·광고 대행, 버스·차량 임차, 교육·연수 대행, 회사 제품과 무관한 건물 공사·설계·감리, 물품만 사는 구매. 회사의 '하지 않는 일'에 해당해도 false.
-- 규격서 앞부분이 있으면 그 과업 내용을 기준으로 판단하고, 없으면 사업명·분류로 판단하세요.
+- 시설 이름(체육센터·스포츠센터·아파트 등)이 들어가도 실제 일이 그 시설의 부대 용역이면 — 셔틀버스·차량 운행, 수건·운동복 세탁, 매점·자판기·용품점 임대, 전기차 충전시설 사용허가, 청소·경비·소독 — 회사가 바로 그 일을 하는 업종일 때만 true, 아니면 false.
+- ${kind === 'bid' ? '과업 범위·분류가 있으면 그 내용을 기준으로, 없으면 사업명·기관으로' : '규격서 앞부분이 있으면 그 과업 내용을 기준으로 판단하고, 없으면 사업명·분류로'} 판단하세요.
 - biz: related=true 이면 맞는 관심 사업 이름 하나(위 목록의 이름 그대로), false 면 null.
 - reason: 한국어 한 줄 60자 안. 무슨 일인지와 왜 맞는지·안 맞는지(예: '정보보안 관제 용역 — 시설 운영과 다른 업종'). 회사 이름은 쓰지 마세요.`;
   let r;
-  try { r = await provider.chat({ system, tools: [], format: SCHEMA, messages: [{ role: 'user', content: noticeText(row) }] }); }
+  try { r = await provider.chat({ system, tools: [], format: SCHEMA, messages: [{ role: 'user', content: noticeText(row, kind) }] }); }
   catch (e) {
     const G = await import('../ai/guard'); const err = await G.onAiError(e, sql);
     return G.isAiStop(err) ? { ...empty, skip: `AI 예산·한도: ${String((err as Error)?.message ?? err).slice(0, 60)}`, tries }
@@ -100,7 +107,7 @@ ${basis.text || '(회사 정보 없음)'}
   }
   const model = r.model ?? provider.model; const usd = costUsd(model, r.usage);
   await sql`insert into ai_usage (tenant, user_id, request_id, provider, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, purpose)
-    values (${tenantOf(payer)}, null, ${randomUUID()}, ${provider.name}, ${model}, ${r.usage.input_tokens}, ${r.usage.output_tokens}, ${r.usage.cache_read_input_tokens ?? 0}, ${r.usage.cache_creation_input_tokens ?? 0}, ${usd}, ${PRESPEC_AI_PURPOSE})`;
+    values (${tenantOf(payer)}, null, ${randomUUID()}, ${provider.name}, ${model}, ${r.usage.input_tokens}, ${r.usage.output_tokens}, ${r.usage.cache_read_input_tokens ?? 0}, ${r.usage.cache_creation_input_tokens ?? 0}, ${usd}, ${o.purpose ?? PRESPEC_AI_PURPOSE})`;
   const raw = r.content.filter((b): b is Extract<typeof b, { type: 'text' }> => b.type === 'text').map((b) => b.text).join('');
   const j = jsonOf(raw) as { related?: unknown; biz?: unknown; reason?: unknown } | null;
   if (!j || typeof j.related !== 'boolean') return { ...empty, model, usd, error: `AI 답을 못 읽음(${raw.replace(/\s+/g, ' ').trim().slice(0, 50) || `빈 답 · ${String(r.stop_reason ?? '?')}`})`, tries: tries + 1 }; // 빈 답이면 멈춘 까닭(max_tokens·refusal)

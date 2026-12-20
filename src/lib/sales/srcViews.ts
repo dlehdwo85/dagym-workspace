@@ -275,7 +275,11 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
   const prog = (tbl: string, limit = 5000) => (formal ? workRows(sql, t, tbl) : rows(t, tbl, limit));
   // 413차: 공용 자료 읽기 — 옮겨 온 신규 현장·협력사 등록은 기본 회사만(다른 회사는 빈 목록: 이름·건수·지역이 새지 않게)
   // 414차: 공고 읽기 — 기본 회사는 공용 줄의 판정 그대로(예전 함수 그대로), 다른 회사는 회사 검색어 기준
-  const NRows: typeof noticeRows = ownsJudge(t) ? noticeRows : (ids, opt) => tenantNoticeRows(t, ids, opt);
+  const NRows0: typeof noticeRows = ownsJudge(t) ? noticeRows : (ids, opt) => tenantNoticeRows(t, ids, opt);
+  // 대표 12/21 "상업화했을 때도 … 공고를 확인하고 가져올 수 있도록": 이 회사 기준 AI 가 '관련 없음'으로 본 본공고는 관련에서 뺌(진행 기록이 걸린 줄은 그대로 보임) — 결과가 없으면 그대로
+  const { bidAiUnrelated, applyBidAi } = await import('./bidAi');
+  const aiNo = await bidAiUnrelated(t);
+  const NRows: typeof noticeRows = async (ids, opt) => applyBidAi(await NRows0(ids, opt), aiNo);
   const grows = (tbl: string, limit?: number): ReturnType<typeof rows> => (BASE_ONLY_TBLS.has(tbl) && !ownsMoved(t) ? Promise.resolve([]) : rows('global', tbl, limit));
   const names = await userNames(t);
   const term = (q.q ?? '').trim().toLowerCase();
@@ -729,8 +733,9 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
           where = '목록 밖'; why = '확인 안 된 협력사 모집 줄 또는 온비드 매각 공고';
         } else {
           const f = matchFit(title, r.row.bid_category ?? r.row.classification, r.row.task_scope);
-          where = r.row.related === false || !f.fit ? '관련 아님(우리 사업 낱말 없음)' : '목록 밖';
-          why = f.dropped?.[0] ? `${f.dropped[0].business} 뺀 까닭: ${f.dropped[0].why}` : null;
+          const ai = aiNo.get(r.src_id) ?? aiNo.get(String(r.row.id ?? '')); // 대표 12/21: AI 관련 확인으로 뺀 공고는 그 까닭
+          where = ai !== undefined ? '관련 아님(AI 판단)' : r.row.related === false || !f.fit ? '관련 아님(우리 사업 낱말 없음)' : '목록 밖';
+          why = ai ? `AI 판단: ${ai}` : f.dropped?.[0] ? `${f.dropped[0].business} 뺀 까닭: ${f.dropped[0].why}` : null;
         }
         outside.push({ id: r.src_id, title, noticeNo, where, why });
       }
