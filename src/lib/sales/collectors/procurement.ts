@@ -57,19 +57,23 @@ const IT_TARGET = /정보\s*기기|전산|정보\s*(?:시스템|화|통신|보�
  *  "상업화했을 때도 이런 일이 발생되지 않도록"): 시설 낱말(체육센터·헬스·스포츠센터…)이 맞아도 실제 일이 시설 부대 용역(셔틀·차량 운행, 세탁, 매점·자판기·용품점,
  *  전기차 충전)이면 다짐 아님 — 다짐은 시설 자체의 운영. 운영 맡김 낱말(위탁운영·운영자…) 바로 앞 낱말이 부대 용역이 아니면(예 '체육센터 위탁운영 및 셔틀버스 운행',
  *  '매점 헬스장 위탁운영') 시설 운영이라 그대로. 이 규칙은 기본 회사 판정(matchFit)만 — 다른 회사는 자기 검색어·제외어와 AI 관련 확인으로(셔틀·세탁 회사도 있으므로 공용으로 빼지 않음) */
-export const SIDE_SVC = /셔틀|통근\s*버스|스쿨\s*버스|버스\s*(?:임차|운행|운송)|차량\s*(?:임차|운행|운송|렌트)|운송\s*용역|운행\s*용역|세탁|매점|자판기|용품\s*(?:점|샵|판매)|판매점|전기\s*차|충전\s*(?:기|시설|소|설비|구역)/;
+export const SIDE_SVC = /셔틀|통근\s*버스|스쿨\s*버스|버스\s*(?:임차|운행|운송)|차량\s*(?:임차|운행|운송|렌트)|운송\s*용역|운행\s*용역|세탁|매점|자판기|용품\s*(?:점|샵|판매)|판매점|전기\s*차|충전\s*(?:기|시설|소|설비|구역)|유지\s*관리|유지\s*보수|기계\s*설비|설비\s*(?:관리|점검)|성능\s*점검|소방|전기\s*안전|안전\s*관리|승강기|청소|경비|미화|방역|소독|구서|정화조|분뇨|저수조|잔디|예초/;
+/** 대표 12/21 "지금 기계설비 유지관리 위탁도 표기됩니다": 시설 관리 용역(기계설비·전기·소방 유지관리, 청소·경비·미화·방역, 정화조, 잔디) — 시설 낱말이 없어도(아파트 공고) 까닭을 남겨
+ *  공고문 본문 판정(body_fit)이 다시 올리지 못하게 */
+const FAC_MGMT = /유지\s*관리|유지\s*보수|기계\s*설비|성능\s*점검|소방|전기\s*안전|승강기|청소|경비|미화|방역|소독|구서|정화조|분뇨|저수조/;
 /** 부대 용역 시설 낱말 — 이 낱말이 있어야 부대 용역 까닭을 남김(다시 판정·온비드 힌트가 예전 판정을 내리게) */
 const SIDE_FAC = /스포츠|레포츠|레저|체육|헬스|피트니스|휘트니스|수영장|골프|운동\s*시설|체력\s*단련|커뮤니티|주민\s*공동|공원|캠핑|야영|썰매|스케이트|물놀이/;
 /** 제목이 시설 부대 용역이면 그 낱말(없거나 시설 운영에 딸린 것이면 null) */
 export function sideService(title: string | null | undefined): string | null {
   const t = String(title ?? ''); const m = t.match(SIDE_SVC); if (!m) return null;
   // Codex PR #40 지적: 공공 시설 운영 맡김('관리위탁'·'수탁기관 모집'·'운영자 모집' — PUB_OPS)도 시설 운영으로 봄
-  const ops = t.match(DIRECT_OPS) ?? t.match(PUB_OPS);
+  const ops = t.match(DIRECT_OPS) ?? t.match(PUB_OPS) ?? t.match(/운영/); // 대표 12/21: '커뮤니티 운영 및 청소'처럼 운영 뒤에 딸린 일도 시설 운영
   if (ops && ops.index != null && m.index != null) {
     const after = ops.index + ops[0].length;
     if (m.index >= after && /및|포함/.test(t.slice(after, m.index))) return null; // 시설 운영 뒤에 딸린 부대 용역('… 관리위탁 및 셔틀버스 운행')
     const before = t.slice(0, ops.index).trim().split(/\s+/).pop() ?? '';
-    if (before && !SIDE_SVC.test(before) && !/^\d|년$|층$|내$|^(?:운행|운송|임차|용역|처리|사업|업체|관리|운영)$/.test(before)) return null; // 맡기는 대상이 시설('헬스장 위탁운영')
+    if (before === '및' && m.index < ops.index) return null; // 부대 일과 시설 운영을 함께 맡김('헬스장 청소 및 위탁운영 사업자') — 시설 운영
+    if (before && !SIDE_SVC.test(before) && !/^\d|년$|층$|내$|^(?:및|운행|운송|임차|용역|처리|사업|업체|관리|운영)$/.test(before)) return null; // 맡기는 대상이 시설('헬스장 위탁운영')
   }
   return m[0].replace(/\s+/g, ' ');
 }
@@ -116,7 +120,9 @@ export function matchFit(...texts: (string | null | undefined)[]): FitResult {
   if (!text.trim()) return { fit: null, matched: [], direct: false };
   const title = String(texts[0] ?? '');
   const upper = norm(text), titleU = norm(parts[0] ?? ''), headU = norm(`${parts[0] ?? ''} ${parts[1] ?? ''}`);
-  const has = (k: string) => upper.includes(norm(k));
+  // 대표 12/21(아파트 '기계설비유지관리위탁' 공고가 본문의 '필요가'·'개요가' 속 '요가'로 다짐이 됨): 낱말 속 '요가'는 요가 아님
+  const upperY = norm(text.replace(/(?:필|중|수|소|개|강|주|요)요가/g, ' '));
+  const has = (k: string) => (k === '요가' ? upperY : upper).includes(norm(k));
   // 대표 12/21: 제외 주제(매점·자판기…)라도 시설 부대 용역이면 까닭을 남김 — 온비드 체육시설 힌트·다시 판정이 예전 '다짐' 판정을 내리게
   if (excluded(headU)) { const s = SIDE_FAC.test(title) ? sideService(title) : null; return { fit: null, matched: [], direct: false, ...(s ? { dropped: [{ business: '다짐' as const, why: sideWhy(s) }] } : {}) }; }
   const noisy = NOISE_KEYWORDS.some((k) => titleU.includes(norm(k)));
@@ -166,7 +172,7 @@ export function matchFit(...texts: (string | null | undefined)[]): FitResult {
   }
   // 381차 #1008: 다짐 낱말이 안 잡혔고(191·227차 규칙으로 뺀 것은 그대로 뺌) 제목이 공공 시설 관리위탁·운영자 모집이면 다짐 — 운영을 맡기는 공고라 즉시 검토
   // 대표 12/21: 시설 부대 용역(셔틀·세탁·매점·자판기·전기차 충전)은 시설 낱말이 맞아도 다짐 아님
-  const side = SIDE_FAC.test(title) || d.length ? sideService(title) : null;
+  const side = SIDE_FAC.test(title) || d.length || FAC_MGMT.test(title) ? sideService(title) : null;
   if (side) { dropped.push({ business: '다짐', why: sideWhy(side) }); d = []; }
   let pub = false;
   if (!d.length && !dropped.some((x) => x.business === '다짐')) {
