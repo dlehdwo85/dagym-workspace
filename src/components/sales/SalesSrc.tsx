@@ -530,10 +530,10 @@ function LeadTimeline({ items }: { items: any[] }) {
 }
 /** S2 2차: 업무 탭 — 워크인 업무(lead_id) 목록 + 추가, 아래에 옮겨 온 원본 업무 */
 function LeadTasks({ id, data, onSaved }: { id: string; data: any; onSaved: () => void }) {
-  const [t, setT] = useState({ title: '', due: '', assignee: '' });
+  const [t, setT] = useState({ title: '', due: '', assignee: '' }); const [busy, setBusy] = useState(false); // 12/21 GPT 검수: 두 번 눌러 업무 두 개 생기던 것 막기
   async function add(e: React.FormEvent) {
-    e.preventDefault(); if (!t.title.trim()) return;
-    try { await api(`/api/sales/leads/${id}/tasks`, { body: { title: t.title.trim(), dueDate: t.due || null, assigneeId: t.assignee || undefined } }); setT({ title: '', due: '', assignee: '' }); toast.ok('업무를 만들었습니다'); onSaved(); } catch (er: any) { toast.error(er.message); }
+    e.preventDefault(); if (!t.title.trim() || busy) return; setBusy(true);
+    try { await api(`/api/sales/leads/${id}/tasks`, { body: { title: t.title.trim(), dueDate: t.due || null, assigneeId: t.assignee || undefined } }); setT({ title: '', due: '', assignee: '' }); toast.ok('업무를 만들었습니다'); onSaved(); } catch (er: any) { toast.error(er.message); } finally { setBusy(false); }
   }
   return (
     <div className="space-y-2" data-testid="lead-tasks">
@@ -541,7 +541,7 @@ function LeadTasks({ id, data, onSaved }: { id: string; data: any; onSaved: () =
         <input className={cx(inputCls, 'h-8 py-1')} value={t.title} onChange={(e) => setT({ ...t, title: e.target.value })} placeholder="업무 제목(예: 제안서 보내기)" maxLength={200} aria-label="업무 제목" data-testid="lead-task-title" />
         <input type="date" className={cx(inputCls, 'h-8 py-1 text-xs')} value={t.due} onChange={(e) => setT({ ...t, due: e.target.value })} aria-label="마감" />
         {data.canAssign ? <select className={cx(inputCls, 'h-8 py-1 text-xs')} value={t.assignee} onChange={(e) => setT({ ...t, assignee: e.target.value })} aria-label="담당"><option value="">담당(리드 담당)</option>{data.people.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select> : <span />}
-        <Button size="sm" disabled={!t.title.trim()} data-testid="lead-task-add">업무 추가</Button>
+        <Button size="sm" disabled={!t.title.trim() || busy} data-testid="lead-task-add">업무 추가</Button>
       </form>}
       <ul className="divide-y divide-line rounded-input border border-line text-sm">{(data.wTasks ?? []).map((x: any) => <li key={x.id} className="flex flex-wrap items-center gap-2 p-2" data-testid="lead-task">
         <Link href={`/tasks/${x.id}`} className={cx('min-w-0 flex-1 truncate font-medium', x.status === 'done' && 'text-ink-3 line-through')}>{x.title}</Link>
@@ -557,16 +557,17 @@ function LeadTasks({ id, data, onSaved }: { id: string; data: any; onSaved: () =
 
 /** 영업 재편 5): 상담 입력 폼(진행 탭) — 종류·내용 + 다음 연락 예정일·다음 액션·고객 요청 → 다음 연락일·영업 업무 마감이 같이 바뀜 */
 function ActForm({ id, onSaved }: { id: string; onSaved: () => void }) {
-  const [act, setAct] = useState({ type: '전화', content: '', nextDate: '', nextAction: '', request: '' });
+  const [act, setAct] = useState({ type: '전화', content: '', nextDate: '', nextAction: '', request: '' }); const [busy, setBusy] = useState(false); // 12/21 GPT 검수: 상담 기록 두 번 저장 막기
   async function addAct() {
-    try { await api(`/api/sales/leads/${id}/activities`, { body: { type: act.type, content: act.content, nextDate: act.nextDate || null, nextAction: act.nextAction || undefined, request: act.request || undefined } }); setAct({ type: act.type, content: '', nextDate: '', nextAction: '', request: '' }); toast.ok(act.nextDate ? '상담을 기록하고 다음 연락일을 맞췄습니다' : '상담을 기록했습니다'); onSaved(); } catch (e: any) { toast.error(e.message); }
+    if (busy) return; setBusy(true);
+    try { await api(`/api/sales/leads/${id}/activities`, { body: { type: act.type, content: act.content, nextDate: act.nextDate || null, nextAction: act.nextAction || undefined, request: act.request || undefined } }); setAct({ type: act.type, content: '', nextDate: '', nextAction: '', request: '' }); toast.ok(act.nextDate ? '상담을 기록하고 다음 연락일을 맞췄습니다' : '상담을 기록했습니다'); onSaved(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
   return (
     <div className="space-y-1.5" data-testid="lead-act-form">
       <div className="flex flex-wrap items-end gap-2">
         <select className={cx(inputCls, 'h-8 w-24 py-1')} value={act.type} onChange={(e) => setAct({ ...act, type: e.target.value })} aria-label="상담 종류">{['전화', '방문', '미팅', '메일', '문자', '기타'].map((x) => <option key={x}>{x}</option>)}</select>
         <input className={cx(inputCls, 'h-8 min-w-0 flex-1 py-1')} value={act.content} onChange={(e) => setAct({ ...act, content: e.target.value })} placeholder="상담 내용" aria-label="상담 내용" data-testid="lead-act" />
-        <Button size="sm" variant="secondary" onClick={addAct} disabled={!act.content.trim()} data-testid="lead-act-add">상담 기록</Button>
+        <Button size="sm" variant="secondary" onClick={addAct} disabled={!act.content.trim() || busy} data-testid="lead-act-add">상담 기록</Button>
       </div>
       <div className="grid gap-2 sm:grid-cols-3">
         <input type="date" className={cx(inputCls, 'h-8 py-1 text-xs')} value={act.nextDate} onChange={(e) => setAct({ ...act, nextDate: e.target.value })} aria-label="다음 연락 예정일" title="다음 연락 예정일" data-testid="lead-act-next" />
@@ -1665,6 +1666,7 @@ export function Regions({ embedded }: { embedded?: boolean } = {}) {
   return (
     <div className="space-y-3" data-testid="sales-regions">
       <Head title="지역별" meta={data} sub={embedded} />
+      {!!data?.failed?.length && <p className="rounded-input border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status" data-testid="sales-regions-failed">{data.failed.join('·')} 건수를 지금 불러오지 못해 0 으로 보입니다 — 잠시 뒤 <button type="button" className="underline" onClick={reload}>다시 불러오기</button></p>}
       {/* 339차(대표 11/02 #924 '영업기회 허브 지역별로 구분'): 지역(시·도) × 리드·진행 중 공고·건물·시설 건수 표 — 숫자를 누르면 그 탭이 그 지역으로 열림 */}
       {!!data?.matrix?.length && <div className="overflow-x-auto rounded-card border border-line bg-white shadow-card" data-testid="sales-regions-matrix">
         <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-ink-3"><th className="px-3 py-2">지역</th><th className="px-2 py-2 text-right">리드</th><th className="px-2 py-2 text-right">진행 중 공고</th>{bldOn && <th className="px-2 py-2 text-right">건물</th>}<th className="px-2 py-2 text-right">시설</th></tr></thead>
