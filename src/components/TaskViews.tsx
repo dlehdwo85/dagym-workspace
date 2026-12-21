@@ -8,7 +8,7 @@ import { QuickMeetingButton } from './meet/QuickMeeting';
 import { attKindSummaryCounts } from './Attachments';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useRowOpen } from './rowOpen';
 import { DndContext, MouseSensor, PointerSensor, TouchSensor, rectIntersection, useDraggable, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -135,7 +135,7 @@ function swallowNextClick() {
 }
 function cancelDrag() { try { window.dispatchEvent(new Event('resize')); } catch {} }
 
-export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Record<string, string>; title?: string; defaultMode?: ViewMode }) {
+export function TaskViews({ fixed, title, defaultMode = 'list', extraActions }: { fixed?: Record<string, string>; title?: string; defaultMode?: ViewMode; /** 12/21: 업무 화면 머리 단추 줄에 더할 것(옆 캘린더 단추) */ extraActions?: ReactNode }) {
   const sp = useSearchParams();
   const sess = useSession(); const { dir } = sess;
   const [mode, setMode] = useState<ViewMode>(() => {
@@ -435,6 +435,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list' }: { fixed?: Reco
         {!fixed?.view && <QuickMeetingButton className="ml-auto" />}
         {sess.tenant?.inquiries && !fixed?.view && <PhoneInquiryButton className={sess.features.meetings ? undefined : 'ml-auto'} />}
         {!fixed?.view && <Link href="/tasks/import" className={cx('inline-flex items-center gap-1 rounded-input border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink-2 shadow-card hover:border-brand-600 hover:text-brand-700', !sess.tenant?.inquiries && !sess.features.meetings && 'ml-auto', 'max-lg:hidden')} data-testid="task-import-open"><FileSpreadsheet className="size-4" />엑셀로 가져오기</Link>}
+        {extraActions}
         <div className="flex rounded-input border border-line bg-white p-0.5 text-sm shadow-card" role="tablist" aria-label="보기 방식">
           {MODES.map(([m, l, I]) => (
             <button key={m} role="tab" aria-selected={mode === m} aria-label={l} title={l} onClick={() => setMode(m)}

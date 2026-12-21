@@ -1,0 +1,163 @@
+'use client';
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, MapPin, Plus, X } from 'lucide-react';
+import { useApi } from './client';
+import { useSession } from './session';
+import { type CalColors, eventColorOf, useCalColors } from './calColors';
+import { cx } from './ui';
+
+/**
+ * 12/21 대표: 업무 화면 오른쪽에 캘린더 — 업무를 보면서 일정도 같이(캘린더 화면은 그대로 둠).
+ * 넓은 화면(1280px↑)은 업무 목록 옆 칸, 좁은 화면은 오른쪽에서 열리는 창. 좁은 칸에서도 잘 읽히게 시간표 대신 시간 순 목록(일·주).
+ * 보이는 일정 = 서버가 이 사람에게 주는 일정 그대로(/api/events, 남의 비공개 일정은 '바쁨'), 캘린더 화면에서 숨긴 캘린더는 여기서도 숨김.
+ */
+const PREF = 'wos_task_cal';
+const XL = '(min-width: 1280px)';
+const DAY = ['일', '월', '화', '수', '목', '금', '토'];
+const seoulDay = (d: Date | string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(d));
+const hm = (d: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(d));
+const addDays = (d: string, n: number) => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const dow = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay();
+const dayLabel = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))} (${DAY[dow(d)]})`;
+
+function Item({ e, colors, me, who, now, openId, setOpenId }: { e: any; colors: CalColors; me: string; who: 'mine' | 'all'; now: number; openId: string | null; setOpenId: (v: string | null) => void }) {
+  const key = `${e.id}|${e.originalStart ?? e.start}`;
+  const past = !e.allDay && new Date(e.end).getTime() < now;
+  const live = !e.allDay && new Date(e.start).getTime() <= now && now < new Date(e.end).getTime();
+  const color = eventColorOf(e, colors, me);
+  const opened = openId === key;
+  return (
+    <li>
+      <button type="button" onClick={() => setOpenId(opened ? null : key)} aria-expanded={opened} data-testid="task-cal-event"
+        className={cx('flex w-full items-start gap-2 rounded-input px-2 py-1.5 text-left hover:bg-slate-50', past && 'opacity-55', live && 'bg-brand-50 ring-1 ring-brand-200')}>
+        <span className="mt-1.5 size-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
+        <span className="w-[5.6rem] shrink-0 pt-px text-[13px] tabular-nums text-ink-2">{e.allDay ? '종일' : `${hm(e.start)}–${hm(e.end)}`}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block break-words text-sm font-medium leading-snug text-ink">{e.title || '(제목 없음)'}</span>
+          {(e.location?.trim() || (who === 'all' && e.ownerName && e.ownerId !== me)) && (
+            <span className="mt-0.5 flex flex-wrap gap-x-2 text-[12px] text-ink-3">
+              {who === 'all' && e.ownerName && e.ownerId !== me && <span>{e.ownerName}</span>}
+              {e.location?.trim() && <span className="inline-flex min-w-0 items-center gap-0.5"><MapPin className="size-3 shrink-0" aria-hidden /><span className="truncate">{e.location}</span></span>}
+            </span>
+          )}
+        </span>
+      </button>
+      {opened && (
+        <div className="mb-1 ml-[1.6rem] space-y-1 rounded-input bg-slate-50 px-2 py-1.5 text-[12px] text-ink-2" data-testid="task-cal-detail">
+          {(e.attendees?.length ?? 0) > 0 && <div>참석 {e.attendees.map((a: any) => a.name).filter(Boolean).slice(0, 6).join(', ')}{e.attendees.length > 6 ? ` 외 ${e.attendees.length - 6}명` : ''}</div>}
+          {e.description?.trim() && <div className="line-clamp-3 whitespace-pre-line">{e.description}</div>}
+          {!e.masked && <Link href={`/calendar?event=${e.id}&date=${seoulDay(e.start)}`} className="inline-flex items-center gap-0.5 font-medium text-brand-700 hover:underline">캘린더에서 열기<ExternalLink className="size-3" aria-hidden /></Link>}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** 업무 화면 머리의 [캘린더] 단추 + 열림 상태(넓은 화면에서만 기억) */
+export function useTaskCalToggle() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let v: string | null = null; try { v = localStorage.getItem(PREF); } catch {}
+    if (window.matchMedia(XL).matches && v !== '0') setOpen(true); // 넓은 화면은 기본으로 켬
+  }, []);
+  const set = (o: boolean) => { setOpen(o); if (window.matchMedia(XL).matches) { try { localStorage.setItem(PREF, o ? '1' : '0'); } catch {} } };
+  // 넓은 화면에서 옆 칸으로 열어 둔 채 창을 좁히면 업무를 덮는 창이 되므로 닫는다(기억한 설정은 그대로)
+  useEffect(() => {
+    const mq = window.matchMedia(XL);
+    const on = (e: MediaQueryListEvent) => { if (!e.matches) setOpen(false); };
+    mq.addEventListener('change', on); return () => mq.removeEventListener('change', on);
+  }, []);
+  const button = (
+    <button type="button" onClick={() => set(!open)} aria-pressed={open} data-testid="task-cal-toggle" title={open ? '옆 캘린더 닫기' : '업무 옆에 캘린더 보기'}
+      className={cx('inline-flex items-center gap-1 rounded-input border px-2.5 py-1.5 text-xs font-medium shadow-card', open ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-line bg-white text-ink-2 hover:border-brand-600 hover:text-brand-700')}>
+      <CalendarDays className="size-3.5" aria-hidden />캘린더
+    </button>
+  );
+  return { open, close: () => set(false), button };
+}
+
+export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
+  const { user } = useSession();
+  const { colors } = useCalColors();
+  const today = seoulDay(new Date());
+  const [day, setDay] = useState(today);
+  const [view, setView] = useState<'day' | 'week'>(() => { try { return localStorage.getItem('wos_task_cal_view') === 'week' ? 'week' : 'day'; } catch { return 'day'; } });
+  const [who, setWho] = useState<'mine' | 'all'>(() => { try { return localStorage.getItem('wos_task_cal_who') === 'all' ? 'all' : 'mine'; } catch { return 'mine'; } });
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
+  useEffect(() => { try { localStorage.setItem('wos_task_cal_view', view); localStorage.setItem('wos_task_cal_who', who); } catch {} }, [view, who]);
+  // 넓은 화면에서 옆 칸이 열려 있는 동안은 본문 폭을 넓혀 업무 목록이 좁아지지 않게(globals.css html[data-task-cal])
+  useEffect(() => { document.documentElement.dataset.taskCal = '1'; return () => { delete document.documentElement.dataset.taskCal; }; }, []);
+  // 좁은 화면(덮는 창)일 때 Esc 로 닫기
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !window.matchMedia(XL).matches) onClose(); };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+
+  const start = view === 'week' ? addDays(day, -((dow(day) + 6) % 7)) : day; // 주 = 월요일부터
+  const days = view === 'week' ? 7 : 1;
+  const from = `${start}T00:00:00+09:00`, to = `${addDays(start, days)}T00:00:00+09:00`;
+  const { data, error, loading, reload } = useApi<{ events: any[] }>(`/api/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, [from, to]);
+  useEffect(() => { const h = () => reload(); window.addEventListener('wos-refresh', h); return () => window.removeEventListener('wos-refresh', h); }, [reload]);
+  const hidden = useMemo<string[]>(() => { try { return JSON.parse(localStorage.getItem('wos_cal_hidden') ?? '[]'); } catch { return []; } }, []);
+
+  const mine = (e: any) => e.ownerId === user.id || (!e.assignedBy && e.createdBy === user.id) || (e.attendees ?? []).some((a: any) => a.user_id === user.id && a.response !== 'declined');
+  const evs = (data?.events ?? []).filter((e) => !hidden.includes(e.calendarId) && (who === 'all' || mine(e)));
+  const byDay = Array.from({ length: days }, (_, i) => addDays(start, i)).map((d) => {
+    const list = evs.filter((e) => (e.allDay ? seoulDay(e.start) <= d && d < seoulDay(e.end) : seoulDay(e.start) <= d && d <= seoulDay(new Date(new Date(e.end).getTime() - 1))));
+    return { d, allDay: list.filter((e) => e.allDay), timed: list.filter((e) => !e.allDay).sort((a, b) => +new Date(a.start) - +new Date(b.start)) };
+  });
+  const move = (n: number) => setDay(addDays(day, view === 'week' ? n * 7 : n));
+  const title = view === 'week' ? `${dayLabel(start)} ~ ${dayLabel(addDays(start, 6))}` : `${dayLabel(day)}${day === today ? ' · 오늘' : ''}`;
+
+  return (
+    <>
+      <div className="fixed inset-0 z-30 bg-black/20 xl:hidden" onClick={onClose} aria-hidden />
+      <aside data-testid="task-side-calendar" aria-label="업무 옆 캘린더" role="complementary"
+        className="fixed inset-y-0 right-0 z-40 flex w-[min(380px,92vw)] flex-col border-l border-line bg-white shadow-pop xl:sticky xl:inset-auto xl:top-3 xl:z-auto xl:h-[calc(100vh-1.5rem)] xl:w-[360px] xl:shrink-0 xl:rounded-card xl:border xl:shadow-card">
+        <div className="flex items-center gap-1 border-b border-line px-3 py-2">
+          <CalendarDays className="size-4 text-brand-700" aria-hidden />
+          <h2 className="text-sm font-semibold">캘린더</h2>
+          <div className="ml-auto flex items-center gap-1">
+            <Link href={`/calendar?quick=1&date=${day}`} className="inline-flex items-center gap-0.5 rounded-input px-1.5 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50" title="이 날짜에 일정 추가(캘린더 화면)"><Plus className="size-3.5" aria-hidden />일정</Link>
+            <Link href={`/calendar?date=${day}`} className="rounded-input px-1.5 py-1 text-xs text-ink-2 hover:bg-slate-100" data-testid="task-cal-full">크게 보기</Link>
+            <button type="button" onClick={onClose} aria-label="옆 캘린더 닫기" className="rounded-input p-1 text-ink-3 hover:bg-slate-100 hover:text-ink"><X className="size-4" /></button>
+          </div>
+        </div>
+        <div className="space-y-2 border-b border-line px-3 py-2">
+          <div className="flex items-center gap-1">
+            <button type="button" aria-label={view === 'week' ? '이전 주' : '이전 날'} onClick={() => move(-1)} className="rounded-input p-1 hover:bg-slate-100"><ChevronLeft className="size-4" /></button>
+            <span className="min-w-0 flex-1 truncate text-center text-sm font-semibold tabular-nums" data-testid="task-cal-title">{title}</span>
+            <button type="button" aria-label={view === 'week' ? '다음 주' : '다음 날'} onClick={() => move(1)} className="rounded-input p-1 hover:bg-slate-100"><ChevronRight className="size-4" /></button>
+          </div>
+          <div className="flex items-center gap-1 text-xs">
+            {day !== today && <button type="button" onClick={() => setDay(today)} className="rounded-full border border-line px-2 py-0.5 font-medium hover:border-brand-600">오늘</button>}
+            <div className="flex rounded-full border border-line p-0.5" role="group" aria-label="보기">
+              {(['day', 'week'] as const).map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={cx('rounded-full px-2 py-0.5 font-medium', view === v ? 'bg-brand-600 text-white' : 'text-ink-2')}>{v === 'day' ? '하루' : '한 주'}</button>)}
+            </div>
+            <div className="ml-auto flex rounded-full border border-line p-0.5" role="group" aria-label="누구 일정">
+              {(['mine', 'all'] as const).map((v) => <button key={v} type="button" aria-pressed={who === v} onClick={() => setWho(v)} className={cx('rounded-full px-2 py-0.5 font-medium', who === v ? 'bg-slate-800 text-white' : 'text-ink-2')}>{v === 'mine' ? '내 일정' : '전체'}</button>)}
+            </div>
+          </div>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+          {error ? <p className="px-2 py-4 text-center text-sm text-rose-700">일정을 불러오지 못했습니다 <button type="button" onClick={reload} className="ml-1 underline">다시</button></p>
+            : loading && !data ? <p className="px-2 py-4 text-center text-sm text-ink-3">불러오는 중…</p>
+            : byDay.map(({ d, allDay, timed }) => (
+              <section key={d} className={cx(view === 'week' && 'mb-2')}>
+                {view === 'week' && <h3 className={cx('sticky top-0 z-[1] bg-white px-2 py-1 text-[12px] font-semibold', d === today ? 'text-brand-700' : dow(d) === 0 ? 'text-rose-600' : 'text-ink-2')}>{dayLabel(d)}{d === today ? ' · 오늘' : ''}</h3>}
+                {allDay.length + timed.length === 0 ? <p className="px-2 py-2 text-[13px] text-ink-3">{view === 'week' ? '일정 없음' : '이 날 일정이 없습니다'}</p> : (
+                  <ul className="space-y-0.5">
+                    {allDay.map((e) => <Item key={`${e.id}|${e.originalStart ?? e.start}`} e={e} colors={colors} me={user.id} who={who} now={now} openId={openId} setOpenId={setOpenId} />)}
+                    {timed.map((e) => <Item key={`${e.id}|${e.originalStart ?? e.start}`} e={e} colors={colors} me={user.id} who={who} now={now} openId={openId} setOpenId={setOpenId} />)}
+                  </ul>
+                )}
+              </section>
+            ))}
+        </div>
+      </aside>
+    </>
+  );
+}
