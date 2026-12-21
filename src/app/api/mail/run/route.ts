@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { timingSafeEqual } from 'node:crypto';
+import { safeEqual } from '@/lib/safeEqual';
 import { outboxJob } from '@/lib/mailbox';
 import { logError } from '@/lib/log';
 
@@ -10,6 +10,6 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: NextRequest) {
   const token = (req.headers.get('authorization') ?? '').replace(/^Bearer /, '');
   const secret = process.env.CRON_SECRET ?? '';
-  if (!secret || token.length !== secret.length || !timingSafeEqual(Buffer.from(token), Buffer.from(secret))) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!safeEqual(token, secret)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   try { return NextResponse.json(await outboxJob()); } catch (e) { await logError('outbox:run', e); return NextResponse.json({ error: (e as Error).message }, { status: 500 }); }
 }

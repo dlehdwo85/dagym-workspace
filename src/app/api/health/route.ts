@@ -64,6 +64,7 @@ export async function GET() {
       commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? null,
     });
   } catch (e) {
-    return NextResponse.json({ ok: false, db: 'error', error: (e as Error).message }, { status: 503 });
+    console.error('[health] DB 확인 실패', (e as Error).message); // 12/21: DB 오류 원문(주소·SQL)은 공개 응답에 싣지 않음
+    return NextResponse.json({ ok: false, db: 'error' }, { status: 503 });
   }
 }

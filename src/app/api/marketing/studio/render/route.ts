@@ -1,5 +1,5 @@
 import { NextResponse, after, type NextRequest } from 'next/server';
-import { timingSafeEqual } from 'node:crypto';
+import { safeEqual } from '@/lib/safeEqual';
 import { renderNext } from '@/lib/mktVideo';
 import { logError } from '@/lib/log';
 
@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: NextRequest) {
   const token = (req.headers.get('authorization') ?? '').replace(/^Bearer /, '');
   const secret = process.env.CRON_SECRET ?? '';
-  if (!secret || token.length !== secret.length || !timingSafeEqual(Buffer.from(token), Buffer.from(secret))) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!safeEqual(token, secret)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const j = await req.json().catch(() => ({}));
   const id = typeof j?.briefId === 'string' && /^[0-9a-f-]{36}$/i.test(j.briefId) ? j.briefId : null;
   // 188차: { scenes: true | 회사 } = 자료실 영상 장면 뽑기(ffmpeg 가 이 함수에만 실려 있어 여기서) — src/lib/mktScenes.ts

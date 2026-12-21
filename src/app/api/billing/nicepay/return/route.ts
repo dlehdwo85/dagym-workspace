@@ -12,6 +12,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.redirect(`${base}/admin/usage?${new URLSearchParams(r.ok ? ('vbank' in r && r.vbank ? { vbank: r.msg ?? '' } : { paid: '1' }) : { payfail: r.msg ?? '결제 실패' })}`, 303);
   } catch (e) {
     await logError('nicepay-return', e);
-    return NextResponse.redirect(`${base}/admin/usage?payfail=${encodeURIComponent((e as Error).message)}`, 303);
+    return NextResponse.redirect(`${base}/admin/usage?payfail=${encodeURIComponent('결제 처리 중 오류가 났습니다. 결제 내역을 확인하거나 문의해 주세요.')}`, 303); // 12/21: 내부 오류 원문을 주소(방문 기록)에 싣지 않음 — 원문은 logError
   }
 }
