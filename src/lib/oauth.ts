@@ -8,6 +8,7 @@ import { createOwnerSpace, signupEnabled, signupInput, TERMS_VERSION } from './s
 import { ensurePersonalCalendar } from './access';
 import type { SessionUser } from './types';
 import { appleEnv } from './oauthApple';
+import { safeEqual } from './safeEqual';
 
 /**
  * V29 1장 소셜 가입·로그인 — Google·카카오·네이버(OAuth 2.0 인가 코드) · 299차 Apple(form_post·id_token, src/lib/oauthApple.ts).
@@ -86,7 +87,7 @@ function readState(cookie: string | undefined, state: string | null, p: Provider
   const fail = (why: string) => new HttpError(400, `state_${why}`, '로그인 요청이 만료되었습니다. 다시 시도해 주세요.');
   if (!cookie) throw fail('no_cookie'); // 시작한 주소와 돌아온 주소(콜백)가 다르면 여기(쿠키는 시작한 호스트에만 있음)
   const [body, sig] = cookie.split('.');
-  if (!body || !sig || hmac('oauth:' + body) !== sig) throw fail('bad_sig');
+  if (!body || !sig || !safeEqual(sig, hmac('oauth:' + body))) throw fail('bad_sig');
   let st: State; try { st = JSON.parse(Buffer.from(body, 'base64url').toString()) as State; } catch { throw fail('bad_sig'); }
   if (st.p !== p) throw fail('provider');
   if (!state || st.n !== state) throw fail('mismatch');
@@ -97,7 +98,7 @@ function readState(cookie: string | undefined, state: string | null, p: Provider
 /** 콜백 라우트용: 앱(시스템 브라우저)에서 시작한 로그인인지 — 서명만 확인(나머지 검사는 oauthCallback) */
 export function stateAppChallenge(cookie: string | undefined): string | null {
   const [body, sig] = (cookie ?? '').split('.');
-  if (!body || !sig || hmac('oauth:' + body) !== sig) return null;
+  if (!body || !sig || !safeEqual(sig, hmac('oauth:' + body))) return null;
   try { return (JSON.parse(Buffer.from(body, 'base64url').toString()) as State).ac ?? null; } catch { return null; }
 }
 /** 앱 복귀 1회용 표(2분) */

@@ -10,7 +10,7 @@ export async function PUT(req: NextRequest) {
   const buf = Buffer.from(await req.arrayBuffer());
   if (buf.length > (s3Configured() ? FALLBACK_MAX : MAX_UPLOAD_BYTES)) return NextResponse.json({ error: 'too large' }, { status: 413 });
   if (s3Configured()) {
-    try { await putObject(key, buf, req.headers.get('content-type') || 'application/octet-stream'); } catch (e) { return NextResponse.json({ error: `storage: ${(e as Error).message}` }, { status: 502 }); }
+    try { await putObject(key, buf, req.headers.get('content-type') || 'application/octet-stream'); } catch (e) { console.error('[files/local] 저장 실패', (e as Error).message); return NextResponse.json({ error: '파일을 저장하지 못했습니다. 다시 시도해 주세요.' }, { status: 502 }); } // 12/21: 저장소 오류 원문은 서버 기록에만
   } else await writeLocal(key, buf);
   return NextResponse.json({ ok: true });
 }

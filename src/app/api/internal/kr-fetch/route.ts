@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { timingSafeEqual } from 'node:crypto';
+import { safeEqual } from '@/lib/safeEqual';
 import { relayAllowed } from '@/lib/krFetch';
 import { fetchErr } from '@/lib/sales/collectors/kg2b';
 
@@ -12,7 +12,7 @@ const PASS = ['content-type', 'content-length', 'content-disposition', 'last-mod
 export async function POST(req: NextRequest) {
   const token = (req.headers.get('authorization') ?? '').replace(/^Bearer /, '');
   const secret = process.env.CRON_SECRET ?? '';
-  if (!secret || token.length !== secret.length || !timingSafeEqual(Buffer.from(token), Buffer.from(secret))) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!safeEqual(token, secret)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   let q: { url?: string; method?: string; headers?: Record<string, string>; body?: string };
   try { q = await req.json(); } catch { return NextResponse.json({ error: 'bad json' }, { status: 400 }); }
   const url = String(q.url ?? '');

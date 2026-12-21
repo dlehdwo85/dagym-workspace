@@ -3,6 +3,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { mkdir, writeFile, readFile, stat, unlink, readdir, rm, open } from 'node:fs/promises';
 import path from 'node:path';
 import { hmac } from './crypto';
+import { safeEqual } from './safeEqual';
 
 /** 서버를 거치는 로컬(개발) 업로드 한 번의 최대 — 운영(S3)은 브라우저가 저장소로 바로 보냄 */
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -155,7 +156,7 @@ export async function completeMultipart(key: string, uploadId: string) {
 export const uploadTargetFor = (key: string, mime: string, size: number): Promise<UploadTarget> => (size > MULTIPART_FROM ? multipartTarget(key, mime, size) : uploadTarget(key, mime));
 
 export function verifyLocalSig(kind: 'put' | 'get', key: string, exp: string, sig: string) {
-  return Number(exp) > Date.now() && hmac(`${kind}:${key}:${exp}`) === sig && !key.includes('..');
+  return Number(exp) > Date.now() && safeEqual(sig, hmac(`${kind}:${key}:${exp}`)) && !key.includes('..');
 }
 
 export async function writeLocal(key: string, data: Buffer) {

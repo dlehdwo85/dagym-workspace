@@ -1,4 +1,5 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac } from 'node:crypto';
+import { safeEqual } from './safeEqual';
 import { z } from 'zod';
 import { db, type Sql } from './db';
 import { isAdmin } from './access';
@@ -55,7 +56,7 @@ const msgOf = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 300);
 export function verifyChallenge(q: URLSearchParams): string | null {
   const want = process.env.META_WEBHOOK_VERIFY_TOKEN ?? '';
   const got = q.get('hub.verify_token') ?? '';
-  if (!want || q.get('hub.mode') !== 'subscribe' || got.length !== want.length || !timingSafeEqual(Buffer.from(got), Buffer.from(want))) return null;
+  if (!want || q.get('hub.mode') !== 'subscribe' || !safeEqual(got, want)) return null;
   return (q.get('hub.challenge') ?? '').slice(0, 200);
 }
 /** X-Hub-Signature-256 = sha256=HMAC(앱 시크릿, 받은 본문 그대로) */
@@ -64,7 +65,7 @@ export function validSignature(raw: Buffer, header: string | null) {
   if (!secret || !header?.startsWith('sha256=')) return false;
   const want = createHmac('sha256', secret).update(raw).digest('hex');
   const got = header.slice(7);
-  return got.length === want.length && timingSafeEqual(Buffer.from(got), Buffer.from(want));
+  return safeEqual(got, want);
 }
 /** 서명 확인 → leadgen 마다 리드 광고를 켠 회사의 처리 대기 행(같은 리드는 한 번). 반환 = 새로 받은 행 id(응답 뒤 처리) */
 export async function receiveWebhook(raw: Buffer, signature: string | null): Promise<string[]> {

@@ -65,8 +65,10 @@ function LoginForm() {
         // V12 3번: 2단계 인증을 켠 계정은 OTP 6자리 한 번 더
         if (r?.mfaRequired) { setMfa(true); setOtp(''); return; }
       }
-      const next = sp.get('next');
-      location.href = next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
+      // 12/21 보안 강화: '/\\다른사이트'·'/%09/다른사이트' 처럼 브라우저가 바깥 주소로 바꿔 읽는 값으로 로그인 직후 다른 사이트로 보내지 못하게 — 같은 사이트 주소만
+      const next = sp.get('next'); let go = '/';
+      try { const u = new URL(next ?? '/', location.origin); if (next && /^\/[^/\\]/.test(next) && u.origin === location.origin) go = u.href; /* 경로만 다시 꺼내면 '/.//다른사이트'가 '//다른사이트'로 바뀜(GPT 검수) → 검사한 전체 주소 그대로 */ } catch { /* 이상한 값은 첫 화면 */ }
+      location.href = go;
     } catch (e) {
       // U-0c 연결 실패는 영어 원문 대신 한국어 안내 + 다시 시도
       if (e instanceof ApiError && e.code === 'email_unverified') setUnverified(email);

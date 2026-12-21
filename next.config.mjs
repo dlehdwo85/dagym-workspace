@@ -19,6 +19,10 @@ const nextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'X-Frame-Options', value: 'DENY' },
+          // 12/21 보안 강화: 다른 사이트가 <base>·<object> 로 화면을 바꿔치기하지 못하게(틀 막기는 위 X-Frame-Options 그대로 — frame-ancestors 를 넣으면 그쪽이 우선돼 바뀜)
+          { key: 'Content-Security-Policy', value: "base-uri 'self'; object-src 'none'; upgrade-insecure-requests" },
+          // 카메라·마이크(회의)·위치(출퇴근)는 우리 화면에서만, 그 밖 기기 기능은 막음
+          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=(self), payment=(), usb=(), serial=(), bluetooth=(), browsing-topics=()' },
         ],
       },
       { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }, { key: 'Service-Worker-Allowed', value: '/' }] },

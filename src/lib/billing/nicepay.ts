@@ -1,4 +1,5 @@
 import { createCipheriv, createHash, randomInt } from 'node:crypto';
+import { safeEqual } from '../safeEqual';
 
 /**
  * 18차 NICEPAY(나이스페이) 웹API 클라이언트 — 공개 문서(developers.nicepay.co.kr) 기준.
@@ -111,7 +112,7 @@ const NICE_HOST = /^https:\/\/(dc1-api|dc2-api|pg-api|webapi)\.nicepay\.co\.kr\/
 /** 인증 응답 → 승인. 인증 Signature 검증, 승인 URL 은 나이스페이 도메인(시험 가짜 서버 제외)만 */
 export async function approveAuth(c: NpConf, a: Record<string, string>, expectAmount: number) {
   if (a.AuthResultCode !== '0000') return { ok: false, code: a.AuthResultCode, msg: a.AuthResultMsg || '인증에 실패했습니다' };
-  if (a.Signature !== sha(a.AuthToken + c.mid + a.Amt + c.key)) return { ok: false, code: 'SIGN', msg: '인증 응답 위변조 검증 실패' };
+  if (!safeEqual(a.Signature, sha(a.AuthToken + c.mid + a.Amt + c.key))) return { ok: false, code: 'SIGN', msg: '인증 응답 위변조 검증 실패' };
   if (Number(a.Amt) !== expectAmount) return { ok: false, code: 'AMT', msg: '금액이 주문과 다릅니다' };
   const next = a.NextAppURL ?? '';
   if (!NICE_HOST.test(next) && !next.startsWith(c.base + '/')) return { ok: false, code: 'URL', msg: '승인 주소가 올바르지 않습니다' };
