@@ -860,12 +860,14 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     // 339차(대표 11/02 #924 '영업기회 허브 지역별로 구분'): 리드만이 아니라 지역(시·도) × 진행 중 공고·건물·시설 건수 표 — 공고는 입찰 보기(진행 중)의 지역 칩 수, 건물·시설은 허브 탭의 시·도 수를 그대로(탭이 꺼져 있거나 못 읽으면 0)
     const sidoLead = new Map<string, number>();
     for (const l of L) { const k = sidoIn(String(l.region ?? '')) ?? '지역 미정'; sidoLead.set(k, (sidoLead.get(k) ?? 0) + 1); }
-    const grab = async (v2: string, q2: Parameters<typeof salesView>[2], key: 'regions' | 'sidos') => { try { const r = (await salesView(u, v2, q2)) as unknown as Record<string, { key: string; n: number }[] | undefined>; return new Map((r[key] ?? []).map((x) => [x.key, x.n])); } catch { return new Map<string, number>(); } };
-    const [bidsBy, bldBy, facBy] = await Promise.all([grab('bids', { tab: 'open' }, 'regions'), grab('hub', { tab: 'buildings' }, 'sidos'), grab('hub', { tab: 'facilities' }, 'sidos')]);
+    // 12/21 GPT 검수: 못 읽은 칸이 0 으로 보여 '그 지역엔 없음'으로 오해 → 꺼진 탭(403·404)이 아닌 실패는 failed 에 적어 화면이 알림
+    const failed: string[] = [];
+    const grab = async (v2: string, q2: Parameters<typeof salesView>[2], key: 'regions' | 'sidos', label: string) => { try { const r = (await salesView(u, v2, q2)) as unknown as Record<string, { key: string; n: number }[] | undefined>; return new Map((r[key] ?? []).map((x) => [x.key, x.n])); } catch (e) { const st = (e as { status?: number }).status; if (st !== 403 && st !== 404) failed.push(label); return new Map<string, number>(); } };
+    const [bidsBy, bldBy, facBy] = await Promise.all([grab('bids', { tab: 'open' }, 'regions', '진행 중 공고'), grab('hub', { tab: 'buildings' }, 'sidos', '건물'), grab('hub', { tab: 'facilities' }, 'sidos', '시설')]);
     const keys = new Set<string>([...sidoLead.keys(), ...bidsBy.keys(), ...bldBy.keys(), ...facBy.keys()]);
     const matrix = [...keys].map((region) => { const r = { region, leads: sidoLead.get(region) ?? 0, bids: bidsBy.get(region) ?? 0, buildings: bldBy.get(region) ?? 0, facilities: facBy.get(region) ?? 0 }; return { ...r, total: r.leads + r.bids + r.buildings + r.facilities }; })
       .filter((r) => r.total > 0).sort((a, b) => (a.region === '지역 미정' ? 1 : b.region === '지역 미정' ? -1 : b.total - a.total || a.region.localeCompare(b.region, 'ko')));
-    return { ...meta, regions: [...m.values()].sort((a, b) => (a.region === '지역 미정' ? 1 : b.region === '지역 미정' ? -1 : b.total - a.total)), matrix };
+    return { ...meta, regions: [...m.values()].sort((a, b) => (a.region === '지역 미정' ? 1 : b.region === '지역 미정' ? -1 : b.total - a.total)), matrix, ...(failed.length ? { failed } : {}) };
   }
   throw notFound();
 }

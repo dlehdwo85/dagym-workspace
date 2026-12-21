@@ -21,7 +21,7 @@ const btnCls = 'inline-flex min-h-[32px] items-center rounded-input border borde
 export function LeadMergeBox({ id, onMerged }: { id: string; onMerged: (into: string) => void }) {
   const [open, setOpen] = useState(false); const [q, setQ] = useState(''); const [qq, setQq] = useState(''); const [pick, setPick] = useState<string | null>(null); const ST = useStages();
   useEffect(() => { const h = setTimeout(() => setQq(q.trim()), 300); return () => clearTimeout(h); }, [q]);
-  const { data } = useApi<{ candidates: Cand[] }>(open ? `/api/sales/leads/${id}/merge${qq.length >= 2 ? `?q=${encodeURIComponent(qq)}` : ''}` : null);
+  const { data, error, reload } = useApi<{ candidates: Cand[] }>(open ? `/api/sales/leads/${id}/merge${qq.length >= 2 ? `?q=${encodeURIComponent(qq)}` : ''}` : null);
   if (!open) return <div className="flex justify-end"><button type="button" onClick={() => setOpen(true)} className="text-xs text-ink-2 underline" data-testid="lead-merge">중복 합치기</button></div>;
   return (
     <div className="space-y-1.5 rounded-input border border-amber-200 bg-amber-50/60 p-2 text-xs" data-testid="lead-merge-box">
@@ -32,7 +32,10 @@ export function LeadMergeBox({ id, onMerged }: { id: string; onMerged: (into: st
       <ul className="space-y-1">{(data?.candidates ?? []).map((c) => (
         <li key={c.id}><button type="button" onClick={() => setPick(c.id)} className={cx('rounded-input border px-2 py-1 text-left', pick === c.id ? 'border-blue-400 bg-blue-50' : 'border-line bg-white')} data-testid="lead-merge-cand">
           <b>{c.name}</b>{c.status && <span className="ml-1 text-ink-3">{ST.name(c.status)}</span>}{c.region && <span className="ml-1 text-ink-3">{c.region}</span>}{BY[c.by] && <span className="ml-1 font-semibold text-amber-800">{BY[c.by]}</span>}</button></li>))}
-        {data && !data.candidates.length && <li className="text-ink-3">없음</li>}</ul>
+        {data && !data.candidates.length && <li className="text-ink-3">없음</li>}
+        {/* 12/21 GPT 검수: 불러오는 중·실패가 '없음'과 구분되지 않던 것 */}
+        {!data && !error && <li className="text-ink-3">찾는 중…</li>}
+        {error && <li className="text-red-700" role="alert">불러오지 못했습니다 — {error.message} <button type="button" className="underline" onClick={reload}>다시</button></li>}</ul>
       {pick && <MergePreview key={pick} id={id} other={pick} onCancel={() => setPick(null)} onDone={(into) => { setOpen(false); setPick(null); onMerged(into); }} />}
     </div>
   );
