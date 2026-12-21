@@ -689,7 +689,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
           {/* 대표(10/19): 휴대폰 상단 공간 메뉴 칩 줄은 없앰 — 하단 탭 + 더보기 › 공간 메뉴로(하단 탭과 겹치고 깔끔하지 않음) */}
           <PushRehome appHost={session.features.appHost} />{/* 198차 주소 분리: app. 에서 브라우저 알림 다시 켜기 안내(스위치 켰을 때만) */}
           <AlarmBar items={alarms} onChange={(id) => { setAlarms((a) => a.filter((x) => x.id !== id)); window.dispatchEvent(new Event('wos-refresh')); }} />
-          <NewAssigned data={newAssigned} inbox={taskInbox} blocked={!!session.tenant?.onboarding} onChange={() => pollRef.current()} />
+          <NewAssigned data={newAssigned} inbox={taskInbox} ready={readyPath === path} blocked={!!session.tenant?.onboarding} onChange={() => pollRef.current()} />
           <main className="mx-auto max-w-7xl p-3 sm:p-6 sm:pb-24">{/* 12/18 대표 '어지러운 정리'(12/16 정리 표·GPT 화면 검수): '공간 전환 칸의 n 숫자 = …' 설명 줄은 뺌(숫자 뜻은 공간 칸 숫자에 마우스를 올리면) — 확인할 것이 있을 때만 한 줄 */}{atSpaceHome && homeDots.length > 0 && <div data-testid="space-badge-line"
             className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border px-3 py-2 text-xs text-ink-2" style={{ borderColor: sm.border, background: sm.soft }}>
             

@@ -34,7 +34,7 @@ export async function taskInbox(sql: Sql, user: SessionUser): Promise<{ items: T
     , v as (
     select n.id, n.type, n.title, n.body, n.link, n.created_at as at, n.count, n.meta, n.dedupe_key, n.kind,
       t.id as task_id, t.title as task_title, t.status as task_status, u.name as from_name,
-      row_number() over (partition by n.kind order by n.created_at desc) as rn, count(*) over (partition by n.kind)::int as kind_total
+      row_number() over (partition by n.kind, t.id order by n.created_at desc) as rt
     from n
     join tasks t on t.id = n.entity_id and t.deleted_at is null
     join org_units vo on vo.id = t.org_unit_id and vo.tenant = ${tenantOf(user)}
@@ -51,11 +51,15 @@ export async function taskInbox(sql: Sql, user: SessionUser): Promise<{ items: T
       and (n.type <> 'review_requested' or n.kind <> 'extension' or exists (select 1 from task_due_extensions x
             where x.id::text = n.meta->>'extensionId' and x.status = 'pending'))
     )
-    select * from v where rn <= 10 order by at desc`;
+    -- 검토 요청은 업무마다 가장 최근 1건만(다시 검토 요청돼 안 읽은 옛 요청이 같이 남아도 두 줄로 세지 않게)
+    , w as (select v.*, row_number() over (partition by v.kind order by v.at desc) as rn, count(*) over (partition by v.kind)::int as kind_total
+      from v where v.kind <> 'review' or v.rt = 1)
+    select * from w where rn <= 10 order by at desc`;
   // 종류별 최근 10건만 싣고, 숫자는 그 종류 전체(kind_total)
   const counts: Record<TaskInboxKind, number> = { comment: 0, review: 0, extension: 0 };
   for (const r of rows) counts[r.kind] = r.kind_total;
   const label = (r: (typeof rows)[number]) => {
+    if (r.kind === 'comment' && r.dedupe_key?.startsWith('attver:')) return '파일 수정'; // 첨부 파일을 고쳐 저장(attachmentEdit.ts — 알림 종류는 comment)
     if (r.kind === 'comment') return r.type === 'mention' ? '나를 언급' : r.count > 1 ? `새 댓글 ${r.count}개` : r.title.startsWith('답글') ? '답글' : '새 댓글';
     if (r.kind === 'extension') return r.type === 'review_requested' ? '마감 연장 승인 요청' : (r.title.split(':')[0] || '마감 연장').trim();
     if (r.dedupe_key?.startsWith('handoff:')) return '담당 넘기기 요청';

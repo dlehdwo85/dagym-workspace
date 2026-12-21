@@ -17,6 +17,10 @@ export type TaskInbox = { items: TaskInboxItem[]; count: number; counts: Record<
 
 const SEEN = 'wos_new_assigned_seen';
 const seenIds = (): string[] => { try { return JSON.parse(sessionStorage.getItem(SEEN) ?? '[]'); } catch { return []; } };
+/** [나중에]·닫을 때 본 것 가운데 가장 늦은 시각 — 싣지 못했던 옛 줄이 나중에 목록 안으로 들어와도 '새것'으로 창을 띄우지 않게 */
+const SEEN_AT = 'wos_new_assigned_seen_at';
+const seenAt = () => { try { return sessionStorage.getItem(SEEN_AT) ?? ''; } catch { return ''; } };
+const markSeenAt = (iso: string) => { try { if (iso > seenAt()) sessionStorage.setItem(SEEN_AT, iso); } catch { /* 저장 못 함 */ } };
 const markSeen = (ids: string[]) => { try { sessionStorage.setItem(SEEN, JSON.stringify([...new Set([...seenIds(), ...ids])].slice(-300))); } catch { /* 저장 못 함 */ } };
 const nKey = (id: string) => `n:${id}`; // 알림(댓글·검토·연장)은 업무 id 와 겹치지 않게 앞에 n:
 /** 숨김·창 본 기록 열쇠는 배정 시각·알림 시각까지(GPT 검사 P1: 같은 접속 중 같은 업무를 다시 배정받거나 같은 알림 줄에 새 댓글이 붙으면 다시 보이게) */
@@ -30,7 +34,7 @@ const KINDS: { kind: TaskInboxKind; title: string; short: string; icon: ReactNod
   { kind: 'extension', title: '마감 연장', short: '마감 연장', icon: <CalendarClock className="size-4 text-rose-600" aria-hidden /> },
 ];
 
-export function NewAssigned({ data, inbox, blocked, onChange }: { data: { items: NewAssignedItem[]; count: number } | null; inbox?: TaskInbox | null; blocked?: boolean; onChange: () => void }) {
+export function NewAssigned({ data, inbox, ready = true, blocked, onChange }: { data: { items: NewAssignedItem[]; count: number } | null; inbox?: TaskInbox | null; ready?: boolean /* 이 화면 자동 읽음이 끝났나(막 연 업무의 알림이 창에 떴다 사라지지 않게) */; blocked?: boolean; onChange: () => void }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [gone, setGone] = useState<Set<string>>(new Set()); // 방금 처리한 줄은 다음 폴링 전에도 바로 뺌
@@ -46,19 +50,21 @@ export function NewAssigned({ data, inbox, blocked, onChange }: { data: { items:
   const loaded = data !== null || !!inbox;
   const key = [...(data?.items ?? []).map(aKey), ...(inbox?.items ?? []).map(iKey)].join(',');
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || !ready) return;
     const wasFirst = first.current; first.current = false;
     if (blocked) return;
     // 자동화 브라우저(화면 시험)에서는 창이 다른 시험의 클릭을 막지 않게 띠만 — 이 기능 시험은 wos_e2e_new_assigned 로 켬
     try { if (navigator.webdriver && !localStorage.getItem('wos_e2e_new_assigned')) return; } catch { /* 저장소 없음 */ }
-    const seen = new Set(seenIds());
-    const freshAssigned = (data?.items ?? []).some((t) => !seen.has(aKey(t)));
-    const freshReview = (inbox?.items ?? []).some((n) => n.kind === 'review' && !seen.has(iKey(n)));
-    const freshOther = (inbox?.items ?? []).some((n) => n.kind !== 'review' && !seen.has(iKey(n)));
+    const seen = new Set(seenIds()), since = seenAt();
+    const fresh = (k: string, at: string) => !seen.has(k) && at > since;
+    const freshAssigned = (data?.items ?? []).some((t) => fresh(aKey(t), t.at));
+    const freshReview = (inbox?.items ?? []).some((n) => n.kind === 'review' && fresh(iKey(n), n.at));
+    const freshOther = (inbox?.items ?? []).some((n) => n.kind !== 'review' && fresh(iKey(n), n.at));
     if (freshAssigned || freshReview || (wasFirst && freshOther)) setOpen(true);
-  }, [key, blocked, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, blocked, loaded, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!total && open) setOpen(false); }, [total, open]); // 다른 곳에서 다 처리돼 비면 창 상태도 닫음(나중에 댓글 하나로 저절로 다시 뜨지 않게)
   if (!total) return null;
-  const close = () => { markSeen([...items.map(aKey), ...notes.map(iKey)]); setOpen(false); };
+  const close = () => { markSeen([...items.map(aKey), ...notes.map(iKey)]); markSeenAt([...items.map((t) => t.at), ...notes.map((n) => n.at)].sort().pop() ?? ''); setOpen(false); };
   const hide = (keys: string[]) => setGone((g) => new Set([...g, ...keys]));
   const after = (left: number) => { broadcastRefresh(); onChange(); if (left <= 0) close(); };
   const ack = async (ids: string[]) => {
