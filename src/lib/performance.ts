@@ -16,13 +16,13 @@ import { tenantOf, type SessionUser } from './types';
  *   위 부서의 일반 구성원 = 아래 부서/팀의 '부서·팀 합계'만(사람별은 안 보임)
  *   그 밖 = 본인 숫자만. 위 부서 사람(겸직 포함)·대표·관리자의 개인 숫자는 아래에서 보이지 않는다.
  */
-export type Metrics = { total: number; done: number; onTime: number; lateDone: number; overdueOpen: number; inProgress: number; delays: number; delayedTasks: number; rate: number | null };
+export type Metrics = { total: number; done: number; onTime: number; lateDone: number; overdueOpen: number; inProgress: number; delays: number; delayedTasks: number; extensions: number; selfExtensions: number; rate: number | null };
 
 const MONTH = /^20\d{2}-(0[1-9]|1[0-2])$/;
 const monthOf = (d: string) => d.slice(0, 7);
 const nextMonth = (m: string) => { const [y, mo] = m.split('-').map(Number); return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`; };
 const prevMonth = (m: string, n = 1) => { let [y, mo] = m.split('-').map(Number); mo -= n; while (mo < 1) { mo += 12; y -= 1; } return `${y}-${String(mo).padStart(2, '0')}`; };
-const empty = (): Metrics => ({ total: 0, done: 0, onTime: 0, lateDone: 0, overdueOpen: 0, inProgress: 0, delays: 0, delayedTasks: 0, rate: null });
+const empty = (): Metrics => ({ total: 0, done: 0, onTime: 0, lateDone: 0, overdueOpen: 0, inProgress: 0, delays: 0, delayedTasks: 0, extensions: 0, selfExtensions: 0, rate: null });
 const finish = (m: Metrics): Metrics => ({ ...m, rate: m.onTime + m.delayedTasks > 0 ? Math.round((m.onTime / (m.onTime + m.delayedTasks)) * 100) : null });
 
 type Team = { id: string; name: string; kind: string; parent_id: string | null };
@@ -53,16 +53,15 @@ async function scopeOf(u: SessionUser, sql: Sql) {
   const admin = isAdmin(u);
   if (admin) return { all, members, kids, down, admin, teamVis: new Set(all.map((x) => x.id)), personVis: new Set(all.map((x) => x.id)), hidden: new Set<string>(), hiddenPerson: new Set<string>() };
   const mine = members.filter((m) => m.user_id === u.id);
-  const personVis = down(mine.filter((m) => m.is_lead).map((m) => m.team_id)); // 장 = 그 부서/팀부터 사람별까지
-  const teamVis = new Set(personVis); // 위 부서 구성원 = 바로 아래 부서/팀부터 합계만
-  for (const c of down(mine.flatMap((m) => kids.get(m.team_id) ?? []))) teamVis.add(c);
+  // 대표 12/21 2차: 직원끼리도 보이게(같은 부서·팀 동료 + 아래 부서·팀 사람별·합계). 다만 부서 줄기 안에서만 — 다른 부서·위 부서는 안 보임
+  const personVis = down(mine.map((m) => m.team_id));
+  const teamVis = new Set(personVis);
   // 아래에서 보면 안 되는 사람: 보이는 부서/팀의 '위'(조상) 부서/팀 구성원(겸직 포함)·대표·관리자
   const parentOf = new Map(all.map((x) => [x.id, x.parent_id]));
   const aboveOf = (vis: Set<string>) => { const a = new Set<string>(); for (const id of vis) { let p = parentOf.get(id) ?? null; let n = 0; while (p && n++ < 20) { if (!vis.has(p)) a.add(p); p = parentOf.get(p) ?? null; } } return a; };
   const hideBy = (above: Set<string>) => new Set(members.filter((m) => m.user_id !== u.id && (above.has(m.team_id) || m.role === 'owner' || m.role === 'admin')).map((m) => m.user_id));
   const hidden = hideBy(aboveOf(teamVis)); // 합계에서도 빼는 사람
-  // 사람별로 보는 범위(장인 부서/팀)의 '위' 부서/팀 사람은 — 합계 범위 안의 중간 부서라도 — 사람별로는 안 보임(겸직 포함)
-  const hiddenPerson = new Set([...hidden, ...hideBy(aboveOf(personVis))]);
+  const hiddenPerson = hidden; // 사람별·합계 범위가 같아짐(2차) — 이름은 지연·연장 목록 권한 검사에서 그대로 씀
   return { all, members, kids, down, admin, teamVis, personVis, hidden, hiddenPerson };
 }
 
@@ -105,10 +104,18 @@ async function metricsFor(sql: Sql, tenant: string, ids: string[], from: string,
     else if (r.due < today) x.overdueOpen++;
     else x.inProgress++;
   }
+  // 대표 12/21 2차: 마감 연장(실제로 늦춘 것 — 바로 연장·승인된 요청). 원래 마감일이 든 달, 지금 담당자 몫. 본인이 늦춘 것은 따로
+  const ext = await sql<{ uid: string; m: string; self: boolean }[]>`
+    select t.assignee_id as uid, to_char(x.from_date, 'YYYY-MM') as m, x.requested_by = t.assignee_id as self
+    from task_due_extensions x join tasks t on t.id = x.task_id join org_units o on o.id = t.org_unit_id
+    where o.tenant = ${tenant} and t.parent_id is null and t.assignee_id = any(${ids}::uuid[]) and x.status in ('applied', 'approved') and x.from_date is not null
+      and x.from_date >= ${from + '-01'}::date and x.from_date < ${to + '-01'}::date
+      and (x.to_date + coalesce(x.to_time, time '23:59:59')) > (x.from_date + coalesce(x.from_time, time '23:59:59'))`;
+  for (const r of ext) { const x = get(r.uid, r.m); x.extensions++; if (r.self) x.selfExtensions++; }
   for (const a of out.values()) for (const [m, x] of a) a.set(m, finish(x));
   return { out, delayed };
 }
-const sum = (xs: Metrics[], delayedTasks?: number) => { const t = xs.reduce((a, x) => ({ ...a, total: a.total + x.total, done: a.done + x.done, onTime: a.onTime + x.onTime, lateDone: a.lateDone + x.lateDone, overdueOpen: a.overdueOpen + x.overdueOpen, inProgress: a.inProgress + x.inProgress, delays: a.delays + x.delays, delayedTasks: a.delayedTasks + x.delayedTasks }), empty()); return finish(delayedTasks === undefined ? t : { ...t, delayedTasks }); };
+const sum = (xs: Metrics[], delayedTasks?: number) => { const t = xs.reduce((a, x) => ({ ...a, total: a.total + x.total, done: a.done + x.done, onTime: a.onTime + x.onTime, lateDone: a.lateDone + x.lateDone, overdueOpen: a.overdueOpen + x.overdueOpen, inProgress: a.inProgress + x.inProgress, delays: a.delays + x.delays, delayedTasks: a.delayedTasks + x.delayedTasks, extensions: a.extensions + x.extensions, selfExtensions: a.selfExtensions + x.selfExtensions }), empty()); return finish(delayedTasks === undefined ? t : { ...t, delayedTasks }); };
 
 export async function performance(u: SessionUser, q: { month?: string | null; team?: string | null }) {
   const sql = db(); const tenant = tenantOf(u);
@@ -140,7 +147,8 @@ export async function performance(u: SessionUser, q: { month?: string | null; te
   const canPerson = new Set(personIds);
   const names = canSeeOthers ? await sql<{ id: string; name: string; title: string | null }[]>`select id, name, title from users where id = any(${[...canPerson]}::uuid[]) and tenant = ${tenant} order by name` : [];
   const teamNames = (uid: string) => S.members.filter((m) => m.user_id === uid && S.teamVis.has(m.team_id)).map((m) => S.all.find((x) => x.id === m.team_id)?.name).filter(Boolean) as string[];
-  const peopleOut = names.filter((p) => scopeIds.includes(p.id)).map((p) => ({ id: p.id, name: p.name, title: p.title, teams: teamNames(p.id), metrics: at(p.id, month) }));
+  const teamIdsOf = (uid: string) => S.members.filter((m) => m.user_id === uid && S.teamVis.has(m.team_id)).map((m) => m.team_id);
+  const peopleOut = names.filter((p) => scopeIds.includes(p.id)).map((p) => ({ id: p.id, name: p.name, title: p.title, teams: teamNames(p.id), teamIds: teamIdsOf(p.id), metrics: at(p.id, month) }));
   return {
     month, months, today: todaySeoul(), canSeeOthers, admin: S.admin, team, teamPersonal: team ? S.personVis.has(team) : S.admin || S.personVis.size > 0,
     me: { metrics: at(u.id, month), trend: months.map((m) => ({ month: m, ...at(u.id, m) })) },
@@ -149,18 +157,45 @@ export async function performance(u: SessionUser, q: { month?: string | null; te
   };
 }
 
+/** 대표 12/21 2차: 마감 연장 목록(한 사람·한 달) — 몇 번, 누가, 왜. 볼 수 있는 사람·업무 기준은 지연 목록과 같음 */
+export async function extensionList(u: SessionUser, userId: string, month: string) {
+  if (!MONTH.test(month)) throw badRequest('달 형식이 맞지 않습니다');
+  const sql = db(); const tenant = tenantOf(u);
+  if (!(await canViewPerson(u, userId, sql))) return { items: [], capped: false };
+  const rows = await sql<any[]>`
+    select x.task_id, t.title, to_char(x.from_date, 'YYYY-MM-DD') as from_date, to_char(x.from_time, 'HH24:MI') as from_time,
+      to_char(x.to_date, 'YYYY-MM-DD') as to_date, to_char(x.to_time, 'HH24:MI') as to_time, x.reason, x.status,
+      x.requested_by = t.assignee_id as self, ru.name as by_name, du.name as decided_name, t.deleted_at is null as alive
+    from task_due_extensions x join tasks t on t.id = x.task_id join org_units o on o.id = t.org_unit_id
+      left join users ru on ru.id = x.requested_by and ru.tenant = ${tenant} left join users du on du.id = x.decided_by and du.tenant = ${tenant}
+    where o.tenant = ${tenant} and t.parent_id is null and t.assignee_id = ${userId} and x.status in ('applied', 'approved') and x.from_date is not null
+      and x.from_date >= ${month + '-01'}::date and x.from_date < ${nextMonth(month) + '-01'}::date
+      and (x.to_date + coalesce(x.to_time, time '23:59:59')) > (x.from_date + coalesce(x.from_time, time '23:59:59'))
+    order by x.from_date, x.created_at limit 301`;
+  const capped = rows.length > 300; const list = rows.slice(0, 300);
+  const tids = [...new Set(list.map((r) => r.task_id))];
+  const canSee = new Set((tids.length ? await sql<{ id: string }[]>`select t.id from tasks t where t.id = any(${tids}::uuid[]) and ${taskVisibleSql(sql, u, await accessibleUnitIds(u, sql))}` : []).map((r) => r.id)); // 지운 업무도 원래 열람 권한으로
+  const items = list.map((r) => {
+    if (!canSee.has(r.task_id)) return { task_id: null, title: '(볼 권한이 없는 업무)', self: r.self, masked: true }; // 볼 수 없는 업무는 '연장 1회·본인 여부'만
+    return { task_id: r.alive ? r.task_id : null, title: r.title, from: r.from_date, fromTime: r.from_time, to: r.to_date, toTime: r.to_time,
+      reason: r.reason, self: r.self, by: r.by_name, approvedBy: r.status === 'approved' ? r.decided_name : null, alive: r.alive, masked: false };
+  });
+  return { items, capped };
+}
+
+/** 그 사람의 개인 숫자·목록을 볼 수 있나(본인·관리자·같은 부서 줄기 안 — 위 부서 사람·대표·관리자는 아래에서 안 보임) */
+async function canViewPerson(u: SessionUser, userId: string, sql: Sql) {
+  if (userId === u.id) return true;
+  const S = await scopeOf(u, sql);
+  if (S.admin) return (await sql`select 1 from users where id = ${userId} and tenant = ${tenantOf(u)} and status = 'active' and not coalesce(is_demo, false)`).length > 0;
+  return S.members.some((m) => m.user_id === userId && S.personVis.has(m.team_id)) && !S.hiddenPerson.has(userId);
+}
+
 /** 지연 기록 목록(한 사람·한 달) — 본인, 또는 그 사람의 개인 숫자를 볼 수 있는 장·관리자만. 숫자와 같은 기준(저장된 기록 + 아직 안 적힌 지금 지연) */
 export async function delayList(u: SessionUser, userId: string, month: string) {
   if (!MONTH.test(month)) throw badRequest('달 형식이 맞지 않습니다');
   const sql = db(); const tenant = tenantOf(u);
-  const self = userId === u.id;
-  let admin = isAdmin(u);
-  if (!self) {
-    const S = await scopeOf(u, sql); admin = S.admin;
-    const ok = S.admin ? (await sql`select 1 from users where id = ${userId} and tenant = ${tenant} and status = 'active' and not coalesce(is_demo, false)`).length > 0
-      : S.members.some((m) => m.user_id === userId && S.personVis.has(m.team_id)) && !S.hiddenPerson.has(userId);
-    if (!ok) return { items: [], capped: false }; // 볼 수 없는 사람은 빈 목록(있는지도 알리지 않음)
-  }
+  if (!(await canViewPerson(u, userId, sql))) return { items: [], capped: false }; // 볼 수 없는 사람은 빈 목록(있는지도 알리지 않음)
   const lo = month + '-01', hi = nextMonth(month) + '-01', today = todaySeoul();
   const live = await sql<any[]>`select t.id as task_id, t.assignee_id, t.title, t.due_date::text as due, ((t.completed_at at time zone 'Asia/Seoul')::date)::text as completed_at
     from tasks t join org_units o on o.id = t.org_unit_id
@@ -180,14 +215,14 @@ export async function delayList(u: SessionUser, userId: string, month: string) {
   const cur = tids.length ? await sql<any[]>`select t.id, t.deleted_at is null as alive, t.due_date::text as now_due, t.status, ((t.completed_at at time zone 'Asia/Seoul')::date)::text as done_on
     from tasks t join org_units o on o.id = t.org_unit_id where t.id = any(${tids}::uuid[]) and o.tenant = ${tenant}` : [];
   // 지연 업무 제목·지금 상태는 그 업무를 지금 볼 수 있을 때만(본인도 — 담당이 바뀌어 권한을 잃은 업무는 가림). 지운 업무 제목은 관리자만
-  const canSee = new Set((tids.length ? await sql<{ id: string }[]>`select t.id from tasks t where t.id = any(${tids}::uuid[]) and t.deleted_at is null and ${taskVisibleSql(sql, u, await accessibleUnitIds(u, sql))}` : []).map((r) => r.id));
+  const canSee = new Set((tids.length ? await sql<{ id: string }[]>`select t.id from tasks t where t.id = any(${tids}::uuid[]) and ${taskVisibleSql(sql, u, await accessibleUnitIds(u, sql))}` : []).map((r) => r.id)); // 지운 업무도 원래 열람 권한으로
   const items = list.map((r) => {
     const c = cur.find((x) => x.id === r.task_id);
     const alive = !!c?.alive;
-    const visible = alive && canSee.has(r.task_id);
-    if (!visible && !(admin && !alive)) return { task_id: null, title: '(볼 권한이 없는 업무)', due: r.due, masked: true }; // 그때 마감일만
-    return { task_id: visible ? r.task_id : null, title: r.title, due: r.due, alive, now_due: visible ? c.now_due : null,
-      done_on: visible ? (c.status === 'done' ? c.done_on : null) : r.completed_at };
+    const visible = canSee.has(r.task_id);
+    if (!visible) return { task_id: null, title: '(볼 권한이 없는 업무)', due: r.due, masked: true }; // 그때 마감일만
+    return { task_id: alive ? r.task_id : null, title: r.title, due: r.due, alive, now_due: alive ? c.now_due : null,
+      done_on: alive ? (c.status === 'done' ? c.done_on : null) : r.completed_at };
   });
   return { items, capped };
 }

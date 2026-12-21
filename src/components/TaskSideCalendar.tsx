@@ -104,7 +104,9 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
   const hidden = useMemo<string[]>(() => { try { return JSON.parse(localStorage.getItem('wos_cal_hidden') ?? '[]'); } catch { return []; } }, []);
 
   const mine = (e: any) => e.ownerId === user.id || (!e.assignedBy && e.createdBy === user.id) || (e.attendees ?? []).some((a: any) => a.user_id === user.id && a.response !== 'declined');
-  const evs = (data?.events ?? []).filter((e) => !hidden.includes(e.calendarId) && (who === 'all' || mine(e)));
+  // 연결 업무가 끝난 일정(입찰 일정·업무 시간 블록 등)은 캘린더 화면 기본처럼 뺌(Codex PR #52 지적)
+  const evDone = (e: any) => (e.linkedTask ?? e.blockTask)?.status === 'done' || !!e.tasksDone;
+  const evs = (data?.events ?? []).filter((e) => !hidden.includes(e.calendarId) && !evDone(e) && (who === 'all' || mine(e)));
   const byDay = Array.from({ length: days }, (_, i) => addDays(start, i)).map((d) => {
     const list = evs.filter((e) => (e.allDay ? seoulDay(e.start) <= d && d < seoulDay(e.end) : seoulDay(e.start) <= d && d <= seoulDay(new Date(new Date(e.end).getTime() - 1))));
     return { d, allDay: list.filter((e) => e.allDay), timed: list.filter((e) => !e.allDay).sort((a, b) => +new Date(a.start) - +new Date(b.start)) };
