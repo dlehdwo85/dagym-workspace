@@ -19,6 +19,9 @@ const SEEN = 'wos_new_assigned_seen';
 const seenIds = (): string[] => { try { return JSON.parse(sessionStorage.getItem(SEEN) ?? '[]'); } catch { return []; } };
 const markSeen = (ids: string[]) => { try { sessionStorage.setItem(SEEN, JSON.stringify([...new Set([...seenIds(), ...ids])].slice(-300))); } catch { /* 저장 못 함 */ } };
 const nKey = (id: string) => `n:${id}`; // 알림(댓글·검토·연장)은 업무 id 와 겹치지 않게 앞에 n:
+/** 숨김·창 본 기록 열쇠는 배정 시각·알림 시각까지(GPT 검사 P1: 같은 접속 중 같은 업무를 다시 배정받거나 같은 알림 줄에 새 댓글이 붙으면 다시 보이게) */
+const aKey = (t: NewAssignedItem) => `${t.id}@${t.at}`;
+const iKey = (n: TaskInboxItem) => `${nKey(n.id)}@${n.at}`;
 
 /** 창 안 묶음 순서·이름(띠에 쓰는 짧은 이름 포함) */
 const KINDS: { kind: TaskInboxKind; title: string; short: string; icon: ReactNode }[] = [
@@ -32,16 +35,16 @@ export function NewAssigned({ data, inbox, blocked, onChange }: { data: { items:
   const [busy, setBusy] = useState<string | null>(null);
   const [gone, setGone] = useState<Set<string>>(new Set()); // 방금 처리한 줄은 다음 폴링 전에도 바로 뺌
   const first = useRef(true); // 이번 접속(페이지 열기)의 첫 자료인가
-  const items = (data?.items ?? []).filter((t) => !gone.has(t.id));
-  const notes = (inbox?.items ?? []).filter((n) => !gone.has(nKey(n.id)));
-  const count = Math.max(0, (data?.count ?? 0) - (data?.items ?? []).filter((t) => gone.has(t.id)).length);
-  const goneN = (inbox?.items ?? []).filter((n) => gone.has(nKey(n.id)));
+  const items = (data?.items ?? []).filter((t) => !gone.has(aKey(t)));
+  const notes = (inbox?.items ?? []).filter((n) => !gone.has(iKey(n)));
+  const count = Math.max(0, (data?.count ?? 0) - (data?.items ?? []).filter((t) => gone.has(aKey(t))).length);
+  const goneN = (inbox?.items ?? []).filter((n) => gone.has(iKey(n)));
   const counts: Record<TaskInboxKind, number> = { comment: 0, review: 0, extension: 0 };
   for (const k of KINDS) counts[k.kind] = Math.max(0, (inbox?.counts?.[k.kind] ?? 0) - goneN.filter((n) => n.kind === k.kind).length);
   const inboxCount = counts.comment + counts.review + counts.extension;
   const total = count + inboxCount;
   const loaded = data !== null || !!inbox;
-  const key = [...(data?.items ?? []).map((t) => t.id), ...(inbox?.items ?? []).map((n) => nKey(n.id))].join(',');
+  const key = [...(data?.items ?? []).map(aKey), ...(inbox?.items ?? []).map(iKey)].join(',');
   useEffect(() => {
     if (!loaded) return;
     const wasFirst = first.current; first.current = false;
@@ -49,13 +52,13 @@ export function NewAssigned({ data, inbox, blocked, onChange }: { data: { items:
     // 자동화 브라우저(화면 시험)에서는 창이 다른 시험의 클릭을 막지 않게 띠만 — 이 기능 시험은 wos_e2e_new_assigned 로 켬
     try { if (navigator.webdriver && !localStorage.getItem('wos_e2e_new_assigned')) return; } catch { /* 저장소 없음 */ }
     const seen = new Set(seenIds());
-    const freshAssigned = (data?.items ?? []).some((t) => !seen.has(t.id));
-    const freshReview = (inbox?.items ?? []).some((n) => n.kind === 'review' && !seen.has(nKey(n.id)));
-    const freshOther = (inbox?.items ?? []).some((n) => n.kind !== 'review' && !seen.has(nKey(n.id)));
+    const freshAssigned = (data?.items ?? []).some((t) => !seen.has(aKey(t)));
+    const freshReview = (inbox?.items ?? []).some((n) => n.kind === 'review' && !seen.has(iKey(n)));
+    const freshOther = (inbox?.items ?? []).some((n) => n.kind !== 'review' && !seen.has(iKey(n)));
     if (freshAssigned || freshReview || (wasFirst && freshOther)) setOpen(true);
   }, [key, blocked, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!total) return null;
-  const close = () => { markSeen([...items.map((t) => t.id), ...notes.map((n) => nKey(n.id))]); setOpen(false); };
+  const close = () => { markSeen([...items.map(aKey), ...notes.map(iKey)]); setOpen(false); };
   const hide = (keys: string[]) => setGone((g) => new Set([...g, ...keys]));
   const after = (left: number) => { broadcastRefresh(); onChange(); if (left <= 0) close(); };
   const ack = async (ids: string[]) => {
@@ -63,7 +66,7 @@ export function NewAssigned({ data, inbox, blocked, onChange }: { data: { items:
     try {
       for (const id of ids) await api(`/api/tasks/${id}/ack`, { body: {} });
       toast.ok(ids.length > 1 ? `${ids.length}건 확인했습니다` : '확인했습니다');
-      hide(ids); after(items.length + notes.length - ids.length);
+      hide(items.filter((t) => ids.includes(t.id)).map(aKey)); after(items.length + notes.length - ids.length);
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
   };
   const read = async (ns: TaskInboxItem[], quiet = false) => {
@@ -72,23 +75,24 @@ export function NewAssigned({ data, inbox, blocked, onChange }: { data: { items:
     try {
       await api('/api/notifications/read', { body: { ids: ns.map((n) => n.id) } });
       if (!quiet) toast.ok(ns.length > 1 ? `${ns.length}건 확인했습니다` : '확인했습니다');
-      hide(ns.map((n) => nKey(n.id))); after(items.length + notes.length - ns.length);
+      hide(ns.map(iKey)); after(items.length + notes.length - ns.length);
     } catch (e) { if (!quiet) toast.error((e as Error).message); } finally { if (!quiet) setBusy(null); }
   };
   const approve = async (n: TaskInboxItem) => {
     setBusy(nKey(n.id));
     try {
       await api(`/api/notifications/${n.id}/action`, { body: { action: 'approve', only: true } });
-      toast.ok('승인했습니다'); hide([nKey(n.id)]); after(items.length + notes.length - 1);
+      toast.ok('승인했습니다'); hide([iKey(n)]); after(items.length + notes.length - 1);
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
   };
+  // 다 싣지 못한 나머지(종류별 10건 넘는 것)는 [보이는 n건 확인]으로 표시해 눌러도 그것만 처리됨을 밝힘(GPT 검사 P1) — 나머지는 알림·업무 화면에서
   const ackAll = async () => {
     setBusy('all');
     try {
       for (const t of items) await api(`/api/tasks/${t.id}/ack`, { body: {} });
       if (notes.length) await api('/api/notifications/read', { body: { ids: notes.map((n) => n.id) } });
       toast.ok(`${items.length + notes.length}건 확인했습니다`);
-      hide([...items.map((t) => t.id), ...notes.map((n) => nKey(n.id))]); after(0);
+      hide([...items.map(aKey), ...notes.map(iKey)]); after(0);
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
   };
   const due = (t: NewAssignedItem) => t.due_date ? `마감 ${fmtDate(t.due_date)}${t.due_time ? ` ${t.due_time}` : ''}` : '마감 없음';
@@ -154,7 +158,7 @@ export function NewAssigned({ data, inbox, blocked, onChange }: { data: { items:
         })}
         <div className="mt-3 flex justify-end gap-2">
           <Button variant="secondary" onClick={close}>나중에</Button>
-          <Button disabled={!!busy} onClick={() => (inboxCount ? ackAll() : ack(items.map((t) => t.id)))} data-testid="new-assigned-ack-all">{shown > 1 ? '모두 확인' : '확인'}</Button>
+          <Button disabled={!!busy} onClick={() => (inboxCount ? ackAll() : ack(items.map((t) => t.id)))} data-testid="new-assigned-ack-all">{shown < total ? `보이는 ${shown}건 확인` : shown > 1 ? '모두 확인' : '확인'}</Button>
         </div>
       </Modal>
     </>

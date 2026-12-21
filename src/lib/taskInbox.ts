@@ -1,4 +1,6 @@
 import type { Sql } from './db';
+import { visibleTaskIds } from './access';
+import type { SessionUser } from './types';
 
 /**
  * 대표 12/22 "업무 배정은 웹에 들어갈 때 잘 보이도록 알람이 뜹니다. 댓글이나 검토 요청, 마감기한 연장 요청도 잘 보이게":
@@ -7,7 +9,7 @@ import type { Sql } from './db';
  *  - review    = 검토 요청·결재 요청·담당 넘기기 요청(review_requested) — 이미 처리된 요청(업무가 검토 중이 아님·넘기기 요청 끝남)은 뺌
  *  - extension = 마감 연장·변경(담당자가 사유를 남기고 바로 연장 → 요청자에게 옴)·연장 반려, 옛 '연장 승인 요청'(대기 중일 때만)
  * 확인 = 그 업무를 열거나(그 화면으로 가는 알림 자동 읽음) [확인](읽음). 최근 14일 · 업무 알림만(링크 /tasks/…) · 보관·처리된 알림은 뺌.
- * 알림 본문은 이미 그 사람에게 간 알림과 같다(새로 드러나는 정보 없음).
+ * 지금 그 업무를 볼 수 있는 사람에게만(권한이 빠졌으면 안 실음 — GPT 검사 P0) · 종류별로 최근 10건씩 싣고 숫자는 전부 셈(GPT P1: 댓글이 많아도 요청이 밀려나지 않게).
  */
 export type TaskInboxKind = 'comment' | 'review' | 'extension';
 export type TaskInboxItem = {
@@ -15,7 +17,7 @@ export type TaskInboxItem = {
   from_name: string | null; link: string; at: string; can_approve: boolean;
 };
 
-export async function taskInbox(sql: Sql, userId: string): Promise<{ items: TaskInboxItem[]; count: number; counts: Record<TaskInboxKind, number> }> {
+export async function taskInbox(sql: Sql, user: SessionUser): Promise<{ items: TaskInboxItem[]; count: number; counts: Record<TaskInboxKind, number> }> {
   const rows = await sql<{ id: string; type: string; title: string; body: string | null; link: string; at: Date; count: number; meta: Record<string, unknown> | null;
     dedupe_key: string | null; task_id: string; task_title: string; task_status: string; from_name: string | null; kind: TaskInboxKind }[]>`
     with n as (
@@ -26,7 +28,7 @@ export async function taskInbox(sql: Sql, userId: string): Promise<{ items: Task
           when n.type = 'review_result' and n.dedupe_key like 'extend\\_%' then 'extension'
         end as kind
       from notifications n
-      where n.user_id = ${userId} and n.read_at is null and n.archived_at is null and n.action_done is null
+      where n.user_id = ${user.id} and n.read_at is null and n.archived_at is null and n.action_done is null
         and n.entity_type = 'task' and n.link like '/tasks/%' and n.created_at > now() - interval '14 days')
     select n.id, n.type, n.title, n.body, n.link, n.created_at as at, n.count, n.meta, n.dedupe_key, n.kind,
       t.id as task_id, t.title as task_title, t.status as task_status, u.name as from_name
@@ -34,16 +36,20 @@ export async function taskInbox(sql: Sql, userId: string): Promise<{ items: Task
     join tasks t on t.id = n.entity_id and t.deleted_at is null
     left join users u on u.id = n.actor_id
     where n.kind is not null
-      -- 검토·결재 요청은 업무가 아직 검토 중일 때만, 담당 넘기기 요청은 아직 대기 중일 때만, 옛 연장 승인 요청도 대기 중일 때만
-      and (n.kind <> 'review' or case when n.dedupe_key like 'handoff:%'
-            then exists (select 1 from task_handoffs h where h.task_id = t.id and h.status = 'pending')
+      -- 검토 요청은 업무가 아직 검토 중일 때만 · 넘기기는 그 요청(번호)이 아직 대기 중일 때만(GPT P1) · 결재선은 그 회차·차례가 지금 결재 대기일 때만(앞 차례 결재자에게 남지 않게) · 옛 연장 승인 요청도 대기 중일 때만
+      and (n.kind <> 'review' or case
+            when n.dedupe_key like 'handoff:%' then exists (select 1 from task_handoffs h where h.id::text = substr(n.dedupe_key, 9) and h.task_id = t.id and h.status = 'pending')
+            when n.dedupe_key like 'appr:%' then t.status = 'review' and exists (select 1 from task_approvals a where a.task_id = t.id and a.status = 'pending'
+              and n.dedupe_key = 'appr:' || t.id::text || ':' || a.round::text || ':' || a.step::text)
             else t.status = 'review' end)
       and (n.type <> 'review_requested' or n.kind <> 'extension' or exists (select 1 from task_due_extensions x
             where x.id::text = n.meta->>'extensionId' and x.status = 'pending'))
     order by n.created_at desc
-    limit 200`;
+    limit 5000`;
+  const seen = await visibleTaskIds(user, rows.map((r) => r.task_id), sql);
+  const ok = rows.filter((r) => seen.has(r.task_id));
   const counts: Record<TaskInboxKind, number> = { comment: 0, review: 0, extension: 0 };
-  for (const r of rows) counts[r.kind]++;
+  for (const r of ok) counts[r.kind]++;
   const label = (r: (typeof rows)[number]) => {
     if (r.kind === 'comment') return r.type === 'mention' ? '나를 언급' : r.count > 1 ? `새 댓글 ${r.count}개` : r.title.startsWith('답글') ? '답글' : '새 댓글';
     if (r.kind === 'extension') return r.type === 'review_requested' ? '마감 연장 승인 요청' : (r.title.split(':')[0] || '마감 연장').trim();
@@ -52,7 +58,8 @@ export async function taskInbox(sql: Sql, userId: string): Promise<{ items: Task
   };
   // [승인] 바로 처리는 검토·결재 요청만(권한은 처리할 때 서버가 다시 봄 — 결재 차례가 아니면 거절). 넘기기·연장은 업무를 열어서
   const canApprove = (r: (typeof rows)[number]) => r.kind === 'review' && !r.dedupe_key?.startsWith('handoff:') && r.task_status === 'review';
-  const items = rows.slice(0, 20).map((r) => ({ id: r.id, kind: r.kind, label: label(r), task_id: r.task_id, task_title: r.task_title, body: r.body,
+  const per: Record<TaskInboxKind, number> = { comment: 0, review: 0, extension: 0 };
+  const items = ok.filter((r) => ++per[r.kind] <= 10).map((r) => ({ id: r.id, kind: r.kind, label: label(r), task_id: r.task_id, task_title: r.task_title, body: r.body,
     from_name: r.from_name, link: r.link, at: new Date(r.at).toISOString(), can_approve: canApprove(r) }));
-  return { items, count: rows.length, counts };
+  return { items, count: ok.length, counts };
 }
