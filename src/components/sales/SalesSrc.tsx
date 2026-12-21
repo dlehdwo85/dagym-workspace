@@ -35,11 +35,13 @@ const C = 'rgb(var(--brand-600))';
 const q = (o: Record<string, string | undefined>) => new URLSearchParams(Object.entries(o).filter(([, v]) => v) as [string, string][]).toString();
 /** 338차(대표 11/02 #922): 날짜 칩 글자 'M/D(요일)' + 오늘이면 ' 오늘' */
 const dayLabel = (d: string, td?: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}(${'일월화수목금토'[new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))).getUTCDay()]})${d === td ? ' 오늘' : ''}`;
-function Head({ title, meta, children }: { title: string; meta?: { syncedAt: string | null; imported: boolean; readOnly?: boolean }; children?: React.ReactNode }) {
+function Head({ title, meta, children, sub }: { title: string; meta?: { syncedAt: string | null; imported: boolean; readOnly?: boolean }; children?: React.ReactNode; sub?: boolean }) {
   return (
     <div className="space-y-1">
       {/* #264 B4: PC(넓은 화면)는 제목 왼쪽·단추 오른쪽 한 줄 */}
-      <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap"><h1 className="shrink-0 whitespace-nowrap text-xl font-bold" style={{ color: C }}>{title}</h1><span className="ml-auto flex flex-wrap items-center justify-end gap-2 lg:flex-nowrap">{children}</span></div>
+      <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">{sub /* 12/21: 영업기회 찾기 탭 안에서는 큰 제목 대신 탭 소제목(지원사업 탭과 같게) */
+        ? <h2 className="shrink-0 whitespace-nowrap text-base font-bold text-ink">{title}</h2>
+        : <h1 className="shrink-0 whitespace-nowrap text-xl font-bold" style={{ color: C }}>{title}</h1>}<span className="ml-auto flex flex-wrap items-center justify-end gap-2 lg:flex-nowrap">{children}</span></div>
       {/* #264 B2: 옮긴 자료 안내는 옮긴 회사(다짐)에만, 접어서 — 다른 회사에는 안 보임 */}
       {meta && meta.readOnly === false ? (meta.imported ? <details className="text-[12px] text-ink-3" data-testid="sales-live"><summary className="w-fit cursor-pointer select-none">자료 출처</summary><p>예전 영업관리에서 옮긴 자료입니다. 지금은 워크인에서 고치고, 예전 영업관리는 보기만 합니다.</p></details> : null) : meta && <p className="text-[12px] text-ink-3" data-testid="sales-readonly">{meta.imported ? `영업관리에서 옮긴 자료 · ${meta.syncedAt ? fmtDateTime(meta.syncedAt) : ''} 기준 · 전환일까지 읽기 전용(고치는 것은 영업관리에서, 매일 다시 가져옴)` : '아직 영업관리 자료를 옮기지 않았습니다(플랫폼 운영 › 영업관리 이전).'}</p>}
     </div>
@@ -288,7 +290,7 @@ function RecordForm({ kind, leads, onSaved, leadId }: { kind: 'proposals' | 'con
         </> : <>
           <Field label="시작일"><input type="date" className={inputCls} value={f.startDate} onChange={set('startDate')} aria-label="시작일" /></Field>
           <Field label="종료일"><input type="date" className={inputCls} value={f.endDate} onChange={set('endDate')} aria-label="종료일" data-testid="record-end" /></Field>
-          <Field label="PM(담당)"><input className={inputCls} value={f.pm} onChange={set('pm')} maxLength={60} aria-label="PM" /></Field>
+          <Field label="계약 담당자"><input className={inputCls} value={f.pm} onChange={set('pm')} maxLength={60} aria-label="계약 담당자" /></Field>
           <Field label="재계약 단계"><select className={inputCls} value={f.renewStage} onChange={set('renewStage')} aria-label="재계약 단계"><option value="">—</option>{RENEW_STAGE.map((x) => <option key={x}>{x}</option>)}</select></Field>
         </>}
         <Field label="상태"><select className={inputCls} value={f.status} onChange={set('status')} aria-label="상태">{(P ? PROPOSAL_STATUS : CONTRACT_STATUS).map((x) => <option key={x}>{x}</option>)}</select></Field>
@@ -417,14 +419,14 @@ function TodoGroups({ todo, bids, vendors = true, facilities = true }: { todo: R
   );
 }
 /** S2-6 계약만료·재입찰(영업관리 2-6): 타 업체 계약 종료일 역산 — 영업 시작(−12/−9개월)·제안(−6)·재입찰(−3), 단계 5, 요약 4, 표 */
-export function Contracts() {
+export function Contracts({ embedded }: { embedded?: boolean } = {}) {
   const [s, setS] = useUrlState('cq', ''); const [stage, setStage] = useUrlState('cs', ''); // #242 2단계: 검색어·단계는 주소에(허브 안에서도 겹치지 않게 cq·cs)
   const { data, error, reload } = useApi<any>(`/api/sales/src?${q({ view: 'contracts', q: s })}`, [s]);
   if (error) return <ErrorBox error={error} retry={reload} />;
   const items: any[] = (data?.items ?? []).filter((x: any) => !stage || x.stage === stage);
   return (
     <div className="space-y-3" data-testid="sales-contracts">
-      <Head title="계약만료·재입찰" meta={data}><Search value={s} onChange={setS} /></Head>
+      <Head title="계약만료·재입찰" meta={data} sub={embedded}><Search value={s} onChange={setS} /></Head>
       {!data ? <Skeleton rows={5} /> : <>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{([['90일 내 종료', data.summary.d90], ['180일 내', data.summary.d180], ['365일 내', data.summary.d365], ['이미 지남', data.summary.past]] as [string, number][]).map(([l, n]) => <div key={l} className="rounded-card border border-line bg-white p-3 shadow-card" data-testid="contracts-kpi"><div className="text-xs text-ink-2">{l}</div><div className="text-2xl font-bold tabular-nums" style={{ color: C }}>{n}</div></div>)}</div>
         <div className="flex flex-wrap gap-1.5">{[['', `전체 ${data.items.length}`], ...(data.stages as [string, number][]).map(([k, n]) => [k, `${k} ${n}`])].map(([k, l]) => <button key={k} type="button" onClick={() => setStage(k)} className={cx('rounded-full border px-3 py-1 text-xs', stage === k ? 'border-transparent text-white' : 'border-line bg-white')} style={stage === k ? { background: C } : undefined} data-testid={`contracts-stage-${k || 'all'}`}>{l}</button>)}</div>
@@ -439,18 +441,18 @@ export function Contracts() {
   );
 }
 /** 대표 10/20 14:15 ④ 일괄: 체크한 건을 한 번에 '영업 진행(연락중)' 등으로 → 업무 n건 */
-function BulkBar({ kind, ids, onDone, onClear }: { kind: 'bid' | 'building' | 'facility' | 'vendor'; ids: string[]; onDone: () => void; onClear: () => void }) {
+function BulkBar({ kind, ids, onDone, onClear }: { kind: 'bid' | 'building' | 'facility' | 'vendor'; ids: string[]; onDone: () => void; onClear: (keep?: string[]) => void }) {
   const [busy, setBusy] = useState(false); const [next, setNext] = useState(''); const [assign, setAssign] = useState(false);
   const canHand = (useSession().menus?.sales_handoff ?? 'use') !== 'none'; // #216 세부 줄
   const progress = kind === 'facility' ? '연락중' : kind === 'vendor' ? '신청 준비' : '연락중';
   async function go(status: string, assigneeIds?: string[], note?: string) {
     setBusy(true);
     try {
-      const r = await api<{ tasks: number; results: { ok: boolean; error?: string }[] }>('/api/sales/work/bulk', { body: { kind, ids, status, nextDate: next || null, ...(assigneeIds ? { assigneeIds, note: note || undefined } : {}) } });
+      const r = await api<{ tasks: number; results: { id: string; ok: boolean; error?: string }[] }>('/api/sales/work/bulk', { body: { kind, ids, status, nextDate: next || null, ...(assigneeIds ? { assigneeIds, note: note || undefined } : {}) } });
       const ok = r.results.filter((x) => x.ok).length; const bad = r.results.find((x) => !x.ok);
       if (ok) toast.ok(assigneeIds ? `${ok}건을 ${kind === 'bid' ? '입찰 업무로' : '영업 진행으로'} 넘겼습니다 — 업무 ${r.tasks}건` : `${ok}건을 '${status}'(으)로 — 업무 ${r.tasks}건 만들었습니다`);
-      if (bad) toast.error(`${r.results.length - ok}건은 넘기지 못했습니다 — ${bad.error ?? ''}`);
-      setAssign(false); onDone(); onClear();
+      if (bad) toast.error(`${r.results.length - ok}건은 넘기지 못했습니다(선택에 남겨 둠) — ${bad.error ?? ''}`);
+      setAssign(false); onDone(); onClear(r.results.filter((x) => !x.ok).map((x) => x.id)); // 12/21 GPT 검수: 못 넘긴 건은 선택에 남겨 다시 할 수 있게
     }
     catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
@@ -458,15 +460,15 @@ function BulkBar({ kind, ids, onDone, onClear }: { kind: 'bid' | 'building' | 'f
   return (
     <div className="sticky bottom-[calc(4rem+var(--sab))] z-20 flex flex-wrap items-center gap-2 rounded-card border border-brand-600/20 bg-brand-50 p-2 text-sm shadow-pop sm:bottom-2" data-testid="sales-bulk" data-dock-hide>
       <b>{ids.length}건 선택</b>
-      <input type="date" className={cx(inputCls, 'h-8 !w-auto')} value={next} onChange={(e) => setNext(e.target.value)} aria-label="다음 연락일" />
+      {kind !== 'bid' && <input type="date" className={cx(inputCls, 'h-8 !w-auto')} value={next} onChange={(e) => setNext(e.target.value)} aria-label="다음 연락일" title="다음 연락일" />}{/* 12/21 GPT 검수: 입찰은 공고 마감을 따르므로 다음 연락일 칸 없음 */}
       {/* #1124(대표 11/22): 담당 고르기 — 입찰 [넘기기]처럼 여러 명, 처음 고른 사람이 주 담당(기본 = 원천 담당 규칙 또는 나) */}
       {canHand && <Button size="sm" disabled={busy} onClick={() => setAssign(true)} data-testid="sales-bulk-go">{kind === 'bid' ? '입찰 업무로 넘기기' : '영업 진행으로 넘기기'} · 담당 고르기</Button>}
       <AssignDialog open={assign} onClose={() => setAssign(false)} title={`${ids.length}건 ${kind === 'bid' ? '입찰 업무로' : '영업 진행으로'} 넘기기`} space="sales" kind={kind} busy={busy} okLabel="넘기기" withMemo
         note={kind === 'bid' ? '고른 공고마다 입찰 업무를 만들고 일정(마감)을 넣습니다.' : '고른 건마다 리드를 만들고 \'검토·첫 연락\' 업무를 담당에게 줍니다(마감 3일 뒤).'}
         onOk={(sel, memo) => go(progress, sel, memo)} />
       {kind === 'facility' && <ResearchHandoff ids={ids} onDone={() => { onDone(); onClear(); }} />}
-      <Button size="sm" variant="secondary" disabled={busy} onClick={() => go(kind === 'facility' || kind === 'vendor' ? '대상아님' : '대상아님')}>대상아님</Button>
-      <button type="button" className="text-xs text-ink-2 underline" onClick={onClear}>선택 해제</button>
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => { if (confirm(`고른 ${ids.length}건을 '대상 아님'으로 옮길까요? 목록에서 빠지고, '대상 아님·완료' 보관함에서 되돌릴 수 있습니다.`)) void go('대상아님'); }} data-testid="sales-bulk-skip">대상아님</Button>
+      <button type="button" className="text-xs text-ink-2 underline" onClick={() => onClear()}>선택 해제</button>
     </div>
   );
 }
@@ -805,7 +807,7 @@ export function Leads({ initialId, initialView }: { initialId?: string; initialD
   const [quick, setQuick] = useState<{ mode: 'next' | 'log'; lead: any } | null>(null); // 202차: 휴대폰 카드 밀기 창
   // 204차(#461 ⑦): 표에서 여러 건 골라 한 번에(담당·단계·다음 연락일·CSV) · 표의 단계 바꾸기도 묻는 창(예전 prompt)
   const [sel, setSel] = useState<string[]>([]); const [bulk, setBulk] = useState<'' | 'stage' | 'next'>(''); const [stMove, setStMove] = useState<{ lead: any; to: string } | null>(null);
-  useEffect(() => { setSel([]); }, [lvQ, focus, s, status, chipsQ]); // 보기·조건이 바뀌면 고른 것 풀기
+  useEffect(() => { setSel([]); }, [lvQ, focus, s, status, chipsQ, fPri, fOwner, fRegion, fSrc, dayQ, boxQ]); // 보기·조건이 바뀌면 고른 것 풀기(12/21 GPT 검수: 담당·지역·우선·출처 거르기도 — 화면에서 사라진 거래처가 일괄 변경되지 않게)
   const { data, error, reload } = useApi<any>(`/api/sales/src?${q({ view: 'leads', q: s, day })}`, [s, day]); // 197차: 단계는 화면에서 거름 — 띠·탭 숫자는 늘 전체 기준
   useEffect(() => { if (initialView) return; try { const v = localStorage.getItem('sales-leads-view'); if (v && LEAD_VIEWS.some(([k]) => k === v)) setView(v); } catch { /* 없음 */ } }, [initialView]);
   const pickView = (v: string) => { setView(v); try { localStorage.setItem('sales-leads-view', v); } catch { /* 없음 */ } };
@@ -892,7 +894,10 @@ export function Leads({ initialId, initialView }: { initialId?: string; initialD
     if (r.failed.length) toast.error(`${r.failed.length}건은 못 바꿨습니다 — ${r.failed[0].name ?? '거래처'}: ${r.failed[0].message}${r.failed.length > 1 ? ' 외' : ''}`);
     setSel(r.failed.map((f) => f.id)); // 못 바꾼 건만 골라 둔 채로
   }
-  async function bulkOwner(v: string) { if (!v) return; try { bulkDone(await api<BulkResult>('/api/sales/leads/bulk', { body: { ids: sel, patch: { ownerId: v === '-' ? null : v } } })); } catch (e: any) { toast.error(e.message); } }
+  async function bulkOwner(v: string) { if (!v) return;
+    const who = v === '-' ? '담당 없음' : ((data?.people ?? []) as { id: string; name: string }[]).find((p) => p.id === v)?.name ?? '고른 사람'; // 12/21 GPT 검수: 고르자마자 바뀌지 않게 한 번 묻기
+    if (!confirm(`고른 ${sel.length}곳의 담당을 '${who}'(으)로 바꿀까요?`)) return;
+    try { bulkDone(await api<BulkResult>('/api/sales/leads/bulk', { body: { ids: sel, patch: { ownerId: v === '-' ? null : v } } })); } catch (e: any) { toast.error(e.message); } }
   const ed = data?.readOnly === false;
   const box = lv === 'closed' ? 'archive' : '';
   // 로컬 10/25 20:00 ①: 종결(예전 보관함)은 '단계별'·'간단' 보기여도 표(PC)·카드(휴대폰)로 — [되돌리기]가 있는 보기
@@ -1135,14 +1140,17 @@ const pct = (v: number | null) => (v === null ? '-' : `${v}%`);
 function Deals() {
   const [months, setMonths] = useUrlState('dm', '6'); // #242 2단계: 보던 기간은 주소(?dm=)에
   const { data, error, reload } = useApi<any>(`/api/sales/src?view=deals&status=${months}`, [months]);
-  const [cost, setCost] = useState({ month: today().slice(0, 7), business: '', item: '', amount: '', memo: '' });
+  const [cost, setCost] = useState({ month: today().slice(0, 7), business: '', item: '', amount: '', memo: '' }); const [costBusy, setCostBusy] = useState(false);
   async function addCost(e: React.FormEvent) {
-    e.preventDefault(); if (!cost.item.trim() || !cost.amount) return;
-    try { await api('/api/sales/costs', { body: { month: cost.month, business: cost.business || undefined, item: cost.item.trim(), amount: numOf(cost.amount) ?? 0, memo: cost.memo || undefined } }); toast.ok('비용을 적었습니다'); setCost({ ...cost, item: '', amount: '', memo: '' }); reload(); } catch (er: any) { toast.error(er.message); }
+    e.preventDefault(); if (!cost.item.trim() || !cost.amount || costBusy) return; setCostBusy(true); // 12/21 GPT 검수: 두 번 눌러 비용이 두 줄 생기지 않게
+    try { await api('/api/sales/costs', { body: { month: cost.month, business: cost.business || undefined, item: cost.item.trim(), amount: numOf(cost.amount) ?? 0, memo: cost.memo || undefined } }); toast.ok('비용을 적었습니다'); setCost({ ...cost, item: '', amount: '', memo: '' }); reload(); } catch (er: any) { toast.error(er.message); } finally { setCostBusy(false); }
   }
-  async function del(id: string) { try { await api(`/api/sales/records/${id}`, { method: 'DELETE' }); toast.ok('지웠습니다'); reload(); } catch (e: any) { toast.error(e.message); } }
+  const meId = useSession().user.id;
+  // 12/21 GPT 검수: 지우기는 되돌릴 수 없음 — 무엇을 지우는지 한 번 묻고 지움
+  async function del(id: string, what: string) { if (!confirm(`'${what}'을(를) 지울까요? 지운 기록은 되돌릴 수 없습니다.`)) return; try { await api(`/api/sales/records/${id}`, { method: 'DELETE' }); toast.ok('지웠습니다'); reload(); } catch (e: any) { toast.error(e.message); } }
   if (error) return <ErrorBox error={error} retry={reload} />;
   const ed = data?.readOnly === false; const roi = data?.roi; const kpi = data?.kpi;
+  const canDel = (r: any) => !!data?.canAssign || g(r, 'created_by') === meId; // 서버와 같게: 관리자 또는 적은 사람
     // #264 B5: 빈 표 = 무엇이 쌓이는지 + 첫 등록 단추(리드가 없으면 리드부터)
   const focusForm = (kind: string) => { const el = document.querySelector<HTMLElement>(`[data-testid="record-form-${kind}"] [data-testid="record-lead"], [data-testid="record-form-${kind}"] [data-testid="record-title"]`); el?.scrollIntoView({ block: 'center' }); el?.focus(); };
   const emptyOf = (kind: 'proposals' | 'contracts') => <span className="flex flex-col items-center gap-1.5" data-testid={`deals-empty-${kind}`}>
@@ -1152,14 +1160,14 @@ function Deals() {
   const Tbl = ({ kind, cols, rows }: { kind: 'proposals' | 'contracts'; cols: [string, (r: any) => React.ReactNode][]; rows: any[] }) => (
     <>
       <div className="hidden overflow-x-auto md:block"><table className="w-full min-w-[800px] text-sm" data-testid={`deals-table-${kind}`}><thead className="bg-slate-50 text-left text-xs text-ink-2"><tr>{cols.map(([h]) => <th key={h} className="whitespace-nowrap p-2">{h}</th>)}{ed && <th className="p-2" />}</tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.__id} className="border-t border-line" data-testid={`deals-row-${kind}`}>{cols.map(([h, f]) => <td key={h} className="p-2 text-xs">{f(r)}</td>)}{ed && <td className="p-2 text-right">{/^[0-9a-f-]{36}$/i.test(String(r.__id)) && <button type="button" onClick={() => del(r.__id)} className="text-[12px] text-ink-3 underline" aria-label={`${g(r, 'title')} 삭제`} data-testid="deals-del">삭제</button>}</td>}</tr>)}
+        <tbody>{rows.map((r) => <tr key={r.__id} className="border-t border-line" data-testid={`deals-row-${kind}`}>{cols.map(([h, f]) => <td key={h} className="p-2 text-xs">{f(r)}</td>)}{ed && <td className="p-2 text-right">{/^[0-9a-f-]{36}$/i.test(String(r.__id)) && canDel(r) && <button type="button" onClick={() => del(r.__id, String(g(r, 'title') ?? '기록'))} className="text-[12px] text-ink-3 underline" aria-label={`${g(r, 'title')} 삭제`} data-testid="deals-del">삭제</button>}</td>}</tr>)}
           {!rows.length && <tr><td colSpan={cols.length + 1} className="p-4 text-center text-xs text-ink-3">{emptyOf(kind)}</td></tr>}</tbody></table></div>
       {!rows.length && <p className="rounded-input border border-dashed border-line p-3 text-center text-xs text-ink-3 md:hidden">{emptyOf(kind)}</p>}
       <ul className="space-y-2 md:hidden">{rows.map((r) => <li key={r.__id} className="rounded-input border border-line p-2 text-sm"><b>{g(r, 'title')}</b> <span className="text-xs text-ink-2">{g(r, 'lead_name')}</span><div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-ink-2">{cols.slice(2, 6).map(([h, f]) => { const v = f(r); return v ? <span key={h}>{h} {v}</span> : null; })}</div></li>)}{!rows.length && <li className="text-xs text-ink-3">아직 없습니다</li>}</ul>
     </>);
   const money = (v: unknown) => won(v) || '-';
   const PCOLS: [string, (r: any) => React.ReactNode][] = [['거래처', (r) => g(r, 'lead_name', 'company')], ['제목', (r) => <b>{g(r, 'title')}</b>], ['버전', (r) => g(r, 'version')], ['제안 금액', (r) => money(g(r, 'amount'))], ['최종 금액', (r) => money(g(r, 'final_amount'))], ['월 운영비', (r) => money(g(r, 'monthly_fee'))], ['제안일', (r) => kd(g(r, 'proposal_date', 'date'))], ['계약 예상', (r) => kd(g(r, 'expected_contract_date', 'expected_close_date'))], ['상태', (r) => chip(g(r, 'status'))], ['사업', (r) => g(r, 'business')], ['메모', (r) => <span className="line-clamp-1 max-w-[12rem]">{g(r, 'memo')}</span>]];
-  const CCOLS: [string, (r: any) => React.ReactNode][] = [['거래처', (r) => g(r, 'lead_name', 'company')], ['제목', (r) => <b>{g(r, 'title')}</b>], ['금액', (r) => money(g(r, 'amount'))], ['계약일', (r) => kd(g(r, 'contract_date', 'date', 'signed_at'))], ['시작', (r) => kd(g(r, 'start_date'))], ['종료', (r) => { const e = g(r, 'end_date', 'contract_end_date'); return e ? <span className={String(e) < today() ? 'text-ink-3' : ''}>{kd(e)}</span> : '-'; }], ['PM', (r) => g(r, 'pm')], ['재계약', (r) => g(r, 'renew_stage')], ['상태', (r) => chip(g(r, 'status'))], ['사업', (r) => g(r, 'business')]];
+  const CCOLS: [string, (r: any) => React.ReactNode][] = [['거래처', (r) => g(r, 'lead_name', 'company')], ['제목', (r) => <b>{g(r, 'title')}</b>], ['금액', (r) => money(g(r, 'amount'))], ['계약일', (r) => kd(g(r, 'contract_date', 'date', 'signed_at'))], ['시작', (r) => kd(g(r, 'start_date'))], ['종료', (r) => { const e = g(r, 'end_date', 'contract_end_date'); return e ? <span className={String(e) < today() ? 'text-ink-3' : ''}>{kd(e)}</span> : '-'; }], ['계약 담당자', (r) => g(r, 'pm')], ['재계약', (r) => g(r, 'renew_stage')], ['상태', (r) => chip(g(r, 'status'))], ['사업', (r) => g(r, 'business')]];
   return (
     <div className="space-y-3" data-testid="sales-deals">
       <Head title="제안·계약" meta={data} />
@@ -1181,8 +1189,8 @@ function Deals() {
             <input className={cx(inputCls, 'h-8 py-1 text-xs')} value={cost.item} onChange={(e) => setCost({ ...cost, item: e.target.value })} placeholder="항목(광고·출장·인건비…)" maxLength={100} aria-label="항목" data-testid="cost-item" />
             <input className={cx(inputCls, 'h-8 py-1 text-xs')} value={cost.amount} onChange={(e) => setCost({ ...cost, amount: e.target.value })} placeholder="금액(원)" inputMode="numeric" aria-label="금액" data-testid="cost-amount" />
             <input className={cx(inputCls, 'h-8 py-1 text-xs')} value={cost.memo} onChange={(e) => setCost({ ...cost, memo: e.target.value })} placeholder="메모" maxLength={500} aria-label="메모" />
-            <Button size="sm" disabled={!cost.item.trim() || !cost.amount} data-testid="cost-save">비용 적기</Button></form>}
-          {!!roi.costs?.length && <ul className="mt-2 divide-y divide-line rounded-input border border-line text-xs" data-testid="cost-list">{roi.costs.map((c: any) => <li key={c.__id} className="flex items-center gap-2 p-1.5"><span className="tabular-nums text-ink-2">{c.month}</span><span className="min-w-0 flex-1 truncate">{c.item}{c.business ? ` · ${c.business}` : ''}{c.memo ? <span className="text-ink-3"> — {c.memo}</span> : null}</span><span className="tabular-nums">{money(c.amount)}</span>{ed && data.canAssign && <button type="button" onClick={() => del(c.__id)} className="text-ink-3 underline" aria-label={`${c.item} 삭제`}>삭제</button>}</li>)}</ul>}
+            <Button size="sm" disabled={costBusy || !cost.item.trim() || !cost.amount} data-testid="cost-save">비용 적기</Button></form>}
+          {!!roi.costs?.length && <ul className="mt-2 divide-y divide-line rounded-input border border-line text-xs" data-testid="cost-list">{roi.costs.map((c: any) => <li key={c.__id} className="flex items-center gap-2 p-1.5"><span className="tabular-nums text-ink-2">{c.month}</span><span className="min-w-0 flex-1 truncate">{c.item}{c.business ? ` · ${c.business}` : ''}{c.memo ? <span className="text-ink-3"> — {c.memo}</span> : null}</span><span className="tabular-nums">{money(c.amount)}</span>{ed && data.canAssign && <button type="button" onClick={() => del(c.__id, `비용 ${c.item}`)} className="text-ink-3 underline" aria-label={`${c.item} 삭제`}>삭제</button>}</li>)}</ul>}
         </section>}
       </>}
     </div>
@@ -1355,7 +1363,7 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
         관심 검색어를 넣으면 제목·분류에 그 낱말이 들어간 공고가 여기에 모이고 아침 메일로도 갑니다.<Link href="/s/sales/sources" className="font-medium text-ink underline">관심 조건 넣기</Link></p>}
       <Split list={list} title="공고 자세히" onClose={closeDetail} empty="왼쪽 표에서 공고를 고르면 여기에 자세히 나옵니다"
         detail={cur ? <BidPanel key={cur.id} n={cur} admin={!!meta?.canAssign} pAdmin={pAdmin} canWrite={canWrite} wide={wide} onChange={reload} onClose={closeDetail} /> : null} />
-      <BulkBar kind="bid" ids={sel} onDone={reload} onClear={() => setSel([])} />
+      <BulkBar kind="bid" ids={sel} onDone={reload} onClear={(k) => setSel(k ?? [])} />
     </div>
   </BidPriceLines.Provider>);
 }
@@ -1527,8 +1535,8 @@ export function Hub({ initialSub }: { initialTab?: string; initialDay?: string; 
   if (sub) return (
     <div className="space-y-4" data-testid="sales-hub">{head}
       {tab === 'bids' ? <Bids embedded initialTab={['today', 'soon', 'open', 'working', 'all'].includes(initialSub ?? '') ? initialSub : undefined} />
-        : tab === 'contracts' ? <Contracts /> : tab === 'prospects' ? <Prospects /> : tab === 'regions' ? <Regions />
-        : <div className="space-y-3"><Search value={s} onChange={setS} /><HubAll term={s} tabs={keys.filter((k) => k !== 'all').map((k) => [k, k === 'bids' ? '입찰' : k === 'buildings' ? T.buildingsTab : k === 'facilities' ? T.facilitiesTab : k === 'vendors' ? T.vendorsTab : k] as [string, string])} /></div>}
+        : tab === 'contracts' ? <Contracts embedded /> : tab === 'prospects' ? <Prospects embedded /> : tab === 'regions' ? <Regions embedded />
+        : <div className="space-y-3"><Search value={s} onChange={setS} /><HubAll term={s} tabs={keys.filter((k) => k !== 'all').map((k) => [k, k === 'bids' ? '입찰' : k === 'buildings' ? T.buildingsTab : k === 'facilities' ? T.facilitiesTab : k === 'vendors' ? T.vendorsTab : k === 'prospects' ? '공공데이터' : k] as [string, string])} /></div>}
     </div>);
   if (error) return <ErrorBox error={error} retry={reload} />;
   const counts = data?.statusCounts ?? {};
@@ -1540,7 +1548,7 @@ export function Hub({ initialSub }: { initialTab?: string; initialDay?: string; 
   const kind = tab === 'buildings' ? 'building' : tab === 'facilities' ? 'facility' : 'vendor';
   const canWrite = data?.readOnly === false;
   const canPick = (r: any) => canWrite && !box && !(r.work?.status === '진행영업 전환' || r.work?.leadId || r.leadId);
-  const nameSub = (r: any) => tab === 'facilities' ? [r.region, r.operator ? `${T.operator} ${r.operator}` : `${T.operator} 확인 필요`] : tab === 'buildings' ? [r.region, r.kind] : [r.division, r.rank && `${r.rank}위`];
+  const nameSub = (r: any) => tab === 'facilities' ? [r.region, r.operator ? `${T.operator} ${r.operator}` : `${T.operator} 확인 필요`] : tab === 'buildings' ? [r.region, r.kind] : [r.division, r.rank && (/^\d+$/.test(String(r.rank)) ? `${r.rank}위` : String(r.rank))];
   const hhOf = (r: any) => tab === 'facilities' ? r.households : D(((r.dates ?? []) as [string, unknown][]).find(([k]) => k === HH_KEY)?.[1]);
   const dateOf = (r: any) => tab === 'facilities' ? ym(r.moveIn ?? r.date) : (() => { const x = ((r.dates ?? []) as [string, unknown][]).find(([k, v]) => /준공|입주/.test(k) && D(v)); return x ? `${x[0].replace('(예정)', '')} ${ym(D(x[1]))}` : null; })();
   const mob = (r: any) => { const [l, t] = hubState(tab, r); const x = tab === 'vendors' ? r.period : [hhOf(r) && `${Number(String(hhOf(r)).replace(/[^0-9]/g, '')).toLocaleString('ko-KR')}세대`, dateOf(r)].filter(Boolean).join(' · '); return <div className="mt-1.5 flex min-w-0 items-center gap-1.5 lg:hidden"><StateChip label={l} tone={t} />{x && <span className="truncate text-xs text-ink-3">{x}</span>}</div>; };
@@ -1585,7 +1593,7 @@ export function Hub({ initialSub }: { initialTab?: string; initialDay?: string; 
             {asOf && <span className="cursor-help underline decoration-dotted underline-offset-2" title={`자료 기준일 · ${asOf}`} data-testid="hub-source-asof">자료 기준일</span>}
             <Pager page={pg.page} pages={pg.pages} onPage={pg.setPage} /></>} />}
         detail={cur ? <HubPanel key={cur.id} tab={detail.tab} r={cur} admin={data?.canAssign} pAdmin={pAdmin} canWrite={canWrite} wide={wide} onChange={reload} onClose={closeDetail} /> : null} />
-      <BulkBar kind={kind} ids={sel} onDone={reload} onClear={() => setSel([])} />
+      <BulkBar kind={kind} ids={sel} onDone={reload} onClear={(k) => setSel(k ?? [])} />
     </div>
   );
 }
@@ -1639,7 +1647,7 @@ function HubDetailBody({ tab, r, admin, pAdmin, canWrite, onChange }: { tab: str
     : tab === 'facilities'
       ? [[T.facilityName, r.name], ['판정', r.verdict], ['연락 상태', r.contact], ['유형', r.lane], ['지역', r.region], ['세대수', r.households && `${r.households}세대`], ['규모', r.scale], [T.operator, r.operator], ['관리회사(주택관리업자)', r.mgmt], ['계약만료일', r.contractEnd && kd(r.contractEnd)], ['주소', r.address], [T.office, r.phone ? <ContactRow phone={r.phone} /> : UNK],
         ['부대시설', r.amenities && String(r.amenities)], ['준공(사용승인)', r.date && kd(r.date)], ['입주', r.moveIn && kd(r.moveIn)], ['경과', r.elapsedDays !== null && r.elapsedDays !== undefined && `입주·준공 뒤 ${r.elapsedDays}일`], ['목록에 추가', r.firstSeen && kd(r.firstSeen)], ['다음 연락', r.next && kd(r.next)], ['최근 기록', r.lastNote], ['다음 조치', r.nextAction && `${r.nextAction}${r.nextActionFrom ? ` (${r.nextActionFrom})` : ''}`]]
-      : [['회사', r.name], ['구분', r.division], ['순위', r.rank && `${r.rank}위`], ['상태', r.status], ['모집 공지', openLabel(r.open)], ['모집 시기', r.period], ['등록 요건', r.requirement], ['공동인증서', r.cert], ...(pAdmin ? [['조사 메모(관리)', r.note] as [string, React.ReactNode]] : []), ['공지', r.notice],
+      : [['회사', r.name], ['구분', r.division], ['순위', r.rank && (/^\d+$/.test(String(r.rank)) ? `${r.rank}위` : String(r.rank))], ['상태', r.status], ['모집 공지', openLabel(r.open)], ['모집 시기', r.period], ['등록 요건', r.requirement], ['공동인증서', r.cert], ...(pAdmin ? [['조사 메모(관리)', r.note] as [string, React.ReactNode]] : []), ['공지', r.notice],
         ['링크', <ContactRow key="l" links={[[r.url, '공지 원문'], [r.applyUrl, '등록 신청'], [r.portalUrl, '협력사 포털'], [r.homepage, '홈페이지']]} />], ['메모', r.memo], ['다음', r.next && kd(r.next)], ['목록에 추가', r.firstSeen && kd(r.firstSeen)]];
   return (
     <div className="space-y-3" data-testid="hub-detail-body"><KoDl rows={rows} />
@@ -1650,19 +1658,19 @@ function HubDetailBody({ tab, r, admin, pAdmin, canWrite, onChange }: { tab: str
   );
 }
 
-export function Regions() {
+export function Regions({ embedded }: { embedded?: boolean } = {}) {
   const { data, error, reload } = useApi<any>('/api/sales/src?view=regions');
   const hubTabs: string[] | null = useSession().features.salesHubTabs ?? null; const bldOn = !hubTabs || hubTabs.includes('buildings'); // 413차: 건물(신규 현장) 탭이 없는 회사는 그 칸도 없음
   if (error) return <ErrorBox error={error} retry={reload} />;
   return (
     <div className="space-y-3" data-testid="sales-regions">
-      <Head title="지역별" meta={data} />
+      <Head title="지역별" meta={data} sub={embedded} />
       {/* 339차(대표 11/02 #924 '영업기회 허브 지역별로 구분'): 지역(시·도) × 리드·진행 중 공고·건물·시설 건수 표 — 숫자를 누르면 그 탭이 그 지역으로 열림 */}
       {!!data?.matrix?.length && <div className="overflow-x-auto rounded-card border border-line bg-white shadow-card" data-testid="sales-regions-matrix">
         <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-ink-3"><th className="px-3 py-2">지역</th><th className="px-2 py-2 text-right">리드</th><th className="px-2 py-2 text-right">진행 중 공고</th>{bldOn && <th className="px-2 py-2 text-right">건물</th>}<th className="px-2 py-2 text-right">시설</th></tr></thead>
           <tbody>{data.matrix.map((r: any) => { const sido = r.region === '지역 미정' ? '' : r.region; const cell = (n: number, href: string | null, tid: string) => <td className="px-2 py-1.5 text-right tabular-nums" data-testid={tid}>{n && href ? <Link href={href} className="text-brand-700 underline">{n}</Link> : n ? String(n) : <span className="text-ink-3">0</span>}</td>; return (
             <tr key={r.region} className="border-b border-line/60 last:border-0" data-testid="sales-region-row" data-region={r.region}><td className="px-3 py-1.5 font-medium">{r.region}</td>
-              {cell(r.leads, sido ? `/s/sales/leads?region=${encodeURIComponent(sido)}` : '/s/sales/leads', 'rm-leads')}
+              {cell(r.leads, sido ? `/s/sales/leads?region=${encodeURIComponent(sido)}` : null, 'rm-leads') /* 12/21 GPT 검수: '지역 미정'을 누르면 전체 리드가 열려 숫자와 안 맞음 → 숫자만 */}
               {cell(r.bids, `/s/sales/hub?tab=bids&bt=open&br=${encodeURIComponent(r.region)}`, 'rm-bids')}
               {bldOn && cell(r.buildings, sido ? `/s/sales/hub?tab=buildings&region=${encodeURIComponent(sido)}` : null, 'rm-buildings')}
               {cell(r.facilities, sido ? `/s/sales/hub?tab=facilities&region=${encodeURIComponent(sido)}` : null, 'rm-facilities')}</tr>); })}</tbody></table>
@@ -2045,6 +2053,8 @@ function BidTaskPanel({ n, onSaved }: { n: any; onSaved: () => void }) {
     catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
   async function result(r: 'won' | 'lost' | 'failed', extra: Record<string, unknown> = {}) {
+    // 12/21 GPT 검수: 낙찰로 넣은 건을 미낙찰·유찰로 바꾸면 자동으로 만든 계약 기록·계약 업무가 지워짐 — 한 번 묻기
+    if (b.result === 'won' && r !== 'won' && !confirm(`낙찰을 '${r === 'lost' ? '미낙찰' : '유찰'}'(으)로 바꿀까요? 낙찰 때 자동으로 만든 계약 기록과 계약·재계약 업무가 함께 지워집니다.`)) return;
     setBusy(true);
     try { const x = await api<{ status: string }>('/api/sales/work/bid-result', { body: { id: String(n.id), result: r, ...extra } });
       toast.ok(r === 'won' ? '낙찰로 넣었습니다 — 계약 기록과 계약 업무가 있습니다' : `'${x.status}'(으)로 넣었습니다 — 입찰 업무를 마쳤습니다`); setWonOpen(false); onSaved(); }

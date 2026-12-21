@@ -208,7 +208,7 @@ export function Support() {
               <Verdict it={it} />
               {it.ai?.stale && <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[12px] text-ink-2" data-testid="support-ai-stale" title="AI 판단 뒤 회사 프로필(지역·규모·근로자·매출·업종·인증)이 바뀌었습니다">{it.queued ? '예전 프로필 기준 · 다시 판단 차례' : '예전 프로필 기준'}</span>}
               <button type="button" onClick={() => go({ id: it.id })} className="min-w-0 flex-1 text-left text-sm font-semibold hover:underline" data-testid="support-open">{it.title}</button>
-              {it.isNew && <span className="rounded-full bg-rose-50 px-1.5 text-[12px] font-bold text-rose-700">NEW</span>}
+              {it.isNew && <span className="rounded-full bg-rose-50 px-1.5 text-[12px] font-bold text-rose-700">신규</span>}
               <Dday d={it.dday} text={it.applyText} />
             </div>
             <p className="mt-1 text-xs text-ink-2">{[it.agency, it.executor && it.executor !== it.agency ? it.executor : null, it.regions.length ? it.regions.join('·') : it.nationwide ? '전국' : null,

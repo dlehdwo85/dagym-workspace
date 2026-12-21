@@ -176,6 +176,7 @@ export async function runResearchManual(u: SessionUser) {
 export const researchHandoffInput = z.object({ ids: z.array(z.string().min(1).max(200)).min(1).max(50), assigneeId: z.string().uuid().optional() });
 export async function handoffResearch(u: SessionUser, i: z.infer<typeof researchHandoffInput>) {
   await assertSpace(u, 'sales');
+  await (await import('../menuPerms')).requireUse(u, 'sales_handoff'); // 12/21 GPT 검수: 다른 사람에게 업무를 주는 넘기기 — 세부 줄 '입찰·영업 넘기기'
   const sql = db(); const t = tenantOf(u); const today = ymd(); const week = weekMonday(today);
   const ids = [...new Set(i.ids)];
   const rows = await sql<{ src_id: string; row: any }[]>`select src_id, row from sales_src_rows where scope = 'global' and tbl = 'operating_facility_prospects' and src_id = any(${ids}::text[])`;

@@ -32,7 +32,7 @@ export function WatchSources() {
             <span className={cx('rounded-full px-2 py-0.5 text-xs', s.status === 'ok' ? 'bg-emerald-50 text-emerald-800' : s.status === 'new' ? 'bg-slate-100 text-ink-2' : 'bg-red-50 text-red-800')} data-testid="sales-watch-status">{s.statusLabel}</span>
             <span className="text-xs text-ink-3">글 {s.items}{s.last_checked_at ? ` · ${fmtDateTime(s.last_checked_at)}` : ''}</span>
             {data.canEdit && <><Button size="sm" variant="secondary" disabled={busy === s.id} onClick={() => run(s.id, () => api(`/api/sales/watch/${s.id}`, { body: { action: 'check' } }), '받아 왔습니다')} data-testid="sales-watch-check">지금 받기</Button>
-              <button type="button" className="text-xs text-red-700 underline" onClick={() => run(`d${s.id}`, () => api(`/api/sales/watch/${s.id}`, { method: 'DELETE' }), '뺐습니다')} data-testid="sales-watch-remove">빼기</button></>}
+              <button type="button" className="text-xs text-red-700 underline" disabled={busy === `d${s.id}`} onClick={() => { if (confirm(`'${s.label}'을(를) 수집 원천에서 뺄까요? 더는 새 글을 받아 오지 않습니다.`)) run(`d${s.id}`, () => api(`/api/sales/watch/${s.id}`, { method: 'DELETE' }), '뺐습니다'); }} data-testid="sales-watch-remove">빼기</button></>}
           </li>))}</ul>
       )}
       {data.items.length > 0 && (
