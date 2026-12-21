@@ -229,3 +229,6 @@ body.modal-open [data-testid="comment-form"] { display: none; }
     animation-timeline: scroll(self inline);
   }
 }
+
+/* 12/21 업무 화면 옆 캘린더: 넓은 화면에서 옆 칸이 열려 있으면 본문 최대 폭을 넓혀 업무 목록이 좁아지지 않게(components/TaskSideCalendar) */
+@media (min-width: 1280px) { html[data-task-cal='1'] main.max-w-7xl { max-width: 1720px; } }

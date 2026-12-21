@@ -247,6 +247,7 @@ export async function runTick(trigger: string, opt: { forceDigest?: boolean } = 
   await step('automations', async () => (await import('./automation')).dueSoonAutomations());
   await step('seriesTasks', async () => (await import('./eventtasks')).seriesTasksJob());
   await step('deadlineRisk', async () => (await import('./availability')).riskNotifyJob());
+  await step('taskDelays', async () => (await import('./performance')).recordDelaysJob()); // 12/21 업무 성과표: 마감 넘긴 기록(지우지 않음)
   await step('weeklyReport', async () => (await import('./insights')).weeklyReportJob());
   await step('briefing', async () => (await import('./briefing')).briefingJob());
   await step('personalReport', async () => (await import('./briefing')).personalReportJob());
