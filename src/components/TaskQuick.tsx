@@ -118,8 +118,13 @@ function TimeGrid({ value, onChange, label }: { value: string | null | undefined
 /** 마감일 칩: 누르면 빠른 선택 + 날짜 선택 */
 export function DuePicker({ value, onChange, status, label = '마감일', compact, emptyText, time, onTime, onExtend, extendLabel }: { value: string | null | undefined; onChange: (v: string | null) => unknown; status?: string; label?: string; compact?: boolean; emptyText?: string; time?: string | null; onTime?: (v: string | null) => unknown; onExtend?: () => void; extendLabel?: string }) {
   const [open, setOpen] = useState(false);
+  // 대표 12/23 '마감일 다시 설정하려고 눌렀는데 오늘 날짜로 안 바뀌어 있었음': 달력 칸의 시작 날짜 = 지금 마감(오늘 이후일 때), 마감 없음·이미 지남이면 오늘
+  //   (칸에 날짜만 미리 보여 줄 뿐 — 고르기 전에는 바뀌지 않음, 오늘로 바로 바꾸려면 위 '오늘')
+  const today = todayStr();
+  const [draft, setDraft] = useState('');
+  useEffect(() => { if (open) setDraft(value && value >= today ? value : today); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   // 로컬 11/27 18번: 고른 값이 [마감 연장] 창으로 가면(onChange·onTime 이 true) 팝오버를 닫음 — 시각이 있으면 날짜를 고른 뒤에도 열어 둬 시각을 이어서 고름
-  const pickDate = (d: string | null) => { if (onChange(d) === true || !onTime) setOpen(false); };
+  const pickDate = (d: string | null) => { setDraft(d ?? today); if (onChange(d) === true || !onTime) setOpen(false); };
   const pickTime = (v: string | null) => { if (onTime?.(v) === true) setOpen(false); };
   const ref = useRef<HTMLButtonElement>(null);
   return (
@@ -141,9 +146,14 @@ export function DuePicker({ value, onChange, status, label = '마감일', compac
         {/* 대표 10/20 23:40: 날짜(넓게)·시각(좁게) 한 줄 두 칸, 둘 다 높이 40px */}
         <div className="flex items-center gap-1.5 px-1.5 py-1.5" data-testid="due-date-row">
           <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-input border border-line bg-white px-2.5 text-sm hover:border-slate-300 focus-within:border-brand-500"><CalendarDays className="size-4 shrink-0 text-ink-3" />
-            <input type="date" className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none" value={value ?? ''} onChange={(e) => pickDate(e.target.value || null)} aria-label={`${label} 날짜 선택`} data-testid="due-date-input" /></label>
+            <input type="date" className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none" value={draft} onChange={(e) => pickDate(e.target.value || null)} aria-label={`${label} 날짜 선택`} data-testid="due-date-input" /></label>
           {onTime && <TimePick className="h-10 w-24 shrink-0 rounded-input border border-line bg-white px-1.5 text-sm text-ink-2 hover:border-slate-300" value={time?.slice(0, 5) ?? ''} onChange={pickTime} ariaLabel={`${label} 시각`} emptyLabel="시각" />}
         </div>
+        {/* 날짜 칸에 미리 보인 날짜를 그대로 쓰려면 달력에서 같은 날을 다시 눌러도 바뀌지 않으므로(브라우저 동작) '이 날짜로 정하기' 단추를 함께 둠 */}
+        {(!value || value < today) && <div className="flex items-center justify-between gap-2 px-2.5 pb-1 text-[12px] text-ink-3" data-testid="due-now">
+          <span>{value ? `지금 마감 ${Number(value.slice(5, 7))}/${Number(value.slice(8))} — 지났습니다` : '지금 마감 없음'}</span>
+          {draft && <button type="button" onClick={() => pickDate(draft)} className="shrink-0 rounded-input px-2 py-1 font-semibold text-brand-700 hover:bg-slate-50" data-testid="due-apply-draft">{Number(draft.slice(5, 7))}/{Number(draft.slice(8))}로 정하기</button>}
+        </div>}
         {/* V6 10번: 날짜 다음에 시각(15분, 기본 없음) */}
         {value && onTime && <TimeGrid value={time?.slice(0, 5) ?? null} onChange={pickTime} label={label} />}
         {value && <button type="button" data-testid="due-clear" onClick={() => { onChange(null); onTime?.(null); setOpen(false); }} className="flex w-full items-center gap-1.5 rounded-input px-2.5 py-1.5 text-left text-sm text-ink-2 hover:bg-slate-50"><X className="size-3.5" />마감일 지우기</button>}
@@ -588,13 +598,15 @@ export function OrderMenu({ title, onMove }: { title: string; onMove: (to: 'top'
 export function ExtendDialog({ task, boss, open, onClose, initial, initialTime, onDone }: { task: { id: string; title: string; due_date: string | null; due_time?: string | null }; boss: boolean; open: boolean; onClose: () => void; initialTime?: string | null; initial?: string | null; onDone?: () => void }) {
   const base = task.due_date ?? todayStr();
   const baseTime = task.due_time?.slice(0, 5) ?? null;
-  const [to, setTo] = useState<string>(initial ?? addDays(base, 1));
+  // 대표 12/23: 연장 기본 날짜 = 지금 마감 다음 날, 이미 지난 마감이면 오늘(지난 날짜로 연장되지 않게)
+  const nextDue = () => { const n = addDays(base, 1), t = todayStr(); return n < t ? t : n; };
+  const [to, setTo] = useState<string>(initial ?? nextDue());
   const [time, setTime] = useState<string | null>(baseTime);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   // 365차 #988: 바로 바꾸는 사람(요청자·대표·부서장·팀장)은 앞당기기도 이 창에서(사유 기록·알림)
   // 로컬 11/27 18번: 목록에서 같은 날 시각만 바꿔 온 경우(initialTime)는 그 날짜·시각 그대로
-  useEffect(() => { if (open) { setTo(initial && (initialTime !== undefined || (boss ? initial !== base : initial >= base)) ? initial : addDays(base, 1)); setTime(initialTime !== undefined ? initialTime : baseTime); setReason(''); } }, [open, initial, initialTime, base, baseTime, boss]);
+  useEffect(() => { if (open) { setTo(initial && (initialTime !== undefined || (boss ? initial !== base : initial >= base)) ? initial : nextDue()); setTime(initialTime !== undefined ? initialTime : baseTime); setReason(''); } }, [open, initial, initialTime, base, baseTime, boss]);
   const key = (d: string, t: string | null) => `${d} ${t ?? '24:00'}`; // 시각 없음 = 그날 끝(서버와 같은 비교)
   const same = key(to, time) === key(base, baseTime);
   const earlier = key(to, time) < key(base, baseTime);
