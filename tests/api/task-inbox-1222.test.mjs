@@ -49,6 +49,22 @@ test('검토 요청을 업무 화면에서 처리하면(검토 중 아님) 알�
   assert.equal((await inbox(ctx.owner)).items.filter((x) => x.task_id === t.id && x.kind === 'review').length, 0);
 });
 
+test('다시 검토 요청된 업무: 새 요청을 [확인]하면 안 읽은 옛 요청이 다시 뜨지 않음(Codex P2)', async () => {
+  const a = ctx.staffA.client;
+  const t = await ctx.owner.ok('POST', '/api/tasks', { title: '확인함 재검토 시험', assigneeId: ctx.staffA.id, approvalRequired: true });
+  await a.ok('PATCH', `/api/tasks/${t.id}`, { status: 'review' });
+  await sql`update tasks set status = 'in_progress' where id = ${t.id}`; // 반려 뒤 다시 하는 경우(옛 요청 알림은 안 읽은 채 남음)
+  await a.ok('PATCH', `/api/tasks/${t.id}`, { status: 'review' });
+  const notes = await sql`select id from notifications where user_id = ${ctx.ownerId} and entity_id = ${t.id} and type = 'review_requested' and read_at is null`;
+  assert.ok(notes.length >= 2, `안 읽은 검토 요청 알림 2건 이상이어야 함: ${notes.length}`);
+  let r = await inbox(ctx.owner);
+  const mine = r.items.filter((x) => x.task_id === t.id && x.kind === 'review');
+  assert.equal(mine.length, 1, '업무마다 한 줄');
+  await ctx.owner.ok('POST', '/api/notifications/read', { ids: [mine[0].id] });
+  r = await inbox(ctx.owner);
+  assert.equal(r.items.filter((x) => x.task_id === t.id && x.kind === 'review').length, 0, '새 요청을 확인하면 옛 요청이 다시 뜨지 않음');
+});
+
 test('담당자가 마감 연장(사유) → 요청자 확인함에 마감 연장으로 · [확인](읽음)하면 빠짐', async () => {
   const a = ctx.staffA.client;
   const t = await ctx.owner.ok('POST', '/api/tasks', { title: '확인함 연장 시험', assigneeId: ctx.staffA.id, dueDate: '2027-03-02', approvalRequired: false });

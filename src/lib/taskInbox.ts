@@ -47,7 +47,9 @@ export async function taskInbox(sql: Sql, user: SessionUser): Promise<{ items: T
             when n.dedupe_key like 'handoff:%' then coalesce(t.requested_by, t.created_by) = n.user_id and exists (select 1 from task_handoffs h where h.id::text = substr(n.dedupe_key, 9) and h.task_id = t.id and h.status = 'pending')
             when n.dedupe_key like 'appr:%' then t.status = 'review' and exists (select 1 from task_approvals a where a.task_id = t.id and a.status = 'pending'
               and n.dedupe_key = 'appr:' || t.id::text || ':' || a.round::text || ':' || a.step::text)
-            else t.status = 'review' end)
+            -- 다시 검토 요청된 업무는 가장 새 요청만 봄(읽음 여부와 상관없이) — 새 요청을 [확인]하면 안 읽은 옛 요청이 다시 떠오르지 않게(Codex P2, PR #54)
+            else t.status = 'review' and not exists (select 1 from notifications n2 where n2.user_id = n.user_id and n2.entity_type = 'task'
+              and n2.entity_id = n.entity_id and n2.type = 'review_requested' and n2.dedupe_key like 'review:%' and n2.created_at > n.created_at) end)
       and (n.type <> 'review_requested' or n.kind <> 'extension' or exists (select 1 from task_due_extensions x
             where x.id::text = n.meta->>'extensionId' and x.status = 'pending'))
     )
