@@ -32,11 +32,11 @@ export async function siteComparison(u: SessionUser, weeks = 4, brand?: string |
     select t.org_unit_id,
       count(*) filter (where t.status = 'done' and t.completed_at >= ${fromTs} and t.due_date is not null)::int as done_with_due,
       count(*) filter (where t.status = 'done' and t.completed_at >= ${fromTs} and t.due_date is not null
-        and (t.completed_at at time zone ${TZ})::date <= t.due_date)::int as done_on_time,
+        and coalesce(t.review_submitted_on, (t.completed_at at time zone ${TZ})::date) <= t.due_date)::int as done_on_time, -- 12/22: 검토를 거친 업무는 검토 요청한 날로
       count(*) filter (where t.status = 'done' and t.completed_at >= ${fromTs})::int as done,
       avg(extract(epoch from t.completed_at - t.created_at) / 86400) filter (where t.status = 'done' and t.completed_at >= ${fromTs})::float8 as avg_days,
       count(*) filter (where t.status <> 'done')::int as open,
-      count(*) filter (where t.status <> 'done' and t.due_date < ${today})::int as overdue,
+      count(*) filter (where t.status <> 'done' and t.due_date < ${today} and not (t.status = 'review' and t.review_required and t.review_requested_at is not null and (t.review_requested_at at time zone ${TZ})::date <= t.due_date))::int as overdue, -- 12/22: 마감 안에 검토 요청해 기다리는 업무는 지연 아님
       count(*) filter (where t.status <> 'done' and ${complaintTag} = any(t.tags))::int as open_complaints,
       count(*) filter (where t.task_type = 'inspection' and t.due_date between ${from} and ${today})::int as insp_total,
       count(*) filter (where t.task_type = 'inspection' and t.due_date between ${from} and ${today} and t.status = 'done')::int as insp_done
@@ -44,7 +44,7 @@ export async function siteComparison(u: SessionUser, weeks = 4, brand?: string |
   const trend = await sql<{ org_unit_id: string; wk: string; done: number; on_time: number; with_due: number }[]>`
     select t.org_unit_id, to_char(date_trunc('week', t.completed_at at time zone ${TZ}), 'YYYY-MM-DD') as wk,
       count(*)::int as done,
-      count(*) filter (where t.due_date is not null and (t.completed_at at time zone ${TZ})::date <= t.due_date)::int as on_time,
+      count(*) filter (where t.due_date is not null and coalesce(t.review_submitted_on, (t.completed_at at time zone ${TZ})::date) <= t.due_date)::int as on_time,
       count(*) filter (where t.due_date is not null)::int as with_due
     from tasks t where t.deleted_at is null and t.parent_id is null and t.status = 'done' and t.completed_at >= ${fromTs}
       and t.org_unit_id = any(${ids}::uuid[]) group by 1, 2`;
@@ -86,7 +86,7 @@ export async function workload(u: SessionUser, weekStart?: string) {
   const holidays = await (await import('./holidays')).holidaysBetween(tenantOf(u), start, end, sql);
   const tasks = ids.length ? await sql<any[]>`
     select t.assignee_id, count(*) filter (where t.due_date between ${start} and ${end})::int as due_week,
-      count(*) filter (where t.due_date < ${todaySeoul()})::int as overdue,
+      count(*) filter (where t.due_date < ${todaySeoul()} and not (t.status = 'review' and t.review_required and t.review_requested_at is not null and (t.review_requested_at at time zone 'Asia/Seoul')::date <= t.due_date))::int as overdue, -- 12/22: 검토 기다리는 업무 제외
       count(*) filter (where t.priority in ('urgent','high') and t.due_date between ${start} and ${end})::int as hot
     from tasks t where t.deleted_at is null and t.status <> 'done' and t.assignee_id = any(${ids}::uuid[]) group by t.assignee_id` : [];
   const { dayLoads } = await import('./availability');
@@ -216,7 +216,7 @@ export async function speedStats(u: SessionUser, userIds?: string[]) {
   const vis = taskVisibleSql(sql, u, units);
   const rows = await sql<any[]>`
     with done as (
-      select t.id, t.assignee_id, t.created_at, t.completed_at, t.due_date,
+      select t.id, t.assignee_id, t.created_at, t.completed_at, t.due_date, t.review_submitted_on,
         (select min(a.created_at) from activities a where a.entity_type = 'task' and a.entity_id = t.id and a.changes->'status'->>'to' = 'in_progress') as started_at
       from tasks t
       where t.deleted_at is null and t.parent_id is null and t.status = 'done' and t.completed_at > now() - interval '90 days' and t.assignee_id is not null and ${vis}
@@ -227,7 +227,7 @@ export async function speedStats(u: SessionUser, userIds?: string[]) {
       round((avg(extract(epoch from d.completed_at - d.created_at)) / 86400)::numeric, 1)::float8 as avg_days,
       round((avg(extract(epoch from d.completed_at - d.started_at)) filter (where d.started_at is not null) / 86400)::numeric, 1)::float8 as work_days,
       count(*) filter (where d.due_date is not null)::int as with_due,
-      count(*) filter (where d.due_date is not null and (d.completed_at at time zone 'Asia/Seoul')::date > d.due_date)::int as late
+      count(*) filter (where d.due_date is not null and coalesce(d.review_submitted_on, (d.completed_at at time zone 'Asia/Seoul')::date) > d.due_date)::int as late -- 12/22: 검토를 거친 업무는 검토 요청한 날로
     from done d join users us on us.id = d.assignee_id
     group by d.assignee_id, us.name order by us.name`;
   const cl = await sql<{ user_id: string; hours: number; n: number }[]>`

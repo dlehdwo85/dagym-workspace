@@ -9,6 +9,8 @@ import { tenantOf, type SessionUser } from './types';
  * - 기준: 담당자가 있는 상위 업무(하위 업무 제외), 마감일이 있는 것.
  * - 지연: 마감일이 지났는데 안 끝났거나 마감 뒤에 끝낸 것. task_delays 에 (업무, 그때 마감일) 한 줄로 남고 지우지 않는다.
  *   적는 곳 = DB 트리거(마감일 변경·삭제·담당 변경·완료 순간, 337) + 정기 실행(놓친 것 보완). 지연은 처음 적힌 담당자 몫.
+ * - 12/22 대표 '담당자 업무 지연율이 올라가면 안 됨': 검토를 거쳐 끝난 업무는 검토를 요청한 날(review_submitted_on)로 판단하고,
+ *   마감 안에 검토를 요청해 요청자 확인을 기다리는 업무는 지연이 아니다(마감이 지나도 '진행 중'). 이미 적힌 기록도 이 기준에 맞지 않으면 세지 않음.
  * - 기한 안 완료 = 마감 안에 끝냈고 지연 이력이 한 번도 없는 업무. 기한 준수율 = 기한 안 완료 ÷ (기한 안 완료 + 그 달 지연 업무 수).
  * 볼 수 있는 범위(대표 지시 '하위는 상위를 못 봄'):
  *   대표·관리자 = 회사 전체(사람별까지)
@@ -27,14 +29,23 @@ const finish = (m: Metrics): Metrics => ({ ...m, rate: m.onTime + m.delayedTasks
 
 type Team = { id: string; name: string; kind: string; parent_id: string | null };
 
+/** 12/22: 검토 필수 업무를 마감 안에 검토 요청해 기다리는 중(검토 요청한 날 ≤ 마감일, 서울) — 지연 아님 */
+const waitingSql = (sql: Sql) => sql`(t.status = 'review' and t.review_required and t.review_requested_at is not null and (t.review_requested_at at time zone 'Asia/Seoul')::date <= t.due_date)`; // 검토가 필수인 업무만(빈 검토 요청으로 지연을 피하지 못하게 — 검수 P2)
+/** 12/22: 끝낸 날 = 검토를 거쳤으면 검토 요청한 날, 아니면 완료한 날(서울) */
+const finishedOnSql = (sql: Sql) => sql`coalesce(t.review_submitted_on, (t.completed_at at time zone 'Asia/Seoul')::date)`;
+/** 이미 적힌 지연 기록 가운데 12/22 기준으로 지연이 아닌 것(그 마감 안에 검토를 요청해 기다리는 중이거나, 그 마감 안에 검토를 요청해 끝남) */
+const notLateLedgerSql = (sql: Sql) => sql`exists (select 1 from tasks x where x.id = d.task_id
+  and ((x.review_submitted_on is not null and x.review_submitted_on <= d.due_date)
+    or (x.status = 'review' and x.review_required and x.review_requested_at is not null and (x.review_requested_at at time zone 'Asia/Seoul')::date <= d.due_date)))`;
+
 /** 정기 실행: 트리거가 놓친 지연을 보완 기록(지우지 않음)하고, 늦게라도 끝낸 것은 끝낸 시각을 채운다 */
 export async function recordDelaysJob(sql: Sql = db()) {
   const ins = await sql`insert into task_delays (tenant, task_id, assignee_id, title, due_date, completed_at)
     select o.tenant, t.id, t.assignee_id, left(t.title, 300), t.due_date, t.completed_at
     from tasks t join org_units o on o.id = t.org_unit_id
     where t.deleted_at is null and t.parent_id is null and t.assignee_id is not null and t.due_date is not null
-      and ((t.status <> 'done' and t.due_date < (now() at time zone 'Asia/Seoul')::date)
-        or (t.status = 'done' and t.completed_at > now() - interval '30 days' and (t.completed_at at time zone 'Asia/Seoul')::date > t.due_date))
+      and ((t.status <> 'done' and t.due_date < (now() at time zone 'Asia/Seoul')::date and not ${waitingSql(sql)})
+        or (t.status = 'done' and t.completed_at > now() - interval '30 days' and ${finishedOnSql(sql)} > t.due_date))
     on conflict (task_id, due_date) do nothing`;
   const upd = await sql`update task_delays d set completed_at = t.completed_at from tasks t join org_units o on o.id = t.org_unit_id
     where d.task_id = t.id and o.tenant = d.tenant and d.completed_at is null and t.status = 'done' and t.completed_at is not null`;
@@ -65,7 +76,7 @@ async function scopeOf(u: SessionUser, sql: Sql) {
   return { all, members, kids, down, admin, teamVis, personVis, hidden, hiddenPerson };
 }
 
-type Row = { id: string; uid: string; due: string; status: string; cd: string | null };
+type Row = { id: string; uid: string; due: string; status: string; cd: string | null; fin: string | null; waiting: boolean };
 /** 사람별 · 달별 숫자 */
 async function metricsFor(sql: Sql, tenant: string, ids: string[], from: string, to: string) {
   const out = new Map<string, Map<string, Metrics>>(); // 사람 → 달 → 숫자
@@ -73,21 +84,22 @@ async function metricsFor(sql: Sql, tenant: string, ids: string[], from: string,
   if (!ids.length) return { out, delayed };
   const today = todaySeoul();
   const base = await sql<Row[]>`
-    select t.id, t.assignee_id as uid, t.due_date::text as due, t.status, ((t.completed_at at time zone 'Asia/Seoul')::date)::text as cd
+    select t.id, t.assignee_id as uid, t.due_date::text as due, t.status, ((t.completed_at at time zone 'Asia/Seoul')::date)::text as cd,
+      (${finishedOnSql(sql)})::text as fin, ${waitingSql(sql)} as waiting
     from tasks t join org_units o on o.id = t.org_unit_id
     where o.tenant = ${tenant} and t.deleted_at is null and t.parent_id is null and t.assignee_id = any(${ids}::uuid[])
       and t.due_date >= ${from + '-01'}::date and t.due_date < ${to + '-01'}::date`;
   const baseIds = base.map((r) => r.id);
   const ledger = await sql<{ task_id: string; uid: string | null; due: string }[]>`
-    select task_id, assignee_id as uid, due_date::text as due from task_delays
-    where tenant = ${tenant} and ((assignee_id = any(${ids}::uuid[]) and due_date >= ${from + '-01'}::date and due_date < ${to + '-01'}::date)
-      ${baseIds.length ? sql`or task_id = any(${baseIds}::uuid[])` : sql``})`;
+    select d.task_id, d.assignee_id as uid, d.due_date::text as due from task_delays d
+    where d.tenant = ${tenant} and ((d.assignee_id = any(${ids}::uuid[]) and d.due_date >= ${from + '-01'}::date and d.due_date < ${to + '-01'}::date)
+      ${baseIds.length ? sql`or d.task_id = any(${baseIds}::uuid[])` : sql``}) and not ${notLateLedgerSql(sql)}`;
   const get = (uid: string, m: string) => { let a = out.get(uid); if (!a) out.set(uid, (a = new Map())); let x = a.get(m); if (!x) a.set(m, (x = empty())); return x; };
   // 지연 한 건 = (업무, 그때 마감일). 처음 적힌 담당자 몫 — 담당이 바뀌어도 두 사람에게 겹쳐 세지 않음
   const owner = new Map<string, string | null>(); const ever = new Set<string>();
   for (const r of ledger) { owner.set(`${r.task_id}|${r.due}`, r.uid); ever.add(r.task_id); }
   for (const r of base) {
-    const late = r.status === 'done' ? !!r.cd && r.cd > r.due : r.due < today;
+    const late = r.status === 'done' ? !!r.fin && r.fin > r.due : r.due < today && !r.waiting; // 12/22: 검토를 거친 업무는 검토 요청한 날로 · 마감 안에 검토 요청해 기다리는 중은 지연 아님
     if (late) { ever.add(r.id); if (!owner.has(`${r.id}|${r.due}`)) owner.set(`${r.id}|${r.due}`, r.uid); }
   }
   const inRange = (d: string) => d >= from + '-01' && d < to + '-01';
@@ -101,7 +113,7 @@ async function metricsFor(sql: Sql, tenant: string, ids: string[], from: string,
   for (const r of base) {
     const x = get(r.uid, monthOf(r.due)); x.total++;
     if (r.status === 'done') { x.done++; if (!r.cd) continue; /* 끝낸 시각이 없는 옛 업무는 준수율 계산에서 뺌 */ if (ever.has(r.id)) x.lateDone++; else x.onTime++; }
-    else if (r.due < today) x.overdueOpen++;
+    else if (r.due < today && !r.waiting) x.overdueOpen++;
     else x.inProgress++;
   }
   // 대표 12/21 2차: 마감 연장(실제로 늦춘 것 — 바로 연장·승인된 요청). 원래 마감일이 든 달, 지금 담당자 몫. 본인이 늦춘 것은 따로
@@ -200,11 +212,11 @@ export async function delayList(u: SessionUser, userId: string, month: string) {
   const live = await sql<any[]>`select t.id as task_id, t.assignee_id, t.title, t.due_date::text as due, ((t.completed_at at time zone 'Asia/Seoul')::date)::text as completed_at
     from tasks t join org_units o on o.id = t.org_unit_id
     where o.tenant = ${tenant} and t.deleted_at is null and t.parent_id is null and t.assignee_id = ${userId} and t.due_date >= ${lo}::date and t.due_date < ${hi}::date
-      and ((t.status <> 'done' and t.due_date < ${today}::date) or (t.status = 'done' and (t.completed_at at time zone 'Asia/Seoul')::date > t.due_date))`;
+      and ((t.status <> 'done' and t.due_date < ${today}::date and not ${waitingSql(sql)}) or (t.status = 'done' and ${finishedOnSql(sql)} > t.due_date))`;
   const liveIds = live.map((r) => r.task_id);
   const ledger = await sql<any[]>`select d.task_id, d.assignee_id, d.title, d.due_date::text as due, ((d.completed_at at time zone 'Asia/Seoul')::date)::text as completed_at
     from task_delays d where d.tenant = ${tenant} and d.due_date >= ${lo}::date and d.due_date < ${hi}::date
-      and (d.assignee_id = ${userId} ${liveIds.length ? sql`or d.task_id = any(${liveIds}::uuid[])` : sql``})
+      and (d.assignee_id = ${userId} ${liveIds.length ? sql`or d.task_id = any(${liveIds}::uuid[])` : sql``}) and not ${notLateLedgerSql(sql)}
     order by d.due_date limit 1000`;
   const seen = new Set(ledger.map((r) => `${r.task_id}|${r.due}`));
   const rows = [...ledger.filter((r) => r.assignee_id === userId), ...live.filter((r) => !seen.has(`${r.task_id}|${r.due}`))]

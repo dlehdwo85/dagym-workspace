@@ -45,7 +45,7 @@ export function autoTeam(teams: TeamRow[], me: string, hint?: string | null, ass
  */
 const DRAFT = 'wos_draft_quick';
 export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: { open: boolean; onClose: () => void; defaults?: QuickDefaults; onCreated?: (id: string) => void; switchTo?: { label: string; onClick: () => void } }) {
-  const { user, dir } = useSession();
+  const { user, dir, tenant } = useSession();
   const T = useTerms(); // 409차: 입력칸 예시는 회사별(다짐은 지금 예시 그대로)
   const router = useRouter();
   const projects = useApi<{ projects: any[] }>(open ? '/api/projects' : null);
@@ -213,7 +213,8 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
             parentId: defaults?.parentId, orgUnitId: defaults?.orgUnitId,
             sectionId: f.projectId && f.projectId === defaults?.projectId ? defaults?.sectionId ?? null : null,
             approvalRequired: false,
-            reviewRequired: !!f.reviewRequired && [f.assigneeId, ...(f.more ?? [])].some((x: string) => !!x && x !== user.id), // 대표 12/04 결정 2): 요청자가 켠 업무만
+            // 대표 12/04 결정 2): 요청자가 켠 업무만 · 12/22: 칩을 안 건드렸으면 보내지 않음 → 서버가 지금 회사 설정(기본 켬)으로 정함
+            ...(f.reviewRequired === undefined ? {} : { reviewRequired: !!f.reviewRequired && [f.assigneeId, ...(f.more ?? [])].some((x: string) => !!x && x !== user.id) }),
           },
         });
       }
@@ -341,7 +342,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
           {/* 대표(10/16): 요청자 = 로그인한 사람 고정(고르는 칸 없음) */}
           <RepeatChip value={f.rrule ?? null} anchorDate={f.dueDate || null} onChange={set('rrule')} />
           <BellChip value={f.remind ?? null} onChange={set('remind')} />
-          {((f.assigneeId && f.assigneeId !== user.id) || (f.more ?? []).some((x: string) => x !== user.id)) && <ReviewChip value={!!f.reviewRequired} onChange={set('reviewRequired')} />}
+          {((f.assigneeId && f.assigneeId !== user.id) || (f.more ?? []).some((x: string) => x !== user.id)) && <ReviewChip value={!!(f.reviewRequired ?? tenant?.taskReview)} onChange={set('reviewRequired')} />}
         </div>
         {/* V6 13번: 다른 사람도 같은 업무를 각자 1건씩 (담당자별 묶음) → #475 여러 명 = 기본 함께 담당(공동 업무)
             327차(로컬 11/02 7 — 대표 '공동 업무를 만드는 길이 안 보인다'): 작은 글자 링크 대신 담당 칸 바로 아래 눈에 띄는 단추 + 2명 이상 고르면 '공동 업무 · n명이 함께 담당' 표시 */}

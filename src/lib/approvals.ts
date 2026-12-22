@@ -369,7 +369,9 @@ export async function decide(u: SessionUser, taskId: string, decision: 'approve'
       return { status: 'next', step: cur.step + 1 };
     }
     // 마지막 단계 승인 → 최종 완료
-    await tx`update tasks set status = 'done', completed_at = now(), approved_at = now(), approved_by = ${u.id}, version = version + 1, updated_at = now() where id = ${taskId}`;
+    // 12/22 대표 '담당자 지연율이 올라가면 안 됨': 결재를 올린 날(검토 요청한 날)을 낸 날로 — 결재가 마감 뒤에 끝나도 담당자는 늦은 것이 아님
+    await tx`update tasks set status = 'done', completed_at = now(), approved_at = now(), approved_by = ${u.id},
+      review_submitted_on = case when review_requested_at is not null then (review_requested_at at time zone 'Asia/Seoul')::date end, version = version + 1, updated_at = now() where id = ${taskId}`;
     await activity(tx, 'task', taskId, u.id, 'approved', { status: { from: 'review', to: 'done' }, step: cur.label });
     await (await import('./approvalForms')).onApprovalTaskDecided(tx, taskId, 'approved', u.id); // V30 ④ 휴가면 부재 일정 자동 등록
     // 로컬 10/20 알림 다이어트: 최종 완료는 결재를 올린 사람에게 푸시, 담당자(올린 사람이 아니면)는 목록에만

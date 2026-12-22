@@ -2751,6 +2751,13 @@ await step('#410 일반 업무 검토 요청(휴대폰 담당자) → 요청자 
   await staff.getByTestId('review-ask').click();
   await staff.getByTestId('review-wait').waitFor();
   await staff.screenshot({ path: `${SHOTS}/176-task-review-ask.png`, fullPage: true });
+  // 12/22 대표 '검토 요청 온 업무도 기존 업무와 같은 화면': [검토] 업무를 열면 원 업무 상세(설명·댓글·첨부) + 결정 상자
+  const [rvTask] = await sql`select id from tasks where review_of = ${id} and deleted_at is null and status <> 'done'`;
+  await owner.goto(`${BASE}/tasks/${rvTask.id}?full=1`);
+  await owner.getByTestId('review-of-banner').waitFor();
+  await owner.getByTestId('review-decide').waitFor();
+  assert.equal(await owner.getByTestId('task-title').first().innerText().then((x) => x.trim()), '#410 검토 흐름 업무', '[검토] 업무를 열어도 원 업무 제목·화면');
+  await owner.screenshot({ path: `${SHOTS}/176c-review-task-as-original.png`, fullPage: true });
   await owner.goto(`${BASE}/tasks/${id}?full=1`);
   await owner.getByTestId('review-decide').waitFor();
   owner.once('dialog', (d) => d.accept('사진 더 붙여 주세요'));
