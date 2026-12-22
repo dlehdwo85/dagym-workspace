@@ -12,7 +12,7 @@ import Link, { useLinkStatus } from 'next/link';
 import { Fragment, Suspense } from 'react';
 import { AiDock } from './AiDock';
 import { AlarmBar, type AlarmItem } from './AlarmBar';
-import { NewAssigned, type NewAssignedItem } from './NewAssigned';
+import { NewAssigned, type NewAssignedItem, type TaskInbox } from './NewAssigned';
 import { BioLock } from './BioLock';
 import { MessengerDock } from './MessengerDock';
 import { VersionWatch } from './VersionWatch';
@@ -109,6 +109,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const pollRef = useRef<() => Promise<void> | void>(() => {});
   const [readyPath, setReadyPath] = useState(''); // 394차: 이 화면 자동 읽음(V32 0)이 끝난 주소 — 그 뒤에 남은 것만 화면 위 줄로(떴다 사라지지 않게)
   const [newAssigned, setNewAssigned] = useState<{ items: NewAssignedItem[]; count: number } | null>(null); // 대표 12/18: 남이 배정했는데 확인 전인 업무
+  const [taskInbox, setTaskInbox] = useState<TaskInbox | null>(null); // 대표 12/22: 댓글·검토 요청·마감 연장도 같은 띠·창에
   const [alarms, setAlarms] = useState<AlarmItem[]>([]); // 로컬 10/20(대표): 웹 알람 띠(알람처럼 울리는 알림, 해제 전)
   const [approvalsTodo, setApprovalsTodo] = useState(0); // #114 ⑦ 휴대폰 상단 '결재할 것 n건'(알림 폴링에 실려 옴)
   const [chatUnread, setChatUnread] = useState(0);
@@ -327,7 +328,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
     let alive = true;
     const poll = async () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return; // 10/21 DB 쿼터 장애: 가려진 탭은 폴링하지 않음
-      try { const r = await api('/api/notifications?unread=1'); if (alive) { setUnread(r.unread); setAlarms(r.alarms ?? []); setNewAssigned(r.newAssigned ?? null); setApprovalsTodo(r.approvalsTodo ?? 0); setAreas(r.areas ?? {}); setNavC(r.counts ? { counts: r.counts, dots: r.dots ?? [], sums: r.sums ?? {}, why: r.why ?? {} } : null); } } catch {}
+      try { const r = await api('/api/notifications?unread=1'); if (alive) { setUnread(r.unread); setAlarms(r.alarms ?? []); setNewAssigned(r.newAssigned ?? null); setTaskInbox(r.taskInbox ?? null); setApprovalsTodo(r.approvalsTodo ?? 0); setAreas(r.areas ?? {}); setNavC(r.counts ? { counts: r.counts, dots: r.dots ?? [], sums: r.sums ?? {}, why: r.why ?? {} } : null); } } catch {}
       try { const c = await api('/api/chat/unread'); if (alive) setChatUnread(c.unread); } catch {}
     };
     poll(); pollRef.current = poll;
@@ -688,7 +689,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
           {/* 대표(10/19): 휴대폰 상단 공간 메뉴 칩 줄은 없앰 — 하단 탭 + 더보기 › 공간 메뉴로(하단 탭과 겹치고 깔끔하지 않음) */}
           <PushRehome appHost={session.features.appHost} />{/* 198차 주소 분리: app. 에서 브라우저 알림 다시 켜기 안내(스위치 켰을 때만) */}
           <AlarmBar items={alarms} onChange={(id) => { setAlarms((a) => a.filter((x) => x.id !== id)); window.dispatchEvent(new Event('wos-refresh')); }} />
-          <NewAssigned data={newAssigned} blocked={!!session.tenant?.onboarding} onChange={() => pollRef.current()} />
+          <NewAssigned data={newAssigned} inbox={taskInbox} ready={readyPath === path} blocked={!!session.tenant?.onboarding} onChange={() => pollRef.current()} />
           <main className="mx-auto max-w-7xl p-3 sm:p-6 sm:pb-24">{/* 12/18 대표 '어지러운 정리'(12/16 정리 표·GPT 화면 검수): '공간 전환 칸의 n 숫자 = …' 설명 줄은 뺌(숫자 뜻은 공간 칸 숫자에 마우스를 올리면) — 확인할 것이 있을 때만 한 줄 */}{atSpaceHome && homeDots.length > 0 && <div data-testid="space-badge-line"
             className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border px-3 py-2 text-xs text-ink-2" style={{ borderColor: sm.border, background: sm.soft }}>
             
