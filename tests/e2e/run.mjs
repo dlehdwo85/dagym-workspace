@@ -1772,6 +1772,22 @@ await step('V5 휴대폰: 홈 빠른 만들기 일정 → 빠른 등록·업무�
   assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), '주 보기 가로 넘침 없음(360)');
   await m.screenshot({ path: `${SHOTS}/68-mobile-week-v5-360.png` });
   await m.setViewportSize({ width: 390, height: 844 });
+  // 대표 12/22 '월을 누르면 달력이 떴다가 사라지게 하려면 다른 탭을 갔다 와야 함': "12월 ▾" 작은 달력은 단추 다시 누르기·바깥 누르기·보기 단추·Esc 로 닫힘
+  const head = m.getByTestId('cal-mobile-head'), picker = m.getByTestId('month-picker');
+  await m.getByTestId('month-toggle').click(); await picker.waitFor();
+  await m.getByTestId('month-toggle').click(); await picker.waitFor({ state: 'detached' });
+  await m.getByTestId('month-toggle').click(); await picker.waitFor();
+  await picker.getByRole('button', { name: '이전 달' }).click(); // 작은 달력 안에서 누르면 그대로 열림
+  assert.equal(await picker.count(), 1, '작은 달력 안을 누르면 닫히지 않음');
+  await m.locator('td.fc-timegrid-slot-lane').nth(10).click({ position: { x: 120, y: 10 } }); await picker.waitFor({ state: 'detached' }); // 달력 빈 칸
+  await m.waitForTimeout(500);
+  assert.equal(await m.getByTestId('quick-create').count(), 0, '닫으려고 누른 바깥 누름이 다른 창을 열지 않음');
+  await m.getByTestId('month-toggle').click(); await picker.waitFor();
+  await head.getByRole('button', { name: '월', exact: true }).click(); await picker.waitFor({ state: 'detached' });
+  await head.getByRole('button', { name: '월', pressed: true }).waitFor();
+  await m.getByTestId('month-toggle').click(); await picker.waitFor();
+  await m.keyboard.press('Escape'); await picker.waitFor({ state: 'detached' });
+  await head.getByRole('button', { name: '3일', exact: true }).click(); await head.getByRole('button', { name: '3일', pressed: true }).waitFor();
   // 업무 마감 변경 → 일정 이동
   const nd = addDays(t.d, 1);
   await ctx.owner.ok('PATCH', `/api/tasks/${t.id}`, { dueDate: nd });
