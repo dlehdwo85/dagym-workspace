@@ -56,7 +56,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
   const pickTpl = (id: string) => {
     setTpl(id);
     const t = templates.data?.templates.find((x) => x.id === id);
-    if (t) setF((x: any) => ({ ...x, title: x.title || t.payload.title || '', dueDate: t.payload.dueInDays !== undefined ? addDaysStr(todayStr(), t.payload.dueInDays) : x.dueDate,
+    if (t) setF((x: any) => ({ ...x, title: x.title || t.payload.title || '', dueDate: t.payload.dueInDays !== undefined ? addDaysStr(todayStr(), t.payload.dueInDays) : x.dueDate, ...(t.payload.dueInDays !== undefined ? { autoDue: '' } : {}),
       assigneeId: t.payload.assigneeId ?? x.assigneeId, requestedById: t.payload.requestedById ?? x.requestedById }));
   };
   const [f, setF] = useState<any>({});
@@ -89,7 +89,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
       for (const fl of Array.from(files).slice(0, 5)) { setFilling(`${fl.name} 올리는 중…`); ups.push(await uploadToLibrary(fl, undefined, (pct) => setFilling(`${fl.name} 올리는 중… ${pct}%`))); }
       setFilling('AI 가 자료를 읽는 중…');
       const r = await api('/api/ai/fill', { body: { fileIds: ups.map((u) => u.id), hint: f.title || undefined } });
-      setF((x: any) => ({ ...x, title: r.title || x.title, description: r.description, checklist: r.checklist, ...(r.dueDate ? { dueDate: r.dueDate } : {}), ...(r.dueTime ? { dueTime: r.dueTime } : {}),
+      setF((x: any) => ({ ...x, title: r.title || x.title, description: r.description, checklist: r.checklist, ...(r.dueDate ? { dueDate: r.dueDate, autoDue: '' } : {}), ...(r.dueTime ? { dueTime: r.dueTime } : {}),
         fileIds: [...(x.fileIds ?? []), ...ups.map((u) => u.id)], fileNames: [...(x.fileNames ?? []), ...ups.map((u) => u.name)] }));
       toast.ok('자료 내용으로 채웠습니다 — 확인하고 저장하세요');
     } catch (e: any) { toast.error(e.message); } finally { setFilling(''); if (fillRef.current) fillRef.current.value = ''; }
@@ -119,7 +119,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
       ...(defaults?.projectId || l.projectId === undefined ? {} : { projectId: l.projectId ?? '' }), ...(l.priority ? { priority: l.priority } : {}), ...(l.remind !== undefined ? { remind: l.remind } : {}) }));
   }, [open, lastSrv.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const set = (k: string) => (v: any) => setF((x: any) => ({ ...x, [k]: v }));
+  const set = (k: string) => (v: any) => setF((x: any) => ({ ...x, [k]: v, ...(k === 'dueDate' ? { autoDue: '' } : {}) })); // 날짜를 고르거나 지우면 그 값 그대로(저장 때 오늘로 바꾸지 않음)
   // 배정 경고: 담당자의 마감일 회의·남은 가용 시간
   const avail = useApi<{ days: any[] }>(open && f.assigneeId && f.dueDate ? `/api/availability?userId=${f.assigneeId}&date=${f.dueDate}` : null, [f.assigneeId, f.dueDate]);
   const day = avail.data?.days?.[0];
@@ -147,13 +147,13 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
   const autoKey = !noAuto && parsed && parsed.matched.length ? JSON.stringify([parsed.dueDate, parsed.dueTime, parsed.assigneeId, parsed.priority, parsed.projectId, parsed.rrule]) : '';
   useEffect(() => {
     if (!autoKey || !parsed) return;
-    startTransition(() => setF((x: any) => ({ ...x, ...(parsed.dueDate ? { dueDate: parsed.dueDate } : {}), ...(parsed.dueTime ? { dueTime: parsed.dueTime } : {}), ...(parsed.assigneeId ? { assigneeId: parsed.assigneeId } : {}),
+    startTransition(() => setF((x: any) => ({ ...x, ...(parsed.dueDate ? { dueDate: parsed.dueDate, autoDue: '' } : {}), ...(parsed.dueTime ? { dueTime: parsed.dueTime } : {}), ...(parsed.assigneeId ? { assigneeId: parsed.assigneeId } : {}),
       ...(parsed.priority ? { priority: parsed.priority } : {}), ...(parsed.projectId ? { projectId: parsed.projectId } : {}), ...(parsed.rrule ? { rrule: parsed.rrule } : {}) })));
   }, [autoKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const finalTitle = () => { // #294 C2: 저장할 때는 지금 제목으로 다시 인식(미뤄 둔 인식이 덜 따라왔어도 마지막 글자까지)
     const p = titleLate === f.title ? parsed : ((f.title ?? '').trim().length > 3 ? parseTaskText(f.title, dir.users, todayStr(), projList ?? []) : null);
     return !noAuto && p && p.matched.length && p.title.trim() ? p.title.trim() : f.title.trim(); };
-  const applyParsed = (p: NonNullable<typeof parsed>) => setF((x: any) => ({ ...x, title: p.title, ...(p.dueDate ? { dueDate: p.dueDate } : {}), ...(p.dueTime ? { dueTime: p.dueTime } : {}),
+  const applyParsed = (p: NonNullable<typeof parsed>) => setF((x: any) => ({ ...x, title: p.title, ...(p.dueDate ? { dueDate: p.dueDate, autoDue: '' } : {}), ...(p.dueTime ? { dueTime: p.dueTime } : {}),
     ...(p.assigneeId ? { assigneeId: p.assigneeId } : {}), ...(p.priority ? { priority: p.priority } : {}), ...(p.projectId ? { projectId: p.projectId } : {}), ...(p.rrule ? { rrule: p.rrule } : {}) }));
   const [listening, setListening] = useState(false);
   const voice = () => voiceInput(setListening, (text) => {
@@ -172,7 +172,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
       const r = await api<{ ok: boolean; title?: string; assigneeId?: string | null; dueDate?: string | null; dueTime?: string | null; description?: string; checklist?: string[]; priority?: string | null }>('/api/voice/structure', { body: { text } });
       if (!r.ok) { const p = parseTaskText(text, dir.users, todayStr(), projects.data?.projects ?? []); applyParsed(p); toast.info('AI 를 쓸 수 없어 기본 인식으로 채웠습니다'); return; }
       setNoAuto(true);
-      setF((x: any) => ({ ...x, title: r.title || x.title, ...(r.assigneeId ? { assigneeId: r.assigneeId } : {}), ...(r.dueDate ? { dueDate: r.dueDate } : {}), ...(r.dueTime ? { dueTime: r.dueTime } : {}),
+      setF((x: any) => ({ ...x, title: r.title || x.title, ...(r.assigneeId ? { assigneeId: r.assigneeId } : {}), ...(r.dueDate ? { dueDate: r.dueDate, autoDue: '' } : {}), ...(r.dueTime ? { dueTime: r.dueTime } : {}),
         ...(r.description ? { description: r.description } : {}), ...(r.checklist?.length ? { checklist: r.checklist } : {}), ...(r.priority ? { priority: r.priority } : {}) }));
       toast.ok('AI 비서가 채웠습니다 — 확인하고 저장하세요');
     } catch (e: any) { toast.error(e.message); } finally { setAiBusy(false); }
