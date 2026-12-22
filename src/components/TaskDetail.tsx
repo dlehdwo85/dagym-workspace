@@ -909,7 +909,7 @@ export function TaskDetail({ id, onClose, inPanel, notice }: { id: string; onClo
         </div>
       </div>
 
-      <QuickAddTask open={sub} onClose={() => setSub(false)} defaults={{ parentId: id, dueDate: t.due_date ?? undefined, assigneeId: t.assignee_id ?? undefined }} onCreated={() => reload()} />
+      <QuickAddTask open={sub} onClose={() => setSub(false)} defaults={{ parentId: id /* 대표 12/23: 하위 업무도 마감 기본 = 오늘 */, assigneeId: t.assignee_id ?? undefined }} onCreated={() => reload()} />
       <TimeBlockModal open={blockOpen} onClose={() => setBlockOpen(false)} task={t} onDone={() => { reload(); events.reload(); }} />
       <DepsModal open={depOpen} onClose={() => setDepOpen(false)} taskId={id} current={data.dependencies.map((d: any) => d.id)} onSave={(ids) => { patch({ dependsOn: ids }); setDepOpen(false); }} />
       <TaskDeleteDialog open={delOpen} onClose={() => setDelOpen(false)} taskId={id} title={t.title}

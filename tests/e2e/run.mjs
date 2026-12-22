@@ -2164,6 +2164,8 @@ await step('V11 휴대폰: 행 상태 칩 → 시트에서 진행 중, 묶기 �
   await add.getByLabel('업무 추가 제목').fill('V11 시트 마감 업무');
   await add.getByTestId('repeat-chip').getByText('반복 안 함').waitFor();
   await add.getByTestId('bell-chip').getByText('알림 기본').waitFor();
+  // 대표 12/23: 업무 배정 줄의 마감 기본 = 오늘(D-day)
+  assert.equal(await add.getByTestId('due-picker').getByTestId('due-dday').textContent(), 'D-day', '담당자별 묶음 업무 추가 줄 마감 기본 = 오늘');
   await add.getByTestId('due-picker').tap();
   await sheet.waitFor();
   await m.waitForTimeout(400); // 올라오는 동작 끝난 뒤
