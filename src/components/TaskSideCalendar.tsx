@@ -149,6 +149,8 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
     const timed = [...list.filter((e) => !e.allDay).map((e) => ({ kind: 'ev' as const, e })), ...dayTasks.filter((t) => t.due_time).map((t) => ({ kind: 'task' as const, t }))].sort((a, b) => at(a) - at(b));
     return { d, allDay: list.filter((e) => e.allDay), dueAllDay: dayTasks.filter((t) => !t.due_time), timed };
   });
+  // '없음' 안내는 불러오기에 성공한 것만(실패한 쪽은 위 빨간 줄로 알림)
+  const okWhat = [!error && '일정', tasksOn && !tk.error && '업무'].filter(Boolean).join('·');
   const move = (n: number) => setDay(addDays(day, view === 'week' ? n * 7 : n));
   const title = view === 'week' ? `${dayLabel(start)} ~ ${dayLabel(addDays(start, 6))}` : `${dayLabel(day)}${day === today ? ' · 오늘' : ''}`;
 
@@ -192,7 +194,7 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
             : byDay.map(({ d, allDay, dueAllDay, timed }) => (
               <section key={d} className={cx(view === 'week' && 'mb-2')}>
                 {view === 'week' && <h3 className={cx('sticky top-0 z-[1] bg-white px-2 py-1 text-[12px] font-semibold', d === today ? 'text-brand-700' : dow(d) === 0 ? 'text-rose-600' : 'text-ink-2')}>{dayLabel(d)}{d === today ? ' · 오늘' : ''}</h3>}
-                {allDay.length + dueAllDay.length + timed.length === 0 ? <p className="px-2 py-2 text-[13px] text-ink-3">{tasksOn && tk.loading ? '불러오는 중…' : view === 'week' ? '일정·업무 없음' : '이 날 일정·업무가 없습니다'}</p> : (
+                {allDay.length + dueAllDay.length + timed.length === 0 ? <p className="px-2 py-2 text-[13px] text-ink-3">{tasksOn && tk.loading ? '불러오는 중…' : view === 'week' ? `${okWhat} 없음` : `이 날 ${okWhat}${okWhat.endsWith('무') ? '가' : '이'} 없습니다`}</p> : (
                   <ul className="space-y-0.5">
                     {allDay.map((e) => <Item key={`${e.id}|${e.originalStart ?? e.start}`} e={e} colors={colors} me={user.id} who={who} now={now} openId={openId} setOpenId={setOpenId} />)}
                     {dueAllDay.map((t) => <TaskItem key={`task|${t.id}`} t={t} me={user.id} who={who} today={today} onOpen={openTask} />)}
