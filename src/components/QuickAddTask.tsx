@@ -107,7 +107,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
       let draft = ''; // #292: 연결 몰림으로 화면이 다시 그려져도 쓰던 제목이 남게(이 탭 안에서만)
       if (!defaults?.title && !defaults?.parentId) try { draft = sessionStorage.getItem(DRAFT) ?? ''; } catch {}
       setF({ title: defaults?.title ?? draft, ...(defaults?.description ? { description: defaults.description } : {}), multi: false, more: [], dueTime: defaults?.dueTime ?? '', assigneeId: defaults?.assigneeId ?? last.assigneeId ?? user.id, requestedById: last.requestedById ?? user.id,
-        dueDate: defaults?.dueDate ?? todayStr() /* 대표 12/23: 마감 기본 = 오늘(필요 없으면 [지우기]) */, projectId: defaults?.projectId ?? last.projectId ?? '', priority: last.priority ?? 'normal', rrule: null, remind: last.remind ?? null });
+        dueDate: defaults?.dueDate ?? todayStr() /* 대표 12/23: 마감 기본 = 오늘(필요 없으면 [지우기]) */, autoDue: defaults?.dueDate ? '' : todayStr(), projectId: defaults?.projectId ?? last.projectId ?? '', priority: last.priority ?? 'normal', rrule: null, remind: last.remind ?? null });
       setTpl(''); setNoAuto(false);
     }
   }, [open, defaults, user.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -187,18 +187,20 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
     // 대표 10/23 #475: 여러 명을 고르면 기본 = 한 업무를 함께 담당(공동 담당), '각자 1건씩'을 고르면 사람마다 따로
     const multiEach = count > 1 && f.multiMode === 'each' && f.teamMode !== 'each';
     const together = count > 1 && f.multiMode !== 'each';
+    // 기본으로 넣은 오늘 날짜를 손대지 않았으면 저장 시점의 오늘로(창을 자정 넘겨 열어 둔 경우) — 손으로 고르거나 지운 값은 그대로
+    const fd = f.autoDue && f.dueDate === f.autoDue ? todayStr() : f.dueDate;
     try {
       let r: { id: string };
       if (tpl) {
         const unit = defaults?.orgUnitId ?? dir.users.find((u) => u.id === user.id)?.org_unit_ids?.[0] ?? dir.orgUnits[0]?.id;
-        r = await api(`/api/templates/${tpl}/apply`, { body: { title: finalTitle(), orgUnitId: unit, projectId: f.projectId || null, assigneeId: f.assigneeId, requestedById: user.id, dueDate: f.dueDate || undefined } });
+        r = await api(`/api/templates/${tpl}/apply`, { body: { title: finalTitle(), orgUnitId: unit, projectId: f.projectId || null, assigneeId: f.assigneeId, requestedById: user.id, dueDate: fd || undefined } });
       } else {
         r = await api('/api/tasks', {
           queueOffline: `업무 등록: ${finalTitle()}`,
           body: {
             // 대표 확정(10/19): 영업·마케팅 화면에서 만든 업무는 그 공간 표시(같은 업무 표, 복사 없음)
             ...(typeof window !== 'undefined' && /^\/s\/(sales|marketing)/.test(window.location.pathname) ? { space: window.location.pathname.split('/')[2] } : {}),
-            title: finalTitle(), assigneeId: f.assigneeId || null, requestedById: user.id, dueDate: f.dueDate || (f.rrule ? todayStr() : null), dueTime: f.dueDate && f.dueTime ? f.dueTime : null, projectId: f.projectId || null,
+            title: finalTitle(), assigneeId: f.assigneeId || null, requestedById: user.id, dueDate: fd || (f.rrule ? todayStr() : null), dueTime: fd && f.dueTime ? f.dueTime : null, projectId: f.projectId || null,
             priority: f.priority ?? 'normal', recurrenceRule: f.rrule ?? null, reminderMinutes: f.remind ?? null,
             ...(f.description ? { description: f.description } : {}), ...(f.checklist?.length ? { checklist: f.checklist } : {}),
             // 대표 10/22(본부장 사례): 팀 소속 직원은 열릴 때 '내 팀' 태그가 자동으로 붙어(teamId) 여러 명을 골라도 assigneeIds 가 빠지고 주 담당 1건만 생겼다
@@ -219,7 +221,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
         });
       }
       if (meet.location.trim() && MEETING_WORDS.test(f.title ?? '')) {
-        const d = f.dueDate || todayStr(); const [h, m] = meet.start.split(':').map(Number);
+        const d = fd || todayStr(); const [h, m] = meet.start.split(':').map(Number);
         const end = `${String(Math.min(23, h + 1)).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
         await api(`/api/tasks/${r.id}/meeting`, { body: { location: meet.location.trim(), start: `${d}T${meet.start}:00+09:00`, end: `${d}T${end}:00+09:00`, title: finalTitle() } })
           .then(() => setMeet({ location: '', start: '10:00' })).catch((er: any) => toast.error(`업무는 만들었지만 미팅 일정은 못 만들었습니다: ${er.message}`));
