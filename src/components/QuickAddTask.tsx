@@ -107,7 +107,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
       let draft = ''; // #292: 연결 몰림으로 화면이 다시 그려져도 쓰던 제목이 남게(이 탭 안에서만)
       if (!defaults?.title && !defaults?.parentId) try { draft = sessionStorage.getItem(DRAFT) ?? ''; } catch {}
       setF({ title: defaults?.title ?? draft, ...(defaults?.description ? { description: defaults.description } : {}), multi: false, more: [], dueTime: defaults?.dueTime ?? '', assigneeId: defaults?.assigneeId ?? last.assigneeId ?? user.id, requestedById: last.requestedById ?? user.id,
-        dueDate: defaults?.dueDate ?? '', projectId: defaults?.projectId ?? last.projectId ?? '', priority: last.priority ?? 'normal', rrule: null, remind: last.remind ?? null });
+        dueDate: defaults?.dueDate ?? todayStr() /* 대표 12/23: 마감 기본 = 오늘(필요 없으면 [지우기]) */, projectId: defaults?.projectId ?? last.projectId ?? '', priority: last.priority ?? 'normal', rrule: null, remind: last.remind ?? null });
       setTpl(''); setNoAuto(false);
     }
   }, [open, defaults, user.id]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -402,7 +402,11 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
   const [multiMode, setMultiMode] = useState<'together' | 'each'>('together'); // #475 여러 명 = 기본 함께 담당
   const assignee = assignees[0] ?? null;
   const setAssignee = (v: string | null) => setAssignees(v ? [v] : []);
-  const [due, setDue] = useState<string | null>(defaultDue ?? null);
+  // 대표 12/23 '업무 배정할 때 날짜 선택되어 있는 건 항상 오늘 날짜 기준으로': 마감 기본 = 오늘(묶음이 정한 값이 있으면 그 값, '마감 없음'·'나중에' 묶음은 비움)
+  // 예전엔 화면을 처음 연 날의 값이 굳고, 한 번 고른 날짜가 다음 업무에도 남았음 → 손으로 고른 값만 기억하고, 저장하면 다시 오늘 기준(날이 바뀌어도 따라감)
+  const [duePick, setDuePick] = useState<{ v: string | null } | null>(null);
+  const due = duePick ? duePick.v : defaultDue === undefined ? todayStr() : defaultDue;
+  const setDue = (v: string | null) => setDuePick({ v });
   const [rrule, setRrule] = useState<string | null>(null);
   const [dueTime, setDueTime] = useState<string | null>(null);
   const [remind, setRemind] = useState<number[] | null>(null);
@@ -437,7 +441,7 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
       const each = multi && multiMode === 'each';
       const r = await api('/api/tasks', { body: { title: autoTitle(t), priority, assigneeId: assignee, ...(each ? { assigneeIds: assignees } : multi ? { coAssigneeIds: assignees.slice(1) } : {}), requestedById: user.id, ...(teamHint ? { teamHint } : {}), dueDate: keepRrule && !due ? todayStr() : due, dueTime: due ? dueTime : null, recurrenceRule: keepRrule, reminderMinutes: remind, projectId: projectId ?? proj?.id ?? null, sectionId: sectionId ?? null, approvalRequired: false /* 대표 11/18: 검토는 완료의 조건이 아님(옛 칸) */, ...(reviewPick === null ? {} : { reviewRequired: reviewPick && assignees.some((a) => a !== user.id) }) /* 대표 12/04: 요청자가 켠 업무만 · 12/22: 칩을 안 건드렸으면 보내지 않음 → 서버가 지금 회사 설정으로 */ } });
       try { if (!input.current?.value) sessionStorage.removeItem(draftKey); } catch {}
-      markNew(r.id); setRemind(null); setPriority('normal'); setProj(null); setReviewReq(null);
+      markNew(r.id); setRemind(null); setPriority('normal'); setProj(null); setReviewReq(null); setDuePick(null); setDueTime(null);
       const who = each ? `${assignees.length}명 각각` : multi ? `${assignees.length}명 함께 담당으로` : assignee ? (assignee === user.id ? '나' : `${taskPeople.find((u) => u.id === assignee)?.name ?? ''}님`) : '담당자 없이';
       toast.ok(`${who}에게 추가됨: ${t}${assignee && assignee !== user.id ? '. 담당자에게 알렸습니다' : assignee ? '. 본인 업무는 마감 때 알려 드립니다' : ''}`, { label: '보기', run: () => showTask(r.id, (h) => router.push(h)) });
       broadcastRefresh(); onCreated?.(r.id); noteAway(r);
