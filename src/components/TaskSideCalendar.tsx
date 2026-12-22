@@ -127,7 +127,7 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
   const tasksOn = useMemo(() => { try { return localStorage.getItem('wos_cal_tasks') !== '0'; } catch { return true; } }, []); // 캘린더 화면에서 업무를 숨겼으면 불러오지도 않음
   // 내 일정 = 서버에서 먼저 내 업무만(view=my), 전체 = 보이는 업무 전부 — 한 번에 1000건까지
   const tk = useApi<{ tasks: any[] }>(tasksOn ? `/api/tasks?view=${who === 'mine' ? 'my' : 'all'}&includeDone=0&from=${start}&to=${addDays(start, days - 1)}&limit=1000` : null, [start, days, who, tasksOn]);
-  const tkMany = (tk.data?.tasks.length ?? 0) >= 1000; // 한도에 닿으면 일부만 보인다고 알림(조용히 빠지지 않게)
+  const tkMany = (tk.data?.tasks.length ?? 0) >= 1000; // 서버 한도(1000건)에 닿으면 더 있을 수 있다고 알림(조용히 빠지지 않게)
   const reloadTasks = tk.reload;
   useEffect(() => { const h = () => { reload(); reloadTasks(); }; window.addEventListener('wos-refresh', h); return () => window.removeEventListener('wos-refresh', h); }, [reload, reloadTasks]);
   const hidden = useMemo<string[]>(() => { try { return JSON.parse(localStorage.getItem('wos_cal_hidden') ?? '[]'); } catch { return []; } }, []);
@@ -137,8 +137,9 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
   const evDone = (e: any) => (e.linkedTask ?? e.blockTask)?.status === 'done' || !!e.tasksDone;
   const evs = (data?.events ?? []).filter((e) => !hidden.includes(e.calendarId) && !evDone(e) && (who === 'all' || mine(e)));
   // 일정과 연결된 업무는 일정 줄로 이미 보이므로 따로 안 그림 — 여기 실제로 보이는 일정 기준(숨긴 일정에 묶인 업무는 업무로 보임)
-  const synced = new Set(evs.flatMap((e) => [e.linkedTask?.id, ...(e.linkedTaskIds ?? [])]).filter(Boolean));
-  const tks = tasksOn ? (tk.data?.tasks ?? []).filter((t) => t.due_date && t.status !== 'done' && t.show_on_calendar !== false && !synced.has(t.id) && !synced.has(t.recurrence_source_id) && (who === 'all' || assignedTo(t, user.id))) : [];
+  // 날짜별로: 그 날 보이는 일정에 묶인 업무만 뺌(주 보기·하루 보기가 같게 — 월요일 일정에 묶인 금요일 마감 업무는 금요일에 보임)
+  const synced = new Set(evs.flatMap((e) => [e.linkedTask?.id, ...(e.linkedTaskIds ?? [])].filter(Boolean).map((id) => `${id}|${seoulDay(e.start)}`)));
+  const tks = tasksOn ? (tk.data?.tasks ?? []).filter((t) => t.due_date && t.status !== 'done' && t.show_on_calendar !== false && !synced.has(`${t.id}|${t.due_date}`) && !synced.has(`${t.recurrence_source_id}|${t.due_date}`) && (who === 'all' || assignedTo(t, user.id))) : [];
   // 좁은 화면(덮는 창)에서는 캘린더를 닫고 업무 창을 연다 — 캘린더가 업무 창을 가리지 않게
   const openTask = (id: string) => { if (!window.matchMedia(XL).matches) onClose(); showTask(id, (h) => router.push(h)); };
   const at = (x: { kind: 'ev'; e: any } | { kind: 'task'; t: any }) => (x.kind === 'ev' ? +new Date(x.e.start) : Date.parse(`${x.t.due_date}T${x.t.due_time.slice(0, 5)}:00+09:00`));
@@ -182,8 +183,11 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-          {tkMany && <p className="mx-2 mb-1 rounded-input bg-amber-50 px-2 py-1 text-[12px] text-amber-800">업무가 많아 일부(1000건)만 보입니다 — '내 일정'이나 '하루'로 좁혀 보세요</p>}
-          {error || (tasksOn && tk.error) ? <p className="px-2 py-4 text-center text-sm text-rose-700">{error ? '일정' : '업무'}을 불러오지 못했습니다 <button type="button" onClick={() => { if (error) reload(); if (tk.error) reloadTasks(); }} className="ml-1 underline">다시</button></p>
+          {tkMany && <p className="mx-2 mb-1 rounded-input bg-amber-50 px-2 py-1 text-[12px] text-amber-800">업무를 1000건까지만 불러왔습니다 — 더 있을 수 있으니 '내 일정'이나 '하루'로 좁혀 보세요</p>}
+          {/* 일정·업무 중 하나만 실패해도 나머지는 그대로 보여 줌 */}
+          {error && <p className="mx-2 mb-1 rounded-input bg-rose-50 px-2 py-1 text-[12px] text-rose-700">일정을 불러오지 못했습니다 <button type="button" onClick={reload} className="ml-1 underline">다시</button></p>}
+          {tasksOn && tk.error && <p className="mx-2 mb-1 rounded-input bg-rose-50 px-2 py-1 text-[12px] text-rose-700">업무를 불러오지 못했습니다 <button type="button" onClick={reloadTasks} className="ml-1 underline">다시</button></p>}
+          {error && (!tasksOn || tk.error) ? null
             : (loading && !data) || (tasksOn && tk.loading && !tk.data) ? <p className="px-2 py-4 text-center text-sm text-ink-3">불러오는 중…</p>
             : byDay.map(({ d, allDay, dueAllDay, timed }) => (
               <section key={d} className={cx(view === 'week' && 'mb-2')}>
