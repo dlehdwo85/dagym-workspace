@@ -390,7 +390,7 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
   /** 12/03 대표 "공동 업무 묶음에 업무 추가 칸이 안 보임": 공동 업무 묶음의 추가 줄 — 담당 칩이 늘 보이고, 함께 맡을 사람이 2명 미만이면 저장 대신 고르기 창 */
   collab?: boolean;
 }) {
-  const { user } = useSession();
+  const { user, tenant } = useSession();
   const teamHint = useContext(AddTeamCtx);
   const [title, setTitle] = useState('');
   // #292: 연결이 몰려 화면이 다시 그려져도 쓰던 제목이 남게(이 탭 안에서만). 저장·Esc 하면 지움
@@ -407,7 +407,9 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
   const [dueTime, setDueTime] = useState<string | null>(null);
   const [remind, setRemind] = useState<number[] | null>(null);
   const [priority, setPriority] = useState<string>('normal');
-  const [reviewReq, setReviewReq] = useState(false); // 대표 12/04 결정 2): 업무별 '검토 필수' — 요청자가 만들 때 켬(기본 꺼짐)
+  // 대표 12/04 결정 2): 업무별 '검토 필수' 칩 · 12/22 대표 '검토해야만 완료': 기본값 = 회사 설정(기본 켬) — 칩을 누르면 그 값
+  const [reviewPick, setReviewReq] = useState<boolean | null>(null);
+  const reviewReq = reviewPick ?? tenant?.taskReview ?? false;
   const [proj, setProj] = useState<{ id: string; name: string } | null>(null); // 검수 20: "#프로젝트" 인식
   const projList = useApi<{ projects: { id: string; name: string }[] }>(projectId === undefined ? '/api/projects' : null);
   const [busy, setBusy] = useState(false);
@@ -433,9 +435,9 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
     try {
       const multi = assignees.length > 1;
       const each = multi && multiMode === 'each';
-      const r = await api('/api/tasks', { body: { title: autoTitle(t), priority, assigneeId: assignee, ...(each ? { assigneeIds: assignees } : multi ? { coAssigneeIds: assignees.slice(1) } : {}), requestedById: user.id, ...(teamHint ? { teamHint } : {}), dueDate: keepRrule && !due ? todayStr() : due, dueTime: due ? dueTime : null, recurrenceRule: keepRrule, reminderMinutes: remind, projectId: projectId ?? proj?.id ?? null, sectionId: sectionId ?? null, approvalRequired: false /* 대표 11/18: 검토는 완료의 조건이 아님(옛 칸) */, reviewRequired: reviewReq && assignees.some((a) => a !== user.id) /* 대표 12/04: 요청자가 켠 업무만(내가 나에게 주는 업무는 서버가 무시) */ } });
+      const r = await api('/api/tasks', { body: { title: autoTitle(t), priority, assigneeId: assignee, ...(each ? { assigneeIds: assignees } : multi ? { coAssigneeIds: assignees.slice(1) } : {}), requestedById: user.id, ...(teamHint ? { teamHint } : {}), dueDate: keepRrule && !due ? todayStr() : due, dueTime: due ? dueTime : null, recurrenceRule: keepRrule, reminderMinutes: remind, projectId: projectId ?? proj?.id ?? null, sectionId: sectionId ?? null, approvalRequired: false /* 대표 11/18: 검토는 완료의 조건이 아님(옛 칸) */, ...(reviewPick === null ? {} : { reviewRequired: reviewPick && assignees.some((a) => a !== user.id) }) /* 대표 12/04: 요청자가 켠 업무만 · 12/22: 칩을 안 건드렸으면 보내지 않음 → 서버가 지금 회사 설정으로 */ } });
       try { if (!input.current?.value) sessionStorage.removeItem(draftKey); } catch {}
-      markNew(r.id); setRemind(null); setPriority('normal'); setProj(null); setReviewReq(false);
+      markNew(r.id); setRemind(null); setPriority('normal'); setProj(null); setReviewReq(null);
       const who = each ? `${assignees.length}명 각각` : multi ? `${assignees.length}명 함께 담당으로` : assignee ? (assignee === user.id ? '나' : `${taskPeople.find((u) => u.id === assignee)?.name ?? ''}님`) : '담당자 없이';
       toast.ok(`${who}에게 추가됨: ${t}${assignee && assignee !== user.id ? '. 담당자에게 알렸습니다' : assignee ? '. 본인 업무는 마감 때 알려 드립니다' : ''}`, { label: '보기', run: () => showTask(r.id, (h) => router.push(h)) });
       broadcastRefresh(); onCreated?.(r.id); noteAway(r);

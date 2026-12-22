@@ -1,6 +1,7 @@
 'use client';
 import { useTerms } from '@/components/session';
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Building2, ImagePlus, Plus, Trash2 } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { Button, Empty, ErrorBox, Field, PageHeader, Skeleton, cx, inputCls, toast } from '@/components/ui';
@@ -46,6 +47,7 @@ export default function CompanyPage() {
         actions={<Button onClick={() => setEdit({ ...EMPTY })} data-testid="company-new"><Plus />회사 추가</Button>} />
       <AiProfile />
       <AttachToLibrary />
+      <TaskReviewSetting />
       <AiAutoSetting />
       <FileMaxSetting />
       <RoleBadgeSetting />
@@ -179,6 +181,28 @@ function SmsSignSetting() {
       <p className="mb-2 text-xs text-ink-3">업무에서 보내는 문자 끝에 <b>이름 직급 · 회사</b> / <b>휴대폰</b> / <b>메일</b> 3줄이 붙습니다(보내는 직원 프로필에서, 없는 칸은 생략).</p>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 rounded" checked={st.data.companyPhone} disabled={busy} onChange={(e) => set(e.target.checked)} data-testid="sms-sign-phone" />서명에 회사 대표번호도 넣기</label>
     </section>
+  );
+}
+
+/** 12/22 대표 '검토요청을 하고 검토를 해야만 업무가 완료': 다른 사람에게 맡기는 업무의 '검토 필수' 기본값(회사 설정, 기본 켬) */
+function TaskReviewSetting() {
+  const st = useApi<{ on: boolean; canEdit: boolean }>('/api/org/task-review');
+  const [busy, setBusy] = useState(false);
+  const router = useRouter();
+  if (!st.data) return null;
+  const toggle = async (on: boolean) => {
+    setBusy(true);
+    try { await api('/api/org/task-review', { method: 'PUT', body: { on } }); st.reload(); router.refresh() /* 업무 추가 칩 기본값(세션)도 새로 */; toast.ok(on ? '이제 맡기는 업무는 검토를 거쳐 완료됩니다' : '이제 맡기는 업무는 담당자가 바로 완료합니다'); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="rounded-card border border-line bg-white p-4 text-sm shadow-card" data-testid="task-review-setting">
+      <label className="flex cursor-pointer items-start gap-3">
+        <input type="checkbox" className="mt-0.5 size-4" checked={st.data.on} disabled={busy || !st.data.canEdit} onChange={(e) => toggle(e.target.checked)} data-testid="task-review-toggle" />
+        <span><b>다른 사람에게 맡긴 업무는 검토를 거쳐 완료</b>
+          <span className="mt-0.5 block text-xs text-ink-2">담당자가 [완료]를 누르면 요청자에게 검토 요청이 가고, 요청자가 내용·첨부를 보고 [완료 확인]해야 끝납니다. 마감일까지 검토를 요청했으면 확인이 늦어져도 담당자 지연으로 세지 않고, 마감일까지 확인이 없으면 다음 날부터 담당자가 직접 완료할 수 있습니다(요청자에게 알림). 새로 만드는 업무부터 적용되고, 업무마다 &lsquo;검토 필수&rsquo;를 끌 수도 있습니다.</span>
+          {!st.data.canEdit && <span className="mt-1 block text-xs text-ink-3">바꾸기는 회사 정보 편집 권한이 있는 사람만 할 수 있습니다</span>}</span>
+      </label>
+    </div>
   );
 }
 

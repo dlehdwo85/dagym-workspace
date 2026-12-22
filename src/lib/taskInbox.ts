@@ -8,10 +8,11 @@ import { tenantOf, type SessionUser } from './types';
  *  - comment   = 새 댓글·답글·나를 언급(comment·mention)
  *  - review    = 검토 요청·결재 요청·담당 넘기기 요청(review_requested) — 이미 처리된 요청(업무가 검토 중이 아님·넘기기 요청 끝남)은 뺌
  *  - extension = 마감 연장·변경(담당자가 사유를 남기고 바로 연장 → 요청자에게 옴)·연장 반려, 옛 '연장 승인 요청'(대기 중일 때만)
+ *  - done      = 12/22 대표 '지시자는 완료 처리를 놓치면 안 됨': 검토를 기다리던 업무를 담당자가 직접 끝냄(마감까지 검토가 없어 끝낸 것 포함) — 업무가 아직 완료일 때만
  * 확인 = 그 업무를 열거나(그 화면으로 가는 알림 자동 읽음) [확인](읽음). 최근 14일 · 업무 알림만(링크 /tasks/…) · 보관·처리된 알림은 뺌.
  * 지금 그 업무를 볼 수 있는 사람에게만(권한이 빠졌으면 안 실음 — GPT 검사 P0) · 종류별로 최근 10건씩 싣고 숫자는 전부 셈(GPT P1: 댓글이 많아도 요청이 밀려나지 않게).
  */
-export type TaskInboxKind = 'comment' | 'review' | 'extension';
+export type TaskInboxKind = 'comment' | 'review' | 'extension' | 'done';
 export type TaskInboxItem = {
   id: string; kind: TaskInboxKind; label: string; task_id: string; task_title: string; body: string | null;
   from_name: string | null; link: string; at: string; can_approve: boolean;
@@ -27,6 +28,7 @@ export async function taskInbox(sql: Sql, user: SessionUser): Promise<{ items: T
           when n.type = 'review_requested' and n.meta->>'kind' = 'extension' then 'extension'
           when n.type = 'review_requested' then 'review'
           when n.type = 'review_result' and n.dedupe_key like 'extend\\_%' then 'extension'
+          when n.type = 'task_done_for_requester' and n.meta->>'kind' in ('review_fallback', 'review_skipped') then 'done'
         end as kind
       from notifications n
       where n.user_id = ${user.id} and n.read_at is null and n.archived_at is null and n.action_done is null
@@ -50,6 +52,7 @@ export async function taskInbox(sql: Sql, user: SessionUser): Promise<{ items: T
             -- 다시 검토 요청된 업무는 가장 새 요청만 봄(읽음 여부와 상관없이) — 새 요청을 [확인]하면 안 읽은 옛 요청이 다시 떠오르지 않게(Codex P2, PR #54)
             else t.status = 'review' and not exists (select 1 from notifications n2 where n2.user_id = n.user_id and n2.entity_type = 'task'
               and n2.entity_id = n.entity_id and n2.type = 'review_requested' and n2.dedupe_key like 'review:%' and n2.created_at > n.created_at) end)
+      and (n.kind <> 'done' or t.status = 'done') -- 다시 열린 업무의 '직접 완료' 알림은 뺌
       and (n.type <> 'review_requested' or n.kind <> 'extension' or exists (select 1 from task_due_extensions x
             where x.id::text = n.meta->>'extensionId' and x.status = 'pending'))
     )
@@ -58,12 +61,13 @@ export async function taskInbox(sql: Sql, user: SessionUser): Promise<{ items: T
       from v where v.kind <> 'review' or v.rt = 1)
     select * from w where rn <= 10 order by at desc`;
   // 종류별 최근 10건만 싣고, 숫자는 그 종류 전체(kind_total)
-  const counts: Record<TaskInboxKind, number> = { comment: 0, review: 0, extension: 0 };
+  const counts: Record<TaskInboxKind, number> = { comment: 0, review: 0, extension: 0, done: 0 };
   for (const r of rows) counts[r.kind] = r.kind_total;
   const label = (r: (typeof rows)[number]) => {
     if (r.kind === 'comment' && r.dedupe_key?.startsWith('attver:')) return '파일 수정'; // 첨부 파일을 고쳐 저장(attachmentEdit.ts — 알림 종류는 comment)
     if (r.kind === 'comment') return r.type === 'mention' ? '나를 언급' : r.count > 1 ? `새 댓글 ${r.count}개` : r.title.startsWith('답글') ? '답글' : '새 댓글';
     if (r.kind === 'extension') return r.type === 'review_requested' ? '마감 연장 승인 요청' : (r.title.split(':')[0] || '마감 연장').trim();
+    if (r.kind === 'done') return r.meta?.kind === 'review_fallback' ? '마감 뒤 직접 완료' : '검토 없이 완료';
     if (r.dedupe_key?.startsWith('handoff:')) return '담당 넘기기 요청';
     return r.meta?.kind === 'approval' ? '결재 요청' : '검토 요청';
   };
@@ -71,5 +75,5 @@ export async function taskInbox(sql: Sql, user: SessionUser): Promise<{ items: T
   const canApprove = (r: (typeof rows)[number]) => r.kind === 'review' && !r.dedupe_key?.startsWith('handoff:') && r.task_status === 'review';
   const items = rows.map((r) => ({ id: r.id, kind: r.kind, label: label(r), task_id: r.task_id, task_title: r.task_title, body: r.body,
     from_name: r.from_name, link: r.link, at: new Date(r.at).toISOString(), can_approve: canApprove(r) }));
-  return { items, count: counts.comment + counts.review + counts.extension, counts };
+  return { items, count: counts.comment + counts.review + counts.extension + counts.done, counts };
 }

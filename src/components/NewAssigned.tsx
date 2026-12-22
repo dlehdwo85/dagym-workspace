@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { CalendarClock, ClipboardList, MessageSquare, Stamp } from 'lucide-react';
+import { CalendarClock, CircleCheck, ClipboardList, MessageSquare, Stamp } from 'lucide-react';
 import { api, broadcastRefresh } from './client';
 import { Button, Modal, btnCls, fmtDate, toast } from './ui';
 
@@ -11,7 +11,7 @@ import { Button, Modal, btnCls, fmtDate, toast } from './ui';
  *  대표 12/22 "댓글이나 검토 요청, 마감기한 연장 요청도 잘 보이게": 같은 띠·창에 아직 확인 전인 댓글·검토(결재) 요청·마감 연장 알림도(taskInbox.ts).
  *  창이 저절로 뜨는 때: 앱·웹을 처음 열 때(새로 온 것이 있으면) · 쓰는 도중에는 새 배정·검토 요청이 올 때만(댓글·마감 연장은 띠 숫자만 바뀜 — 작업을 끊지 않게). */
 export type NewAssignedItem = { id: string; title: string; due_date: string | null; due_time: string | null; from_name: string | null; at: string };
-export type TaskInboxKind = 'comment' | 'review' | 'extension';
+export type TaskInboxKind = 'comment' | 'review' | 'extension' | 'done';
 export type TaskInboxItem = { id: string; kind: TaskInboxKind; label: string; task_id: string; task_title: string; body: string | null; from_name: string | null; link: string; at: string; can_approve: boolean };
 export type TaskInbox = { items: TaskInboxItem[]; count: number; counts: Record<TaskInboxKind, number> };
 
@@ -32,6 +32,8 @@ const KINDS: { kind: TaskInboxKind; title: string; short: string; icon: ReactNod
   { kind: 'review', title: '검토·결재 요청', short: '검토 요청', icon: <Stamp className="size-4 text-amber-600" aria-hidden /> },
   { kind: 'comment', title: '새 댓글', short: '댓글', icon: <MessageSquare className="size-4 text-brand-600" aria-hidden /> },
   { kind: 'extension', title: '마감 연장', short: '마감 연장', icon: <CalendarClock className="size-4 text-rose-600" aria-hidden /> },
+  // 12/22 대표 '지시자는 완료 처리를 놓치면 안 됨': 검토를 기다리던 업무를 담당자가 직접 끝낸 것(마감까지 검토가 없어서 포함) — 열어 보고 필요하면 [다시 열기]
+  { kind: 'done', title: '검토 없이 끝난 업무', short: '완료 보고', icon: <CircleCheck className="size-4 text-green-600" aria-hidden /> },
 ];
 
 export function NewAssigned({ data, inbox, ready = true, blocked, onChange }: { data: { items: NewAssignedItem[]; count: number } | null; inbox?: TaskInbox | null; ready?: boolean /* 이 화면 자동 읽음이 끝났나(막 연 업무의 알림이 창에 떴다 사라지지 않게) */; blocked?: boolean; onChange: () => void }) {
@@ -43,9 +45,9 @@ export function NewAssigned({ data, inbox, ready = true, blocked, onChange }: { 
   const notes = (inbox?.items ?? []).filter((n) => !gone.has(iKey(n)));
   const count = Math.max(0, (data?.count ?? 0) - (data?.items ?? []).filter((t) => gone.has(aKey(t))).length);
   const goneN = (inbox?.items ?? []).filter((n) => gone.has(iKey(n)));
-  const counts: Record<TaskInboxKind, number> = { comment: 0, review: 0, extension: 0 };
+  const counts: Record<TaskInboxKind, number> = { comment: 0, review: 0, extension: 0, done: 0 };
   for (const k of KINDS) counts[k.kind] = Math.max(0, (inbox?.counts?.[k.kind] ?? 0) - goneN.filter((n) => n.kind === k.kind).length);
-  const inboxCount = counts.comment + counts.review + counts.extension;
+  const inboxCount = counts.comment + counts.review + counts.extension + counts.done;
   const total = count + inboxCount;
   const loaded = data !== null || !!inbox;
   const key = [...(data?.items ?? []).map(aKey), ...(inbox?.items ?? []).map(iKey)].join(',');

@@ -49,7 +49,7 @@ const FIELD_LABEL: Record<string, string> = {
 };
 
 /** 업무 상세. 전체 화면(/tasks/:id)과 목록 옆 오른쪽 패널(inPanel) 공용 */
-export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () => void; inPanel?: boolean }) {
+export function TaskDetail({ id, onClose, inPanel, notice }: { id: string; onClose?: () => void; inPanel?: boolean; /** 도구 막대 바로 아래 띠([검토] 업무에서 연 원 업무 안내) */ notice?: React.ReactNode }) {
   const router = useRouter();
   const inApp = useInApp();
   // 300차 #850: 다른 업무로 = 패널 안이면 패널 내용만 바꿈(목록 패널·전역 패널), 전체 화면이면 그 업무 화면으로
@@ -97,6 +97,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
   const teamList = useApi<{ teams: { id: string; name: string }[] }>('/api/teams');
   const [details, setDetails] = useState(true);
   const [ext, setExt] = useState<string | null | false>(false); // V32 4 마감 연장 창(false = 닫힘, 문자열 = 고른 날짜)
+  const [reviewMemo, setReviewMemo] = useState(''); // 12/22 검토 요청 메모(선택)
   useEffect(() => { if (window.innerWidth < 640) setDetails(false); }, []); // 휴대폰은 "세부 정보" 요약 한 줄로 시작
   const [subTitle, setSubTitle] = useState('');
   const [subAssignee, setSubAssignee] = useState<string | null>(null);
@@ -203,6 +204,18 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
   if (error) return <ErrorBox error={error} retry={reload} />;
   if (loading && !data) return <div className="p-5"><Skeleton rows={8} /></div>;
   if (!data) return null;
+  // 12/22 대표 "검토요청 온 업무를 보면 설명·댓글·첨부파일 하나 없이 검토요청만 — 기존 업무와 같은 화면": [검토] 업무를 열면
+  // 원 업무 상세를 그대로 보여 준다(설명·댓글·첨부·변경 이력 + 검토 담당자의 [완료 확인]·[보완 요청]). 원 업무를 볼 권한이 없으면 아래 요약 상자 그대로
+  if (data.reviewTarget?.full && data.reviewTarget.id !== id) {
+    const rt = data.reviewTarget;
+    const notice = (
+      <p className="flex flex-wrap items-center gap-1.5 border-b border-violet-200 bg-violet-50 px-4 py-2 text-sm text-violet-950" data-testid="review-of-banner">
+        <ShieldCheck className="size-4 shrink-0" aria-hidden />
+        <span className="min-w-0 flex-1 break-keep"><b>검토 요청</b> · {rt.assignee_name ?? '담당자'}님이 맡은 원 업무 화면입니다. 내용·댓글·첨부를 확인하고 {rt.status === 'review' ? '아래 [완료 확인] 또는 [보완 요청]을 눌러 주세요.' : rt.status === 'done' ? '이 업무는 완료됐습니다.' : '지금은 검토 대기 상태가 아닙니다(담당자가 요청을 취소했거나 보완 중).'}</span>
+      </p>
+    );
+    return <TaskDetail key={rt.id} id={rt.id} onClose={onClose} inPanel={inPanel} notice={notice} />;
+  }
   const t = data.task;
   const perms = data.perms;
   const userName = (uid: string | null) => taskPeople.find((u) => u.id === uid)?.name ?? '';
@@ -220,14 +233,14 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
     try { await api(`/api/tasks/${id}/extend/${t.ext_pending.id}`, { body }); toast.ok(ok); reload(); broadcastRefresh(); }
     catch (e: any) { toast.error(e.message); reload(); }
   }
-  async function patch(body: Record<string, unknown>, okMsg?: string | ((r: any) => string)) {
+  async function patch(body: Record<string, unknown>, okMsg?: string | ((r: any) => string)): Promise<boolean> {
     // 197차(#460): 리드 업무를 완료하면 먼저 '다음 연락일 또는 종결'을 묻는다([취소] = 완료하지 않음)
     if (body.status === 'done' && t.status !== 'done' && t.lead_id && !body.leadFollowUp) {
       const c = await fu.ask(t);
-      if (c === null) return;
+      if (c === null) return false;
       if (c !== 'skip') body = { ...body, leadFollowUp: c };
     }
-    if (body.status === 'done' && t.status !== 'done' && t.sales_ref?.kind === 'research' && salesOn && (await rs.ask({ id, title: t.title, sales_ref: t.sales_ref })) === null) return; // #1143 영업 공간이 없는 회사에서는 안 물음
+    if (body.status === 'done' && t.status !== 'done' && t.sales_ref?.kind === 'research' && salesOn && (await rs.ask({ id, title: t.title, sales_ref: t.sales_ref })) === null) return false; // #1143 영업 공간이 없는 회사에서는 안 물음
     try {
       const r = await api(`/api/tasks/${id}`, { method: 'PATCH', body: { ...body, version: t.version } });
       if (body.status === 'done' && t.status !== 'done') maybeAskReview(); // 로컬 37번: 앱 안 평점 요청(앱·조건 맞을 때만, 1.5초 뒤)
@@ -240,14 +253,8 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
       if (r.autoKept?.length) toast.info('다음 회차/후속 업무는 그대로 두었습니다', { label: '열기', run: () => go(r.autoKept[0].id) });
       else if (r.autoRemoved?.length) toast.info(`완료 때 자동으로 만든 다음 업무 ${r.autoRemoved.length}건도 지웠습니다(휴지통)`);
       reload(); broadcastRefresh();
-    } catch (e: any) { toast.error(e.message); if (e.status === 409) reload(); }
-  }
-  async function reject() {
-    const note = prompt('보완 요청 내용을 입력하세요');
-    if (!note) return;
-    await patch({ status: 'in_progress', reviewNote: note }, '보완을 요청했습니다');
-    await api(`/api/tasks/${id}/comments`, { body: { body: `[보완 요청] ${note}` } }).catch(() => {});
-    reload();
+      return true;
+    } catch (e: any) { toast.error(e.message); if (e.status === 409) reload(); return false; }
   }
   /** 361차 #977: 기본 확인창 두 번 대신 앱 안 삭제 창 하나(연결 일정 함께 지우기·묶음 범위·되살리면 일정도) */
   function del() { setDelOpen(true); }
@@ -324,7 +331,14 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
   const mustReview = !!t.review_required && !t.approval_line_id && !!reviewerOf && reviewerOf !== t.assignee_id && reviewerOf !== user.id;
   // 켜고 끄기 = 요청자(없으면 만든 사람)·관리자(서버 perms.approve 와 같은 기준). 끝난 업무에는 칸을 잠그지 않음(다시 열 때를 대비)
   const canSetReview = reviewerOf === user.id || !!perms.approve;
-  const finishNoReview = t.status === 'review' && isTaskOwner && !isReviewer && !t.approval_line_id && !mustReview;
+  // 12/22 대표 '마감기한 당일까지 확인을 안 하면 당사자가 완료할 수 있게': 검토 필수 업무도 마감일 다음 날부터 담당자가 직접 완료(서버 updateTask 와 같은 기준 · 지연으로 세지 않음)
+  //   마감 뒤에 늦게 검토를 요청했으면 요청자에게 그날 하루는 줌(서버 selfFinishOpen 이 정함)
+  const pastDue = !!data.selfFinish;
+  const reviewFallback = mustReview && pastDue;
+  const finishNoReview = t.status === 'review' && isTaskOwner && !isReviewer && !t.approval_line_id && (!mustReview || pastDue);
+  const finishNoReviewMsg = reviewFallback ? '완료 처리했습니다 — 마감까지 검토가 없어 요청자에게 알렸습니다' : '완료 처리했습니다 — 검토 담당자에게 알렸습니다';
+  // 검토 요청 메모(선택) — 요청자에게 알림·[검토] 업무에 그대로 보임
+  const reviewBody = () => ({ status: 'review', ...(reviewMemo.trim() ? { reviewNote: reviewMemo.trim().slice(0, 2000) } : {}) });
   // 대표 12/04 확정 B(나): 요청자(없으면 만든 사람)는 담당자가 끝낸 업무를 [다시 열기] — 사유를 적으면 담당자에게 알림(서버 requesterReopen 과 같은 기준)
   const requesterOnly = reviewerOf === user.id && !!t.assignee_id && !isTaskOwner;
   const canReopen = statusOwner || isRequester || requesterOnly;
@@ -355,7 +369,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
     : t.status === 'review' ? (data.approvals?.length && t.approval_line_id ? null : isReviewer ? { label: '승인(최종 완료)', run: () => patch({ status: 'done' }, '승인했습니다 — 최종 완료') } : null)
     : multi ? (myPart && !myPart.done ? { label: '완료', run: () => patch({ myPart: 'done' }, (r) => (r.status === 'review' ? '모두 마쳐 검토를 요청했습니다' : '모두 마쳐 업무를 완료했습니다')) } : null) // #989 글자는 [완료] 하나
     : t.approval_line_id ? { label: '결재 올리기', run: () => patch({ status: 'review' }, '결재를 요청했습니다') }
-    : mustReview && isTaskOwner ? { label: '검토 요청', run: () => patch({ status: 'review' }, '검토를 요청했습니다') }
+    : mustReview && isTaskOwner ? { label: '검토 요청', run: () => { void patch(reviewBody(), '검토를 요청했습니다').then((ok) => { if (ok) setReviewMemo(''); }); } }
     : { label: '완료', run: () => patch({ status: 'done' }, '완료 처리했습니다') };
   // 334차(대표 11/02 16:4x·17:0x): 요청자(지시자)·관리자급(관리자·부서장·팀장)은 담당자 전원이 [내 몫 완료]를 누르기 전에도 [완료 처리] — 남은 몫은 기록(closed_by)·알림. 서버 perms.finish 와 같은 기준
   const finishAs: string | null = t.status !== 'done' && t.status !== 'review' ? (perms.finish ?? null) : null;
@@ -372,7 +386,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
   // 대표 10/21 13:50 #410 ①: 모든 업무에서 담당자가 완료 대신 [검토 요청]을 누를 수 있다(요청자·없으면 만든 사람이 검토) — 결재선 업무는 기존 흐름 그대로. 대표 11/18: 검토는 고르는 것이지 완료의 조건이 아님
   const reviewerCandidate = reviewerCandidate0;
   const reviewAsk = !!primary && primary.label === '완료' && !multi && primary !== finishBtn && (t.status === 'todo' || t.status === 'in_progress') && !t.approval_line_id && !!reviewerCandidate && reviewerCandidate !== user.id
-    ? { label: '검토 요청', run: () => patch({ status: 'review' }, '검토를 요청했습니다') } : null;
+    ? { label: '검토 요청', run: () => { void patch(reviewBody(), '검토를 요청했습니다').then((ok) => { if (ok) setReviewMemo(''); }); } } : null;
 
   // V14 19번 ④: 휴대폰은 댓글 입력줄을 화면 아래에 고정(📎·📷) — 변형(transform)된 부모 영향 없게 body 로 띄운다
   // #294 C3(데스크톱 12/12): 댓글 칸을 따로 떼어 글자마다 업무 상세 전체를 다시 그리지 않음
@@ -410,6 +424,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
         {inPanel && <IconButton label="패널 닫기" onClick={onClose}><X /></IconButton>}
         {!inPanel && <IconButton label="닫기" data-testid="task-page-close" onClick={closePage}><X /></IconButton>}
       </div>
+      {notice}
 
       <div className={cx('space-y-6 px-5 py-5', !inPanel && 'rounded-b-card border border-t-0 border-line bg-white')}>
         {/* 344차(대표 11/02 #925): 발주처가 공고를 취소한 입찰 업무 — 맨 위 빨간 경고 띠 + [공고 취소로 완료] */}
@@ -448,14 +463,20 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
               locked={lockMsg}
               finish={primary && t.status !== 'review' ? primary : null} finishBlocked={photoShort ? `증빙 사진 ${photoNeed}장이 필요합니다 (현재 ${photoHave}장)` : null}
               onReview={reviewAsk ? () => { if (photoShort) return toast.error(`증빙 사진 ${photoNeed}장이 필요합니다 (현재 ${photoHave}장)`); reviewAsk.run(); } : undefined}
-              onFinishInReview={finishNoReview ? () => { if (photoShort) return toast.error(`증빙 사진 ${photoNeed}장이 필요합니다 (현재 ${photoHave}장)`); patch({ status: 'done' }, '완료 처리했습니다 — 검토 담당자에게 알렸습니다'); } : undefined}
-              onSet={(v, msg) => (t.status === 'done' && requesterOnly ? void reopenAsRequester() : void patch({ status: v }, msg))} />
-            {mustReview && isTaskOwner && (t.status === 'todo' || t.status === 'in_progress') && <p className="text-xs text-ink-2" data-testid="review-required-note">검토 필수 업무입니다 — [검토 요청]을 누르면 {t.requested_by_name ?? t.created_by_name ?? '요청자'}님이 확인한 뒤 완료됩니다.</p>}
+              onFinishInReview={finishNoReview ? () => { if (photoShort) return toast.error(`증빙 사진 ${photoNeed}장이 필요합니다 (현재 ${photoHave}장)`); patch({ status: 'done' }, finishNoReviewMsg); } : undefined}
+              onSet={(v, msg) => (t.status === 'done' && requesterOnly ? void reopenAsRequester() : void (v === 'review' || (v === 'done' && mustReview && isTaskOwner && t.status !== 'review') ? patch(reviewBody(), v === 'review' ? msg : '검토를 요청했습니다').then((ok) => { if (ok) setReviewMemo(''); }) : patch({ status: v }, msg)))} />
+            {mustReview && isTaskOwner && (t.status === 'todo' || t.status === 'in_progress') && <p className="text-xs text-ink-2" data-testid="review-required-note">검토 필수 업무입니다 — [검토 요청]을 누르면 {t.requested_by_name ?? t.created_by_name ?? '요청자'}님이 내용·첨부를 확인한 뒤 완료됩니다.{t.due_date ? ` 마감일(${md(t.due_date)})까지 검토를 요청하면 확인이 늦어져도 지연으로 세지 않고, 마감일까지 확인이 없으면 다음 날부터 직접 완료할 수 있어요.` : ''}</p>}
+            {!multi && ((mustReview && isTaskOwner && (t.status === 'todo' || t.status === 'in_progress')) || reviewAsk) && (
+              <input value={reviewMemo} onChange={(e) => setReviewMemo(e.target.value)} maxLength={2000} placeholder="검토 요청 메모(선택) — 무엇을 확인하면 되는지 적으면 요청자에게 같이 갑니다"
+                className={cx(inputCls, 'h-9 w-full text-sm')} aria-label="검토 요청 메모" data-testid="review-memo" />
+            )}
             {reviewAsk && <p className="flex flex-wrap items-center gap-2 text-xs text-ink-2"><span>바로 완료하지 않고 {t.requested_by_name ?? t.created_by_name ?? '요청자'}님에게 확인을 받으려면</span><Button size="sm" variant="secondary" onClick={() => { if (photoShort) return toast.error(`증빙 사진 ${photoNeed}장이 필요합니다 (현재 ${photoHave}장)`); reviewAsk.run(); }} data-testid="review-ask">검토 요청</Button></p>}
             {t.status === 'review' && isTaskOwner && !isReviewer && (
               <div className="flex flex-wrap items-center gap-2 rounded-input bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="review-wait">
-                <Hourglass className="size-4 shrink-0" /><span className="flex-1">{finishNoReview ? `${reviewerLabel}의 검토를 기다리는 중입니다 — 승인을 기다리지 않고 바로 완료할 수도 있어요.` : `검토 중에는 ${reviewerLabel}의 승인·반려를 기다립니다.`}</span>
-                {finishNoReview && <Button size="sm" onClick={() => { if (photoShort) return toast.error(`증빙 사진 ${photoNeed}장이 필요합니다 (현재 ${photoHave}장)`); patch({ status: 'done' }, '완료 처리했습니다 — 검토 담당자에게 알렸습니다'); }} data-testid="review-finish"><CircleCheck />완료</Button>}
+                <Hourglass className="size-4 shrink-0" /><span className="flex-1">{reviewFallback ? `마감일(${md(t.due_date)})까지 ${reviewerLabel}의 완료 확인이 없어 직접 완료할 수 있어요 — 완료하면 ${reviewerLabel}에게 알림이 가고, 지연으로 세지 않습니다.`
+                  : mustReview ? `${reviewerLabel}의 완료 확인을 기다립니다.${t.due_date ? ` 마감일(${md(t.due_date)})까지 확인이 없으면 다음 날부터 직접 완료할 수 있어요.` : ''}`
+                  : finishNoReview ? `${reviewerLabel}의 검토를 기다리는 중입니다 — 승인을 기다리지 않고 바로 완료할 수도 있어요.` : `검토 중에는 ${reviewerLabel}의 승인·반려를 기다립니다.`}</span>
+                {finishNoReview && <Button size="sm" onClick={() => { if (photoShort) return toast.error(`증빙 사진 ${photoNeed}장이 필요합니다 (현재 ${photoHave}장)`); patch({ status: 'done' }, finishNoReviewMsg); }} data-testid="review-finish"><CircleCheck />{reviewFallback ? '직접 완료' : '완료'}</Button>}
                 <Button size="sm" variant="secondary" onClick={() => patch({ status: 'in_progress' }, '검토 요청을 취소했습니다 — 다시 진행 중')} data-testid="review-cancel">검토 요청 취소</Button>
               </div>
             )}
@@ -496,7 +517,7 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
             {perms.coAssign && t.status !== 'done' && <button type="button" onClick={() => editProp('select[aria-label="담당자 추가"]')} className="inline-flex size-6 items-center justify-center rounded-full border border-dashed border-line text-ink-2 hover:bg-slate-50" aria-label="담당자 추가" title="담당자 추가" data-testid="sum-assignee-add"><Plus className="size-3.5" /></button>}
             <button type="button" onClick={() => editProp('[data-testid="due-picker"]', true)} className="rounded-full hover:opacity-80" title="마감일 바꾸기" data-testid="sum-due"><DdayChip due={t.due_date} time={t.due_time} status={t.status} /></button>
             {/* 379차 #1012: 대기 요청이 있어도 [마감 연장](새로 바로 연장하면 대기 요청은 정리) */}
-            {extRole && <button type="button" onClick={() => setExt(null)} className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 font-semibold text-amber-900 hover:bg-amber-100" data-testid="sum-extend">
+            {extRole && !t.review_of && <button type="button" onClick={() => setExt(null)} className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 font-semibold text-amber-900 hover:bg-amber-100" data-testid="sum-extend">
               <CalendarDays className="size-3.5" />마감 연장</button>}
             {!!t.due_extend_count && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-ink-2" data-testid="sum-ext-count">연장 {t.due_extend_count}회</span>}
             {extRole && <ExtendDialog task={t} boss={extRole === 'boss'} open={ext !== false} initial={ext || null} onClose={() => setExt(false)} onDone={reload} />}
@@ -530,10 +551,13 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
           {/* V14 19번 ②: 상태별 다음 행동 — 큰 버튼 하나 */}
           {/* 검토 요청을 받은 요청자: 최종 완료 확인 */}
           {/* 검토 담당자(요청자 또는 [검토] 업무 담당): 승인·반려를 바로 */}
-          {primary && t.status === 'review' && (
+          {/* 12/22 대표 '검토확인을 통해 피드백을 하며 기간을 늘리거나 업무완료': 검토 담당자 — 피드백 + [완료 확인] · [보완 요청](+마감 연장) */}
+          {isReviewer && !t.approval_line_id && (
+            <ReviewDecide taskId={id} request={data.reviewRequest ?? null} due={t.due_date} canExtend={extRole === 'boss'} onDone={reload} />
+          )}
+          {primary && t.status === 'review' && !!t.approval_line_id && (
             <div className="mt-3 flex flex-wrap gap-2" data-testid="review-decide">
               <Button onClick={primary.run} data-testid="next-action" className="h-11 flex-1 text-base sm:flex-none sm:px-6"><CircleCheck />{primary.label}</Button>
-              {!t.approval_line_id && <Button variant="secondary" className="h-11" onClick={reject} data-testid="review-reject-here">반려(보완 요청)</Button>}
             </div>
           )}
           {t.status === 'review' && !roundSteps.length && !(isTaskOwner && !isReviewer) && <p className="mt-3 flex items-center gap-2 rounded-input bg-amber-50 px-3 py-2 text-sm text-amber-900"><Hourglass className="size-4 shrink-0" />검토 요청 중 — {fmtDateTime(t.review_requested_at)} · {reviewer ? `${reviewerLabel}의 승인·반려를 기다립니다.` : '최종 확인을 기다립니다.'}</p>}
@@ -549,16 +573,12 @@ export function TaskDetail({ id, onClose, inPanel }: { id: string; onClose?: () 
               <Link replace href={`/tasks/${data.reviewTarget.id}`} className="min-w-0 flex-1 truncate font-medium underline">{data.reviewTarget.title}</Link>
               <span className="text-xs text-ink-2">{data.reviewTarget.assignee_name ?? '담당 없음'} · {STATUS_LABEL[data.reviewTarget.status as TaskStatus] ?? data.reviewTarget.status}</span>
             </div>
+            {/* 12/22 대표 '본인 업무에 검토요청이 들어와 내용이나 첨부자료 등이 그대로 공유': 원 업무의 마감·설명·검토 요청 메모·첨부를 여기서 그대로 */}
+            <ReviewTargetBody rt={data.reviewTarget} meId={user.id} reload={reload} />
             {data.reviewTarget.status === 'review' && t.assignee_id !== user.id ? (
-              <p className="mt-1 flex items-center gap-1 text-xs text-ink-2" data-testid="review-locked"><Lock className="size-3.5 shrink-0" aria-hidden />승인·반려는 검토 담당자{t.assignee_name ? ` ${t.assignee_name}님` : ''}만 할 수 있습니다</p>
+              <p className="mt-1 flex items-center gap-1 text-xs text-ink-2" data-testid="review-locked"><Lock className="size-3.5 shrink-0" aria-hidden />완료 확인·보완 요청은 검토 담당자{t.assignee_name ? ` ${t.assignee_name}님` : ''}만 할 수 있습니다</p>
             ) : data.reviewTarget.status === 'review' ? (
-              <div className="mt-2 flex gap-2">
-                <Button size="sm" onClick={async () => { try { await api(`/api/tasks/${data.reviewTarget.id}`, { method: 'PATCH', body: { status: 'done' } }); toast.ok('승인했습니다 — 원 업무 완료'); reload(); broadcastRefresh(); } catch (e: any) { toast.error(e.message); } }} data-testid="review-approve"><Check />승인</Button>
-                <Button size="sm" variant="secondary" onClick={async () => {
-                  const note = prompt('반려(보완 요청) 내용을 입력하세요'); if (!note) return;
-                  try { await api(`/api/tasks/${data.reviewTarget.id}`, { method: 'PATCH', body: { status: 'in_progress', reviewNote: note } }); await api(`/api/tasks/${data.reviewTarget.id}/comments`, { body: { body: `[보완 요청] ${note}` } }).catch(() => {}); toast.ok('반려했습니다'); reload(); broadcastRefresh(); } catch (e: any) { toast.error(e.message); }
-                }} data-testid="review-reject">반려</Button>
-              </div>
+              <ReviewDecide taskId={id} request={null} due={data.reviewTarget.due_date ?? null} canExtend={data.reviewTarget.requested_by === user.id || (!data.reviewTarget.requested_by && data.reviewTarget.created_by === user.id)} onDone={reload} />
             ) : <p className="mt-1 text-xs text-ink-3">원 업무가 검토 대기 상태가 아닙니다</p>}
           </section>
         )}
@@ -1568,6 +1588,66 @@ function DescEditor({ initial, minH, at, live, onSave, onDone }: { initial: stri
           if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => { timer.current = null; save(x); }, 3000); }}
         onBlur={() => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } onDone(v); }} />
       <p className="mt-1 h-4 text-xs text-ink-3" aria-live="polite" data-testid="desc-state">{state === 'saving' ? '저장 중…' : state === 'saved' ? '저장됨' : state === 'error' ? <span className="text-red-600">저장하지 못했습니다. 칸을 벗어나면 다시 저장합니다</span> : '입력하면 자동으로 저장됩니다'}</p>
+    </div>
+  );
+}
+
+/** 12/22 대표 '검토확인을 통해 피드백을 하며 기간을 늘리거나 업무완료': 검토 담당자의 결정 한 번(서버 reviewDecision).
+ *  피드백 = 원 업무 댓글·담당자 알림 · 보완 요청은 피드백 필수(비어 있으면 물어봄) · 마감 연장은 요청자(바로 연장 자격)만 — 연장 기록·사유 = 피드백 */
+function ReviewDecide({ taskId, request, due, canExtend, onDone }: { taskId: string; request: { note: string | null; at: string; byName: string | null } | null; due: string | null; canExtend: boolean; onDone: () => void }) {
+  const [note, setNote] = useState('');
+  const [ext, setExt] = useState(false);
+  const [date, setDate] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function go(action: 'approve' | 'changes') {
+    let n = note.trim();
+    if (action === 'changes' && !n) { n = (prompt('보완할 내용을 적어 주세요 — 담당자에게 알림이 갑니다') ?? '').trim(); if (!n) return; }
+    if (action === 'changes' && ext && !date) { toast.error('연장할 마감일을 고르세요'); return; }
+    setBusy(true);
+    try {
+      const r = await api<{ extended: string | null }>(`/api/tasks/${taskId}/review-decision`, { body: { action, ...(n ? { note: n } : {}), ...(action === 'changes' && ext && date ? { dueDate: date } : {}) } });
+      toast.ok(action === 'approve' ? '승인했습니다 — 업무 완료' : r.extended ? `보완을 요청했습니다 — 마감 ${r.extended}로 연장` : '보완을 요청했습니다');
+      setNote(''); setExt(false); setDate('');
+      onDone(); broadcastRefresh();
+    } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+  }
+  return (
+    <div className="mt-3 space-y-2 rounded-card border border-violet-200 bg-violet-50/60 p-3" data-testid="review-decide">
+      <p className="text-sm font-semibold text-violet-950">검토하고 결정해 주세요 <span className="font-normal text-ink-2">— 완료를 확인하면 업무가 끝나고, 보완을 요청하면 담당자에게 돌아갑니다</span></p>
+      {request?.note && <p className="whitespace-pre-wrap break-words rounded-input bg-white px-3 py-2 text-sm text-ink" data-testid="review-request-note"><b>{request.byName ?? '담당자'}님 검토 요청 메모</b> · {fmtDateTime(request.at)}{'\n'}{request.note}</p>}
+      <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={2000} aria-label="검토 피드백"
+        placeholder="피드백 — 완료 확인은 선택, 보완 요청은 필수. 담당자에게 댓글과 알림으로 갑니다"
+        className={cx(inputCls, 'w-full text-sm')} data-testid="review-feedback" />
+      {!!due && due < todayStr() && <p className="text-xs text-amber-800" data-testid="review-past-due">마감({Number(due.slice(5, 7))}/{Number(due.slice(8, 10))})이 지났습니다 — 보완 요청 때 마감을 연장하지 않으면 담당자에게 지연으로 남습니다.</p>}
+      {canExtend && (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-ink">
+          <label className="inline-flex min-h-9 items-center gap-1.5"><input type="checkbox" checked={ext} onChange={(e) => setExt(e.target.checked)} className="size-4" data-testid="review-extend" />보완 요청과 함께 마감 연장</label>
+          {ext && <input type="date" value={date} min={todayStr()} onChange={(e) => setDate(e.target.value)} aria-label="새 마감일" className={cx(inputCls, 'h-9 w-auto')} data-testid="review-extend-date" />}
+          {ext && due && <span className="text-xs text-ink-2">지금 마감 {Number(due.slice(5, 7))}/{Number(due.slice(8, 10))} · 연장 기록·사유(피드백)가 남습니다</span>}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => go('approve')} disabled={busy} data-testid="next-action" className="h-11 flex-1 text-base sm:flex-none sm:px-6"><CircleCheck />완료 확인(승인)</Button>
+        <Button variant="secondary" className="h-11" disabled={busy} onClick={() => go('changes')} data-testid="review-reject-here">{ext ? '보완 요청 + 마감 연장' : '보완 요청'}</Button>
+      </div>
+    </div>
+  );
+}
+
+/** [검토] 업무 안에 원 업무의 마감·설명·검토 요청 메모·첨부를 그대로(서버가 원 업무를 볼 수 있는 사람에게만 실어 보냄) */
+function ReviewTargetBody({ rt, meId, reload }: { rt: any; meId: string; reload: () => void }) {
+  const due = rt.due_date ? `${Number(rt.due_date.slice(5, 7))}/${Number(rt.due_date.slice(8, 10))}${rt.due_time ? ` ${rt.due_time}` : ''}` : null;
+  return (
+    <div className="mt-2 space-y-2" data-testid="review-target-body">
+      <p className="text-xs text-ink-2">{due ? `마감 ${due}` : '마감일 없음'}{rt.request ? ` · ${rt.request.byName ?? '담당자'}님이 ${fmtDateTime(rt.request.at)}에 검토 요청` : ''}</p>
+      {rt.request?.note && <p className="whitespace-pre-wrap break-words rounded-input bg-white px-3 py-2 text-sm text-ink" data-testid="review-request-note"><b>검토 요청 메모</b>{'\n'}{rt.request.note}</p>}
+      {!!rt.description && <div className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-input bg-white px-3 py-2 text-sm text-ink" data-testid="review-target-desc">{rt.description}</div>}
+      {rt.attachments?.length > 0 && (
+        <div data-testid="review-target-attachments">
+          <p className="mb-1 text-xs font-semibold text-ink-2">원 업무 첨부 {rt.attachments.length}개</p>
+          <Attachments items={rt.attachments} taskId={rt.id} canEdit={false} readOnly onChange={reload} meId={meId} />
+        </div>
+      )}
     </div>
   );
 }

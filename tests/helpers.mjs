@@ -157,6 +157,8 @@ export async function tick() {
 export async function bootstrap() {
   const owner = new Client('owner');
   await owner.ok('POST', '/api/setup', { secret: 'setup-test', email: 'ceo@dagym.test', name: '김대표', password: 'owner-pass-1234' });
+  // 12/22 대표 '검토해야만 완료'는 회사 설정(기본 켬) — 예전 시험은 꺼진 상태 그대로 두고, 새 시험(task-review-policy-1222)이 켜서 시험
+  await owner.ok('PUT', '/api/org/task-review', { on: false });
   const hq = '00000000-0000-0000-0000-000000000001';
   const siteA = (await owner.ok('POST', '/api/admin/org-units', { name: '다짐 강남점', type: 'branch', parentId: hq, brandId: 'dagym' })).id;
   const siteB = (await owner.ok('POST', '/api/admin/org-units', { name: '하이링크 판교 위탁현장', type: 'site', parentId: hq, brandId: 'hilink' })).id;

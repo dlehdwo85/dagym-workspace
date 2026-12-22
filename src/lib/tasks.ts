@@ -458,14 +458,32 @@ export async function getTaskDetail(u: SessionUser, id: string) {
   // V14 28번: 검토 업무면 원 업무(제목·상태·담당), 원 업무면 자기 검토 업무
   // #182: 원 업무 정보는 [검토] 업무 담당자(검토할 사람)이거나 원 업무를 볼 수 있는 사람에게만
   const seeTarget = !!t.review_of && (t.assignee_id === u.id || (await visibleTaskIds(u, [t.review_of], sql)).has(t.review_of));
-  const [reviewTarget] = seeTarget ? await sql`select r.id, r.title, r.status, r.requested_by, r.created_by, au.name as assignee_name from tasks r left join users au on au.id = r.assignee_id where r.id = ${t.review_of} and r.deleted_at is null` : [];
+  const [reviewTarget] = seeTarget ? await sql`select r.id, r.title, r.status, r.requested_by, r.created_by, au.name as assignee_name, r.assignee_id,
+      to_char(r.due_date, 'YYYY-MM-DD') as due_date, to_char(r.due_time, 'HH24:MI') as due_time, r.review_requested_at, r.version
+    from tasks r left join users au on au.id = r.assignee_id where r.id = ${t.review_of} and r.deleted_at is null` : [];
+  // 12/22 대표 "검토요청이 들어왔을 때 본인 업무에 내용이나 첨부자료 등이 그대로 공유되어 확인": [검토] 업무에 원 업무의 설명·첨부·검토 요청 메모를 그대로(원 업무를 볼 수 있는 사람만 — 복사하지 않음)
+  if (reviewTarget) {
+    const full = (await visibleTaskIds(u, [reviewTarget.id], sql)).has(reviewTarget.id);
+    const [d] = full ? await sql<{ description: string }[]>`select description from tasks where id = ${reviewTarget.id}` : [];
+    Object.assign(reviewTarget, {
+      full, // 12/22 대표 '기존 업무와 같은 화면': 원 업무를 볼 수 있으면 화면은 [검토] 업무 대신 원 업무 상세 그대로(설명·댓글·첨부·결정)
+      description: d?.description ?? null,
+      attachments: full ? await sql`select a.*, u.name as created_by_name from attachments a join users u on u.id = a.created_by
+        where a.task_id = ${reviewTarget.id} and a.deleted_at is null and a.upload_status = 'ready' order by a.created_at` : [],
+      request: await lastReviewRequest(sql, reviewTarget.id),
+    });
+  }
+  // 원 업무가 검토 중이면 이번 검토 요청(누가·언제·메모) — 검토하는 사람이 원 업무에서 봐도 같은 내용
+  const reviewRequest = t.status === 'review' && !t.review_of ? await lastReviewRequest(sql, id) : null;
   // 대표 피드백(10/15): 검토 중이면 누가 승인·반려하는지(이름) — 서버 권한 규칙과 같은 순서([검토] 업무 담당 → 요청자)
   let reviewer: { id: string; name: string } | null = null;
   if (t.status === 'review' && !t.approval_line_id) {
     const [rv] = await sql<{ id: string; name: string }[]>`select u2.id, u2.name from tasks r join users u2 on u2.id = r.assignee_id where r.review_of = ${id} and r.deleted_at is null and r.status <> 'done' limit 1`;
     reviewer = rv ?? (t.requested_by && t.requested_by !== t.assignee_id ? { id: t.requested_by, name: t.requested_by_name ?? '' } : null);
   }
-  return { reviewTarget: reviewTarget ?? null, reviewer, speed, task: t, perms: { ...perms, decide: canDecide, reassign: reassign || !t.assignee_id, handoff, coAssign: reassign || atLeast(u, 'admin') || !t.assignee_id }, handoff: pendingHandoff ? { ...pendingHandoff, canDecide: canDecideHandoff } : null, collaborators, collabTeams, orgHasTeams: !!hasTeams?.x, orgOwnOnly: !!hasTeams?.own, checklist, subtasks, dependencies: (deps as any[]).map(({ seen, ...d }) => (seen ? d : { id: d.id, title: null, status: d.status === 'done' ? 'done' : 'todo', due_date: null, hidden: true })), comments, attachments, history: groupFileHistory(history as unknown as { action: string; actor_id: string | null; created_at: Date; changes: any }[]).slice(0, 100), timeBlocks: blocks, approvals, fields, risk, batchMates, batchAttachments, batchChecklist };
+  // 검토 필수 업무를 담당자가 직접 끝낼 수 있게 된 때(화면 안내·[직접 완료] 단추 — 서버 updateTask 와 같은 기준)
+  const selfFinish = t.status === 'review' && selfFinishOpen(t.due_date, t.review_requested_at);
+  return { reviewTarget: reviewTarget ?? null, reviewer, reviewRequest, selfFinish, speed, task: t, perms: { ...perms, decide: canDecide, reassign: reassign || !t.assignee_id, handoff, coAssign: reassign || atLeast(u, 'admin') || !t.assignee_id }, handoff: pendingHandoff ? { ...pendingHandoff, canDecide: canDecideHandoff } : null, collaborators, collabTeams, orgHasTeams: !!hasTeams?.x, orgOwnOnly: !!hasTeams?.own, checklist, subtasks, dependencies: (deps as any[]).map(({ seen, ...d }) => (seen ? d : { id: d.id, title: null, status: d.status === 'done' ? 'done' : 'todo', due_date: null, hidden: true })), comments, attachments, history: groupFileHistory(history as unknown as { action: string; actor_id: string | null; created_at: Date; changes: any }[]).slice(0, 100), timeBlocks: blocks, approvals, fields, risk, batchMates, batchAttachments, batchChecklist };
 }
 
 async function validateRefs(sql: Sql, u: SessionUser, i: TaskInput, orgUnitId: string, keepDeps: string[] = []) {
@@ -491,8 +509,34 @@ async function validateRefs(sql: Sql, u: SessionUser, i: TaskInput, orgUnitId: s
   if (i.startDate && i.dueDate && i.startDate > i.dueDate) throw badRequest('시작일이 마감일보다 늦습니다');
 }
 
+/** 12/22 대표: 회사 설정 '다른 사람이 맡긴 업무는 검토 뒤 완료'(tenants.task_review_required, 기본 켬) */
+export async function taskReviewDefault(sql: Sql, tenant: string): Promise<boolean> {
+  const [r] = await sql<{ v: boolean | null }[]>`select task_review_required as v from tenants where id = ${tenant}`;
+  return r?.v ?? true;
+}
+
+export async function getTaskReview(u: SessionUser) {
+  const { menuLevel } = await import('./menuPerms');
+  const lv = await Promise.all([menuLevel(u, 'company'), menuLevel(u, 'ops')]);
+  return { on: await taskReviewDefault(db(), tenantOf(u)), canEdit: !u.isDemo && lv.includes('edit') };
+}
+/** 바꾸기 = 회사 정보·운영 편집 권한(업무 첨부 자료실 설정과 같은 권한) · 감사 기록. 이미 있는 업무는 그대로(업무별 '검토 필수'는 만들 때 정해짐) */
+export async function setTaskReview(u: SessionUser, i: { on: boolean }, ip: string | null) {
+  const { requireAnyMenu } = await import('./menuPerms');
+  await requireAnyMenu(u, ['company', 'ops'], 'edit');
+  if (u.isDemo) throw forbidden('체험 계정은 회사 설정을 바꿀 수 없습니다');
+  const sql = db();
+  const from = await taskReviewDefault(sql, tenantOf(u));
+  if (from !== i.on) {
+    await sql`update tenants set task_review_required = ${i.on} where id = ${tenantOf(u)}`;
+    const { audit } = await import('./log');
+    await audit(sql, u.id, 'org.task_review', 'tenant', tenantOf(u), { from, to: i.on }, ip);
+  }
+  return getTaskReview(u);
+}
+
 /** opts.quiet: 배정 알림을 건너뜀(V30 가져오기 — 담당자별 요약 1건을 따로 보냄), opts.skipQuota: 호출한 쪽에서 한꺼번에 확인함 */
-export async function createTask(u: SessionUser, i: TaskInput, opts: { quiet?: boolean; skipQuota?: boolean } = {}) {
+export async function createTask(u: SessionUser, i: TaskInput, opts: { quiet?: boolean; skipQuota?: boolean; reviewDefault?: boolean } = {}) {
   const sql = db();
   if (!opts.skipQuota) await (await import('./plans')).assertTaskQuota(u, 1, sql); // V29 3장 업무 총량(요금제에 있을 때만)
   let orgUnitId = i.orgUnitId;
@@ -556,6 +600,12 @@ export async function createTask(u: SessionUser, i: TaskInput, opts: { quiet?: b
   }
   if (i.teamId) await assertTeamAssign(u, i.teamId, sql);
 
+  // 12/22 대표 "검토요청을 하고 검토를 해야만 업무가 완료되도록": 사람이 업무 추가 화면(POST /api/tasks)에서 다른 사람에게 맡기는 상위 업무는
+  // 회사 설정(기본 켬)에 따라 '검토 필수' — 칩으로 정한 값(reviewRequired)이 있으면 그대로, 결재선 업무는 결재로.
+  // 서버가 자동으로 만드는 업무(점검 후속·영업·후속조사·리드 등)는 opts.reviewDefault 가 없어 예전 그대로(완료 때 묻는 창·후속 처리가 검토에 막히지 않게 — 검수 P1)
+  let reviewRequired = i.reviewRequired;
+  if (reviewRequired === undefined && opts.reviewDefault && !i.parentId && !i.approvalLineId && i.assigneeId && i.assigneeId !== (i.requestedById ?? u.id)) reviewRequired = await taskReviewDefault(sql, tenantOf(u));
+
   return sql.begin(async (tx) => {
     const [t] = await tx<{ id: string }[]>`
       insert into tasks (project_id, parent_id, org_unit_id, brand_id, title, description, status, priority, assignee_id,
@@ -565,7 +615,7 @@ export async function createTask(u: SessionUser, i: TaskInput, opts: { quiet?: b
         ${status}, ${i.priority ?? 'normal'}, ${i.assigneeId ?? null}, ${i.startDate ?? null}, ${i.dueDate ?? null},
         ${i.dueTime ?? null}, ${i.tags ?? []}, ${i.approvalRequired ?? false /* 대표 11/18: 기본은 검토 없음 — 예전 기본값 true 가 후속 업무 등 '따로 안 적은' 길에서 검토 필수를 켰음 */}, ${rule}, ${u.id}, extract(epoch from now()),
         ${sectionId}, ${i.assigneeId && i.assigneeId === u.id ? new Date() : null},
-        ${i.taskType ?? 'normal'}, ${i.photoRequired ?? (i.taskType === 'inspection' ? 1 : 0)}, ${i.approvalLineId ?? null}, ${i.estimateMinutes ?? null}, ${i.requestedById ?? u.id}, ${(i as { batchId?: string }).batchId ?? null}, ${i.reminderMinutes ?? null}, ${i.teamId ?? null}, ${i.space ?? null}, ${i.alarm ?? null}, ${i.completeRule ?? 'primary'}, ${i.reviewRequired ?? false})
+        ${i.taskType ?? 'normal'}, ${i.photoRequired ?? (i.taskType === 'inspection' ? 1 : 0)}, ${i.approvalLineId ?? null}, ${i.estimateMinutes ?? null}, ${i.requestedById ?? u.id}, ${(i as { batchId?: string }).batchId ?? null}, ${i.reminderMinutes ?? null}, ${i.teamId ?? null}, ${i.space ?? null}, ${i.alarm ?? null}, ${i.completeRule ?? 'primary'}, ${reviewRequired ?? false})
       returning id`;
     if (co.length) await replaceCoAssignees(tx, u, { id: t.id, title: i.title, assignee_id: i.assigneeId ?? null }, co, 1, { quiet: opts.quiet, log: false }); // 만들 때는 'created' 기록에 함께
     if (i.teamId && i.teamMode === 'lead' && !i.assigneeId) { // 팀에 배정 → 팀장이 담당자를 정한다
@@ -621,7 +671,7 @@ async function approverIds(sql: Sql, orgUnitId: string, projectId: string | null
 }
 
 /** V6 13번: 같은 업무를 담당자마다 1건씩 (같은 batch_id). 각 담당자에게 배정 알림은 createTask 가 보냄 */
-export async function createTasksForAssignees(u: SessionUser, i: TaskInput) {
+export async function createTasksForAssignees(u: SessionUser, i: TaskInput, opts: { reviewDefault?: boolean } = {}) {
   if (i.teamId && i.teamMode === 'each') { // V14 8번: 팀원 모두에게 각각
     await assertTeamAssign(u, i.teamId);
     i = { ...i, assigneeIds: (await db()<{ user_id: string }[]>`select m.user_id from team_members m join users us on us.id = m.user_id where m.team_id = ${i.teamId} and us.status = 'active' order by m.is_lead desc, us.name`).map((r) => r.user_id) };
@@ -631,7 +681,7 @@ export async function createTasksForAssignees(u: SessionUser, i: TaskInput) {
   // 대표 10/22: 여러 사람에게 각각이면 팀은 '소속 태그'로만(팀장 배정 모드여도 고른 사람이 담당)
   if (ids.length >= 2 && i.teamId && i.teamMode === 'lead') i = { ...i, teamMode: 'tag' };
   if (ids.length < 2) {
-    const one = await createTask(u, { ...i, assigneeId: ids[0] ?? i.assigneeId });
+    const one = await createTask(u, { ...i, assigneeId: ids[0] ?? i.assigneeId }, { reviewDefault: opts.reviewDefault });
     const who = ids[0] ?? i.assigneeId;
     return { ...one, away: who && who !== u.id ? await awayOf(u, [who]) : [] };
   }
@@ -639,7 +689,7 @@ export async function createTasksForAssignees(u: SessionUser, i: TaskInput) {
   const batchId = crypto.randomUUID();
   const out: string[] = [];
   // V36 2: 연차·출장 중인 사람도 빼지 않는다(업무를 잃어버리지 않게) — 누가 부재 중인지 돌려줘 화면에 "복귀 후 확인" 표시
-  for (const a of ids) out.push((await createTask(u, { ...i, assigneeId: a, batchId, coAssigneeIds: undefined, completeRule: undefined } as TaskInput)).id); // 각자 1건씩이면 공동 담당 없음
+  for (const a of ids) out.push((await createTask(u, { ...i, assigneeId: a, batchId, coAssigneeIds: undefined, completeRule: undefined } as TaskInput, { reviewDefault: opts.reviewDefault })).id); // 각자 1건씩이면 공동 담당 없음
   return { id: out[0], ids: out, batchId, away: await awayOf(u, ids.filter((x) => x !== u.id)) };
 }
 
@@ -775,6 +825,24 @@ export async function updateTask(u: SessionUser, id: string, i: Partial<TaskInpu
       set.due_time = i.dueTime;
       changes.dueTime = { from: cur.due_time_s, to: i.dueTime };
     }
+    // 12/22 검수 P1: 검토 필수 업무를 검토 없이 끝내는 우회를 막는다 —
+    //  ① 검토를 기다리는 중 담당자가 마감일을 앞당겨 '마감 지남 → 직접 완료'로 가는 길 ② 담당자가 요청자를 자기로 바꿔 검토를 끄는 길
+    //  ③ [검토] 업무를 다른 사람에게 넘겨 그 사람이 승인하는 길(넘기기는 원 업무의 요청자·관리자만)
+    //  (마감을 앞당긴 뒤 검토를 다시 요청해 '마감 지남'을 만드는 길도 — 검토 필수 업무의 마감은 담당자가 뒤로만, 검토 중에는 연장 절차로만)
+    if (cur.review_required && 'due_date' in set && mine && reviewerOf !== u.id && !atLeast(u, 'admin')) {
+      if (cur.status === 'review' && !dueNowOnly && !extendOnly) throw forbidden('검토를 기다리는 중에는 마감일을 바꿀 수 없어요 — 바꾸려면 [검토 요청 취소] 뒤에');
+      if (cur.due_date && (!set.due_date || dstr(set.due_date as string) < dstr(cur.due_date))) throw forbidden('검토 필수 업무의 마감은 담당자가 앞당기거나 지울 수 없어요 — 요청자에게 말씀해 주세요');
+    }
+    if (cur.review_required && 'review_required' in set && !set.review_required && mine && reviewerOf !== u.id && !atLeast(u, 'admin')) {
+      throw forbidden('검토 필수는 요청자·관리자만 끌 수 있어요');
+    }
+    if (cur.review_required && 'requested_by' in set && set.requested_by !== cur.requested_by && mine && reviewerOf !== u.id && !atLeast(u, 'admin')) {
+      throw forbidden('검토 필수 업무의 요청자는 요청자·관리자만 바꿀 수 있어요');
+    }
+    if (cur.review_of && 'assignee_id' in set && set.assignee_id !== cur.assignee_id && !atLeast(u, 'admin')) {
+      const [o] = await tx<{ r: string | null }[]>`select coalesce(requested_by, created_by) as r from tasks where id = ${cur.review_of}`;
+      if (o?.r !== u.id) throw forbidden('검토 업무의 담당은 원 업무의 요청자·관리자만 바꿀 수 있어요');
+    }
     // V32 4(대표 결정): 담당자는 마감을 뒤로 미루거나 지울 수 없다 — 요청자에게 [마감 연장] 요청(앞당기기는 됨). 요청자 = 본인이면 제한 없음
     if ('due_date' in set && !dueNowOnly && !extendOnly && cur.due_date && cur.status !== 'done' && (cur.assignee_id === u.id || isCo) && (cur.requested_by ?? cur.created_by) !== u.id
       && (!set.due_date || String(set.due_date).slice(0, 10) > dstr(cur.due_date))) {
@@ -845,9 +913,16 @@ export async function updateTask(u: SessionUser, id: string, i: Partial<TaskInpu
     let skippedReviewer: string | null = null; // 393차: 검토 필수가 아닌 업무를 담당자가 검토 승인 없이 끝낸 경우의 검토 담당자(알림)
     // 대표 12/04 확정 B: 검토 필수 업무 — 담당자의 [완료]는 검토 요청으로 바꾸고(요청자가 [완료 확인]하면 완료), 검토를 기다리는 중 담당자가 바로 끝내는 길은 막음.
     // 요청자·관리자급이 담당자가 아닌 자격으로 [완료]하는 것(334차)은 그대로
+    let reviewFallback = false; // 12/22 대표: 마감일까지 요청자가 확인하지 않아 담당자가 직접 끝냄
+    let toReviewFromDone = false; // [완료]를 눌렀는데 검토 요청으로 바뀜(334차 자격자의 '남은 몫 무시' 그대로 적용)
     if (mustReview && mine && i.status === 'done' && cur.status !== 'done') {
-      if (cur.status === 'review') throw forbidden('검토 필수 업무입니다 — 요청자의 [완료 확인]을 기다려 주세요. 고칠 게 있으면 [검토 요청 취소]');
-      i = { ...i, status: 'review' };
+      if (cur.status !== 'review') { i = { ...i, status: 'review' }; toReviewFromDone = true; }
+      // 12/22 대표 "마감기한 당일날까지 확인을 안 하면 업무를 당사자가 완료할 수 있게": 마감일이 지나면(다음 날부터) 담당자가 직접 완료 —
+      // 요청자에게 알림·업무 확인함(아래 skippedReviewer). 마감일이 없는 업무는 요청자 확인을 기다림
+      else if (selfFinishOpen(cur.due_date, cur.review_requested_at)) reviewFallback = true;
+      else throw forbidden(cur.due_date
+        ? `검토 필수 업무입니다 — 요청자의 [완료 확인]을 기다려 주세요. 마감일(${md(String(cur.due_date))})까지 확인이 없으면 다음 날부터 직접 완료할 수 있어요(마감 뒤에 요청했으면 요청한 다음 날부터)`
+        : '검토 필수 업무입니다 — 요청자의 [완료 확인]을 기다려 주세요. 고칠 게 있으면 [검토 요청 취소]');
     }
     // 대표 12/04 확정 B(나): 요청자(없으면 만든 사람)는 담당자가 끝낸 업무를 [다시 열기](보완 요청)할 수 있다 — 담당자에게 알림(아래)
     const requesterReopen = cur.status === 'done' && i.status === 'in_progress' && reviewerOf === u.id && !!cur.assignee_id && !mine;
@@ -889,7 +964,7 @@ export async function updateTask(u: SessionUser, id: string, i: Partial<TaskInpu
       if (to === 'done' && lineId) throw forbidden('결재선이 지정된 업무입니다. "검토 요청"으로 결재를 올려 주세요.');
       // 대표 10/24: 담당자가 여럿이면 모두 내 몫을 끝내야 완료·검토 요청(각자 [완료] → 마지막 사람이 끝내면 위에서 자동) — 검토 승인은 이미 확인된 것이라 그대로
       // 334차(대표 11/02 16:4x): 요청자·관리자급의 [완료]는 남은 몫이 있어도 통과(아래에서 기록·알림)
-      if ((to === 'done' || to === 'review') && cur.status !== 'review' && multi && !partStatus && !(to === 'done' && perms.finish && (!mine || i.finish))) {
+      if ((to === 'done' || to === 'review') && cur.status !== 'review' && multi && !partStatus && !((to === 'done' || toReviewFromDone) && perms.finish && (!mine || i.finish))) {
         const left = (await partsOf(tx, id)).filter((p) => !p.done).map((p) => p.name);
         if (left.length) throw conflict(`담당자 ${left.join(', ')}님이 아직 완료하지 않았어요 — 담당자가 각자 [완료]를 누르면 마지막 사람이 끝낼 때 업무가 완료돼요`);
       }
@@ -899,6 +974,9 @@ export async function updateTask(u: SessionUser, id: string, i: Partial<TaskInpu
           where d.task_id = ${id} and dt.status <> 'done' and dt.deleted_at is null`;
         if (blockers.length) throw conflict('선행 업무가 아직 완료되지 않았습니다');
         set.completed_at = new Date();
+        // 12/22 대표 '담당자 업무 지연율이 올라가면 안 됨': 검토를 거쳐 끝나면(요청자 확인·마감 뒤 직접 완료) 검토를 요청한 날을 '낸 날'로 — 지연은 이 날로 판단
+        //   검수 P2: 검토가 필수가 아닌 업무를 담당자가 스스로 끝낸 경우는 완료한 날 그대로(빈 검토 요청으로 지연을 지우지 못하게)
+        if (cur.status === 'review' && cur.review_requested_at && ((!mine && !skippedReviewer) || reviewFallback)) set.review_submitted_on = dstr(cur.review_requested_at);
         // '○○님이 최종 완료를 확인했습니다'는 검토 담당자가 실제로 승인했을 때만(담당자가 스스로 끝낸 것은 승인 아님)
         if (cur.status === 'review' && !skippedReviewer && !mine) { set.approved_at = new Date(); set.approved_by = u.id; }
         statusEvent = cur.status === 'review' && !skippedReviewer ? 'approved' : 'completed';
@@ -912,7 +990,7 @@ export async function updateTask(u: SessionUser, id: string, i: Partial<TaskInpu
           await cancelOpenRound(tx, id);
         }
         if (cur.status === 'review' && cur.review_requested_by !== u.id && !(multi && mine)) statusEvent = 'review_rejected'; // 담당자끼리 검토 요청 취소는 반려 아님
-        if (cur.status === 'done') { set.completed_at = null; set.approved_at = null; set.approved_by = null; statusEvent = 'reopened'; }
+        if (cur.status === 'done') { set.completed_at = null; set.approved_at = null; set.approved_by = null; set.review_submitted_on = null; statusEvent = 'reopened'; }
       }
       set.status = to;
       changes.status = { from: cur.status, to };
@@ -994,13 +1072,13 @@ export async function updateTask(u: SessionUser, id: string, i: Partial<TaskInpu
       // 검수 12: 요청자(없으면 만든 사람)에게만. 요청자가 없고 만든 사람이 본인이면 승인권자에게
       const reviewTo = reqr && reqr !== u.id ? [reqr] : await approverIds(tx, cur.org_unit_id, cur.project_id);
       await notify(tx, { userIds: reviewTo, type: 'review_requested',
-        title: `검토 요청: ${title}`, body: `${u.name}님이 검토를 요청했습니다. 승인하거나 반려해 주세요`, link: `/tasks/${id}`,
+        title: `검토 요청: ${title}`, body: i.reviewNote ? `${u.name}님이 검토를 요청했습니다: ${i.reviewNote.slice(0, 300)}` : `${u.name}님이 검토를 요청했습니다. 내용·첨부를 보고 완료를 확인하거나 보완을 요청해 주세요`, link: `/tasks/${id}`,
         entityType: 'task', entityId: id, actorId: u.id, dedupeKey: `review:${id}:${upd.version}`, meta: { kind: 'review' } });
     }
     if (statusEvent === 'approved' || statusEvent === 'review_rejected') {
       await notify(tx, { userIds: [cur.assignee_id, cur.review_requested_by, ...(await coIds(tx, id))], type: 'review_result',
         title: `${statusEvent === 'approved' ? '최종 완료 확인' : '보완 요청'}: ${title}`,
-        body: statusEvent === 'approved' ? `${u.name}님이 완료를 확인했습니다` : `${u.name}님이 보완을 요청했습니다${i.reviewNote ? `: ${i.reviewNote}` : ''}`,
+        body: statusEvent === 'approved' ? `${u.name}님이 완료를 확인했습니다${i.reviewNote ? `: ${i.reviewNote.slice(0, 300)}` : ''}` : `${u.name}님이 보완을 요청했습니다${i.reviewNote ? `: ${i.reviewNote.slice(0, 300)}` : ''}`,
         link: `/tasks/${id}`, entityType: 'task', entityId: id, actorId: u.id, dedupeKey: `reviewres:${id}:${upd.version}` });
     }
     if (requesterReopen && statusEvent === 'reopened') {
@@ -1010,9 +1088,14 @@ export async function updateTask(u: SessionUser, id: string, i: Partial<TaskInpu
     // WORKIN_V3 요청자에게: 담당자가 완료하거나 검토를 요청하면 알림 (요청자 본인이 한 변경은 제외)
     const requester = (set.requested_by ?? cur.requested_by) as string | null;
     if (skippedReviewer && set.status === 'done') { // 393차: 검토를 기다리던 업무를 담당자가 끝냄 — 검토 담당자에게(요청자면 아래 '완료' 알림 대신 이 한 통)
-      await activity(tx, 'task', id, u.id, 'review_skipped', { reviewer: skippedReviewer });
-      await notify(tx, { userIds: [skippedReviewer], type: 'task_done_for_requester', title: `완료(검토 없이): ${title}`, body: `${u.name}님이 검토를 기다리던 '${title}'을(를) 직접 완료했습니다 — 확인할 게 있으면 업무에서 다시 열 수 있어요`,
-        link: `/tasks/${id}`, entityType: 'task', entityId: id, actorId: u.id, dedupeKey: `reqst:${id}:${upd.version}` });
+      await activity(tx, 'task', id, u.id, 'review_skipped', { reviewer: skippedReviewer, ...(reviewFallback ? { fallback: true, due: String(cur.due_date) } : {}) });
+      // 12/22 대표 '지시자 입장에선 완료 처리가 놓쳐져서는 안 된다': 마감 뒤 직접 완료는 따로 표시 — 요청자 업무 확인함 '완료 보고'에 확인할 때까지 남음
+      await notify(tx, { userIds: [skippedReviewer], type: 'task_done_for_requester',
+        title: reviewFallback ? `완료(마감까지 검토 없음): ${title}` : `완료(검토 없이): ${title}`,
+        body: reviewFallback
+          ? `마감일(${md(String(cur.due_date))})까지 검토 확인이 없어 ${u.name}님이 '${title}'을(를) 직접 완료했습니다 — 확인할 게 있으면 업무에서 다시 열 수 있어요`
+          : `${u.name}님이 검토를 기다리던 '${title}'을(를) 직접 완료했습니다 — 확인할 게 있으면 업무에서 다시 열 수 있어요`,
+        link: `/tasks/${id}`, entityType: 'task', entityId: id, actorId: u.id, dedupeKey: `reqst:${id}:${upd.version}`, meta: { kind: reviewFallback ? 'review_fallback' : 'review_skipped' } });
     }
     // 2026-10-15 대표: 알림은 중요한 것만 — 요청자에게는 완료·보류만(검토 요청은 위에서 따로). 시작·다시 진행·되돌림은 보내지 않음
     if (requester && requester !== u.id && set.status && set.status !== cur.status && statusEvent !== 'review_requested' && (set.status === 'done' || set.status === 'on_hold')) {
@@ -1131,6 +1214,73 @@ export function groupFileHistory<T extends { action: string; actor_id?: string |
   return out;
 }
 
+/** 12/22 검토 필수 업무를 담당자가 직접 끝낼 수 있나 — 마감일이 지났고(다음 날부터) 검토를 요청한 날도 지났을 때(마감 뒤 늦게 요청했으면 요청자에게 그날 하루는 줌). 마감일 없으면 불가 */
+function selfFinishOpen(due: unknown, requestedAt: unknown) {
+  if (!due || !requestedAt) return false;
+  const today = todaySeoul();
+  return dstr(due) < today && dstr(requestedAt) < today;
+}
+
+/** 가장 최근 검토 요청(누가·언제·담당자가 남긴 메모) */
+async function lastReviewRequest(sql: Sql, taskId: string) {
+  const [r] = await sql<{ note: string | null; at: Date; by_name: string | null }[]>`select a.changes->>'note' as note, a.created_at as at, au.name as by_name
+    from activities a left join users au on au.id = a.actor_id
+    where a.entity_type = 'task' and a.entity_id = ${taskId} and a.action = 'review_requested' order by a.created_at desc limit 1`;
+  return r ? { note: r.note || null, at: r.at, byName: r.by_name } : null;
+}
+
+/**
+ * 12/22 대표 "검토확인을 통해 피드백을 하며 기간을 늘리거나 업무완료를 한다" — 검토하는 사람의 한 번의 결정.
+ * id = 원 업무 또는 그 [검토] 업무. approve = 완료 확인(피드백은 선택) · changes = 보완 요청(피드백 필수, 마감 연장은 선택 — 연장 기록·사유 = 피드백).
+ * 피드백은 원 업무 댓글로도 남겨 담당자가 업무 흐름에서 그대로 본다. 권한은 updateTask·requestExtension 규칙 그대로(검토 담당자만).
+ */
+export const reviewDecisionInput = z.object({
+  action: z.enum(['approve', 'changes']),
+  note: z.string().trim().max(2000).optional(),
+  dueDate: zDate.optional(),
+  dueTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, '시각은 HH:MM').nullable().optional(),
+});
+export async function reviewDecision(u: SessionUser, id: string, i: z.infer<typeof reviewDecisionInput>) {
+  const sql = db();
+  await loadTaskForUser(u, id, sql);
+  const [rv] = await sql<{ review_of: string | null }[]>`select review_of from tasks where id = ${id} and deleted_at is null`;
+  const target = rv?.review_of ?? id;
+  const [o] = await sql<{ status: string; approval_line_id: string | null; due_date: string | null; due_time: string | null }[]>`
+    select status, approval_line_id, to_char(due_date, 'YYYY-MM-DD') as due_date, to_char(due_time, 'HH24:MI') as due_time from tasks where id = ${target} and deleted_at is null`;
+  if (!o) throw notFound();
+  if (o.approval_line_id) throw conflict('결재선 업무입니다 — 결재에서 승인·반려해 주세요');
+  if (o.status !== 'review') throw conflict(o.status === 'done' ? '이미 완료된 업무입니다' : '검토를 기다리는 업무가 아닙니다 — 담당자가 검토 요청을 취소했거나 이미 처리됐어요');
+  const note = i.note?.trim() || '';
+  if (i.action === 'changes' && !note) throw badRequest('보완할 내용을 적어 주세요');
+  if (i.action === 'approve' && i.dueDate) throw badRequest('완료 확인에는 마감 연장을 함께 할 수 없습니다');
+  // 검토 담당자인지 먼저 확인(연장을 먼저 하고 상태 변경이 막히면 마감만 바뀌므로) — updateTask 와 같은 순서([검토] 업무 담당 → 요청자)
+  const [ro] = await sql<{ assignee_id: string | null }[]>`select assignee_id from tasks where review_of = ${target} and deleted_at is null and status <> 'done' limit 1`;
+  const [tt] = await sql<{ requested_by: string | null; assignee_id: string | null }[]>`select requested_by, assignee_id from tasks where id = ${target}`;
+  const reviewer = ro?.assignee_id ?? (tt?.requested_by && tt.requested_by !== tt.assignee_id ? tt.requested_by : null);
+  if (reviewer !== u.id) throw forbidden('검토 담당자만 완료를 확인하거나 보완을 요청할 수 있어요');
+  // 검수 P2: 연장 자격(요청자 또는 바로 연장 자격 — 대표·부서장·팀장)을 먼저 확인 — 연장만 되고 보완 요청은 막히는 반쪽 처리를 막음
+  if (i.action === 'changes' && i.dueDate) {
+    const [b] = await sql<{ b: string | null }[]>`select coalesce(requested_by, created_by) as b from tasks where id = ${target}`;
+    if (b?.b !== u.id && !(await loadTaskForUser(u, target, sql)).perms.dueNow) throw forbidden('마감 연장은 요청자·부서장·팀장만 할 수 있어요 — 연장 없이 보완 요청을 보내 주세요');
+  }
+  let extended: string | null = null;
+  if (i.action === 'changes' && i.dueDate) {
+    const toTime = i.dueTime === undefined ? o.due_time : i.dueTime;
+    if (!o.due_date || `${i.dueDate} ${toTime ?? '24:00'}` !== `${o.due_date} ${o.due_time ?? '24:00'}`) {
+      if (!o.due_date) await updateTask(u, target, { dueDate: i.dueDate, dueTime: toTime });
+      else await requestExtension(u, target, { toDate: i.dueDate, toTime, reason: note.slice(0, 300) }, { quiet: true }).catch((e) => {
+        if (e instanceof HttpError && e.status === 403) throw forbidden('마감 연장은 요청자·부서장·팀장만 할 수 있어요 — 연장 없이 보완 요청을 보내 주세요');
+        throw e;
+      });
+      extended = `${md(i.dueDate)}${toTime ? ` ${toTime}` : ''}`;
+    }
+  }
+  const reviewNote = [note, extended ? `마감 ${extended}로 연장` : ''].filter(Boolean).join(' · ').slice(0, 2000) || undefined;
+  const r = await updateTask(u, target, { status: i.action === 'approve' ? 'done' : 'in_progress', ...(reviewNote ? { reviewNote } : {}) });
+  if (note) await addComment(u, target, `${i.action === 'approve' ? '[완료 확인]' : '[보완 요청]'} ${note}${extended ? `\n(마감 ${extended}로 연장)` : ''}`).catch(() => null);
+  return { ok: true, id: target, status: i.action === 'approve' ? 'done' : 'in_progress', version: r.version, extended };
+}
+
 /**
  * V14 28번: 검토 요청 → 요청자(없으면 만든 사람)에게 "[검토] 원 업무" 업무. 원 업무당 하나 — 다시 요청하면 다시 연다.
  * 원 업무가 검토에서 벗어나면(승인·반려·되돌림) 자동 완료, 삭제되면 같이 삭제. 요청자 = 담당자, 결재선 업무, 검토 업무 자체는 만들지 않는다.
@@ -1149,9 +1299,10 @@ export async function syncReviewTask(sql: Sql, id: string, actorId: string | nul
     for (let k = 0; k < 20; k++) { const w = new Date(biz + 'T00:00:00Z').getUTCDay(); if (w !== 0 && w !== 6 && !hol.has(biz)) break; biz = addDays(biz, 1); }
     const due = o.due_date && String(o.due_date) < biz ? String(o.due_date) : biz;
     const title = `[검토] ${o.title}`.slice(0, 200);
-    const desc = `원 업무: ${o.title}\n위 "검토할 업무" 상자에서 [승인] 또는 [반려]를 눌러 주세요. 처리하면 이 검토 업무는 자동으로 완료됩니다.`;
+    // 12/22 대표: 이 업무를 열면 원 업무의 내용·첨부·검토 요청 메모가 그대로 보이고, 그 자리에서 [완료 확인]·[보완 요청](+마감 연장)
+    const desc = `원 업무: ${o.title}\n이 업무를 열면 원 업무의 내용·첨부가 그대로 보입니다. 확인한 뒤 [완료 확인] 또는 [보완 요청](필요하면 마감 연장)을 눌러 주세요. 처리하면 이 검토 업무는 자동으로 완료됩니다.`;
     if (rv) {
-      await sql`update tasks set status = 'todo', deleted_at = null, completed_at = null, title = ${title}, due_date = ${due}, assignee_id = ${reviewer},
+      await sql`update tasks set status = 'todo', deleted_at = null, completed_at = null, title = ${title}, description = ${desc}, due_date = ${due}, assignee_id = ${reviewer},
         assignee_ack_at = ${reviewer === actorId ? new Date() : null}, updated_at = now(), version = version + 1 where id = ${rv.id}`;
       await activity(sql, 'task', rv.id, actorId, 'reopened', { reason: 'review_requested_again' });
     } else {
@@ -1188,10 +1339,12 @@ export async function spawnNextRecurrence(sql: Sql, taskId: string, actorId: str
   const offset = t.start_date ? Math.round((Date.parse(t.due_date) - Date.parse(t.start_date)) / 86400000) : null;
   const [n] = await sql<{ id: string }[]>`
     insert into tasks (project_id, parent_id, org_unit_id, brand_id, title, description, status, priority, assignee_id,
-      start_date, due_date, due_time, tags, approval_required, recurrence_rule, recurrence_source_id, created_by, sort_order, complete_rule, team_id, space, cal_minutes)
+      start_date, due_date, due_time, tags, approval_required, recurrence_rule, recurrence_source_id, created_by, sort_order, complete_rule, team_id, space, cal_minutes,
+      requested_by, review_required)
     values (${t.project_id}, ${t.parent_id}, ${t.org_unit_id}, ${t.brand_id}, ${t.title}, ${t.description}, 'todo', ${t.priority},
       ${t.assignee_id}, ${offset === null ? null : addDays(next, -offset)}, ${next}, ${t.due_time_s}, ${t.tags}, ${t.approval_required},
-      ${t.recurrence_rule}, ${root}, ${t.created_by}, extract(epoch from now()), ${t.complete_rule ?? 'primary'}, ${t.team_id ?? null}, ${t.space ?? null}, ${t.cal_minutes ?? null}) -- #285 다음 회차도 같은 부서·팀·공간 · 12/18 캘린더 블록 길이도
+      ${t.recurrence_rule}, ${root}, ${t.created_by}, extract(epoch from now()), ${t.complete_rule ?? 'primary'}, ${t.team_id ?? null}, ${t.space ?? null}, ${t.cal_minutes ?? null},
+      ${t.requested_by ?? null}, ${!!t.review_required}) -- #285 다음 회차도 같은 부서·팀·공간 · 12/18 캘린더 블록 길이도 · 12/22 같은 요청자·검토 필수(다음 회차에서 검토가 빠지지 않게)
     returning id`;
   await sql`insert into task_collaborators (task_id, user_id) select ${n.id}, user_id from task_collaborators where task_id = ${taskId}`;
   await sql`insert into task_assignees (task_id, user_id, added_by) select ${n.id}, user_id, added_by from task_assignees where task_id = ${taskId} and user_id is distinct from ${t.assignee_id} on conflict do nothing`; // #475 다음 회차도 같은 공동 담당
@@ -1579,11 +1732,11 @@ export const extendInput = z.object({ toDate: zDate, toTime: z.string().regex(/^
  *  378차(대표 11/06 "담당자 승인을 기다리다 딜레이 … 담당자가 마감연장을 할 수 있도록 · 단 사유를 남기면 지시자와 담당자가 업무에서 확인"):
  *  담당자·함께 담당도 승인 없이 바로 연장(뒤로만 — 앞당기기는 마감일 칸에서) — 사유 필수, 요청자·다른 담당에게 알림, 업무 상세 '마감 연장 기록'에 남음.
  *  시각(toTime)도 함께 — 안 보내면 지금 시각 그대로, null 이면 시각 없음(종일) */
-export async function requestExtension(u: SessionUser, taskId: string, i: z.infer<typeof extendInput>) {
+export async function requestExtension(u: SessionUser, taskId: string, i: z.infer<typeof extendInput>, opt: { quiet?: boolean } = {}) {
   const sql = db();
   const { task, perms } = await loadTaskForUser(u, taskId, sql);
-  const [cur] = await sql<{ title: string; status: string; assignee_id: string | null; requested_by: string | null; created_by: string; due_date: string | null; due_time: string | null }[]>`
-    select title, status, assignee_id, requested_by, created_by, to_char(due_date, 'YYYY-MM-DD') due_date, to_char(due_time, 'HH24:MI') due_time from tasks where id = ${task.id}`;
+  const [cur] = await sql<{ title: string; status: string; assignee_id: string | null; requested_by: string | null; created_by: string; due_date: string | null; due_time: string | null; review_required: boolean }[]>`
+    select title, status, assignee_id, requested_by, created_by, review_required, to_char(due_date, 'YYYY-MM-DD') due_date, to_char(due_time, 'HH24:MI') due_time from tasks where id = ${task.id}`;
   if (!cur.due_date) throw badRequest('마감일이 없는 업무입니다 — 마감일을 먼저 정하세요');
   if (cur.status === 'done') throw badRequest('완료된 업무입니다');
   const boss = cur.requested_by ?? cur.created_by;
@@ -1594,6 +1747,8 @@ export async function requestExtension(u: SessionUser, taskId: string, i: z.infe
   const at = (d: string, t: string | null) => `${d} ${t ?? '24:00'}`; // 시각 없음 = 그날 끝
   if (at(i.toDate, toTime) === at(cur.due_date, cur.due_time)) throw badRequest('지금 마감과 같은 날짜·시각입니다');
   const later = at(i.toDate, toTime) > at(cur.due_date, cur.due_time);
+  // 12/22 검수 P1: 검토 필수 업무의 담당자(팀장·부서장이라도)는 마감을 앞당길 수 없음 — '마감 지남 → 직접 완료' 우회 방지
+  if (!later && assignee && boss !== u.id && cur.review_required && !atLeast(u, 'admin')) throw forbidden('검토 필수 업무의 마감은 담당자가 앞당길 수 없어요 — 요청자에게 말씀해 주세요');
   if (direct === '담당자' && !later) throw badRequest('지금 마감보다 뒤 날짜·시각을 고르세요 — 앞당기기는 마감일 칸에서 바꿀 수 있습니다');
   await updateTask(u, task.id, { dueDate: i.toDate, dueTime: toTime }, { dueNow: direct !== '요청자' && direct !== '담당자', extend: direct === '담당자' });
   const when = (d: string, t: string | null) => `${md(d)}${t ? ` ${t}` : ''}`;
@@ -1605,7 +1760,8 @@ export async function requestExtension(u: SessionUser, taskId: string, i: z.infe
     await activity(tx as unknown as Sql, 'task', task.id, u.id, 'due_extended', { from: cur.due_date, fromTime: cur.due_time, to: i.toDate, toTime, reason: i.reason, as: direct });
     // #988·378차: 요청자·담당자(함께 담당 포함)에게 '○○님이 마감을 m/d hh:mm → m/d hh:mm 로 연장(사유)' — 본인은 빼고
     const to = [...new Set([boss, cur.assignee_id, ...(await coIds(tx as unknown as Sql, task.id))].filter((x): x is string => !!x && x !== u.id))];
-    if (to.length) await notify(tx as unknown as Sql, { userIds: to, type: 'review_result', title: `마감 ${later ? '연장' : '변경'}: ${cur.title}`,
+    // opt.quiet: 검토의 '보완 요청 + 마감 연장'은 보완 요청 알림 한 통에 연장도 적음(같은 일로 두 통 가지 않게)
+    if (to.length && !opt.quiet) await notify(tx as unknown as Sql, { userIds: to, type: 'review_result', title: `마감 ${later ? '연장' : '변경'}: ${cur.title}`,
       body: `${u.name}님이 마감을 ${when(cur.due_date!, cur.due_time)} → ${when(i.toDate, toTime)} 로 ${later ? '연장' : '변경'}(사유: ${i.reason})`, link: `/tasks/${task.id}`, entityType: 'task', entityId: task.id, actorId: u.id, dedupeKey: `extend_applied:${x.id}` });
     return x.id;
   });
