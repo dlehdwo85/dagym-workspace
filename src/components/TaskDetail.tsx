@@ -1621,7 +1621,7 @@ function ReviewDecide({ taskId, request, due, canExtend, onDone }: { taskId: str
       {!!due && due < todayStr() && <p className="text-xs text-amber-800" data-testid="review-past-due">마감({Number(due.slice(5, 7))}/{Number(due.slice(8, 10))})이 지났습니다 — 보완 요청 때 마감을 연장하지 않으면 담당자에게 지연으로 남습니다.</p>}
       {canExtend && (
         <div className="flex flex-wrap items-center gap-2 text-sm text-ink">
-          <label className="inline-flex min-h-9 items-center gap-1.5"><input type="checkbox" checked={ext} onChange={(e) => setExt(e.target.checked)} className="size-4" data-testid="review-extend" />보완 요청과 함께 마감 연장</label>
+          <label className="inline-flex min-h-9 items-center gap-1.5"><input type="checkbox" checked={ext} onChange={(e) => { setExt(e.target.checked); if (e.target.checked && !date) { const t = todayStr(); const n = due && due >= t ? new Date(Date.parse(`${due}T00:00:00Z`) + 864e5).toISOString().slice(0, 10) : t; setDate(n); } }} className="size-4" data-testid="review-extend" />보완 요청과 함께 마감 연장</label>
           {ext && <input type="date" value={date} min={todayStr()} onChange={(e) => setDate(e.target.value)} aria-label="새 마감일" className={cx(inputCls, 'h-9 w-auto')} data-testid="review-extend-date" />}
           {ext && due && <span className="text-xs text-ink-2">지금 마감 {Number(due.slice(5, 7))}/{Number(due.slice(8, 10))} · 연장 기록·사유(피드백)가 남습니다</span>}
         </div>
