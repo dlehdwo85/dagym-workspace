@@ -185,7 +185,7 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-          {tkMany && <p className="mx-2 mb-1 rounded-input bg-amber-50 px-2 py-1 text-[12px] text-amber-800">업무를 1000건까지만 불러왔습니다 — 더 있을 수 있으니 '내 일정'이나 '하루'로 좁혀 보세요</p>}
+          {tkMany && <p className="mx-2 mb-1 rounded-input bg-amber-50 px-2 py-1 text-[12px] text-amber-800">업무를 1000건까지만 불러왔습니다 — 더 있을 수 있으니 ‘내 일정’이나 ‘하루’로 좁혀 보세요</p>}
           {/* 일정·업무 중 하나만 실패해도 나머지는 그대로 보여 줌 */}
           {error && <p className="mx-2 mb-1 rounded-input bg-rose-50 px-2 py-1 text-[12px] text-rose-700">일정을 불러오지 못했습니다 <button type="button" onClick={reload} className="ml-1 underline">다시</button></p>}
           {tasksOn && tk.error && <p className="mx-2 mb-1 rounded-input bg-rose-50 px-2 py-1 text-[12px] text-rose-700">업무를 불러오지 못했습니다 <button type="button" onClick={reloadTasks} className="ml-1 underline">다시</button></p>}
