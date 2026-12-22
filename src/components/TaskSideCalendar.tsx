@@ -1,16 +1,21 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, MapPin, Plus, X } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, CircleCheck, ExternalLink, MapPin, Plus, X } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useApi } from './client';
 import { useSession } from './session';
 import { type CalColors, eventColorOf, useCalColors } from './calColors';
 import { cx } from './ui';
+import { assignedTo } from './CoAssignees';
+import { showTask } from './TaskPanelHost';
 
 /**
  * 12/21 대표: 업무 화면 오른쪽에 캘린더 — 업무를 보면서 일정도 같이(캘린더 화면은 그대로 둠).
  * 넓은 화면(1280px↑)은 업무 목록 옆 칸, 좁은 화면은 오른쪽에서 열리는 창. 좁은 칸에서도 잘 읽히게 시간표 대신 시간 순 목록(일·주).
  * 보이는 일정 = 서버가 이 사람에게 주는 일정 그대로(/api/events, 남의 비공개 일정은 '바쁨'), 캘린더 화면에서 숨긴 캘린더는 여기서도 숨김.
+ * 12/23 대표 '업무 스케줄은 우측에 안 보임': 마감일이 그 날인 업무도 함께(캘린더 화면 '업무'와 같은 기준 — 끝나지 않은 업무, 내 일정 = 내가 담당·공동 담당,
+ *   캘린더에 안 보이게 한 업무·일정과 연결된 업무는 뺌, 캘린더 화면에서 업무를 숨겼으면 여기서도 숨김). 시각 있는 업무는 그 시각 자리, 없으면 맨 위 '마감' 줄. 누르면 업무 창.
  */
 const PREF = 'wos_task_cal';
 const XL = '(min-width: 1280px)';
@@ -54,6 +59,24 @@ function Item({ e, colors, me, who, now, openId, setOpenId }: { e: any; colors: 
   );
 }
 
+function TaskItem({ t, me, who, today, onOpen }: { t: any; me: string; who: 'mine' | 'all'; today: string; onOpen: (id: string) => void }) {
+  const late = t.due_date < today || (t.due_date === today && !!t.due_time && Date.now() > Date.parse(`${t.due_date}T${t.due_time.slice(0, 5)}:00+09:00`));
+  const other = who === 'all' && t.assignee_id && t.assignee_id !== me && t.assignee_name;
+  return (
+    <li>
+      <button type="button" onClick={() => onOpen(t.id)} data-testid="task-cal-task" title="업무 열기"
+        className="flex w-full items-start gap-2 rounded-input px-2 py-1.5 text-left hover:bg-slate-50">
+        <CircleCheck className={cx('mt-0.5 size-3.5 shrink-0', late ? 'text-red-500' : 'text-indigo-500')} aria-hidden />
+        <span className={cx('w-[5.6rem] shrink-0 pt-px text-[13px] tabular-nums', late ? 'font-medium text-red-600' : 'text-ink-2')}>{t.due_time ? `${t.due_time.slice(0, 5)} 마감` : '업무 마감'}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block break-words text-sm font-medium leading-snug text-ink">{t.title}</span>
+          {(other || t.status === 'review') && <span className="mt-0.5 flex flex-wrap gap-x-2 text-[12px] text-ink-3">{other && <span>{t.assignee_name}</span>}{t.status === 'review' && <span>검토 대기</span>}</span>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
 /** 업무 화면 머리의 [캘린더] 단추 + 열림 상태(넓은 화면에서만 기억) */
 export function useTaskCalToggle() {
   const [open, setOpen] = useState(false);
@@ -79,6 +102,7 @@ export function useTaskCalToggle() {
 
 export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
   const { user } = useSession();
+  const router = useRouter();
   const { colors } = useCalColors();
   const today = seoulDay(new Date());
   const [day, setDay] = useState(today);
@@ -100,17 +124,33 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
   const days = view === 'week' ? 7 : 1;
   const from = `${start}T00:00:00+09:00`, to = `${addDays(start, days)}T00:00:00+09:00`;
   const { data, error, loading, reload } = useApi<{ events: any[] }>(`/api/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, [from, to]);
-  useEffect(() => { const h = () => reload(); window.addEventListener('wos-refresh', h); return () => window.removeEventListener('wos-refresh', h); }, [reload]);
+  const tasksOn = useMemo(() => { try { return localStorage.getItem('wos_cal_tasks') !== '0'; } catch { return true; } }, []); // 캘린더 화면에서 업무를 숨겼으면 불러오지도 않음
+  // 내 일정 = 서버에서 먼저 내 업무만(view=my), 전체 = 보이는 업무 전부 — 한 번에 1000건까지
+  const tk = useApi<{ tasks: any[] }>(tasksOn ? `/api/tasks?view=${who === 'mine' ? 'my' : 'all'}&includeDone=0&from=${start}&to=${addDays(start, days - 1)}&limit=1000` : null, [start, days, who, tasksOn]);
+  const tkMany = (tk.data?.tasks.length ?? 0) >= 1000; // 서버 한도(1000건)에 닿으면 더 있을 수 있다고 알림(조용히 빠지지 않게)
+  const reloadTasks = tk.reload;
+  useEffect(() => { const h = () => { reload(); reloadTasks(); }; window.addEventListener('wos-refresh', h); return () => window.removeEventListener('wos-refresh', h); }, [reload, reloadTasks]);
   const hidden = useMemo<string[]>(() => { try { return JSON.parse(localStorage.getItem('wos_cal_hidden') ?? '[]'); } catch { return []; } }, []);
 
   const mine = (e: any) => e.ownerId === user.id || (!e.assignedBy && e.createdBy === user.id) || (e.attendees ?? []).some((a: any) => a.user_id === user.id && a.response !== 'declined');
   // 연결 업무가 끝난 일정(입찰 일정·업무 시간 블록 등)은 캘린더 화면 기본처럼 뺌(Codex PR #52 지적)
   const evDone = (e: any) => (e.linkedTask ?? e.blockTask)?.status === 'done' || !!e.tasksDone;
   const evs = (data?.events ?? []).filter((e) => !hidden.includes(e.calendarId) && !evDone(e) && (who === 'all' || mine(e)));
+  // 일정과 연결된 업무는 일정 줄로 이미 보이므로 따로 안 그림 — 여기 실제로 보이는 일정 기준(숨긴 일정에 묶인 업무는 업무로 보임)
+  // 날짜별로: 그 날 보이는 일정에 묶인 업무만 뺌(주 보기·하루 보기가 같게 — 월요일 일정에 묶인 금요일 마감 업무는 금요일에 보임)
+  const synced = new Set(evs.flatMap((e) => [e.linkedTask?.id, ...(e.linkedTaskIds ?? [])].filter(Boolean).map((id) => `${id}|${seoulDay(e.start)}`)));
+  const tks = tasksOn ? (tk.data?.tasks ?? []).filter((t) => t.due_date && t.status !== 'done' && t.show_on_calendar !== false && !synced.has(`${t.id}|${t.due_date}`) && !synced.has(`${t.recurrence_source_id}|${t.due_date}`) && (who === 'all' || assignedTo(t, user.id))) : [];
+  // 좁은 화면(덮는 창)에서는 캘린더를 닫고 업무 창을 연다 — 캘린더가 업무 창을 가리지 않게
+  const openTask = (id: string) => { if (!window.matchMedia(XL).matches) onClose(); showTask(id, (h) => router.push(h)); };
+  const at = (x: { kind: 'ev'; e: any } | { kind: 'task'; t: any }) => (x.kind === 'ev' ? +new Date(x.e.start) : Date.parse(`${x.t.due_date}T${x.t.due_time.slice(0, 5)}:00+09:00`));
   const byDay = Array.from({ length: days }, (_, i) => addDays(start, i)).map((d) => {
     const list = evs.filter((e) => (e.allDay ? seoulDay(e.start) <= d && d < seoulDay(e.end) : seoulDay(e.start) <= d && d <= seoulDay(new Date(new Date(e.end).getTime() - 1))));
-    return { d, allDay: list.filter((e) => e.allDay), timed: list.filter((e) => !e.allDay).sort((a, b) => +new Date(a.start) - +new Date(b.start)) };
+    const dayTasks = tks.filter((t) => t.due_date === d);
+    const timed = [...list.filter((e) => !e.allDay).map((e) => ({ kind: 'ev' as const, e })), ...dayTasks.filter((t) => t.due_time).map((t) => ({ kind: 'task' as const, t }))].sort((a, b) => at(a) - at(b));
+    return { d, allDay: list.filter((e) => e.allDay), dueAllDay: dayTasks.filter((t) => !t.due_time), timed };
   });
+  // '없음' 안내는 불러오기에 성공한 것만(실패한 쪽은 위 빨간 줄로 알림)
+  const okWhat = [!error && '일정', tasksOn && !tk.error && '업무'].filter(Boolean).join('·');
   const move = (n: number) => setDay(addDays(day, view === 'week' ? n * 7 : n));
   const title = view === 'week' ? `${dayLabel(start)} ~ ${dayLabel(addDays(start, 6))}` : `${dayLabel(day)}${day === today ? ' · 오늘' : ''}`;
 
@@ -145,15 +185,21 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-          {error ? <p className="px-2 py-4 text-center text-sm text-rose-700">일정을 불러오지 못했습니다 <button type="button" onClick={reload} className="ml-1 underline">다시</button></p>
-            : loading && !data ? <p className="px-2 py-4 text-center text-sm text-ink-3">불러오는 중…</p>
-            : byDay.map(({ d, allDay, timed }) => (
+          {tkMany && <p className="mx-2 mb-1 rounded-input bg-amber-50 px-2 py-1 text-[12px] text-amber-800">업무를 1000건까지만 불러왔습니다 — 더 있을 수 있으니 '내 일정'이나 '하루'로 좁혀 보세요</p>}
+          {/* 일정·업무 중 하나만 실패해도 나머지는 그대로 보여 줌 */}
+          {error && <p className="mx-2 mb-1 rounded-input bg-rose-50 px-2 py-1 text-[12px] text-rose-700">일정을 불러오지 못했습니다 <button type="button" onClick={reload} className="ml-1 underline">다시</button></p>}
+          {tasksOn && tk.error && <p className="mx-2 mb-1 rounded-input bg-rose-50 px-2 py-1 text-[12px] text-rose-700">업무를 불러오지 못했습니다 <button type="button" onClick={reloadTasks} className="ml-1 underline">다시</button></p>}
+          {error && (!tasksOn || tk.error) ? null
+            : (loading && !data) || (tasksOn && tk.loading && !tk.data) ? <p className="px-2 py-4 text-center text-sm text-ink-3">불러오는 중…</p>
+            : byDay.map(({ d, allDay, dueAllDay, timed }) => (
               <section key={d} className={cx(view === 'week' && 'mb-2')}>
                 {view === 'week' && <h3 className={cx('sticky top-0 z-[1] bg-white px-2 py-1 text-[12px] font-semibold', d === today ? 'text-brand-700' : dow(d) === 0 ? 'text-rose-600' : 'text-ink-2')}>{dayLabel(d)}{d === today ? ' · 오늘' : ''}</h3>}
-                {allDay.length + timed.length === 0 ? <p className="px-2 py-2 text-[13px] text-ink-3">{view === 'week' ? '일정 없음' : '이 날 일정이 없습니다'}</p> : (
+                {allDay.length + dueAllDay.length + timed.length === 0 ? <p className="px-2 py-2 text-[13px] text-ink-3">{tasksOn && tk.loading ? '불러오는 중…' : view === 'week' ? `${okWhat} 없음` : `이 날 ${okWhat}${okWhat.endsWith('무') ? '가' : '이'} 없습니다`}</p> : (
                   <ul className="space-y-0.5">
                     {allDay.map((e) => <Item key={`${e.id}|${e.originalStart ?? e.start}`} e={e} colors={colors} me={user.id} who={who} now={now} openId={openId} setOpenId={setOpenId} />)}
-                    {timed.map((e) => <Item key={`${e.id}|${e.originalStart ?? e.start}`} e={e} colors={colors} me={user.id} who={who} now={now} openId={openId} setOpenId={setOpenId} />)}
+                    {dueAllDay.map((t) => <TaskItem key={`task|${t.id}`} t={t} me={user.id} who={who} today={today} onOpen={openTask} />)}
+                    {timed.map((x) => x.kind === 'task' ? <TaskItem key={`task|${x.t.id}`} t={x.t} me={user.id} who={who} today={today} onOpen={openTask} />
+                      : <Item key={`${x.e.id}|${x.e.originalStart ?? x.e.start}`} e={x.e} colors={colors} me={user.id} who={who} now={now} openId={openId} setOpenId={setOpenId} />)}
                   </ul>
                 )}
               </section>

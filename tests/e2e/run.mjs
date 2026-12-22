@@ -246,6 +246,7 @@ import { spaces } from './spaces.step.mjs';
 import { marketing } from './marketing.step.mjs';
 import { v1444 } from './v1444.step.mjs';
 import { v1445 } from './v1445.step.mjs';
+import { taskSideCalTasks } from './taskSideCalTasks.step.mjs';
 import { v21 } from './v21.step.mjs';
 import { v1447 } from './v1447.step.mjs';
 import { v1448 } from './v1448.step.mjs';
@@ -1276,6 +1277,7 @@ await step('V38 1 메시지방 흔들림: 휴대폰 위로 올려 보는 중 새
 await step('대표 16:30 핫픽스 휴대폰 대화방 키보드: 대화방 열리면 하단 탭 숨김, 뷰포트 500 에서도 입력창 보임·보내기, 목록으로 돌아가면 탭 복귀', () => chatKeyboard({ browser, desk, ctx, BASE, SHOTS }));
 await step('V14 44 PC 업무 줄 선택 체크박스: 왼쪽 고정 홈·세로 가운데·올려도 제목 그대로·간격 좁게', () => v1444({ owner, ctx, BASE, SHOTS }));
 await step('V14 45 업무 추가 줄 마감 선택 창: 칩 바로 아래/위·칩 왼쪽 맞춤·화면 안·시각 버튼 닿음', () => v1445({ owner, BASE, SHOTS }));
+await step('대표 12/23 업무 화면 옆 캘린더에 업무(마감일)도: 시각 없음 = 업무 마감 · 시각 = 그 시각 · 끝난 업무 안 보임 · 누르면 업무 창', () => taskSideCalTasks({ owner, ctx, BASE, SHOTS }));
 await step('V14 47 홈 이번 주: 같은 날·같은 제목 업무·일정 한 줄(업무 1 · 일정 1, 시각은 일정)', () => v1447({ owner, BASE, SHOTS }));
 await step('V14 48 PC 업무 목록 열 제목: 맨 위 줄 고정(sticky)·묶음마다 작은 열 제목', () => v1448({ owner, BASE, SHOTS }));
 await step('검수 81: PC 1440 패널을 열어도 목록 업무 이름이 눌리지 않음(덮개, 1280·1440·1720)', () => panel1440({ owner, BASE, SHOTS }));

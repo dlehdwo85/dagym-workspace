@@ -1,0 +1,34 @@
+// 대표 12/23 '업무 스케줄은 우측에 안 보임': 업무 화면 오른쪽 캘린더에 마감일이 그 날인 업무도 보인다
+// ① 시각 없는 업무 = '업무 마감' 줄 ② 시각 있는 업무 = 그 시각 '14:30 마감' ③ 끝난 업무는 안 보임 ④ 누르면 업무 창(상세)
+import assert from 'node:assert/strict';
+
+const kstToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+
+export async function taskSideCalTasks({ owner, ctx, BASE, SHOTS }) {
+  const today = kstToday();
+  const a = await ctx.owner.ok('POST', '/api/tasks', { title: '옆 캘린더 업무 시험 A', orgUnitId: ctx.siteA, assigneeId: ctx.ownerId, dueDate: today, approvalRequired: false });
+  const b = await ctx.owner.ok('POST', '/api/tasks', { title: '옆 캘린더 업무 시험 B', orgUnitId: ctx.siteA, assigneeId: ctx.ownerId, dueDate: today, dueTime: '23:30', approvalRequired: false });
+  const c = await ctx.owner.ok('POST', '/api/tasks', { title: '옆 캘린더 업무 시험 끝남', orgUnitId: ctx.siteA, assigneeId: ctx.ownerId, dueDate: today, approvalRequired: false });
+  const ct = (await ctx.owner.ok('GET', `/api/tasks/${c.id}`)).task;
+  await ctx.owner.ok('PATCH', `/api/tasks/${c.id}`, { status: 'done', version: ct.version });
+
+  await owner.setViewportSize({ width: 1440, height: 900 });
+  await owner.goto(`${BASE}/tasks?mode=list`);
+  const side = owner.getByTestId('task-side-calendar');
+  if (!(await side.isVisible().catch(() => false))) { await owner.getByTestId('task-cal-toggle').click(); }
+  await side.waitFor();
+  // 하루 보기·내 일정으로(이전 시험이 바꿨을 수 있음)
+  await side.getByRole('button', { name: '하루', exact: true }).click();
+  await side.getByRole('button', { name: '내 일정', exact: true }).click();
+  const rowA = side.getByTestId('task-cal-task').filter({ hasText: '옆 캘린더 업무 시험 A' });
+  const rowB = side.getByTestId('task-cal-task').filter({ hasText: '옆 캘린더 업무 시험 B' });
+  await rowA.waitFor({ timeout: 15_000 });
+  assert.match(await rowA.textContent(), /업무 마감/);
+  assert.match(await rowB.textContent(), /23:30 마감/);
+  assert.equal(await side.getByTestId('task-cal-task').filter({ hasText: '옆 캘린더 업무 시험 끝남' }).count(), 0, '끝난 업무는 안 보임');
+  await owner.screenshot({ path: `${SHOTS}/task-side-cal-tasks-1440.png` });
+  await rowA.click();
+  await owner.locator('[data-testid="task-panel"],[data-testid="global-task-panel"]').getByText('옆 캘린더 업무 시험 A').first().waitFor({ timeout: 10_000 }); // 업무 창(상세)
+  await owner.keyboard.press('Escape');
+  for (const id of [a.id, b.id]) { const t = (await ctx.owner.ok('GET', `/api/tasks/${id}`)).task; await ctx.owner.ok('PATCH', `/api/tasks/${id}`, { status: 'done', version: t.version }).catch(() => {}); }
+}
