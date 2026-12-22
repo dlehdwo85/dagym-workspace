@@ -190,6 +190,18 @@ function CalendarPage() {
   const savedView = !mobile ? null : (() => { try { const v = localStorage.getItem('wos_cal_view2'); return v && ['timeGridDay', 'timeGrid3', 'timeGridWeek', 'dayGridMonth', 'listWeek'].includes(v) ? v : null; } catch { return null; } })();
   const initView = urlView ?? savedView ?? (mobile ? 'timeGrid3' : 'timeGridWeek');
   const [monthPicker, setMonthPicker] = useState(false);
+  // 대표 12/22 '월을 누르면 달력이 떴다가, 사라지게 하려면 다른 탭을 갔다 와야 함': 휴대폰 "12월 ▾" 작은 달력은 그 단추를 다시 누르거나 날짜를 골라야만 닫혔음
+  // → 그 단추·작은 달력 바깥(달력 칸·보기 단추·‹ › 등)을 누르거나(밀기 포함), Esc·앱 뒤로 버튼을 누르면 닫힘
+  //   달력 칸을 눌러 닫을 때는 닫기만(빈 칸 누름·끌어 그리기로 빠른 입력을 열지 않음 — 아래 pickedAtDown 과 같은 방식). 문서 capture 단계라 달력의 누름 처리보다 먼저 돎
+  const pickerDismiss = useRef(false);
+  useSheetBack(monthPicker, () => setMonthPicker(false));
+  useEffect(() => {
+    if (!monthPicker) return;
+    const down = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.('[data-month-pick]')) { pickerDismiss.current = true; setTimeout(() => { pickerDismiss.current = false; }); setMonthPicker(false); } }; // 이 누름에만(달력 밖을 눌러 닫았으면 다음 누름에 남지 않게)
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setMonthPicker(false); };
+    document.addEventListener('pointerdown', down, true); document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', key); };
+  }, [monthPicker]);
   const touch = typeof window !== 'undefined' && (window.innerWidth < 640 || !!window.matchMedia?.('(pointer: coarse)').matches);
   useCalendarSwipe(swipeWrap, calApi, touch);
   // 389차(대표 11/12 '스케줄 옮길 때 드래그해서 다음주로 넘기는게 불가함'): 구글 캘린더처럼 일정을 끌어 달력 왼쪽·오른쪽 끝에 잠깐(0.6초) 대고 있으면
@@ -708,7 +720,7 @@ function CalendarPage() {
           <div className="mb-1 sm:hidden" data-testid="cal-mobile-head">
             <h1 className="sr-only">캘린더</h1>
             <div className="flex items-center gap-1">
-              <button type="button" onClick={() => setMonthPicker((v) => !v)} aria-expanded={monthPicker} className="inline-flex shrink-0 items-center gap-0.5 rounded-input px-1 py-1 text-lg font-bold" data-testid="month-toggle">
+              <button type="button" onClick={() => setMonthPicker((v) => !v)} aria-expanded={monthPicker} className="inline-flex shrink-0 items-center gap-0.5 rounded-input px-1 py-1 text-lg font-bold" data-testid="month-toggle" data-month-pick>
                 {range ? `${Number(seoulDate(range.start).slice(5, 7))}월` : ''}<ChevronDown className={cx('size-4 transition-transform', monthPicker && 'rotate-180')} />
               </button>
               <div className="flex min-w-0 rounded-full bg-slate-100 p-0.5 text-[12px]" role="group" aria-label="보기">
@@ -724,11 +736,11 @@ function CalendarPage() {
               <button type="button" onClick={() => { const v = calRef.current?.getApi().getDate(); const d = v ? seoulDate(v) : seoulDate(new Date()); const h = nextHour(); setEditor({ draft: { date: d, start: h.start, end: h.end } }); }}
                 className="shrink-0 rounded-full p-1 text-brand-700 active:bg-slate-100" aria-label="일정 등록" data-testid="cal-new-mobile"><CalendarPlus className="size-5" /></button>
             </div>
-            {monthPicker && <div className="mt-1 rounded-card border border-line p-2"><MiniMonth anchor={visibleStart} holidays={holidaySet} onPick={(d) => { goto(d); setMonthPicker(false); }} /></div>}
+            {monthPicker && <div className="mt-1 rounded-card border border-line p-2" data-testid="month-picker" data-month-pick><MiniMonth anchor={visibleStart} holidays={holidaySet} onPick={(d) => { goto(d); setMonthPicker(false); }} /></div>}
           </div>
           {mobile && teamFilter}{/* #270 휴대폰도 팀 칩은 캘린더 위 */}
           <div ref={swipeWrap} className={cx('cal-sticky relative overflow-x-clip', mobile && 'cal-phone', mobile && range?.view && `cal-v-${range.view}`)} style={{ ['--cal-top' as string]: `${stickyTop}px` }} data-testid="cal-swipe"
-            onPointerDownCapture={(e) => { pickedAtDown.current = !!swipeWrap.current?.querySelector('.fc-event-selected') && !(e.target as Element).closest?.('.fc-event'); }}>
+            onPointerDownCapture={(e) => { pickedAtDown.current = pickerDismiss.current || (!!swipeWrap.current?.querySelector('.fc-event-selected') && !(e.target as Element).closest?.('.fc-event')); pickerDismiss.current = false; }}>
           <FullCalendar
             ref={calRef}
             plugins={[grabWhereHeld, dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin, luxonPlugin]}
