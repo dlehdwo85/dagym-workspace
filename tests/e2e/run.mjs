@@ -248,6 +248,7 @@ import { v1444 } from './v1444.step.mjs';
 import { v1445 } from './v1445.step.mjs';
 import { taskSideCalTasks } from './taskSideCalTasks.step.mjs';
 import { dueRepick1223 } from './dueRepick1223.step.mjs';
+import { replyBox1223 } from './replyBox1223.step.mjs';
 import { v21 } from './v21.step.mjs';
 import { v1447 } from './v1447.step.mjs';
 import { v1448 } from './v1448.step.mjs';
@@ -1280,6 +1281,7 @@ await step('V14 44 PC 업무 줄 선택 체크박스: 왼쪽 고정 홈·세로 
 await step('V14 45 업무 추가 줄 마감 선택 창: 칩 바로 아래/위·칩 왼쪽 맞춤·화면 안·시각 버튼 닿음', () => v1445({ owner, BASE, SHOTS }));
 await step('대표 12/23 업무 화면 옆 캘린더에 업무(마감일)도: 시각 없음 = 업무 마감 · 시각 = 그 시각 · 끝난 업무 안 보임 · 누르면 업무 창', () => taskSideCalTasks({ owner, ctx, BASE, SHOTS }));
 await step('대표 12/23 마감 다시 고르기: 지난 마감은 날짜 칸이 오늘에서 시작 · 앞으로의 마감은 그 날짜 · 열기만 해서는 안 바뀜', () => dueRepick1223({ owner, ctx, BASE }));
+await step('대표 12/23 휴대폰 답글 칸: 여러 줄로 늘어나 다 보임 · 쓰는 동안 아래 댓글 창 숨김 · 등록 뒤 다시 보임', () => replyBox1223({ staff, ctx, BASE }));
 await step('V14 47 홈 이번 주: 같은 날·같은 제목 업무·일정 한 줄(업무 1 · 일정 1, 시각은 일정)', () => v1447({ owner, BASE, SHOTS }));
 await step('V14 48 PC 업무 목록 열 제목: 맨 위 줄 고정(sticky)·묶음마다 작은 열 제목', () => v1448({ owner, BASE, SHOTS }));
 await step('검수 81: PC 1440 패널을 열어도 목록 업무 이름이 눌리지 않음(덮개, 1280·1440·1720)', () => panel1440({ owner, BASE, SHOTS }));
