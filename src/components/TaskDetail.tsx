@@ -5,7 +5,7 @@ import { dtf } from '@/lib/dtf';
 import { RoleBadge } from '@/components/RoleBadge';
 import Link from 'next/link';
 import { CarriedBadge } from './carried';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useSheetBack } from './backClose';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
@@ -1300,6 +1300,14 @@ function RichText({ text }: { text: string }) {
 
 const REACTIONS = [['👍', '확인했습니다'], ['✅', '완료'], ['🙏', '감사합니다'], ['❤️', '좋아요'], ['😂', '웃음']] as const;
 /** #294 C3(데스크톱 12/12 "댓글 칸도 설명칸과 같은 방식으로"): 입력 글은 이 칸만 가짐 — 글자마다 업무 상세 전체를 다시 그리지 않음 */
+// 대표 12/23 '대댓글 달려고 할 때 휴대폰에서 아래쪽 댓글 입력창이 위를 가린다': 답글 칸을 쓰는 동안은 화면 아래 댓글 창을 숨김
+//   초점을 가진 답글 칸(owner)만 숨김을 풀 수 있음 — 다른 묶음이 닫히거나 늦게 등록돼도 지금 쓰는 칸은 계속 보임
+const replyFocus: { owner: object | null; subs: Set<() => void> } = { owner: null, subs: new Set() };
+function setReplyFocus(owner: object, on: boolean) {
+  const next = on ? owner : replyFocus.owner === owner ? null : replyFocus.owner;
+  if (next === replyFocus.owner) return; replyFocus.owner = next; replyFocus.subs.forEach((f) => f());
+}
+function useReplyFocus() { return useSyncExternalStore((f) => { replyFocus.subs.add(f); return () => { replyFocus.subs.delete(f); }; }, () => replyFocus.owner !== null, () => false); }
 function CommentForm({ id, mobile, meId, users, reload, setCprog }: { id: string; mobile: boolean; meId: string; users: { id: string; name: string; title: string | null }[]; reload: () => void; setCprog: React.Dispatch<React.SetStateAction<{ name: string; pct: number; error?: string }[]>> }) {
   const [comment, setComment] = useState('');
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1348,9 +1356,10 @@ function CommentForm({ id, mobile, meId, users, reload, setCprog }: { id: string
     </>
   );
   const compact = mobile && focused;
+  const replying = useReplyFocus();
   const commentFormEl = (
           <form onSubmit={sendComment} className={cx(!mobile && 'relative', 'mt-4 rounded-card border border-line bg-white focus-within:border-accent-500 focus-within:ring-2 focus-within:ring-accent-500/20',
-            mobile && cx('fixed inset-x-0 mt-0 rounded-none border-x-0 border-b-0 bg-white shadow-[0_-4px_12px_rgba(15,23,42,0.08)]', 'bottom-0 z-[45] pb-[var(--sab)]'))} data-testid="comment-form">
+            mobile && cx('fixed inset-x-0 mt-0 rounded-none border-x-0 border-b-0 bg-white shadow-[0_-4px_12px_rgba(15,23,42,0.08)]', 'bottom-0 z-[45] pb-[var(--sab)]', replying && 'hidden'))} data-testid="comment-form">
             {/* V8 7번·300차 #851: "@" 를 치면 이 업무를 볼 수 있는 사람 자동완성(첫 줄 기본 선택, ↑↓·Enter·Tab) */}
             <MentionList m={cMention} label="멘션 자동완성" testId="mention-suggest" className="left-2" />
             {/* V14 23번: 휴대폰은 한 줄 — [📎][📷][자동 높이 입력][등록], @ 는 입력 중 자동완성으로만 · #296: 칸을 누르면 [+] 하나로 접어 칸을 넓힘 */}
@@ -1390,7 +1399,12 @@ function CommentThread({ c, replies, taskId, meId, mentionable, onChange }: { c:
   const [open, setOpen] = useState(() => typeof window !== 'undefined' && replies.some((r) => location.hash === `#c-${r.id}`));
   const [reply, setReply] = useState<string | null>(null);
   const [rPicked, setRPicked] = useState<{ id: string; name: string }[]>([]);
-  const replyRef = useRef<HTMLInputElement | null>(null);
+  const replyRef = useRef<HTMLTextAreaElement | null>(null);
+  // 대표 12/23 '대댓글 입력창이 단락이 넘어가서 가려짐': 여러 줄로 늘어나는 칸(카톡처럼), 최대 화면 30%까지 그다음은 칸 안 스크롤
+  useEffect(() => { const el = replyRef.current; if (!el) return; el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight + 2, Math.round(window.innerHeight * 0.3))}px`; }, [reply]);
+  const me = useRef({});
+  useEffect(() => { const o = me.current; return () => setReplyFocus(o, false); }, []);
+  const coarse = () => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
   const busy = useRef(false);
   async function sendReply(e: React.FormEvent) {
     e.preventDefault();
@@ -1404,7 +1418,7 @@ function CommentThread({ c, replies, taskId, meId, mentionable, onChange }: { c:
     let text = encodeMentions(raw, rPicked);
     for (const u of mentionable) text = text.split(`@${u.name} `).join(`@[${u.name}](${u.id}) `);
     busy.current = true;
-    try { await api(`/api/tasks/${taskId}/comments`, { body: { body: text, parentId: c.id } }); setReply(null); setRPicked([]); setOpen(true); onChange(); } catch (er: any) { toast.error(er.message); }
+    try { await api(`/api/tasks/${taskId}/comments`, { body: { body: text, parentId: c.id } }); setReply(null); setRPicked([]); setOpen(true); setReplyFocus(me.current, false); onChange(); } catch (er: any) { toast.error(er.message); }
     finally { busy.current = false; }
   }
   // 대표 실기기: 답글에서 사람 태그가 안 됨 → 본 댓글처럼 "@" 를 치면 자동완성 · 300차 #851 같은 자동완성(↑↓·Enter·Tab·@전체)
@@ -1418,12 +1432,16 @@ function CommentThread({ c, replies, taskId, meId, mentionable, onChange }: { c:
           {replies.length > 0 && !open && <button type="button" className="text-xs font-medium text-accent-600" onClick={() => setOpen(true)} data-testid="show-replies">답글 {replies.length}개 보기</button>}
           {open && replies.map((r) => <CommentItem key={r.id} c={r} meId={meId} onChange={onChange} onReply={() => setReply((x) => (x === null ? `@${r.author_name} ` : x))} small />)}
           {reply !== null && (
-            <form onSubmit={sendReply} className="relative flex gap-1.5" data-testid="reply-form">
+            <form onSubmit={sendReply} className="relative flex items-end gap-1.5" data-testid="reply-form">
               <MentionList m={rMention} label="답글 멘션 자동완성" testId="reply-mention-suggest" className="left-0" />
-              <input ref={replyRef} autoFocus className={cx(inputCls, 'h-8')} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="답글 입력 — @로 사람 부르기" aria-label="답글"
-                onKeyDown={(e) => { if (rMention.onKeyDown(e)) return; if (e.key === 'Escape') setReply(null); }} />
+              <textarea ref={replyRef} autoFocus rows={1} className={cx(inputCls, 'block min-h-9 min-w-0 flex-1 resize-none overflow-y-auto py-[7px] leading-5')} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="답글 입력 — @로 사람 부르기" aria-label="답글"
+                onFocus={(e) => { setReplyFocus(me.current, true); const el = e.currentTarget; setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300); }}
+                onBlur={() => setReplyFocus(me.current, false)}
+                onKeyDown={(e) => { if (rMention.onKeyDown(e)) return; if (e.key === 'Escape') { setReply(null); setReplyFocus(me.current, false); return; }
+                  // PC: Enter = 등록(예전 한 줄 칸과 같게), Shift+Enter = 줄바꿈 · 휴대폰: Enter = 줄바꿈(등록 단추로 보냄)
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229 && !coarse()) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
               <VoiceButton small value={reply} onChange={(v) => setReply(v)} label="음성 입력" />
-              <Button size="sm" disabled={!reply.trim()}>등록</Button>
+              <Button size="sm" className="h-9 shrink-0" disabled={!reply.trim()}>등록</Button>
             </form>
           )}
         </div>
