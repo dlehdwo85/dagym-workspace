@@ -15,7 +15,11 @@ export async function taskSideCalTasks({ owner, ctx, BASE, SHOTS }) {
   await owner.setViewportSize({ width: 1440, height: 900 });
   await owner.goto(`${BASE}/tasks?mode=list`);
   const side = owner.getByTestId('task-side-calendar');
-  if (!(await side.isVisible().catch(() => false))) { await owner.getByTestId('task-cal-toggle').click(); }
+  // 화면이 다 뜬 뒤(토글 단추가 보인 뒤) 열림 상태를 보고 닫혀 있을 때만 엶 — 뜨기 전에 누르면 열려던 캘린더를 닫아 버림
+  const toggle = owner.getByTestId('task-cal-toggle');
+  await toggle.waitFor();
+  const opened = (await toggle.getAttribute('aria-pressed')) !== 'true';
+  if (opened) await toggle.click();
   await side.waitFor();
   // 하루 보기·내 일정으로(이전 시험이 바꿨을 수 있음)
   await side.getByRole('button', { name: '하루', exact: true }).click();
@@ -30,5 +34,6 @@ export async function taskSideCalTasks({ owner, ctx, BASE, SHOTS }) {
   await rowA.click();
   await owner.locator('[data-testid="task-panel"],[data-testid="global-task-panel"]').getByText('옆 캘린더 업무 시험 A').first().waitFor({ timeout: 10_000 }); // 업무 창(상세)
   await owner.keyboard.press('Escape');
+  if (opened && (await toggle.getAttribute('aria-pressed')) === 'true') await toggle.click(); // 다음 시험을 위해 처음 상태로
   for (const id of [a.id, b.id]) { const t = (await ctx.owner.ok('GET', `/api/tasks/${id}`)).task; await ctx.owner.ok('PATCH', `/api/tasks/${id}`, { status: 'done', version: t.version }).catch(() => {}); }
 }
