@@ -1983,6 +1983,13 @@ await step('V8: 등록 창 한 번에(자동 인식·템플릿·우선순위·�
   await viewer.getByRole('button', { name: '다음 사진' }).click();
   await viewer.getByText(/현장2\.png|현장1\.png/).waitFor();
   await viewer.getByRole('button', { name: '사진 닫기' }).click();
+  // 대표 12/24: 사진 크게 보기는 키보드 Esc 로도 닫힘 — 닫기 단추를 꼭 누르지 않아도(업무 화면은 그대로)
+  await owner.getByTestId('photo-grid').locator('[data-photo]').first().click();
+  await viewer.waitFor();
+  await owner.keyboard.press('Escape');
+  await viewer.waitFor({ state: 'detached', timeout: 5000 });
+  assert.ok(owner.url().includes(t.id), 'Esc 는 사진 보기만 닫고 업무 화면은 그대로');
+  await owner.getByTestId('photo-grid').waitFor();
   // 내 주간 보고: 초안 → 제출
   await owner.goto(BASE + '/reports/mine');
   // 금요일 16시가 지나면 예약 작업이 초안을 먼저 만들어 둠 → 그때는 버튼 없이 바로 초안

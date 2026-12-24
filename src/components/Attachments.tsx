@@ -6,7 +6,7 @@ import { Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Download, Extern
 import { isNativeApp } from './native';
 import { MediaFull } from './MediaView';
 import { Button, Field, Modal, cx, inputCls, toast, fmtDate, fmtDateTime } from './ui';
-import { useBackClose } from './backClose';
+import { useBackClose, useEscClose } from './backClose';
 import { DropHint, DropZone, PICK_MAX, UploadProgress, putFile } from './upload';
 import { AttachEditModal, editModeOf } from './AttachEdit';
 import { holdScreen } from './awake';
@@ -81,6 +81,7 @@ export function Attachments({ items, taskId, eventId, canEdit, onChange, meId, r
   const [linkOpen, setLinkOpen] = useState(false);
   const [link, setLink] = useState<any>({});
   const [view, setView] = useState<any | null>(null); // 사진 크게 보기
+  useEscClose(!!view, () => setView(null)); // 대표 12/24: 사진 크게 보기는 Esc 로도 닫힘
   // 대표 10/20 23:05: 첨부를 업무 안에서 열어 고치고 저장 — docx 는 워크인 문서(공동 편집), xlsx 는 칸 고치기, 나머지는 새 버전 올리기. 버전 기록·되돌리기
   const [versionsOf, setVersionsOf] = useState<any | null>(null);
   const [sheetOf, setSheetOf] = useState<any | null>(null);
@@ -435,6 +436,7 @@ export function Attachments({ items, taskId, eventId, canEdit, onChange, meId, r
 /** 대표 10/27(사진 150장): 사진첩 — 날짜(촬영일, 없으면 올린 날)별로 모아 보기 · [고르기] → 여러 장 지우기(올린 사람·편집 권한만) */
 function PhotoAlbum({ photos, canDel, onOpen, onClose, onChange }: { photos: any[]; canDel: (a: any) => boolean; onOpen: (a: any) => void; onClose: () => void; onChange: () => void }) {
   useBackClose(true, onClose);
+  useEscClose(true, onClose); // 대표 12/24: 사진첩도 Esc 로 닫힘(위에 사진 보기가 열려 있으면 그것부터)
   const [pick, setPick] = useState<Set<string> | null>(null); // null = 보기, Set = 고르기
   const [busy, setBusy] = useState(false);
   const groups = useMemo(() => {
