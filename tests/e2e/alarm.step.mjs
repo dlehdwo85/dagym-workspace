@@ -50,4 +50,21 @@ export async function alarmFlow({ staff, ctx, sql, BASE, SHOTS }) {
   assert.equal(done, '알람 해제', '[열기]도 해제');
   await staff.reload(); await staff.waitForTimeout(2000);
   assert.equal(await staff.getByTestId('alarm-bar').count(), 0, '새로고침해도 띠 없음');
+  // 대표 12/24 '알람 전체 지우는 게 작동 안 함 · 겹쳐 있음': 알람이 여러 건이면 [모두 해제] 한 번에 전부 해제 · 띠는 열린 창(z-50)보다 아래
+  const ns = [];
+  for (const k of [1, 2]) ns.push((await sql`insert into notifications (user_id, type, title, body, link, entity_type, entity_id, meta, dedupe_key) values (${ctx.staffA.id}, 'due_soon', ${`오늘 마감: E2E 모두 해제 ${k}`}, '오늘까지 마감입니다', ${`/tasks/${t}`}, 'task', ${t}, '{"kind":"due","alarm":true}'::jsonb, ${`e2e-alarm-all:${t}:${k}`}) returning id`)[0].id);
+  await staff.goto(`${BASE}/`);
+  await bar.waitFor({ timeout: 15000 });
+  for (let k = 0; k < 40 && (await bar.getByTestId('alarm-item').count()) < 2; k++) await staff.waitForTimeout(250);
+  assert.match(await bar.getByTestId('alarm-head').innerText(), /알람 2건/);
+  assert.ok(Number(await bar.evaluate((el) => getComputedStyle(el).zIndex)) < 50, '띠가 열린 창(z-50)을 덮지 않음');
+  await bar.getByTestId('alarm-dismiss-all').click();
+  await bar.waitFor({ state: 'detached' });
+  for (const id of ns) {
+    let d2 = null;
+    for (let k = 0; k < 40 && !d2; k++) { d2 = (await sql`select action_done from notifications where id = ${id}`)[0].action_done; if (!d2) await staff.waitForTimeout(250); }
+    assert.equal(d2, '알람 해제', '[모두 해제] = 전부 해제');
+  }
+  await staff.reload(); await staff.waitForTimeout(2000);
+  assert.equal(await staff.getByTestId('alarm-bar').count(), 0, '모두 해제 뒤 새로고침해도 띠 없음');
 }
