@@ -148,3 +148,31 @@ export function closeTopSheet() {
 }
 // 로컬 11/27 34번: 화면 시험이 앱 뒤로 버튼과 같은 함수를 부를 수 있게(앱 밖 브라우저에서는 아무도 부르지 않음)
 if (typeof window !== 'undefined') (window as unknown as { __wosCloseTopSheet?: () => boolean }).__wosCloseTopSheet = closeTopSheet;
+
+/**
+ * 대표 12/24 '자료 제출한 것(사진 등)을 키보드 Esc 로 나갈 수 있게 — 닫기 단추를 꼭 눌러야만 나가짐': 화면 전체를 덮는 보기 창(사진 보기·사진첩·시안 크게 보기)용 Esc 닫기.
+ * 가장 나중에 연 창 하나만 닫고(사진첩 위 사진 보기 → 사진 보기만), 그 Esc 는 아래 창(업무 오른쪽 패널·시트)까지 내려가지 않게 막는다.
+ * 글자를 쓰는 중 한글 조합(isComposing)·다른 곳에서 이미 처리한 Esc(defaultPrevented)는 건드리지 않는다.
+ */
+const escStack: { id: number; close: () => void }[] = [];
+let escSeq = 0, escOn = false;
+function ensureEsc() {
+  if (escOn) return; escOn = true;
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
+    const top = escStack[escStack.length - 1];
+    if (!top) return;
+    e.preventDefault(); e.stopPropagation();
+    top.close();
+  }, true);
+}
+export function useEscClose(open: boolean, onClose: () => void) {
+  const close = useRef(onClose); close.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    ensureEsc();
+    const id = ++escSeq;
+    escStack.push({ id, close: () => close.current() });
+    return () => { const i = escStack.findIndex((s) => s.id === id); if (i >= 0) escStack.splice(i, 1); };
+  }, [open]);
+}

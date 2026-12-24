@@ -6,7 +6,7 @@ import { MediaFull, MediaThumb, isVideoMime, mimeOf, posterFrom } from '@/compon
 import { VideoDigestButton } from '@/components/VideoDigestButton';
 import { api } from '@/components/client';
 import { useSession } from '@/components/session';
-import { useBackClose } from '@/components/backClose';
+import { useBackClose, useEscClose } from '@/components/backClose';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Button, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
 import { ModeChip } from './ModeToggle';
@@ -105,6 +105,7 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
   const media = c.media_ids ?? []; const showMedia = useContext(CardMediaGate);
   // #631(대표 10/25 21:20 '승인함에서 뒤로가기가 승인함을 벗어남'): 카드 시안 크게 보기도 history 한 칸(?v=) — 뒤로가기·닫기 = 크게 보기만 닫힘(상세 창은 #535 ?c=)
   useBackClose(full && media.length > 0, () => setFull(false), ['v', c.id]);
+  useEscClose(full && media.length > 0, () => setFull(false)); // 대표 12/24: 크게 보기 Esc 로 닫힘
   const issues = c.quality?.passed === false ? c.quality.issues ?? [] : [];
   const rep = c.quality?.report?.v === c.current_version ? c.quality.report : null; // #426 이 버전의 품질 보고서만(사람이 고친 새 버전엔 옛 점수 안 붙임)
   const late = !!c.late;
