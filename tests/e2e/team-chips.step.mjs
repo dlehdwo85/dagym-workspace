@@ -1,4 +1,5 @@
 // 대표 10/20 오후 4) 팀별 보기: 업무 화면 '팀별' 칩(전체·부서 › 팀, 볼 수 있는 팀만) → 칩을 누르면 그 팀 업무만(목록·보드) → 사용자 관리 › 사람 설정 ⑤ '팀 업무 보기' 지정 팀(데스크톱 12/05: 사람 예외는 한 곳)/지정 팀 → 직원 화면 칩이 바뀜
+import { pickTeam } from './teamPick.mjs';
 import assert from 'node:assert/strict';
 import { Client } from '../helpers.mjs';
 
@@ -14,11 +15,11 @@ export async function teamChipsFlow({ browser, owner, ctx, sql, BASE, SHOTS, log
   await owner.setViewportSize({ width: 1366, height: 900 });
   await owner.goto(`${BASE}/tasks`);
   const chips = owner.getByTestId('team-chips'); await chips.waitFor();
-  await chips.getByRole('button', { name: '팀 E2E 칩팀' }).click();
+  await pickTeam(owner, '팀 E2E 칩팀');
   await owner.getByText('E2E 다른팀 업무').first().waitFor({ state: 'detached' }); // 칩 = 그 팀 업무만(목록 다시 읽힌 뒤)
   await owner.getByText('E2E 칩팀 업무').first().waitFor();
-  assert.equal(await chips.getByRole('button', { name: '팀 E2E 칩팀' }).getAttribute('aria-pressed'), 'true');
-  await chips.getByRole('button', { name: '모든 팀' }).click();
+  assert.equal(await chips.getByRole('button', { name: '팀 E2E 칩팀', exact: true }).getAttribute('aria-pressed'), 'true');
+  await pickTeam(owner, '모든 팀');
   await owner.getByText('E2E 다른팀 업무').first().waitFor();
   await owner.screenshot({ path: `${SHOTS}/147-team-chips.png` });
   // 직원(자기 팀만): 자기 팀 칩만 → 메뉴 권한에서 지정 팀 → 다른 팀 칩이 생김
@@ -27,7 +28,8 @@ export async function teamChipsFlow({ browser, owner, ctx, sql, BASE, SHOTS, log
     const s = await login(sc, 'chip@dagym.test', 'chip-pass-1234');
     await s.goto(`${BASE}/tasks`);
     const sChips = s.getByTestId('team-chips'); await sChips.waitFor();
-    assert.deepEqual((await sChips.getByRole('button').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()), ['전체', 'E2E 본부 › E2E 칩팀']);
+    assert.deepEqual((await sChips.getByRole('button').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()), ['전체', 'E2E 칩팀']); // 대표 12/24: 칩은 팀 이름만
+    assert.equal(await sChips.getByTestId('team-dept-label').innerText(), 'E2E 본부', '부서는 칩 앞 회색 이름표');
     // 데스크톱 12/05: 사람 예외는 사람 설정 ⑤ 한 곳 — 지정 팀도 ⑤ '팀 업무 보기(다른 팀 전체)' 아래에서
     await owner.goto(`${BASE}/admin/users`);
     const urow = owner.locator('[data-testid="users"]:not([data-view="left"]) tr').filter({ hasText: '칩직원' }).first();

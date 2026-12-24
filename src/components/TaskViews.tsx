@@ -27,7 +27,7 @@ const daysTo = (iso: string) => Math.round((Date.parse(iso.slice(0, 10)) - Date.
 import { UnitSelect } from './pickers';
 import { TaskDetail } from './TaskDetail';
 import { PANEL_SWAP_EVENT } from './TaskPanelHost';
-import { keepScroll, useSheetBack } from './backClose';
+import { keepScroll, useEscClose, useSheetBack } from './backClose';
 import { TeamPeopleCtx } from './teamScope';
 import { AddTeamCtx, AssigneePicker, DuePicker, ExtendDialog, extendRole, InlineAddTask, OrderMenu, Popover, PriorityPicker, isFresh, quickDues } from './TaskQuick';
 import { coOf, confirmFinishAll, multiOf, myPartDone, partMsg, partsOf, type Co } from './CoAssignees';
@@ -465,17 +465,9 @@ export function TaskViews({ fixed, title, defaultMode = 'list', extraActions }: 
           {!views.some(([v]) => v === (filters.view ?? '')) && <ViewChip on onClick={() => setView('')} grid>{({ today: '오늘의 일정', risk: '마감 위험' } as Record<string, string>)[filters.view ?? ''] ?? filters.view}</ViewChip>}
         </div>
         {/* 대표 10/20 4): 팀별 보기 — 전체 · 부서 › 팀 칩(볼 수 있는 팀만), 누르면 그 팀 업무만(목록·보드 같은 필터). 권한은 사용자 관리 › 메뉴 권한 '팀 업무 보기'. #219 ④: 고른 칩(진한 바탕)의 '부서 ›' 글자는 흰색 계열 — 회색이면 안 보임 */}
+        {/* 대표 12/24 시안 확정: 부서는 누를 수 없는 회색 이름표, 칩은 팀만 · 팀 9개 이상이면 전체·본사·내 팀·최근 고른 팀만 칩 + [모든 팀 보기 ▾] · 휴대폰은 [팀: ○○ ▾] 하나 → 아래 목록 */}
         {!fixed?.teamId && teamChips.length > 0 && (
-          <div className="flex items-center gap-2 border-t border-line pt-2" data-testid="team-chips">
-            <span className="w-11 shrink-0 text-xs font-semibold text-ink-3">팀별</span>
-            <div ref={teamRowRef} className="chip-row scrollbar-none flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
-              <ViewChip on={!filters.teamId} onClick={() => setFilters((f) => pickTeam(f, ''))} label="모든 팀">전체</ViewChip>
-              {teamChips.map((t) => (
-                <ViewChip key={t.id} on={filters.teamId === t.id} onClick={() => setFilters((f) => pickTeam(f, f.teamId === t.id ? '' : t.id))} label={`팀 ${t.name}`}>
-                  <span className="size-2 shrink-0 rounded-full" style={{ background: t.color ?? '#0F766E' }} aria-hidden />{t.parent_path ? <span className={cx('hidden sm:inline', filters.teamId === t.id ? 'text-white/85' : 'text-ink-3')} data-testid="team-chip-parent">{t.parent_path} ›&nbsp;</span> : null}{t.name}
-                </ViewChip>))}
-            </div>
-          </div>
+          <TeamFilter chips={teamChips} all={teamList.data?.teams ?? []} value={filters.teamId ?? ''} rowRef={teamRowRef} onPick={(id) => setFilters((f) => pickTeam(f, id))} />
         )}
         {/* 대표(10/16): 보기 버튼과 직원 이름이 섞여 보임 → 직원 줄은 구분선·"직원별" 머리·둥근 이름표로 따로 */}
         {(people.length > 0 || roster.hasSub) && (
@@ -616,7 +608,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list', extraActions }: 
           {mode === 'list' && (projectId ? <SectionedList projectId={projectId} sections={sections} tasks={tasks} onPatch={onPatch} reloadSections={sectionsApi.reload} reloadTasks={reload} />
             : curView === 'done' ? <DoneArchive thisMonth={tasks} filterQs={new URLSearchParams(Object.entries({ assigneeId: filters.assigneeId, teamId: filters.teamId, projectId: fixed?.projectId }).filter(([, v]) => v) as [string, string][]).toString()} onPatch={onPatch} />
             : <GroupedTasks tasks={tasks} group={group} view={curView} assigneeFilter={filters.assigneeId || null} onPatch={onPatch} onAcked={reload}
-                people={groupPeople} teamPicked={!!filters.teamId} sortBy={sortBy} onSort={pickSort} onReorder={reorder}
+                people={groupPeople} teamPicked={!!filters.teamId} sortBy={sortBy} onSort={pickSort} onReorder={reorder} teams={teamList.data?.teams ?? []}
                 top={adding ? <InlineAddTask key={addKey} autoFocus defaultAssignee={filters.assigneeId || undefined} onEscape={() => setAdding(false)} placeholder="업무 이름 입력 후 Enter — 저장하고 다음 줄, Esc 로 끝내기" /> : null} />)}
           {mode === 'board' && projectId && (
             <div className="flex items-center gap-2 text-sm text-ink-2">열 기준
@@ -1024,6 +1016,112 @@ function ListHeader({ sortBy, onSort, compact, stuck, headRef }: { sortBy: SortK
 const DUE_DEFAULT: Record<string, () => string | null> = {
   over: () => todayStr(), today: () => todayStr(), tomorrow: () => quickDues()[1][1], week: () => quickDues()[2][1], next: () => quickDues()[3][1], later: () => null, none: () => null, new: () => null,
 };
+/** 대표 12/24: 칩 위 부서 이름표 — 팀의 상위 경로(맨 위 본사는 뺌). 본사·맨 위 팀은 '' */
+function teamSection(t: TeamRow, byId: Map<string, TeamRow>) {
+  if (!t.parent_id) return '';
+  let root = t;
+  for (let i = 0; root.parent_id && byId.has(root.parent_id) && i < 20; i++) root = byId.get(root.parent_id)!;
+  const segs = (t.parent_path ?? '').split(' › ').filter(Boolean);
+  if (root.kind === 'hq') segs.shift();
+  return segs.join(' › ');
+}
+const RECENT_TEAMS = 'wos_recent_teams';
+const MANY_TEAMS = 8;
+/** 업무 화면 '팀별' 줄 — PC: 칩(부서는 이름표) · 팀이 많으면 [모든 팀 보기 ▾] · 휴대폰: [팀: ○○ ▾] → 아래 목록 */
+function TeamFilter({ chips, all, value, onPick, rowRef }: { chips: TeamRow[]; all: TeamRow[]; value: string; onPick: (id: string) => void; rowRef: React.RefObject<HTMLDivElement | null> }) {
+  const byId = useMemo(() => new Map(all.map((t) => [t.id, t])), [all]);
+  const sec = useCallback((t: TeamRow) => teamSection(t, byId), [byId]);
+  const [recent, setRecent] = useState<string[]>([]);
+  useEffect(() => { try { const v = JSON.parse(localStorage.getItem(RECENT_TEAMS) ?? '[]'); if (Array.isArray(v)) setRecent(v.filter((x) => typeof x === 'string').slice(0, 3)); } catch {} }, []);
+  const [more, setMore] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+  useEscClose(more, () => setMore(false));
+  useEffect(() => {
+    if (!more) return;
+    const h = (e: MouseEvent) => { if (!moreRef.current?.contains(e.target as Node)) setMore(false); };
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [more]);
+  const pick = (id: string) => {
+    if (id) { const r = [id, ...recent.filter((x) => x !== id)].slice(0, 3); setRecent(r); try { localStorage.setItem(RECENT_TEAMS, JSON.stringify(r)); } catch {} }
+    setMore(false); setSheet(false); onPick(id);
+  };
+  const many = chips.length > MANY_TEAMS;
+  const recent2 = recent.filter((id) => id !== value && chips.some((t) => t.id === id)).slice(0, 2);
+  const shown = many ? chips.filter((t) => t.kind === 'hq' || t.mine || t.id === value || recent2.includes(t.id)) : chips;
+  const cur = chips.find((t) => t.id === value);
+  const chip = (t: TeamRow) => (
+    <ViewChip key={t.id} on={value === t.id} onClick={() => pick(value === t.id ? '' : t.id)} label={`팀 ${t.name}`}>
+      <span className="size-2 shrink-0 rounded-full" style={{ background: t.color ?? '#0F766E' }} aria-hidden />{t.name}
+      {many && t.id !== value && (t.mine ? <span className="text-[11px] text-ink-2">내 팀</span> : recent2.includes(t.id) ? <span className="text-[11px] text-ink-2">최근</span> : null)}
+    </ViewChip>
+  );
+  let prev = '';
+  const row = shown.flatMap((t) => {
+    const s = many ? '' : sec(t);
+    const head = s && s !== prev ? [<span key={`s-${t.id}`} className="ml-1 flex shrink-0 items-center gap-1.5"><span className="h-5 w-px bg-slate-300" aria-hidden /><span className="whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-ink-2" data-testid="team-dept-label">{s}</span></span>] : [];
+    prev = s;
+    return [...head, chip(t)];
+  });
+  return (
+    <>
+      <div className="hidden items-center gap-2 border-t border-line pt-2 sm:flex" data-testid="team-chips">
+        <span className="w-11 shrink-0 text-xs font-semibold text-ink-3">팀별</span>
+        <div ref={rowRef} className="chip-row scrollbar-none flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+          <ViewChip on={!value} onClick={() => pick('')} label="모든 팀">전체</ViewChip>
+          {row}
+        </div>
+        {many && (
+          <div ref={moreRef} className="relative shrink-0">
+            <button type="button" onClick={() => setMore((o) => !o)} aria-expanded={more} data-testid="team-more"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-dashed border-slate-300 bg-white px-3 py-1 font-medium text-ink-2 hover:border-slate-400">
+              모든 팀 보기<ChevronDown className={cx('size-3.5 transition-transform', more && 'rotate-180')} />
+            </button>
+            {more && <div className="absolute right-0 top-full z-40 mt-1.5 w-80 rounded-card border border-line bg-white p-2 shadow-pop"><TeamPickList chips={chips} sec={sec} value={value} onPick={pick} /></div>}
+          </div>
+        )}
+      </div>
+      <div className="flex items-center gap-2 border-t border-line pt-2 sm:hidden">
+        <button type="button" onClick={() => setSheet(true)} data-testid="team-picker" aria-label={`팀 고르기 — 지금 ${cur?.name ?? '전체'}`}
+          className={cx('inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border px-3 text-sm font-semibold', value ? 'border-brand-600 text-brand-700' : 'border-line text-ink-2')}>
+          {cur && <span className="size-2 shrink-0 rounded-full" style={{ background: cur.color ?? '#0F766E' }} aria-hidden />}
+          <span className="truncate">팀: {cur?.name ?? '전체'}</span><ChevronDown className="size-3.5 shrink-0" />
+        </button>
+      </div>
+      <Modal open={sheet} onClose={() => setSheet(false)} title="팀 고르기"><TeamPickList chips={chips} sec={sec} value={value} onPick={pick} /></Modal>
+    </>
+  );
+}
+/** 모든 팀 목록 — 부서별 제목(누를 수 없음) + 이름 찾기 */
+function TeamPickList({ chips, sec, value, onPick }: { chips: TeamRow[]; sec: (t: TeamRow) => string; value: string; onPick: (id: string) => void }) {
+  const [q, setQ] = useState('');
+  const k = q.trim().toLowerCase();
+  const list = k ? chips.filter((t) => t.name.toLowerCase().includes(k) || sec(t).toLowerCase().includes(k)) : chips;
+  let prev = '';
+  return (
+    <div data-testid="team-pick-list">
+      <input className={cx(inputCls, 'mb-2')} value={q} onChange={(e) => setQ(e.target.value)} placeholder="팀 이름 찾기" aria-label="팀 이름 찾기" />
+      <div className="max-h-[55vh] overflow-y-auto overscroll-contain sm:max-h-80">
+        {!k && <button type="button" onClick={() => onPick('')} aria-label="모든 팀" aria-pressed={!value} className={cx('flex w-full items-center gap-2 rounded-input px-2 py-2 text-left text-sm', !value ? 'bg-brand-50 font-semibold text-brand-700' : 'hover:bg-slate-50')}>전체 팀{!value && <Check className="ml-auto size-4" />}</button>}
+        {list.map((t) => {
+          const s = sec(t); const head = s && s !== prev ? s : ''; prev = s;
+          return (
+            <div key={t.id}>
+              {head && <div className="px-2 pb-1 pt-2.5 text-xs font-semibold text-ink-2" data-testid="team-pick-dept">{head}</div>}
+              <button type="button" onClick={() => onPick(t.id)} aria-label={`팀 ${t.name}`} aria-pressed={value === t.id}
+                className={cx('flex w-full items-center gap-2 rounded-input px-2 py-2 text-left text-sm', value === t.id ? 'bg-brand-50 font-semibold text-brand-700' : 'hover:bg-slate-50')}>
+                <span className="size-2 shrink-0 rounded-full" style={{ background: t.color ?? '#0F766E' }} aria-hidden /><span className="truncate">{t.name}</span>
+                {value === t.id && <Check className="ml-auto size-4 shrink-0" />}
+              </button>
+            </div>
+          );
+        })}
+        {!list.length && <p className="px-2 py-3 text-sm text-ink-3">찾는 팀이 없습니다</p>}
+      </div>
+    </div>
+  );
+}
 function ViewChip({ on, onClick, children, label, grid }: { on: boolean; onClick: () => void; children: React.ReactNode; label?: string; grid?: boolean }) {
   return (
     <button onClick={onClick} aria-pressed={on} aria-label={label}
@@ -1036,9 +1134,9 @@ function ViewChip({ on, onClick, children, label, grid }: { on: boolean; onClick
  * 담당자별은 본사 사람 전원을 업무 0건이어도 묶음으로 보여 준다(바로 그 사람에게 배정).
  * 직접 순서일 때는 손잡이로 끌어 순서를 바꾸고, 다른 묶음으로 끌면 그 묶음 값(담당자·요청자·마감·프로젝트)으로 바뀐다.
  */
-function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAcked, top, people, teamPicked, sortBy, onSort, onReorder }: {
+function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAcked, top, people, teamPicked, sortBy, onSort, onReorder, teams = [] }: {
   tasks: Task[]; group: GroupBy | 'month'; view: string; assigneeFilter: string | null; onPatch: (t: Task, b: any) => any; onAcked: () => void; top: React.ReactNode;
-  people: { id: string; name: string }[]; teamPicked?: boolean; sortBy: SortKey; onSort: (k: SortKey) => void; onReorder: (ids: string[]) => void;
+  people: { id: string; name: string }[]; teamPicked?: boolean; sortBy: SortKey; onSort: (k: SortKey) => void; onReorder: (ids: string[]) => void; teams?: TeamRow[];
 }) {
   const { user, dir } = useSession();
   const [folded, setFolded] = useState<Record<string, boolean>>({});
@@ -1062,7 +1160,7 @@ function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAc
   const tasks = (view === 'my' || byPerson) && collabTop.length ? given.filter((t) => !collabTop.includes(t)) : given;
   const today = todayStr();
   const nameOf = (id: string) => dir.users.find((u) => u.id === id)?.name ?? null;
-  type G = { key: string; label: string; head?: React.ReactNode; items: Task[]; add: { defaultAssignee?: string | null; defaultRequester?: string | null; defaultDue?: string | null; projectId?: string | null }; tone?: string; note?: string };
+  type G = { key: string; label: string; head?: React.ReactNode; items: Task[]; add: { defaultAssignee?: string | null; defaultRequester?: string | null; defaultDue?: string | null; projectId?: string | null }; tone?: string; note?: string; /** 팀별 묶기: 위 부서 이름(머리줄) */ dept?: string };
   let groups: G[] = [];
   if (group === 'assignee' || group === 'requester') {
     const isReq = group === 'requester';
@@ -1109,14 +1207,17 @@ function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAc
     }
     groups = [...m.values()].sort((a, b) => (a.key === 'none' ? 1 : b.key === 'none' ? -1 : a.label.localeCompare(b.label, 'ko')));
     if (!groups.length) groups = [{ key: 'none', label: '프로젝트 없음', items: [], add: {} }];
-  } else if (group === 'team') { // V14 8번 팀별 묶기
+  } else if (group === 'team') { // V14 8번 팀별 묶기 · 대표 12/24: 조직 순서대로, 부서는 작은 회색 머리줄(업무는 팀에만)
     const m = new Map<string, G>();
+    const byId = new Map(teams.map((x) => [x.id, x])), order = new Map(teams.map((x, i) => [x.id, i]));
     for (const t of tasks) {
       const k = t.team_id ?? 'none';
-      if (!m.has(k)) m.set(k, { key: k, label: t.team_name ?? '팀 없음', head: <span className="size-2.5 rounded-full" style={{ background: t.team_color ?? '#cbd5e1' }} />, items: [], add: {} });
+      const tr = t.team_id ? byId.get(t.team_id) : undefined;
+      if (!m.has(k)) m.set(k, { key: k, label: t.team_name ?? '팀 없음', head: <span className="size-2.5 rounded-full" style={{ background: t.team_color ?? '#cbd5e1' }} />, items: [], add: {}, dept: tr ? teamSection(tr, byId) : '' });
       m.get(k)!.items.push(t);
     }
-    groups = [...m.values()].sort((a, b) => (a.key === 'none' ? 1 : b.key === 'none' ? -1 : a.label.localeCompare(b.label, 'ko')));
+    const rank = (g: G) => (g.key === 'none' ? Infinity : order.get(g.key) ?? teams.length);
+    groups = [...m.values()].sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label, 'ko'));
     if (!groups.length) groups = [{ key: 'none', label: '팀 없음', items: [], add: {} }];
   } else if (group === 'status') {
     // V11 1번: 진행 전 → 진행 중 → 검토 요청 → 보류 (완료는 각 묶음 끝 "오늘 완료" 줄)
@@ -1192,8 +1293,10 @@ function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAc
           const who = x.label === '담당자 없음' ? '담당자 없이' : `${x.label}님에게`;
           const addRow = <InlineAddTask key={x.key} muted defaultAssignee={x.add.defaultAssignee} defaultRequester={x.add.defaultRequester} defaultDue={x.add.defaultDue} projectId={x.add.projectId}
             placeholder={group === 'assignee' ? `${who} 업무 추가` : group === 'requester' ? `${x.label} 요청으로 업무 추가` : x.label ? `${x.label}에 업무 추가` : '업무 추가'} />;
+          const deptHead = x.dept && x.dept !== groups[gi - 1]?.dept ? x.dept : '';
           return (
             <GroupDrop key={x.key} id={`group:${x.key}`} groupKey={x.key}>
+              {deptHead && <div className="mb-1 px-1 pt-1 text-xs font-semibold tracking-wide text-ink-2" data-testid="group-dept">{deptHead}</div>}
               {/* 348차(대표 11/03 02:39 휴대폰 캡처 '글자 깨짐·정렬'): 이름이 '이동\n재' 로 쪼개지고 안내문이 두 줄로 밀림 → 이름·건수·지연은 줄바꿈 없이, 안내문은 좁은 화면에서 아래 줄 */}
               {x.label && (
                 <button onClick={() => setFolded((f) => ({ ...f, [x.key]: !f[x.key] }))} aria-expanded={!isFolded}
@@ -1985,7 +2088,7 @@ function ExportTasks({ qs, onClose }: { qs: string; onClose: () => void }) {
   );
 }
 
-type TeamRow = { id: string; name: string; color?: string; kind?: string; parent_id?: string | null; parent_path?: string | null; parent_name?: string | null; path?: string; visible?: boolean; /** #193 묶음 부서(업무 팀 아님) */ group?: boolean;
+type TeamRow = { id: string; name: string; color?: string; kind?: string; parent_id?: string | null; parent_path?: string | null; parent_name?: string | null; path?: string; visible?: boolean; /** #193 묶음 부서(업무 팀 아님) */ group?: boolean; mine?: boolean;
   members?: { id: string; lead: boolean; primary?: boolean }[] };
 type DirUser = Dir['users'][number];
 /** #218 업무 화면 사람 명단(사람 칩·빈 담당자 묶음).
