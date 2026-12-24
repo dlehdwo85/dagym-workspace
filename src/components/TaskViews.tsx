@@ -369,7 +369,8 @@ export function TaskViews({ fixed, title, defaultMode = 'list', extraActions }: 
   const people = peopleOpen ? peopleAll : peopleAll.filter((u, i) => i < roster.show || u.id === filters.assigneeId);
   const peopleMore = roster.all.length - people.length;
   const views: [string, string][] = [['', '전체'], ['my', '내 업무'], ['requested', '내가 요청한 업무'], ['overdue', '지연'], ['week', '이번 주'], ['review', '검토 대기'], ['extend', '연장 요청'], ['done', '완료']];
-  const teamChips = (teamList.data?.teams ?? []).filter((t) => t.visible !== false); // 대표 10/20 4): 팀별 보기 칩 — 볼 수 있는 팀만
+  // 대표 10/20 4): 팀별 보기 칩 — 볼 수 있는 팀만 · 대표 12/24 '부서는 구분만 지을 뿐 업무를 내리는 공간이 아님': '부서는 묶음만'(#193)을 켠 회사는 묶음 부서 칩을 뺌(업무 등록·팀 옮기기와 같은 기준)
+  const teamChips = (teamList.data?.teams ?? []).filter((t) => t.visible !== false && !t.group);
   // #265: 켜진 팀 칩이 가로 줄 밖(휴대폰 390 등)이면 그 칩이 보이게 줄만 옆으로 민다(화면은 위아래로 안 움직임)
   const teamRowRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1984,7 +1985,7 @@ function ExportTasks({ qs, onClose }: { qs: string; onClose: () => void }) {
   );
 }
 
-type TeamRow = { id: string; name: string; color?: string; kind?: string; parent_id?: string | null; parent_path?: string | null; parent_name?: string | null; path?: string; visible?: boolean;
+type TeamRow = { id: string; name: string; color?: string; kind?: string; parent_id?: string | null; parent_path?: string | null; parent_name?: string | null; path?: string; visible?: boolean; /** #193 묶음 부서(업무 팀 아님) */ group?: boolean;
   members?: { id: string; lead: boolean; primary?: boolean }[] };
 type DirUser = Dir['users'][number];
 /** #218 업무 화면 사람 명단(사람 칩·빈 담당자 묶음).
