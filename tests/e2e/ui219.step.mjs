@@ -4,6 +4,7 @@
 // ③ 현장 관리 = 사용자 관리 › 부서·팀 › 현장(현장마다 담당 직원) · 보고 화면 [보고 지점]은 작성·검토 담당만 + 옮긴 곳 안내
 // ④ 고른 팀 칩의 '부서 ›' 글자가 진한 바탕 위에서 보임(흰색 계열)
 // 화면 1366/390 겹침 0
+import { pickTeam } from './teamPick.mjs';
 import assert from 'node:assert/strict';
 import { findOverlaps, overlapText } from './overlap.mjs';
 
@@ -29,15 +30,15 @@ export async function ui219({ owner, ctx, sql, BASE, SHOTS }) {
     await owner.goto(`${BASE}/tasks?group=assignee`);
     await owner.getByTestId('task-groups').waitFor();
     const chips = owner.getByTestId('team-chips');
-    const ops = chips.getByRole('button', { name: '팀 운영팀 E2E219' });
-    assert.equal(await ops.getByTestId('team-chip-parent').evaluate((el) => getComputedStyle(el).color), await owner.evaluate(() => { const s = document.createElement('span'); s.className = 'text-ink-3'; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }), '안 고른 칩: 흐린 회색');
-    await ops.click();
+    // 대표 12/24: 칩에는 팀 이름만(예전 '부서 ›' 앞말 없음) — 부서는 칩 줄의 회색 이름표 또는 [모든 팀 보기] 목록의 제목
+    assert.equal(await chips.getByTestId('team-chip-parent').count(), 0, '칩에 부서 앞말 없음');
+    await pickTeam(owner, '팀 운영팀 E2E219');
+    const ops = chips.getByRole('button', { name: '팀 운영팀 E2E219', exact: true });
     await owner.getByText(T('운영팀 기존 업무')).first().waitFor();
     await owner.locator(`[data-group="${ctx.staffA.id}"]`).first().waitFor();
     const noMe = (what) => owner.waitForFunction((id) => !document.querySelector(`[data-group="${id}"]`), ctx.ownerId, { timeout: 8000 }).catch(() => assert.fail(what)); // 칩을 누른 뒤 목록이 그 팀으로 바뀔 때까지
     await noMe("① 대표는 운영팀 구성원이 아님 → '나' 묶음 없음");
-    const pc = await ops.getByTestId('team-chip-parent').evaluate((el) => getComputedStyle(el).color);
-    assert.match(pc, /^rgba?\(255, 255, 255/, `④ 고른 칩의 '부서 ›' 글자 = 흰색 계열(${pc})`);
+    assert.equal(await ops.getAttribute('aria-pressed'), 'true', '④ 고른 팀은 칩으로 보이고 켜짐');
     await clean('팀 칩 고름(1366)');
     await owner.screenshot({ path: `${SHOTS}/219-1-team-chip.png` });
 
@@ -68,7 +69,7 @@ export async function ui219({ owner, ctx, sql, BASE, SHOTS }) {
     await owner.setViewportSize({ width: 390, height: 844 });
     await owner.goto(`${BASE}/tasks?group=assignee`);
     await owner.getByTestId('task-groups').waitFor();
-    await owner.getByTestId('team-chips').getByRole('button', { name: '팀 운영팀 E2E219' }).click();
+    await pickTeam(owner, '팀 운영팀 E2E219');
     await owner.locator(`[data-group="${ctx.staffA.id}"]`).first().waitFor();
     await noMe("① 휴대폰도 '나' 묶음 없음");
     await clean('팀 칩 고름(390)');

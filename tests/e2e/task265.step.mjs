@@ -2,6 +2,7 @@
 //  - 주 소속이 첫 팀이 아니어도 주 소속 · 팀이 없으면 전체 · 거르기 달린 주소(?view=my 등)는 그대로
 //  - [전체]를 직접 누르면 새로 고침·업무 열고 닫기에도 전체 유지(주소 teams=all), 메뉴로 다시 들어오면 주 소속 팀
 //  - 휴대폰 390 폭에서도 켜진 칩이 가로 줄 안에 보임
+import { pickTeam } from './teamPick.mjs';
 import assert from 'node:assert/strict';
 import { Client } from '../helpers.mjs';
 
@@ -31,13 +32,13 @@ export async function task265({ browser, ctx, sql, BASE, SHOTS, login }) {
     const c = await browser.newContext({ viewport: { width, height: 900 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', ...(width < 640 ? { isMobile: true, hasTouch: true } : {}) });
     ctxs.push(c); return login(c, email, pass, { allFirst: false });
   };
-  const pressed = (pg, name) => pg.getByTestId('team-chips').getByRole('button', { name }).getAttribute('aria-pressed');
+  const pressed = (pg, name) => pg.getByTestId('team-chips').getByRole('button', { name, exact: true }).getAttribute('aria-pressed');
   try {
     const s = await open('t265a@dagym.test', 't265a-pass-1234');
     // 1) 거르기 없이 들어오면 주 소속(나팀) — 가팀 업무는 안 보임
     await s.goto(`${BASE}/tasks`);
     await s.getByText('E2E265 나팀 업무').first().waitFor();
-    await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 나팀', pressed: true }).waitFor(); // 팀 목록을 받은 뒤 확정
+    await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 나팀', exact: true, pressed: true }).waitFor(); // 팀 목록을 받은 뒤 확정
     assert.equal(await pressed(s, '팀 E2E265 나팀'), 'true', '주 소속 팀 칩이 켜짐');
     assert.equal(await pressed(s, '모든 팀'), 'false');
     // 칩이 켜진 직후엔 팀으로 거른 목록을 아직 받는 중일 수 있음(느린 기계) — 다시 받은 목록에서 빠질 때까지 기다린 뒤 확인
@@ -45,7 +46,7 @@ export async function task265({ browser, ctx, sql, BASE, SHOTS, login }) {
     assert.equal(await s.getByText('E2E265 가팀 업무').count(), 0, '다른 팀 업무는 안 보임');
     assert.match(new URL(s.url()).search, new RegExp(`teamId=${NA}`));
     // 2) [전체]를 누르면 주소에 남아 새로 고침·업무 열고 닫기에도 전체
-    await s.getByTestId('team-chips').getByRole('button', { name: '모든 팀' }).click();
+    await pickTeam(s, '모든 팀');
     await s.getByText('E2E265 가팀 업무').first().waitFor();
     assert.match(new URL(s.url()).search, /teams=all/);
     assert.doesNotMatch(new URL(s.url()).search, /teamId=/);
@@ -60,17 +61,17 @@ export async function task265({ browser, ctx, sql, BASE, SHOTS, login }) {
     assert.match(new URL(s.url()).search, /teams=all/, '업무를 열고 닫아도 전체');
     assert.equal(await pressed(s, '모든 팀'), 'true');
     // 켜진 팀 칩을 다시 눌러 끄면 전체(주 소속으로 되돌아가지 않음)
-    await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 가팀' }).click();
-    await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 가팀', pressed: true }).waitFor();
+    await pickTeam(s, '팀 E2E265 가팀');
+    await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 가팀', exact: true, pressed: true }).waitFor();
     await s.getByText('E2E265 나팀 업무').first().waitFor({ state: 'detached' });
-    await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 가팀' }).click();
-    await s.getByTestId('team-chips').getByRole('button', { name: '모든 팀', pressed: true }).waitFor();
+    await pickTeam(s, '팀 E2E265 가팀');
+    await s.getByTestId('team-chips').getByRole('button', { name: '모든 팀', exact: true, pressed: true }).waitFor();
     await s.getByText('E2E265 나팀 업무').first().waitFor();
     assert.equal(await pressed(s, '모든 팀'), 'true');
     // 3) 메뉴로 다시 들어오면(거르기 없는 주소) 다시 주 소속
     await s.goto(`${BASE}/tasks`);
     await s.getByText('E2E265 나팀 업무').first().waitFor();
-    await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 나팀', pressed: true }).waitFor(); // 팀 목록을 받은 뒤 확정
+    await s.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 나팀', exact: true, pressed: true }).waitFor(); // 팀 목록을 받은 뒤 확정
     assert.equal(await pressed(s, '팀 E2E265 나팀'), 'true', '다시 들어오면 주 소속');
     // 4) 거르기 달린 주소는 그대로(팀을 붙이지 않음)
     await s.goto(`${BASE}/tasks?view=my`);
@@ -93,15 +94,16 @@ export async function task265({ browser, ctx, sql, BASE, SHOTS, login }) {
     const m = await open('t265a@dagym.test', 't265a-pass-1234', 390);
     await m.goto(`${BASE}/tasks`);
     await m.getByText('E2E265 나팀 업무').first().waitFor();
-    const chip = m.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 하팀' });
-    await m.getByTestId('team-chips').getByRole('button', { name: '팀 E2E265 하팀', pressed: true }).waitFor(); // 팀 목록을 받은 뒤 확정(1번과 같이)
-    assert.equal(await chip.getAttribute('aria-pressed'), 'true');
-    await m.waitForFunction(() => {
-      const row = document.querySelector('[data-testid="team-chips"] .chip-row'), el = row?.querySelector('button[aria-pressed="true"]');
-      if (!row || !el) return false;
-      const a = row.getBoundingClientRect(), b = el.getBoundingClientRect();
-      return b.left >= a.left - 1 && b.right <= a.right + 1;
-    }, null, { timeout: 5000 });
+    // 대표 12/24: 휴대폰은 칩 줄 대신 [팀: ○○ ▾] 하나 — 켜진 팀 이름이 단추에 보임
+    await m.waitForFunction(() => /E2E265 하팀/.test(document.querySelector('[data-testid="team-picker"]')?.textContent ?? ''), null, { timeout: 8000 });
+    assert.equal(await m.getByTestId('team-chips').isVisible(), false, '휴대폰은 칩 줄 숨김');
+    await m.getByTestId('team-picker').click();
+    const list = m.getByTestId('team-pick-list');
+    assert.equal(await list.getByRole('button', { name: '팀 E2E265 하팀', exact: true }).getAttribute('aria-pressed'), 'true', '목록에서 켜진 팀 표시');
+    await list.getByRole('button', { name: '모든 팀', exact: true }).click();
+    await list.waitFor({ state: 'detached' });
+    await m.getByText('E2E265 가팀 업무').first().waitFor();
+    assert.match(await m.getByTestId('team-picker').innerText(), /팀: 전체/);
     await m.screenshot({ path: `${SHOTS}/265-primary-team-390.png` });
   } finally {
     for (const c of ctxs) await c.close().catch(() => {});

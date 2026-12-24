@@ -3,6 +3,7 @@
 // ② 본사 사람 화면 [전체] = 본사 사람 + 팀장들(펼치면 나머지)
 // ④ 선택 → '부서 옮기기…' 로 남의 업무도 부서만 옮김(알림 없음·이력) → 되돌리기
 // 화면 1366/390 겹침 0
+import { pickTeam } from './teamPick.mjs';
 import assert from 'node:assert/strict';
 import { findOverlaps, overlapText } from './overlap.mjs';
 
@@ -38,7 +39,7 @@ export async function team218({ owner, ctx, sql, BASE, SHOTS }) {
     if (org.users.length > all.length) await owner.getByTestId('people-more').waitFor();
     // ① 팀 칩 → 그 팀에 직접 속한 사람(#220) · '아래 팀 포함'을 켜면 하위 팀 사람까지, 장 먼저(부서장 → 하위 팀장 → 이름순)
     const chips = owner.getByTestId('team-chips');
-    await chips.getByRole('button', { name: '팀 운영부 E2E218' }).click();
+    await pickTeam(owner, '팀 운영부 E2E218');
     await owner.waitForFunction(() => [...document.querySelectorAll('[data-testid="people-chips"] button[aria-label$=" 업무"]')].length === 1);
     assert.deepEqual(await names(), ['최매니저'], '#220 부서 칩 기본 = 직접 속한 사람만');
     await owner.getByTestId('roster-sub').getByRole('checkbox').check();
@@ -80,7 +81,7 @@ export async function team218({ owner, ctx, sql, BASE, SHOTS }) {
     await owner.setViewportSize({ width: 390, height: 844 });
     await owner.goto(`${BASE}/tasks?group=none&q=${encodeURIComponent('E2E218 본부장')}`);
     await owner.getByText('E2E218 본부장 업무 2').first().waitFor();
-    await owner.getByTestId('team-chips').getByRole('button', { name: '팀 운영부 E2E218' }).click();
+    await pickTeam(owner, '팀 운영부 E2E218');
     await owner.waitForFunction(() => [...document.querySelectorAll('[data-testid="people-chips"] button[aria-label$=" 업무"]')].length === 1);
     await owner.getByTestId('roster-sub').getByRole('checkbox').check();
     await owner.waitForFunction(() => [...document.querySelectorAll('[data-testid="people-chips"] button[aria-label$=" 업무"]')].length === 3);

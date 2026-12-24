@@ -3,6 +3,7 @@
 // ② 담당자 고르기(맨 위 추가 줄 · 행 담당 칩) · 함께 맡을 사람 칸 · 휴대폰 등록 창 = 고른 팀 사람 + [다른 팀 사람 보기]로 전원
 // ③ 함께 맡을 사람 칩: 이름을 자르지 않음(직함·현장 글자는 칩에서 뺌)
 // 화면 1366/390 겹침 0
+import { pickTeam } from './teamPick.mjs';
 import assert from 'node:assert/strict';
 import { findOverlaps, overlapText } from './overlap.mjs';
 
@@ -37,7 +38,7 @@ export async function ui220({ owner, ctx, sql, BASE, SHOTS }) {
     const chips = owner.getByTestId('team-chips');
 
     // ── ① 본사 칩 = 본사에 직접 속한 사람(대표·최매니저·이직원) — 운영팀 박직원은 없음
-    await chips.getByRole('button', { name: '팀 본사 E2E220' }).click();
+    await pickTeam(owner, '팀 본사 E2E220');
     await owner.getByText(T('본사 공동 업무')).first().waitFor();
     await waitChips(3);
     assert.deepEqual(await chipNames(), [ownerName, '이직원', '최매니저'], '본사 칩 = 직접 속한 사람(장 먼저)');
@@ -118,7 +119,7 @@ export async function ui220({ owner, ctx, sql, BASE, SHOTS }) {
     await owner.setViewportSize({ width: 390, height: 844 });
     await owner.goto(`${BASE}/tasks?group=assignee`);
     await owner.getByTestId('task-groups').waitFor();
-    await owner.getByTestId('team-chips').getByRole('button', { name: '팀 본사 E2E220' }).click();
+    await pickTeam(owner, '팀 본사 E2E220');
     await waitChips(3);
     await clean('본사 칩(390)');
     await owner.screenshot({ path: `${SHOTS}/220-4-hq-chip-390.png` });
