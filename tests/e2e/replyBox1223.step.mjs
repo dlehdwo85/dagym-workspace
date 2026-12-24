@@ -23,5 +23,9 @@ export async function replyBox1223({ staff, ctx, BASE }) {
   await th.getByTestId('reply-form').getByRole('button', { name: '등록' }).click();
   await th.getByText('퇴근하고 있었습니다', { exact: false }).first().waitFor();
   await form.waitFor({ state: 'visible' });
+  // 대표 12/24: 답글은 처음부터 펼쳐져 보임('답글 n개 보기'를 누르지 않아도)
+  await staff.reload();
+  await staff.getByTestId('comment-thread').first().getByText('퇴근하고 있었습니다', { exact: false }).first().waitFor({ timeout: 10000 });
+  assert.equal(await staff.getByTestId('show-replies').count(), 0, '답글 접힘 단추 없음');
   await ctx.owner.ok('PATCH', `/api/tasks/${t.id}`, { status: 'done', version: (await ctx.owner.ok('GET', `/api/tasks/${t.id}`)).task.version }).catch(() => {});
 }

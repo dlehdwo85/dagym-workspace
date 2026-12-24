@@ -1394,9 +1394,10 @@ function CommentForm({ id, mobile, meId, users, reload, setCprog }: { id: string
   return mobile && typeof document !== 'undefined' ? createPortal(commentFormEl, document.body) : commentFormEl;
 }
 
-/** V13 8번 댓글 한 묶음: 원 댓글 + 답글(접힘 "답글 n개 보기") + 답글 입력 */
+/** V13 8번 댓글 한 묶음: 원 댓글 + 답글(12/24부터 처음부터 펼침) + 답글 입력 */
 function CommentThread({ c, replies, taskId, meId, mentionable, onChange }: { c: any; replies: any[]; taskId: string; meId: string; mentionable: { id: string; name: string }[]; onChange: () => void }) {
-  const [open, setOpen] = useState(() => typeof window !== 'undefined' && replies.some((r) => location.hash === `#c-${r.id}`));
+  // 대표 12/24 '대댓글은 기본적으로 가려져 있던데 가려져 있지 않게': 답글은 처음부터 펼쳐 둠(전에는 '답글 n개 보기'를 눌러야 보였다)
+  const [open, setOpen] = useState(true);
   const [reply, setReply] = useState<string | null>(null);
   const [rPicked, setRPicked] = useState<{ id: string; name: string }[]>([]);
   const replyRef = useRef<HTMLTextAreaElement | null>(null);
