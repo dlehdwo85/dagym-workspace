@@ -3,7 +3,7 @@ import { db } from './db';
 import { notify, type NotifyInput } from './notifications';
 import type { Sql } from './db';
 import { dispatchPending } from './push';
-import { spawnNextRecurrence } from './tasks';
+import { RECUR_BASE_SQL, spawnNextRecurrence } from './tasks';
 import { nextDate, occurrences } from './recurrence';
 import { addDays, todaySeoul } from './time';
 import { STATUS_LABEL, type TaskStatus } from './types';
@@ -194,11 +194,12 @@ async function dueNotifications() {
 async function recurringTasks() {
   const sql = db();
   const today = todaySeoul();
-  const rows = await sql<{ id: string; recurrence_rule: string; due_date: string }[]>`
-    select id, recurrence_rule, due_date from tasks where recurrence_rule is not null and not recurrence_stopped and deleted_at is null and due_date is not null`;
+  // 대표 12/24: 연장한 회차도 원래 마감 기준으로 다음 회차(spawnNextRecurrence 와 같은 기준)
+  const rows = await sql<{ id: string; recurrence_rule: string; base: string }[]>`
+    select t.id, t.recurrence_rule, ${RECUR_BASE_SQL(sql, 't')} as base from tasks t where t.recurrence_rule is not null and not t.recurrence_stopped and t.deleted_at is null and t.due_date is not null`;
   let spawned = 0;
   for (const r of rows) {
-    const next = nextDate(r.recurrence_rule, r.due_date, r.due_date);
+    const next = nextDate(r.recurrence_rule, r.base, r.base);
     if (!next || next > addDays(today, RECUR_LEAD_DAYS)) continue;
     const id = await sql.begin((tx) => spawnNextRecurrence(tx, r.id, null));
     if (id) spawned++;

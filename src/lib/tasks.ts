@@ -1321,22 +1321,33 @@ async function collabIds(sql: Sql, id: string) {
   return (await sql<{ user_id: string }[]>`select user_id from task_collaborators where task_id = ${id}`).map((r) => r.user_id);
 }
 
+/** 반복 주기의 기준 날짜: 이 회차의 원래 마감 — 연장(바로 적용·승인)한 적이 있으면 첫 연장 직전 마감, 없으면 지금 마감. 정기 실행과 같은 식(RECUR_BASE_SQL) */
+export const RECUR_BASE_SQL = (sql: Sql, alias: string) => sql.unsafe(`coalesce((select to_char(x.from_date, 'YYYY-MM-DD') from task_due_extensions x
+  where x.task_id = ${alias}.id and x.status in ('applied', 'approved') and x.from_date is not null order by x.created_at asc, x.id asc limit 1), to_char(${alias}.due_date, 'YYYY-MM-DD'))`);
+export async function recurrenceBase(sql: Sql, taskId: string): Promise<string> {
+  const [r] = await sql<{ base: string }[]>`select ${RECUR_BASE_SQL(sql, 't')} as base from tasks t where t.id = ${taskId}`;
+  return r.base;
+}
+
 /** 반복 업무의 다음 회차 생성 (완료 시 또는 스케줄러). 같은 회차는 한 번만 만든다. */
 export async function spawnNextRecurrence(sql: Sql, taskId: string, actorId: string | null): Promise<string | null> {
   const [t] = await sql`select *, to_char(due_time,'HH24:MI') as due_time_s from tasks where id = ${taskId} for update`;
   if (!t || !t.recurrence_rule || t.recurrence_stopped || t.deleted_at || !t.due_date) return null;
   const root = t.recurrence_source_id ?? t.id;
-  const next = nextDate(t.recurrence_rule, t.due_date, t.due_date);
+  // 대표 12/24 '마감 연장해도 반복 주기가 밀리지 않게': 이 회차를 연장했으면 연장 전 원래 마감(첫 연장 기록의 from_date)을 기준으로 다음 회차 — 연장은 그 회차만
+  const base = await recurrenceBase(sql, taskId);
+  const next = nextDate(t.recurrence_rule, base, base);
   if (!next) {
     await sql`update tasks set recurrence_stopped = true where id = ${taskId}`;
     return null;
   }
-  const exists = await sql`select id from tasks where (recurrence_source_id = ${root} or id = ${root}) and due_date = ${next} and deleted_at is null`;
+  // 같은 회차 확인도 각 회차의 원래 마감 기준(연장해 날짜가 겹친 회차·자기 자신을 다음 회차로 잘못 보지 않게)
+  const exists = await sql`select t.id from tasks t where (t.recurrence_source_id = ${root} or t.id = ${root}) and t.deleted_at is null and ${RECUR_BASE_SQL(sql, 't')} = ${next}`;
   if (exists.length) {
     await sql`update tasks set recurrence_stopped = true where id = ${taskId}`;
     return null;
   }
-  const offset = t.start_date ? Math.round((Date.parse(t.due_date) - Date.parse(t.start_date)) / 86400000) : null;
+  const offset = t.start_date ? Math.max(0, Math.round((Date.parse(base) - Date.parse(t.start_date)) / 86400000)) : null;
   const [n] = await sql<{ id: string }[]>`
     insert into tasks (project_id, parent_id, org_unit_id, brand_id, title, description, status, priority, assignee_id,
       start_date, due_date, due_time, tags, approval_required, recurrence_rule, recurrence_source_id, created_by, sort_order, complete_rule, team_id, space, cal_minutes,

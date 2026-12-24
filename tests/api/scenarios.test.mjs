@@ -214,6 +214,24 @@ describe('④ 반복 업무·반복 일정 생성·수정·취소', () => {
     const r3 = await ctx.staffA.client.ok('PATCH', `/api/tasks/${r2.spawned}`, { status: 'done' }); // V12: 진행 상태는 담당자만
     assert.equal(r3.spawned, null);
   });
+  test('반복 업무: 마감을 연장한 회차를 완료해도 다음 회차는 원래 주기 날짜 (대표 12/24)', async () => {
+    const due = addDays(today, 1);
+    const id = (await ctx.managerA.client.ok('POST', '/api/tasks', { title: '주간 보고 정리', orgUnitId: ctx.siteA, assigneeId: ctx.staffA.id, dueDate: due, recurrenceRule: 'FREQ=WEEKLY', approvalRequired: false })).id;
+    await ctx.managerA.client.ok('POST', `/api/tasks/${id}/extend`, { toDate: addDays(due, 3), reason: '자료 늦게 옴' });
+    await ctx.managerA.client.ok('POST', `/api/tasks/${id}/extend`, { toDate: addDays(due, 5), reason: '한 번 더' });
+    assert.equal((await ctx.staffA.client.ok('GET', `/api/tasks/${id}`)).task.due_date, addDays(due, 5), '이 회차는 연장한 날짜');
+    const r = await ctx.staffA.client.ok('PATCH', `/api/tasks/${id}`, { status: 'done' });
+    assert.ok(r.spawned);
+    assert.equal((await ctx.staffA.client.ok('GET', `/api/tasks/${r.spawned}`)).task.due_date, addDays(due, 7), '다음 회차는 원래 주기(연장 전 마감 + 7일)');
+    // 검수 RECUR-1: 다음 회차 날짜(+7일)·그 너머(+14일)까지 연장해도 반복이 끊기지 않음
+    for (const ext of [7, 14]) {
+      const id2 = (await ctx.managerA.client.ok('POST', '/api/tasks', { title: `주간 보고 정리 ${ext}`, orgUnitId: ctx.siteA, assigneeId: ctx.staffA.id, dueDate: due, recurrenceRule: 'FREQ=WEEKLY', approvalRequired: false })).id;
+      await ctx.managerA.client.ok('POST', `/api/tasks/${id2}/extend`, { toDate: addDays(due, ext), reason: '길게 연장' });
+      const r2 = await ctx.staffA.client.ok('PATCH', `/api/tasks/${id2}`, { status: 'done' });
+      assert.ok(r2.spawned, `${ext}일 연장해도 다음 회차 생성`);
+      assert.equal((await ctx.staffA.client.ok('GET', `/api/tasks/${r2.spawned}`)).task.due_date, addDays(due, 7));
+    }
+  });
   test('반복 업무: 서버 스케줄러가 기한 7일 전 다음 회차를 미리 만든다', async () => {
     const id = (await ctx.managerA.client.ok('POST', '/api/tasks', { title: '일일 마감 정산', orgUnitId: ctx.siteA, assigneeId: ctx.staffA.id, dueDate: today, recurrenceRule: 'FREQ=DAILY' })).id;
     await tick();
