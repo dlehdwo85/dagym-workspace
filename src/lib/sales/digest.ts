@@ -15,6 +15,7 @@ import { tenantOf, type SessionUser } from '../types';
 import { CLOSED_STATUS, initialClassification, isAwardResult, matchFit, onbidSale, partnerNeed, zonedKst } from './collectors/procurement';
 import { vendorDateOk } from './collectors/vendorRules';
 import { BID_COLLECTORS } from './collectors';
+import { briefKind, briefSay, condOf, condShort } from './bidTerms';
 import { listBizCats, matchBiz, type BizCat } from './bizCats';
 import { regionLimit, sidoIn, type RegionLimit } from './region';
 import { digestMail } from './digestMail';
@@ -88,11 +89,18 @@ function when(v: unknown): { d: string; t: string | null } | null {
 const fmtWhen = (w: ReturnType<typeof when>) => (w ? (w.t ? `${w.d} ${w.t}` : w.d) : null);
 export type DigestSection = 'now' | 'review' | 'soon' | 'change' | 'result' | 'ref';
 export type DigestItem = { id: string; title: string; issuer: string | null; region: string | null; source: string; url: string; kind: string; fit: string | null; keywords: string[]; estimated: number | null; deadline: string | null; dday: number | null; participation: string | null; opening: string | null; attachments: number; why: string; seenAt?: string | null; late?: boolean; /** 185차: 예전 규칙으로 빠졌다가 다시 판정으로 찾은 공고 */ refound?: boolean; posted?: string | null;
-  /** #510 21라인 칸 */ section: DigestSection; noticeNo: string | null; badges: string[]; biz: { name: string; color: string }[]; tags: string[]; amount: string | null; deadlineAt: string | null; participationAt: string | null; openingAt: string | null; briefingAt: string | null; /** 239차(#744): 현장설명 필수·임의·공고문 참조 · 장소 */ briefingKind?: string | null; briefingPlace?: string | null; /** 252차 #786 참가자격 한 줄(공고문 절) */ elig?: string | null; bidSystem: string | null;
+  /** #510 21라인 칸 */ section: DigestSection; noticeNo: string | null; badges: string[]; biz: { name: string; color: string }[]; tags: string[]; amount: string | null; deadlineAt: string | null; participationAt: string | null; openingAt: string | null; briefingAt: string | null; /** 239차(#744): 현장설명 필수·임의·공고문 참조 · 장소 */ briefingKind?: string | null; /** 12/25 입찰조건 한 줄(현장설명회 없음·확인 못함 포함) */ cond?: string | null; briefingPlace?: string | null; /** 252차 #786 참가자격 한 줄(공고문 절) */ elig?: string | null; bidSystem: string | null;
   /** #543 바로 가는 상세 주소가 없는 원천 — [원문] 대신 '○○에서 번호 검색' */ search?: SearchHint | null;
   /** 결과 줄: '낙찰 ○○ · 1.2억' / '유찰' */ result?: string | null;
   /** 259차: 마감이 API 입찰 마감이 아님 — 'agreement' 공동수급협정 마감(임시) · 'doc' 공고문에서 읽은 제출 마감 */ deadlineSrc?: 'agreement' | 'doc' | null;
   /** 215차(#530 로컬 10/24 ③④⑨): 금액 칸 나눔(기초금액·추정가격·배정예산) · 참가 제한 지역과 본사 기준 참가 가능 · 이 회사 진행(상태·담당) */ amounts?: string[]; limit?: RegionLimit | null; progress?: string | null };
+/** 대표 12/25: '현장설명회 없음 · 제한경쟁 · 적격심사 · 계약 2년 · 인원 7명 · 입찰보증금 5%' — 일시가 일정 줄에 이미 있으면 필수 여부가 안 적힌 것만 덧붙임. 아파트 공고(K-apt·KG2B)만 '확인 못함'을 말함 */
+function condLine(r: any, st: string, dated: boolean): string | null {
+  if (/vendor_recruit|onbid|prespec/.test(st)) return null;
+  const b = briefSay(r); const apt = /^(?:kapt|kg2b)/.test(st);
+  const brief = b.state === 'none' ? '현장설명회 없음' : dated ? (b.state === 'open' ? '현장설명회 참석 필수 여부 확인 필요' : null) : b.state === 'must' || b.state === 'optional' ? `현장설명회 ${b.text}` : !apt ? null : b.state === 'unknown' ? `현장설명회 ${b.text}` : b.state === 'unsaid' ? '현장설명회 공고문에 안 적힘' : `현장설명회 ${b.text}`;
+  return [brief, condShort(condOf(r))].filter(Boolean).join(' · ') || null;
+}
 /** 215차(#530 ①②): 메일 머리 — 받은 기간·맞춤 조건 상자 */
 export type DigestCond = { biz: string[]; keywords: number; excludes: number; regions: string[]; issuers: number; itemCodes: number; amountMin: number | null; amountMax: number | null; hq: string | null };
 /** #476 a: 지난 메일(그 전날까지의 마지막 다이제스트) 이후 처음 본 공고 — 그날 메일 뒤에 들어온 공고가 다음 날 메일에서 빠지지 않게. 3일 넘게 비었거나 처음이면 그날 0시(KST)부터 */
@@ -307,11 +315,11 @@ export async function buildDigest(tenant: string, day = kstDay()) {
     else section = (cls.get(c.id) ?? (!base ? (TJ && jset ? TJ.tenantJudgeRow(r, jset)?.classification ?? '검토' : '검토') : partner ? '검토' : r.classification ?? initialClassification({ ...r, fit_business: c.fit }))) === '즉시 검토' ? 'now' : 'review'; // #752 면허 업체 협력 필요는 검토(회사가 바꾼 분류는 그대로) · 다른 회사는 회사가 '즉시 검토'로 바꾼 것만 ★
     const dl = when(r.deadline_at); const dd = dl ? Math.round((Date.parse(dl.d) - Date.parse(day)) / 864e5) : null; const dday = c.kind === 'cancel' || (dd != null && dd < 0) ? null : dd; // 결과 줄은 마감이 지났음 — D-day 없음 · 로컬 10/25 10:55 취소 공고는 'D-n · 준비 시작' 없이 마감일만
     const state = String(r.notice_state ?? '');
-    const method = `${r.contract_method ?? ''} ${r.award_method ?? ''}`; const briefing = fmtWhen(when(r.site_briefing_at ?? r.briefing_at ?? r.explanation_at ?? r.field_briefing_at ?? r.site_visit_at ?? r.kg2b_briefing_at ?? r.doc_briefing_at));
+    const method = `${r.contract_method ?? ''} ${r.award_method ?? ''}`; const briefing = briefKind(r) === '없음' ? null : fmtWhen(when(r.site_briefing_at ?? r.briefing_at ?? r.explanation_at ?? r.field_briefing_at ?? r.site_visit_at ?? r.kg2b_briefing_at ?? r.doc_briefing_at));
     // #530 ⑦(로컬 10/24): 21라인 범례처럼 공고 유형 배지 — 정정·취소·재공고·재게시·긴급 + 수의계약·견적·현장설명 · 결과는 낙찰/유찰
     const badges = c.kind === 'result' ? [/유찰/.test(String(r.current_status ?? '')) && !String(r.winner_name ?? '').trim() ? '유찰' : '낙찰', ...(c.filled ? ['보완'] : [])]
       : [c.kind === 'cancel' ? '취소' : c.kind === 'amend' || /정정|변경/.test(state) ? '정정' : null, c.kind === 'rebid' || /재공고/.test(state) ? '재공고' : reposted.has(c.id) ? '재게시' : null, c.kind === 'urgent' || /긴급/.test(state) ? '긴급' : null,
-        lateFound(r) ? '늦게 찾음' : null, /수의/.test(method) ? '수의계약' : null, /견적/.test(`${method} ${r.title ?? ''}`) ? '견적' : null, briefing && briefing.slice(0, 10) >= day && c.kind !== 'cancel' ? (r.site_briefing_kind === '필수' ? '현장설명 필수' : '현장설명') : null, c.kind !== 'cancel' ? partner : null].filter((x): x is string => !!x); // 현장설명 배지는 아직 안 지난 것만 · #752
+        lateFound(r) ? '늦게 찾음' : null, /수의/.test(method) ? '수의계약' : null, /견적/.test(`${method} ${r.title ?? ''}`) ? '견적' : null, briefing && briefing.slice(0, 10) >= day && c.kind !== 'cancel' ? (briefKind(r) === '필수' ? '현장설명 필수' : '현장설명') : null, c.kind !== 'cancel' ? partner : null].filter((x): x is string => !!x); // 현장설명 배지는 아직 안 지난 것만 · #752
     const amounts = amountsOf(r); const wk = work.get(c.id);
     const progress = wk && (wk.status || wk.who) ? [wk.status ? `진행 ${wk.status}` : '진행 기록 있음', wk.who ? `담당 ${wk.who}` : null].filter(Boolean).join(' · ') : null;
     const biz = matchBiz(r, cats).map((b) => ({ name: b.name, color: b.color }));
@@ -323,6 +331,7 @@ export async function buildDigest(tenant: string, day = kstDay()) {
       deadlineAt: fmtWhen(dl), deadlineSrc: r.deadline_src === 'agreement' || r.deadline_src === 'doc' ? r.deadline_src : null, participationAt: fmtWhen(when(r.participation_deadline_at)), openingAt: fmtWhen(when(r.opening_at)),
       briefingAt: briefing, briefingKind: r.doc_briefing_kind ?? r.site_briefing_kind ?? null, briefingPlace: r.site_briefing_place ?? r.doc_briefing_place ?? null, // 239차(#744)
       elig: c.kind === 'result' || c.kind === 'cancel' ? null : eligSay(eligView(r)), // 252차 #786 — 목록 줄과 같은 말
+      cond: c.kind === 'result' || c.kind === 'cancel' ? null : condLine(r, st, !!briefing), // 대표 12/25: 현장설명회 여부·입찰조건
       bidSystem: st === 'kapt_bid' && r.bid_system && sysKey(r.bid_system) !== sysKey(SRC[st]) ? String(r.bid_system) : null, // 투찰처가 원천(K-APT)과 같으면 숨김 — KG2B 같은 다른 곳만
       result: c.kind === 'result' ? resultOf(r) : c.kind === 'cancel' && r.result_note ? `취소 사유: ${String(r.result_note).slice(0, 80)}` : null }); // #751 취소 사유(K-apt 상세)
   }
