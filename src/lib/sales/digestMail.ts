@@ -6,6 +6,7 @@
 import type { DigestCond, DigestItem, DigestSection } from './digest';
 import type { RegionLimit } from './region';
 import { sidoIn } from './region';
+import { READ_NOTE } from './bidTerms';
 import { PRE_DUE_NOTE } from './eligibilityText';
 
 /** #228 의견을 받는 중인 사전규격(이 메일 구역 밖) — 관련 높은 순 5건 */
@@ -149,6 +150,7 @@ export function digestMail(fromName: string, d: Digest, base: string, opt: { tes
 ${pre.items.map((x) => `<div style="margin-top:6px;font-size:13px;line-height:19px" data-digest-prespec-row="1"><a href="${esc(`${base}/s/sales/hub?tab=bids&bt=all&id=${encodeURIComponent(x.id)}`)}" style="color:${C.ink};font-weight:700;text-decoration:none">${esc(x.title)}</a><br><span style="color:${C.ink2}">${esc(preLine(x))}</span></div>`).join('')}
 <div style="margin-top:6px;font-size:12px;color:${C.ink3}">${pre.n > pre.items.length ? `나머지 ${pre.n - pre.items.length}건 — ` : ''}<a href="${esc(preTab)}" style="color:${C.brand}">입찰 화면 [사전규격] 탭에서 모두 보기</a></div></td></tr>` : '';
   const empty = !sections && !ref && !pre ? `<tr><td style="padding:18px 16px;font-size:14px;color:${C.ink2}">지난 메일 뒤 들어온 맞춤 공고가 없습니다.</td></tr>` : '';
+  const readNote = d.items.some((i) => i.section !== 'ref' && i.section !== 'result' && i.kind !== 'cancel' && (i.elig || i.cond)); // 12/25: 자동으로 읽은 값이 있는 메일에만
   const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(subject)}</title></head>
 <body style="margin:0;padding:0;background:${C.bg}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${C.bg}"><tr><td align="center" style="padding:16px 8px">
 <table role="presentation" width="680" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:680px;background:#FFFFFF;border:1px solid ${C.line};border-radius:10px;font-family:${FONT};color:${C.ink}" data-digest="1">
@@ -162,6 +164,7 @@ ${bizs ? `<div style="margin-top:2px;font-size:13px;line-height:20px;color:${C.i
 <div style="margin-top:8px">${button(today, '오늘 공고 전체 보기', true)}${button(prefs, '맞춤 설정', false)}</div></td></tr>
 ${cond ? `<tr><td style="padding:10px 16px;border-top:1px solid ${C.line};background:#F9FAFB;font-size:12px;line-height:19px;color:${C.ink2}" data-digest-cond="1"><b style="color:${C.ink};margin-right:4px">맞춤 조건</b>${esc(cond.join(' · '))} — <a href="${esc(prefs)}" style="color:${C.brand}">바꾸기</a></td></tr>` : ''}
 ${sections}${preHtml}${ref}${empty}
+${readNote ? `<tr><td style="padding:10px 16px;border-top:1px solid ${C.line};font-size:12px;line-height:19px;color:${C.ink2}" data-digest-read-note="1">참가자격·현장설명·입찰조건은 ${esc(READ_NOTE)}</td></tr>` : ''}
 <tr><td style="padding:14px 16px 18px;border-top:1px solid ${C.line};font-size:12px;line-height:19px;color:${C.ink3}">${esc(skippedLine(d))}${d.counts.merged ? ` · 같은 공고 ${d.counts.merged}줄은 최신 차수 하나로` : ''} — <a href="${esc(prefs)}" style="color:${C.brand}">맞춤 설정에서 바꾸기</a>${hqHint ? `<br><a href="${esc(profile)}" style="color:${C.brand}" data-digest-hq-hint="1">${esc(hqHint)}</a>` : ''}<br>이 메일은 워크인 영업실 당일 공고 알림입니다.</td></tr>
 </table></td></tr></table></body></html>`;
   const txt = (i: DigestItem, n: number) => { const { l2, lim, sched, l4, elig, cond } = parts(i, d.day, hq);
@@ -179,6 +182,7 @@ ${sections}${preHtml}${ref}${empty}
     ...(pre ? ['', `■ 사전규격 — 의견 받는 중 (${pre.n}) — 본공고 전 미리 준비`, `  ${PRE_DUE_NOTE}`, ...pre.items.flatMap((x, k) => [`${k + 1}. ${x.title}`, `   ${preLine(x)}`, `   보기: ${base}/s/sales/hub?tab=bids&bt=all&id=${encodeURIComponent(x.id)}`]), `  모두 보기: ${preTab}`] : []),
     ...(d.counts.ref ? ['', `■ 참고(검색어만 일치) ${d.counts.ref}건 — 보기: ${refs}`] : []),
     ...(!d.items.some((i) => i.section !== 'ref') && !d.counts.ref && !pre ? ['', '지난 메일 뒤 들어온 맞춤 공고가 없습니다.'] : []),
+    ...(readNote ? ['', `참가자격·현장설명·입찰조건은 ${READ_NOTE}`] : []),
     '', `${skippedLine(d)}${d.counts.merged ? ` · 같은 공고 ${d.counts.merged}줄은 최신 차수 하나로` : ''} — 맞춤 설정에서 바꾸기: ${prefs}`, ...(hqHint ? [`${hqHint}: ${profile}`] : []), '이 메일은 워크인 영업실 당일 공고 알림입니다.'].join('\n');
   return { subject, html, text };
 }

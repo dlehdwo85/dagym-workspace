@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, CalendarDays, Circle, CircleCheck, ClipboardList, Copy, Download, ExternalLink, FileText, Handshake, MessageCircle, MessageSquare, Paperclip, Phone, RefreshCw, X, type LucideIcon } from 'lucide-react';
 import { ActionBar, BizDot, DL, FilterRow, MAX_SEL, NAVY, PageHead, Pager, QuickStats, Seg, Sel, Split, StateChip, Table, man, selCls, usePaged, useWide, type Col, type Stat } from '@/components/sales/HubKit';
 import type { SearchHint } from '@/lib/sales/sourceLink';
-import { mdhm } from '@/lib/sales/bidTerms';
+import { mdhm, READ_NOTE } from '@/lib/sales/bidTerms';
 import { AI_ITEMS_NOTE, ELIG_FAIL, ELIG_MISS, PRE_DUE_NOTE, VISION_NOTE } from '@/lib/sales/eligibilityText';
 import { api, useApi } from '@/components/client';
 import { useSalesTerms, useSession, useTerms } from '@/components/session';
@@ -1419,6 +1419,7 @@ function BidPanel({ n, admin, pAdmin, canWrite, wide, onChange, onClose }: { n: 
         ['현장설명회', n.brief ? <span className={n.brief.state === 'unknown' ? 'text-amber-800' : undefined} data-testid="bid-panel-brief" data-state={n.brief.state}>{n.brief.text}</span> : n.briefing?.at ? `${n.briefing.required ? '필수 · ' : ''}${kdt(n.briefing.at)}` : null],
         ['입찰 조건', n.brief && !n.pre ? <CondCell key="cond" n={n} /> : null], ['취소', n.cancelReason ? `취소 사유: ${n.cancelReason}` : null]]} />
       <BidQuotes n={n} />
+      {n.brief && !n.pre && (n.elig?.text || n.brief.quote || (n.cond ?? []).length > 0) && <p className="-mt-2 text-[12px] text-ink-3" data-testid="bid-read-note">{READ_NOTE}{n.url && <> <a href={n.url} target="_blank" rel="noopener noreferrer" className="underline">원문 열기</a></>}</p>}
       {n.docChecks?.length > 0 && <p className="rounded-input border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900" data-testid="bid-panel-checks"><b className="font-semibold">발주처에 물어볼 것</b> {(n.docChecks as string[]).join(' · ')}</p>}
       {n.pre && <p className="-mt-2 text-xs text-ink-3" data-testid="bid-pre-due-note">{PRE_DUE_NOTE}</p>}{/* 대표 12/18 되살리기 */}
       {(judge || n.license || n.partner) && <div className="rounded-input bg-slate-50 p-3 text-sm" data-testid="bid-fit">

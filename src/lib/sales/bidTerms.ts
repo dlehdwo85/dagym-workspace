@@ -67,6 +67,8 @@ export function docReason(r: Row): string | null {
   if (!e) return '공고문을 아직 안 읽음';
   return s0(e.error) ?? (e.by === 'vision' ? '사진 공고문 — 참가자격만 읽음' : '새 기준으로 다시 읽기 전');
 }
+/** 12/25: 자동으로 읽은 값 옆에 늘 붙이는 안내 — 상세 화면·당일 메일이 같은 말 */
+export const READ_NOTE = '공고문을 자동으로 읽은 값이라 빠지거나 틀릴 수 있습니다. 입찰 전에 원문을 꼭 확인하세요.';
 export type BriefSay = { state: 'must' | 'optional' | 'none' | 'open' | 'unsaid' | 'unknown'; text: string; quote: string | null; from: string | null };
 /** 현장설명회 한 줄 — '필수 · 12/30(수) 11:00 · 장소' · '없음' · '12/22(화) 14:00 · 참석 필수 여부는 안 적힘' · '공고문에 안 적힘' · '확인 못함(이유)' */
 export function briefSay(r: Row): BriefSay {

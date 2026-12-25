@@ -16,6 +16,7 @@ import { activity, audit } from '../log';
 import { notify } from '../notifications';
 import { assertSpace } from '../spaces';
 import { tenantOf, type SessionUser } from '../types';
+import { noticeFor } from './tenantJudge';
 import { writesOpen } from './cutover';
 import { cancelInfo as noticeCancelInfo, groupNotices, isCancel, latestCancelled, latestLive, noKey, renoticeKey } from './noticeGroups';
 import { briefingOf, mdhm } from './bidTerms';
@@ -94,11 +95,11 @@ export function bidChecklist(ms: Milestone[], today: string, info?: BidInfo | nu
   return items;
 }
 /** 242차 #761: 넘기기 창 미리 보기 — 이 공고로 만들 다가오는 일정(246차 #771: 현장설명회·입찰 마감만). 공고 줄은 공용 자료 */
-export async function bidSchedulePreview(id: string) {
+export async function bidSchedulePreview(id: string, tenant: string) {
   const [r] = await db()<{ row: any }[]>`select row from sales_src_rows where scope = 'global' and tbl = 'procurement_notices' and src_id = ${id.slice(0, 200)}`;
   if (!r) return [];
   const today = ymd(new Date());
-  return bidEventMs(bidMilestones(r.row)).filter((m) => m.w.day >= today).map((m) => ({ key: m.key, label: m.label, when: fmtWhen(m.w) }));
+  return bidEventMs(bidMilestones(noticeFor(tenant, r.row))).filter((m) => m.w.day >= today).map((m) => ({ key: m.key, label: m.label, when: fmtWhen(m.w) }));
 }
 export const bidName = (r: any) => [pick(r, 'complex_name', 'facility_name'), pick(r, 'title', 'notice_title', 'bid_name')].filter(Boolean).join(' ').trim() || '입찰 공고';
 const bidLink = (id: string) => `/s/sales/hub?tab=bids&bt=working&bq=${encodeURIComponent(id)}`;
@@ -172,7 +173,7 @@ export async function handoffBid(u: SessionUser, i: z.infer<typeof bidHandoffInp
   const [row] = await sql<{ row: any }[]>`select row from sales_src_rows where scope = 'global' and tbl = 'procurement_notices' and src_id = ${i.id} and not gone`;
   if (!row) throw notFound('대상을 찾을 수 없습니다');
   if (!(await writesOpen(t))) throw new HttpError(409, 'sales_read_only', '영업관리 전환 전이라 워크인에서는 넘길 수 없습니다');
-  const r = row.row; const cur = await workRecord(sql, t, 'bid', i.id);
+  const r = noticeFor(t, row.row); const cur = await workRecord(sql, t, 'bid', i.id); // 12/25: 다른 회사 업무 첨부에서 읽은 값은 안 넘김
   if (cur?.lead_id) throw new HttpError(409, 'already', '이미 영업 진행으로 넘긴 건입니다 — 리드에서 이어서 진행하세요');
   if (cur?.status === BID_STATUS && cur.data?.bid_task_id) throw new HttpError(409, 'already', '이미 입찰 업무로 넘긴 공고입니다 — 업무에서 이어서 진행하세요');
   const ids = [...new Set(i.assigneeIds)];
@@ -609,7 +610,7 @@ export async function bidTasksTick(now = new Date()) {
   const me = new Map<string, Awaited<ReturnType<typeof ourIdentity>>>();
   let canceled = 0, results = 0, moved = 0; const errors: string[] = [];
   for (const rec of recs) {
-    const id = String(rec.ref_id ?? rec.data?.notice_id ?? ''); const g = groups.get(id); if (!g) continue;
+    const id = String(rec.ref_id ?? rec.data?.notice_id ?? ''); const g = groups.get(id)?.map((x) => noticeFor(rec.tenant, x)); if (!g) continue;
     try {
       const d = rec.data ?? {};
       // 넘긴 공고 줄 자신은 원천 상태가 '취소'일 때만 취소로 봄 — 제목에 '취소'가 든 일반 공고(notice_kind 추정)를 잘못 지우지 않게. 같은 번호의 다른 차수 취소 공고는 그대로
@@ -766,7 +767,7 @@ export async function moveBidLeads(u: SessionUser, i: z.infer<typeof moveBidLead
     const why = whyKeep(r); if (why || !r.ref_id) { skipped.push({ id: r.id, name: r.name, why: why ?? '연결된 공고가 없습니다' }); continue; }
     const noticeId = r.ref_id;
     const [nrow] = await sql<{ row: any }[]>`select row from sales_src_rows where scope = 'global' and tbl = 'procurement_notices' and src_id = ${noticeId}`;
-    const ms = nrow ? bidMilestones(nrow.row) : [];
+    const ms = nrow ? bidMilestones(noticeFor(t, nrow.row)) : [];
     const due = bidDue(ms, ymd(new Date())); // 242차 #762 → 246차 #772: 리드 업무를 입찰 업무로 바꿀 때 기한도 넘기기와 같은 규칙(입찰 마감일 당일·마감 시각)으로
     const taskId = await sql.begin(async (tx) => {
       // 넘기기로 만든 입찰 업무(담당자마다 1건이던 예전 방식) — 리드 연결만 끊음
@@ -816,9 +817,9 @@ export type { Sql };
 // ── 331차(대표 11/02 15:5x "한화포레나 평택화양·광명 푸르지오 센트베르 입찰 일정 마감일이 오늘인데 어제로 설정되어 있음 … 업무 마감일은 입찰 마감일과 동일하게 … 전수조사해서 수정"):
 //    공고에서 온 업무는 어느 경로로 만들었든 마감 = 공고 입찰 마감 일시(246차 #772 규칙) — 예전 D-1 로 남은 것·사람이 옮긴 것·공고가 정정된 것 모두 정기 실행마다 맞춘다.
 /** 공고 id → 지금 기한(다가오는 입찰 마감 → 참가신청 마감 → 개찰, 날·시각). 정정·합쳐진 줄은 같은 묶음으로 보고 취소된 공고는 뺌(취소는 정기 점검이 업무를 취소함) */
-export async function noticeDues(sql: Sql, ids: string[], today = ymd(new Date())): Promise<Map<string, Due>> {
+export async function noticeDues(sql: Sql, ids: string[], tenant: string, today = ymd(new Date())): Promise<Map<string, Due>> {
   const out = new Map<string, Due>();
-  for (const [id, row] of await noticeLiveRows(sql, ids)) { const d = bidDue(bidMilestones(row), today); if (d) out.set(id, d); }
+  for (const [id, row] of await noticeLiveRows(sql, ids)) { const d = bidDue(bidMilestones(noticeFor(tenant, row)), today); if (d) out.set(id, d); }
   return out;
 }
 /** 공고 id → 지금 살아 있는 줄(정정·합쳐진 줄은 같은 묶음의 최신 줄, 취소된 공고는 뺌) — 마감(noticeDues)·고정 칸(applyBidInfo)이 같은 줄을 본다 */
@@ -911,10 +912,10 @@ export async function syncBidChecklist(sql: Sql, taskId: string, info: BidInfo) 
 }
 /** 업무 1건의 고정 칸(sales_ref.bidInfo)·체크리스트 줄을 공고의 지금 값에 맞춤 — 새로 만들 때(bid_info_fill)·정기 실행(정정이면 bid_info_update 기록) */
 export async function applyBidInfo(sql: Sql, taskId: string, noticeId: string, actorId: string | null, opt: { row?: any; reason?: string; complex?: boolean } = {}) {
-  const [t] = await sql<{ sales_ref: any }[]>`select sales_ref from tasks where id = ${taskId} and deleted_at is null`;
+  const [t] = await sql<{ sales_ref: any; tenant: string }[]>`select t.sales_ref, cu.tenant from tasks t join users cu on cu.id = t.created_by where t.id = ${taskId} and t.deleted_at is null`;
   if (!t) return null;
-  const row = opt.row !== undefined ? opt.row : ((await noticeLiveRows(sql, [noticeId])).get(noticeId) ?? null);
-  if (!row) return null;
+  const row0 = opt.row !== undefined ? opt.row : ((await noticeLiveRows(sql, [noticeId])).get(noticeId) ?? null);
+  if (!row0) return null; const row = noticeFor(t.tenant, row0);
   const prev: BidInfo | null = t.sales_ref?.bidInfo ?? null;
   const info = await bidInfoOf(sql, noticeId, row, { prev, complex: opt.complex ?? (!prev || (prev.households == null && Date.now() - Date.parse(prev.updatedAt) > 864e5)) });
   if (sameInfo(prev, info)) return { changed: false, info };
@@ -927,17 +928,17 @@ export async function applyBidInfo(sql: Sql, taskId: string, noticeId: string, a
 /** 열린 공고 업무(sales_ref.kind = 'bid' · 공고에서 넘어온 리드(src.from = 'bid')의 업무)의 마감을 공고 입찰 마감 일시로 — 정기 실행마다(첫 실행이 전수 보정, 결과는 app_settings 'bid_due_align_331' 에 한 번 기록) */
 export async function bidDueAlignTick(max = 300) {
   const sql = db(); const today = ymd(new Date());
-  const rows = await sql<{ id: string; nid: string | null; due: string | null; tm: string | null; sales_ref: any }[]>`
-    select t.id, case when t.sales_ref->>'kind' = 'bid' then nullif(t.sales_ref->>'id', '') else nullif(l.src->>'id', '') end as nid, t.due_date::text as due, to_char(t.due_time, 'HH24:MI') as tm, t.sales_ref
-    from tasks t left join sales_leads l on l.id = t.lead_id and l.src->>'from' = 'bid'
+  const rows = await sql<{ id: string; nid: string | null; due: string | null; tm: string | null; sales_ref: any; tenant: string }[]>`
+    select t.id, case when t.sales_ref->>'kind' = 'bid' then nullif(t.sales_ref->>'id', '') else nullif(l.src->>'id', '') end as nid, t.due_date::text as due, to_char(t.due_time, 'HH24:MI') as tm, t.sales_ref, cu.tenant
+    from tasks t join users cu on cu.id = t.created_by left join sales_leads l on l.id = t.lead_id and l.src->>'from' = 'bid'
     where t.deleted_at is null and t.status <> 'done' and t.parent_id is null
       and ((t.sales_ref->>'kind' = 'bid' and coalesce(t.sales_ref->>'id', '') <> '') or (l.id is not null and coalesce(l.src->>'id', '') <> ''))
     order by t.updated_at limit ${max}`;
   const live = await noticeLiveRows(sql, rows.map((r) => r.nid ?? ''));
-  const dues = new Map<string, Due>(); for (const [id, row] of live) { const d = bidDue(bidMilestones(row), today); if (d) dues.set(id, d); }
+  const dueOf = (r: { nid: string | null; tenant: string }) => { const row = r.nid ? live.get(r.nid) : null; return row ? bidDue(bidMilestones(noticeFor(r.tenant, row)), today) : null; };
   let moved = 0; const changed: { id: string; from: string | null; fromTime: string | null; to: string; toTime: string | null }[] = [];
   for (const r of rows) {
-    const d = r.nid ? dues.get(r.nid) : null; if (!d) continue;
+    const d = dueOf(r); if (!d) continue;
     // #1144(대표 11/24): 사람이 바꾼 마감(캘린더에서 '입찰 마감' 일정을 옮기거나 업무 마감을 직접 고침 → sales_ref.dueManual)은 공고 마감이 그대로면 두고,
     //   공고 자체의 마감이 바뀌었을 때만 따라감 — 마지막으로 본 공고 마감은 sales_ref.noticeDue 에 적어 둠(일정은 공고 정정 때 bidTasksTick 이 옮김)
     const k = `${d.day} ${d.time ?? ''}`.trim(); const seen = typeof r.sales_ref?.noticeDue === 'string' ? r.sales_ref.noticeDue : null; const manual = !!r.sales_ref?.dueManual;
@@ -960,5 +961,5 @@ export async function bidDueAlignTick(max = 300) {
     if (res?.changed) { if (had) infoUpdated++; else infoFilled++; }
   }
   await sql`insert into app_settings (key, value) values ('bid_info_fill_335', ${sql.json({ at: new Date().toISOString(), checked: rows.length, filled: infoFilled, updated: infoUpdated } as never)}) on conflict (key) do nothing`;
-  return { checked: rows.length, matched: rows.filter((r) => r.nid && dues.has(r.nid)).length, moved, infoFilled, infoUpdated };
+  return { checked: rows.length, matched: rows.filter((r) => dueOf(r)).length, moved, infoFilled, infoUpdated };
 }
