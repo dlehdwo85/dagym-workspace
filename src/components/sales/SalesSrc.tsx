@@ -1375,10 +1375,11 @@ type CondView = { k: string; label: string; value: string; quote: string | null;
 function BidNeeds({ n }: { n: any }) {
   if (!n.brief || /^(취소|낙찰|마감|정정 전 공고)$/.test(bidSt(n).label)) return null;
   const e = n.elig as Elig | null; const miss = !e?.text; const why = e?.error ?? (e?.readAt ? null : '공고문을 아직 안 읽음');
-  const brief = n.brief.state === 'none' ? '현장설명 없음' : n.brief.state === 'unknown' ? '현장설명 확인 못함' : n.brief.state === 'unsaid' ? '현장설명 안 적힘' : `현장설명 ${n.brief.text}`;
+  const apt = /^(?:kapt|kg2b)/.test(String(n.source ?? '')); // 나라장터 등은 현장설명이 없는 것이 보통이라 아는 것만
+  const brief = !apt && /^un/.test(n.brief.state) ? null : n.brief.state === 'none' ? '현장설명 없음' : n.brief.state === 'unknown' ? '현장설명 확인 못함' : n.brief.state === 'unsaid' ? '현장설명 안 적힘' : `현장설명 ${n.brief.text}`;
   return <div className="mt-1 space-y-0.5 text-[13px]" data-testid="bid-needs">
     <p className="truncate text-ink-2" title={e?.line ?? undefined} data-testid="bid-needs-elig"><span className="text-ink-3">자격</span> {miss ? <span className="text-amber-800">{e?.line ? `${e.line} · ` : ''}확인 못함{why ? `(${why})` : ''}</span> : e?.line}</p>
-    <p className="truncate text-ink-2" title={[brief, n.condShort].filter(Boolean).join(' · ')} data-testid="bid-needs-cond">{[brief, n.condShort].filter(Boolean).join(' · ')}</p></div>;
+    {(brief || n.condShort) && <p className="truncate text-ink-2" title={[brief, n.condShort].filter(Boolean).join(' · ')} data-testid="bid-needs-cond">{[brief, n.condShort].filter(Boolean).join(' · ')}</p>}</div>;
 }
 /** 상세 '참가 자격' 칸 — 못 읽었으면 칸을 숨기지 않고 까닭을 보임(12/25: 부천일루미스테이트에서 줄이 통째로 사라져 '자격 없음'처럼 보임) */
 function EligCell({ n, fallback }: { n: any; fallback: string | null }) {
