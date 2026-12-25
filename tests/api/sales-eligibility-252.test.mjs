@@ -412,7 +412,8 @@ test('12/25 규칙 판(ELIG_RULES): 예전 규칙으로 3번 못 읽은 공고�
   docs['/g2b/notice-1225.txt'] = '3. 입찰에 부치는 사항\n가. 입찰내용 : 위탁운영\n나. 입찰 참가 자격\n- 공고일 기준 자본금 7억 이상인 업체\n다. 계약기간 : 계약일로부터 2년(24개월)\n바. 배치인원 7명\n4. 현장설명회\n- 현장 설명회 없음\n5. 제출서류\n입찰금액의 5% 이상 입찰보증보험증권';
   const base = { source_type: 'g2b_bid', title: '시험1225 주민공동시설 위탁운영', issuer: '시험1225 단지', related: true, fit_business: '다짐', current_status: '공고중', notice_kind: 'new', posted_date: today, deadline_at: `${plus(1)}T10:00:00+09:00`, first_seen_at: new Date().toISOString(), bid_bond: '입찰보증없음' };
   await put(ID, { ...base, source_external_id: 'R26BK1225001-000', attachment_urls: [{ name: '입찰공고.txt', url: u1 }], doc_briefing_at: '2020-01-01', eligibility: { text: null, items: [], line: null, error: '참가자격 절 없음', file: null, readAt: new Date().toISOString(), sig: sig(u1), tries: 3 } });
-  await put(IDK, { ...base, source_external_id: 'R26BK1225002-000', attachment_urls: [{ name: '입찰공고.txt', url: u2 }], eligibility: { text: '3. 참가자격\n가. 자본금 5억원 이상인 업체', items: [], line: '자본금 5억 이상', error: null, file: null, readAt: new Date().toISOString(), sig: sig(u2), tries: 0 } });
+  // 제목이 달라야 함 — 제목·발주처·마감이 같으면 목록이 한 카드로 묶고(noticeGroups) 어느 줄이 대표가 될지는 저장 순서에 달림
+  await put(IDK, { ...base, title: '시험1225 두번째단지 주민공동시설 위탁운영', source_external_id: 'R26BK1225002-000', attachment_urls: [{ name: '입찰공고.txt', url: u2 }], eligibility: { text: '3. 참가자격\n가. 자본금 5억원 이상인 업체', items: [], line: '자본금 5억 이상', error: null, file: null, readAt: new Date().toISOString(), sig: sig(u2), tries: 0 } });
   await tick();
   const a = await rowOf(ID), k = await rowOf(IDK);
   assert.deepEqual([a.eligibility.line, a.eligibility.rv, a.doc_briefing_kind, a.doc_briefing_at], ['자본금 7억 이상', E.ELIG_RULES, '없음', null], JSON.stringify(a.eligibility));
