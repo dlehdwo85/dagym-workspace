@@ -5,9 +5,10 @@ import { db } from '../db';
 import { badRequest } from '../errors';
 import { aptContext, matchFit, onbidSale, partnerNeed } from './collectors/procurement';
 import { vendorDateOk } from './collectors/vendorRules';
-import { briefingOf, termsLine } from './bidTerms';
+import { briefSay, briefingOf, condOf, docReason, termsLine } from './bidTerms';
 import { eligibilityDue, eligibilityOutOfScope } from './eligibility';
 import { eligSay, eligView } from './eligibilityText';
+import { otherTenantPatterns } from './tenantJudge';
 
 type Row = Record<string, any>;
 const clip = (v: unknown, n: number) => { const s = v == null ? '' : String(v).replace(/\s+/g, ' ').trim(); return s ? (s.length > n ? `${s.slice(0, n)}…` : s) : null; };
@@ -36,6 +37,7 @@ export async function lookupNotices(q: { no?: string | null; q?: string | null }
   const no = String(q.no ?? '').trim().slice(0, 80); const term = String(q.q ?? '').trim().slice(0, 80);
   if (!no && term.length < 2) throw badRequest('공고 번호(no) 또는 제목 낱말(q, 2자 이상)을 넣어 주세요');
   const nos = no ? [...new Set([no, /^\d+$/.test(no) ? `A${no}` : null, /^A\d+$/i.test(no) ? no.slice(1) : null].filter((x): x is string => !!x))] : [];
+  const otherPats = await otherTenantPatterns().catch(() => []); // 12/25: 다른 회사 검색어에 맞는 공고도 정기 읽기 대상
   const sql = db(); const like = term ? `%${term.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null;
   const rows = await sql<{ src_id: string; row: any; gone: boolean; origin: string | null; synced_at: Date }[]>`select src_id, row, gone, origin, synced_at from sales_src_rows
     where scope = 'global' and tbl = 'procurement_notices'
@@ -66,11 +68,12 @@ export async function lookupNotices(q: { no?: string | null; q?: string | null }
       // 239차(#743·#744): 현장설명(종류·일시·장소)·참가 조건 한 줄·조건 칸을 읽은 때 — K-apt 상세 화면과 대조용
       briefing: briefingOf(r), terms: termsLine(r, { limits: false }), termsReadAt: r.terms_read_at ?? null, partner: partnerNeed(r), // #752
       // 252차 #786: 첨부 공고문 '참가자격' 절 — 한 줄(목록·메일과 같은 말)·뽑은 항목·원문 글자 수·못 찾은 이유·읽은 파일·읽은 때·다시 읽을 차례인지
+      doc: { briefing: briefSay(r), terms: condOf(r), why: docReason(r), rv: r.eligibility?.rv ?? null }, // 12/25 공고문에서 읽은 현장설명회·입찰조건과 근거
       eligibility: r.eligibility ? { say: eligSay(eligView(r)), items: r.eligibility.items ?? [], chars: r.eligibility.text?.length ?? 0, text: r.eligibility.text ?? null, error: r.eligibility.error ?? null,
         file: r.eligibility.file ?? null, readAt: r.eligibility.readAt ?? null, tries: r.eligibility.tries ?? 0, ai: r.eligibility.ai ?? null, // 262차 AI 항목 정리(항목·비용·건너뛴 이유)
         longChars: r.eligibility.longText?.length ?? 0, aiLongTry: r.eligibility.aiLongTry ?? null, aiState: eligView(r).aiState, // 264차 잘린 절 → AI 에 준 긴 절 글자 수·시도 시각·AI 상태
-        due: !eligibilityOutOfScope(r, gone) && eligibilityDue(r), skip: eligibilityOutOfScope(r, gone) }
-        : { say: eligSay(eligView(r)), readAt: null, due: !eligibilityOutOfScope(r, gone), skip: eligibilityOutOfScope(r, gone) }, // 257차: skip = 정기 실행이 안 읽는 이유(마감일 칸 없음 등)
+        due: !eligibilityOutOfScope(r, gone, undefined, otherPats) && eligibilityDue(r), skip: eligibilityOutOfScope(r, gone, undefined, otherPats) }
+        : { say: eligSay(eligView(r)), readAt: null, due: !eligibilityOutOfScope(r, gone, undefined, otherPats), skip: eligibilityOutOfScope(r, gone, undefined, otherPats) }, // 257차: skip = 정기 실행이 안 읽는 이유(마감일 칸 없음 등)
       firstSeenAt: r.first_seen_at ?? r.created_at ?? null, lastSeenAt: r.last_seen_at ?? null, refitAt: r.refit_at ?? null, refoundAt: r.refound_at ?? null, syncedAt: synced_at,
       nowRule: (() => { const f = matchFit(String(r.title ?? ''), r.bid_category ?? null, r.task_scope ?? null, aptContext(r)); return { fit: f.fit, matched: f.matched, dropped: f.dropped ?? [], direct: f.direct, ...(f.pub ? { pub: true } : {}) }; })(), // 381차: 즉시 검토·공공 시설 위탁 규칙(pub)으로 잡힘
       refitLoweredAt: r.refit_lowered_at ?? null, refitLoweredWhy: r.refit_lowered_why ?? null, judgedAt: r.judged_at ?? null,

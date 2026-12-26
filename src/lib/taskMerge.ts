@@ -51,7 +51,7 @@ export async function mergeTaskIds(ids: string[], actorId: string | null, why: '
     }
     // 331차(대표 '업무 마감일은 입찰 마감일과 동일하게' · 로컬: 합칠 때 가장 이른 마감을 골라 더 나빠짐): 합친 업무의 마감 = 공고 업무면 공고 입찰 마감 일시, 아니면 가장 늦은 마감
     const bidId = rows.map((r) => (r.sales_ref?.kind === 'bid' && r.sales_ref?.id ? String(r.sales_ref.id) : '')).find(Boolean) || null;
-    const bd = bidId ? (await (await import('./sales/bidTasks')).noticeDues(sql, [bidId])).get(bidId) ?? null : null;
+    const bd = bidId ? (await (await import('./sales/bidTasks')).noticeDues(sql, [bidId], (await sql<{ tenant: string }[]>`select tenant from users where id = ${keep.created_by}`)[0]?.tenant ?? 'default')).get(bidId) ?? null : null;
     const latest = rows.filter((r) => r.due).sort((a, b) => `${b.due}${b.tm ?? ''}`.localeCompare(`${a.due}${a.tm ?? ''}`))[0] ?? null;
     const due = bd ?? (latest ? { day: latest.due!, time: latest.tm ?? null } : null);
     const dueMoved = !!due && (due.day !== keep.due || (due.time ?? null) !== (keep.tm ?? null));

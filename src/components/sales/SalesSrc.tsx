@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, CalendarDays, Circle, CircleCheck, ClipboardList, Copy, Download, ExternalLink, FileText, Handshake, MessageCircle, MessageSquare, Paperclip, Phone, RefreshCw, X, type LucideIcon } from 'lucide-react';
 import { ActionBar, BizDot, DL, FilterRow, MAX_SEL, NAVY, PageHead, Pager, QuickStats, Seg, Sel, Split, StateChip, Table, man, selCls, usePaged, useWide, type Col, type Stat } from '@/components/sales/HubKit';
 import type { SearchHint } from '@/lib/sales/sourceLink';
-import { mdhm } from '@/lib/sales/bidTerms';
+import { mdhm, READ_NOTE } from '@/lib/sales/bidTerms';
 import { AI_ITEMS_NOTE, ELIG_FAIL, ELIG_MISS, PRE_DUE_NOTE, VISION_NOTE } from '@/lib/sales/eligibilityText';
 import { api, useApi } from '@/components/client';
 import { useSalesTerms, useSession, useTerms } from '@/components/session';
@@ -1308,6 +1308,7 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
     { key: 'title', head: '공고', cell: (n) => <div className="min-w-0"><p className="line-clamp-2 font-medium text-ink" title={`${n.complex ? `${n.complex} ` : ''}${n.title}`} data-testid="bid-open">{n.complex && <b className="mr-1">{n.complex}</b>}{n.title}</p>
       <p className="mt-0.5 truncate text-[13px] text-ink-3">{[n.agency && n.region && String(n.agency).includes(String(n.region).slice(0, 2)) ? null : n.region, n.agency, n.sourceLabel, n.attachments?.length ? `공고문 ${n.attachments.length}개` : null].filter(Boolean).join(' · ')}</p>
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 lg:hidden">{(() => { const d = bidDue(n); const [l, t] = bidWork(n); return <><StateChip label={`${d.chip}${d.sub ? ` ${d.sub}` : ''}`} tone={d.tone} />{(() => { const b = briefDue(n); return b && <StateChip label={b.label} tone={b.dd <= 3 ? 'red' : 'amber'} />; })()}<StateChip label={l} tone={t} /></>; })()}</div>
+      <BidNeeds n={n} />
       {/* 대표 12/18 되살리기: 같은 공고 묶음(취소 공고·N회 게시·정정) · 자격 부족 */}
       <BidHistory h={n.history} />{n.eligGap && <span className="mt-1 inline-block rounded-full bg-red-50 px-2 py-0.5 text-[12px] font-semibold text-red-700" data-testid="bid-elig-gap">{n.eligGap}</span>}</div> },
     { key: 'biz', head: '사업', cls: 'w-28', wide: true, cell: (n) => <BizDot items={n.businesses} /> },
@@ -1369,6 +1370,36 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
   </BidPriceLines.Provider>);
 }
 /** 대표 12/16 시안: 오른쪽 상세 — 마감·상태 → 제목 → 예산·입찰 방식·참가 자격·사업 → 우리 회사와 맞는지 → 공고문 파일 → 자격 경고 → [입찰 업무로 넘기기] [취소][완료] → 자세히(원래 상세 전부) */
+type CondView = { k: string; label: string; value: string; quote: string | null; from: string };
+/** 목록 제목 아래 두 줄 — 자격 / 현장설명·조건. 못 읽었으면 까닭(대표 12/25) */
+function BidNeeds({ n }: { n: any }) {
+  if (!n.brief || /^(취소|낙찰|마감|정정 전 공고)$/.test(bidSt(n).label)) return null;
+  const e = n.elig as Elig | null; const miss = !e?.text; const why = e?.error ?? (e?.readAt ? null : '공고문을 아직 안 읽음');
+  const apt = /^(?:kapt|kg2b)/.test(String(n.source ?? '')); // 나라장터 등은 현장설명이 없는 것이 보통이라 아는 것만
+  const brief = !apt && /^un/.test(n.brief.state) ? null : n.brief.state === 'none' ? '현장설명 없음' : n.brief.state === 'unknown' ? '현장설명 확인 못함' : n.brief.state === 'unsaid' ? '현장설명 안 적힘' : `현장설명 ${n.brief.text}`;
+  return <div className="mt-1 space-y-0.5 text-[13px]" data-testid="bid-needs">
+    <p className="truncate text-ink-2" title={e?.line ?? undefined} data-testid="bid-needs-elig"><span className="text-ink-3">자격</span> {miss ? <span className="text-amber-800">{e?.line ? `${e.line} · ` : ''}확인 못함{why ? `(${why})` : ''}</span> : e?.line}</p>
+    {(brief || n.condShort) && <p className="truncate text-ink-2" title={[brief, n.condShort].filter(Boolean).join(' · ')} data-testid="bid-needs-cond">{[brief, n.condShort].filter(Boolean).join(' · ')}</p>}</div>;
+}
+/** 상세 '참가 자격' 칸 — 못 읽었으면 칸을 숨기지 않고 까닭을 보임(12/25: 부천일루미스테이트에서 줄이 통째로 사라져 '자격 없음'처럼 보임) */
+function EligCell({ n, fallback }: { n: any; fallback: string | null }) {
+  const e = n.elig as Elig | null; const line = e?.line ?? fallback;
+  if (e?.text || e?.prespec || n.pre || !n.brief) return line ? <>{line}</> : <span className="text-ink-3">공고문 확인</span>;
+  return <>{line && <span>{line}</span>}<span className={cx('text-amber-800', line && 'block')} data-testid="bid-panel-elig-miss">확인 못함({e?.error ?? '공고문을 아직 안 읽음'})</span></>;
+}
+function CondCell({ n }: { n: any }) {
+  const cs = ((n.cond ?? []) as CondView[]).filter((c) => c.k !== 'method');
+  if (!cs.length) return <span className="text-amber-800" data-testid="bid-panel-cond-miss">확인 못함({n.condWhy ?? '공고문에서 못 찾음'})</span>;
+  return <ul className="space-y-0.5" data-testid="bid-panel-cond">{cs.map((c) => <li key={c.k}><span className="text-ink-3">{c.label}</span> {c.value}</li>)}</ul>;
+}
+/** 읽은 값마다 공고문 원문 글줄 */
+function BidQuotes({ n }: { n: any }) {
+  const rows = [...(n.elig?.text ? [['참가 자격', n.elig.text as string]] : []), ...(n.brief?.quote ? [['현장설명회', n.brief.quote as string]] : []), ...((n.cond ?? []) as CondView[]).filter((c) => c.quote).map((c) => [c.label, c.quote as string])] as [string, string][];
+  if (!rows.length) return null;
+  return <details className="-mt-2 text-[13px]" data-testid="bid-panel-quotes"><summary className="w-fit cursor-pointer text-ink-2 underline underline-offset-2">공고문 근거 보기</summary>
+    <dl className="mt-2 max-h-80 space-y-2 overflow-auto rounded-input bg-slate-50 p-3">{rows.map(([k, v]) => <div key={k}><dt className="text-xs text-ink-3">{k}</dt><dd className="whitespace-pre-wrap break-words text-ink">{v}</dd></div>)}</dl>
+    {n.elig?.vision && <p className="mt-1 text-[12px] font-medium text-amber-800">{VISION_NOTE}</p>}</details>;
+}
 function BidPanel({ n, admin, pAdmin, canWrite, wide, onChange, onClose }: { n: any; admin?: boolean; pAdmin?: boolean; canWrite?: boolean; wide: boolean; onChange?: () => void; onClose: () => void }) {
   useBackClose(!wide, onClose, ['id', String(n.id)]); // #535: 휴대폰 뒤로가기 = 공고 상세만 닫힘(메일 링크 ?id= 와 같은 주소)
   useEffect(() => { if (wide) setIdParam(String(n.id)); }, [wide, n.id]);
@@ -1384,8 +1415,12 @@ function BidPanel({ n, admin, pAdmin, canWrite, wide, onChange, onClose }: { n: 
       <div><h2 className="text-lg font-bold leading-snug text-ink">{n.complex && `${n.complex} `}{n.title}</h2>
         <p className="mt-1 text-[13px] text-ink-3">{[n.region, n.agency, n.sourceLabel, n.noticeDate && `공고 ${kd(n.noticeDate)}`].filter(Boolean).join(' · ')}</p><BidHistory h={n.history} /></div>
       <DL testId="bid-panel-dl" rows={[['예산', won(n.amount) ? `${won(n.amount)}${n.pre ? ' (배정예산)' : ''}` : '공고문 확인'], ['마감', n.deadline ? `${kdt(n.deadline)}${n.pre ? ' (의견 마감)' : ''}` : null], ['입찰 방식', method],
-        ['참가 자격', n.elig?.line ?? (judge?.quals?.length ? judge.quals.join(' · ') : null)], ['사업', n.businesses?.length ? n.businesses.map((b: { name: string }) => b.name).join(' · ') : null],
-        ['현장설명', n.briefing?.at ? `${n.briefing.required ? '필수 · ' : ''}${kdt(n.briefing.at)}` : null], ['취소', n.cancelReason ? `취소 사유: ${n.cancelReason}` : null]]} />
+        ['참가 자격', <EligCell key="elig" n={n} fallback={judge?.quals?.length ? judge.quals.join(' · ') : null} />], ['사업', n.businesses?.length ? n.businesses.map((b: { name: string }) => b.name).join(' · ') : null],
+        ['현장설명회', n.brief ? <span className={n.brief.state === 'unknown' ? 'text-amber-800' : undefined} data-testid="bid-panel-brief" data-state={n.brief.state}>{n.brief.text}</span> : n.briefing?.at ? `${n.briefing.required ? '필수 · ' : ''}${kdt(n.briefing.at)}` : null],
+        ['입찰 조건', n.brief && !n.pre ? <CondCell key="cond" n={n} /> : null], ['취소', n.cancelReason ? `취소 사유: ${n.cancelReason}` : null]]} />
+      <BidQuotes n={n} />
+      {n.brief && !n.pre && (n.elig?.text || n.brief.quote || (n.cond ?? []).length > 0) && <p className="-mt-2 text-[12px] text-ink-3" data-testid="bid-read-note">{READ_NOTE}{n.url && <> <a href={n.url} target="_blank" rel="noopener noreferrer" className="underline">원문 열기</a></>}</p>}
+      {n.docChecks?.length > 0 && <p className="rounded-input border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900" data-testid="bid-panel-checks"><b className="font-semibold">발주처에 물어볼 것</b> {(n.docChecks as string[]).join(' · ')}</p>}
       {n.pre && <p className="-mt-2 text-xs text-ink-3" data-testid="bid-pre-due-note">{PRE_DUE_NOTE}</p>}{/* 대표 12/18 되살리기 */}
       {(judge || n.license || n.partner) && <div className="rounded-input bg-slate-50 p-3 text-sm" data-testid="bid-fit">
         <div className="flex flex-wrap items-baseline gap-x-2"><b className="text-ink">우리 회사와 맞는지</b><span className="ml-auto text-xs text-ink-3">관심 조건·회사 정보 기준</span></div>

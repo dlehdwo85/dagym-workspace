@@ -102,7 +102,7 @@ test('자르기·뽑기(규칙): 세 가지 공고문 꼴 → 절(머리부터 �
   // 260차(로컬 10/29 13:15 나라장터 보령 공고): 지방·국가계약법 공통 자격 문구는 한 줄에서 빼고 뒤의 진짜 요건만, 없으면 어느 법의 공통 자격인지
   const G_ONLY = '3. 입찰참가자격\n가. 입찰공고일 현재 「지방자치단체를 당사자로 하는 계약에 관한 법률」 시행령 제13조, 같은 법 시행규칙 제14조 규정에 의한 자격조건을 갖추고, 동법 제31조 규정에 의한 부정당업자로 입찰참가자격 제한을 받고 있지 아니한 자\n나. 국가종합전자조달시스템 입찰참가자격 등록규정에 의하여 반드시 입찰서 제출 마감일 전일까지 조달청에 입찰참가자격을 등록한 자\n4. 입찰보증금';
   assert.equal(E.lineOf(E.eligibilitySection(G_ONLY)), '공통 자격(지방계약법)만 적힘 — 별도 요건 없음');
-  assert.equal(E.lineOf(E.eligibilitySection(G_ONLY.replace('\n4. 입찰보증금', '\n다. 공동주택 체육시설 위탁 운영 경험이 있는 법인\n4. 입찰보증금'))), '다. 공동주택 체육시설 위탁 운영 경험이 있는 법인');
+  assert.equal(E.lineOf(E.eligibilitySection(G_ONLY.replace('\n4. 입찰보증금', '\n다. 공동주택 체육시설 위탁 운영 경험이 있는 법인\n4. 입찰보증금'))), '공동주택 체육시설 위탁 운영 경험이 있는 법인');
   assert.equal(E.lineOf(E.eligibilitySection('3. 입찰참가자격\n가. 「지방자치단체를 당사자로 하는 계약에 관한 법률」 시행령 제13조 규정에 의한 자격을 갖추고, 공공체육시설 운영 실적이 있는 업체\n4. 기타')), '공공체육시설 운영 실적이 있는 업체', '한 문장에 섞이면 공통 부분만 뺌');
   assert.equal(E.lineOf(E.eligibilitySection(G_ONLY.replace('\n4. 입찰보증금', '\n다. 「엔지니어링산업 진흥법」에 따른 엔지니어링사업자로 신고한 자\n4. 입찰보증금'))), '엔지니어링사업자');
   assert.equal(E.lineOf(E.eligibilitySection('3. 입찰참가자격\n가. 「국가를 당사자로 하는 계약에 관한 법률」 시행령 제12조 및 같은 법 시행규칙 제14조에 의한 자격을 갖춘 자\n4. 기타')), '공통 자격(국가계약법)만 적힘 — 별도 요건 없음');
@@ -403,4 +403,23 @@ test('267차 AI 답 읽기: ```json 울타리·앞뒤 말이 붙어도 항목으
   assert.equal(b.ai.tries, 1);
   const it = (await ctx.owner.ok('GET', '/api/sales/src?view=bids&tab=all')).items.find((x) => x.noticeNo === 'R26BK267002-000');
   assert.deepEqual([it.elig.line, it.elig.aiState], ['요건을 항목으로 못 뽑음(AI 정리 실패) — 원문 보기', 'AI 정리 실패']);
+});
+
+test('12/25 규칙 판(ELIG_RULES): 예전 규칙으로 3번 못 읽은 공고도 정기 실행이 한 번 다시 읽음(현장설명·입찰조건도 저장) · 다시 받기에 실패하면 전 결과 그대로', async () => {
+  const { createHash } = await import('node:crypto'); const sig = (u) => createHash('sha256').update(u).digest('hex').slice(0, 16);
+  const ID = '00000000-0000-4000-8000-000001225001', IDK = '00000000-0000-4000-8000-000001225002';
+  const u1 = `http://127.0.0.1:${PORT}/g2b/notice-1225.txt`, u2 = `http://127.0.0.1:${PORT}/g2b/notice-1225-gone.txt`;
+  docs['/g2b/notice-1225.txt'] = '3. 입찰에 부치는 사항\n가. 입찰내용 : 위탁운영\n나. 입찰 참가 자격\n- 공고일 기준 자본금 7억 이상인 업체\n다. 계약기간 : 계약일로부터 2년(24개월)\n바. 배치인원 7명\n4. 현장설명회\n- 현장 설명회 없음\n5. 제출서류\n입찰금액의 5% 이상 입찰보증보험증권';
+  const base = { source_type: 'g2b_bid', title: '시험1225 주민공동시설 위탁운영', issuer: '시험1225 단지', related: true, fit_business: '다짐', current_status: '공고중', notice_kind: 'new', posted_date: today, deadline_at: `${plus(1)}T10:00:00+09:00`, first_seen_at: new Date().toISOString(), bid_bond: '입찰보증없음' };
+  await put(ID, { ...base, source_external_id: 'R26BK1225001-000', attachment_urls: [{ name: '입찰공고.txt', url: u1 }], doc_briefing_at: '2020-01-01', eligibility: { text: null, items: [], line: null, error: '참가자격 절 없음', file: null, readAt: new Date().toISOString(), sig: sig(u1), tries: 3 } });
+  // 제목이 달라야 함 — 제목·발주처·마감이 같으면 목록이 한 카드로 묶고(noticeGroups) 어느 줄이 대표가 될지는 저장 순서에 달림
+  await put(IDK, { ...base, title: '시험1225 두번째단지 주민공동시설 위탁운영', source_external_id: 'R26BK1225002-000', attachment_urls: [{ name: '입찰공고.txt', url: u2 }], eligibility: { text: '3. 참가자격\n가. 자본금 5억원 이상인 업체', items: [], line: '자본금 5억 이상', error: null, file: null, readAt: new Date().toISOString(), sig: sig(u2), tries: 0 } });
+  await tick();
+  const a = await rowOf(ID), k = await rowOf(IDK);
+  assert.deepEqual([a.eligibility.line, a.eligibility.rv, a.doc_briefing_kind, a.doc_briefing_at], ['자본금 7억 이상', E.ELIG_RULES, '없음', null], JSON.stringify(a.eligibility));
+  assert.deepEqual(a.doc_terms.map((x) => [x.k, x.value]), [['period', '계약일로부터 2년(24개월)'], ['staff', '7명'], ['bond', '입찰금액의 5% 이상']]);
+  assert.ok(a.doc_checks.some((x) => /입찰보증금이 서로 다름: 공고 칸 없음 · 공고문 5%/.test(x)), JSON.stringify(a.doc_checks));
+  assert.deepEqual([k.eligibility.text, k.eligibility.rvTries, k.eligibility.error], ['3. 참가자격\n가. 자본금 5억원 이상인 업체', 1, null], '못 받아도 전에 읽은 절 그대로');
+  const it = (await ctx.owner.ok('GET', '/api/sales/src?view=bids&tab=all')).items.find((x) => x.noticeNo === 'R26BK1225001-000');
+  assert.deepEqual([it.brief.state, it.condShort, it.elig.line], ['none', '계약 2년 · 인원 7명 · 입찰보증금 5%', '자본금 7억 이상']);
 });
