@@ -35,7 +35,8 @@ function miLabel(mi: string) {
 type MoveInfo = { from: string; to: string; months: { ym: string; n: number }[] };
 type Kapt = { id: string; name: string; date?: string | null; completion?: string | null; moveIn?: string | null; households?: number | string | null; address?: string | null; region?: string | null };
 
-export function Prospects({ embedded }: { embedded?: boolean } = {}) {
+/** role(대표 12/26): 'partner' = 상업화 회사의 협력사 후보 탭(업종의 협력사 원천만) · 'customer' = 그 회사의 공공데이터 탭(협력사 원천은 뺌) · 없으면 예전 그대로(기본 회사) */
+export function Prospects({ embedded, role }: { embedded?: boolean; role?: 'partner' | 'customer' } = {}) {
   // 414차 G-43: 입주 시기·세대수 거르기 줄은 주택 자료(청약홈·K-apt)용 — 시설 운영·위탁/건설 묶음 회사에만 보임(다른 묶음은 주소에 ?mi= 가 있을 때만)
   const housing = ['facility', 'construction'].includes(useSalesTerms().template);
   const [status, setStatus] = useState('');
@@ -46,7 +47,7 @@ export function Prospects({ embedded }: { embedded?: boolean } = {}) {
   const [mi, setMi] = useUrlState('mi', ''); const [aptQ, setApt] = useUrlState('mapt', ''); const [hh, setHh] = useUrlState('mhh', '');
   const move = !!mi; const apt = move && aptQ !== '0';
   const y = thisYear(); const year = /^\d{4}/.test(mi) ? mi.slice(0, 4) : '';
-  const qs = `status=${status}&q=${encodeURIComponent(query)}${move ? `&moveIn=${mi}${apt ? '&apt=1' : ''}${Number(hh) > 0 ? `&minHh=${hh}` : ''}` : ''}`;
+  const qs = `status=${status}&q=${encodeURIComponent(query)}${role ? `&role=${role}` : ''}${move ? `&moveIn=${mi}${apt ? '&apt=1' : ''}${Number(hh) > 0 ? `&minHh=${hh}` : ''}` : ''}`;
   const { data, error, reload } = useApi<{ prospects: P[]; total: number; moveIn?: MoveInfo; leadOnly?: number }>(`/api/sales/prospects?${qs}`, [qs]);
   const [more, setMore] = useState<P[]>([]); const [busy, setBusy] = useState(false);
   useEffect(() => setMore([]), [qs, data]);
@@ -68,7 +69,7 @@ export function Prospects({ embedded }: { embedded?: boolean } = {}) {
   return (
     <div className="space-y-3" data-testid="prospects">
       <div className="flex flex-wrap items-center gap-2">
-        {embedded ? <h2 className="text-base font-bold text-ink">공공데이터</h2> /* 12/21: '영업기회 찾기' 아래 '영업기회' 반복 → 탭 이름 소제목 */ : <h1 className="text-xl font-bold text-brand-600">영업기회</h1>}
+        {embedded ? <h2 className="text-base font-bold text-ink">{role === 'partner' ? '협력사 후보' : '공공데이터'}</h2> /* 12/21: '영업기회 찾기' 아래 '영업기회' 반복 → 탭 이름 소제목 */ : <h1 className="text-xl font-bold text-brand-600">영업기회</h1>}
         <div className="flex gap-1">{[['', '전체'], ['new', '새로'], ['contacting', '연락 중'], ['lead', '영업 중'], ['skip', '제외']].map(([k, l]) => (
           <button key={k} type="button" onClick={() => setStatus(k)} aria-pressed={status === k} className={chip(status === k)}>{l}</button>))}</div>
         <form onSubmit={(e) => { e.preventDefault(); setQuery(q.trim()); }} className="ml-auto w-full sm:w-64"><input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} placeholder="이름·주소 검색" aria-label="영업기회 검색" /></form>
@@ -97,7 +98,7 @@ export function Prospects({ embedded }: { embedded?: boolean } = {}) {
         예전에 진행 고르기로 ‘리드로’만 바꾼 카드 {data.leadOnly.toLocaleString('ko-KR')}건은 리드가 만들어지지 않았습니다. 카드의 [넘기기]로 담당자를 정하면 리드·업무가 생깁니다.
         <button type="button" onClick={() => setStatus('lead')} className="ml-1 underline">그 카드 보기</button></p>}
       {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Skeleton rows={5} /> : !list.length ? (
-        <p className="rounded-card border border-dashed border-line bg-white p-6 text-center text-sm text-ink-3">{move ? `${miLabel(mi)} 청약홈 단지가 아직 없습니다${apt ? '(아파트만)' : ''}. 청약홈 분양정보 원천을 켜면 입주 예정월로 골라 보여 줍니다.` : '아직 영업기회가 없습니다. 데이터 설정에서 원천을 켜면 매일 아침 새로 들어옵니다.'}</p>
+        <p className="rounded-card border border-dashed border-line bg-white p-6 text-center text-sm text-ink-3">{move ? `${miLabel(mi)} 청약홈 단지가 아직 없습니다${apt ? '(아파트만)' : ''}. 청약홈 분양정보 원천을 켜면 입주 예정월로 골라 보여 줍니다.` : role === 'partner' ? '아직 협력사 후보가 없습니다. 데이터 설정에서 \'협력사 후보\'로 표시된 원천(예: 식품 제조·가공업)을 켜면 매일 아침 새로 들어옵니다.' : '아직 영업기회가 없습니다. 데이터 설정에서 원천을 켜면 매일 아침 새로 들어옵니다.'}</p>
       ) : (
         <ul className="space-y-2">{list.map((p) => ( /* #609(대표 10/25 ⑤): 허브 모든 탭 1열 */
           <li key={p.id} className="rounded-card border border-line bg-white p-3 shadow-card" data-testid="prospect-card">

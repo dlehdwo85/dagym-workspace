@@ -6,6 +6,15 @@ import { assertSpace } from '../spaces';
 import { badRequest, forbidden, notFound } from '../errors';
 import { aiEnabled, anthropicProvider, costUsd } from '../ai/provider';
 import { tenantOf, type SessionUser } from '../types';
+import { leadsFor, stripIndustryNames } from './industryLeads';
+import { tenantIndustries } from './terms';
+
+/** 대표 12/26: 회사 업종(설정에 등록한 것)의 고객·협력사 원천 — 자동 세팅 추천·협력사 후보 탭·목록이 모두 이 하나를 씀. 기본 회사는 늘 빈 값(다짐 세팅 불변) */
+export async function tenantLeads(tenant: string) {
+  if (tenant === 'default') return leadsFor([]);
+  const [t] = await db()<{ industries: string[] | null; industry: string | null }[]>`select industries, industry from tenants where id = ${tenant}`;
+  return leadsFor(tenantIndustries(t));
+}
 
 /** V41 단계 3(V40): 영업 공간 공공데이터 — 원천은 공용 1벌, 회사는 켠 원천·검색어·지역·제외어(필터)와 진행 상태만 */
 export const COMMON = ['15081808', '3046071', '15129462']; // 공통: 국세청 상태조회(정리용) · 국민연금 사업장(규모) · 나라장터 발주계획
@@ -106,7 +115,10 @@ export async function suggestSources(u: SessionUser, i: z.infer<typeof suggestIn
     const rs = RULES.filter((r) => keys.includes(r.key));
     return { rules: rs.map((r) => r.label), sources: [...new Set([...COMMON, ...rs.flatMap((r) => r.sources)])], keywords: [...new Set(rs.flatMap((r) => r.keywords))].slice(0, 8) };
   };
-  const text = `${i.industry} ${i.product ?? ''}`.toLowerCase();
+  // 대표 12/26: 가입 업종 표에 있는 업종이면 그 업종의 고객·협력사 원천을 먼저 — 낱말 규칙은 업종 이름을 뺀 나머지 말(예: '식자재 유통')로만
+  const leads = await tenantLeads(tenantOf(u));
+  const raw = `${i.industry} ${i.product ?? ''}`;
+  const text = (leads.known ? stripIndustryNames(raw) : raw).toLowerCase();
   let keys = RULES.filter((r) => r.words.some((w) => text.includes(w.toLowerCase()))).map((r) => r.key);
   let extra: string[] = []; let via = 'rules';
   // 회사 월 AI 예산(원)을 다 썼으면 AI 없이 규칙으로만(대표 10/24 ②)
@@ -123,19 +135,22 @@ export async function suggestSources(u: SessionUser, i: z.infer<typeof suggestIn
         values (${tenantOf(u)}, ${u.id}, ${randomUUID()}, 'anthropic', ${r.model ?? p.model}, ${r.usage.input_tokens}, ${r.usage.output_tokens}, 0, 0, ${costUsd(r.model ?? p.model, r.usage)}, 'sales_setup')`;
       const o = JSON.parse((r.content as any[]).find((b) => b.type === 'text')?.text ?? '{}');
       const ai = (Array.isArray(o.rules) ? o.rules : []).filter((k: string) => RULES.some((x) => x.key === k));
-      if (ai.length) keys = [...new Set([...ai, ...keys])].slice(0, 3);
+      // 업종 표에 있는 업종은 AI 가 고른 규칙을 쓰지 않음(외식·카페에 '식자재 유통=음식점이 고객' 규칙을 고르는 등 경쟁 업체가 고객으로 들어옴) — 검색어만 받음
+      if (ai.length && !leads.known) keys = [...new Set([...ai, ...keys])].slice(0, 3);
       extra = (Array.isArray(o.keywords) ? o.keywords : []).map((x: unknown) => String(x).trim()).filter((x: string) => x && x.length <= 20).slice(0, 6);
       via = 'ai';
     } catch { /* AI 실패 → 규칙표 */ }
   }
-  const s = byRule(keys);
+  const byKeys = byRule(keys);
+  const s = { ...byKeys, sources: [...new Set([...COMMON, ...leads.customers, ...leads.partners, ...byKeys.sources])] };
   // 로컬 10/19: 추천마다 근거 한 줄 + 체크로 고름(모두 선택형). 입찰·공고도 쓰는 업종만 추천(아파트·시설·체육 위탁 등)
   const names = new Map((await db()<{ code: string; name: string }[]>`select code, name from data_sources where code = any(${s.sources})`).map((r) => [r.code, r.name]));
   const ruleOf = (code: string) => RULES.find((r) => keys.includes(r.key) && r.sources.includes(code));
-  const items = s.sources.map((code) => ({ code, name: names.get(code) ?? code, why: `${WHY[code] ?? '업종에 맞는 공공데이터'}${ruleOf(code) ? ` (${ruleOf(code)!.label})` : COMMON.includes(code) ? ' (모든 업종 공통)' : ''}`, common: COMMON.includes(code) }));
-  const bidsRec = keys.some((k) => ['facility', 'sports', 'apartment', 'mep', 'security', 'food', 'medical'].includes(k));
+  const tag = (code: string) => (leads.partners.includes(code) ? ' (협력사 후보)' : leads.customers.includes(code) ? ' (우리 업종 고객 후보)' : ruleOf(code) ? ` (${ruleOf(code)!.label})` : COMMON.includes(code) ? ' (모든 업종 공통)' : '');
+  const items = s.sources.filter((code) => names.has(code)).map((code) => ({ code, name: names.get(code)!, why: `${WHY[code] ?? '업종에 맞는 공공데이터'}${tag(code)}`, common: COMMON.includes(code), role: leads.partners.includes(code) ? 'partner' as const : 'customer' as const }));
+  const bidsRec = leads.bids || keys.some((k) => ['facility', 'sports', 'apartment', 'mep', 'security', 'food', 'medical'].includes(k));
   const out = { ...s, items, bids: { recommend: bidsRec, why: bidsRec ? '이 업종은 공공기관·단지 입찰로 일감이 나옵니다(나라장터)' : '이 업종은 입찰이 드물어 꺼 두기를 권합니다(나중에 켤 수 있음)' },
-    keywords: [...new Set([...extra, ...s.keywords])].slice(0, 8), regions: region ? [region] : [], via, askKeywords: keys.length === 0 };
+    keywords: [...new Set([...extra, ...s.keywords])].slice(0, 8), regions: region ? [region] : [], via, askKeywords: keys.length === 0 && !leads.customers.length && !leads.partners.length };
   await db()`insert into sales_settings (tenant, industry, region, last_suggestion) values (${tenantOf(u)}, ${i.industry}, ${region}, ${db().json(out as never)})
     on conflict (tenant) do update set industry = excluded.industry, region = excluded.region, last_suggestion = excluded.last_suggestion, updated_at = now()`;
   return out;
@@ -194,7 +209,7 @@ export function moveInRange(v?: string | null, now = new Date()): { from: string
 }
 /** 영업기회 목록: 회사가 켠 원천 × (지역·검색어·제외어) — 원천 데이터는 공용, 진행 상태·메모는 회사별.
  *  242차 #759: 입주 고르기면 입주가 오늘에 가까운 순 · 전체 건수(total)·월별 건수(months) · 더 보기(offset) · 아파트만(apt)·세대수 이상(minHh) */
-export async function listProspects(u: SessionUser, q: { status?: string; source?: string; q?: string; limit?: number; offset?: number; moveIn?: string; apt?: boolean; minHh?: number }) {
+export async function listProspects(u: SessionUser, q: { status?: string; source?: string; q?: string; limit?: number; offset?: number; moveIn?: string; apt?: boolean; minHh?: number; role?: 'partner' | 'customer' }) {
   await assertSpace(u, 'sales');
   const sql = db(); const t = tenantOf(u);
   const mi = moveInRange(q.moveIn);
@@ -202,6 +217,9 @@ export async function listProspects(u: SessionUser, q: { status?: string; source
   const minHh = Math.max(0, Math.min(Math.round(Number(q.minHh) || 0), 100000));
   const lim = Math.min(Math.max(Math.round(Number(q.limit) || 100), 1), 300), off = Math.min(Math.max(Math.round(Number(q.offset) || 0), 0), 20000);
   const hhOf = sql`coalesce(nullif(regexp_replace(coalesce(p.detail->>'households', ''), '[^0-9]', '', 'g'), '')::numeric, 0)`;
+  // 대표 12/26: 협력사 후보 탭(role=partner) = 회사 업종의 협력사 원천만 · 공공데이터 탭(role=customer) = 그 밖(협력사 원천은 뺌). 기본 회사는 협력사 원천이 없어 예전 그대로
+  const partnerCodes = q.role ? (await tenantLeads(t)).partners : [];
+  const byRole = q.role === 'partner' ? sql`p.source_code = any(${partnerCodes})` : q.role === 'customer' && partnerCodes.length ? sql`not (p.source_code = any(${partnerCodes}))` : sql`true`;
   const cond = sql`(cardinality(ts.regions) = 0 or p.sido = any(ts.regions))
       and (cardinality(ts.keywords) = 0 or s.category = 'permit' or exists (select 1 from unnest(ts.keywords) k where p.name ilike '%' || k || '%' or coalesce(p.category, '') ilike '%' || k || '%'))
       and not exists (select 1 from unnest(ts.excludes) x where p.name ilike '%' || x || '%')
@@ -209,7 +227,7 @@ export async function listProspects(u: SessionUser, q: { status?: string; source
       and (${q.q ?? ''} = '' or p.name ilike ${'%' + (q.q ?? '') + '%'} or coalesce(p.address, '') ilike ${'%' + (q.q ?? '') + '%'})
       and (${q.status ?? ''} = '' or coalesce(tp.status, 'new') = ${q.status ?? ''})
       and (${q.status ?? ''} = 'skip' or coalesce(tp.status, 'new') <> 'skip')
-      and ${q.apt ? sql`coalesce(p.detail->>'kind', '아파트') = '아파트'` : sql`true`} and ${minHh ? sql`${hhOf} >= ${minHh}` : sql`true`}`;
+      and ${q.apt ? sql`coalesce(p.detail->>'kind', '아파트') = '아파트'` : sql`true`} and ${minHh ? sql`${hhOf} >= ${minHh}` : sql`true`} and ${byRole}`;
   const from = sql`from prospects p join data_sources s on s.code = p.source_code
     join tenant_data_sources ts on ts.source_code = p.source_code and ts.tenant = ${t} and ts.enabled
     left join tenant_prospects tp on tp.prospect_id = p.id and tp.tenant = ${t}
