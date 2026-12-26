@@ -388,7 +388,7 @@ export function SalesHome() {
         {!!data.overdueList?.length && <section className="rounded-card border border-red-200 bg-white p-3 shadow-card" data-testid="sales-overdue"><h2 className="mb-2 text-sm font-semibold text-red-700">연락 지남 <span className="font-normal text-ink-3">{data.kpi.overdue}</span></h2>
           <ul className="divide-y divide-line text-sm">{data.overdueList.map((l: any) => <li key={l.id} className="flex items-center gap-2 py-1.5"><Link href={`/s/sales/leads?id=${encodeURIComponent(l.id)}`} className="min-w-0 flex-1 truncate hover:underline">{l.name}</Link>{chip(l.status)}<span className="text-xs tabular-nums text-red-600">{kd(l.next)}</span></li>)}</ul></section>}
         <section className="rounded-card border border-line bg-white p-3 shadow-card"><h2 className="mb-2 text-sm font-semibold">단계 분포</h2>
-          {!data.statuses.length && <p className="flex flex-wrap items-center gap-2 text-xs text-ink-3" data-testid="sales-stage-empty">거래처(리드)를 등록하면 단계별 숫자가 보입니다<Link href="/s/sales/leads" className="font-medium underline" style={{ color: C }}>첫 리드 만들기 ›</Link></p>}
+          {!data.statuses.length && <p className="flex flex-wrap items-center gap-2 text-xs text-ink-3" data-testid="sales-stage-empty">거래처(리드)를 등록하면 단계별 숫자가 보입니다<Link href="/s/sales/leads?new=1" /* 대표 12/27: 목록에서 다시 찾게 하지 않게 — 넘어가면 새 리드 입력 창이 바로 열림 */ className="font-medium underline" style={{ color: C }}>첫 리드 만들기 ›</Link></p>}
           <ul className="space-y-1 text-sm">{data.statuses.map(([s, n]: [string, number]) => <li key={s} className="flex items-center gap-2"><span className="w-24 truncate text-xs">{s}</span><span className="h-2 rounded-full" style={{ width: `${Math.max(4, (n / Math.max(1, data.kpi.leads)) * 100)}%`, background: C }} /><span className="text-xs tabular-nums">{n}</span></li>)}</ul></section>
       </div>
     </div>
@@ -1159,7 +1159,7 @@ function Deals() {
   const emptyOf = (kind: 'proposals' | 'contracts') => <span className="flex flex-col items-center gap-1.5" data-testid={`deals-empty-${kind}`}>
     <span>{kind === 'proposals' ? '보낸 제안·견적이 여기 쌓이고, 채택되면 계약으로 이어 갑니다' : '맺은 계약이 여기 쌓이고, 금액이 이 달 매출 목표 막대에 더해집니다'}</span>
     {ed && ((data?.leads ?? []).length ? <Button size="sm" variant="secondary" onClick={() => focusForm(kind)} data-testid={`deals-empty-go-${kind}`}>{kind === 'proposals' ? '첫 제안 등록' : '첫 계약 등록'}</Button>
-      : <Link href="/s/sales/leads" className="text-xs font-medium underline" style={{ color: C }} data-testid={`deals-empty-lead-${kind}`}>먼저 거래처(리드) 만들기 ›</Link>)}</span>;
+      : <Link href="/s/sales/leads?new=1" /* 대표 12/27: 넘어가면 새 리드 입력 창이 바로 열림 */ className="text-xs font-medium underline" style={{ color: C }} data-testid={`deals-empty-lead-${kind}`}>먼저 거래처(리드) 만들기 ›</Link>)}</span>;
   const Tbl = ({ kind, cols, rows }: { kind: 'proposals' | 'contracts'; cols: [string, (r: any) => React.ReactNode][]; rows: any[] }) => (
     <>
       <div className="hidden overflow-x-auto md:block"><table className="w-full min-w-[800px] text-sm" data-testid={`deals-table-${kind}`}><thead className="bg-slate-50 text-left text-xs text-ink-2"><tr>{cols.map(([h]) => <th key={h} className="whitespace-nowrap p-2">{h}</th>)}{ed && <th className="p-2" />}</tr></thead>

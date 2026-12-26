@@ -19,7 +19,7 @@ export const GET = handler<{ id: string }>(async ({ user, params }) => {
   const master = event.recurring_event_id ? (await sql`select rrule, reminder_minutes from events where id = ${masterId}`)[0] : event;
   if (perms.masked) {
     // 비공개 일정: 시간만 ("바쁨")
-    return { event: { ...event, title: '바쁨', description: '', location: '', task_id: null, rrule: master.rrule, reminder_minutes: null, masked: true }, perms: { edit: false, attendee: false }, calendar: { ...perms.calendar, name: '' }, attendees: [], attachments: [], task: null };
+    return { event: { ...event, title: '바쁨', description: '', location: '', meeting_url: null, task_id: null, rrule: master.rrule, reminder_minutes: null, masked: true }, perms: { edit: false, attendee: false }, calendar: { ...perms.calendar, name: '' }, attendees: [], attachments: [], task: null };
   }
   // #184(새는 길 4): 연결 업무 이름·상태는 그 업무를 볼 수 있을 때만 — '업무 시간' 블록은 못 보면 제목도 '업무 시간'
   const [syncRow] = await sql<{ id: string; title: string; status: string }[]>`select t.id, t.title, t.status from event_tasks et join tasks t on t.id = et.task_id where et.event_id = ${masterId} and et.sync and t.deleted_at is null`;

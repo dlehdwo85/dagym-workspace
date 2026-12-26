@@ -10,6 +10,7 @@ import { CalendarCheck, Download, FileEdit, Plus, Settings2, Stamp, Trash2 } fro
 import { api, useApi } from '@/components/client';
 import { MultiUserSelect } from '@/components/pickers';
 import { isAdminRole, useSession } from '@/components/session';
+import { TASK_LINK, showTask } from '@/components/TaskPanelHost';
 import { Button, ErrorBox, Field, Modal, PageHeader, Skeleton, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
 
 type Field_ = { key: string; label: string; type: 'text' | 'number' | 'date' | 'daterange' | 'select' | 'textarea' | 'file'; required?: boolean; options?: string[]; hint?: string };
@@ -148,7 +149,11 @@ function RequestModal({ form, draft, lines, onClose, onMade }: { form: Form; dra
     setBusy('submit');
     try {
       const r = await api('/api/approvals/requests', { body: { kind: form.kind, formId: form.id ?? undefined, data, lineId: lineId || undefined, ccUserIds: cc, draftId: draftId ?? undefined } });
-      toast.ok(`${r.docNo} 결재 요청을 올렸습니다 — ${r.needsFile ? '결재 업무에 사진·파일을 붙여 주세요' : '결재자에게 알림이 갔습니다'}`, { label: '열기', run: () => { location.href = r.link; } });
+      toast.ok(`${r.docNo} 결재 요청을 올렸습니다 — ${r.needsFile ? '결재 업무에 사진·파일을 붙여 주세요' : '결재자에게 알림이 갔습니다'}`, { label: '열기', run: () => {
+        // 대표 12/27: 다른 화면으로 넘어가지 않게 — 결재 업무는 지금 화면 위 오른쪽 창으로(업무 id 를 모르면 예전처럼 이동)
+        const tid = typeof r.taskId === 'string' ? r.taskId : (TASK_LINK.exec(String(r.link ?? '').split(/[?#]/)[0])?.[1] ?? null);
+        if (tid) showTask(tid); else if (r.link) location.href = r.link;
+      } });
       onMade();
     } catch (e: any) { toast.error(e.message); } finally { setBusy(''); }
   };

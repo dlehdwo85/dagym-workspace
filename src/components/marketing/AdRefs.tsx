@@ -8,6 +8,8 @@ import { DropZone, putFile } from '@/components/upload';
 import { uploadToLibrary } from '@/components/libraryUpload';
 import { extractAudioWav } from '@/components/videoDigest';
 import { ScoreChip } from './QualityPanel';
+import { BriefFormModal, type BriefInit } from './Studio';
+import { newTabClick } from './inPlace';
 
 /**
  * #499-6 경쟁 광고 보관함(운영실): 링크 붙이기·영상/이미지 올리기(수집 없음) → 영상 음성 받아쓰기 → 첫 문장 훅 유형
@@ -23,7 +25,8 @@ type Report = { id: string; kind: 'manual' | 'weekly'; week: string | null; bran
 type View = { items: Ref[]; reports: Report[]; brands: { id: string; name: string }[]; hookTypes: Record<HookType, string>; platforms: Record<string, string>; formats: Record<string, string>; longRunDays: number;
   canDecide: boolean; userId: string; aiEnabled: boolean; sttEnabled: boolean };
 const HT_CLS: Record<HookType, string> = { question: 'bg-blue-50 text-blue-800', price: 'bg-amber-50 text-amber-800', skit: 'bg-rose-50 text-rose-800', compare: 'bg-brand-50 text-brand-800', number: 'bg-emerald-50 text-emerald-800', empathy: 'bg-rose-50 text-rose-800', other: 'bg-slate-100 text-ink-2' };
-const studioHref = (s: Script, brandId: string | null) => `/s/marketing/automation?tab=studio&kind=reels&mode=ad&purpose=inquiry${brandId ? `&brand=${brandId}` : ''}&message=${encodeURIComponent([s.hook, ...s.lines, s.cta].join(' ').slice(0, 300))}`;
+const scriptMessage = (s: Script) => [s.hook, ...s.lines, s.cta].join(' ').slice(0, 300);
+const studioHref = (s: Script, brandId: string | null) => `/s/marketing/automation?tab=studio&kind=reels&mode=ad&purpose=inquiry${brandId ? `&brand=${brandId}` : ''}&message=${encodeURIComponent(scriptMessage(s))}`;
 
 export function AdRefBox() {
   const { data, error, reload } = useApi<View>('/api/marketing/adrefs');
@@ -119,6 +122,7 @@ export function AdRefBox() {
 
 function ReportCard({ p, view, open }: { p: Report; view: View; open: boolean }) {
   const r = p.result;
+  const [brief, setBrief] = useState<BriefInit | null>(null); // 대표 12/27: [제작의뢰실로]는 화면을 옮기지 않고 의뢰 폼을 이 자리 창으로(대본 미리 채움)
   return (
     <details open={open} className="rounded-input border border-line p-2" data-testid="adref-report" data-kind={p.kind} data-source={p.source}>
       <summary className="cursor-pointer text-sm font-semibold">{p.kind === 'weekly' ? `주간 분석 ${p.week ?? ''}` : '공통 구조 분석'} <span className="font-normal text-ink-2">· 광고 {p.advertisers.length}개{p.brand_name ? ` · 우리: ${p.brand_name}` : ''} · {fmtDateTime(p.created_at)}</span></summary>
@@ -134,9 +138,10 @@ function ReportCard({ p, view, open }: { p: Report; view: View; open: boolean })
             <p className="mt-1 font-semibold text-ink">{s.hook}</p>
             <ul className="mt-0.5 space-y-0.5 text-ink-2">{s.lines.map((l, j) => <li key={j}>{l}</li>)}</ul>
             {s.cta && <p className="mt-0.5">→ {s.cta}</p>}
-            <Link href={studioHref(s, p.brand_id)} className="mt-1 inline-block underline" style={{ color: 'rgb(var(--brand-600))' }} data-testid="adref-script-studio">제작의뢰실로</Link>
+            <Link href={studioHref(s, p.brand_id)} onClick={(e) => { if (newTabClick(e)) return; e.preventDefault(); setBrief({ kind: 'reels', mode: 'ad', purpose: 'inquiry', brandId: p.brand_id ?? '', message: scriptMessage(s) }); }} className="mt-1 inline-block underline" style={{ color: 'rgb(var(--brand-600))' }} data-testid="adref-script-studio">제작 의뢰하기</Link>
           </div>))}</div>}
       </div>
+      {brief && <BriefFormModal initial={brief} onClose={() => setBrief(null)} />}
     </details>
   );
 }

@@ -1,4 +1,5 @@
 'use client';
+import { enableEventMeeting } from './meet/EventMeeting';
 /** 일정 빠른 만들기(캘린더 화면의 빈 칸 누르기·+ 일정) — 대표 12/26 '업무 화면 옆 캘린더에서 캘린더 탭으로 넘어가지 않고 바로 추가'로
  *  캘린더 화면(src/app/(app)/calendar/page.tsx)에서 꺼내 여러 화면이 같이 씀. 동작·모양은 캘린더 화면 그대로. */
 import { dtf } from '@/lib/dtf';
@@ -20,7 +21,8 @@ export function draftToCalendar(draft: { date?: string } & Record<string, unknow
 const seoulDate = (d: Date | string) => dtf('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(d));
 const addDays = (d: string, n: number) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 
-export function QuickCreate({ x, y, date, start: start0, end: end0, endDate, allDay: allDay0, calendars, onClose, onMore, onSaved, sheet, onSwitchTask }: {
+export function QuickCreate({ x, y, date, start: start0, end: end0, endDate, allDay: allDay0, calendars, onClose, onMore, onSaved, sheet, onSwitchTask, meeting = false }: {
+  /** 화상회의 화면의 [회의 일정 만들기]: 저장한 뒤 워크인 화상회의 주소를 일정에 넣음(대표 12/27) */ meeting?: boolean;
   onSwitchTask?: () => void; x: number; y: number; date: string; start?: string; end?: string; endDate?: string; allDay: boolean; calendars: any[]; onClose: () => void; onMore: (draft: any) => void; onSaved: () => void; sheet?: boolean;
 }) {
   const [start, setStart] = useState(start0);
@@ -55,11 +57,13 @@ export function QuickCreate({ x, y, date, start: start0, end: end0, endDate, all
       // 하나의 일정 양식 + "업무에도 추가" 스위치 (V6 3번)
       const s = allDay ? `${date}T00:00:00+09:00` : `${date}T${start}:00+09:00`;
       const en = allDay ? `${addDays(endDate ?? date, 1)}T00:00:00+09:00` : `${endDate ?? date}T${end}:00+09:00`;
-      await api('/api/events', { body: { calendarId: calendarId || undefined, title: title.trim(), start: s, end: en, allDay, isPrivate: priv, rrule, alsoTask, color, // 236차: 목록 전이면 서버가 내 개인 일정으로
+      const made: any = await api('/api/events', { body: { calendarId: calendarId || undefined, title: title.trim(), start: s, end: en, allDay, isPrivate: priv, rrule, alsoTask, color, // 236차: 목록 전이면 서버가 내 개인 일정으로
         ...(remind !== 'default' ? { reminderMinutes: remind === 'none' ? [] : [Number(remind)] } : {}),
         ...(alsoTask ? { taskAssigneeId: taskWho ?? user.id, taskRequestedById: taskReq ?? user.id, taskPriority: taskPrio } : {}) } });
       pushRecentColor(color);
-      toast.ok(alsoTask ? `일정을 저장하고 업무에도 추가했습니다${(taskWho ?? user.id) === user.id ? '. 본인 업무는 마감 때 알려 드립니다' : '. 담당자에게 알렸습니다'}` : '일정을 저장했습니다');
+      // 화상회의 켜기 실패는 enableEventMeeting 이 '일정은 저장됨 · [편집]에서 켜기'로 따로 알림(일정은 이미 만들어져 다시 저장하면 중복)
+      let meetOk = true; if (meeting) { const eid = String(made?.id ?? made?.event?.id ?? ''); meetOk = eid ? await enableEventMeeting(eid) : false; }
+      if (meetOk) toast.ok(alsoTask ? `일정을 저장하고 업무에도 추가했습니다${(taskWho ?? user.id) === user.id ? '. 본인 업무는 마감 때 알려 드립니다' : '. 담당자에게 알렸습니다'}` : '일정을 저장했습니다');
       onSaved();
     } catch (er: any) { toast.error(er.message); } finally { setBusy(false); }
   }

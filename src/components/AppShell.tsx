@@ -7,6 +7,7 @@ import { TitleBar } from '@/components/TitleBar';
 import { IOS_ADMIN_NOTE, billingNote, useInApp } from './inApp';
 import { SITE_HOME } from './AuthCard';
 import { TaskPanelHost } from './TaskPanelHost';
+import { EventPreviewHost } from './EventPanel';
 import { ADMIN_PAGES, groupAdmin } from '@/lib/adminPages';
 import Link, { useLinkStatus } from 'next/link';
 import { Fragment, Suspense } from 'react';
@@ -142,12 +143,12 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const [quick, setQuick] = useState(false);
   const [quickDue, setQuickDue] = useState<string | undefined>(undefined); // 신호로 받은 업무 마감일(없으면 업무 창 기본)
   // 대표 12/26 '다른 탭으로 넘어가지 않게': 일정 빠른 만들기도 업무처럼 지금 화면 위에(예전: 캘린더 화면으로 이동). 홈 빠른 만들기 등은 'wos-quick-create' 신호로 엶
-  const [quickEv, setQuickEv] = useState<{ date: string } | null>(null);
+  const [quickEv, setQuickEv] = useState<{ date: string; meeting?: boolean } | null>(null);
   const evCals = useApi<{ calendars: any[] }>(quickEv ? '/api/calendars' : null, [!!quickEv]);
   const seoulToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
   useEffect(() => {
-    const h = (e: Event) => { const d = (e as CustomEvent<{ kind?: string; date?: string }>).detail ?? {};
-      if (d.kind === 'event') setQuickEv({ date: d.date && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : seoulToday() }); else if (d.kind === 'task') { setQuickDue(d.date && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : undefined); setQuick(true); } };
+    const h = (e: Event) => { const d = (e as CustomEvent<{ kind?: string; date?: string; meeting?: boolean }>).detail ?? {};
+      if (d.kind === 'event') setQuickEv({ date: d.date && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : seoulToday(), meeting: !!d.meeting }); else if (d.kind === 'task') { setQuickDue(d.date && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : undefined); setQuick(true); } };
     window.addEventListener('wos-quick-create', h); return () => window.removeEventListener('wos-quick-create', h);
   }, []);
   const [palette, setPalette] = useState(false);
@@ -724,6 +725,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
         <DailyWelcome userId={session.user.id} name={session.user.name} />{/* #483 하루 첫 진입 인사 0.8초 */}
         <PermissionIntro userId={session.user.id} />{/* #528 앱 처음 시작 휴대폰 알림 맞추기(권한 안내) */}
         <TaskPanelHost />{/* 300차 #850 업무는 어디서 눌러도 오른쪽 패널 */}
+        <EventPreviewHost />{/* 대표 12/27 일정도 어디서 눌러도 그 자리 미리보기(캘린더로 안 넘어감) */}
         <PerfBeacon />{/* #948 실제 사용자 화면 속도(첫 표시·목록 표시) */}
         <CaptureGuard on={!!session.tenant?.captureBlock} watermark={session.tenant?.captureWatermark !== false} automation={!!session.tenant?.captureAutomation} company={session.tenant?.name ?? '워크인'} userName={session.user.name} />
         {/* V28-3 지원 모드: 빨간 띠(읽기 전용·남은 시간) + 끝내기 */}
@@ -923,7 +925,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
         <QuickAddTask key={quickDue ?? 'd'} open={quick} onClose={() => { setQuick(false); setQuickDue(undefined); }} defaults={quickDue ? { dueDate: quickDue } : undefined} />
         {quickEv && (() => { const d = quickEv.date; const s = d === seoulToday() ? nextHour() : { start: '09:00', end: '10:00' };
           const touchUi = window.innerWidth < 640 || !!window.matchMedia?.('(pointer: coarse)').matches;
-          return <QuickCreate key={d} x={Math.max(8, Math.round(window.innerWidth / 2 - 160))} y={96} date={d} start={s.start} end={s.end} endDate={d} allDay={false} sheet={touchUi}
+          return <QuickCreate key={d} x={Math.max(8, Math.round(window.innerWidth / 2 - 160))} y={96} date={d} start={s.start} end={s.end} endDate={d} allDay={false} sheet={touchUi} meeting={!!quickEv.meeting}
             calendars={evCals.data?.calendars ?? []} onClose={() => setQuickEv(null)} onSaved={() => { setQuickEv(null); broadcastRefresh(); }}
             // 자세한 일정 창은 캘린더 화면에만 있어 [옵션 더보기]만 그쪽으로(적던 내용 그대로)
             onMore={(draft) => { if (draftToCalendar(draft, (h) => router.push(h))) setQuickEv(null); }}

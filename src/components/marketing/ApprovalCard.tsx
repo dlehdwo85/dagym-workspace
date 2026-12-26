@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { MediaFull, MediaThumb, isVideoMime, mimeOf, posterFrom } from '@/components/MediaView';
 import { VideoDigestButton } from '@/components/VideoDigestButton';
-import { api } from '@/components/client';
+import { api, useApi } from '@/components/client';
 import { useSession } from '@/components/session';
 import { useBackClose, useEscClose } from '@/components/backClose';
 import { ChevronDown, ChevronUp } from 'lucide-react';
@@ -97,6 +97,31 @@ const md = (d: string) => { const y = ymd(d); return `${Number(y.slice(5, 7))}/$
  *  simple(요청 C §3-5): 대표(회사 소유자) 화면 — [승인]·[수정 요청] 두 단추만, 다시 그리기·AI 이미지·버전 비교는 운영실(관리자) 몫 */
 /** #210(로컬 10/24 '승인함 첫 표시 14초'): 접힌 묶음(수정 요청·보류·예정 지남·초안 보관·마감 지남) 안 카드는 펼치기 전까지 시안(사진·영상)을 그리지 않음 — 승인함을 열 때마다 원본 사진 수백 장을 받던 것 */
 export const CardMediaGate = createContext(true);
+type ProdReq = { id: string; kind: string; status: string; est?: number | null; reason?: string | null };
+/**
+ * 대표 12/27: 다른 화면으로 넘어가지 않게 — [제작 요청 카드 보기]는 어느 요청인지 모른 채 자동 제작 화면으로 보내던 것을, 이 카드 안에서 그 요청을 펼쳐 봄.
+ * 펼칠 때만 자동 제작 화면 API(회사 안 열린 요청 목록)를 읽어 이 요청의 제작 지시문을 찾음. 제작 완료(파일 붙이기)는 자동 제작 화면에서.
+ */
+function ProductionPeek({ prod }: { prod: ProdReq }) {
+  const [open, setOpen] = useState(false);
+  const { data, error } = useApi<{ requests: { id: string; brief: string | null; status: string; created_at: string; ref_ids?: string[] | null }[] }>(open ? '/api/marketing/auto' : null, [open]);
+  const q = data?.requests.find((r) => r.id === prod.id);
+  return (
+    <div className="text-xs" data-testid="approval-production">
+      <button type="button" onClick={() => setOpen(!open)} className="inline-flex items-center gap-0.5 font-medium text-brand-700" aria-expanded={open} data-testid="approval-production-link">{open ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}{open ? '제작 요청 접기' : '제작 요청 카드 보기'}</button>
+      {open && <div className="mt-1 space-y-1 rounded-input border border-line bg-white p-2" data-testid="approval-production-box">
+        <p className="text-ink-2">{prod.kind.includes('video') ? '영상' : '이미지'} 제작 요청 · <b className="text-ink">{prod.status === 'needs_approval' ? '한도 승인 대기' : '제작 대기'}</b>{prod.est ? ` · 약 ${prod.est}크레딧` : ''}{q ? ` · ${fmtDateTime(q.created_at)} 요청` : ''}{q?.ref_ids?.length ? ` · 참고 사진 ${q.ref_ids.length}장` : ''}</p>
+        {prod.reason && <p className="text-ink-2">{prod.reason}</p>}
+        {error ? <p className="text-red-700">요청 내용을 불러오지 못했습니다</p> : !data ? <p className="text-ink-3">불러오는 중…</p>
+          : q?.brief ? <p className="max-h-40 overflow-y-auto whitespace-pre-wrap text-ink" data-testid="approval-production-brief">{q.brief.length > 1200 ? `${q.brief.slice(0, 1200)}…` : q.brief}</p>
+          : q ? <p className="text-ink-3">제작 지시문이 없습니다.</p>
+          : <p className="text-ink-3" data-testid="approval-production-missing">최근 요청 목록에 없어 지시문을 여기서 보여 주지 못합니다 — 아래 자동 제작 화면에서 확인해 주세요.</p>}
+        <Link href="/s/marketing/automation#requests" className="inline-block text-ink-2 underline" data-testid="approval-production-full">자동 제작 화면에서 처리하기</Link>
+      </div>}
+    </div>
+  );
+}
+
 export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: { c: CardContent; canDecide: boolean; onDone: () => void; onOpen?: () => void; simple?: boolean }) {
   const [mode, setMode] = useState<'idle' | 'changes'>('idle'); const [memo, setMemo] = useState(''); const [done, setDone] = useState<string | null>(null);
   const [full, setFull] = useState(false); const [idx, setIdx] = useState(0); const [bodyOpen, setBodyOpen] = useState(false); const [look, setLook] = useState(false); const [cmp, setCmp] = useState(false); const [busy, setBusy] = useState(false);
@@ -254,7 +279,8 @@ export function ApprovalCard({ c, canDecide, onDone, onOpen, simple = false }: {
           {noVisual && <p className="text-xs font-bold text-red-800" data-testid="approval-no-media-band">시안 없음 — 글만으로는 승인할 수 없습니다</p>}
           <p className="text-xs text-ink-2">{c.production ? `${c.production.kind.includes('video') ? '영상' : '이미지'} 제작 요청이 열려 있습니다${c.production.status === 'needs_approval' ? ' (한도 승인 대기)' : ''} — 붙으면 여기에 보입니다` : c.auto && !c.produced_at && c.produce_at ? `AI 제작 예정 ${fmtDateTime(c.produce_at)}` : textOk(c.channel) ? `${c.channel === 'threads' ? '스레드' : '기타(광고 문구 등)'}는 글만으로 승인할 수 있습니다 — 사진은 선택` : drawable ? '[지금 만들기]를 누르면 브랜드 키트·자료실 사진으로 바로 그려 붙입니다(크레딧 0)' : '아직 시안이 없습니다 — 상세에서 수정본에 사진을 붙여 주세요'}</p>
           {noVisual && !done && (drawable ? <Button size="sm" onClick={() => makeNow()} disabled={making} data-testid="approval-make-visual">{making ? '그리는 중…' : '지금 만들기'}</Button>
-            : VIDEO_KINDS.includes(c.kind ?? '') ? <Link href="/s/marketing/automation" className="inline-block text-xs font-medium text-brand-700 underline" data-testid="approval-production-link">제작 요청 카드 보기</Link> : null)}
+            : VIDEO_KINDS.includes(c.kind ?? '') ? (c.production?.id ? <ProductionPeek prod={c.production as ProdReq} />
+              : <Link href="/s/marketing/automation#requests" className="inline-block text-xs font-medium text-brand-700 underline" data-testid="approval-production-link">제작 요청 카드 보기</Link>) : null)}
         </div>
       </div>}
       {/* #497 R06 ⑥: 상세와 같은 '실제 게시 화면' 틀을 카드에서도(기본 접힘 — 승인함 길이 유지) */}

@@ -16,14 +16,14 @@ import { createPlugin, type EventDropArg, type DatesSetArg, type EventClickArg }
 import { Interaction, type InteractionSettings } from '@fullcalendar/core/internal';
 import { api, broadcastRefresh, useApi } from '@/components/client';
 import { useSession, useTerms } from '@/components/session';
-import { MeetingRecordLine, WorkinMeetingToggle, enableEventMeeting, isWorkinMeet } from '@/components/meet/EventMeeting';
-import { Bell, CalendarPlus, Check, ChevronDown, FileSpreadsheet, ChevronLeft, ChevronRight, CircleCheck, ClipboardList, Clock, ExternalLink, ListChecks, MapPin, Pencil, Plus, Timer, Trash2, Users, Video, X } from 'lucide-react';
-import { Avatar, AvatarStack, avatarColor, initials, Button, DueChip, ErrorBox, Field, Modal, StatusBadge, cx, fmtDateTime, fmtTime, fmtTimeRange, inputCls, toast } from '@/components/ui';
+import { WorkinMeetingToggle, enableEventMeeting, isWorkinMeet } from '@/components/meet/EventMeeting';
+import { Bell, CalendarPlus, Check, ChevronDown, FileSpreadsheet, ChevronLeft, ChevronRight, CircleCheck, Clock, ListChecks, MapPin, Plus, Timer, Trash2, X } from 'lucide-react';
+import { Avatar, avatarColor, initials, Button, DueChip, ErrorBox, Field, Modal, cx, fmtDateTime, fmtTime, fmtTimeRange, inputCls, toast } from '@/components/ui';
 import { TaskDetail } from '@/components/TaskDetail';
 import { useBackClose, useSheetBack } from '@/components/backClose';
 import { replaceUrl } from '@/components/urlState';
 import { swipeState, useCalendarSwipe } from '@/components/calSwipe';
-import { EventWork, LinkedTaskList } from '@/components/EventWork';
+import { EventWork } from '@/components/EventWork';
 import { MultiUserSelect, RecurSelect, ReminderEditor, UserSelect } from '@/components/pickers';
 import { Attachments } from '@/components/Attachments';
 import { ABSENCE_KINDS } from '@/lib/types';
@@ -31,11 +31,11 @@ import type { EventKind } from '@/lib/terms';
 import { SPACE_META } from '@/components/spaceMeta';
 import { DeletedEvents } from '@/components/DeletedEvents';
 import { ColorRow, QuickCreate, pushRecentColor } from '@/components/QuickEventCreate';
+import { EventPreview, ScopeDialog, askAlsoTask, askScope, cleanTitle, undoDelete, type Scope } from '@/components/EventPanel';
 import { CalColorsDialog, ColorDot, PALETTE_NAMES, eventColorOf, isPersonalTask, saveColorPart, useCalColors } from '@/components/calColors';
 import { assignedTo } from '@/components/CoAssignees';
 import { allFirst } from '@/lib/teamDefault';
 
-type Scope = 'this' | 'following' | 'all';
 
 /** 199차 #690: FullCalendar 는 시간 칸(1시간) 안에서 일정 '가운데'를 잡은 것처럼 계산해서(useEventCenter), 끌기 단위(15·30분)가 칸보다 작으면
  *  잡은 자리에 따라 끌기 시작하자마자 15~30분 튀어 버린다. 시간 칸(주·일 보기 본문)만 잡은 자리 그대로 따라가게 끈다(종일 줄·월 보기는 그대로).
@@ -52,40 +52,6 @@ const seoulTime = (d: Date | string) => dtf('en-GB', { timeZone: 'Asia/Seoul', h
 /** #757 구글처럼 짧은 블록 한 줄의 시각 — '오후 2:30' */
 const koTime = (d: Date) => dtf('ko-KR', { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit' }).format(d);
 const addDays = (d: string, n: number) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
-
-/** V5 연결된 업무가 있는 일정을 지울 때: 업무도 지울지 (반복 일정은 전체 삭제일 때만 물음) */
-function askAlsoTask(task: { title?: string } | null | undefined, scope: Scope, recurring: boolean) {
-  if (!task || (recurring && scope !== 'all')) return false;
-  return confirm(`연결된 업무${task.title ? ` '${task.title}'` : ''}도 함께 삭제할까요?\n취소를 누르면 일정만 삭제하고 업무는 남깁니다.`);
-}
-
-/** 반복 일정 수정·삭제 범위 선택 */
-function askScope(): Promise<Scope | null> {
-  return new Promise((resolve) => {
-    const ev = new CustomEvent('wos-scope', { detail: resolve });
-    window.dispatchEvent(ev);
-  });
-}
-function ScopeDialog() {
-  const [resolver, setResolver] = useState<((s: Scope | null) => void) | null>(null);
-  const [scope, setScope] = useState<Scope>('this');
-  useEffect(() => {
-    const h = (e: Event) => { setScope('this'); setResolver(() => (e as CustomEvent).detail); };
-    window.addEventListener('wos-scope', h);
-    return () => window.removeEventListener('wos-scope', h);
-  }, []);
-  const close = (v: Scope | null) => { resolver?.(v); setResolver(null); };
-  return (
-    <Modal open={!!resolver} onClose={() => close(null)} title="반복 일정 적용 범위">
-      <div className="space-y-2" role="radiogroup">
-        {([['this', '이번 일정만'], ['following', '이번 및 이후 일정'], ['all', '모든 일정']] as [Scope, string][]).map(([v, l]) => (
-          <label key={v} className="flex items-center gap-2 text-sm"><input type="radio" name="scope" checked={scope === v} onChange={() => setScope(v)} />{l}</label>
-        ))}
-      </div>
-      <div className="mt-4 flex justify-end gap-2"><Button variant="secondary" onClick={() => close(null)}>취소</Button><Button onClick={() => close(scope)}>확인</Button></div>
-    </Modal>
-  );
-}
 
 /** 점검 2026-10-16 ④: 이 기기 기억(localStorage)·화면 폭을 첫 렌더에서 읽으므로 브라우저에서만 그린다(하이드레이션 오류 #418 방지) */
 /** 달력 칸에 보이는 공휴일 짧은 이름(공식 이름이 길어 휴대폰 칸에서 잘리는 것만) */
@@ -1308,8 +1274,6 @@ function saveError(er: any): string {
   return er?.message || '저장하지 못했습니다';
 }
 
-/** 업무 시간 블록 제목의 옛 접두어 정리 ("[업무] …") — 화면에서는 아이콘으로 구분 */
-function cleanTitle(t: string) { return t.replace(/^(\[(업무|업무 시간)\]\s*)+/, ''); }
 // #592(대표 10/25 구글 주 보기 대조): 좁은 블록(휴대폰 주·3일)은 앞머리 [다짐 문의]·[영업]·[시험] 같은 태그를 떼고 내용부터 — 태그 뜻은 색·왼쪽 선으로.
 // 부재 종류([연차]·[출장]·[휴가] 등)는 남긴다. 태그뿐인 제목은 그대로
 const KEEP_TAG = /^(연차|반차|반반차|외근|출장|휴가|병가|재택|부재|공가|교육|훈련|경조사?)$/;
@@ -1319,122 +1283,11 @@ function narrowTitle(t: string) {
   return s.trim() ? keep + s.trim() : t;
 }
 
-/** 일정 미리보기: 시간·장소·참석자·연결 업무, 업무 시간 블록이면 그 업무의 상태·완료 */
-function EventPreview({ ev, folded = [], x, y, calendarName, onClose, onEdit, onChanged, onOpenTask }: { ev: any; folded?: any[]; x: number; y: number; calendarName?: string; onClose: () => void; onEdit: () => void; onChanged: () => void; onOpenTask: (id: string) => void }) {
-  // #242 2단계: 업무 시간 블록의 업무는 캘린더 위 업무 패널로(예전엔 페이지를 새로 불러와 닫으면 업무 목록으로 감). Ctrl·⌘·가운데 클릭은 새 탭
-  const openIn = (e: React.MouseEvent, id: string) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); onOpenTask(id); };
-  const occ = ev.recurring && !ev.exception && ev.originalStart ? `?occurrenceStart=${encodeURIComponent(new Date(ev.originalStart).toISOString())}` : '';
-  const linked = useApi<{ tasks: any[] }>(ev.masked ? null : `/api/events/${ev.id}/tasks${occ}`);
-  const tasks = linked.data?.tasks ?? [];
-  const block = ev.kind === 'task_block' ? tasks.find((t) => t.link_role === 'block') ?? tasks[0] : null;
-  const going = (ev.attendees ?? []).filter((a: any) => a.response !== 'declined');
-  const { user, features } = useSession(); const meetOn = !!features.meetings;
-  // 다른 사람의 개인 일정: 보기만 (참석자면 편집 창에서 참석 여부만 응답)
-  const othersPersonal = ev.calendarType === 'personal' && ev.ownerId !== user.id && ev.createdBy !== user.id && !(ev.attendees ?? []).some((a: any) => a.user_id === user.id);
-  async function remove() {
-    let scope: Scope = 'all';
-    if (ev.exception) scope = 'this';
-    else if (ev.recurring) { const sc = await askScope(); if (!sc) return; scope = sc; }
-    else if (!confirm('일정을 삭제할까요?')) return;
-    const alsoTask = askAlsoTask(ev.linkedTask, scope, !!ev.recurring);
-    try {
-      await api(`/api/events/${ev.id}?scope=${scope}${ev.originalStart ? `&occurrenceStart=${encodeURIComponent(new Date(ev.originalStart).toISOString())}` : ''}${alsoTask ? '&alsoTask=1' : ''}`, { method: 'DELETE' });
-      toast.ok('삭제했습니다', scope === 'all' ? undoDelete(ev.id) : undefined); onChanged();
-    } catch (e: any) { toast.error(e.message); }
-  }
-  const [doneIds, setDoneIds] = useState<string[]>([]);
-  async function complete(t: any) {
-    const to = t.status === 'review' ? 'done' : t.approval_line_id ? 'review' : 'done';
-    try {
-      await api(`/api/tasks/${t.id}`, { method: 'PATCH', body: { status: to, version: t.version } });
-      toast.ok(to === 'review' ? '검토를 요청했습니다' : '업무를 완료했습니다'); setDoneIds((xs) => [...xs, t.id]); linked.reload(); onChanged();
-    } catch (e: any) {
-      if (e.status === 403 && to === 'done') {
-        try { await api(`/api/tasks/${t.id}`, { method: 'PATCH', body: { status: 'review', version: t.version } }); toast.ok('검토를 요청했습니다'); linked.reload(); onChanged(); return; } catch (e2: any) { toast.error(e2.message); return; }
-      }
-      toast.error(e.message);
-    }
-  }
-  return (
-    <>
-      <div className="fixed inset-0 z-40" onClick={onClose} />
-      <div role="dialog" aria-label="일정 미리보기" className="fixed z-50 w-[360px] max-w-[calc(100vw-32px)] animate-fade-up rounded-card border border-line bg-white p-4 pt-2 shadow-pop" style={{ left: x, top: Math.max(16, y) }} data-testid="event-preview">
-        <div className="-mr-2 mb-1 flex justify-end gap-0.5">
-          {!othersPersonal && <button type="button" onClick={onEdit} className="rounded-full p-2 text-ink-2 hover:bg-slate-100" aria-label="일정 편집" title="편집"><Pencil className="size-4" /></button>}
-          {!othersPersonal && <button type="button" onClick={remove} className="rounded-full p-2 text-ink-2 hover:bg-red-50 hover:text-red-600" aria-label="일정 삭제" title="삭제"><Trash2 className="size-4" /></button>}
-          <button type="button" onClick={onClose} className="rounded-full p-2 text-ink-2 hover:bg-slate-100" aria-label="미리보기 닫기" title="닫기"><X className="size-4" /></button>
-        </div>
-        <div className="flex items-start gap-2.5">
-          <span className="mt-1 size-3 shrink-0 rounded" style={{ background: ev.color }} />
-          <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-1.5 font-semibold leading-snug">{ev.kind === 'task_block' && <Timer className="size-4 shrink-0 text-ink-2" aria-label="업무 시간" />}{cleanTitle(ev.title)}</p>
-            <p className="mt-1 text-sm text-ink-2" data-testid="preview-time">{fmtTimeRange(ev.start, ev.end, { allDay: ev.allDay })}</p>
-            {ev.location && <p className="mt-0.5 flex items-center gap-1 text-sm text-ink-2"><MapPin className="size-3.5" />{ev.location}</p>}
-            {ev.meetingUrl && <a href={ev.meetingUrl} target="_blank" rel="noreferrer" className="mt-1.5 inline-flex h-8 items-center gap-1 rounded-input bg-brand-600 px-2.5 text-xs font-medium text-white hover:bg-brand-700" data-testid="ev-join"><Video className="size-3.5" />회의 참여</a>}
-            {meetOn && !ev.masked && isWorkinMeet(ev.meetingUrl) && <MeetingRecordLine eventId={ev.id} />}
-            <p className="mt-1 text-xs text-ink-3">{ev.calendarType === 'personal' && ev.ownerName ? `${ev.ownerName}님 일정` : calendarName}{ev.assignedBy ? <span data-testid="preview-assigned-by"> · {ev.assignedBy.id === user.id ? '내가 배정' : `${ev.assignedBy.name}님이 배정`}</span> : ''}{ev.recurring ? ' · 반복 일정' : ''}{ev.isPrivate ? ' · 비공개' : ''}</p>
-            {ev.masked && <p className="mt-1 text-xs text-ink-2" data-testid="masked-note">비공개 일정이라 시간만 보입니다</p>}
-          </div>
-        </div>
-        {going.length > 0 && (
-          <div className="mt-3 flex items-center gap-2 text-sm text-ink-2"><Users className="size-4 text-ink-3" /><AvatarStack people={going.map((a: any) => ({ id: a.user_id, name: a.name }))} max={5} /><span className="truncate">{going.map((a: any) => a.name).join(', ')}</span></div>
-        )}
-        {ev.description && <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-sm text-ink-2">{ev.description}</p>}
-        {block ? (
-          <div className="mt-3 rounded-input border border-line p-2.5" data-testid="block-task">
-            <div className="flex items-center gap-2 text-sm">
-              <StatusBadge status={block.status} />
-              <a href={`/tasks/${block.id}`} onClick={(e) => openIn(e, block.id)} className="min-w-0 flex-1 truncate font-medium hover:underline">{block.title}</a>
-              <DueChip due={block.due_date} status={block.status} />
-            </div>
-            <div className="mt-2 flex items-center gap-1.5">
-              <Avatar id={block.assignee_id} name={block.assignee_name} size={20} /><span className="flex-1 text-xs text-ink-2">{block.assignee_name ?? '담당자 없음'}</span>
-              <a href={`/tasks/${block.id}`} onClick={(e) => openIn(e, block.id)} data-testid="block-task-open"><Button type="button" size="sm" variant="ghost"><ExternalLink />업무 열기</Button></a>
-              {block.status !== 'done' && <Button type="button" size="sm" onClick={() => complete(block)}><CircleCheck />{block.status === 'review' ? '최종 완료' : '완료'}</Button>}
-            </div>
-          </div>
-        ) : tasks.length > 0 && (
-          <div className="mt-3">
-            <p className="mb-1 flex items-center gap-1 text-xs font-semibold text-ink-2"><ClipboardList className="size-3.5" />연결 업무 {tasks.length}건{tasks.some((t) => t.status !== 'done' && t.due_date && t.due_date < new Date().toISOString().slice(0, 10)) ? ' · 지연 있음' : ''}</p>
-            <LinkedTaskList tasks={tasks.slice(0, 4)} compact />
-          </div>
-        )}
-        {folded.length > 0 && (
-          <div className="mt-3 space-y-1.5" data-testid="preview-folded">
-            <p className="flex items-center gap-1 text-xs font-semibold text-ink-2"><ClipboardList className="size-3.5" />같은 건 업무 {folded.length}건 — 이 일정 줄에 함께 보입니다</p>
-            {folded.map((t) => { const done = t.status === 'done' || doneIds.includes(t.id); return (
-              <div key={t.id} className="rounded-input border border-line p-2.5" data-testid="preview-folded-task">
-                <div className="flex items-center gap-2 text-sm">
-                  <StatusBadge status={done ? 'done' : t.status} />
-                  <a href={`/tasks/${t.id}`} onClick={(e) => openIn(e, t.id)} className="min-w-0 flex-1 truncate font-medium hover:underline">{cleanTitle(t.title)}</a>
-                  <span className="shrink-0 text-xs text-ink-2">{t.due_time ? `마감 ${t.due_time.slice(0, 5)}` : ''}</span>
-                </div>
-                <div className="mt-2 flex items-center gap-1.5">
-                  <Avatar id={t.assignee_id} name={t.assignee_name} size={20} /><span className="flex-1 truncate text-xs text-ink-2">{t.assignee_name ?? '담당자 없음'}</span>
-                  <a href={`/tasks/${t.id}`} onClick={(e) => openIn(e, t.id)} data-testid="preview-folded-open"><Button type="button" size="sm" variant="ghost"><ExternalLink />업무 열기</Button></a>
-                  {!done && <Button type="button" size="sm" onClick={() => complete(t)} data-testid="preview-folded-done"><CircleCheck />{t.status === 'review' ? '최종 완료' : '완료'}</Button>}
-                </div>
-              </div>); })}
-          </div>
-        )}
-        <div className="mt-3 flex justify-end">
-          <Button size="sm" variant="secondary" onClick={onEdit}>{ev.kind === 'task_block' ? '시간 편집' : '회의 메모·연결 업무'}</Button>
-        </div>
-      </div>
-    </>
-  );
-}
-
 function PeopleChip({ on, onClick, children, label }: { on: boolean; onClick: () => void; children: React.ReactNode; label?: string }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={on} aria-label={label}
       className={cx('inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 font-medium', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-line bg-white text-ink-2 hover:border-slate-300')}>{children}</button>
   );
-}
-
-/** 241차: 통째로 지운 일정은 안내의 [되돌리기]로 바로 되살림(나중에는 캘린더 › 지운 일정) */
-function undoDelete(id: string) {
-  return { label: '되돌리기', run: () => { api(`/api/events/${id}/restore`, { method: 'POST' }).then(() => { toast.ok('일정을 되살렸습니다'); broadcastRefresh(); }, (e: Error) => toast.error(e.message)); } };
 }
 
 export default dynamic(() => Promise.resolve(CalendarPage), { ssr: false });

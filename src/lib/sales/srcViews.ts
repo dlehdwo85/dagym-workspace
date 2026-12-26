@@ -303,7 +303,7 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
       if (r.__id && leadBusy.has(String(r.__id))) continue;
       const act = pick(r, 'next_action', 'next_step', 'next_action_type');
       const tm = String(pick(r, 'next_contact_at', 'next_action_at') ?? '').match(/[T ](\d{2}:\d{2})/)?.[1] ?? null;
-      items.push({ date: l.next, time: tm, title: `${act ? String(act).slice(0, 20) : '연락'} · ${l.name}`, kind: 'lead', owner: l.owner ?? null, href: `/s/sales/leads?q=${encodeURIComponent(String(l.name))}` });
+      items.push({ date: l.next, time: tm, title: `${act ? String(act).slice(0, 20) : '연락'} · ${l.name}`, kind: 'lead', owner: l.owner ?? null, href: `/s/sales/leads?q=${encodeURIComponent(String(l.name))}${l.id ? `&id=${encodeURIComponent(String(l.id))}` : ''}` }); // 대표 12/27: 다른 화면으로 넘어가 문맥을 잃지 않게 — 그 리드 상세를 바로
     }
     if (bidsOn) {
       // 196차: 전환 뒤 정식 진행 기록(prog) — 예전에는 원본 복사본만 읽어 워크인에서 넘긴 입찰이 빠졌음 · 결과(낙찰·유찰·취소)가 난 공고는 뺌
@@ -316,7 +316,7 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
         if (!ids.has(String(r.id ?? r.__id))) continue;
         const n = notice(r, cats);
         if (!n.close || n.close < from || n.close > to) continue;
-        items.push({ date: n.close, time: String(n.deadline ?? '').match(/[T ](\d{2}:\d{2})/)?.[1] ?? null, title: `입찰 마감 · ${String(n.complex ? `${n.complex} ` : '')}${n.title}`.slice(0, 80), kind: 'bid', owner: null, href: '/s/sales/hub?tab=bids&bt=working' });
+        items.push({ date: n.close, time: String(n.deadline ?? '').match(/[T ](\d{2}:\d{2})/)?.[1] ?? null, title: `입찰 마감 · ${String(n.complex ? `${n.complex} ` : '')}${n.title}`.slice(0, 80), kind: 'bid', owner: null, href: `/s/sales/hub?tab=bids&bt=working${n.id ? `&id=${encodeURIComponent(String(n.id))}` : ''}` }); // 대표 12/27: 그 공고 상세를 바로
       }
     }
     items.sort((a, b) => (a.date + (a.time ?? '')).localeCompare(b.date + (b.time ?? '')));
@@ -342,21 +342,31 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     const td = today(), tm = plus(1);
     const notDone = (st: unknown) => !/완료|미참여|대상아님|대상 아님|전환|done|closed/i.test(String(st ?? ''));
     const byNoticeId = new Map(NR.map((r) => [String(r.id ?? r.__id), notice(r, cats)]));
-    const buildings = new Map((await grows('building_sales_pipeline', 20000)).map((r) => [String(r.id ?? r.__id), pick(r, 'name', 'complex_name', 'project_name', 'house_name') ?? '(이름 없음)']));
+    const bRows = await grows('building_sales_pipeline', 20000);
+    const buildings = new Map(bRows.map((r) => [String(r.id ?? r.__id), pick(r, 'name', 'complex_name', 'project_name', 'house_name') ?? '(이름 없음)']));
+    const bldHubId = new Map(bRows.map((r) => [String(r.id ?? r.__id), String(r.__id)])); // 허브 목록 줄의 id(= 원본 줄 번호)
+    // 대표 12/27: 다른 화면으로 넘어가 보던 문맥을 잃지 않게 — '오늘 할 일' 줄을 누르면 허브·입찰 목록에서 그 건 상세가 바로 열림(?id=)
+    // 허브(시설·신규 현장·협력사)는 목록이 앞 300건까지라 이름 검색(?q=)도 함께 — 그 줄이 목록 안에 있어야 상세가 열림(계약만료 탭 시설 줄과 같은 방식)
+    const hubHref = (tab: string, id: unknown, name: unknown) => `/s/sales/hub?tab=${tab}${id ? `&id=${encodeURIComponent(String(id))}` : ''}${name && name !== '(이름 없음)' ? `&q=${encodeURIComponent(String(name))}` : ''}`;
+    const bidHref = (bt: string, id: unknown) => `/s/sales/hub?tab=bids&bt=${bt}${id ? `&id=${encodeURIComponent(String(id))}` : ''}`;
     const nextOf = (w: any) => day(pick(w, 'next_date', 'next_action_date'));
     const followUp = W.filter((w) => notDone(pick(w, 'status')) && nextOf(w) && nextOf(w)! <= td).map((w) => {
       const nid = String(pick(w, 'notice_id', 'procurement_notice_id') ?? ''); const bid = String(pick(w, 'source_id', 'building_id') ?? '');
       const n = byNoticeId.get(nid); const isBid = !!n && !(String(pick(w, 'source_type') ?? '') === 'building');
-      return { id: isBid ? nid : bid, kind: isBid ? 'bid' : 'building', name: isBid ? `${n!.complex ? n!.complex + ' ' : ''}${n!.title}` : buildings.get(bid) ?? '(이름 없음)', status: pick(w, 'status'), next: nextOf(w), memo: pick(w, 'memo', 'note'), href: isBid ? '/s/sales/hub?tab=bids&bt=working' : '/s/sales/hub?tab=buildings' };
+      return { id: isBid ? nid : bid, kind: isBid ? 'bid' : 'building', name: isBid ? `${n!.complex ? n!.complex + ' ' : ''}${n!.title}` : buildings.get(bid) ?? '(이름 없음)', status: pick(w, 'status'), next: nextOf(w), memo: pick(w, 'memo', 'note'), href: isBid ? bidHref('working', n!.id) : hubHref('buildings', bldHubId.get(bid), buildings.get(bid)) };
     }).sort((a, b) => String(a.next).localeCompare(String(b.next)));
     const FPall = await prog('operating_facility_prospects__progress', 20000);
     const FP = FPall.filter((p) => notDone(pick(p, 'contact_status', 'status')) && day(pick(p, 'next_action_date', 'next_date')) && day(pick(p, 'next_action_date', 'next_date'))! <= td);
-    const facNames = FP.length ? new Map((await rows('global', 'operating_facility_prospects', 20000)).map((r) => [String(r.id ?? r.__id), pick(r, 'name', 'facility_name', 'complex_name') ?? '(이름 없음)'])) : new Map<string, string>();
-    const facilities = FP.map((p) => ({ id: String(p.id ?? p.__id), kind: 'facility', name: facNames.get(String(p.id ?? p.__id)) ?? '(이름 없음)', status: pick(p, 'contact_status', 'status'), next: day(pick(p, 'next_action_date', 'next_date')), memo: pick(p, 'last_note', 'memo'), href: '/s/sales/hub?tab=facilities' })).sort((a, b) => String(a.next).localeCompare(String(b.next)));
+    const facRows = FP.length ? await rows('global', 'operating_facility_prospects', 20000) : [];
+    const facNames = new Map(facRows.map((r) => [String(r.id ?? r.__id), pick(r, 'name', 'facility_name', 'complex_name') ?? '(이름 없음)']));
+    const facHubId = new Map(facRows.map((r) => [String(r.id ?? r.__id), String(r.__id)]));
+    const facilities = FP.map((p) => ({ id: String(p.id ?? p.__id), kind: 'facility', name: facNames.get(String(p.id ?? p.__id)) ?? '(이름 없음)', status: pick(p, 'contact_status', 'status'), next: day(pick(p, 'next_action_date', 'next_date')), memo: pick(p, 'last_note', 'memo'), href: hubHref('facilities', facHubId.get(String(p.id ?? p.__id)), facNames.get(String(p.id ?? p.__id))) })).sort((a, b) => String(a.next).localeCompare(String(b.next)));
     const VPall = await prog('vendor_registrations__progress', 20000);
     const VP = VPall.filter((p) => notDone(pick(p, 'status')) && day(pick(p, 'next_date')) && day(pick(p, 'next_date'))! <= td);
-    const venNames = VP.length ? new Map((await grows('vendor_registrations', 20000)).map((r) => [String(r.id ?? r.__id), pick(r, 'company', 'company_name', 'name') ?? '(이름 없음)'])) : new Map<string, string>();
-    const vendors = VP.map((p) => ({ id: String(p.id ?? p.__id), kind: 'vendor', name: venNames.get(String(p.id ?? p.__id)) ?? '(이름 없음)', status: pick(p, 'status'), next: day(pick(p, 'next_date')), memo: pick(p, 'memo'), href: '/s/sales/hub?tab=vendors' })).sort((a, b) => String(a.next).localeCompare(String(b.next)));
+    const venRows = VP.length ? await grows('vendor_registrations', 20000) : [];
+    const venNames = new Map(venRows.map((r) => [String(r.id ?? r.__id), pick(r, 'company', 'company_name', 'name') ?? '(이름 없음)']));
+    const venHubId = new Map(venRows.map((r) => [String(r.id ?? r.__id), String(r.__id)]));
+    const vendors = VP.map((p) => ({ id: String(p.id ?? p.__id), kind: 'vendor', name: venNames.get(String(p.id ?? p.__id)) ?? '(이름 없음)', status: pick(p, 'status'), next: day(pick(p, 'next_date')), memo: pick(p, 'memo'), href: hubHref('vendors', venHubId.get(String(p.id ?? p.__id)), venNames.get(String(p.id ?? p.__id))) })).sort((a, b) => String(a.next).localeCompare(String(b.next)));
     // ④ 지난 영업 업무(space=sales, 자동 업무 포함) — 업무 공간과 같은 표(한쪽에서 완료하면 양쪽 반영)
     const pastTasks = await sql<{ id: string; title: string; due_date: string | null; status: string; assignee: string | null; sales_ref: any }[]>`select t.id, t.title, t.due_date::text, t.status, au.name as assignee, t.sales_ref from tasks t join users cu on cu.id = t.created_by left join users au on au.id = t.assignee_id
       where cu.tenant = ${t} and t.deleted_at is null and t.space = 'sales' and t.status <> 'done' and t.due_date is not null and t.due_date < ${td}::date
@@ -364,10 +374,10 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     const nameOfNotice = (n: ReturnType<typeof notice>) => `${n.complex ? n.complex + ' ' : ''}${n.title}`;
     const nowSales = NR.filter((r) => { const w = workOf.get(String(r.id ?? r.__id)); return w && /검토중|연락중|즉시/.test(String(w)) && isOpenBid(notice(r), w, td); }).map((r) => notice(r, cats))
       .sort((a, b) => String(a.deadline ?? a.close ?? '9999').localeCompare(String(b.deadline ?? b.close ?? '9999'))).slice(0, 5)
-      .map((n) => ({ id: n.id, kind: 'bid', name: nameOfNotice(n), status: workOf.get(String(n.id)) ?? null, next: n.close, memo: null, href: '/s/sales/hub?tab=bids&bt=working' }));
+      .map((n) => ({ id: n.id, kind: 'bid', name: nameOfNotice(n), status: workOf.get(String(n.id)) ?? null, next: n.close, memo: null, href: bidHref('working', n.id) }));
     const closingSoon = NR.map((r) => notice(r, cats)).filter((n) => { const w = workOf.get(String(n.id)); return (n.close === td || n.close === tm) && isOpenBid(n, w, td) && (!w || /미검토|검토중|연락중|즉시/.test(String(w))); })
       .sort((a, b) => String(a.deadline ?? '').localeCompare(String(b.deadline ?? '')))
-      .map((n) => ({ id: n.id, kind: 'bid', name: nameOfNotice(n), status: n.close === td ? '오늘 마감' : '내일 마감', next: n.close, memo: String(n.deadline ?? '').match(/[T ](\d{2}:\d{2})/)?.[1] ?? null, href: '/s/sales/hub?tab=bids&bt=closing' }));
+      .map((n) => ({ id: n.id, kind: 'bid', name: nameOfNotice(n), status: n.close === td ? '오늘 마감' : '내일 마감', next: n.close, memo: String(n.deadline ?? '').match(/[T ](\d{2}:\d{2})/)?.[1] ?? null, href: bidHref('closing', n.id) }));
     const todo = { followUp, facilities, vendors, pastTasks, nowSales, leads: [...overdue, ...live.filter((l) => l.next === td)].map((l) => ({ id: l.id, kind: 'lead', name: l.name, status: l.status, next: l.next, memo: null, href: `/s/sales/leads?id=${encodeURIComponent(String(l.id))}` })), closingSoon };
     // S2-6 영업기회 요약 타일 6 + 목록별 진행 현황표(4행 × 상태)
     const endOf = (r: any) => day(pick(r, 'contract_end_date', 'contract_end', 'service_end_date', 'contract_expiry_date'));
@@ -402,7 +412,7 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
     const timing = (end: string) => { const start = shift(end, -12), start2 = shift(end, -9), propose = shift(end, -6), rebid = shift(end, -3);
       return { start, start2, propose, rebid, stage: td < start ? '영업 전' : td < propose ? '영업 시작' : td < rebid ? '제안' : td <= end ? '재입찰' : '종료', daysLeft: Math.round((Date.parse(end) - Date.parse(td)) / 864e5) }; };
     const bidItems = rel.filter((r) => endOf(r) && !skips.hidden(r)).map((r) => { const n = notice(r); const end = endOf(r)!;
-      return { id: n.id, kind: 'bid', name: `${n.complex ? n.complex + ' ' : ''}${n.title}`, agency: n.agency, region: n.region, winner: n.winner, amount: n.awardAmount ?? n.amount, end, ...timing(end), work: workOf.get(String(n.id)) ?? null, url: n.url, href: '/s/sales/hub?tab=bids&bt=all&bq=' + encodeURIComponent(String(n.title)) }; });
+      return { id: n.id, kind: 'bid', name: `${n.complex ? n.complex + ' ' : ''}${n.title}`, agency: n.agency, region: n.region, winner: n.winner, amount: n.awardAmount ?? n.amount, end, ...timing(end), work: workOf.get(String(n.id)) ?? null, url: n.url, href: '/s/sales/hub?tab=bids&bt=all&bq=' + encodeURIComponent(String(n.title)) + (n.id ? `&id=${encodeURIComponent(String(n.id))}` : '') }; }); // 대표 12/27: 그 공고 상세를 바로(다른 화면으로 넘어가 문맥을 잃지 않게)
     // #605(대표 10/25 ①): 시설 보관함(대상 아님 = 이미 위탁 중)에서 적은 '현 위탁사·계약만료일'(회사 진행 기록) → 같은 역산으로 이 탭에
     const FP0 = await prog('operating_facility_prospects__progress', 20000); const FP = FP0.filter((p) => day(pick(p, 'contract_end_date')));
     // 212차 #612: 후속조사로 적은 계약만료일(회사 진행 기록에 없는 시설만 — 전환 전에는 진행 기록에 못 씀)

@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, useApi } from '@/components/client';
 import { Button, ErrorBox, Field, Skeleton, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
+import { BriefFormModal, type BriefInit } from './Studio';
+import { newTabClick } from './inPlace';
 
 /**
  * 대표 10/20 18:00 ② 월 운영 목표: AI 25일 초안(다음 달) → 대표 승인 → 주간 주제 달력(묶음 규칙이 그 주 주제를 씀) → 월요일 주간 리뷰 → 월말 결산. 홈 '이번 달 목표 n/m' 막대.
@@ -49,6 +51,7 @@ export function Goals() {
 
 export function GoalCard({ g, canEdit, today, onChange }: { g: Goal; canEdit: boolean; today: string; onChange: () => void }) {
   const [edit, setEdit] = useState(false); const [f, setF] = useState({ goals: g.goals, weekly: g.weekly }); const [busy, setBusy] = useState(false); const [reject, setReject] = useState<string | null>(null);
+  const [brief, setBrief] = useState<BriefInit | null>(null); // 대표 12/27: 주간 [제작 의뢰]는 제작의뢰실로 넘어가지 않고 이 자리 창(값 미리 채움)
   useEffect(() => setF({ goals: g.goals, weekly: g.weekly }), [g]);
   const ro = !canEdit || g.status === 'closed';
   async function act(body: Record<string, unknown>, msg: string) {
@@ -108,9 +111,11 @@ export function GoalCard({ g, canEdit, today, onChange }: { g: Goal; canEdit: bo
             <input className={cx(inputCls, 'mt-1 h-8 py-1 text-xs')} value={w.note ?? ''} onChange={(e) => setWeek(i, { note: e.target.value })} placeholder="메모" maxLength={300} aria-label={`${w.week}주 메모`} /></>
             : <><p className="mt-1 font-medium">{w.topic}</p>{!!w.kinds?.length && <p className="text-[12px] text-ink-3">{w.kinds.join(' · ')}</p>}{w.note && <p className="text-[12px] text-ink-2">{w.note}</p>}
               {rv && <p className="mt-1 rounded bg-slate-50 p-1 text-[12px] text-ink-2" data-testid="goal-week-review">리뷰: {rv.summary}</p>}
-              {g.status === 'approved' && w.to >= today && <Link href={`/s/marketing/automation?tab=studio&message=${encodeURIComponent(w.topic)}&kind=${encodeURIComponent((w.kinds ?? [])[0] === 'blog' ? 'blog_cover' : (w.kinds ?? [])[0] ?? 'feed')}&week=${w.week}${g.brand_id ? `&brand=${g.brand_id}` : ''}&due=${w.from}`} className="mt-1 inline-block text-[12px] font-medium text-brand-700 underline" data-testid="goal-week-brief">제작 의뢰</Link>}</>}
+              {g.status === 'approved' && w.to >= today && (() => { const kind = (w.kinds ?? [])[0] === 'blog' ? 'blog_cover' : (w.kinds ?? [])[0] ?? 'feed';
+                return <Link href={`/s/marketing/automation?tab=studio&message=${encodeURIComponent(w.topic)}&kind=${encodeURIComponent(kind)}&week=${w.week}${g.brand_id ? `&brand=${g.brand_id}` : ''}&due=${w.from}`} onClick={(e) => { if (newTabClick(e)) return; e.preventDefault(); setBrief({ message: w.topic, kind, goalWeek: w.week, brandId: g.brand_id ?? '', dueDate: w.from }); }} className="mt-1 inline-block text-[12px] font-medium text-brand-700 underline" data-testid="goal-week-brief">제작 의뢰</Link>; })()}</>}
         </li>; })}</ol>
       {g.closing && <p className="mt-3 rounded-input border border-emerald-200 bg-emerald-50/50 px-3 py-2 text-sm" data-testid="goal-closing"><b className="text-emerald-800">월말 결산</b> {g.closing.summary}</p>}
+      {brief && <BriefFormModal initial={brief} onClose={() => setBrief(null)} onChange={onChange} />}
     </section>
   );
 }
