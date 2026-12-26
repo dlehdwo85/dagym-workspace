@@ -263,7 +263,7 @@ export default function Dashboard() {
             {newMenu && <>
               <div className="fixed inset-0 z-40" onClick={() => setNewMenu(false)} />
               <div role="menu" className="absolute right-0 z-50 mt-1 w-44 rounded-input border border-line bg-white p-1 shadow-pop">
-                {QUICK.map((q) => <Link key={q.key} role="menuitem" prefetch={false} href={q.href(today)} className="flex items-center gap-2 rounded px-2.5 py-2 text-sm hover:bg-slate-50"><q.icon className="size-4 text-ink-2" />{q.label}</Link>)}
+                {QUICK.map((q) => <Link key={q.key} role="menuitem" prefetch={false} href={q.href(today)} onClick={quickClick(q, today, () => setNewMenu(false))} className="flex items-center gap-2 rounded px-2.5 py-2 text-sm hover:bg-slate-50"><q.icon className="size-4 text-ink-2" />{q.label}</Link>)}
               </div>
             </>}
           </div>
@@ -324,7 +324,7 @@ export default function Dashboard() {
           <section className="rounded-card border border-line bg-white p-3" data-testid="home-quick">
             <h2 className="mb-2 text-sm font-semibold">빠른 만들기</h2>
             <div className="grid grid-cols-3 gap-2">
-              {QUICK.map((q) => <Link key={q.label} prefetch={false} href={q.href(today)} data-testid={`home-quick-${q.key}`}
+              {QUICK.map((q) => <Link key={q.label} prefetch={false} href={q.href(today)} onClick={quickClick(q, today)} data-testid={`home-quick-${q.key}`}
                 className="flex flex-col items-center gap-1 rounded-input border border-line px-2 py-2.5 text-xs font-medium hover:bg-slate-50"><q.icon className="size-5 text-ink-2" />{q.label}</Link>)}
               {/* #207 일정 없이 바로 회의 — 칸 폭 전체 한 줄(화상회의가 켜진 회사만) */}
               <QuickMeetingButton variant="tile" className="col-span-3" />
@@ -346,9 +346,16 @@ export default function Dashboard() {
   );
 }
 
-/** 빠른 만들기(머리 [새로 만들기]와 같은 세 가지) */
+/** 빠른 만들기(머리 [새로 만들기]와 같은 세 가지).
+ *  대표 12/26 '다른 탭으로 넘어가지 않게': 업무·일정은 홈을 떠나지 않고 지금 화면 위에 만들기 창(AppShell 이 'wos-quick-create' 신호로 엶) — 결재는 결재 화면 그대로 */
 const QUICK = [
-  { key: 'task', label: '업무', icon: SquarePen, href: () => '/tasks?new=1' },
-  { key: 'event', label: '일정', icon: CalendarPlus, href: (d: string) => `/calendar?quick=1&date=${d}` },
-  { key: 'approval', label: '결재 올리기', icon: Stamp, href: () => '/approvals?view=mine' },
+  { key: 'task', label: '업무', icon: SquarePen, href: () => '/tasks?new=1', open: 'task' },
+  { key: 'event', label: '일정', icon: CalendarPlus, href: (d: string) => `/calendar?quick=1&date=${d}`, open: 'event' },
+  { key: 'approval', label: '결재 올리기', icon: Stamp, href: () => '/approvals?view=mine', open: null },
 ] as const;
+/** 업무·일정은 링크 대신 그 자리 창(주소는 남겨 새 탭으로 열기·검색엔 그대로) */
+const quickClick = (q: (typeof QUICK)[number], date: string, after?: () => void) => (e: React.MouseEvent) => {
+  if (!q.open || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+  e.preventDefault(); after?.();
+  window.dispatchEvent(new CustomEvent('wos-quick-create', { detail: { kind: q.open, date } }));
+};
