@@ -2,7 +2,8 @@
 // 기본값은 켜짐(수집기 설정 행이 없으면 켜진 것) — 지역별은 수집기가 아닌 자료(리드)라 늘 보임. 신규 현장·협력사 등록(영업관리 이관)은 기본 회사만(413차).
 import { db } from '../db';
 
-export const HUB_TABS = ['bids', 'buildings', 'facilities', 'vendors', 'contracts', 'prospects', 'regions'] as const;
+/** partners(대표 12/26) = 상업화 회사의 '협력사 후보' — 업종별 협력사 공공데이터(외식·카페 → 식품 제조·가공 공장 등). 기본 회사는 vendors(건설사 협력업체 모집)를 그대로 씀 */
+export const HUB_TABS = ['bids', 'buildings', 'facilities', 'vendors', 'partners', 'contracts', 'prospects', 'regions'] as const;
 export type HubTab = (typeof HUB_TABS)[number];
 /** 413차: 옛 영업관리에서 옮겨 온 자료(신규 현장·협력사 등록)는 기본 회사가 직접 모은 것 — 수집기가 채우는 공용 자료가 아니다.
  *  다른 회사에는 탭·목록·건수·진행 기록·넘기기 어디에도 내보내지 않는다(기본 회사는 예전 그대로) */
@@ -27,5 +28,6 @@ export async function hubTabsOn(tenant: string, bidsOn: boolean): Promise<HubTab
   const facDef = await (await import('./options')).salesAutoOn(tenant);
   const facilities = FACILITY_COLLECTORS.some((slug) => m.get(slug) ?? facDef);
   const prospects = (ds[0]?.n ?? 0) === 0 || (ds[0]?.on ?? 0) > 0; // 원천을 하나도 안 고른 회사는 안내가 있는 빈 탭을 봄
-  return HUB_TABS.filter((t) => (BASE_ONLY_TABS.includes(t) ? ownsMoved(tenant) : t === 'bids' || t === 'contracts' ? bids : t === 'facilities' ? facilities : t === 'prospects' ? prospects : true));
+  const partners = !ownsMoved(tenant) && (await (await import('./sources')).tenantLeads(tenant)).partners.length > 0; // 업종에 협력사 원천이 있는 상업화 회사만
+  return HUB_TABS.filter((t) => (BASE_ONLY_TABS.includes(t) ? ownsMoved(tenant) : t === 'bids' || t === 'contracts' ? bids : t === 'facilities' ? facilities : t === 'prospects' ? prospects : t === 'partners' ? partners : true));
 }
