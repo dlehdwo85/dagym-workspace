@@ -389,6 +389,14 @@ export function RepeatChip({ value, anchorDate, onChange }: { value: string | nu
 /** #219(대표 12/05 '운영팀 화면에서 만든 업무가 본사로 감'): 업무 화면에서 고른 팀 — 그 화면의 '업무 추가' 줄로 만든 업무를 이 팀에.
  *  서버가 넣을 수 있는 팀인지 다시 보고, 못 넣는 팀이면 조용히 기본 규칙(오류 없음) */
 export const AddTeamCtx = createContext<string | null>(null);
+/** 대표 12/26: 업무를 배정할 때 마감 시각 기본 = 정오 12시(예전 기본은 '시간 없음'). 고르면 그 값, [시간 없음]도 고를 수 있음.
+ *  오늘 마감인데 이미 12시가 지났으면 만들자마자 '기한 지남'이 되므로 18시, 18시도 지났으면 시간 없음(그날 끝까지) */
+export const DEFAULT_DUE_TIME = '12:00';
+export function defaultDueTime(date: string | null | undefined): string | null {
+  if (!date || date !== todayStr()) return DEFAULT_DUE_TIME;
+  const now = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+  return now < DEFAULT_DUE_TIME ? DEFAULT_DUE_TIME : now < '18:00' ? '18:00' : null;
+}
 
 /**
  * Asana 형 한 줄 업무 추가: 제목 입력 → Enter 로 즉시 생성(담당 = 나), 연속 입력.
@@ -416,9 +424,12 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
   // 예전엔 화면을 처음 연 날의 값이 굳고, 한 번 고른 날짜가 다음 업무에도 남았음 → 손으로 고른 값만 기억하고, 저장하면 다시 오늘 기준(날이 바뀌어도 따라감)
   const [duePick, setDuePick] = useState<{ v: string | null } | null>(null);
   const due = duePick ? duePick.v : defaultDue === undefined ? todayStr() : defaultDue;
-  const setDue = (v: string | null) => setDuePick({ v });
   const [rrule, setRrule] = useState<string | null>(null);
-  const [dueTime, setDueTime] = useState<string | null>(null);
+  // 시각도 손으로 고른 값만 기억(null = 기본값: 마감일 기준 12시, 위 defaultDueTime). 마감이 없다가 날짜를 고르면(마감일 지우기 뒤 포함) 다시 기본값으로
+  const [timePick, setTimePick] = useState<{ v: string | null } | null>(null);
+  const dueTime = timePick ? timePick.v : defaultDueTime(due);
+  const setDueTime = (v: string | null) => setTimePick({ v });
+  const setDue = (v: string | null) => { if (v && !due) setTimePick(null); setDuePick({ v }); };
   const [remind, setRemind] = useState<number[] | null>(null);
   const [priority, setPriority] = useState<string>('normal');
   // 대표 12/04 결정 2): 업무별 '검토 필수' 칩 · 12/22 대표 '검토해야만 완료': 기본값 = 회사 설정(기본 켬) — 칩을 누르면 그 값
@@ -445,13 +456,15 @@ export function InlineAddTask({ projectId, sectionId, defaultDue, defaultAssigne
     busyRef.current = true; setBusy(true); setErr(null);
     // 속도: 누르는 즉시 입력칸을 비워 다음 업무를 바로 쓸 수 있게(실패하면 되돌림)
     const keepRrule = rrule;
+    // 반복 업무는 마감 없으면 오늘. 기본 시각은 저장하는 순간에 다시 계산(11:59에 쓰고 12:01에 저장해도 바로 '기한 지남'이 되지 않게)
+    const finalDue = keepRrule && !due ? todayStr() : due;
     setTitle(''); setRrule(null);
     try {
       const multi = assignees.length > 1;
       const each = multi && multiMode === 'each';
-      const r = await api('/api/tasks', { body: { title: autoTitle(t), priority, assigneeId: assignee, ...(each ? { assigneeIds: assignees } : multi ? { coAssigneeIds: assignees.slice(1) } : {}), requestedById: user.id, ...(teamHint ? { teamHint } : {}), dueDate: keepRrule && !due ? todayStr() : due, dueTime: due ? dueTime : null, recurrenceRule: keepRrule, reminderMinutes: remind, projectId: projectId ?? proj?.id ?? null, sectionId: sectionId ?? null, approvalRequired: false /* 대표 11/18: 검토는 완료의 조건이 아님(옛 칸) */, ...(reviewPick === null ? {} : { reviewRequired: reviewPick && assignees.some((a) => a !== user.id) }) /* 대표 12/04: 요청자가 켠 업무만 · 12/22: 칩을 안 건드렸으면 보내지 않음 → 서버가 지금 회사 설정으로 */ } });
+      const r = await api('/api/tasks', { body: { title: autoTitle(t), priority, assigneeId: assignee, ...(each ? { assigneeIds: assignees } : multi ? { coAssigneeIds: assignees.slice(1) } : {}), requestedById: user.id, ...(teamHint ? { teamHint } : {}), dueDate: finalDue, dueTime: finalDue ? (timePick ? timePick.v : defaultDueTime(finalDue)) : null, recurrenceRule: keepRrule, reminderMinutes: remind, projectId: projectId ?? proj?.id ?? null, sectionId: sectionId ?? null, approvalRequired: false /* 대표 11/18: 검토는 완료의 조건이 아님(옛 칸) */, ...(reviewPick === null ? {} : { reviewRequired: reviewPick && assignees.some((a) => a !== user.id) }) /* 대표 12/04: 요청자가 켠 업무만 · 12/22: 칩을 안 건드렸으면 보내지 않음 → 서버가 지금 회사 설정으로 */ } });
       try { if (!input.current?.value) sessionStorage.removeItem(draftKey); } catch {}
-      markNew(r.id); setRemind(null); setPriority('normal'); setProj(null); setReviewReq(null); setDuePick(null); setDueTime(null);
+      markNew(r.id); setRemind(null); setPriority('normal'); setProj(null); setReviewReq(null); setDuePick(null); setTimePick(null);
       const who = each ? `${assignees.length}명 각각` : multi ? `${assignees.length}명 함께 담당으로` : assignee ? (assignee === user.id ? '나' : `${taskPeople.find((u) => u.id === assignee)?.name ?? ''}님`) : '담당자 없이';
       toast.ok(`${who}에게 추가됨: ${t}${assignee && assignee !== user.id ? '. 담당자에게 알렸습니다' : assignee ? '. 본인 업무는 마감 때 알려 드립니다' : ''}`, { label: '보기', run: () => showTask(r.id, (h) => router.push(h)) });
       broadcastRefresh(); onCreated?.(r.id); noteAway(r);
