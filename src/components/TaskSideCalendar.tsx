@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { CalendarDays, ChevronLeft, ChevronRight, CircleCheck, ExternalLink, MapPin, Plus, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { broadcastRefresh, useApi } from './client';
-import { QuickCreate } from './QuickEventCreate';
+import { QuickCreate, draftToCalendar } from './QuickEventCreate';
 import { QuickAddTask } from './QuickAddTask';
 import { nextHour } from './DateTimePickers';
 import { useSession } from './session';
@@ -229,7 +229,7 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
         <QuickCreate key={`ev|${add.date}`} x={add.x} y={add.y} date={add.date} start={s.start} end={s.end} endDate={add.date} allDay={false} sheet={sheet}
           calendars={cals.data?.calendars ?? []} onClose={() => setAdd(null)} onSaved={added}
           // '옵션 더보기'는 자세한 일정 창이 캘린더 화면에만 있어 그쪽으로(적은 것은 그대로 넘김) — 기본 저장은 이 화면에서 끝남
-          onMore={(draft) => { setAdd(null); try { sessionStorage.setItem('wos_event_draft', JSON.stringify(draft)); } catch {} router.push(`/calendar?draft=1&date=${add.date}`); }}
+          onMore={(draft) => { if (draftToCalendar(draft, (h) => router.push(h))) setAdd(null); }}
           onSwitchTask={() => setAdd({ ...add, kind: 'task' })} />); })()}
       {add?.kind === 'task' && (
         <QuickAddTask open onClose={() => setAdd(null)} defaults={{ dueDate: add.date }} onCreated={added}

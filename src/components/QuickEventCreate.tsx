@@ -12,6 +12,11 @@ import { useSheetBack } from '@/components/backClose';
 import { RecurSelect, UserSelect } from '@/components/pickers';
 import { PALETTE_NAMES } from '@/components/calColors';
 
+/** 다른 화면의 [옵션 더보기]: 적던 내용을 넘겨 캘린더 화면의 자세한 일정 창으로. 임시 저장이 안 되면(사생활 보호 모드 등) false — 창을 닫지 말 것 */
+export function draftToCalendar(draft: { date?: string } & Record<string, unknown>, push: (href: string) => void): boolean {
+  try { sessionStorage.setItem('wos_event_draft', JSON.stringify(draft)); } catch { toast.error('이 브라우저에서는 적던 내용을 넘길 수 없습니다 — 여기서 저장하거나 캘린더 화면에서 만들어 주세요'); return false; }
+  push(`/calendar?draft=1&date=${draft.date ?? ''}`); return true;
+}
 const seoulDate = (d: Date | string) => dtf('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(d));
 const addDays = (d: string, n: number) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 
