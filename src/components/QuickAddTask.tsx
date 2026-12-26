@@ -6,7 +6,7 @@ import { api, broadcastRefresh, useApi } from './client';
 import { Button, Field, Modal, cx, fmtMinutes, inputCls, toast, todayStr } from './ui';
 import { UserSelect } from './pickers';
 import { OthersBtn, TeamPeopleCtx, useTeamScope, type TeamScope } from './teamScope';
-import { BellChip, RepeatChip, ReviewChip, noteAway, quickDueChoices, voiceInput } from './TaskQuick';
+import { BellChip, RepeatChip, defaultDueTime, ReviewChip, noteAway, quickDueChoices, voiceInput } from './TaskQuick';
 import { LibraryPickModal } from './Attachments';
 import { VoiceButton } from './voice';
 import { parseTaskText } from '@/lib/nlparse';
@@ -106,7 +106,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
       if (!lastSrv.data?.last) try { last = JSON.parse(localStorage.getItem('wos_quick_last') ?? '{}'); } catch {}
       let draft = ''; // #292: 연결 몰림으로 화면이 다시 그려져도 쓰던 제목이 남게(이 탭 안에서만)
       if (!defaults?.title && !defaults?.parentId) try { draft = sessionStorage.getItem(DRAFT) ?? ''; } catch {}
-      setF({ title: defaults?.title ?? draft, ...(defaults?.description ? { description: defaults.description } : {}), multi: false, more: [], dueTime: defaults?.dueTime ?? '', assigneeId: defaults?.assigneeId ?? last.assigneeId ?? user.id, requestedById: last.requestedById ?? user.id,
+      setF({ title: defaults?.title ?? draft, ...(defaults?.description ? { description: defaults.description } : {}), multi: false, more: [], dueTime: defaults?.dueTime /* 대표 12/26: 비어 있으면(undefined) 기본값 = 마감일 기준 12시(defaultDueTime) */, assigneeId: defaults?.assigneeId ?? last.assigneeId ?? user.id, requestedById: last.requestedById ?? user.id,
         dueDate: defaults?.dueDate ?? todayStr() /* 대표 12/23: 마감 기본 = 오늘(필요 없으면 [지우기]) */, autoDue: defaults?.dueDate ? '' : todayStr(), projectId: defaults?.projectId ?? last.projectId ?? '', priority: last.priority ?? 'normal', rrule: null, remind: last.remind ?? null });
       setTpl(''); setNoAuto(false);
     }
@@ -189,6 +189,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
     const together = count > 1 && f.multiMode !== 'each';
     // 기본으로 넣은 오늘 날짜를 손대지 않았으면 저장 시점의 오늘로(창을 자정 넘겨 열어 둔 경우) — 손으로 고르거나 지운 값은 그대로
     const fd = f.autoDue && f.dueDate === f.autoDue ? todayStr() : f.dueDate;
+    const fdFinal = fd || (f.rrule ? todayStr() : null); // 반복 업무는 마감 없으면 오늘 — 기본 시각도 이 날짜 기준
     try {
       let r: { id: string };
       if (tpl) {
@@ -200,7 +201,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
           body: {
             // 대표 확정(10/19): 영업·마케팅 화면에서 만든 업무는 그 공간 표시(같은 업무 표, 복사 없음)
             ...(typeof window !== 'undefined' && /^\/s\/(sales|marketing)/.test(window.location.pathname) ? { space: window.location.pathname.split('/')[2] } : {}),
-            title: finalTitle(), assigneeId: f.assigneeId || null, requestedById: user.id, dueDate: fd || (f.rrule ? todayStr() : null), dueTime: fd && f.dueTime ? f.dueTime : null, projectId: f.projectId || null,
+            title: finalTitle(), assigneeId: f.assigneeId || null, requestedById: user.id, dueDate: fdFinal, dueTime: fdFinal ? (f.dueTime === undefined ? defaultDueTime(fdFinal) : f.dueTime || null) : null, projectId: f.projectId || null,
             priority: f.priority ?? 'normal', recurrenceRule: f.rrule ?? null, reminderMinutes: f.remind ?? null,
             ...(f.description ? { description: f.description } : {}), ...(f.checklist?.length ? { checklist: f.checklist } : {}),
             // 대표 10/22(본부장 사례): 팀 소속 직원은 열릴 때 '내 팀' 태그가 자동으로 붙어(teamId) 여러 명을 골라도 assigneeIds 가 빠지고 주 담당 1건만 생겼다
@@ -339,7 +340,7 @@ export function QuickAddTask({ open, onClose, defaults, onCreated, switchTo }: {
           </select>
           {/* 검수 20: 마감·담당·요청도 같은 칩 줄에 */}
           <label className="inline-flex items-center gap-1 text-[12px] text-ink-3">마감<input type="date" className="min-h-8 rounded-md border border-line bg-white px-1.5 text-xs text-ink" value={f.dueDate ?? ''} onChange={(e) => set('dueDate')(e.target.value)} aria-label="마감일" /></label>
-          {f.dueDate && <TimePick className="min-h-8 rounded-md border border-line bg-white px-1.5 text-xs" value={f.dueTime} onChange={(v) => set('dueTime')(v ?? '')} ariaLabel="마감 시각" />}
+          {f.dueDate && <TimePick className="min-h-8 rounded-md border border-line bg-white px-1.5 text-xs" value={f.dueTime === undefined ? defaultDueTime(f.dueDate) : f.dueTime} onChange={(v) => set('dueTime')(v ?? '')} ariaLabel="마감 시각" />}
           <label className="inline-flex items-center gap-1 text-[12px] text-ink-3">담당<UserSelect className="min-h-8 max-w-[8.5rem] rounded-md border border-line bg-white px-1.5 text-xs text-ink" ariaLabel="담당자" value={f.assigneeId} onChange={set('assigneeId')} ask scope={scope} /></label>
           {/* 대표(10/16): 요청자 = 로그인한 사람 고정(고르는 칸 없음) */}
           <RepeatChip value={f.rrule ?? null} anchorDate={f.dueDate || null} onChange={set('rrule')} />
