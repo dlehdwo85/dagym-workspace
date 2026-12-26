@@ -1,5 +1,6 @@
 'use client';
 import { openTaskPanel } from '@/components/TaskPanelHost';
+import { showEvent } from '@/components/EventPanel';
 import { dtf } from '@/lib/dtf';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -155,7 +156,9 @@ export default function PlanPage() {
             droppable editable eventDurationEditable events={fc}
             datesSet={(a: DatesSetArg) => setRange({ from: a.start.toISOString(), to: a.end.toISOString() })}
             eventReceive={receive} eventDrop={move} eventResize={move}
-            eventClick={(i) => { const e = i.event.extendedProps.ev; if (e?.taskId) openTaskPanel(e.taskId); else location.href = `/calendar?event=${e.id}`; }}
+            eventClick={(i) => { const e = i.event.extendedProps.ev; if (e?.taskId) { openTaskPanel(e.taskId); return; }
+              // 대표 12/27: 계획 화면을 떠나지 않고 그 자리 일정 미리보기(예전: 페이지 전체를 캘린더로 새로 불러옴)
+              const r = i.el.getBoundingClientRect(); showEvent(e.id, { date: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(e.start)), anchor: { left: r.left, top: r.top, bottom: r.bottom } }); }}
             dayHeaderContent={(a) => {
               const d = dayInfo(a.date);
               return (

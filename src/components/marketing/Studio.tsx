@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Copy, Play } from 'lucide-react';
 import { api, useApi } from '@/components/client';
-import { Button, ErrorBox, Field, Skeleton, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
+import { Button, ErrorBox, Field, Modal, Skeleton, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
 import { MediaPick } from './MediaPick';
 import { ScoreChip, TimingTable, designUsed } from './QualityPanel';
 import { MODE_HINT, ModeChip, ModeToggle, type Mode } from './ModeToggle';
@@ -128,33 +128,53 @@ function ReuseBox({ onStarted, stamp }: { onStarted: () => void; stamp: unknown 
 /** M3 글 줄이기: 처음에 보이는 의뢰 수(진행 중인 의뢰는 수와 상관없이 모두) */
 const BRIEFS_FIRST = 6;
 const ACTIVE = new Set(['queued', 'prompting', 'ready', 'generating', 'failed']);
+/** 제작 의뢰 폼에 미리 채울 값(월 목표 주간 달력·경쟁 광고 대본·주소 ?brand=&message=&kind= 등) */
+export type BriefInit = { brandId?: string; kind?: string; purpose?: string; mode?: Mode; message?: string; dueDate?: string; goalWeek?: number };
 export function Studio() {
   const sp = useSearchParams();
   const { data, error, reload } = useApi<View>('/api/marketing/studio');
-  const [f, setF] = useState({ brandId: sp.get('brand') ?? '', kind: sp.get('kind') ?? 'feed', purpose: sp.get('purpose') ?? 'inquiry', mode: (sp.get('mode') === 'ad' ? 'ad' : 'content') as Mode, message: sp.get('message') ?? '', tone: '', quantity: 1, dueDate: sp.get('due') ?? '', links: '', contentIds: [] as string[], goalWeek: sp.get('week') ? Number(sp.get('week')) : undefined });
+  const [initial] = useState<BriefInit>(() => ({ brandId: sp.get('brand') ?? '', kind: sp.get('kind') ?? 'feed', purpose: sp.get('purpose') ?? 'inquiry', mode: sp.get('mode') === 'ad' ? 'ad' : 'content', message: sp.get('message') ?? '', dueDate: sp.get('due') ?? '', goalWeek: sp.get('week') ? Number(sp.get('week')) : undefined }));
+  const [all, setAll] = useState(false);
+  // 대표 12/27: 승인함 [프롬프트 보기·고치기] 등에서 ?brief=<id> 로 오면 그 의뢰 카드를 펼쳐 그 자리로 스크롤(전에는 값을 안 읽어 맨 위만 보였음)
+  const focusId = sp.get('brief');
+  if (error) return <ErrorBox error={error} retry={reload} />;
+  if (!data) return <Skeleton rows={5} />;
+  const shown = all ? data.briefs : data.briefs.filter((b, i) => i < BRIEFS_FIRST || ACTIVE.has(b.status) || b.id === focusId); const hidden = data.briefs.length - shown.length;
+  return (
+    <div className="space-y-4" data-testid="mkt-studio">
+      {/* M3 글 줄이기: 설명은 한 줄 + [어떻게 만들어지나요] 접기 — 의뢰 폼(핵심 동작)이 먼저 */}
+      <details className="text-xs text-ink-2" data-testid="studio-intro"><summary className="cursor-pointer">핵심 메시지 한 줄을 적고 [의뢰하기] → 프롬프트 확인 → [생성] <span className="text-ink-3">· 어떻게 만들어지나요</span></summary>
+        <p className="mt-1">AI 마케터가 <b>경력 30년 마케터·아트디렉터</b>로 생성 프롬프트(영문)·한글 의도 요약·참고 사진·자막을 씁니다. 확인한 뒤 [생성]을 누르면 {data.provider === 'higgsfield' ? 'Higgsfield 로 만들어 자료실에 저장하고' : '제작 요청 카드(프롬프트·참고 사진 포함)로 넘어가 만든 뒤'} 승인 대기에 올라갑니다. 크레딧은 월 한도 안에서.</p></details>
+      <BriefForm view={data} initial={initial} onDone={reload} />
+      {data.canGenerate && <ReuseBox onStarted={reload} stamp={data} />}
+      {/* M3 글 줄이기: 진행 중 의뢰는 모두, 끝난 의뢰는 최근 것만 — 나머지는 [지난 의뢰 더 보기] */}
+      <ul className="space-y-2" data-testid="studio-list">{shown.map((b) => <BriefCard key={b.id} b={b} view={data} onChange={reload} open={b.id === focusId} focus={b.id === focusId} />)}{!data.briefs.length && <li className="text-sm text-ink-3">아직 의뢰가 없습니다</li>}</ul>
+      {hidden > 0 && <button type="button" className="w-full rounded-input border border-line bg-white py-2 text-xs text-ink-2" onClick={() => setAll(true)} data-testid="studio-more">지난 의뢰 {hidden}건 더 보기</button>}
+    </div>
+  );
+}
+
+/**
+ * 제작 의뢰 입력 폼(제작의뢰실 화면과 그 자리 창이 같이 씀). 대표 12/27: 월 목표 [제작 의뢰]·경쟁 광고 [제작의뢰실로]는 화면을 옮기지 않고 이 폼을 창으로 띄움.
+ * onDone(새 의뢰 id) — 제작의뢰실은 목록을 다시 읽고, 창은 방금 만든 의뢰 카드(프롬프트 확인·[생성])를 보여 줌.
+ */
+function BriefForm({ view: data, initial, onDone }: { view: View; initial?: BriefInit; onDone: (id: string) => void }) {
+  const [f, setF] = useState({ brandId: initial?.brandId ?? '', kind: initial?.kind || 'feed', purpose: initial?.purpose || 'inquiry', mode: (initial?.mode === 'ad' ? 'ad' : 'content') as Mode, message: initial?.message ?? '', tone: '', quantity: 1, dueDate: initial?.dueDate ?? '', links: '', contentIds: [] as string[], goalWeek: initial?.goalWeek });
   const [media, setMedia] = useState<{ id: string; title: string }[]>([]);
   const [busy, setBusy] = useState(false);
-  const [all, setAll] = useState(false);
-  useEffect(() => { if (data && !f.brandId && data.brands.length === 1) setF((x) => ({ ...x, brandId: data.brands[0].id })); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!f.brandId && data.brands.length === 1) setF((x) => ({ ...x, brandId: data.brands[0].id })); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   async function submit(e: React.FormEvent) {
     e.preventDefault(); if (f.message.trim().length < 2) return; setBusy(true);
     try {
       const r = await api<{ id: string; prompt: any }>('/api/marketing/studio', { body: { brandId: f.brandId || null, kind: f.kind, purpose: f.purpose, mode: f.mode, message: f.message.trim(), tone: f.tone || null, quantity: f.quantity, dueDate: f.dueDate || null, goalWeek: f.goalWeek,
         refs: { mediaIds: media.map((m) => m.id), contentIds: f.contentIds, links: f.links.split(/\s+/).filter((x) => /^https?:\/\//.test(x)).slice(0, 5) } } });
       toast.ok(r.prompt?.error ? '의뢰했습니다 — 프롬프트는 [다시 쓰기]로' : r.prompt?.source === 'ai' ? '의뢰했습니다 — AI 마케터가 프롬프트를 썼습니다' : '의뢰했습니다 — AI 없이 기본 프롬프트');
-      setF({ ...f, message: '', links: '', contentIds: [] }); setMedia([]); reload();
+      setF({ ...f, message: '', links: '', contentIds: [] }); setMedia([]); onDone(r.id);
     } catch (er: any) { toast.error(er.message); } finally { setBusy(false); }
   }
-  if (error) return <ErrorBox error={error} retry={reload} />;
-  if (!data) return <Skeleton rows={5} />;
   const spec = data.kinds[f.kind];
   const model = data.models.find((m) => m.kind === spec?.media);
-  const shown = all ? data.briefs : data.briefs.filter((b, i) => i < BRIEFS_FIRST || ACTIVE.has(b.status)); const hidden = data.briefs.length - shown.length;
   return (
-    <div className="space-y-4" data-testid="mkt-studio">
-      {/* M3 글 줄이기: 설명은 한 줄 + [어떻게 만들어지나요] 접기 — 의뢰 폼(핵심 동작)이 먼저 */}
-      <details className="text-xs text-ink-2" data-testid="studio-intro"><summary className="cursor-pointer">핵심 메시지 한 줄을 적고 [의뢰하기] → 프롬프트 확인 → [생성] <span className="text-ink-3">· 어떻게 만들어지나요</span></summary>
-        <p className="mt-1">AI 마케터가 <b>경력 30년 마케터·아트디렉터</b>로 생성 프롬프트(영문)·한글 의도 요약·참고 사진·자막을 씁니다. 확인한 뒤 [생성]을 누르면 {data.provider === 'higgsfield' ? 'Higgsfield 로 만들어 자료실에 저장하고' : '제작 요청 카드(프롬프트·참고 사진 포함)로 넘어가 만든 뒤'} 승인 대기에 올라갑니다. 크레딧은 월 한도 안에서.</p></details>
       <form onSubmit={submit} className="space-y-3 rounded-card border border-brand-200 bg-brand-50/30 p-4" data-testid="studio-form">
         <div className="grid gap-2 sm:grid-cols-4">
           <Field label="브랜드"><select className={inputCls} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value, tone: '' })} aria-label="브랜드" data-testid="studio-brand"><option value="">(없음)</option>{data.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
@@ -175,17 +195,63 @@ export function Studio() {
         {spec?.media === 'video' && data.provider === 'higgsfield' && data.video && <p className="rounded-input bg-white px-2 py-1.5 text-xs text-ink-2" data-testid="studio-video-ready">영상은 장면 3~5개(각 3~5초)를 따로 만들어 AI 가 검수(외국어 글자·외국인·깨진 화면)한 뒤 서버에서 합성합니다 — 한국어 자막·끝 화면{data.video.tts.ready ? ` · 내레이션 ${data.video.tts.provider}` : ' · 내레이션 키 필요(자막만)'} · 실제 화면 캡처 {data.video.captures}장(자료실 &apos;영상 화면 캡처&apos;) · 배경음 {data.video.bgm}곡(자료실 &apos;영상 배경음&apos;)</p>}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2"><span>{spec ? `${spec.label} ${spec.aspect} · ${spec.px}` : ''}{model ? ` · ${model.name.match(/\((.+)\)/)?.[1] ?? '이미지'} · 예상 ${estLabel(model, f.quantity, data)}` : ''}{/* 12/18 정리 표: AI 모델 이름(SOUL 등)은 화면에서 빼고 종류만 */}</span><Button disabled={busy || f.message.trim().length < 2} data-testid="studio-submit">{busy ? 'AI 마케터가 쓰는 중…' : '의뢰하기'}</Button></div>
       </form>
-      {data.canGenerate && <ReuseBox onStarted={reload} stamp={data} />}
-      {/* M3 글 줄이기: 진행 중 의뢰는 모두, 끝난 의뢰는 최근 것만 — 나머지는 [지난 의뢰 더 보기] */}
-      <ul className="space-y-2" data-testid="studio-list">{shown.map((b) => <BriefCard key={b.id} b={b} view={data} onChange={reload} />)}{!data.briefs.length && <li className="text-sm text-ink-3">아직 의뢰가 없습니다</li>}</ul>
-      {hidden > 0 && <button type="button" className="w-full rounded-input border border-line bg-white py-2 text-xs text-ink-2" onClick={() => setAll(true)} data-testid="studio-more">지난 의뢰 {hidden}건 더 보기</button>}
-    </div>
   );
 }
 
-function BriefCard({ b, view, onChange }: { b: Brief; view: View; onChange: () => void }) {
+const STUDIO_HREF = '/s/marketing/automation?tab=studio';
+/** 그 자리 창 아래 줄: 제작의뢰실 전체 화면(새 탭도 됨) · 닫기 */
+function PeekFoot({ onClose }: { onClose: () => void }) {
+  return <div className="mt-3 flex flex-wrap items-center justify-end gap-2"><Link href={STUDIO_HREF} className="text-xs text-ink-2 underline" data-testid="brief-peek-studio">제작의뢰실 전체 화면</Link><Button variant="secondary" size="sm" onClick={onClose}>닫기</Button></div>;
+}
+
+/**
+ * 대표 12/27: 다른 화면으로 넘어가지 않게 — 월 목표 [제작 의뢰]·경쟁 광고 [제작의뢰실로]에서 의뢰 폼을 그 자리 창으로(값 미리 채움).
+ * 의뢰하면 같은 창에서 방금 만든 의뢰 카드(프롬프트 확인·수정·[생성])로 바뀜. 서버 권한 검사는 제작의뢰실과 같은 API 그대로.
+ */
+export function BriefFormModal({ initial, onClose, onChange }: { initial?: BriefInit; onClose: () => void; onChange?: () => void }) {
+  const { data, error, reload } = useApi<View>('/api/marketing/studio');
+  const [created, setCreated] = useState<{ id: string; stamp: unknown } | null>(null);
+  const b = created ? data?.briefs.find((x) => x.id === created.id) : undefined;
+  return (
+    <Modal open onClose={onClose} title={created ? '제작 의뢰 — 프롬프트 확인' : '제작 의뢰'} wide>
+      <div data-testid="brief-form-modal">
+        {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Skeleton rows={5} />
+          : !created ? <BriefForm view={data} initial={initial} onDone={(id) => { setCreated({ id, stamp: data }); reload(); onChange?.(); }} />
+          : b ? <><p className="mb-2 text-xs text-ink-2" data-testid="brief-form-done">의뢰했습니다. 아래 카드에서 프롬프트와 다음 단계를 확인해 주세요.</p>
+            <ul><BriefCard b={b} view={data} onChange={() => { reload(); onChange?.(); }} open /></ul></>
+          : data === created.stamp ? <Skeleton rows={3} />
+          : <p className="text-sm text-ink-2" data-testid="brief-form-missing">의뢰는 올라갔지만 목록에서 바로 찾지 못했습니다 — 제작의뢰실에서 확인해 주세요.</p>}
+        <PeekFoot onClose={onClose} />
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * 대표 12/27: 다른 화면으로 넘어가지 않게 — 승인함 제작 의뢰 [프롬프트 보기·고치기]·광고 컨셉 [제작 의뢰]·운영 제안 [제작의뢰실에서 진행]에서
+ * 그 의뢰 카드(프롬프트·수정·[생성]·취소)를 그 자리 창으로. 한 건만 불러오는 API 가 없어 제작의뢰실 목록 API(회사 안 최근 60건)에서 찾음.
+ */
+export function BriefPeek({ ids, onClose, onChange }: { ids: string[]; onClose: () => void; onChange?: () => void }) {
+  const { data, error, reload } = useApi<View>('/api/marketing/studio');
+  const list = (data?.briefs ?? []).filter((b) => ids.includes(b.id));
+  return (
+    <Modal open onClose={onClose} title={ids.length > 1 ? `제작 의뢰 ${ids.length}건` : '제작 의뢰'} wide>
+      <div data-testid="brief-peek">
+        {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Skeleton rows={4} />
+          : list.length ? <ul className="space-y-2">{list.map((b) => <BriefCard key={b.id} b={b} view={data} onChange={() => { reload(); onChange?.(); }} open />)}</ul>
+          : <p className="text-sm text-ink-2" data-testid="brief-peek-missing">이 의뢰를 최근 60건 안에서 찾지 못했습니다(취소됐거나 오래된 의뢰) — <Link href={`/s/marketing/automation?tab=studio&brief=${ids[0]}`} className="underline">제작의뢰실에서 찾기</Link></p>}
+        {data && list.length > 0 && list.length < ids.length && <p className="mt-2 text-xs text-ink-3">나머지 {ids.length - list.length}건은 최근 목록에 없습니다(취소됐거나 오래된 의뢰).</p>}
+        <PeekFoot onClose={onClose} />
+      </div>
+    </Modal>
+  );
+}
+
+function BriefCard({ b, view, onChange, open, focus }: { b: Brief; view: View; onChange: () => void; open?: boolean /* 프롬프트 칸 펼침 */; focus?: boolean /* ?brief= 로 온 카드 — 스크롤·테두리 */ }) {
   const [edit, setEdit] = useState(false); const [p, setP] = useState({ promptEn: b.prompt?.promptEn ?? '', negativeEn: b.prompt?.negativeEn ?? '', summaryKo: b.prompt?.summaryKo ?? '', caption: b.prompt?.caption ?? '', model: b.prompt?.model ?? '' });
   const [busy, setBusy] = useState(false);
+  const li = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (focus) li.current?.scrollIntoView({ block: 'center' }); }, [focus]);
   // #229 생성 참고 사진 1장 + 참고 세기
   const refOf = (x: Brief) => (x.prompt?.genRef?.id ? [{ id: String(x.prompt.genRef.id), title: String(x.prompt.genRef.title ?? '참고 사진') }] : []);
   const [gref, setGref] = useState<{ id: string; title: string }[]>(refOf(b)); const [gw, setGw] = useState<number>(Number(b.prompt?.genRef?.weight) || 35);
@@ -198,7 +264,7 @@ function BriefCard({ b, view, onChange }: { b: Brief; view: View; onChange: () =
   const [sl, sc] = labelOf(b); const spec = view.kinds[b.kind]; const pr = b.prompt;
   const copy = (t: string) => { navigator.clipboard?.writeText(t).then(() => toast.ok('복사했습니다')).catch(() => toast.error('복사 실패')); };
   return (
-    <li className="rounded-card border border-line bg-white p-3 text-sm shadow-card" data-testid="studio-brief" data-status={b.status}>
+    <li ref={li} className={cx('rounded-card border bg-white p-3 text-sm shadow-card', focus ? 'border-brand-400 ring-2 ring-brand-200' : 'border-line')} data-testid="studio-brief" data-status={b.status} data-focus={focus || undefined}>
       <div className="flex flex-wrap items-center gap-1.5">
         <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-semibold', sc)} data-testid="studio-status">{sl}</span>
         {b.brand && <span className="rounded-full bg-brand-600 px-2 py-0.5 text-[12px] font-semibold text-white">{b.brand}</span>}
@@ -210,7 +276,7 @@ function BriefCard({ b, view, onChange }: { b: Brief; view: View; onChange: () =
       </div>
       {b.error && <p className="mt-1 text-xs text-red-700">{b.error}</p>}
       {b.progress && <VideoProgress p={b.progress} />}
-      {pr && !edit && b.result?.provider !== 'reuse' && <details className="mt-2 text-xs" open={ACTIVE.has(b.status)} data-testid="studio-prompt-box"><summary className="cursor-pointer text-ink-2">프롬프트·자막{ACTIVE.has(b.status) ? '' : ' 보기'}</summary><div className="mt-1 grid gap-2 md:grid-cols-2" data-testid="studio-prompt">
+      {pr && !edit && b.result?.provider !== 'reuse' && <details className="mt-2 text-xs" open={ACTIVE.has(b.status) || open} data-testid="studio-prompt-box"><summary className="cursor-pointer text-ink-2">프롬프트·자막{ACTIVE.has(b.status) ? '' : ' 보기'}</summary><div className="mt-1 grid gap-2 md:grid-cols-2" data-testid="studio-prompt">
         <div className="rounded-input bg-slate-50 p-2"><div className="flex items-center justify-between font-semibold text-ink-2">생성 프롬프트(EN){pr.source === 'ai' ? <span className="font-normal text-ink-3">AI 마케터</span> : pr.source === 'user' ? <span className="font-normal text-ink-3">직접 고침</span> : <span className="font-normal text-ink-3">기본</span>}<button type="button" onClick={() => copy(pr.promptEn)} className="inline-flex items-center gap-0.5 text-brand-700" aria-label="프롬프트 복사"><Copy size={12} />복사</button></div>
           <p className="mt-1 whitespace-pre-wrap text-ink" data-testid="studio-prompt-en">{pr.promptEn}</p>{pr.negativeEn && <p className="mt-1 text-ink-3">피할 것: {pr.negativeEn}</p>}{pr.model && <p className="mt-1 text-ink-3">모델 {pr.model} · {pr.aspect}</p>}{designUsed(pr.design) && <p className="mt-1 text-brand-800" data-testid="studio-design-used">{designUsed(pr.design)}</p>}{pr.check && <PromptCheckBox c={pr.check as PCheck} />}
           {pr.genRef?.id && <GenRefLine id={pr.genRef.id} title={pr.genRef.title} weight={pr.genRef.weight} masked={pr.genRef.masked} used={b.result?.ref?.id === pr.genRef.id} />}</div>

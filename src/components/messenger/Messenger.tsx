@@ -4,6 +4,7 @@ import { RoleBadge } from '@/components/RoleBadge';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ArrowLeft, AtSign, BarChart3, CalendarPlus, Check, ChevronLeft, ChevronRight, Crown, Headphones, Lock, MapPin, Mic, Pencil, Play, Bell, BellOff, Camera, Image as ImageIcon, ChevronDown, ChevronUp, CornerUpLeft, Download, FileText, Forward, Hash, Info, Link2, Loader2, LogOut, Maximize2, MessageCircle, MoreHorizontal, Paperclip, Pin, PinOff, Plus, Search, Send, SmilePlus, SquarePen, Sticker as StickerIcon, Trash2, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import { ApiError, api, broadcastRefresh, useApi } from '@/components/client';
 import { useSession } from '@/components/session';
@@ -1414,7 +1415,16 @@ function RoomInfo({ data, onClose, onChanged, onLeft }: { data: RoomData; onClos
   const isGroup = room.kind === 'group';
   const candidates = dir.users.filter((u) => u.id !== user.id && !members.some((m) => m.id === u.id));
   async function run(f: () => Promise<unknown>, done?: string) { setBusy(true); try { await f(); if (done) toast.ok(done); onChanged(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } }
-  async function dmWith(id: string) { try { const r = await api('/api/chat/rooms', { body: { kind: 'dm', userId: id } }); window.location.href = `/messages?room=${r.id}`; } catch (e: any) { toast.error(e.message); } }
+  const router = useRouter();
+  // 대표 12/27: 다른 화면으로 넘어가지 않게(예전엔 페이지 통째 새로 고침) — 메신저 창(PC 오른쪽 아래) 안이면 그 창에서 방을 바꾸고, 메시지 화면이면 그 화면 안에서 방 전환
+  async function dmWith(id: string) {
+    try {
+      const r = await api('/api/chat/rooms', { body: { kind: 'dm', userId: id } });
+      onClose();
+      if (window.innerWidth >= 640 && !window.dispatchEvent(new CustomEvent('wos-open-room', { detail: r.id, cancelable: true }))) return;
+      router.push(`/messages?room=${r.id}`);
+    } catch (e: any) { toast.error(e.message); }
+  }
   /** 메신저 3차 D14 방 사진: 대화방 파일 올리기 주소로 올린 뒤 방에 붙임(사진만·10MB) */
   async function uploadPhoto(f: File) {
     if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { toast.error('사진(png·jpg·gif·webp)만 쓸 수 있습니다'); return; }

@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { BrandBriefs } from './BrandBriefs';
 import { ScrollX } from './ScrollX';
+import { ProposalPeek } from './Ops';
+import { newTabClick } from './inPlace';
 import { api, useApi } from '@/components/client';
 import { Button, ErrorBox, Field, Modal, PendingButton, Skeleton, btnCls, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
 
@@ -227,6 +229,7 @@ function AliasRow({ b, onSaved }: { b: Brand; onSaved: () => void }) {
 /** 대표 10/21 ①: 월마다 AI 마케터(30년차) 분석 — 좋았던 점·나빴던 점·다음 달 제안 3개 → [승인 요청 카드로 보내기] */
 function MonthAnalysis({ month, analysis, canEdit, onChange }: { month: string; analysis: Analysis | null; canEdit: boolean; onChange: (a: Analysis) => void }) {
   const [busy, setBusy] = useState<'' | 'run' | 'card'>('');
+  const [peek, setPeek] = useState(false); // 대표 12/27: [승인함에서 보기]는 승인함으로 넘어가지 않고 그 분석 카드 한 장을 이 자리 창으로
   async function run(force = false) { setBusy('run'); try { onChange(await api<Analysis>('/api/marketing/ads/analysis', { body: { month, force } })); } catch (e: any) { toast.error(e.message); } finally { setBusy(''); } }
   async function card() { setBusy('card'); try { const r = await api<{ id: string; created: boolean }>('/api/marketing/ads/analysis/card', { body: { month } }); toast.ok(r.created ? '승인함에 분석 카드를 보냈습니다' : '이미 승인 대기 중인 카드가 있습니다'); if (analysis) onChange({ ...analysis, cardId: r.id }); } catch (e: any) { toast.error(e.message); } finally { setBusy(''); } }
   return (
@@ -238,7 +241,7 @@ function MonthAnalysis({ month, analysis, canEdit, onChange }: { month: string; 
           {!analysis && <Button size="sm" onClick={() => run(false)} disabled={!!busy} data-testid="ads-analysis-run">{busy === 'run' ? '분석 중…' : 'AI 분석 만들기'}</Button>}
           {analysis && canEdit && <Button size="sm" variant="secondary" onClick={() => run(true)} disabled={!!busy} data-testid="ads-analysis-rerun">{busy === 'run' ? '분석 중…' : '다시 분석'}</Button>}
           {analysis && canEdit && (analysis.cardId
-            ? <Link href="/s/marketing/approvals?tab=proposals" className={btnCls('secondary', 'sm')} data-testid="ads-analysis-card-link">승인함에서 보기</Link>
+            ? <Link href="/s/marketing/approvals?tab=proposals" onClick={(e) => { if (newTabClick(e)) return; e.preventDefault(); setPeek(true); }} className={btnCls('secondary', 'sm')} data-testid="ads-analysis-card-link">승인 요청 카드 보기</Link>
             : <Button size="sm" onClick={card} disabled={!!busy} data-testid="ads-analysis-card">{busy === 'card' ? '보내는 중…' : '승인 요청 카드로 보내기'}</Button>)}
         </span>
       </div>
@@ -249,6 +252,7 @@ function MonthAnalysis({ month, analysis, canEdit, onChange }: { month: string; 
           <div><h3 className="text-xs font-semibold text-red-800">나빴던 점</h3><ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs">{analysis.bad.map((g, i) => <li key={i}>{g}</li>)}</ul></div>
           <div><h3 className="text-xs font-semibold" style={{ color: C }}>다음 달 제안 3개</h3><ol className="mt-1 list-decimal space-y-1 pl-4 text-xs" data-testid="ads-analysis-proposals">{analysis.proposals.map((p, i) => <li key={i}><b>{p.title}</b> — {p.detail}<span className="block text-ink-3">기대: {p.expected}</span></li>)}</ol></div>
         </div>)}
+      {peek && analysis?.cardId && <ProposalPeek id={analysis.cardId} onClose={() => setPeek(false)} />}
     </section>
   );
 }

@@ -309,7 +309,7 @@ export async function createEvent(u: SessionUser, i: EventInput) {
       await tx`update event_attendees set response = 'accepted' where event_id = ${ev.id} and user_id = ${u.id}`;
       await notify(tx, { userIds: i.attendeeIds, type: 'event_changed', title: `일정 초대: ${i.title}`,
         body: `${u.name}님이 일정에 초대했습니다`, link: `/calendar?event=${ev.id}`, entityType: 'event', entityId: ev.id,
-        actorId: u.id, dedupeKey: `evinv:${ev.id}` });
+        actorId: u.id, dedupeKey: `evinv:${ev.id}`, meta: { invite: true } }); // 대표 12/27: 알림에서 바로 [참석][불참](notifActions)
     }
     if (other) await notify(tx, { userIds: [other.id], type: 'event_changed', title: `일정 배정: ${i.title}`,
       body: `${u.name}님이 일정을 배정했습니다 · ${kWhen(s, i.allDay)}`, link: `/calendar?event=${ev.id}`, entityType: 'event', entityId: ev.id,
@@ -467,7 +467,7 @@ export async function updateEvent(u: SessionUser, id: string, i: Partial<EventIn
       if (added.length) {
         await notify(tx, { userIds: added, type: 'event_changed', title: `일정 초대: ${i.title ?? master.title}`,
           body: `${u.name}님이 일정에 초대했습니다`, link: `/calendar?event=${attTarget}`, entityType: 'event', entityId: attTarget,
-          actorId: u.id, dedupeKey: `evinv:${attTarget}:${Date.now()}` });
+          actorId: u.id, dedupeKey: `evinv:${attTarget}:${Date.now()}`, meta: { invite: true } }); // 대표 12/27: 알림에서 바로 [참석][불참](notifActions)
       }
     }
     if (i.reminderMinutes !== undefined) {

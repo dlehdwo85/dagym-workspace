@@ -123,7 +123,8 @@ export function MeetingsHome() {
                 ))}
               </ul>
             ) : (
-              <div className="mt-3"><Empty title="예정된 화상회의가 없습니다" icon={CalendarClock} action={<Link href="/calendar" className={btnCls('secondary', 'sm')}>캘린더로 가기</Link>}>캘린더에서 일정을 만들 때 화상회의를 켜면 여기에 모입니다.</Empty></div>
+              /* 대표 12/27: 다른 화면으로 넘어가지 않게 — [캘린더로 가기] 대신 지금 화면 위 일정 빠른 만들기 창(AppShell 'wos-quick-create') */
+              <div className="mt-3"><Empty title="예정된 화상회의가 없습니다" icon={CalendarClock} action={<button type="button" className={btnCls('secondary', 'sm')} data-testid="meetings-empty-create" onClick={() => window.dispatchEvent(new CustomEvent('wos-quick-create', { detail: { kind: 'event', meeting: true } }))}>회의 일정 만들기</button>}>여기서 만든 일정에는 워크인 화상회의 주소가 들어가고 이 목록에 모입니다.</Empty></div>
             )}
           </section>
 

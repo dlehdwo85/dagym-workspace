@@ -57,7 +57,7 @@ export function MeetingRecordLine({ eventId }: { eventId: string }) {
 }
 
 /** 새 일정 저장 뒤 켜기(일정 id 가 생긴 다음) */
-export async function enableEventMeeting(eventId: string) {
-  try { await api(`/api/events/${eventId}/meeting`, { method: 'PUT', body: { on: true } }); toast.ok('워크인 화상회의 주소를 일정에 넣었습니다'); }
-  catch (e: any) { toast.error(`화상회의를 켜지 못했습니다: ${e.message}`); }
+export async function enableEventMeeting(eventId: string): Promise<boolean> {
+  try { await api(`/api/events/${eventId}/meeting`, { method: 'PUT', body: { on: true } }); toast.ok('워크인 화상회의 주소를 일정에 넣었습니다'); return true; }
+  catch (e: any) { toast.error(`일정은 저장했지만 화상회의를 켜지 못했습니다(${e.message}) — 일정의 [편집]에서 화상회의를 켜 주세요`); return false; }
 }
