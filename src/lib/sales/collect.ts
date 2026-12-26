@@ -38,6 +38,7 @@ export function dataGoKey(raw = process.env.DATA_GO_KR_SERVICE_KEY) {
  * 시·도마다 최대 maxPages(기본 10)×100건 — 다 차서 더 남았으면 그 시·도 이름을 기록(last_error 의 '더 있음')해 플랫폼 운영자가 days 를 줄이거나 쪽수를 늘림.
  */
 export const MOIS_SIDO_CODES = ['6110000', '6260000', '6270000', '6280000', '6290000', '6300000', '6310000', '5690000', '6410000', '6530000', '6420000', '6430000', '6440000', '6540000', '6450000', '6460000', '6470000', '6480000', '6500000'];
+const MOIS_TIMEOUT_MS = 25_000;
 export const isMoisPermit = (endpoint: string) => /^https:\/\/apis\.data\.go\.kr\/1741000\//.test(endpoint);
 const kstYmd = (daysAgo: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(Date.now() - daysAgo * 864e5)).replace(/-/g, '');
 async function collectMoisPermit(code: string, endpoint: string, key: string, fm: Record<string, string[]>, o: Record<string, any>) {
@@ -56,8 +57,10 @@ async function collectMoisPermit(code: string, endpoint: string, key: string, fm
     const prev = new Date(Date.UTC(+c.slice(0, 4), +c.slice(4, 6) - 1, +c.slice(6, 8)) - 864e5).toISOString().slice(0, 10).replace(/-/g, '');
     return prev < floor ? floor : prev;
   };
-  let count = 0; const errs: string[] = []; const more: string[] = [];
-  // 정기 실행 시간 안에서 끝나게 시·도 5곳씩 동시에(한 번 부를 때 최대 15초)
+  let count = 0; const errs: string[] = []; const more: string[] = []; let timeouts = 0;
+  // 이 원천 전체에 쓰는 시간 한도(정기 실행 300초 안에서 다른 일과 함께 끝나게) — 넘으면 남은 시·도는 날짜를 안 옮기고 다음 실행에서 이어 받음
+  const deadline = Date.now() + Math.min(Math.max(Number(o.budgetMs) || 150_000, 10_000), 240_000);
+  // 정기 실행 시간 안에서 끝나게 시·도 5곳씩 동시에(한 번 부를 때 최대 25초 — 12/27 일반음식점처럼 큰 자료는 15초 안에 안 오는 날이 있음)
   const one = async (sido: string) => {
     const since = sinceOf(sido); let full = true;
     const incremental = !(Number(o.days) > 0) && !!clean[sido];
@@ -67,7 +70,9 @@ async function collectMoisPermit(code: string, endpoint: string, key: string, fm
         const u = new URL(endpoint);
         u.searchParams.set('serviceKey', key); u.searchParams.set('pageNo', String(page)); u.searchParams.set('numOfRows', '100'); u.searchParams.set('returnType', 'json');
         u.searchParams.set('cond[OPN_ATMY_GRP_CD::EQ]', `${sido}_ALL`); u.searchParams.set(condKey, condVal);
-        const r = await (o.fetchImpl ?? fetch)(u, { signal: AbortSignal.timeout(15_000) });
+        const left = deadline - Date.now();
+        if (left < 3_000) { const e = new Error('이번 실행 시간 한도'); e.name = 'BudgetError'; throw e; }
+        const r = await (o.fetchImpl ?? fetch)(u, { signal: AbortSignal.timeout(Math.min(MOIS_TIMEOUT_MS, left)) });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const text = await r.text();
         let j: any; try { j = JSON.parse(text); } catch { throw new Error(`JSON 이 아닌 응답: ${text.slice(0, 120)}`); }
@@ -107,17 +112,40 @@ async function collectMoisPermit(code: string, endpoint: string, key: string, fm
       // 정기 실행(이어 받기)일 때만 바뀐 것도 — 명세상 갱신 시점은 YYYYMMDDHHMMSS
       if (incremental) await pass('cond[DAT_UPDT_PNT::GTE]', `${since}000000`);
       if (full) clean[sido] = todayYmd; // 빠짐없이 받은 시·도만 날짜를 옮김
-    } catch (e: any) { full = false; errs.push(`${sido}: ${String(e?.message ?? e).slice(0, 120)}`); } // 한 시·도가 실패해도 나머지는 계속(날짜 안 옮김)
+    } catch (e: any) {
+      full = false;
+      const budget = e?.name === 'BudgetError';
+      const slow = budget || e?.name === 'TimeoutError' || e?.name === 'AbortError';
+      if (slow) timeouts++;
+      errs.push(`${sido}: ${budget ? '이번 실행 시간 한도(다음에 이어 받음)' : slow ? `공공데이터 응답 시간 초과(${MOIS_TIMEOUT_MS / 1000}초)` : String(e?.message ?? e).slice(0, 120)}`);
+    } // 한 시·도가 실패해도 나머지는 계속(날짜 안 옮김)
     // 처음 수집이 실패·쪽수 초과면 이번 시작일을 기억(다음 실행이 같은 날부터 — 매일 7일 전으로 밀려 앞쪽이 빠지지 않게)
     if (!full && !clean[sido] && !(Number(o.days) > 0)) clean[sido] = nextYmd(since);
   };
-  for (let i = 0; i < MOIS_SIDO_CODES.length; i += 5) await Promise.all(MOIS_SIDO_CODES.slice(i, i + 5).map(one));
+  // 덜 받은 시·도(받은 날짜가 없거나 오래된 곳)부터 — 시간 한도에 걸려도 매번 같은 뒤쪽 시·도만 밀리지 않게
+  // 날짜가 같으면 날마다 시작 자리를 돌려 가며(같은 다섯 곳만 늘 먼저 가지 않게)
+  const n = MOIS_SIDO_CODES.length; const rot = Math.floor(Date.now() / 864e5) % n;
+  const pos = (s: string) => (MOIS_SIDO_CODES.indexOf(s) - rot + n) % n;
+  const order = [...MOIS_SIDO_CODES].sort((a, b) => (clean[a] ?? '').localeCompare(clean[b] ?? '') || pos(a) - pos(b));
+  for (let i = 0; i < order.length; i += 5) await Promise.all(order.slice(i, i + 5).map(one));
   // 모든 시·도가 실패했을 때만 오류(코드가 바뀐 시·도 하나는 기록만)
   const error = errs.length === MOIS_SIDO_CODES.length ? errs.slice(0, 3).join(' / ') : null;
+  // 대표 12/27 '서버 오류 알림': 정부 서버가 느려 모두 시간 초과면 다음 날 같은 날짜부터 다시 받음(빠지는 자료 없음) → 바로 알리지 않고 3번 연속일 때만 운영자 알림
+  const slowKey = `sales_mois_slow:${code}`;
+  const onlySlow = !!error && timeouts === errs.length;
+  // 한 번에 올림(같은 원천을 동시에 돌려도 횟수가 빠지지 않게)
+  const [ss] = onlySlow
+    ? await sql<{ streak: number }[]>`insert into app_settings (key, value) values (${slowKey}, jsonb_build_object('streak', 1))
+        on conflict (key) do update set value = jsonb_build_object('streak', coalesce((app_settings.value->>'streak')::int, 0) + 1), updated_at = now() returning (value->>'streak')::int as streak`
+    : await sql<{ streak: number }[]>`insert into app_settings (key, value) values (${slowKey}, jsonb_build_object('streak', 0))
+        on conflict (key) do update set value = jsonb_build_object('streak', 0), updated_at = now() returning 0 as streak`;
+  const streak = Number(ss?.streak) || 0;
+  // 3번째에 한 번 알리고, 그 뒤로도 계속이면 7번마다 다시(매일 같은 알림이 쌓이지 않게)
+  const alertSlow = streak >= 3 && (streak - 3) % 7 === 0;
   const warn = [errs.length && !error ? `일부 시·도 실패 ${errs.length}곳: ${errs.slice(0, 2).join(' / ')}` : '', more.length ? `더 있음(쪽수 초과) ${more.join(',')}` : ''].filter(Boolean).join(' · ') || null;
   await sql`insert into app_settings (key, value) values (${cleanKey}, ${sql.json(clean as never)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
-  await sql`update data_sources set last_run_at = now(), last_count = ${count}, last_error = ${error ?? warn} where code = ${code}`;
-  if (error) await logError('sales.collect', new Error(`${code}: ${error}`)).catch(() => {});
+  await sql`update data_sources set last_run_at = now(), last_count = ${count}, last_error = ${error ? (onlySlow ? `${error} — 다음 실행에서 같은 날짜부터 다시 받음(연속 ${streak}번)` : error) : warn} where code = ${code}`;
+  if (error && (!onlySlow || alertSlow)) await logError('sales.collect', new Error(`${code}: ${onlySlow ? `공공데이터 서버 응답 시간 초과가 ${streak}번 연속 — ` : ''}${error}`)).catch(() => {});
   return { code, count, error, ...(warn ? { warn } : {}) };
 }
 
