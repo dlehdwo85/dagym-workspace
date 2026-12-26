@@ -45,7 +45,7 @@ export function Prospects({ embedded, role }: { embedded?: boolean; role?: 'part
   useEffect(() => setQ(query), [query]);
   // 242차 #759(대표 10/28 '26년도 입주 아파트 리스트'): 입주 고르기(?mi=) · 아파트만(기본 켬, ?mapt=0 끔) · 세대수 이상(?mhh=) — 주소에 남음
   const [mi, setMi] = useUrlState('mi', ''); const [aptQ, setApt] = useUrlState('mapt', ''); const [hh, setHh] = useUrlState('mhh', '');
-  const move = !!mi; const apt = move && aptQ !== '0';
+  const move = !!mi && role !== 'partner'; const apt = move && aptQ !== '0'; // 협력사 후보(인허가)에는 입주 자료가 없어 입주 거르기를 쓰지 않음(Codex PR #75)
   const y = thisYear(); const year = /^\d{4}/.test(mi) ? mi.slice(0, 4) : '';
   const qs = `status=${status}&q=${encodeURIComponent(query)}${role ? `&role=${role}` : ''}${move ? `&moveIn=${mi}${apt ? '&apt=1' : ''}${Number(hh) > 0 ? `&minHh=${hh}` : ''}` : ''}`;
   const { data, error, reload } = useApi<{ prospects: P[]; total: number; moveIn?: MoveInfo; leadOnly?: number }>(`/api/sales/prospects?${qs}`, [qs]);
@@ -57,7 +57,7 @@ export function Prospects({ embedded, role }: { embedded?: boolean; role?: 'part
     try { const r = await api<{ prospects: P[] }>(`/api/sales/prospects?${qs}&offset=${list.length}&limit=100`); setMore((m) => [...m, ...r.prospects]); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
   // 같은 해·달의 K-apt 준공·입주(사용승인) 단지 · 신규 단지 — 영업기회 허브 목록(회사 거르기·진행 상태 그대로)
-  const my = /^\d{4}(-\d{2})?$/.test(mi) && !/^\d{4}-\d{4}$/.test(mi) ? mi : '';
+  const my = move && /^\d{4}(-\d{2})?$/.test(mi) && !/^\d{4}-\d{4}$/.test(mi) ? mi : '';
   const fac = useApi<{ items: Kapt[]; total?: number }>(my ? `/api/sales/src?view=hub&tab=facilities&my=${my}&sort=moveIn${Number(hh) > 0 ? `&hh=${hh}` : ''}${query ? `&q=${encodeURIComponent(query)}` : ''}` : null, [my, hh, query]);
   const bld = useApi<{ items: Kapt[]; total?: number }>(my ? `/api/sales/src?view=hub&tab=buildings&my=${my}&sort=moveIn${Number(hh) > 0 ? `&hh=${hh}` : ''}${query ? `&q=${encodeURIComponent(query)}` : ''}` : null, [my, hh, query]);
   async function set(p: P, body: { status?: string; memo?: string }) {
@@ -75,7 +75,7 @@ export function Prospects({ embedded, role }: { embedded?: boolean; role?: 'part
         <form onSubmit={(e) => { e.preventDefault(); setQuery(q.trim()); }} className="ml-auto w-full sm:w-64"><input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} placeholder="이름·주소 검색" aria-label="영업기회 검색" /></form>
       </div>
       {/* 242차 #759: 입주 고르기 — 올해·다음 해 바로, 다른 해는 고르기 · 6개월 전~12개월 뒤 창(186차) */}
-      <div className={cx('flex flex-wrap items-center gap-1.5', !housing && !mi && 'hidden')} data-testid="prospects-movein-row">
+      <div className={cx('flex flex-wrap items-center gap-1.5', (role === 'partner' || (!housing && !mi)) && 'hidden')} data-testid="prospects-movein-row">
         <span className="text-xs text-ink-3">입주</span>
         {[String(y), String(y + 1), `${y}-${y + 1}`].map((k) => (
           <button key={k} type="button" onClick={() => setMi(mi === k ? '' : k)} aria-pressed={mi === k || (k.length === 4 && mi.startsWith(`${k}-`) && mi.length === 7)} className={chip(mi === k || (k.length === 4 && mi.startsWith(`${k}-`) && mi.length === 7))} data-testid={`prospects-mi-${k}`}>{k.length === 4 ? `${k}년 입주` : '올해·다음 해'}</button>))}

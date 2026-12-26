@@ -219,7 +219,9 @@ function WorkPanel({ kind, id, cur, onSaved }: { kind: 'bid' | 'building' | 'fac
     setBusy(true);
     try { const r = await api<{ leadId?: string; similar?: { id: string; name: string; status: string | null }[] }>('/api/sales/work/convert', { body: { kind, id, force } });
       if (r.similar) { setSimilar(r.similar); return; }
-      toast.ok('진행영업(리드)으로 넘겼습니다'); setSimilar(null); onSaved(); if (r.leadId) window.location.assign(`/s/sales/leads?id=${r.leadId}`);
+      // 대표 12/26 '다른 탭으로 튕기지 않게': 넘긴 뒤에도 보던 영업기회 목록에 그대로 — 리드는 알림의 [리드 열기]나 카드의 링크로
+      const leadId = r.leadId; setSimilar(null); onSaved();
+      toast.ok('진행영업(리드)으로 넘겼습니다', leadId ? { label: '리드 열기', run: () => window.location.assign(`/s/sales/leads?id=${leadId}`) } : undefined);
     } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
   if (converted) return <div className="rounded-input border border-emerald-200 bg-emerald-50 p-2 text-xs text-emerald-800" data-testid="work-converted">진행영업 전환됨{cur.leadId && <> · <Link href={`/s/sales/leads?id=${cur.leadId}`} className="underline">리드 열기</Link></>}</div>;

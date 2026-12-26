@@ -36,6 +36,8 @@ import { PushRehome } from './PushRehome';
 import { restoreScroll, useSheetBack } from './backClose';
 import { lastOfSpace, noteScroll, rememberView, restoreFor, type ViewRec } from './lastView';
 import { QuickAddTask } from './QuickAddTask';
+import { QuickCreate, draftToCalendar } from './QuickEventCreate';
+import { nextHour } from './DateTimePickers';
 import { DailyWelcome } from './DailyWelcome';
 import { PermissionIntro } from './PermissionIntro';
 import { CommandPalette } from './CommandPalette';
@@ -138,6 +140,16 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const [online, setOnline] = useState(true);
   const [more, setMore] = useState(false);
   const [quick, setQuick] = useState(false);
+  const [quickDue, setQuickDue] = useState<string | undefined>(undefined); // 신호로 받은 업무 마감일(없으면 업무 창 기본)
+  // 대표 12/26 '다른 탭으로 넘어가지 않게': 일정 빠른 만들기도 업무처럼 지금 화면 위에(예전: 캘린더 화면으로 이동). 홈 빠른 만들기 등은 'wos-quick-create' 신호로 엶
+  const [quickEv, setQuickEv] = useState<{ date: string } | null>(null);
+  const evCals = useApi<{ calendars: any[] }>(quickEv ? '/api/calendars' : null, [!!quickEv]);
+  const seoulToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+  useEffect(() => {
+    const h = (e: Event) => { const d = (e as CustomEvent<{ kind?: string; date?: string }>).detail ?? {};
+      if (d.kind === 'event') setQuickEv({ date: d.date && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : seoulToday() }); else if (d.kind === 'task') { setQuickDue(d.date && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : undefined); setQuick(true); } };
+    window.addEventListener('wos-quick-create', h); return () => window.removeEventListener('wos-quick-create', h);
+  }, []);
   const [palette, setPalette] = useState(false);
   const [help, setHelp] = useState(false);
   const [createMenu, setCreateMenu] = useState(false);
@@ -437,7 +449,8 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const create = (what: 'task' | 'event' | 'project') => {
     setCreateMenu(false);
     if (what === 'task') setQuick(true);
-    else router.push(what === 'event' ? '/calendar?new=1' : '/projects?new=1');
+    else if (what === 'event') setQuickEv({ date: seoulToday() });
+    else router.push('/projects?new=1');
   };
 
   /** 394차: 메뉴·하단 탭 주소 → 그 화면 안 읽은 알림 수(홈·공간 첫 화면은 없음) */
@@ -907,7 +920,14 @@ export function AppShell({ session, children }: { session: Sess; children: React
             </div>
           </div>
         </Modal>
-        <QuickAddTask open={quick} onClose={() => setQuick(false)} />
+        <QuickAddTask key={quickDue ?? 'd'} open={quick} onClose={() => { setQuick(false); setQuickDue(undefined); }} defaults={quickDue ? { dueDate: quickDue } : undefined} />
+        {quickEv && (() => { const d = quickEv.date; const s = d === seoulToday() ? nextHour() : { start: '09:00', end: '10:00' };
+          const touchUi = window.innerWidth < 640 || !!window.matchMedia?.('(pointer: coarse)').matches;
+          return <QuickCreate key={d} x={Math.max(8, Math.round(window.innerWidth / 2 - 160))} y={96} date={d} start={s.start} end={s.end} endDate={d} allDay={false} sheet={touchUi}
+            calendars={evCals.data?.calendars ?? []} onClose={() => setQuickEv(null)} onSaved={() => { setQuickEv(null); broadcastRefresh(); }}
+            // 자세한 일정 창은 캘린더 화면에만 있어 [옵션 더보기]만 그쪽으로(적던 내용 그대로)
+            onMore={(draft) => { if (draftToCalendar(draft, (h) => router.push(h))) setQuickEv(null); }}
+            onSwitchTask={() => { setQuickEv(null); setQuickDue(d); setQuick(true); }} />; })()}
         <CommandPalette open={palette} onClose={() => setPalette(false)} onQuickAdd={() => setQuick(true)} />
         <AiConsentGate off={!!session.support || !!session.tenant?.signup} />{/* 로컬 11/21 #1092: 승인 대기·거절 회사는 '가입 신청이 접수됐습니다' 창만(AI 창이 겹쳐 뜨지 않게) */}
         <Toaster />

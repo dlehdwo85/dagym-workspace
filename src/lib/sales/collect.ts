@@ -60,11 +60,13 @@ async function collectMoisPermit(code: string, endpoint: string, key: string, fm
   // 정기 실행 시간 안에서 끝나게 시·도 5곳씩 동시에(한 번 부를 때 최대 15초)
   const one = async (sido: string) => {
     const since = sinceOf(sido); let full = true;
-    try {
+    const incremental = !(Number(o.days) > 0) && !!clean[sido];
+    // 한 가지 조건으로 쪽을 넘기며 받음 — ① 새로 인허가된 곳(LCPMT_YMD) ② 이미 받은 곳의 폐업·이름·주소 변경(DAT_UPDT_PNT, Codex PR #75)
+    const pass = async (condKey: string, condVal: string) => {
       for (let page = 1; page <= maxPages; page++) {
         const u = new URL(endpoint);
         u.searchParams.set('serviceKey', key); u.searchParams.set('pageNo', String(page)); u.searchParams.set('numOfRows', '100'); u.searchParams.set('returnType', 'json');
-        u.searchParams.set('cond[OPN_ATMY_GRP_CD::EQ]', `${sido}_ALL`); u.searchParams.set('cond[LCPMT_YMD::GTE]', since);
+        u.searchParams.set('cond[OPN_ATMY_GRP_CD::EQ]', `${sido}_ALL`); u.searchParams.set(condKey, condVal);
         const r = await (o.fetchImpl ?? fetch)(u, { signal: AbortSignal.timeout(15_000) });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const text = await r.text();
@@ -99,6 +101,11 @@ async function collectMoisPermit(code: string, endpoint: string, key: string, fm
         if (items.length < 100) break;
         if (page === maxPages) { more.push(sido); full = false; }
       }
+    };
+    try {
+      await pass('cond[LCPMT_YMD::GTE]', since);
+      // 정기 실행(이어 받기)일 때만 바뀐 것도 — 명세상 갱신 시점은 YYYYMMDDHHMMSS
+      if (incremental) await pass('cond[DAT_UPDT_PNT::GTE]', `${since}000000`);
       if (full) clean[sido] = todayYmd; // 빠짐없이 받은 시·도만 날짜를 옮김
     } catch (e: any) { full = false; errs.push(`${sido}: ${String(e?.message ?? e).slice(0, 120)}`); } // 한 시·도가 실패해도 나머지는 계속(날짜 안 옮김)
     // 처음 수집이 실패·쪽수 초과면 이번 시작일을 기억(다음 실행이 같은 날부터 — 매일 7일 전으로 밀려 앞쪽이 빠지지 않게)

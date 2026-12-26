@@ -3,7 +3,10 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { CalendarDays, ChevronLeft, ChevronRight, CircleCheck, ExternalLink, MapPin, Plus, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useApi } from './client';
+import { broadcastRefresh, useApi } from './client';
+import { QuickCreate, draftToCalendar } from './QuickEventCreate';
+import { QuickAddTask } from './QuickAddTask';
+import { nextHour } from './DateTimePickers';
 import { useSession } from './session';
 import { type CalColors, eventColorOf, useCalColors } from './calColors';
 import { cx } from './ui';
@@ -16,6 +19,8 @@ import { showTask } from './TaskPanelHost';
  * 보이는 일정 = 서버가 이 사람에게 주는 일정 그대로(/api/events, 남의 비공개 일정은 '바쁨'), 캘린더 화면에서 숨긴 캘린더는 여기서도 숨김.
  * 12/23 대표 '업무 스케줄은 우측에 안 보임': 마감일이 그 날인 업무도 함께(캘린더 화면 '업무'와 같은 기준 — 끝나지 않은 업무, 내 일정 = 내가 담당·공동 담당,
  *   캘린더에 안 보이게 한 업무·일정과 연결된 업무는 뺌, 캘린더 화면에서 업무를 숨겼으면 여기서도 숨김). 시각 있는 업무는 그 시각 자리, 없으면 맨 위 '마감' 줄. 누르면 업무 창.
+ * 12/26 대표 '여기서 추가하면 캘린더 탭으로 넘어감 → 요일별로 바로 추가': 날짜마다 [+] — 캘린더 화면과 같은 일정 빠른 만들기 창(위 '업무 | 일정'으로 바꿈)을
+ *   이 화면 위에 띄움. 업무로 바꾸면 그 날을 마감으로 업무 등록 창. 저장하면 옆 캘린더·업무 목록이 바로 새로 고침, 업무 화면은 그대로.
  */
 const PREF = 'wos_task_cal';
 const XL = '(min-width: 1280px)';
@@ -109,6 +114,14 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
   const [view, setView] = useState<'day' | 'week'>(() => { try { return localStorage.getItem('wos_task_cal_view') === 'week' ? 'week' : 'day'; } catch { return 'day'; } });
   const [who, setWho] = useState<'mine' | 'all'>(() => { try { return localStorage.getItem('wos_task_cal_who') === 'all' ? 'all' : 'mine'; } catch { return 'mine'; } });
   const [openId, setOpenId] = useState<string | null>(null);
+  // 날짜별 추가: 일정 창(위치 = 누른 [+] 왼쪽, 좁은 화면은 아래에서 올라오는 시트) / 업무 등록 창(그 날 마감)
+  const [add, setAdd] = useState<{ kind: 'event' | 'task'; date: string; x: number; y: number } | null>(null);
+  const sheet = typeof window !== 'undefined' && (window.innerWidth < 640 || !!window.matchMedia?.('(pointer: coarse)').matches);
+  const cals = useApi<{ calendars: any[] }>(add ? '/api/calendars' : null, [!!add]);
+  const openAdd = (date: string, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    setAdd({ kind: 'event', date, x: Math.max(8, r.left - 328), y: Math.max(8, r.top - 8) });
+  };
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
   useEffect(() => { try { localStorage.setItem('wos_task_cal_view', view); localStorage.setItem('wos_task_cal_who', who); } catch {} }, [view, who]);
@@ -150,6 +163,12 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
     return { d, allDay: list.filter((e) => e.allDay), dueAllDay: dayTasks.filter((t) => !t.due_time), timed };
   });
   // '없음' 안내는 불러오기에 성공한 것만(실패한 쪽은 위 빨간 줄로 알림)
+  const slot = (d: string) => (d === today ? nextHour() : { start: '09:00', end: '10:00' }); // 오늘은 다음 정각 1시간, 다른 날은 9시
+  const added = () => { setAdd(null); broadcastRefresh(); }; // 옆 캘린더·업무 목록 모두 wos-refresh 로 새로 고침
+  const addBtn = (d: string, label?: string) => (
+    <button type="button" onClick={(e) => openAdd(d, e.currentTarget)} data-testid="task-cal-add" aria-label={`${dayLabel(d)}에 일정·업무 추가`} title="이 날에 일정·업무 추가(이 화면에서)"
+      className={cx('inline-flex shrink-0 items-center gap-0.5 rounded-input px-1.5 py-0.5 text-xs font-medium text-brand-700 hover:bg-brand-50', label ? '' : 'ml-auto')}><Plus className="size-3.5" aria-hidden />{label ?? '추가'}</button>
+  );
   const okWhat = [!error && '일정', tasksOn && !tk.error && '업무'].filter(Boolean).join('·');
   const move = (n: number) => setDay(addDays(day, view === 'week' ? n * 7 : n));
   const title = view === 'week' ? `${dayLabel(start)} ~ ${dayLabel(addDays(start, 6))}` : `${dayLabel(day)}${day === today ? ' · 오늘' : ''}`;
@@ -163,7 +182,7 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
           <CalendarDays className="size-4 text-brand-700" aria-hidden />
           <h2 className="text-sm font-semibold">캘린더</h2>
           <div className="ml-auto flex items-center gap-1">
-            <Link href={`/calendar?quick=1&date=${day}`} className="inline-flex items-center gap-0.5 rounded-input px-1.5 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50" title="이 날짜에 일정 추가(캘린더 화면)"><Plus className="size-3.5" aria-hidden />일정</Link>
+            {view === 'day' && addBtn(day, '추가')}
             <Link href={`/calendar?date=${day}`} className="rounded-input px-1.5 py-1 text-xs text-ink-2 hover:bg-slate-100" data-testid="task-cal-full">크게 보기</Link>
             <button type="button" onClick={onClose} aria-label="옆 캘린더 닫기" className="rounded-input p-1 text-ink-3 hover:bg-slate-100 hover:text-ink"><X className="size-4" /></button>
           </div>
@@ -193,7 +212,7 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
             : (loading && !data) || (tasksOn && tk.loading && !tk.data) ? <p className="px-2 py-4 text-center text-sm text-ink-3">불러오는 중…</p>
             : byDay.map(({ d, allDay, dueAllDay, timed }) => (
               <section key={d} className={cx(view === 'week' && 'mb-2')}>
-                {view === 'week' && <h3 className={cx('sticky top-0 z-[1] bg-white px-2 py-1 text-[12px] font-semibold', d === today ? 'text-brand-700' : dow(d) === 0 ? 'text-rose-600' : 'text-ink-2')}>{dayLabel(d)}{d === today ? ' · 오늘' : ''}</h3>}
+                {view === 'week' && <h3 className={cx('sticky top-0 z-[1] flex items-center bg-white px-2 py-1 text-[12px] font-semibold', d === today ? 'text-brand-700' : dow(d) === 0 ? 'text-rose-600' : 'text-ink-2')}><span>{dayLabel(d)}{d === today ? ' · 오늘' : ''}</span>{addBtn(d)}</h3>}
                 {allDay.length + dueAllDay.length + timed.length === 0 ? <p className="px-2 py-2 text-[13px] text-ink-3">{tasksOn && tk.loading ? '불러오는 중…' : view === 'week' ? `${okWhat} 없음` : `이 날 ${okWhat}${okWhat.endsWith('무') ? '가' : '이'} 없습니다`}</p> : (
                   <ul className="space-y-0.5">
                     {allDay.map((e) => <Item key={`${e.id}|${e.originalStart ?? e.start}`} e={e} colors={colors} me={user.id} who={who} now={now} openId={openId} setOpenId={setOpenId} />)}
@@ -206,6 +225,16 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
             ))}
         </div>
       </aside>
+      {add?.kind === 'event' && (() => { const s = slot(add.date); return (
+        <QuickCreate key={`ev|${add.date}`} x={add.x} y={add.y} date={add.date} start={s.start} end={s.end} endDate={add.date} allDay={false} sheet={sheet}
+          calendars={cals.data?.calendars ?? []} onClose={() => setAdd(null)} onSaved={added}
+          // '옵션 더보기'는 자세한 일정 창이 캘린더 화면에만 있어 그쪽으로(적은 것은 그대로 넘김) — 기본 저장은 이 화면에서 끝남
+          onMore={(draft) => { if (draftToCalendar(draft, (h) => router.push(h))) setAdd(null); }}
+          onSwitchTask={() => setAdd({ ...add, kind: 'task' })} />); })()}
+      {add?.kind === 'task' && (
+        <QuickAddTask open onClose={() => setAdd(null)} defaults={{ dueDate: add.date }} onCreated={added}
+          switchTo={{ label: '일정', onClick: () => setAdd({ ...add, kind: 'event' }) }} />
+      )}
     </>
   );
 }
