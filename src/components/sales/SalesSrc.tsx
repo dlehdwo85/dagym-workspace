@@ -1514,7 +1514,7 @@ export function Hub({ initialSub }: { initialTab?: string; initialDay?: string; 
   const sp = useSearchParams(); const T = useSalesTerms(); const wide = useWide();
   const hhOn = T.template === 'facility' || T.template === 'construction'; // 12/18: 세대수 칸·거르기는 아파트 자료를 쓰는 업종만
   const has = (k: string) => !allowed || allowed.includes(k);
-  const keys = [...(bidsOn && has('bids') ? ['bids'] : []), ...(has('facilities') ? ['facilities'] : []), ...(has('buildings') ? ['buildings'] : []), ...(has('vendors') ? ['vendors'] : []), ...(bidsOn && has('contracts') ? ['contracts'] : []), ...(has('prospects') ? ['prospects'] : []), ...(has('regions') ? ['regions'] : []), 'all'];
+  const keys = [...(bidsOn && has('bids') ? ['bids'] : []), ...(has('facilities') ? ['facilities'] : []), ...(has('buildings') ? ['buildings'] : []), ...(has('vendors') ? ['vendors'] : []), ...(allowed?.includes('partners') ? ['partners'] : []), ...(bidsOn && has('contracts') ? ['contracts'] : []), ...(has('prospects') ? ['prospects'] : []), ...(has('regions') ? ['regions'] : []), 'all'];
   const [tabQ, setTab] = useUrlState('tab', keys[0] === 'all' ? 'facilities' : keys[0]); const tab = keys.includes(tabQ) ? tabQ : keys[0];
   const facKey = has('facilities') ? 'facilities' : has('buildings') ? 'buildings' : null; // '시설 정보' = 준공·입주 시설 + 건설 예정
   const [s, setS] = useUrlState('q', ''); const [detail, setDetail] = useState<any>(null);
@@ -1523,7 +1523,7 @@ export function Hub({ initialSub }: { initialTab?: string; initialDay?: string; 
   const [sort, setSort] = useUrlState('sort', ''); const [region, setRegion] = useUrlState('region', ''); const [hh, setHh] = useUrlState('hh', ''); const [period, setPeriod] = useUrlState('period', ''); // #606
   const [st, setSt] = useUrlState('st', ''); // #459 상태 거르기(주소 ?st=)
   const [my, setMy] = useUrlState('my', ''); // 242차 #759: 입주(없으면 준공) 연도·달
-  const sub = ['bids', 'contracts', 'prospects', 'regions', 'all'].includes(tab);
+  const sub = ['bids', 'contracts', 'prospects', 'partners', 'regions', 'all'].includes(tab);
   const { data, error, reload } = useApi<any>(sub ? (null as unknown as string) : `/api/sales/src?${q({ view: 'hub', tab, q: s, day, box, sort, region, hh: hhOn ? hh : '', period, status: st, my })}`, [tab, s, day, box, sort, region, hh, period, st, my]);
   const [sel, setSel] = useState<string[]>([]); // 대표 10/20 14:15 ④ 일괄 선택
   const firstF = useRef(true); const [pickDay, setPickDay] = useState(false);
@@ -1538,8 +1538,8 @@ export function Hub({ initialSub }: { initialTab?: string; initialDay?: string; 
   if (sub) return (
     <div className="space-y-4" data-testid="sales-hub">{head}
       {tab === 'bids' ? <Bids embedded initialTab={['today', 'soon', 'open', 'working', 'all'].includes(initialSub ?? '') ? initialSub : undefined} />
-        : tab === 'contracts' ? <Contracts embedded /> : tab === 'prospects' ? <Prospects embedded /> : tab === 'regions' ? <Regions embedded />
-        : <div className="space-y-3"><Search value={s} onChange={setS} /><HubAll term={s} tabs={keys.filter((k) => k !== 'all').map((k) => [k, k === 'bids' ? '입찰' : k === 'buildings' ? T.buildingsTab : k === 'facilities' ? T.facilitiesTab : k === 'vendors' ? T.vendorsTab : k === 'prospects' ? '공공데이터' : k] as [string, string])} /></div>}
+        : tab === 'contracts' ? <Contracts embedded /> : tab === 'prospects' ? <Prospects embedded role={keys.includes('partners') ? 'customer' : undefined} /> : tab === 'partners' ? <Prospects embedded role="partner" /> : tab === 'regions' ? <Regions embedded />
+        : <div className="space-y-3"><Search value={s} onChange={setS} /><HubAll term={s} tabs={keys.filter((k) => k !== 'all').map((k) => [k, k === 'bids' ? '입찰' : k === 'buildings' ? T.buildingsTab : k === 'facilities' ? T.facilitiesTab : k === 'vendors' ? T.vendorsTab : k === 'partners' ? '협력사 후보' : k === 'prospects' ? '공공데이터' : k] as [string, string])} /></div>}
     </div>);
   if (error) return <ErrorBox error={error} retry={reload} />;
   const counts = data?.statusCounts ?? {};
@@ -1990,8 +1990,10 @@ function HubAll({ term: t0, tabs }: { term: string; tabs: [string, string][] }) 
   const bld = useApi<any>(term && has('buildings') ? `/api/sales/src?view=hub&tab=buildings&q=${e}` : null, [term]);
   const fac = useApi<any>(term && has('facilities') ? `/api/sales/src?view=hub&tab=facilities&q=${e}` : null, [term]);
   const ven = useApi<any>(term && has('vendors') ? `/api/sales/src?view=hub&tab=vendors&q=${e}` : null, [term]);
-  const pro = useApi<any>(term && has('prospects') ? `/api/sales/prospects?q=${e}&limit=8` : null, [term]);
-  if (!term) return <p className="rounded-card border border-dashed border-line bg-white p-4 text-center text-sm text-ink-3" data-testid="hub-all-empty">위 찾기 칸에 {W.find} 이름을 넣으면 {tabs.filter(([k]) => ['bids', 'buildings', 'facilities', 'vendors', 'prospects'].includes(k)).map(([, l]) => l).join('·')}을 한 번에 찾습니다</p>;
+  const split = has('partners'); // 대표 12/26: 협력사 후보 탭이 있는 회사는 공공데이터(고객)·협력사 후보를 따로 찾음
+  const pro = useApi<any>(term && has('prospects') ? `/api/sales/prospects?q=${e}&limit=8${split ? '&role=customer' : ''}` : null, [term]);
+  const par = useApi<any>(term && split ? `/api/sales/prospects?q=${e}&limit=8&role=partner` : null, [term]);
+  if (!term) return <p className="rounded-card border border-dashed border-line bg-white p-4 text-center text-sm text-ink-3" data-testid="hub-all-empty">위 찾기 칸에 {W.find} 이름을 넣으면 {tabs.filter(([k]) => ['bids', 'buildings', 'facilities', 'vendors', 'partners', 'prospects'].includes(k)).map(([, l]) => l).join('·')}을 한 번에 찾습니다</p>;
   type G = { key: string; label: string; api: { data: any; error: unknown }; rows: (d: any) => { id: string; name: string; meta: string; href: string }[]; total: (d: any) => number };
   const hub = (tab: string) => (d: any) => (d?.items ?? []).slice(0, 8).map((r: any) => ({ id: String(r.id), name: String(r.name ?? '(이름 없음)'), meta: [r.region, r.households && `${r.households}세대`, r.status ?? r.contact].filter(Boolean).join(' · '), href: `/s/sales/hub?tab=${tab}&q=${e}&id=${encodeURIComponent(String(r.id))}` }));
   const all: G[] = [
@@ -2000,6 +2002,8 @@ function HubAll({ term: t0, tabs }: { term: string; tabs: [string, string][] }) 
     { key: 'buildings', label: tabs.find(([k]) => k === 'buildings')?.[1] ?? '신규 단지', api: bld, total: (d) => d?.total ?? d?.items?.length ?? 0, rows: hub('buildings') },
     { key: 'facilities', label: tabs.find(([k]) => k === 'facilities')?.[1] ?? '시설', api: fac, total: (d) => d?.total ?? d?.items?.length ?? 0, rows: hub('facilities') },
     { key: 'vendors', label: tabs.find(([k]) => k === 'vendors')?.[1] ?? '협력사', api: ven, total: (d) => d?.total ?? d?.items?.length ?? 0, rows: hub('vendors') },
+    { key: 'partners', label: '협력사 후보', api: par, total: (d) => d?.total ?? d?.prospects?.length ?? 0,
+      rows: (d) => (d?.prospects ?? []).slice(0, 8).map((p: any) => ({ id: String(p.id), name: String(p.name), meta: [p.source_name, p.address].filter(Boolean).join(' · '), href: `/s/sales/hub?tab=partners&pq=${encodeURIComponent(String(p.name))}` })) },
     { key: 'prospects', label: '공공데이터', api: pro, total: (d) => d?.total ?? d?.prospects?.length ?? 0,
       rows: (d) => (d?.prospects ?? []).slice(0, 8).map((p: any) => ({ id: String(p.id), name: String(p.name), meta: [p.source_name, p.detail?.moveIn && `입주 ${String(p.detail.moveIn).slice(0, 7)}`, p.address].filter(Boolean).join(' · '), href: `/s/sales/hub?tab=prospects&pq=${encodeURIComponent(String(p.name))}` })) },
   ];
@@ -2009,7 +2013,7 @@ function HubAll({ term: t0, tabs }: { term: string; tabs: [string, string][] }) 
       {groups.map((g) => { const d = g.api.data; const n = d ? g.total(d) : null; return (
         <section key={g.key} className="rounded-card border border-line bg-white p-3" data-testid={`hub-all-${g.key}`}>
           <div className="flex items-center gap-2 text-sm"><b>{g.label}</b><span className="text-xs text-ink-3" data-testid="hub-all-count">{g.api.error ? '불러오지 못함' : n === null ? '찾는 중…' : `${n.toLocaleString('ko-KR')}건`}</span>
-            {!!n && <Link prefetch={false} href={g.key === 'prospects' ? `/s/sales/hub?tab=prospects&pq=${e}` : g.key === 'bids' ? `/s/sales/hub?tab=bids&bt=all&bq=${e}` : `/s/sales/hub?tab=${g.key}&q=${e}`} className="ml-auto text-xs text-brand-600 hover:underline">{g.label}에서 모두 보기</Link>}</div>
+            {!!n && <Link prefetch={false} href={g.key === 'prospects' || g.key === 'partners' ? `/s/sales/hub?tab=${g.key}&pq=${e}` : g.key === 'bids' ? `/s/sales/hub?tab=bids&bt=all&bq=${e}` : `/s/sales/hub?tab=${g.key}&q=${e}`} className="ml-auto text-xs text-brand-600 hover:underline">{g.label}에서 모두 보기</Link>}</div>
           {!!n && <ul className="mt-1 divide-y divide-line text-sm">{g.rows(d).map((r) => (
             <li key={r.id} className="flex min-w-0 items-baseline gap-2 py-1.5"><Link prefetch={false} href={r.href} className="min-w-0 flex-1 truncate hover:underline" data-testid="hub-all-row">{r.name}</Link><span className="hidden shrink-0 text-xs text-ink-3 sm:inline">{r.meta}</span></li>))}</ul>}
         </section>); })}

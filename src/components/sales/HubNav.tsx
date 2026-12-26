@@ -13,12 +13,14 @@ export function useHubTabs() {
   const bidsOn = sess.features.salesBids !== false;
   const allowed: string[] | null = sess.features.salesHubTabs ?? null; // #611(대표 10/25 ⑦): 회사가 켠 수집 종류의 탭만
   const has = (k: string) => !allowed || allowed.includes(k);
-  const keys = [...(bidsOn && has('bids') ? ['bids'] : []), ...(has('facilities') ? ['facilities'] : []), ...(has('buildings') ? ['buildings'] : []), ...(has('vendors') ? ['vendors'] : []), ...(bidsOn && has('contracts') ? ['contracts'] : []), ...(has('prospects') ? ['prospects'] : []), ...(has('regions') ? ['regions'] : []), 'all'];
+  const keys = [...(bidsOn && has('bids') ? ['bids'] : []), ...(has('facilities') ? ['facilities'] : []), ...(has('buildings') ? ['buildings'] : []), ...(has('vendors') ? ['vendors'] : []), ...(allowed?.includes('partners') ? ['partners'] : []), ...(bidsOn && has('contracts') ? ['contracts'] : []), ...(has('prospects') ? ['prospects'] : []), ...(has('regions') ? ['regions'] : []), 'all'];
   const facKey = has('facilities') ? 'facilities' : has('buildings') ? 'buildings' : null; // '시설 정보' = 준공·입주 시설 + 건설 예정
   const tabItems: TabItem[] = [
     ...(keys.includes('bids') ? [{ key: 'bids', label: '입찰', testId: 'sales-hub-bids' }] : []),
     ...(facKey ? [{ key: facKey, label: T.infoTab, testId: 'sales-hub-fac' }] : []),
     ...(keys.includes('vendors') ? [{ key: 'vendors', label: T.vendorsTab, testId: 'sales-hub-vendors' }] : []),
+    // 대표 12/26: 상업화 회사의 협력사 후보(업종별 협력사 공공데이터 — 외식·카페 → 식품 제조·가공 공장 등). 기본 회사는 위 협력사 등록 그대로
+    ...(keys.includes('partners') ? [{ key: 'partners', label: '협력사 후보', testId: 'sales-hub-partners' }] : []),
     ...(keys.includes('contracts') ? [{ key: 'contracts', label: '재입찰 예정', testId: 'sales-hub-contracts' }] : []),
     { key: 'support', label: '지원사업', href: '/s/sales/support', testId: 'sales-hub-support' }, // #647: 수집 종류 설정과 무관하게 항상
   ];

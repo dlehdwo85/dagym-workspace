@@ -29,6 +29,91 @@ export function dataGoKey(raw = process.env.DATA_GO_KR_SERVICE_KEY) {
   try { return decodeURIComponent(k); } catch { return k; }
 }
 
+/**
+ * 대표 12/26(업종별 협력사·고객 후보): 행정안전부 인허가 조회서비스(apis.data.go.kr/1741000/…, 2025 개편) — 공공데이터포털 명세상
+ * '개방자치단체코드(cond[OPN_ATMY_GRP_CD::EQ])'가 필수라 한 번에 전국을 못 받는다 → 시·도 코드 + '_ALL'(명세 예시 6110000_ALL = 서울 전체)로 시·도마다 돌고,
+ * 최근 인허가(cond[LCPMT_YMD::GTE])만 받는다 — 시·도마다 '마지막으로 빠짐없이 받은 날'(app_settings sales_mois_clean:<원천>) 하루 전부터(처음은 7일, 최대 60일).
+ *   그 시·도가 실패하거나 쪽수를 넘겨 다 못 받으면 그날을 옮기지 않아 다음 실행이 같은 구간부터 다시 받음(같은 줄은 덮어쓰기라 중복 없음).
+ *   처음 채우기는 플랫폼 [지금 수집]에서 days 로(그때는 days 가 우선). 강원·전북은 특별자치도 전후 코드를 둘 다 시도.
+ * 시·도마다 최대 maxPages(기본 10)×100건 — 다 차서 더 남았으면 그 시·도 이름을 기록(last_error 의 '더 있음')해 플랫폼 운영자가 days 를 줄이거나 쪽수를 늘림.
+ */
+export const MOIS_SIDO_CODES = ['6110000', '6260000', '6270000', '6280000', '6290000', '6300000', '6310000', '5690000', '6410000', '6530000', '6420000', '6430000', '6440000', '6540000', '6450000', '6460000', '6470000', '6480000', '6500000'];
+export const isMoisPermit = (endpoint: string) => /^https:\/\/apis\.data\.go\.kr\/1741000\//.test(endpoint);
+const kstYmd = (daysAgo: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(Date.now() - daysAgo * 864e5)).replace(/-/g, '');
+async function collectMoisPermit(code: string, endpoint: string, key: string, fm: Record<string, string[]>, o: Record<string, any>) {
+  const sql = db();
+  const maxPages = Math.min(Math.max(Math.round(Number(o.maxPages) || 10), 1), 30);
+  const todayYmd = kstYmd(0); const today = todayYmd.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+  const cleanKey = `sales_mois_clean:${code}`;
+  const [cs] = await sql<{ value: Record<string, string> }[]>`select value from app_settings where key = ${cleanKey}`;
+  const clean: Record<string, string> = { ...(cs?.value ?? {}) }; // 시·도 → 빠짐없이 받은 날(YYYYMMDD)
+  const floor = kstYmd(60); // 자동으로는 최대 60일 전까지만 거슬러 올라감
+  const nextYmd = (d: string) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)) + 864e5).toISOString().slice(0, 10).replace(/-/g, '');
+  const sinceOf = (sido: string) => {
+    if (Number(o.days) > 0) return kstYmd(Math.min(Math.round(Number(o.days)), 1500));
+    const c = clean[sido];
+    if (!c || !/^\d{8}$/.test(c)) return kstYmd(7);
+    const prev = new Date(Date.UTC(+c.slice(0, 4), +c.slice(4, 6) - 1, +c.slice(6, 8)) - 864e5).toISOString().slice(0, 10).replace(/-/g, '');
+    return prev < floor ? floor : prev;
+  };
+  let count = 0; const errs: string[] = []; const more: string[] = [];
+  // 정기 실행 시간 안에서 끝나게 시·도 5곳씩 동시에(한 번 부를 때 최대 15초)
+  const one = async (sido: string) => {
+    const since = sinceOf(sido); let full = true;
+    try {
+      for (let page = 1; page <= maxPages; page++) {
+        const u = new URL(endpoint);
+        u.searchParams.set('serviceKey', key); u.searchParams.set('pageNo', String(page)); u.searchParams.set('numOfRows', '100'); u.searchParams.set('returnType', 'json');
+        u.searchParams.set('cond[OPN_ATMY_GRP_CD::EQ]', `${sido}_ALL`); u.searchParams.set('cond[LCPMT_YMD::GTE]', since);
+        const r = await (o.fetchImpl ?? fetch)(u, { signal: AbortSignal.timeout(15_000) });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const text = await r.text();
+        let j: any; try { j = JSON.parse(text); } catch { throw new Error(`JSON 이 아닌 응답: ${text.slice(0, 120)}`); }
+        // HTTP 200 이어도 오류 응답(결과 코드가 정상이 아님)이면 실패로 — '0건 성공'으로 묻히지 않게
+        const head = j?.response?.header ?? j?.header ?? null;
+        const rc = head ? String(head.resultCode ?? head.resultcode ?? '') : '';
+        const msg = head ? String(head.resultMsg ?? head.resultmsg ?? '') : '';
+        const body = j?.response?.body ?? j?.body ?? null;
+        // 정상 = 결과 코드가 0(00·000) 이거나, 코드 없이 정상 문구(NORMAL SERVICE·SUCCESS·OK·정상 — 글자 그대로 일치)와 본문이 있을 때만. 나머지는 실패
+        const ok = rc ? /^0+$/.test(rc) : !!body && /^(NORMAL[ _]SERVICE\.?|NORMAL_CODE|SUCCESS|OK|정상|정상 처리)$/i.test(msg.trim());
+        if (!ok) throw new Error(head ? `결과 코드 ${rc || '없음'} ${msg.slice(0, 80)}` : `응답 모양을 알 수 없음: ${text.slice(0, 120)}`);
+        const items = itemsOf(j);
+        // 한 번에 넣는 줄 안에 같은 관리번호가 두 번 있으면 upsert 가 실패 → 마지막 것만
+        const byId = new Map<string, Record<string, any>>();
+        for (const it of items) {
+          const mng = get(it, fm.id); const name = get(it, fm.name);
+          if (!mng || !name) continue;
+          const address = get(it, fm.address);
+          // 관리번호는 자치단체 안에서만 겹치지 않음 → 개방자치단체코드를 앞에 붙임
+          const ext = `${get(it, ['OPN_ATMY_GRP_CD']) ?? sido}-${mng}`.slice(0, 200);
+          byId.set(ext, { source_code: code, ext_id: ext, name: name.slice(0, 300), address, sido: sidoOf(address), status: get(it, fm.status),
+            opened_on: ymd(get(it, fm.opened)), closed_on: ymd(get(it, fm.closed)), category: get(it, fm.category), raw: sql.json(it), base_date: today });
+        }
+        const rows = [...byId.values()];
+        if (rows.length) {
+          await sql`insert into prospects ${sql(rows, 'source_code', 'ext_id', 'name', 'address', 'sido', 'status', 'opened_on', 'closed_on', 'category', 'raw', 'base_date')}
+            on conflict (source_code, ext_id) do update set name = excluded.name, address = excluded.address, sido = excluded.sido, status = excluded.status,
+              opened_on = coalesce(excluded.opened_on, prospects.opened_on), closed_on = excluded.closed_on, category = excluded.category, raw = excluded.raw, base_date = excluded.base_date, fetched_at = now()`;
+          count += rows.length;
+        }
+        if (items.length < 100) break;
+        if (page === maxPages) { more.push(sido); full = false; }
+      }
+      if (full) clean[sido] = todayYmd; // 빠짐없이 받은 시·도만 날짜를 옮김
+    } catch (e: any) { full = false; errs.push(`${sido}: ${String(e?.message ?? e).slice(0, 120)}`); } // 한 시·도가 실패해도 나머지는 계속(날짜 안 옮김)
+    // 처음 수집이 실패·쪽수 초과면 이번 시작일을 기억(다음 실행이 같은 날부터 — 매일 7일 전으로 밀려 앞쪽이 빠지지 않게)
+    if (!full && !clean[sido] && !(Number(o.days) > 0)) clean[sido] = nextYmd(since);
+  };
+  for (let i = 0; i < MOIS_SIDO_CODES.length; i += 5) await Promise.all(MOIS_SIDO_CODES.slice(i, i + 5).map(one));
+  // 모든 시·도가 실패했을 때만 오류(코드가 바뀐 시·도 하나는 기록만)
+  const error = errs.length === MOIS_SIDO_CODES.length ? errs.slice(0, 3).join(' / ') : null;
+  const warn = [errs.length && !error ? `일부 시·도 실패 ${errs.length}곳: ${errs.slice(0, 2).join(' / ')}` : '', more.length ? `더 있음(쪽수 초과) ${more.join(',')}` : ''].filter(Boolean).join(' · ') || null;
+  await sql`insert into app_settings (key, value) values (${cleanKey}, ${sql.json(clean as never)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
+  await sql`update data_sources set last_run_at = now(), last_count = ${count}, last_error = ${error ?? warn} where code = ${code}`;
+  if (error) await logError('sales.collect', new Error(`${code}: ${error}`)).catch(() => {});
+  return { code, count, error, ...(warn ? { warn } : {}) };
+}
+
 export async function collectSource(code: string, opt: { maxPages?: number; days?: number; fetchImpl?: typeof fetch } = {}) {
   // 청약홈 분양정보는 응답 모양·기간 조건이 달라 전용 수집기(세 종류·모집공고일 기준)
   if (code === '15098547') return (await import('./applyhome')).collectApplyhome({ days: opt.days, fetchImpl: opt.fetchImpl });
@@ -38,6 +123,7 @@ export async function collectSource(code: string, opt: { maxPages?: number; days
   const key = dataGoKey();
   if (!key) return { code, count: 0, error: 'DATA_GO_KR_SERVICE_KEY 없음' };
   const fm = { ...PICK, ...Object.fromEntries(Object.entries(s.field_map ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v : [String(v)]])) } as Record<string, string[]>;
+  if (isMoisPermit(s.endpoint)) return collectMoisPermit(code, s.endpoint, key, fm, { ...(s.params ?? {}), ...opt });
   const { maxPages = 3, ...params } = { ...(s.params ?? {}), ...(opt.maxPages ? { maxPages: opt.maxPages } : {}) } as Record<string, any>;
   let count = 0; let error: string | null = null;
   try {
