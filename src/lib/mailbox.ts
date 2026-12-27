@@ -66,6 +66,12 @@ async function loadAccount(tenant: string, sql: Sql = db()) {
   const [a] = await sql<AccountRow[]>`select * from mail_accounts where tenant = ${tenant}`;
   return a ?? null;
 }
+/** 대표 12/28 메일 문의 자동 가져오기(src/lib/mailInquiry.ts): 회사 메일 계정의 로그인 정보(서버 안에서만 — 화면·로그·응답에 내보내지 않는다) */
+export async function mailCredentials(tenant: string, sql: Sql = db()) {
+  const a = await loadAccount(tenant, sql);
+  if (!a) return null;
+  return { provider: a.provider as MailProvider, username: a.username, password: decrypt(a.password_enc), fromEmail: a.from_email, providerLabel: MAIL_PRESETS[a.provider as MailProvider]?.label ?? a.provider };
+}
 // ---------------- V33 4 (#184) 직원 개인 메일 계정 ----------------
 type UserAccountRow = AccountRow & { user_id: string };
 async function loadUserAccount(userId: string, sql: Sql = db()) {

@@ -1,0 +1,303 @@
+import { z } from 'zod';
+import { db, type Sql } from './db';
+import { sha256 } from './crypto';
+import { badRequest } from './errors';
+import { audit, logError } from './log';
+import { withLock, isBusy } from './later';
+import { INQUIRY_TENANT, INQUIRY_TYPES, assertInquiryAdmin, registerMailInquiry, type InquiryType } from './inquiries';
+import type { Site } from './inquirySites';
+import type { SessionUser } from './types';
+
+/**
+ * 대표 12/28 "대부분 회사 네이버메일 계정으로 들어옴" → "네, 자동으로 만들어줘":
+ * 회사 메일 계정(설정 → 메일, mail_accounts)의 받은편지함을 정기 실행(15분, 밤 30분)마다 IMAP 읽기 전용으로 열어 새 메일을 본다.
+ *  1) 규칙으로 먼저 거름 — 광고·뉴스레터(수신거부 머리글)·자동 발송(noreply)·답장(Re: 이어진 메일)·워크인/홈페이지 연동이 보낸 알림
+ *  2) 남은 메일만 AI 가 '새 고객 문의인가' 판단(연락처·메일 주소는 가린 뒤) → 문의면 '웹사이트 문의' 프로젝트에 [다짐 메일 문의] 업무(담당·체크리스트·알림·영업 리드는 기존 문의와 같음)
+ *     확실하지 않으면 '문의인지 확인 필요'를 붙여 등록(놓치는 것보다 낫다), 문의가 아니면 제목·보낸 사람·내용을 남기지 않고 분류만 기록
+ *  - 읽음 표시·삭제·이동을 하지 않는다(EXAMINE). 네이버는 해외 접속을 막을 수 있어 서울 지역(/api/mail/inquiry-import)에서만 접속한다
+ *  - 다짐 회사(tenant 'default') 전용 — 관리 화면·API 는 다짐 슈퍼관리자에게만(다른 회사 404)
+ */
+
+const LOOKBACK_DAYS = 3; // 처음 켤 때(또는 다시 켤 때) 최근 3일 메일부터
+const MAX_PER_RUN = 25;
+const BUDGET_MS = 40_000;
+const IMAP_PRESETS: Record<string, { host: string; port: number }> = {
+  naver: { host: 'imap.naver.com', port: 993 },
+  naverworks: { host: 'imap.worksmobile.com', port: 993 },
+  daum: { host: 'imap.daum.net', port: 993 },
+  gmail: { host: 'imap.gmail.com', port: 993 },
+  m365: { host: 'outlook.office365.com', port: 993 },
+};
+
+type State = { tenant: string; enabled: boolean; imap_host: string | null; imap_port: number | null; imap_secure: boolean; uid_validity: string | null; last_uid: string | null;
+  fail_uid: string | null; fail_count: number; last_checked_at: string | null; last_ok_at: string | null; last_error: string | null; imported_count: number; enabled_at: string | null };
+const loadState = async (sql: Sql, tenant: string) => (await sql<State[]>`select * from mail_inquiry_import where tenant = ${tenant}`)[0] ?? null;
+
+// ---------------- 규칙 거르기 ----------------
+type Mail = { from: string | null; fromName: string | null; subject: string; text: string; headers: Map<string, unknown>; inReplyTo: boolean };
+const AUTO_LOCAL = /^(no-?reply|do-?not-?reply|donotreply|mailer-daemon|postmaster|bounces?|notifications?|alerts?|newsletters?|news|marketing|promotions?|billing|receipts?|invoice|auto|system|admin-?noreply)([+._-]|$)/i;
+/** 우리 쪽 시스템이 보낸 알림(홈페이지 문의는 이미 연동으로 들어옴) — 고객이 쓴 제목과 헷갈리지 않게 정확한 꼴만 */
+const OWN_SUBJECT = /^\s*\[(워크인|WorkIn)\]|\[DAGYM 운영문의\]|\[HI-?LINK[^\]]*문의\]/i;
+export function ruleSkip(m: Mail): string | null {
+  if (!m.from) return '보낸 사람 없음';
+  if (AUTO_LOCAL.test(m.from.split('@')[0])) return '자동 발송 메일';
+  const h = (k: string) => String(m.headers.get(k) ?? '').toLowerCase();
+  if (m.headers.has('list') || m.headers.has('list-unsubscribe') || m.headers.has('list-id')) return '광고·뉴스레터'; // mailparser 는 List-* 를 'list' 하나로 묶는다
+  if (/bulk|list|junk/.test(h('precedence'))) return '광고·뉴스레터';
+  const auto = h('auto-submitted'); if (auto && auto !== 'no') return '자동 발송 메일';
+  if (m.headers.has('x-autoreply') || m.headers.has('x-autorespond')) return '자동 답장';
+  if (OWN_SUBJECT.test(m.subject)) return '워크인·홈페이지 알림';
+  if (m.inReplyTo || /^\s*(re|회신|답장)\s*[:：]/i.test(m.subject)) return '이어진 답장';
+  return null;
+}
+
+/** 본문에서 전화번호 하나(문의자 연락처 칸) — AI 에 보내지 않고 여기서 */
+export function firstPhone(text: string) {
+  const m = /(?<!\d)(01[016789]|0(?:2|[3-6][1-5]|70))[-.\s)]{0,2}(\d{3,4})[-.\s]{0,2}(\d{4})(?!\d)/.exec(text);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
+}
+
+// ---------------- AI 판단 ----------------
+const CATS = ['새 문의', '광고·홍보', '청구·결제·세금계산서', '기존 거래 연락', '채용·지원', '공급업체 영업', '알림·안내', '스팸', '기타'] as const;
+const SCHEMA = { type: 'object', additionalProperties: false, required: ['inquiry', 'sure', 'category', 'type', 'brand', 'organization', 'region'], properties: {
+  inquiry: { type: 'boolean' }, sure: { type: 'boolean' }, category: { type: 'string', enum: CATS },
+  type: { type: 'string', enum: INQUIRY_TYPES }, brand: { type: 'string', enum: ['dagym', 'hilink'] },
+  organization: { type: ['string', 'null'] }, region: { type: ['string', 'null'] },
+} };
+const SYSTEM = `WORKIN_MAIL_INQUIRY: 너는 한국 회사의 대표 메일함에 온 메일 한 통이 '잠재 고객의 새 문의'인지 가려낸다.
+회사: 주식회사 다짐(아파트·오피스텔 커뮤니티 시설 — 헬스장·골프연습장·수영장·독서실 등 — 위탁운영, 운영 진단·컨설팅, 향기 관리 '오드스테이'),
+하이링크(다짐 지점: 아파트 통합 플랫폼·CCTV·주차관제·출입 시스템).
+새 문의 = 관리사무소·입주자대표회의·시행사·시공사·기업·개인이 위탁운영·견적·제안서·서비스·도입·상담·현장 방문·입찰 참여를 처음 요청하거나 물어보는 메일.
+문의 아님 = 광고·뉴스레터·청구서·세금계산서·결제·배송·채용 지원·공급업체가 자기 제품을 파는 영업·이미 거래 중인 업무 연락·내부 메일·각종 알림·스팸.
+type: 위탁운영 / HILINK 플랫폼(플랫폼·CCTV·주차·출입) / 운영 진단·컨설팅 / 기타(향기 관리 등).
+brand: 하이링크·플랫폼·CCTV·주차·출입 얘기면 hilink, 그 밖은 dagym.
+organization: 문의한 단지·회사 이름(사람 이름은 넣지 말 것, 모르면 null). region: 시·군·구 수준 지역(모르면 null).
+sure: 판단이 분명하면 true, 애매하면 false. JSON 으로만 답한다.`;
+
+type Judge = { inquiry: boolean; sure: boolean; category: string; type: InquiryType; brand: Site; organization: string | null; region: string | null };
+async function judge(sql: Sql, m: Mail): Promise<{ ok: Judge } | { unreadable: true } | { stop: string }> {
+  const { anthropicProvider, aiEnabled, costUsd } = await import('./ai/provider');
+  if (!aiEnabled()) return { stop: 'AI 가 설정돼 있지 않아 메일을 판단하지 못했습니다' };
+  const G = await import('./ai/guard');
+  try {
+    const [owner] = await sql<{ id: string; is_demo: boolean }[]>`select id, is_demo from users where tenant = ${INQUIRY_TENANT} and role = 'owner' and status = 'active' and not is_demo order by created_at limit 1`;
+    if (!owner) return { stop: '받을 대표 계정이 없습니다' };
+    await (await import('./plans')).assertAiRequest({ id: owner.id, tenant: INQUIRY_TENANT, isDemo: false } as SessionUser, { auto: true });
+    await G.assertAiCredit(sql);
+  } catch (e) { return { stop: `AI 를 지금 쓸 수 없어 기다립니다 — ${(e as Error).message}`.slice(0, 300) }; }
+  const { maskPII } = await import('./branchReport/mask');
+  const domain = m.from?.split('@')[1] ?? '';
+  const body = maskPII(`제목: ${m.subject}\n보낸 곳(메일 도메인): ${domain}\n\n${m.text.replace(/\n{3,}/g, '\n\n').slice(0, 3000)}`).text;
+  const p = anthropicProvider({ tier: 'fast', maxTokens: 2000 });
+  let r;
+  try { r = await p.chat({ system: SYSTEM, tools: [], format: SCHEMA, messages: [{ role: 'user', content: body }] }); }
+  catch (e) { const err = await G.onAiError(e, sql); return { stop: `AI 판단 실패 — ${(err as Error).message}`.slice(0, 300) }; }
+  await sql`insert into ai_usage (tenant, user_id, request_id, provider, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, purpose)
+    values (${INQUIRY_TENANT}, null, ${crypto.randomUUID()}, ${p.name}, ${r.model ?? p.model}, ${r.usage.input_tokens}, ${r.usage.output_tokens}, ${r.usage.cache_read_input_tokens ?? 0},
+      ${r.usage.cache_creation_input_tokens ?? 0}, ${costUsd(r.model ?? p.model, r.usage)}, 'inquiry_mail_classify')`.catch(() => {});
+  const { jsonOf } = await import('./sales/eligibilityAi');
+  const j = jsonOf(r.content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('')) as Partial<Judge> | null;
+  if (!j || typeof j.inquiry !== 'boolean') return { unreadable: true };
+  const str = (v: unknown, n: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
+  return { ok: { inquiry: j.inquiry, sure: j.sure !== false, category: CATS.includes(j.category as never) ? j.category! : '기타',
+    type: INQUIRY_TYPES.includes(j.type as never) ? j.type! : '기타', brand: j.brand === 'hilink' ? 'hilink' : 'dagym', organization: str(j.organization, 120), region: str(j.region, 40) } };
+}
+
+// ---------------- 한 통 처리 ----------------
+type Raw = { uid: number; source: Buffer; internalDate?: Date | string | null };
+type Ctx = { sql: Sql; tenant: string; uv: string; forceUnsure: boolean };
+type One = { ok: 'created' | 'seen' | 'recorded' } | { stop: string };
+
+async function record(c: Ctx, uid: number, x: { messageId: string | null; receivedAt: Date | null; decision: string; reason: string; subject?: string | null; inquiryId?: string | null; taskId?: string | null }) {
+  await c.sql`insert into mail_inquiry_messages (tenant, uid_validity, uid, message_id, received_at, decision, reason, subject, inquiry_id, task_id)
+    values (${c.tenant}, ${c.uv}, ${uid}, ${x.messageId}, ${x.receivedAt}, ${x.decision}, ${x.reason.slice(0, 100)}, ${x.subject ? x.subject.slice(0, 160) : null}, ${x.inquiryId ?? null}, ${x.taskId ?? null})
+    on conflict do nothing`;
+}
+
+async function processOne(c: Ctx, raw: Raw): Promise<One> {
+  const { simpleParser } = await import('mailparser');
+  const p = await simpleParser(raw.source, { skipImageLinks: true, skipTextToHtml: true, skipTextLinks: true });
+  const messageId = p.messageId ? String(p.messageId).slice(0, 300) : null;
+  if (messageId) {
+    const [seen] = await c.sql`select 1 from mail_inquiry_messages where tenant = ${c.tenant} and message_id = ${messageId}`;
+    if (seen) return { ok: 'seen' };
+  }
+  const fromV = (p.from?.value ?? [])[0];
+  const receivedAt = (() => { const d = new Date((p.date ?? raw.internalDate ?? '') as never); return isNaN(+d) ? null : d; })();
+  const m: Mail = { from: fromV?.address ? fromV.address.toLowerCase().slice(0, 200) : null, fromName: fromV?.name ? fromV.name.replace(/["']/g, '').trim().slice(0, 60) || null : null,
+    subject: String(p.subject ?? '').replace(/\s+/g, ' ').trim().slice(0, 300), text: String(p.text ?? '').trim(), headers: p.headers as Map<string, unknown>,
+    inReplyTo: !!p.inReplyTo };
+  const base = { messageId, receivedAt };
+  const skip = ruleSkip(m);
+  if (skip) { await record(c, raw.uid, { ...base, decision: 'skipped', reason: skip }); return { ok: 'recorded' }; }
+
+  let j: Judge;
+  if (c.forceUnsure) j = { inquiry: true, sure: false, category: '새 문의', type: '기타', brand: 'dagym', organization: null, region: null };
+  else {
+    const r = await judge(c.sql, m);
+    if ('stop' in r) return r;
+    j = 'ok' in r ? r.ok : { inquiry: true, sure: false, category: '새 문의', type: '기타', brand: 'dagym', organization: null, region: null }; // 답을 못 읽으면 놓치지 않게 '확인 필요'
+  }
+  if (!j.inquiry) { await record(c, raw.uid, { ...base, decision: 'not_inquiry', reason: j.category }); return { ok: 'recorded' }; }
+
+  // 직원이 이미 [전화·메일 문의 등록]으로 넣은 같은 사람(7일 안) → 새로 만들지 않고 그 업무를 가리킴
+  const [dup] = await c.sql<{ id: string; task_id: string | null }[]>`select id, task_id from inquiries where tenant = ${INQUIRY_TENANT} and token_id is null
+    and lower(payload->>'email') = ${m.from} and created_at > now() - interval '7 days' and coalesce(payload->>'mail_source', '') <> 'mailbox' order by created_at desc limit 1`;
+  if (dup) { await record(c, raw.uid, { ...base, decision: 'duplicate', reason: '직원이 이미 등록한 문의', subject: m.subject, inquiryId: dup.id, taskId: dup.task_id }); return { ok: 'recorded' }; }
+
+  const kst = receivedAt ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' }).format(receivedAt) : undefined;
+  const out = await registerMailInquiry({ site: j.brand, type: j.type, i: {
+    lead_id: `mailbox-${sha256(`${c.tenant}:${messageId ?? `${c.uv}:${raw.uid}`}`).slice(0, 40)}`, // 같은 메일은 한 번만(inquiries 유일)
+    inquiry_type: j.sure ? j.type : `${j.type} (문의인지 확인 필요)`, organization: j.organization ?? undefined, region: j.region ?? undefined,
+    name: m.fromName ?? undefined, email: m.from ?? undefined, phone: firstPhone(m.text) ?? undefined,
+    message: `제목: ${m.subject || '(제목 없음)'}\n\n${m.text.slice(0, 4700) || '(본문 없음)'}`,
+    submitted_at: (receivedAt ?? new Date()).toISOString(), mail_received_at: kst, mail_source: 'mailbox' } });
+  const [inq] = await c.sql<{ id: string }[]>`select id from inquiries where tenant = ${INQUIRY_TENANT} and task_id = ${out.taskId}`;
+  await record(c, raw.uid, { ...base, decision: j.sure ? 'inquiry' : 'unsure', reason: j.sure ? '새 문의' : '문의인지 확인 필요', subject: m.subject, inquiryId: inq?.id ?? null, taskId: out.taskId });
+  return { ok: out.duplicate ? 'seen' : 'created' };
+}
+
+// ---------------- 한 번 실행(서울 지역) ----------------
+export async function runMailInquiryImport(tenant = INQUIRY_TENANT) {
+  const sql = db();
+  const st0 = await loadState(sql, tenant);
+  if (!st0?.enabled) return { off: true };
+  const res = await withLock(`mail_inquiry:${tenant}`, () => runLocked(sql, tenant));
+  return isBusy(res) ? { busy: true } : res;
+}
+
+async function runLocked(sql: Sql, tenant: string) {
+  const t0 = Date.now();
+  const st = (await loadState(sql, tenant))!;
+  // 멈추면 알림(대표 12/28 '막히면 알림'): 정상 → 오류로 바뀔 때 한 번 서버 오류 알림(슈퍼관리자)
+  const alertOnce = async (msg: string) => { if (!st.last_error) await logError('mailInquiry', new Error(`회사 메일함 문의 가져오기 멈춤 — ${msg}`)); };
+  const fail = async (msg: string) => {
+    await alertOnce(msg);
+    await sql`update mail_inquiry_import set last_checked_at = now(), last_error = ${msg.slice(0, 500)}, updated_at = now() where tenant = ${tenant}`;
+    return { error: msg };
+  };
+  const cred = await (await import('./mailbox')).mailCredentials(tenant, sql).catch(() => null);
+  if (!cred) return fail('회사 메일 계정이 연결돼 있지 않습니다 — [설정 → 메일]에서 먼저 연결하세요');
+  const preset = IMAP_PRESETS[cred.provider];
+  const host = st.imap_host || preset?.host;
+  const port = st.imap_port || preset?.port || 993;
+  if (!host) return fail(`${cred.providerLabel}의 받은 메일(IMAP) 주소를 알 수 없습니다`);
+
+  const { ImapFlow } = await import('imapflow');
+  const client = new ImapFlow({ host, port, secure: st.imap_secure, auth: { user: cred.username, pass: cred.password }, logger: false,
+    connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 40_000, disableAutoIdle: true, tls: { servername: host } });
+  client.on('error', () => { /* 아래 catch 에서 처리 */ });
+  let uv: string; let uids: number[]; let uidNext = 0; let raws: Raw[] = [];
+  try {
+    await client.connect();
+    const mb = await client.mailboxOpen('INBOX', { readOnly: true }); // 읽음 표시·삭제 안 함
+    uv = String(mb.uidValidity); uidNext = Number(mb.uidNext ?? 0);
+    const fresh = !st.uid_validity || st.uid_validity !== uv;
+    const last = fresh ? 0 : Number(st.last_uid ?? 0);
+    const found = fresh ? await client.search({ since: new Date(Date.now() - LOOKBACK_DAYS * 864e5) }, { uid: true })
+      : await client.search({ uid: `${last + 1}:*` }, { uid: true });
+    uids = (found || []).map(Number).filter((u) => u > last).sort((a, b) => a - b).slice(0, MAX_PER_RUN);
+    if (uids.length) raws = (await client.fetchAll(uids.join(','), { uid: true, source: { maxLength: 400_000 }, internalDate: true }, { uid: true }))
+      .filter((x) => x.source).map((x) => ({ uid: Number(x.uid), source: x.source as Buffer, internalDate: x.internalDate as Date | null }));
+  } catch (e) {
+    const err = e as Error & { authenticationFailed?: boolean; responseText?: string };
+    const msg = err.authenticationFailed ? '메일함 로그인 실패 — 네이버 메일 [환경설정 → POP3/IMAP 설정]에서 IMAP 사용을 켰는지, 앱 비밀번호가 바뀌지 않았는지 확인하세요'
+      : `메일함 접속 실패 — ${String(err.responseText || err.message || e).slice(0, 200)}`;
+    await client.logout().catch(() => client.close());
+    return fail(msg);
+  }
+  await client.logout().catch(() => client.close());
+
+  const byUid = new Map(raws.map((r) => [r.uid, r]));
+  let done = uids.length ? uids[0] - 1 : Math.max(0, uidNext - 1);
+  if (!uids.length && st.uid_validity === uv) done = Number(st.last_uid ?? 0);
+  let created = 0; let stop: string | null = null; let failUid = st.fail_uid ? Number(st.fail_uid) : null; let failCount = st.fail_count;
+  for (const uid of uids) {
+    if (Date.now() - t0 > BUDGET_MS) break;
+    const raw = byUid.get(uid);
+    if (raw) {
+      let r: One;
+      try { r = await processOne({ sql, tenant, uv, forceUnsure: failUid === uid && failCount >= 2 }, raw); }
+      catch (e) { await logError('mailInquiry:one', e, { uid }); r = { stop: `메일 처리 중 오류 — ${(e as Error).message}`.slice(0, 300) }; }
+      if ('stop' in r) {
+        if (failUid === uid) failCount++; else { failUid = uid; failCount = 1; }
+        stop = r.stop; break;
+      }
+      if (r.ok === 'created') created++;
+      if (failUid === uid) { failUid = null; failCount = 0; }
+    }
+    done = uid;
+  }
+  if (stop) await alertOnce(stop);
+  await sql`update mail_inquiry_import set uid_validity = ${uv}, last_uid = ${done}, fail_uid = ${failUid}, fail_count = ${failCount},
+    last_checked_at = now(), last_ok_at = case when ${!stop} then now() else last_ok_at end, last_error = ${stop},
+    imported_count = imported_count + ${created}, updated_at = now() where tenant = ${tenant}`;
+  return { checked: uids.length, created, ...(stop ? { stop } : {}) };
+}
+
+/** 정기 실행 단계: 켜져 있으면 서울 지역 주소를 부른다. 운영(Vercel)에서 그 주소를 못 부르면 여기(싱가포르)서 접속하지 않는다 — 네이버 해외 로그인 차단·보안 경고 방지 */
+export async function mailInquiryTick() {
+  const [st] = await db()<{ enabled: boolean }[]>`select enabled from mail_inquiry_import where tenant = ${INQUIRY_TENANT}`;
+  if (!st?.enabled) return { off: true };
+  if (process.env.VERCEL) {
+    if (!process.env.CRON_SECRET) return { error: 'CRON_SECRET 없음' };
+    const { appUrl } = await import('./mail');
+    const r = await fetch(`${appUrl()}/api/mail/inquiry-import`, { method: 'POST', headers: { authorization: `Bearer ${process.env.CRON_SECRET}` }, signal: AbortSignal.timeout(58_000) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`서울 지역 메일 문의 가져오기 실패 ${r.status} ${String(j?.error ?? '').slice(0, 200)}`);
+    return { via: 'icn1', ...j };
+  }
+  return runMailInquiryImport();
+}
+
+// ---------------- 관리 화면 ----------------
+export async function mailImportStatus(u: SessionUser) {
+  assertInquiryAdmin(u);
+  const sql = db();
+  const [st, acct, recent, week] = await Promise.all([
+    loadState(sql, INQUIRY_TENANT),
+    sql<{ provider: string; from_email: string }[]>`select provider, from_email from mail_accounts where tenant = ${INQUIRY_TENANT}`,
+    sql`select m.created_at, m.received_at, m.decision, m.reason, m.subject, m.task_id, t.title as task_title from mail_inquiry_messages m left join tasks t on t.id = m.task_id
+      where m.tenant = ${INQUIRY_TENANT} order by m.created_at desc, m.uid desc limit 15`,
+    sql<{ decision: string; n: number }[]>`select decision, count(*)::int n from mail_inquiry_messages where tenant = ${INQUIRY_TENANT} and created_at > now() - interval '7 days' group by decision`,
+  ]);
+  const { MAIL_PRESETS } = await import('./mailbox');
+  const { aiEnabled } = await import('./ai/provider');
+  const a = acct[0];
+  return {
+    enabled: !!st?.enabled, enabledAt: st?.enabled_at ?? null, lastCheckedAt: st?.last_checked_at ?? null, lastOkAt: st?.last_ok_at ?? null, lastError: st?.last_error ?? null,
+    importedCount: st?.imported_count ?? 0, aiReady: aiEnabled(), lookbackDays: LOOKBACK_DAYS,
+    account: a ? { fromEmail: a.from_email, providerLabel: (MAIL_PRESETS as Record<string, { label: string }>)[a.provider]?.label ?? a.provider, supported: !!(IMAP_PRESETS[a.provider] || st?.imap_host) } : null,
+    week: Object.fromEntries(week.map((x) => [x.decision, x.n])), recent,
+  };
+}
+
+export const mailImportInput = z.object({ enabled: z.boolean() });
+export async function setMailImport(u: SessionUser, i: z.infer<typeof mailImportInput>) {
+  assertInquiryAdmin(u);
+  const sql = db();
+  if (i.enabled) {
+    const [a] = await sql<{ provider: string }[]>`select provider from mail_accounts where tenant = ${INQUIRY_TENANT}`;
+    const st = await loadState(sql, INQUIRY_TENANT);
+    if (!a) throw badRequest('회사 메일 계정이 연결돼 있지 않습니다 — [설정 → 메일]에서 먼저 연결하세요');
+    if (!IMAP_PRESETS[a.provider] && !st?.imap_host) throw badRequest('이 메일 종류는 받은 메일 자동 가져오기를 지원하지 않습니다');
+    if (!(await import('./ai/provider')).aiEnabled()) throw badRequest('AI 가 설정돼 있지 않아 문의를 가려낼 수 없습니다');
+  }
+  // 다시 켤 때는 메일함 위치를 지우고 최근 3일부터 다시 본다(꺼 둔 동안 쌓인 메일을 한꺼번에 판단하지 않게 · 같은 메일은 두 번 등록되지 않음)
+  await sql`insert into mail_inquiry_import (tenant, enabled, enabled_at, updated_by) values (${INQUIRY_TENANT}, ${i.enabled}, ${i.enabled ? new Date() : null}, ${u.id})
+    on conflict (tenant) do update set enabled = excluded.enabled, updated_by = excluded.updated_by, updated_at = now(),
+      enabled_at = case when excluded.enabled and not mail_inquiry_import.enabled then now() else mail_inquiry_import.enabled_at end,
+      uid_validity = case when excluded.enabled and not mail_inquiry_import.enabled then null else mail_inquiry_import.uid_validity end,
+      last_uid = case when excluded.enabled and not mail_inquiry_import.enabled then null else mail_inquiry_import.last_uid end,
+      fail_uid = null, fail_count = 0,
+      last_error = case when excluded.enabled then null else mail_inquiry_import.last_error end`;
+  await audit(sql, u.id, i.enabled ? 'mail_inquiry_import.enabled' : 'mail_inquiry_import.disabled', 'tenant', INQUIRY_TENANT, {});
+  return mailImportStatus(u);
+}
+
+/** 관리 화면 [지금 확인] — 정기 실행과 같은 길(서울 지역) */
+export async function runMailImportNow(u: SessionUser) {
+  assertInquiryAdmin(u);
+  const r = await mailInquiryTick().catch((e) => ({ error: (e as Error).message }));
+  return { result: r, status: await mailImportStatus(u) };
+}
