@@ -260,7 +260,7 @@ export async function summarizeInquiry(taskIds: string[], ceoId: string) {
 }
 
 // ---- 플랫폼 운영 화면(다짐 회사 슈퍼관리자 전용) ----
-function assertInquiryAdmin(u: SessionUser) {
+export function assertInquiryAdmin(u: SessionUser) {
   if (!u.platformAdmin || tenantOf(u) !== INQUIRY_TENANT || u.isDemo) throw notFound(); // 있는 줄도 모르게
 }
 
@@ -346,6 +346,13 @@ export async function setInquiryAssignees(u: SessionUser, i: z.infer<typeof assi
 }
 
 // ---- V21 1장: 대표번호 전화 문의 → 업무(문의 단계 그대로). 다짐 회사 직원 누구나 등록 · 12/28 메일로 직접 받은 문의도 같은 길 ----
+/** 대표 12/28: 회사 메일함에서 자동으로 가져온 문의(src/lib/mailInquiry.ts) — 직원 등록 메일 문의와 같은 길(channel email, 토큰 없음, 등록한 사람 없음). 마감은 가져온 날 기준 */
+export async function registerMailInquiry(a: { site: Site; type: InquiryType; i: Record<string, unknown> }) {
+  const i = inquiryInput.parse({ ...a.i, channel: 'email' });
+  return insertInquiry(db(), { site: a.site, type: a.type, i, received: new Date(), tokenId: null, channel: 'email', actorId: null });
+}
+export type { InquiryType };
+
 export const phoneInquiryInput = z.object({
   channel: z.enum(['phone', 'email']).default('phone'),
   /** 메일 문의: 메일을 받은 때(화면의 날짜·시각 그대로 기록만 — 마감은 등록한 날 기준) */

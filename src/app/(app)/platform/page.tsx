@@ -19,6 +19,7 @@ import { PlatformSettlement } from '@/components/PlatformSettlement';
 import { PlatformSalesSources } from '@/components/sales/PlatformSalesSources';
 import { PlatformCollectorSettings } from '@/components/sales/PlatformCollectorSettings';
 import { PlatformMktPlans } from '@/components/platform/PlatformMktPlans';
+import { MailInquiryImport } from '@/components/platform/MailInquiryImport';
 import { PlatformSpeed } from '@/components/platform/PlatformSpeed';
 import { PlatformSystemAi } from '@/components/platform/PlatformSystemAi';
 import { PlatformAudit } from '@/components/platform/PlatformAudit';
@@ -198,7 +199,7 @@ function PlatformInner() {
       <PlatformTabs tab={tab} go={go} />
       {tab === 'company' && <><PlatformTenants /><Signups />{usageEl}<PlatformMeetingUsage />{/* 12/04 화상회의 사용량 */}<PlatformFunnel /><PlatformConversionTags /><PlatformAudit /><PlatformLocationCheck /><PlatformIosLogin />{/* #268·#280 아이폰 앱 간편 로그인 */}</>}
       {tab === 'billing' && <>{plansEl}<PlatformPayments /><PlatformSettlement /><Suspense><PayTest /></Suspense><PlatformMktPlans /></>}
-      {tab === 'support' && <><CustomerRequests />{/* #1175 고객 요청함 */}{supportEl}{requestsEl}<InquiryLink /></>}
+      {tab === 'support' && <><CustomerRequests />{/* #1175 고객 요청함 */}{supportEl}{requestsEl}<InquiryLink /><MailInquiryImport /></>}
       {tab === 'ai' && <><AiForecast /><PlatformSystemAi /><PlatformHiggsfield /><PlatformTts /><PlatformQualityRules /></>}
       {tab === 'sales' && <><PlatformCollectorSettings /><PlatformDataGoTerms />{/* #269 공공데이터 활용기간 */}<PlatformSalesSources /><PlatformSalesMigrate /><PlatformOpsImport /></>}
       {tab === 'speed' && <PlatformSpeed />}
