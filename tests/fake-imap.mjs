@@ -53,7 +53,7 @@ export function startFakeImap({ user = 'dagym-in@naver.test', pass = 'app-pass-1
           state.messages.forEach((msg, k) => {
             if (!inSet(set, msg.uid, max)) return;
             const body = partial ? msg.raw.subarray(0, Number(partial[1])) : msg.raw;
-            sock.write(`* ${k + 1} FETCH (UID ${msg.uid} INTERNALDATE "${imapDate(msg.date)}" BODY[]${partial ? '<0>' : ''} {${body.length}}\r\n`);
+            sock.write(`* ${k + 1} FETCH (UID ${msg.uid} INTERNALDATE "${imapDate(msg.date)}"${/RFC822\.SIZE/i.test(rest) ? ` RFC822.SIZE ${msg.raw.length}` : ""} BODY[]${partial ? '<0>' : ''} {${body.length}}\r\n`);
             sock.write(body); sock.write(')\r\n');
           });
           w(`${tag} OK done`);

@@ -21,6 +21,9 @@ import type { SessionUser } from './types';
 const LOOKBACK_DAYS = 3; // 처음 켤 때(또는 다시 켤 때) 최근 3일 메일부터
 const MAX_PER_RUN = 25;
 const BUDGET_MS = 40_000;
+/** 서울 주소 최대 60초 — AI 호출은 시작 뒤 48초 안에 끊고 남은 시간에 위치·실패·알림을 저장(Codex P1) */
+const HARD_MS = 48_000;
+const MAX_SOURCE = 400_000;
 const IMAP_PRESETS: Record<string, { host: string; port: number }> = {
   naver: { host: 'imap.naver.com', port: 993 },
   naverworks: { host: 'imap.worksmobile.com', port: 993 },
@@ -91,7 +94,7 @@ organization: 문의한 단지·회사 이름(사람 이름은 넣지 말 것, �
 sure: 판단이 분명하면 true, 애매하면 false. JSON 으로만 답한다.`;
 
 type Judge = { inquiry: boolean; sure: boolean; category: string; type: InquiryType; brand: Site; organization: string | null; region: string | null };
-async function judge(sql: Sql, m: Mail): Promise<{ ok: Judge } | { unreadable: true } | { stop: string; service: true }> {
+async function judge(sql: Sql, m: Mail, deadline: number): Promise<{ ok: Judge } | { unreadable: true } | { stop: string; service: true }> {
   const { anthropicProvider, aiEnabled, costUsd } = await import('./ai/provider');
   if (!aiEnabled()) return { stop: 'AI 가 설정돼 있지 않아 메일을 판단하지 못했습니다', service: true };
   const G = await import('./ai/guard');
@@ -105,7 +108,9 @@ async function judge(sql: Sql, m: Mail): Promise<{ ok: Judge } | { unreadable: t
   const body = await maskMail(`제목: ${m.subject}\n보낸 곳(메일 도메인): ${domain}\n\n${m.text.replace(/\n{3,}/g, '\n\n').slice(0, 3000)}`, m.fromName);
   const p = anthropicProvider({ tier: 'fast', maxTokens: 2000 });
   let r;
-  try { r = await p.chat({ system: SYSTEM, tools: [], format: SCHEMA, messages: [{ role: 'user', content: body }] }); }
+  const left = deadline - Date.now();
+  if (left < 5_000) return { stop: '이번 실행 시간이 모자라 다음에 이어서 판단합니다', service: true };
+  try { r = await p.chat({ system: SYSTEM, tools: [], format: SCHEMA, messages: [{ role: 'user', content: body }], signal: AbortSignal.timeout(Math.min(left, 30_000)) }); }
   catch (e) { const err = await G.onAiError(e, sql); return { stop: `AI 판단 실패 — ${(err as Error).message}`.slice(0, 300), service: true }; }
   await sql`insert into ai_usage (tenant, user_id, request_id, provider, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, purpose)
     values (${INQUIRY_TENANT}, null, ${crypto.randomUUID()}, ${p.name}, ${r.model ?? p.model}, ${r.usage.input_tokens}, ${r.usage.output_tokens}, ${r.usage.cache_read_input_tokens ?? 0},
@@ -119,8 +124,8 @@ async function judge(sql: Sql, m: Mail): Promise<{ ok: Judge } | { unreadable: t
 }
 
 // ---------------- 한 통 처리 ----------------
-type Raw = { uid: number; source: Buffer; internalDate?: Date | string | null };
-type Ctx = { sql: Sql; tenant: string; uv: string; giveUp: boolean };
+type Raw = { uid: number; source: Buffer; internalDate?: Date | string | null; size?: number | null };
+type Ctx = { sql: Sql; tenant: string; uv: string; giveUp: boolean; deadline: number };
 /** stop.service = AI 서비스·한도 문제(메일 탓 아님 — 실패 횟수에 안 셈, 복구되면 다시 판단) */
 type One = { ok: 'created' | 'seen' | 'recorded' | 'unsure' } | { stop: string; service?: boolean };
 
@@ -149,7 +154,11 @@ async function processOne(c: Ctx, raw: Raw): Promise<One> {
 
   // AI 가 계속 실패한 메일(3번째)은 업무로 만들지 않고 '판단 못 함'으로 넘긴다 — 관리 화면(슈퍼관리자)에만 제목, 메일함에서 직접 확인(GPT P0-1)
   if (c.giveUp) { await record(c, raw.uid, { ...base, decision: 'held', reason: 'AI 판단 못 함 — 메일함에서 직접 확인', subject: m.subject }); return { ok: 'unsure' }; }
-  const r = await judge(c.sql, m);
+  // 너무 큰 메일(첨부 등)은 앞부분만 받아 본문이 잘렸을 수 있음 → 판단하지 않고 '확인 필요'(Codex P2)
+  if ((raw.size && raw.size > raw.source.length) || raw.source.length >= MAX_SOURCE) {
+    await record(c, raw.uid, { ...base, decision: 'held', reason: '메일이 커서 일부만 읽음 — 메일함에서 직접 확인', subject: m.subject }); return { ok: 'unsure' };
+  }
+  const r = await judge(c.sql, m, c.deadline);
   if ('stop' in r) return r;
   if ('unreadable' in r) return { stop: 'AI 답을 읽지 못했습니다' };
   const j = r.ok;
@@ -159,17 +168,17 @@ async function processOne(c: Ctx, raw: Raw): Promise<One> {
 
   // 직원이 이 메일을 보고 [전화·메일 문의 등록 → 메일로 받음]으로 이미 넣은 경우(같은 보낸 사람, 메일을 받은 뒤 등록, 7일 안) → 새로 만들지 않고 그 업무를 가리킴(GPT P1-5)
   const since = receivedAt && +receivedAt > Date.now() - 7 * 864e5 ? receivedAt : new Date(Date.now() - 7 * 864e5);
-  const [dup] = await c.sql<{ id: string; task_id: string | null; message: string | null; organization: string | null }[]>`select id, task_id, payload->>'message' as message, organization from inquiries where tenant = ${INQUIRY_TENANT} and token_id is null
+  const cands = await c.sql<{ id: string; task_id: string | null; message: string | null; organization: string | null }[]>`select id, task_id, payload->>'message' as message, organization from inquiries where tenant = ${INQUIRY_TENANT} and token_id is null
     and payload->>'channel' = 'email' and coalesce(payload->>'mail_source', '') <> 'mailbox' and lower(payload->>'email') = ${m.from}
-    and created_at >= ${since} order by created_at desc limit 1`;
+    and created_at >= ${since} order by created_at desc limit 30`; // 같은 사람이 여러 통 보냈어도 모두 비교(Codex P2)
   const norm = (s: unknown) => String(s ?? '').replace(/\s+/g, '').toLowerCase();
   const snippet = norm(m.text).slice(0, 40);
   // 같은 메일임이 본문으로 확인될 때만 중복. 단지·회사명만 같으면 다른 문의일 수 있으니 업무를 만들지 않고 '확인 필요'로 남긴다(GPT 3차 P1-5)
-  const same = dup && snippet.length >= 15 && norm(dup.message).includes(snippet);
-  if (dup && !same && j.organization && norm(dup.organization) === norm(j.organization)) {
+  const dup = snippet.length >= 15 ? cands.find((x) => norm(x.message).includes(snippet)) : undefined;
+  if (!dup && j.organization && cands.some((x) => norm(x.organization) === norm(j.organization))) {
     await record(c, raw.uid, { ...base, decision: 'unsure', reason: '직원이 등록한 같은 단지 문의가 있음 — 같은 문의인지 확인', subject: m.subject }); return { ok: 'unsure' };
   }
-  if (dup && same) { await record(c, raw.uid, { ...base, decision: 'duplicate', reason: '직원이 이미 등록한 문의', subject: m.subject, inquiryId: dup.id, taskId: dup.task_id }); return { ok: 'recorded' }; }
+  if (dup) { await record(c, raw.uid, { ...base, decision: 'duplicate', reason: '직원이 이미 등록한 문의', subject: m.subject, inquiryId: dup.id, taskId: dup.task_id }); return { ok: 'recorded' }; }
 
   const kst = receivedAt ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' }).format(receivedAt) : undefined;
   const out = await registerMailInquiry({ site: j.brand, type: j.type, i: {
@@ -233,8 +242,8 @@ async function runLocked(sql: Sql, tenant: string) {
     const found = fresh ? await client.search({ since: new Date(Date.now() - LOOKBACK_DAYS * 864e5) }, { uid: true })
       : await client.search({ uid: `${last + 1}:*` }, { uid: true });
     uids = (found || []).map(Number).filter((u) => u > last).sort((a, b) => a - b).slice(0, MAX_PER_RUN);
-    if (uids.length) raws = (await client.fetchAll(uids.join(','), { uid: true, source: { maxLength: 400_000 }, internalDate: true }, { uid: true }))
-      .filter((x) => x.source).map((x) => ({ uid: Number(x.uid), source: x.source as Buffer, internalDate: x.internalDate as Date | null }));
+    if (uids.length) raws = (await client.fetchAll(uids.join(','), { uid: true, source: { maxLength: MAX_SOURCE }, internalDate: true, size: true }, { uid: true }))
+      .filter((x) => x.source).map((x) => ({ uid: Number(x.uid), source: x.source as Buffer, internalDate: x.internalDate as Date | null, size: x.size ?? null }));
   } catch (e) {
     const err = e as Error & { authenticationFailed?: boolean; responseText?: string };
     const msg = err.authenticationFailed ? '메일함 로그인 실패 — 네이버 메일 [환경설정 → POP3/IMAP 설정]에서 IMAP 사용을 켰는지, 앱 비밀번호가 바뀌지 않았는지 확인하세요'
@@ -255,7 +264,7 @@ async function runLocked(sql: Sql, tenant: string) {
     let r: One;
     if (!raw) r = giveUp ? { ok: 'recorded' } : { stop: '메일 본문을 가져오지 못했습니다' }; // 본문이 안 오면 넘기지 않고 다음에 다시(3번째엔 넘김 — 지워진 메일)
     else {
-      try { r = await processOne({ sql, tenant, uv, giveUp }, raw); }
+      try { r = await processOne({ sql, tenant, uv, giveUp, deadline: t0 + HARD_MS }, raw); }
       catch (e) { await logError('mailInquiry:one', e, { uid }); r = { stop: `메일 처리 중 오류 — ${(e as Error).message}`.slice(0, 300) }; }
     }
     if ('stop' in r) {

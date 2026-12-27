@@ -168,6 +168,16 @@ describe('회사 메일함 문의 자동 가져오기', () => {
     assert.equal(imap.state.logins, before);
   });
 
+  test('너무 커서 앞부분만 받은 메일은 판단하지 않고 확인 필요로', async () => {
+    await ctx.owner.ok('PUT', '/api/platform/inquiries/mail-import', { enabled: true }); // 앞 시험에서 꺼 둠
+    imap.add(mail({ from: 'big@corp.test', subject: '첨부 큰 메일', id: 'big1@corp.test', body: 'x'.repeat(450_000) }));
+    await ctl({ anthropicReset: true, anthropicQueue: [] });
+    const r = await run();
+    assert.equal(r.result.created, 0); assert.equal(r.result.unsure, 1);
+    const [b] = await sql`select decision, task_id from mail_inquiry_messages where message_id = '<big1@corp.test>'`;
+    assert.deepEqual([b.decision, b.task_id], ['held', null]);
+  });
+
   test('회사 메일 계정이 바뀌면 새 메일함을 읽지 않고 꺼진다', async () => {
     await ctx.owner.ok('PUT', '/api/platform/inquiries/mail-import', { enabled: true });
     await sql`update mail_accounts set username = 'other@naver.test' where tenant = 'default'`;
