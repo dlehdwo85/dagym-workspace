@@ -8,6 +8,7 @@
 // 비용: 첨부 받기·글자 뽑기는 무료(규칙). AI 는 쓰지 않음.
 import { db } from '../db';
 import { extractTextResult } from '../textExtract';
+import { docBriefing, docBriefingWhen, noticeTerms } from './noticeTerms';
 import { AD_RE, DIRECT_OPS, HILINK_KEYWORDS, excludedTopic, initialClassification, matchFit, type FitBusiness } from './collectors/procurement';
 
 type Row = Record<string, any>;
@@ -61,35 +62,10 @@ export function bodyJudge(title: string, cat: string | null, text: string): Pick
   return { fit, words, direct: f.direct || DIRECT_OPS.test(flat), why: `공고문 본문에서 찾음: ${words.slice(0, 4).join('·')}`, quote };
 }
 
-const pad = (x: string | number) => String(x).padStart(2, '0');
-/** 로컬 11/27 22번(서희스타힐스 '2026년 12월 02일(수) 09시 ~ 14시 개별방문 (장소 : 관리사무소)'): 현장설명 줄의 일시·장소 — 시각이 없으면 날짜만 */
-export function docBriefingWhen(text: string): { at: string | null; place: string | null } {
-  const lines = String(text ?? '').replace(/\r/g, '').split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    if (!/현장\s*설명/.test(lines[i])) continue;
-    const l = `${lines[i]} ${lines[i + 1] ?? ''}`.replace(/\s+/g, ' ');
-    const d = l.match(/(20\d{2})\s*[년.\-/]\s*(\d{1,2})\s*[월.\-/]\s*(\d{1,2})\s*일?/);
-    if (!d) continue;
-    const rest = l.slice((d.index ?? 0) + d[0].length);
-    const tm = rest.match(/^\s*(?:\([^)]{0,4}\)\s*)?(?:(오전|오후)\s*)?(\d{1,2})\s*(?:시|:)\s*(\d{2})?/);
-    let h = tm ? Number(tm[2]) : null; if (h != null && tm?.[1] === '오후' && h < 12) h += 12;
-    const day = `${d[1]}-${pad(d[2])}-${pad(d[3])}`;
-    // 로컬 11/27 26번(검암역 '일시 및 장소 : 2026년 12월 02일(수) 11시 정각 (장소 : 당 아파트 대연회장)'): 날짜로 시작하는 '장소 :' 값은 건너뜀(괄호 안 장소를)
-    const place = [...l.matchAll(/장\s*소\s*[:：]\s*([^)\n,·]{2,30})/g)].map((x) => x[1].trim()).find((v) => !/^(?:20\d{2}|\d{1,2}\s*[월./-])/.test(v)) ?? null;
-    return { at: h != null && h < 24 ? `${day}T${pad(h)}:${tm?.[3] ?? '00'}:00+09:00` : day, place };
-  }
-  return { at: null, place: null };
-}
-/** 현장설명 필수·없음 — 공고문 문장 우선(K-apt 칸은 필수·임의가 함께 찍혀 애매할 때가 있음). 못 찾으면 null */
-export function docBriefing(text: string): { kind: '필수' | '없음'; label: string } | null {
-  const lines = String(text ?? '').replace(/\r/g, '').split(/\n|(?<=[.。])\s+/).map((x) => x.replace(/\s+/g, ' ').trim()).filter((x) => /현장\s*설명/.test(x));
-  for (const l of lines) {
-    if (/현장\s*설명(?:회)?[^.]{0,30}?(?:필수|의무)|(?:참석|참가|방문)[^.]{0,40}?(?:한\s*(?:업체|자|사업자)(?:에\s*한(?:하여|해)|만)|하여야|해야|서명해야만|서명한\s*(?:업체|자)만|만\s*입찰)|(?:불참|미참석|참석하지\s*않은|참가하지\s*않은)[^.]{0,40}?(?:입찰|참여|참가|자격)[^.]{0,20}?(?:불가|제한|무효|없|박탈|상실|못)/.test(l))
-      return { kind: '필수', label: l.slice(0, 90) };
-  }
-  for (const l of lines) if (/현장\s*설명(?:회)?\s*[:：]?\s*(?:없음|미실시|생략|실시하지\s*않|하지\s*않)/.test(l)) return { kind: '없음', label: l.slice(0, 90) };
-  return null;
-}
+/** 현장설명 필수·없음·일시·장소, 입찰조건 뽑기는 잎 모듈 noticeTerms.ts 로 옮김(12/25) */
+export { docBriefing, docBriefingWhen };
+/** 필수·없음을 못 가른 공고 — 현장설명을 말한 글줄만(화면의 근거) */
+const briefingMention = (text: string): string | null => text.split('\n').map((x) => x.replace(/\s+/g, ' ').trim()).find((x) => /현장\s*설명/.test(x) && x.length > 8)?.slice(0, 90) ?? null;
 /** 공고문 안 서로 다른 값 — 입찰가 산정 개월 수(× n개월·계약기간 n년/n개월) · 실적 세대 기준. 관리사무소에 물어볼 것 */
 export function docChecks(text: string): string[] {
   const raw = String(text ?? '').replace(/\r/g, ''); const t = raw.replace(/\s+/g, ' ');
@@ -131,11 +107,21 @@ export function docChecks(text: string): string[] {
   if (hh.size > 1) out.push(`실적 세대 기준이 서로 다름: ${[...hh.values()].join(' · ')}`);
   return out;
 }
-/** 공고문 글 → 줄에 붙일 칸(현장설명 필수·서로 다른 값) */
-export function docPatch(text: string | null | undefined): Record<string, unknown> {
+/** K-apt 칸과 공고문이 다르게 적은 것(12/25 부천일루미스테이트: 칸은 '입찰보증없음', 공고문은 입찰금액의 5% 이상) — 관리사무소에 물어볼 것 */
+function colChecks(text: string, row?: Row | null): string[] {
+  if (!row) return []; const out: string[] = [];
+  const col = String(row.bid_bond ?? '').trim(); const bond = noticeTerms(text).find((x) => x.k === 'bond');
+  const cp = col.match(/(\d+(?:\.\d+)?)\s*%/)?.[1] ?? (/없음|면제/.test(col) ? '0' : null); const dp = bond ? bond.value.match(/(\d+(?:\.\d+)?)\s*%/)?.[1] ?? '0' : null;
+  if (cp != null && dp != null && Number(cp) !== Number(dp)) out.push(`입찰보증금이 서로 다름: 공고 칸 ${cp === '0' ? '없음' : `${cp}%`} · 공고문 ${dp === '0' ? '없음' : `${dp}%`}`);
+  const bk = docBriefing(text)?.kind; const ck = String(row.site_briefing_kind ?? '');
+  if (bk && ((bk === '필수' && ck === '없음') || (bk === '없음' && ck === '필수'))) out.push(`현장설명회가 서로 다름: 공고 칸 ${ck} · 공고문 ${bk}`);
+  return out;
+}
+/** 공고문 글 → 줄에 붙일 칸(현장설명·입찰조건·서로 다른 값). 못 찾은 칸은 비움(null) — 예전 규칙이 잘못 넣은 값이 남지 않게 */
+export function docPatch(text: string | null | undefined, row?: Row | null): Record<string, unknown> {
   if (!text) return {};
-  const b = docBriefing(text); const c = docChecks(text); const w = docBriefingWhen(text);
-  return { ...(b ? { doc_briefing_kind: b.kind, doc_briefing_label: b.label } : {}), ...(w.at ? { doc_briefing_at: w.at } : {}), ...(w.place ? { doc_briefing_place: w.place } : {}), doc_checks: c, doc_read_at: new Date().toISOString() };
+  const b = docBriefing(text); const w = b?.kind === '없음' ? { at: null, place: null } : docBriefingWhen(text);
+  return { doc_briefing_kind: b?.kind ?? null, doc_briefing_label: b?.label ?? briefingMention(text), doc_briefing_at: w.at, doc_briefing_place: w.place, doc_terms: noticeTerms(text), doc_checks: [...docChecks(text), ...colChecks(text, row)], doc_read_at: new Date().toISOString() };
 }
 
 /** 본문 판정 후보(마감 전·관련 아님·K-apt) — days 는 처음 본 때 기준 */
@@ -202,7 +188,7 @@ export async function readBodyFit(id: string, opt: { fetchImpl?: typeof fetch } 
   if (!text) return save({ at: t, fit: null, words: [], direct: false, why: null, quote: null, file: null, error: [...pre, ...(files.length ? errs : ['첨부 공고문 없음'])].join(' · ').slice(0, 120), tries: (prev?.tries ?? 0) + 1 }, extra);
   const j = bodyJudge(String(row.title ?? ''), cat, text);
   const bf: BodyFit = 'skip' in j ? { at: t, fit: null, words: [], direct: false, why: null, quote: null, file, skip: j.skip } : { at: t, ...j, file };
-  const doc = docPatch(text);
+  const doc = docPatch(text, row);
   if (!bf.fit) return save(bf, { ...extra, ...doc });
   // 올림 — 다시 판정(refitNotices)이 올리는 것과 같은 칸 · 마감 전이면 '다시 찾은 공고'(오늘 새 공고·당일 메일)
   const merged = { ...row, ...extra, fit_business: bf.fit };

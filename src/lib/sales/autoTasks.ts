@@ -62,7 +62,7 @@ export async function syncSalesTask(sql: Sql, u: SessionUser, i: SyncInput): Pro
   //   공고 → 리드(src.from = 'bid')의 업무도 그 공고 마감으로. 공고 일정이 모두 지났으면 다음 연락일 > (리드) 내일. (예전: 다음 연락일 > 입찰 마감, 더 예전엔 D-1)
   const today = ymd(new Date());
   const bidId = i.kind === 'bid' ? i.id : i.kind === 'lead' ? await leadBidId(sql, i.leadId ?? i.id) : null;
-  const bd = (bidId ? (await (await import('./bidTasks')).noticeDues(sql, [bidId], today)).get(bidId) : null)
+  const bd = (bidId ? (await (await import('./bidTasks')).noticeDues(sql, [bidId], tenantOf(u), today)).get(bidId) : null)
     ?? (i.kind === 'bid' && i.deadline && i.deadline >= today ? { day: i.deadline, time: i.deadlineTime ?? null } : null);
   const due = bd?.day ?? i.nextDate ?? (i.kind === 'lead' ? ymd(new Date(Date.now() + 864e5)) : null);
   const dueTime = bd ? bd.time : null;

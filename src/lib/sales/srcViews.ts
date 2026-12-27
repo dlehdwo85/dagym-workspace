@@ -12,7 +12,7 @@ import { noticeUrl, searchHint } from './sourceLink';
 import { BASE_ONLY_TBLS, hubTabsOn, ownsMoved } from './hubTabs';
 import { LEAD_STAGES, stageName } from './terms';
 import { sourceAsOf } from './collectors/store';
-import { briefingLine, briefingOf, termsLine, termsRows } from './bidTerms';
+import { briefSay, briefingLine, briefingOf, condOf, condShort, docReason, termsLine, termsRows } from './bidTerms';
 import { eligView, PRESPEC_WAIT_DAYS, qualGaps } from './eligibilityText';
 import { sidoIn } from './region';
 import { judgeSet, judgeWords, likePatterns, ownsJudge, plainNotice, tenantJudgeRow } from './tenantJudge';
@@ -176,6 +176,9 @@ const notice = (r: any, cats: BizCat[] = []) => { const m = matchBiz(r, cats); r
   terms: termsLine(r, { limits: false }), termRows: termsRows(r), briefing: briefingOf(r),
   // 252차 #786: 참가자격 = 첨부 공고문 '참가자격' 절(원문·뽑은 요건 한 줄·못 찾은 이유) — 아직 안 읽었으면 나라장터 API 업종·지역만
   elig: eligView(r),
+  // 대표 12/25: 공고문에서 읽은 현장설명회·입찰조건(원문 근거와 함께) · 못 읽었으면 이유 — 협력사 모집·온비드·사전규격은 뺌
+  ...(/vendor_recruit|onbid|prespec|_pre$|^pre$/i.test(String(pick(r, 'source_type', 'source') ?? '')) ? { brief: null, cond: [], condShort: null, condWhy: null }
+    : { brief: briefSay(r), cond: condOf(r), condShort: condShort(condOf(r), { method: false }), condWhy: docReason(r) }),
   // 대표 11/27(로컬 6·8): 공고문 본문으로 관련이 된 까닭('공고문 본문에서 찾음: …') · 공고문 안 서로 다른 값(관리사무소에 물어볼 것)
   bodyWhy: r.body_fit?.fit && !matchFit(String(r.title ?? ''), r.bid_category ?? null, r.task_scope ?? null, aptContext(r)).fit ? String(r.body_fit.why ?? '') || null : null,
   docChecks: Array.isArray(r.doc_checks) && r.doc_checks.length ? r.doc_checks.map(String).slice(0, 4) : null,

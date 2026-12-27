@@ -7,8 +7,28 @@ import { db } from '../db';
 /** 공용 줄에 저장된 판정(관련·적합 사업·분류)을 쓰는 회사 = 기본 회사 */
 export const ownsJudge = (tenant: string) => tenant === 'default';
 
-/** 다른 회사에 보여 줄 공고 줄 — 기본 회사 판정·영업 메모·기본 회사 리드 연결을 뗀다(공고 자체 정보는 그대로) */
-export function plainNotice<T extends Record<string, any>>(r: T): T {
+/**
+ * 12/25(대표 "상업화했을 때도 문제안되도록"): 공고문 읽기는 원천 첨부에서 못 찾으면 기본 회사 사람이 업무에 올린 첨부도 본다(#938). 공고 줄은 모든 회사가 같이 쓰므로
+ * 그 첨부에서 나온 것(원문 절·현장설명·입찰조건·제출 마감·규격서 재료·파일 이름과 주소)은 다른 회사에 주기 전에 뗀다. 원천(K-apt·나라장터 등)에 공개된 첨부에서 읽은 것은 그대로.
+ * 표시(att·doc_att)가 없는 예전 줄은 읽은 파일 주소가 업무 첨부(/api/attachments/)인지로 가린다.
+ */
+export function publicNotice<T extends Record<string, any>>(r: T): T {
+  const e = r?.eligibility as Record<string, any> | null | undefined; const url = String(e?.file?.url ?? '');
+  const eAtt = !!e && (e.att === true || url.startsWith('/api/attachments/')); const dAtt = r?.doc_att === true || (r?.doc_att == null && eAtt);
+  const out: Record<string, any> = { ...r };
+  if (eAtt) out.eligibility = { text: null, items: [], line: null, error: '공개된 첨부 공고문에서 못 찾음', file: null, readAt: e!.readAt ?? null, sig: e!.sig ?? '', tries: e!.tries || 3 };
+  else if (e && (e.ldocs || url.startsWith('/api/'))) { const { ldocs: _l, ...rest } = e; out.eligibility = { ...rest, file: url.startsWith('/api/') ? { name: e.file?.name ?? null, url: null } : e.file ?? null }; } // 자료실 사본 주소는 기본 회사만 열 수 있음
+  if (dAtt) for (const k of ['doc_briefing_kind', 'doc_briefing_label', 'doc_briefing_at', 'doc_briefing_place', 'doc_terms', 'doc_checks', 'doc_read_at']) delete out[k];
+  if (r?.deadline_src === 'doc' && (r.doc_deadline_att === true || (r.doc_deadline_att == null && eAtt))) { out.deadline_at = null; out.deadline_src = null; out.doc_deadline_label = null; }
+  if (r?.pre_spec && (r.pre_spec.att === true || (r.pre_spec.att == null && eAtt))) delete out.pre_spec;
+  return out as T;
+}
+/** 이 회사가 볼 공고 줄 — 기본 회사는 그대로, 다른 회사는 publicNotice(판정은 남김: 업무·일정처럼 판정을 안 쓰는 곳) */
+export const noticeFor = <T extends Record<string, any>>(tenant: string | null | undefined, r: T): T => (ownsJudge(tenant ?? 'default') ? r : publicNotice(r));
+
+/** 다른 회사에 보여 줄 공고 줄 — 기본 회사 판정·영업 메모·기본 회사 리드 연결·기본 회사 업무 첨부에서 읽은 것을 뗀다(공고 자체 정보는 그대로) */
+export function plainNotice<T extends Record<string, any>>(r0: T): T {
+  const r = publicNotice(r0);
   // #233: 사전규격 규격서 재료의 관심 사업·맞은 낱말(기본 회사 규칙)과 AI 관련 판단(기본 회사 기준)도 뗌 — 규격서 예산·기간·자격 항목은 공고 자체 정보라 그대로
   const spec = r.pre_spec && typeof r.pre_spec === 'object' ? { pre_spec: { ...r.pre_spec, fit: null, direct: false, words: [] } } : {};
   return { ...r, related: false, fit_business: null, matched_keywords: [], classification: null, fit_score: null, sales_point: null, qualification_gap: null, lead_id: null, refound_at: null, pre_ai: null, ...spec };
@@ -56,6 +76,9 @@ export async function tenantSearchWords(base: string[], opt: { max?: number; slo
   const start = ((opt.slot ?? 0) * max) % all.length;
   return { words: [...all.slice(start), ...all.slice(0, start)].slice(0, max), total: all.length, tenants };
 }
+
+/** 12/25: 공고문 정기 읽기에 넣을 '다른 회사 관련 공고' 찾기 조각 — 입찰을 켠 다른 회사들의 검색어 전부(없으면 빈 배열). 기본 회사 관련 공고는 related 로 이미 읽음 */
+export const otherTenantPatterns = async (): Promise<string[]> => likePatterns((await tenantSearchWords([], { max: 2000 })).words);
 
 /** #1181 상업화 마감 2: 다른 회사 판정에 쓰는 낱말 묶음 — 맞춤 검색어 + 켜 둔 관심 사업(이름·낱말) */
 export type JudgeSet = { words: string[]; cats: { name: string; keywords: string[] }[] };

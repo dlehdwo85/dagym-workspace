@@ -37,7 +37,7 @@ export async function terms239({ owner, ctx, sql, BASE, SHOTS }) {
     const kdw = (d) => { const [y, m, dd] = d.split('-').map(Number); return `${String(y) !== yr ? `${y}. ` : ''}${m}. ${dd}.(${WD[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()]})`; }; // 화면 kdt 날짜 꼴
     // 필수 현장설명: 상세 '현장설명' 칸 = '필수 · 일시' · 입찰 방식 칸 = 한 줄 요약(예전 카드와 같음)
     await one.getByTestId('bid-open').click(); await det.waitFor();
-    assert.equal(await ddOf('현장설명').innerText(), `필수 · ${kdw(kst(2))} 10:00`);
+    assert.equal(await ddOf('현장설명회').innerText(), `필수 · ${mdw(kst(2))} 10:00 · 생활지원센터 회의실`);
     assert.equal(await ddOf('입찰 방식').innerText(), '적격심사 · 제한경쟁 · 신용평가 제출 · 실적증명 제출 · 보증금 5%'); // 12/17 상세 칸을 예전 카드 한 줄 요약으로 고침
     // '자세히' → '입찰 방식 · 조건 · 현장설명' 원문 칸 표(예전 카드 펼치기와 같은 칸) · 8칸 펼치기의 현장설명
     await det.getByTestId('bid-panel-more').locator(':scope > summary').click();
@@ -54,7 +54,7 @@ export async function terms239({ owner, ctx, sql, BASE, SHOTS }) {
     await det.getByTestId('hub-side-close').click(); await det.waitFor({ state: 'detached' });
     // 공고문 참조: 상세 '현장설명' 칸은 일시만(필수 아님) · 원문 칸 표에 일시·장소 + '필수 여부 공고문 참조'
     await two.getByTestId('bid-open').click(); await det.waitFor();
-    assert.equal(await ddOf('현장설명').innerText(), `${kdw(kst(5))} 14:00`);
+    assert.equal(await ddOf('현장설명회').innerText(), `${mdw(kst(5))} 14:00 · 입주자대표회의실 · 참석 필수 여부 확인 못함`);
     assert.equal(await ddOf('입찰 방식').innerText(), '최저가 · 제한경쟁 · 공고문 참조: 신용평가·실적증명·보증금'); // 12/17 제출 조건이 공고문 참조인 공고도 한 줄 요약
     await det.getByTestId('bid-panel-more').locator(':scope > summary').click();
     assert.ok((await det.getByTestId('bid-terms-detail').innerText()).includes(`${mdw(kst(5))} 14:00 · 입주자대표회의실 · 필수 여부 공고문 참조`));
