@@ -71,9 +71,25 @@ export async function listKeep({ owner, ctx, BASE, SHOTS }) {
   await panel.getByRole('button', { name: '패널 닫기' }).click();
   await panel.waitFor({ state: 'detached' });
   await kept('크게 보기(새 탭) → 패널 닫기');
-  // 패널에서 대화방으로 갔다 뒤로가기 → 그 업무(패널 또는 전체 화면) → 닫기 = 같은 목록
+  // 대표 12/27 '다른 화면으로 넘어가지 않게': PC 에서는 [대화방 열기]가 오른쪽 아래 메신저 창에서 방을 엶(업무 창·목록 그대로) → 메신저 닫기 → 패널 닫기 = 같은 목록
   await openLast();
   await panel.getByRole('button', { name: '대화방 열기' }).click();
+  await owner.waitForFunction(() => location.pathname === '/messages' || !!document.querySelector('[data-testid="msg-dock"]'));
+  if (new URL(owner.url()).pathname !== '/messages') {
+    const dock = owner.getByTestId('msg-dock');
+    assert.match(new URL(owner.url()).pathname, /^\/tasks\/[0-9a-f-]{36}$/, '대화방은 메신저 창에서 — 주소·업무 창 그대로');
+    assert.ok(await panel.isVisible(), '메신저 창이 열려도 업무 창 그대로');
+    await dock.getByRole('button', { name: '닫기', exact: true }).click();
+    await dock.waitFor({ state: 'detached' });
+    await panel.getByRole('button', { name: '패널 닫기' }).click();
+    await panel.waitFor({ state: 'detached' });
+    await kept('대화방(메신저 창) → 패널 닫기');
+    // 메신저 창이 없는 경우(휴대폰 폭 등)의 예전 흐름은 아래 대화방 화면 경로로 계속 확인
+    await openLast();
+    await owner.evaluate(() => { window.addEventListener('wos-open-room', (e) => e.stopImmediatePropagation(), { capture: true, once: true }); });
+    await panel.getByRole('button', { name: '대화방 열기' }).click();
+  }
+  // 받는 창이 없으면 예전처럼 대화방 화면 → 뒤로가기 → 그 업무(패널 또는 전체 화면) → 닫기 = 같은 목록
   await owner.waitForURL((u) => u.pathname === '/messages');
   await owner.goBack();
   const page = owner.getByTestId('task-page');
