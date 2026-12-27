@@ -9,8 +9,9 @@ create table if not exists mail_inquiry_import (
   imap_secure boolean not null default true,
   uid_validity bigint,                       -- 메일함이 바뀌면(번호 체계 초기화) 처음부터(최근 3일) 다시
   last_uid bigint,                           -- 여기까지 처리한 메일 번호
-  fail_uid bigint,                           -- 같은 메일에서 AI 판단이 계속 실패하면 3번째에 '확인 필요'로 넘긴다
+  fail_uid bigint,                           -- 같은 메일에서 AI 판단이 계속 실패하면 3번째에 업무 없이 'AI 판단 못 함'으로 넘긴다
   fail_count int not null default 0,
+  account_key text,                          -- 켤 때의 회사 메일 계정(메일 종류|받는 서버|로그인) — 바뀌면 자동으로 끄고 다시 확인받는다
   last_checked_at timestamptz,
   last_ok_at timestamptz,
   last_error text,
@@ -21,6 +22,7 @@ create table if not exists mail_inquiry_import (
 );
 
 -- 처리한 메일 기록(같은 메일 두 번 등록 방지·관리 화면 최근 목록). 문의가 아닌 메일은 제목·보낸 사람·내용을 남기지 않고 분류만.
+-- 확실한 문의만 업무(inquiry). 애매함(unsure)·AI 판단 못 함(held)은 업무를 만들지 않고 제목만 — 관리 화면(다짐 슈퍼관리자)에서 확인.
 create table if not exists mail_inquiry_messages (
   id uuid primary key default gen_random_uuid(),
   tenant text not null,
@@ -28,7 +30,7 @@ create table if not exists mail_inquiry_messages (
   uid bigint not null,
   message_id text,
   received_at timestamptz,
-  decision text not null check (decision in ('inquiry', 'unsure', 'not_inquiry', 'skipped', 'duplicate')),
+  decision text not null check (decision in ('inquiry', 'unsure', 'held', 'not_inquiry', 'skipped', 'duplicate')),
   reason text,
   subject text,
   inquiry_id uuid references inquiries(id) on delete set null,
