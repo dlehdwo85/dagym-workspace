@@ -3,13 +3,14 @@ import { dtf } from '@/lib/dtf';
 import Link from 'next/link';
 import { MediaThumb } from '@/components/MediaView';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, MessageSquareText, Moon, Play, Settings2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, MessageSquareText, Moon, Play, Plus, Settings2 } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { useInApp } from '@/components/inApp';
 import { Button, Modal, Skeleton, cx, inputCls, toast } from '@/components/ui';
 import { NaverForm } from './Ads';
 import { AssignDialog } from '@/components/AssigneePicker';
-import { CH_DOT, CH_STATE, ChannelSetup, ConnectButton, type HomeCh } from './Marketing';
+import { CH_DOT, CH_STATE, ChannelSetup, ConnectButton, ContentDetail, NewContent, type HomeCh } from './Marketing';
+import { newTabClick } from './inPlace';
 import { channelLabel, formatLabel, whenLabel, type CardContent } from './ApprovalCard';
 import { MktStart, MktStartNext, type StartRes, type StartTrial } from './MktStart';
 
@@ -157,6 +158,10 @@ export function MarketingHome() {
   const [picked, setPicked] = useState<Set<string>>(new Set()); const [busy, setBusy] = useState<string | null>(null); const [assignOpen, setAssignOpen] = useState(false);
   const [started, setStarted] = useState<StartRes | null>(null); // #264-2 M1 시작 3칸 뒤 다음 할 일
   const [nextClosed, setNextClosed] = useState(false); // [닫기]는 이 화면에서만 — 첫 시안 전이면 다시 들어올 때 또 보임
+  // 대표 12/27: 다른 화면으로 넘어가지 않게 — [검토하기]·이번 주 게시 칩은 콘텐츠 상세를, 칸의 [+]는 새 콘텐츠를 홈 위 창으로(바뀌면 홈 데이터만 다시 읽음)
+  const [detail, setDetail] = useState<string | null>(null); const [newDay, setNewDay] = useState<string | null>(null);
+  // 상세를 연 채 새로 고침하면 주소의 ?c=<id> 로 같은 상세를 다시 엶(승인함·캘린더와 같은 방식)
+  useEffect(() => { const c = new URLSearchParams(window.location.search).get('c'); if (c) setDetail(c); }, []);
   if (error) return <div className="mx-auto max-w-6xl text-sm text-red-700" data-testid="space-home-marketing">{error.message}</div>;
   if (!data) return <div className="mx-auto max-w-6xl" data-testid="space-home-marketing"><Skeleton className="h-40" /></div>;
   const chs = data.channels;
@@ -288,7 +293,7 @@ export function MarketingHome() {
                 <div className="line-clamp-2 text-[15px] font-semibold sm:line-clamp-1" title={c.title}>{c.title}</div>
                 <div className="mt-0.5 text-[13px] text-ink-2 sm:truncate">{[c.brand, channelLabel(c.channel, c.kind), `${whenFull(c.scheduled_at)} 게시`].filter(Boolean).join(' · ')}</div>
               </div>
-              <Link href={`/s/marketing/approvals?c=${c.id}`} className="shrink-0 rounded-input border border-line bg-white px-3 py-1.5 text-sm font-medium hover:bg-slate-50" data-testid="mkt-home-preview">검토하기</Link>
+              <Link href={`/s/marketing/approvals?c=${c.id}`} onClick={(e) => { if (newTabClick(e)) return; e.preventDefault(); setDetail(c.id); }} className="shrink-0 rounded-input border border-line bg-white px-3 py-1.5 text-sm font-medium hover:bg-slate-50" data-testid="mkt-home-preview">검토하기</Link>
             </li>))}</ul>
             : <p className="mt-2 text-sm text-ink-3">승인할 콘텐츠가 없습니다. 새 시안이 올라오면 게시가 가까운 순서로 여기에 보입니다.</p>}
         </Card>}
@@ -328,12 +333,18 @@ export function MarketingHome() {
         <CardHead title={<>이번 주 게시 <span className="tabular-nums">{weekTotal}건</span></>} href="/s/marketing/calendar" link="게시 일정 열기" />
         {/* 넓은 화면: 7칸 가로 · 휴대폰: 하루 한 줄(가로로 밀지 않게) */}
         <div className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-7 sm:gap-2">{data.week.map((d) => (
-          <Link key={d.day} href="/s/marketing/calendar" className={cx('flex min-w-0 items-start gap-3 rounded-input border px-2.5 py-2 sm:block sm:min-h-[92px] sm:p-2', d.day === today ? 'border-brand-600 bg-slate-50' : d.day < today ? 'border-line bg-slate-50/60' : 'border-line hover:border-slate-300')} data-testid="mkt-week-day">
-            <div className={cx('w-16 shrink-0 pt-0.5 text-[13px] sm:w-auto sm:pt-0', d.day === today ? 'font-semibold text-ink' : 'text-ink-2')}>{dnum(d.day)} {wd(d.day)}{d.day === today && ' 오늘'}</div>
-            <div className="flex min-w-0 flex-1 flex-wrap gap-1 sm:mt-1.5 sm:block sm:space-y-1">{d.posts.length ? d.posts.map((p) => (
-              <div key={p.id} className={cx('max-w-full truncate rounded px-1.5 py-0.5 text-xs', WEEK_CHIP[weekState(p.status)])} data-state={weekState(p.status)} title={`${p.title} — ${[p.brand, formatLabel(p.channel, p.kind ?? null)].filter(Boolean).join(' · ')}`} data-testid="mkt-week-row">
-                {weekState(p.status) === 'done' && '✓ '}{[p.brand, formatLabel(p.channel, p.kind ?? null)].filter(Boolean).join(' · ')}</div>)) : <span className="pt-0.5 text-xs text-ink-3 sm:hidden">게시 없음</span>}</div>
-          </Link>))}</div>
+          <div key={d.day} className={cx('flex min-w-0 items-start gap-3 rounded-input border px-2.5 py-2 sm:block sm:min-h-[92px] sm:p-2', d.day === today ? 'border-brand-600 bg-slate-50' : d.day < today ? 'border-line bg-slate-50/60' : 'border-line hover:border-slate-300')} data-testid="mkt-week-day" data-day={d.day}>
+            {/* 대표 12/27: 칸 머리는 그 날짜 주로 콘텐츠 캘린더(?w=), [+]는 그 날짜 새 콘텐츠를 이 자리 창으로 */}
+            <div className="flex w-16 shrink-0 items-start justify-between gap-1 pt-0.5 sm:w-auto sm:pt-0">
+              <Link href={`/s/marketing/calendar?w=${d.day}&m=${d.day.slice(0, 7)}`} className={cx('text-[13px] hover:underline', d.day === today ? 'font-semibold text-ink' : 'text-ink-2')} data-testid="mkt-week-day-link">{dnum(d.day)} {wd(d.day)}{d.day === today && ' 오늘'}</Link>
+              {d.day >= today && <button type="button" onClick={() => setNewDay(d.day)} className="hidden rounded p-0.5 text-ink-3 hover:bg-white hover:text-ink sm:block" aria-label={`${dayShort(d.day)} 새 콘텐츠`} title="이 날짜에 새 콘텐츠" data-testid="mkt-week-add"><Plus className="size-3.5" aria-hidden /></button>}
+            </div>
+            <div className="flex min-w-0 flex-1 flex-wrap gap-1 sm:mt-1.5 sm:block sm:space-y-1">{d.posts.map((p) => (
+              <button type="button" key={p.id} onClick={() => setDetail(p.id)} className={cx('block max-w-full truncate rounded px-1.5 py-0.5 text-left text-xs hover:ring-1 hover:ring-slate-300 sm:w-full', WEEK_CHIP[weekState(p.status)])} data-state={weekState(p.status)} title={`${p.title} — ${[p.brand, formatLabel(p.channel, p.kind ?? null)].filter(Boolean).join(' · ')}`} data-testid="mkt-week-row">
+                {weekState(p.status) === 'done' && '✓ '}{[p.brand, formatLabel(p.channel, p.kind ?? null)].filter(Boolean).join(' · ')}</button>))}
+              {!d.posts.length && <span className="pt-0.5 text-xs text-ink-3 sm:hidden">게시 없음</span>}
+              {d.day >= today && <button type="button" onClick={() => setNewDay(d.day)} className="rounded px-1.5 py-0.5 text-xs text-ink-3 hover:bg-white hover:text-ink sm:hidden" aria-label={`${dayShort(d.day)} 새 콘텐츠`} data-testid="mkt-week-add-m">+ 추가</button>}</div>
+          </div>))}</div>
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2" data-testid="mkt-week-legend"><span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-emerald-100" aria-hidden />✓ 게시 완료 {weekDone}</span><span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-slate-200" aria-hidden />예약 {weekPlanned}</span>{weekBefore > 0 && <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm bg-amber-100" aria-hidden />승인 전 {weekBefore}</span>}</div>
       </Card>}
 
@@ -341,6 +352,8 @@ export function MarketingHome() {
       <Modal open={ask} onClose={() => setAsk(false)} title={`${HOME_AI_LABEL}에게 묻기`}><HomeChat inModal /></Modal>
       {naver && <NaverForm onClose={() => setNaver(false)} onDone={() => { setNaver(false); reload(); }} />}
       {cfg && <CardSettings home={data} onClose={() => setCfg(false)} onDone={() => { setCfg(false); reload(); }} />}
+      {detail && <ContentDetail id={detail} onClose={() => setDetail(null)} onChange={reload} />}
+      {newDay && <NewContent date={newDay} onClose={() => setNewDay(null)} onDone={reload} />}
     </div>
   );
 }

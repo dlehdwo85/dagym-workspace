@@ -114,6 +114,9 @@ export async function adminOf(sql: Sql, tenant: string) {
   const [r] = await sql<{ id: string }[]>`select id from users where tenant = ${tenant} and status = 'active' and role in ('owner', 'admin') and not is_demo order by (role = 'owner') desc, created_at limit 1`;
   return actorOf(sql, r?.id);
 }
+/** 대표 12/27: 현장설명회처럼 직접 가야 하는 일정은 캘린더에 빨간색(토마토 #d50000)으로 — 그 밖의 입찰 일정은 캘린더 색 그대로 */
+export const BRIEFING_COLOR = '#d50000';
+export const bidEventColor = (key: MilestoneKey): string | undefined => (key === 'briefing' ? BRIEFING_COLOR : undefined);
 /** 239차(#744): 넘긴 뒤에 알게 된 일정(K-apt 상세에서 읽은 현장설명 등) — 넘길 때와 같은 회사 공용 캘린더·담당자 참석. 넘긴 사람(없으면 관리자) 이름으로 */
 async function addBidEvent(sql: Sql, tenant: string, d: any, m: Milestone, noticeId: string): Promise<string | null> {
   const ids: string[] = Array.isArray(d.assignees) ? d.assignees.filter((x: unknown): x is string => typeof x === 'string') : [];
@@ -122,7 +125,7 @@ async function addBidEvent(sql: Sql, tenant: string, d: any, m: Milestone, notic
   const people = await sql<{ name: string }[]>`select name from users where tenant = ${tenant} and id = any(${ids}::uuid[])`;
   const { createEvent } = await import('../events');
   const ev: any = await createEvent(u, { calendarId: cal.id, title: `[입찰] ${m.label} · ${String(d.bid_name ?? '입찰')}`.slice(0, 200), description: `입찰 일정 — 담당 ${people.map((p) => p.name).join('·')}\n업무: /tasks/${d.bid_task_id}\n공고: ${bidLink(noticeId)}`,
-    start: m.w.start, end: m.w.end, allDay: m.w.allDay, attendeeIds: ids, reminderMinutes: m.w.allDay ? [1440] : [1440, 60] } as never);
+    start: m.w.start, end: m.w.end, allDay: m.w.allDay, attendeeIds: ids, reminderMinutes: m.w.allDay ? [1440] : [1440, 60], color: bidEventColor(m.key) } as never);
   const eid = String(ev?.id ?? ev?.event?.id ?? '') || null;
   if (eid) await linkBidEvents(sql, d.bid_task_id, { [m.key]: eid }, u.id, bidSyncKey({ ...(d.bid_events ?? {}), [m.key]: eid }));
   return eid;
@@ -232,7 +235,7 @@ export async function handoffBid(u: SessionUser, i: z.infer<typeof bidHandoffInp
     if (cal) { const { createEvent } = await import('../events');
       for (const m of evMs) {
         try { const ev: any = await createEvent(u, { calendarId: cal.id, title: `[입찰] ${m.label} · ${name}`.slice(0, 200), description: `입찰 일정 — 담당 ${people.map((p) => p.name).join('·')}\n업무: /tasks/${task.id}\n공고: ${link}`,
-          start: m.w.start, end: m.w.end, allDay: m.w.allDay, attendeeIds: ids, reminderMinutes: m.w.allDay ? [1440] : [1440, 60] } as never); const eid = String(ev?.id ?? ev?.event?.id ?? ''); if (eid) events[m.key] = eid; }
+          start: m.w.start, end: m.w.end, allDay: m.w.allDay, attendeeIds: ids, reminderMinutes: m.w.allDay ? [1440] : [1440, 60], color: bidEventColor(m.key) } as never); const eid = String(ev?.id ?? ev?.event?.id ?? ''); if (eid) events[m.key] = eid; }
         catch (e: any) { eventErrors.push(`${m.label}: ${String(e?.message ?? e).slice(0, 120)}`); }
       }
     } else eventErrors.push('회사 공용 캘린더가 없어 일정은 만들지 않았습니다');

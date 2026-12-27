@@ -100,7 +100,7 @@ export function RunHome() {
           <h2 className="border-b border-line px-3 py-2 font-semibold">개선 과제</h2>
           <ul className="divide-y divide-line">{h.improvements.map((m) => (
             <li key={m.id} className="flex items-center gap-2 px-3 py-2"><span className="min-w-0 flex-1"><span className="font-medium">{m.item_title}</span><span className="block text-xs text-ink-2">{m.org_unit_name} · {m.streak}회 연속 보완 필요</span></span>
-              {m.task_id && <Link href={`/tasks?task=${m.task_id}`} className="rounded-input border border-line px-2.5 py-1 text-xs font-medium hover:bg-slate-50">업무 열기</Link>}</li>))}</ul>
+              {/* 대표 12/27: 다른 화면으로 넘어가지 않게 — /tasks/<id> 링크는 지금 화면 위 오른쪽 업무 창으로 열림 */}{m.task_id && <Link href={`/tasks/${m.task_id}`} data-testid="check-improve-task-open" className="rounded-input border border-line px-2.5 py-1 text-xs font-medium hover:bg-slate-50">업무 열기</Link>}</li>))}</ul>
         </section>
       )}
       <section className={box} data-testid="check-recent">
@@ -118,11 +118,14 @@ export function RunHome() {
 }
 
 function FollowupSheet({ f, onClose, onDone }: { f: Followup; onClose: () => void; onDone: () => void }) {
-  const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
+  // 대표 12/27: [보완 요청 업무 열기]로 이 창이 닫혀도(웹·앱 모두) 쓰던 한마디가 남게 — 이 기기 탭 안에만 잠깐 보관, 확인을 마치면 지움
+  const draftKey = `wos_check_note_${f.id}`;
+  const [note, setNote0] = useState(() => { try { return sessionStorage.getItem(draftKey) ?? ''; } catch { return ''; } }); const [busy, setBusy] = useState(false);
+  const setNote = (v: string) => { setNote0(v); try { if (v) sessionStorage.setItem(draftKey, v); else sessionStorage.removeItem(draftKey); } catch {} };
   async function decide(ok: boolean) {
     if (!ok && !note.trim()) { toast.error('무엇을 더 살펴보면 좋을지 한 줄 적어 주세요'); return; }
     setBusy(true);
-    try { await api(`/api/check/followups/${f.id}`, { body: { ok, ...(note.trim() ? { note: note.trim() } : {}) } }); toast.ok(ok ? '양호로 확인했습니다' : '다시 살펴봐 달라고 요청했습니다 — 담당자에게 새 업무가 갔습니다'); onDone(); }
+    try { await api(`/api/check/followups/${f.id}`, { body: { ok, ...(note.trim() ? { note: note.trim() } : {}) } }); toast.ok(ok ? '양호로 확인했습니다' : '다시 살펴봐 달라고 요청했습니다 — 담당자에게 새 업무가 갔습니다'); try { sessionStorage.removeItem(draftKey); } catch {} onDone(); }
     catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
   return (
@@ -137,7 +140,8 @@ function FollowupSheet({ f, onClose, onDone }: { f: Followup; onClose: () => voi
         </dl>
         {!!f.checkPhotoIds.length && <Photos label="점검 사진" srcs={f.checkPhotoIds.map((id) => `/api/check/photos/${id}`)} />}
         {f.photoIds.length ? <Photos label="조치 사진" srcs={f.photoIds.map((id) => `/api/attachments/${id}/download?inline=1`)} testid="check-fix-photo" /> : <p className="text-xs text-ink-3">아직 조치 사진이 없습니다.</p>}
-        {f.taskId && <Link href={`/tasks?task=${f.taskId}`} className="inline-block text-xs font-medium text-brand-700 underline">보완 요청 업무 열기</Link>}
+        {/* 대표 12/27: 다른 화면으로 넘어가지 않게 — 오른쪽 업무 창으로 열고, 업무 창이 이 확인 창 아래 깔리지 않게 확인 창은 닫음(새 탭 열기는 그대로) */}
+        {f.taskId && <Link href={`/tasks/${f.taskId}`} onClick={(e) => { if (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) onClose(); }} className="inline-block text-xs font-medium text-brand-700 underline" data-testid="check-followup-task-open">보완 요청 업무 열기</Link>}
         {f.state === 'waiting' ? (
           <>
             <Field label="한마디(다시 보완이면 꼭 적어 주세요)"><input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="예: 칸막이 아래쪽도 한 번 더 부탁드려요" data-testid="check-confirm-note" /></Field>

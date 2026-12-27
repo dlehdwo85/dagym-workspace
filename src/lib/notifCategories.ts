@@ -13,6 +13,8 @@ export const WN_SETS: WnAction[][] = [
   // 대표 10/25 22:20(15-13): 마감 [확인][완료] 묶음은 뺌 — 마감 알림은 [확인]만(알람형은 [해제][10분 뒤])
   [{ id: 'ack', label: '확인' }, { id: 'open', label: '승인함 열기', open: true }],
   [{ id: 'ack', label: '확인' }, { id: 'view', label: '열기', open: true }],
+  // 대표 12/27: 일정 초대 알림 [참석][불참][확인](notifActions INVITE)
+  [{ id: 'accept_event', label: '참석' }, { id: 'decline_event', label: '불참' }, { id: 'ack', label: '확인' }],
 ];
 export const WN_CATEGORY_IDS = new Set(WN_SETS.map(wnCategory));
 export const WN_ACTION_IDS = new Set(WN_SETS.flat().map((a) => a.id));

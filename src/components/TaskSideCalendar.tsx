@@ -57,7 +57,7 @@ function Item({ e, colors, me, who, now, openId, setOpenId }: { e: any; colors: 
         <div className="mb-1 ml-[1.6rem] space-y-1 rounded-input bg-slate-50 px-2 py-1.5 text-[12px] text-ink-2" data-testid="task-cal-detail">
           {(e.attendees?.length ?? 0) > 0 && <div>참석 {e.attendees.map((a: any) => a.name).filter(Boolean).slice(0, 6).join(', ')}{e.attendees.length > 6 ? ` 외 ${e.attendees.length - 6}명` : ''}</div>}
           {e.description?.trim() && <div className="line-clamp-3 whitespace-pre-line">{e.description}</div>}
-          {!e.masked && <Link href={`/calendar?event=${e.id}&date=${seoulDay(e.start)}`} className="inline-flex items-center gap-0.5 font-medium text-brand-700 hover:underline">캘린더에서 열기<ExternalLink className="size-3" aria-hidden /></Link>}
+          {!e.masked && <Link data-full-event href={`/calendar?event=${e.id}&date=${seoulDay(e.start)}`} className="inline-flex items-center gap-0.5 font-medium text-brand-700 hover:underline">캘린더에서 열기<ExternalLink className="size-3" aria-hidden /></Link>}
         </div>
       )}
     </li>

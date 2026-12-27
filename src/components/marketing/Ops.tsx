@@ -4,10 +4,12 @@ import Link from 'next/link';
 import { useTerms } from '@/components/session';
 import { useEffect, useState } from 'react';
 import { api, useApi } from '@/components/client';
-import { Button, ErrorBox, Skeleton, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
+import { Button, ErrorBox, Modal, Skeleton, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
 import { RevenueGoal } from './RevenueGoal';
 import { ConceptBox } from './Concepts';
 import { AdRefBox } from './AdRefs';
+import { BriefPeek } from './Studio';
+import { newTabClick } from './inPlace';
 
 /**
  * 대표 10/20 20:00 ① 마케팅 운영실: AI 마케터(30년차)가 운영을 맡되 분석·방향·협업·인플루언서·계획은 '승인 요청 카드'로 올리고, 대표가 [승인]해야 실행(계획·방향 → 제작의뢰실, 협업·인플루언서·분석 → 업무).
@@ -107,6 +109,7 @@ export function Ops() {
 
 export function ProposalCard({ p, kinds, canEdit, onChange }: { p: Proposal; kinds: Record<string, string>; canEdit: boolean; onChange: () => void }) {
   const [busy, setBusy] = useState(false); const [reject, setReject] = useState(false); const [note, setNote] = useState('');
+  const [peek, setPeek] = useState(false); // 대표 12/27: [제작의뢰실에서 진행]은 화면을 옮기지 않고 이 제안이 만든 의뢰 카드를 이 자리 창으로
   const [sl, sc] = STATUS[p.status] ?? [p.status, ''];
   async function act(body: Record<string, unknown>, msg: string) {
     setBusy(true);
@@ -134,7 +137,7 @@ export function ProposalCard({ p, kinds, canEdit, onChange }: { p: Proposal; kin
       {p.revision_note && <p className="mt-2 rounded-input border border-amber-200 bg-amber-50/50 px-2.5 py-1.5 text-[12px] text-ink-2" data-testid="ops-card-revision"><b className="text-amber-800">수정 요청 사유 → 반영한 점</b> {p.revision_note}</p>}
       {p.decision_note && <p className="mt-1 text-[12px] text-ink-2">결정 메모: {p.decision_note}</p>}
       {p.status !== 'pending' && p.decided_by_name && <p className="mt-1 text-[12px] text-ink-3">{p.decided_by_name} · {p.decided_at ? fmtDateTime(p.decided_at) : ''}{ex.briefs?.length ? ` · 제작의뢰 ${ex.briefs.length}건` : ''}{ex.tasks?.length ? ` · 업무 ${ex.tasks.length}건` : ''}</p>}
-      {p.status === 'approved' && <p className="mt-1 text-[12px]">{ex.briefs?.length ? <Link href="/s/marketing/automation?tab=studio" className="underline">제작의뢰실에서 진행</Link> : ex.tasks?.length ? <Link href={`/tasks/${ex.tasks[0]}`} className="underline">업무 열기</Link> : null}</p>}
+      {p.status === 'approved' && <p className="mt-1 text-[12px]">{ex.briefs?.length ? <Link href={`/s/marketing/automation?tab=studio&brief=${ex.briefs[0]}`} onClick={(e) => { if (newTabClick(e)) return; e.preventDefault(); setPeek(true); }} className="underline" data-testid="ops-card-briefs">{ex.briefs.length > 1 ? `제작 의뢰 ${ex.briefs.length}건 보기·진행` : '제작 의뢰 보기·진행'}</Link> : ex.tasks?.length ? <Link href={`/tasks/${ex.tasks[0]}`} className="underline">업무 열기</Link> : null}</p>}
       {canEdit && p.status === 'pending' && <div className="mt-3 flex flex-wrap items-center gap-1.5">
         {/* 요청 C §3-5(대표 10/25 22:20): 운영 제안도 콘텐츠와 같은 두 단추 [승인]·[수정 요청](사유 → AI 가 반영한 안을 다시 올림) — 서버 동작(reject)은 그대로 */}
         {!reject ? <><Button size="sm" onClick={() => act({ action: 'approve' }, '승인했습니다 — 실행으로 넘겼습니다')} disabled={busy} data-testid="ops-approve">승인</Button>
@@ -143,7 +146,27 @@ export function ProposalCard({ p, kinds, canEdit, onChange }: { p: Proposal; kin
             <Button size="sm" onClick={() => act({ action: 'reject', note }, '수정을 요청했습니다(반려)')} disabled={busy || !note.trim()} data-testid="ops-reject-go">수정 요청 보내기</Button><Button size="sm" variant="secondary" onClick={() => setReject(false)}>취소</Button></>}
       </div>}
       {canEdit && p.status === 'approved' && <div className="mt-2"><Button size="sm" variant="secondary" onClick={() => act({ action: 'done' }, '실행 완료로 표시했습니다')} disabled={busy} data-testid="ops-done">실행 완료</Button></div>}
+      {peek && !!ex.briefs?.length && <BriefPeek ids={ex.briefs as string[]} onClose={() => setPeek(false)} onChange={onChange} />}
     </article>
+  );
+}
+
+/**
+ * 대표 12/27: 다른 화면으로 넘어가지 않게 — 광고 성과 [승인함에서 보기]에서 그 제안 카드 한 장을 그 자리 창으로(승인·수정 요청까지 여기서).
+ * 한 건만 불러오는 API 가 없어 운영실 목록 API(회사 안 최근 40장, 승인 대기 먼저)에서 찾음. 못 찾으면 승인함 운영 제안 탭으로 가는 링크.
+ */
+export function ProposalPeek({ id, onClose, onChange }: { id: string; onClose: () => void; onChange?: () => void }) {
+  const { data, error, reload } = useApi<{ proposals: Proposal[]; kinds: Record<string, string>; canEdit: boolean }>('/api/marketing/ops');
+  const p = data?.proposals.find((x) => x.id === id);
+  return (
+    <Modal open onClose={onClose} title="승인 요청 카드" wide>
+      <div data-testid="proposal-peek">
+        {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Skeleton rows={4} />
+          : p ? <ProposalCard p={p} kinds={data.kinds} canEdit={data.canEdit} onChange={() => { reload(); onChange?.(); }} />
+          : <p className="text-sm text-ink-2" data-testid="proposal-peek-missing">이 카드를 최근 목록에서 찾지 못했습니다 — <Link href="/s/marketing/approvals?tab=proposals" className="underline">승인함 운영 제안</Link>에서 확인해 주세요.</p>}
+        <div className="mt-3 flex justify-end"><Button variant="secondary" size="sm" onClick={onClose}>닫기</Button></div>
+      </div>
+    </Modal>
   );
 }
 

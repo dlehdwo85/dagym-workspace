@@ -14,6 +14,8 @@ export type NotifRow = { id: string; type: string; link: string; entity_type: st
 
 const ACK: NotifAction = { id: 'ack', label: '확인', done: '확인함' };
 const ALARM: NotifAction[] = [{ id: 'dismiss', label: '해제', done: '알람 해제' }, { id: 'snooze', label: '10분 뒤', done: '10분 뒤 다시 알림' }];
+/** 대표 12/27: 다른 화면으로 넘어가지 않게 — '일정 초대' 알림(meta.invite)은 그 자리 [참석][불참](캘린더 화면의 응답과 같은 respondEvent = 반복 일정은 전체에 응답) */
+const INVITE: NotifAction[] = [{ id: 'accept_event', label: '참석', done: '참석으로 답함' }, { id: 'decline_event', label: '불참', done: '불참으로 답함' }, ACK];
 /** 알림 한 줄에 보일 버튼(#618 대표 10/25: 모든 푸시 알림에 [확인] = 읽음 + 지움, 종류별 1개 더 — 일정 [10분 뒤]·마감 [완료]·승인 대기 [승인함 열기]).
  *  처리됐으면 없음. 알람처럼 울리는 알림은 [해제][10분 뒤] 그대로([해제] = 확인). 웹 알림 목록은 [확인]만 있는 줄이면 기존 [읽음] 버튼을 쓴다(webActions) */
 export function actionsFor(n: NotifRow): NotifAction[] {
@@ -38,6 +40,8 @@ export function actionsFor(n: NotifRow): NotifAction[] {
       // 로컬 10/20(대표): 알람처럼 울리는 알림은 [해제][10분 뒤]
       if (n.meta?.alarm) return ALARM;
       return [ACK, { id: 'snooze', label: '10분 뒤', done: '10분 뒤 다시 알림' }];
+    case 'event_changed':
+      return n.meta?.invite === true && n.entity_type === 'event' && n.entity_id ? INVITE : [ACK];
     case 'due_soon':
       // 대표 10/25 22:20 결정 15-13: 마감 알림에 [완료] 단추를 넣지 않음(알람형은 [해제]·[10분 뒤]로 충분) — [확인]만
       if (n.meta?.alarm && n.task_status !== 'done') return ALARM;
@@ -146,6 +150,12 @@ export async function performAction(u: SessionUser, notificationId: string, i: z
       await sql`update notifications set action_done = null, meta = meta || ${sql.json({ snoozed: true, snoozeUntil: until })} where id = ${n.id}`;
       if (n.meta?.alarm && n.entity_id && (n.entity_type === 'task' || n.entity_type === 'event')) await activity(sql, n.entity_type, n.entity_id, u.id, 'alarm_snoozed', { minutes: 10, from: 'notification' }); // 알림 '활동' 탭
       return { ok: true, label, unread: await unread(sql, u.id) };
+    }
+    case 'accept_event': case 'decline_event': { // 대표 12/27: 일정 초대 [참석][불참] — 권한·참석자 확인은 respondEvent(loadEvent: 볼 수 없는 일정 404, 초대 안 된 일정 403)
+      if (n.type !== 'event_changed' || n.entity_type !== 'event' || !n.entity_id) throw badRequest('일정 초대 알림이 아닙니다');
+      const { respondEvent } = await import('./events');
+      await respondEvent(u, n.entity_id, i.action === 'accept_event' ? 'accepted' : 'declined');
+      break;
     }
     case 'dismiss': { // 로컬 10/20(대표): 알람 해제 — 기록만 남기고 처리 완료(재푸시 없음)
       if (n.entity_id && (n.entity_type === 'task' || n.entity_type === 'event')) await activity(sql, n.entity_type, n.entity_id, u.id, 'alarm_dismissed', { from: 'notification' });

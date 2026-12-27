@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { api, useApi } from '@/components/client';
 import { Button, ErrorBox, Field, Modal, Skeleton, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
+import { BriefPeek } from './Studio';
+import { newTabClick } from './inPlace';
 
 /**
  * #499-4 상황 매트릭스 소재 생성기: 운영실 '광고 컨셉' 상자(만들기·최근 매트릭스) + 승인함 '광고 컨셉' 탭(같은 카드).
@@ -102,6 +104,7 @@ function MatrixForm({ brands, aiEnabled, onClose, onDone }: { brands: View['bran
 /** 매트릭스 카드(운영실·승인함 공용): 역할 × 상황 칸별 컨셉 수 · 컨셉(광고형 첫 줄 점수) · 채택 1~4개 / 반려(사유 → AI 고친 안) / 취소 · 채택 뒤 제작 의뢰 상태·[새 각도] */
 export function ConceptSetCard({ s, canDecide, userId, maxRevisions, onChange }: { s: ConceptSet; canDecide: boolean; userId: string; maxRevisions: number; onChange: () => void }) {
   const [pick, setPick] = useState<string[]>([]); const [note, setNote] = useState(''); const [reject, setReject] = useState(false); const [busy, setBusy] = useState('');
+  const [peek, setPeek] = useState<string | null>(null); // 대표 12/27: 채택 컨셉의 [제작 의뢰]는 제작의뢰실로 넘어가지 않고 그 의뢰 카드를 이 자리 창으로
   const [sl, sc] = SET_STATUS[s.status] ?? [s.status, ''];
   const pending = s.status === 'pending';
   const roles = [...new Set([...(s.input?.roles ?? []), ...s.concepts.map((c) => c.role)])];
@@ -147,7 +150,7 @@ export function ConceptSetCard({ s, canDecide, userId, maxRevisions, onChange }:
               {c.angle && <p className="mt-0.5 text-ink-3">{c.angle}</p>}
               {c.score && !c.score.pass && (c.score.fails.length > 0 || c.score.notes.length > 0) && <p className="mt-0.5 text-[12px] text-amber-800">{[...c.score.fails, ...c.score.notes].join(' · ')}</p>}
               {(c.headline || c.primary) && <details className="mt-1"><summary className="cursor-pointer text-[12px] text-ink-2">제목·본문</summary><p className="mt-1 font-medium">{c.headline}</p><p className="whitespace-pre-line text-ink-2">{c.primary}</p></details>}
-              {c.decision === 'adopted' && <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px]">{b && <Link href="/s/marketing/automation?tab=studio" className="underline" data-testid="concept-brief">제작 의뢰 · {b.status}</Link>}
+              {c.decision === 'adopted' && <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px]">{b && <Link href={`/s/marketing/automation?tab=studio&brief=${b.briefId}`} onClick={(e) => { if (newTabClick(e)) return; e.preventDefault(); setPeek(b.briefId); }} className="underline" data-testid="concept-brief">제작 의뢰 · {b.status}</Link>}
                 <Button size="sm" variant="secondary" disabled={busy !== ''} onClick={() => variant(c)} data-testid="concept-variant">{busy === `v-${c.id}` ? '만드는 중…' : '새 각도'}</Button></div>}
             </div>
           </div>
@@ -165,6 +168,7 @@ export function ConceptSetCard({ s, canDecide, userId, maxRevisions, onChange }:
         {(s.created_by === userId || canDecide) && !reject && <Button size="sm" variant="secondary" className={canDecide ? '' : 'ml-auto'} disabled={busy !== ''} onClick={() => confirm('이 매트릭스를 취소할까요? 컨셉은 기록으로 남지 않습니다.') && act({ action: 'cancel' }, () => '취소했습니다', 'cancel')} data-testid="concept-cancel">매트릭스 취소</Button>}
         {!canDecide && <span className="text-[12px] text-ink-3">채택은 대표·관리자가 합니다</span>}
       </div>}
+      {peek && <BriefPeek ids={[peek]} onClose={() => setPeek(null)} onChange={onChange} />}
     </article>
   );
 }

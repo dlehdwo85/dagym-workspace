@@ -23,6 +23,8 @@ import { QualityPanel, type QReport } from './QualityPanel';
 import { ChannelPreview } from './ChannelPreview';
 import { AssignDialog } from '@/components/AssigneePicker';
 import { MODE_HINT, MODE_LABEL, ModeChip, ModeToggle, type Mode } from './ModeToggle';
+import { BriefPeek } from './Studio';
+import { newTabClick } from './inPlace';
 import { FEED_PAGE_RULE, pagesShort, photoNeeded, photoNeedLabel, STORY_FRAME_RULE, textOk } from '@/lib/mktMediaRules';
 
 const C = 'rgb(var(--brand-600))';
@@ -90,7 +92,8 @@ export function ApproveRow({ c, canDecide, onDone }: { c: CardContent; canDecide
 
 /** ⑥(대표 승인 10/20 오후): 마케팅 홈은 ./Home.tsx (MarketingHome) — 채널 연결 3단계·끊김 띠 부품은 여기 것을 그대로 씀 */
 
-function NewContent({ onClose, onDone, date }: { onClose: () => void; onDone: () => void; date?: string }) {
+/** 새 콘텐츠 창 — 승인함·콘텐츠 캘린더·마케팅 홈(이번 주 게시 칸 [+], 대표 12/27)이 같이 씀 */
+export function NewContent({ onClose, onDone, date }: { onClose: () => void; onDone: () => void; date?: string }) {
   const brands = useApi<{ brands: { id: string; name: string }[] }>('/api/marketing/brands');
   const [f, setF] = useState({ title: '', channel: 'instagram', brandId: '', date: date ?? '', time: '10:00', body: '', cross: [] as string[], purpose: '', metric: '', message: '', why: '', mode: 'content' as Mode }); // cross: 대표 10/20 '페이스북에도'·'스레드에도'(승인 1건) · purpose~why: 근거(대표 18:00 ①) · mode: #499-1 용도
   const [media, setMedia] = useState<{ id: string; title: string }[]>([]);
@@ -149,8 +152,8 @@ function NewContent({ onClose, onDone, date }: { onClose: () => void; onDone: ()
   );
 }
 
-/** 콘텐츠 상세: 버전·시안·결정 기록 + (관리자) 승인·수정 요청·보류 + 수정본 올리기 + 게시 확인 */
-function ContentDetail({ id, onClose, onChange }: { id: string; onClose: () => void; onChange: () => void }) {
+/** 콘텐츠 상세: 버전·시안·결정 기록 + (관리자) 승인·수정 요청·보류 + 수정본 올리기 + 게시 확인 — 승인함·캘린더·마케팅 홈(대표 12/27 그 자리 창)이 같이 씀. 승인함 탭·목록 상태에는 기대지 않음(id·닫기·바뀜 알림만) */
+export function ContentDetail({ id, onClose, onChange }: { id: string; onClose: () => void; onChange: () => void }) {
   const { data, error, reload } = useApi<any>(`/api/marketing/contents/${id}`);
   const [comment, setComment] = useState(''); const [ver, setVer] = useState<{ body: string; media: { id: string; title: string }[]; note: string } | null>(null); const [url, setUrl] = useState(''); const [pubBusy, setPubBusy] = useState(false);
   const [picked, setPicked] = useState<Record<string, boolean>>({}); const [fixOpen, setFixOpen] = useState(false); const [fixBrand, setFixBrand] = useState(''); const [fixAt, setFixAt] = useState('');
@@ -415,7 +418,7 @@ function InboxTab({ tab, d, onChange }: { tab: string; d: Inbox; onChange: () =>
 }
 /** 제작 의뢰(프롬프트 준비됨): 관리자가 [생성](크레딧) 또는 [취소]. 프롬프트 수정은 제작의뢰실에서 */
 function BriefDecisionCard({ b, canEdit, onChange }: { b: InboxBrief; canEdit: boolean; onChange: () => void }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false); const [peek, setPeek] = useState(false);
   async function act(action: 'generate' | 'cancel', msg: string) {
     setBusy(true);
     try { await api(`/api/marketing/studio/${b.id}`, { method: 'PATCH', body: { action } }); toast.ok(msg); onChange(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
@@ -426,10 +429,12 @@ function BriefDecisionCard({ b, canEdit, onChange }: { b: InboxBrief; canEdit: b
       <h3 className="mt-1.5 text-sm font-bold">{b.message}</h3>
       {b.summary_ko && <p className="mt-1 whitespace-pre-wrap text-xs text-ink-2">{b.summary_ko.slice(0, 300)}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <Link href={`/s/marketing/automation?tab=studio&brief=${b.id}`} className="text-xs underline">프롬프트 보기·고치기</Link>
+        {/* 대표 12/27: 다른 화면으로 넘어가지 않게 — 프롬프트 카드를 승인함 위 창으로(새 탭은 제작의뢰실 ?brief= 로 그 카드) */}
+        <Link href={`/s/marketing/automation?tab=studio&brief=${b.id}`} onClick={(e) => { if (newTabClick(e)) return; e.preventDefault(); setPeek(true); }} className="text-xs underline" data-testid="inbox-brief-prompt">프롬프트 보기·고치기</Link>
         {canEdit && <span className="ml-auto flex gap-1.5"><Button size="sm" onClick={() => act('generate', '생성을 시작했습니다 — 시안이 나오면 승인 대기로 올라옵니다')} disabled={busy} data-testid="inbox-brief-generate">생성</Button>
           <Button size="sm" variant="secondary" onClick={() => { if (confirm('이 의뢰를 취소할까요?')) void act('cancel', '취소했습니다'); }} disabled={busy} data-testid="inbox-brief-cancel">취소</Button></span>}
       </div>
+      {peek && <BriefPeek ids={[b.id]} onClose={() => setPeek(false)} onChange={onChange} />}
     </article>
   );
 }

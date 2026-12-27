@@ -16,6 +16,19 @@ export function MessengerDock({ aiOpen }: { aiOpen: boolean }) {
   const [jump, setJump] = useState<string | null>(null); // 메신저 3차 D15: 검색 결과에서 연 메시지
   const unread = useApi<{ unread: number }>('/api/chat/unread');
   useEffect(() => { const t = setInterval(() => { if (document.visibilityState !== 'hidden') unread.reload(); }, 60000); return () => clearInterval(t); }, [unread]); // 10/21: 30초 → 60초, 가려진 탭 제외
+  // 대표 12/27: 다른 화면으로 넘어가지 않게 — 업무 [대화방 열기]·대화방 정보 [1:1] 등이 보낸 'wos-open-room'(detail = 방 id)을 이 창에서 받아 그 방을 보여 줌.
+  // 받으면 preventDefault 로 알림(보낸 쪽은 dispatchEvent 가 false 면 이동하지 않음). 메시지·AI 비서 화면, 휴대폰 폭, AI 비서 창이 열린 때는 받지 않음(보낸 쪽이 예전처럼 이동)
+  useEffect(() => {
+    const onRoom = (e: Event) => {
+      const id = (e as CustomEvent<unknown>).detail;
+      if (typeof id !== 'string' || !/^[0-9a-zA-Z-]{1,64}$/.test(id)) return;
+      if (path.startsWith('/messages') || path.startsWith('/assistant') || aiOpen || window.innerWidth < 640) return;
+      e.preventDefault();
+      setRoom(id); setJump(null); setOpen(true);
+    };
+    window.addEventListener('wos-open-room', onRoom);
+    return () => window.removeEventListener('wos-open-room', onRoom);
+  }, [path, aiOpen]);
   if (path.startsWith('/messages') || path.startsWith('/assistant')) return null; // 메시지·AI 비서 화면은 아래 오른쪽에 보내기 버튼이 있어 겹치지 않게
   const n = unread.data?.unread ?? 0;
   const expand = () => { setOpen(false); router.push(room ? `/messages?room=${room}` : '/messages'); };

@@ -31,7 +31,14 @@ export const PANEL_SWAP_EVENT = SWAP;
 /** 링크 주소로 이동 — 업무 링크면 패널, 아니면 그대로 */
 export function goLink(href: string, push: (href: string) => void) {
   const m = TASK_LINK.exec(href.split(/[?#]/)[0]);
-  if (m && mounted) openTaskPanel(m[1]); else push(href);
+  if (m && mounted) { openTaskPanel(m[1]); return; }
+  // 대표 12/27: 일정 링크(/calendar?event=)는 캘린더로 가지 않고 지금 화면 위 일정 미리보기(EventPanel 의 EventPreviewHost) — 캘린더 화면 안이면 그대로 이동
+  const ev = /^\/calendar\/?\?(?:.*&)?event=([0-9a-f-]{36})(?:&|$)/i.exec(href);
+  if (ev && typeof window !== 'undefined' && (window as any).__wosEventHost && window.location.pathname.replace(/\/$/, '') !== '/calendar') {
+    const d = /[?&]date=(\d{4}-\d{2}-\d{2})/.exec(href)?.[1];
+    window.dispatchEvent(new CustomEvent('wos-open-event', { detail: { id: ev[1], date: d } })); return;
+  }
+  push(href);
 }
 
 function withTask(id: string | null) {
@@ -69,6 +76,8 @@ export function TaskPanelHost() {
       if (!m) return;
       // 기본 이동(Next 링크 포함)만 막음 — 링크에 달린 동작(알림 읽음·메뉴 닫기)은 그대로 실행됨
       e.preventDefault();
+      // 대표 12/27: 다른 화면 위 일정 미리보기(EventPanel) 안의 업무 링크 — 미리보기가 먼저 닫히고(기록 되돌리기) 그 뒤 업무 창이 열리게 넘김
+      if (a.closest('[data-event-host]')) { window.dispatchEvent(new CustomEvent('wos-preview-task', { detail: m[1] })); return; }
       if (a.closest('[data-testid="task-panel"]')) { window.dispatchEvent(new CustomEvent(SWAP, { detail: m[1] })); return; } // 업무 목록 패널 안 = 그 패널 내용만 바꿈
       open(m[1]);
     };
