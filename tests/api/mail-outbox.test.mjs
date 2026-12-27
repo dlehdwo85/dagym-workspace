@@ -376,6 +376,20 @@ describe('V21 2차: AI 초안·자료 추천 / 문자 넘기기 / 전화 문의'
     assert.deepEqual(c.to, ['phone@client.test']); assert.equal(c.company, 'hilink'); assert.equal(c.contact.phone, '010-2222-3333');
     assert.equal((await ctx.staffA.client.post('/api/inquiries/phone', { site: 'dagym', inquiryType: '기타', message: '내용만' })).status, 400);
   });
+
+  test('대표 12/28 메일로 직접 받은 문의 → [다짐 메일 문의] 업무·접수 경로·영업 출처, 받은 시각 형식 검사', async () => {
+    const r = await ctx.staffA.client.ok('POST', '/api/inquiries/phone', { channel: 'email', mailReceivedAt: '2026-12-27T09:30', site: 'dagym', inquiryType: '위탁운영',
+      organization: '메일아파트', name: '관리과장', email: 'mail@client.test', message: '메일 본문 그대로 붙여 넣음' });
+    const [t] = await sql`select title, description from tasks where id = ${r.taskId}`;
+    assert.match(t.title, /^\[다짐 메일 문의\] 메일아파트/);
+    assert.match(t.description, /다짐 메일\(직접 받은 메일\)/);
+    assert.match(t.description, /메일 받은 시각 \| 2026-12-27 09:30/);
+    const [q] = await sql`select lead_id, payload->>'channel' as ch from inquiries where task_id = ${r.taskId}`;
+    assert.match(q.lead_id, /^mail-/); assert.equal(q.ch, 'email');
+    assert.equal((await ctx.staffA.client.post('/api/inquiries/phone', { channel: 'email', mailReceivedAt: '어제 오후', site: 'dagym', inquiryType: '기타', organization: 'x', message: 'y' })).status, 400);
+    assert.equal((await ctx.staffA.client.post('/api/inquiries/phone', { channel: 'email', mailReceivedAt: '2026-02-31T10:00', site: 'dagym', inquiryType: '기타', organization: 'x', message: 'y' })).status, 400);
+    assert.equal((await ctx.staffA.client.post('/api/inquiries/phone', { channel: 'fax', site: 'dagym', inquiryType: '기타', organization: 'x', message: 'y' })).status, 400);
+  });
 });
 
 describe('V28-1 이 업무의 AI 비서', () => {

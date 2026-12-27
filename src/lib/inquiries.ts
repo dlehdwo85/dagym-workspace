@@ -81,7 +81,8 @@ export function describeInquiry(site: Site, type: InquiryType, i: InquiryInput, 
     ...(complex?.households || complex?.usedate ? [['단지 정보(K-apt)', [complex.households ? `${complex.households.toLocaleString('ko-KR')}세대` : null, complex.usedate ? `준공 ${complex.usedate.slice(0, 4)}년 ${Number(complex.usedate.slice(5, 7))}월` : null].filter(Boolean).join(' · ')] as [string, unknown]] : []),
     ['소속', i.organization_type], ['관심 서비스', services], ['현재 운영 상황', i.current_operation],
     ['접수 시각', when], ['유입 경로', [utm, i.landing_page || i.landing ? `랜딩 ${i.landing_page || i.landing}` : '', i.referrer ? `참조 ${i.referrer}` : ''].filter(Boolean).join(' · ')],
-    [channel === 'phone' ? '접수 경로' : '접수 사이트', channel === 'phone' ? `${SITES[site].label} 대표번호 전화` : `${SITES[site].label} 웹사이트`], ['Lead ID', i.lead_id],
+    ...(channel === 'email' && i.mail_received_at ? [['메일 받은 시각', String(i.mail_received_at)] as [string, unknown]] : []),
+    [channel === 'web' ? '접수 사이트' : '접수 경로', routeLabel(site, channel)], ['Lead ID', i.lead_id],
   ];
   const contact: [string, unknown][] = [['담당자', i.name], ['연락처', i.phone], ['이메일', i.email]];
   return [
@@ -117,7 +118,12 @@ export async function receiveInquiry(auth: string | null, raw: unknown) {
   return insertInquiry(sql, { site, type, i, received, tokenId: tok.id, channel: 'web', actorId: null });
 }
 
-type Channel = 'web' | 'phone';
+type Channel = 'web' | 'phone' | 'email';
+/** 대표 12/28 '다짐 문의가 메일로 바로 와서 워크인에 안 넘어옴': 메일로 직접 받은 문의도 직원이 등록(전화 문의와 같은 길) */
+// 연동 토큰으로 들어온 것은 늘 웹사이트(사이트가 channel 값을 보내도 무시 — GPT MAIL-02), 토큰 없이 직원이 넣은 것만 전화/메일 구분
+const channelOf = (payload: any, noToken: boolean): Channel => !noToken ? 'web' : payload?.channel === 'email' ? 'email' : 'phone';
+const routeLabel = (site: Site, ch: Channel) => ch === 'phone' ? `${SITES[site].label} 대표번호 전화` : ch === 'email' ? `${SITES[site].label} 메일(직접 받은 메일)` : `${SITES[site].label} 웹사이트`;
+const sourceOf = (ch: Channel) => ch === 'phone' ? 'phone_inquiry' : ch === 'email' ? 'email_inquiry' : 'website_inquiry';
 /** #288(대표 12/10 '문의 사항들은 본사로 배정'): 문의 업무의 부서·팀 = 유형별로 고른 팀(보관 안 됨) → 본사(kind 'hq') → (없으면 호출한 쪽에서 담당자 주 소속) */
 const teamPick = (tx: any, pick: string | null, common: string | null) => tx`coalesce(
     (select id from teams where id = ${pick}::uuid and tenant = ${INQUIRY_TENANT} and not archived),
@@ -156,7 +162,7 @@ async function insertInquiry(sql: ReturnType<typeof db>, a: { site: Site; type: 
     let people = lists.map((l) => l.filter((x) => okIds.has(x))).find((l) => l.length) ?? [];
     if (!people.length) people = [ceo.id];
     const each = false; // 280차 #827(대표 10/31 "문의도 2명 이상 체크했을 때 공동 업무로"): 담당이 여럿이면 언제나 공동 업무 1건(주 담당 + 함께 담당) — 예전 '각자' 설정도
-    const title = `[${SITES[site].label} ${a.channel === 'phone' ? '전화 ' : ''}문의] ${org}${i.inquiry_type || type !== '기타' ? ` · ${i.inquiry_type || type}` : ''}${i.region ? ` (${i.region})` : ''}`.slice(0, 200);
+    const title = `[${SITES[site].label} ${a.channel === 'phone' ? '전화 ' : a.channel === 'email' ? '메일 ' : ''}문의] ${org}${i.inquiry_type || type !== '기타' ? ` · ${i.inquiry_type || type}` : ''}${i.region ? ` (${i.region})` : ''}`.slice(0, 200);
     const services = (Array.isArray(i.services) ? i.services : (i.services ?? '').split(/[,·]/)).map((x) => x.trim()).filter(Boolean);
     const tags = [...new Set([SITES[site].tag, i.region, ...services].filter((x): x is string => !!x).map((x) => x.slice(0, 30)))].slice(0, 20);
     const due = await nextBusinessDay(tx, toSeoulDate(received));
@@ -176,8 +182,8 @@ async function insertInquiry(sql: ReturnType<typeof db>, a: { site: Site; type: 
       for (const text of checklistFor(type)) { // 1차 연락 항목 담당 = 주 담당
         await tx`insert into task_checklist_items (task_id, text, sort, assignee_id) values (${t.id}, ${text}, ${n}, ${n === 0 ? assignee : null})`; n++;
       }
-      await activity(tx, 'task', t.id, a.actorId, 'created', { title, source: a.channel === 'phone' ? 'phone_inquiry' : 'website_inquiry', site, leadId: i.lead_id });
-      await notify(tx, { userIds: each ? [assignee] : people, type: 'task_assigned', space: 'sales', title: `새 ${a.channel === 'phone' ? '전화' : '웹사이트'} 문의 · ${org}`.slice(0, 120),
+      await activity(tx, 'task', t.id, a.actorId, 'created', { title, source: sourceOf(a.channel), site, leadId: i.lead_id });
+      await notify(tx, { userIds: each ? [assignee] : people, type: 'task_assigned', space: 'sales', title: `새 ${a.channel === 'phone' ? '전화' : a.channel === 'email' ? '메일' : '웹사이트'} 문의 · ${org}`.slice(0, 120),
         body: `${SITES[site].label} · ${type}${i.region ? ` · ${i.region}` : ''} · 마감 ${due} 18:00${!each && people.length > 1 ? ` · 공동 업무(함께 담당 ${people.length - 1}명)` : ''}`, link: `/tasks/${t.id}`, entityType: 'task', entityId: t.id,
         actorId: a.actorId, dedupeKey: `inquiry:${t.id}` });
       const { runAutomations } = await import('./automation');
@@ -196,10 +202,10 @@ async function insertInquiry(sql: ReturnType<typeof db>, a: { site: Site; type: 
 
 /** 문의 1건 → 영업 진행 리드(같은 전화번호면 그 리드) + 업무 연결. 리드 이름 = 회사/단지명(없으면 문의자) */
 async function attachInquiryLead(sql: Sql, a: { site: Site; type: InquiryType; i: InquiryInput; org: string; channel: Channel; ownerId: string; due: string; inquiryId: string; taskIds: string[]; actorId: string | null }) {
-  const label = `${SITES[a.site].label} ${a.channel === 'phone' ? '대표번호 전화' : '웹사이트'} 문의`;
+  const label = `${routeLabel(a.site, a.channel)} 문의`;
   const memo = [`${label} · ${a.i.inquiry_type || a.type}`, a.i.facility_scale ? `규모: ${a.i.facility_scale}` : '', a.i.message ? String(a.i.message).slice(0, 1500) : ''].filter(Boolean).join('\n');
   return (await import('./sales/inbound')).attachInboundLead(sql, { tenant: INQUIRY_TENANT, name: a.org, contactName: a.i.name, phone: a.i.phone, email: a.i.email, region: a.i.region,
-    ownerId: a.ownerId, nextDate: a.due, memo, src: { from: a.channel === 'phone' ? 'phone_inquiry' : 'website_inquiry', site: a.site, inquiryId: a.inquiryId, externalLeadId: a.i.lead_id, type: a.type },
+    ownerId: a.ownerId, nextDate: a.due, memo, src: { from: sourceOf(a.channel), site: a.site, inquiryId: a.inquiryId, externalLeadId: a.i.lead_id, type: a.type },
     taskIds: a.taskIds, reason: `${label} 자동 등록`, actorId: a.actorId });
 }
 /**
@@ -218,7 +224,7 @@ export async function inquiryLeadsTick() {
   for (const r of rows) {
     const i = inquiryInput.safeParse(r.payload ?? {}); if (!i.success) continue;
     const taskIds = r.batch_id ? (await sql<{ id: string }[]>`select id from tasks where batch_id = ${r.batch_id} and deleted_at is null and status <> 'done' and lead_id is null`).map((x) => x.id) : [r.task_id];
-    const channel: Channel = r.phone ? 'phone' : 'web'; // 대표번호 전화 문의는 연동 토큰 없이 접수
+    const channel = channelOf(r.payload, r.phone); // 전화·메일 문의는 연동 토큰 없이 직원이 등록(메일은 payload.channel)
     const lead = await sql.begin((tx) => attachInquiryLead(tx as unknown as Sql, { site: r.site, type: normalizeType(r.inquiry_type), i: i.data, org: r.organization || i.data.name || '이름 없는 문의', channel,
       ownerId: r.assignee_id ?? r.created_by, due: r.due && r.due > today ? r.due : today, inquiryId: r.id, taskIds: taskIds.length ? taskIds : [r.task_id], actorId: null })).catch((e) => { console.warn('[inquiry] backfill', (e as Error).message); return null; });
     if (lead) linked++;
@@ -240,7 +246,8 @@ export async function summarizeInquiry(taskIds: string[], ceoId: string) {
     if (!ok) return;
     const [t] = await sql<{ description: string }[]>`select description from tasks where id = ${taskId}`;
     if (!t || t.description.startsWith('> AI 요약')) return;
-    const body = t.description.replace(/\*\*연락처[\s\S]*?\*\*문의 내용 원문\*\*/, '**문의 내용 원문**'); // 연락처는 AI 에 보내지 않는다
+    // 연락처 표는 AI 에 보내지 않는다 + 본문 속 전화·이메일·계좌 등도 가림(12/28 메일 본문 붙여 넣기 — 서명에 연락처가 섞임, GPT MAIL-01)
+    const body = (await import('./branchReport/mask')).maskPII(t.description.replace(/\*\*연락처[\s\S]*?\*\*문의 내용 원문\*\*/, '**문의 내용 원문**')).text;
     const p = anthropicProvider({ tier: 'fast' });
     const r = await p.chat({ system: '웹사이트 영업 문의를 담당자가 바로 이해하도록 한국어 한 문장(60자 이내)으로 요약합니다. 이름·전화·이메일은 쓰지 않습니다. 요약만 출력합니다.',
       tools: [], messages: [{ role: 'user', content: body.slice(0, 4000) }] });
@@ -338,8 +345,13 @@ export async function setInquiryAssignees(u: SessionUser, i: z.infer<typeof assi
   return { ok: true };
 }
 
-// ---- V21 1장: 대표번호 전화 문의 → 업무(문의 단계 그대로). 다짐 회사 직원 누구나 등록 ----
+// ---- V21 1장: 대표번호 전화 문의 → 업무(문의 단계 그대로). 다짐 회사 직원 누구나 등록 · 12/28 메일로 직접 받은 문의도 같은 길 ----
 export const phoneInquiryInput = z.object({
+  channel: z.enum(['phone', 'email']).default('phone'),
+  /** 메일 문의: 메일을 받은 때(화면의 날짜·시각 그대로 기록만 — 마감은 등록한 날 기준) */
+  mailReceivedAt: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?$/, '메일 받은 시각 형식이 아닙니다')
+    .refine((v) => { const [d, t = '00:00'] = v.split(/[T ]/); const x = new Date(`${d}T${t.slice(0, 5)}:00Z`); return !isNaN(+x) && x.toISOString().slice(0, 16) === `${d}T${t.slice(0, 5)}`; }, '없는 날짜·시각입니다')
+    .optional().or(z.literal('')),
   site: z.enum(SITE_KEYS), inquiryType: z.enum(INQUIRY_TYPES), organization: z.string().trim().max(120).optional(),
   name: z.string().trim().max(60).optional(), phone: z.string().trim().max(40).optional(), email: z.string().trim().email('이메일 형식이 아닙니다').max(120).optional().or(z.literal('')),
   region: z.string().trim().max(40).optional(), message: z.string().trim().min(1, '문의 내용을 적어 주세요').max(5000),
@@ -348,8 +360,10 @@ export async function registerPhoneInquiry(u: SessionUser, x: z.infer<typeof pho
   if (tenantOf(u) !== INQUIRY_TENANT || u.isDemo) throw notFound();
   if (!x.organization && !x.name) throw badRequest('소속(아파트명 등) 또는 이름을 적어 주세요');
   const sql = db();
-  const i = inquiryInput.parse({ lead_id: `phone-${crypto.randomUUID()}`, inquiry_type: x.inquiryType, organization: x.organization, name: x.name, phone: x.phone,
-    email: x.email || undefined, region: x.region, message: x.message, submitted_at: new Date().toISOString() });
-  const out = await insertInquiry(sql, { site: x.site, type: x.inquiryType, i, received: new Date(), tokenId: null, channel: 'phone', actorId: u.id });
-  return { taskId: out.taskId, taskIds: out.taskIds };
+  const ch = x.channel === 'email' ? 'email' : 'phone';
+  const mailAt = ch === 'email' && x.mailReceivedAt ? x.mailReceivedAt.replace('T', ' ').slice(0, 16) : undefined;
+  const i = inquiryInput.parse({ lead_id: `${ch === 'email' ? 'mail' : 'phone'}-${crypto.randomUUID()}`, inquiry_type: x.inquiryType, organization: x.organization, name: x.name, phone: x.phone,
+    email: x.email || undefined, region: x.region, message: x.message, submitted_at: new Date().toISOString(), ...(ch === 'email' ? { channel: 'email', mail_received_at: mailAt } : {}) });
+  const out = await insertInquiry(sql, { site: x.site, type: x.inquiryType, i, received: new Date(), tokenId: null, channel: ch, actorId: u.id });
+  return { taskId: out.taskId, taskIds: out.taskIds, channel: ch };
 }
