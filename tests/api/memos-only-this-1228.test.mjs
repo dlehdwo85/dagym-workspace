@@ -46,3 +46,18 @@ test('사람에게는 이 부서만 표시가 붙지 않음 · 같은 부서가 
   assert.deepEqual(d.access.map((a) => [a.kind, a.onlyThis]).sort(), [['unit', false], ['user', false]]);
   assert.equal((await ctx.staffA.client.ok('GET', `/api/memos/${r.id}`)).memo.level, 'view');
 });
+
+test('대표 12/28 "본사는 4명인데 7명": 볼 사람 줄마다 몇 명인지 · 있는 메모를 바꿀 땐 만든 사람 말고로 셈', async () => {
+  // 본사 조직(전 직원이 속한 맨 위 조직)과 본사 부서·팀(조직도)은 다른 것 — 줄마다 인원이 나와야 구분됨
+  await ctx.owner.ok('PATCH', `/api/teams/${T['영업부']}`, { members: [{ userId: ctx.managerA.id, lead: true }] });
+  const pre = await ctx.owner.ok('POST', '/api/memos/audience', { access: [{ unitId: ctx.hq, level: 'view' }, { teamId: T['본사'], level: 'view', onlyThis: true }] });
+  assert.equal(pre.audienceBy[`o:${ctx.hq}`], 3, '본사 조직(아래 지점 포함) = 대표 말고 3명');
+  assert.equal(pre.audienceBy[`t:${T['본사']}`], 0, '본사 팀 직속은 대표뿐 → 대표 말고 0명');
+  const r = await ctx.managerA.client.ok('POST', '/api/memos', { kind: 'note', title: '인원 확인', body: 'x', access: [{ teamId: T['본사'], level: 'view', onlyThis: true }] });
+  const d = await ctx.managerA.client.ok('GET', `/api/memos/${r.id}`);
+  assert.deepEqual(d.audienceBy, { [`t:${T['본사']}`]: 1 }, '본사 팀 직속 1명(대표) — 만든 사람 빼고');
+  // 슈퍼관리자(대표)가 남의 메모를 바꾸는 중: memoId 를 주면 만든 사람(최매니저) 말고로 셈 → 대표 자신이 1명으로 들어감
+  const e = await ctx.owner.ok('POST', '/api/memos/audience', { memoId: r.id, access: [{ teamId: T['본사'], level: 'view', onlyThis: true }] });
+  assert.equal(e.audience, 1, '만든 사람 말고 1명(대표)');
+  assert.equal((await ctx.staffB.client.req('POST', '/api/memos/audience', { memoId: r.id, access: [] })).status, 404, '고칠 수 없는 메모 번호로는 못 셈');
+});

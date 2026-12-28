@@ -149,6 +149,14 @@ async function audienceOf(sql: Sql, tenant: string, creatorId: string, rows: Acc
   return n;
 }
 
+/** 대표 12/28 '본사는 4명인데 7명': 이름이 같은 '본사' 조직(전 직원 소속)과 '본사' 부서·팀이 헷갈림 → 볼 사람 줄마다 몇 명인지(사람 이름은 내지 않음) */
+const accessKey = (r: AccessRow) => r.userId ? `u:${r.userId}` : r.teamId ? `t:${r.teamId}` : `o:${r.unitId}`;
+async function audienceBy(sql: Sql, tenant: string, creatorId: string, rows: AccessRow[]) {
+  const out: Record<string, number> = {};
+  for (const r of rows.slice(0, 50)) out[accessKey(r)] = await audienceOf(sql, tenant, creatorId, [r]);
+  return out;
+}
+
 async function unlockedUntil(sql: Sql, u: SessionUser) {
   const [s] = await sql<{ until: Date | null }[]>`select case when memo_unlocked_until > now() then memo_unlocked_until end as until from sessions where id = ${u.sessionId ?? ''} and revoked_at is null`;
   return s?.until ?? null;
@@ -214,6 +222,7 @@ export async function getMemo(u: SessionUser, id: string) {
     memo: { id: m.id, kind: m.kind, title: m.title, body: m.kind === 'note' ? m.body : null, siteUrl: m.site_url, createdBy: m.created_by, creatorName: c?.name ?? null, createdAt: c?.created_at, updatedAt: c?.updated_at, updaterName: c?.updater ?? null, level: m.level, isCreator: m.created_by === u.id },
     access: accessView(access),
     audience: await audienceOf(sql, tenantOf(u), m.created_by, toRows(access)),
+    audienceBy: await audienceBy(sql, tenantOf(u), m.created_by, toRows(access)),
     unlockedUntil: m.kind === 'secret' ? await unlockedUntil(sql, u) : null,
   };
 }
@@ -226,7 +235,7 @@ export async function memoAdminView(u: SessionUser, id: string) {
   const access = await accessRows(sql, m.id);
   const [c] = await sql<{ name: string | null; updated_at: Date }[]>`select cu.name, m.updated_at from memos m left join users cu on cu.id = m.created_by where m.id = ${m.id}`;
   return { memo: { id: m.id, kind: m.kind, title: m.title, createdBy: m.created_by, creatorName: c?.name ?? null, updatedAt: c?.updated_at },
-    access: accessView(access), audience: await audienceOf(sql, tenantOf(u), m.created_by, toRows(access)) };
+    access: accessView(access), audience: await audienceOf(sql, tenantOf(u), m.created_by, toRows(access)), audienceBy: await audienceBy(sql, tenantOf(u), m.created_by, toRows(access)) };
 }
 
 export async function createMemo(u: SessionUser, i: z.infer<typeof memoInput>, ip: string | null) {
@@ -401,11 +410,14 @@ export async function memoPeople(u: SessionUser, opts: { includeMe?: boolean } =
 }
 
 /** #196 볼 사람을 고르는 동안 '저장하면 n명이 볼 수 있음'(사람 이름은 내지 않음) */
-export const audienceInput = z.object({ access: z.array(accessItem).max(200) });
+export const audienceInput = z.object({ access: z.array(accessItem).max(200), memoId: zUuid.optional() });
 export async function memoAudience(u: SessionUser, i: z.infer<typeof audienceInput>) {
   await gate(u);
   const sql = db();
-  return { audience: await audienceOf(sql, tenantOf(u), u.id, await cleanAccess(sql, u, u.id, i.access)) };
+  // 있는 메모의 볼 사람을 바꾸는 중이면 '만든 사람 말고'로 센다(슈퍼관리자가 남의 메모를 바꿀 때 만든 사람이 숫자에 섞이지 않게) — 고칠 수 있는 메모만
+  const creator = i.memoId ? (await loadMemo(u, i.memoId, 'edit').catch(async (e) => { if (isMemoSuper(u)) return loadForSuper(u, i.memoId!); throw e; })).created_by : u.id;
+  const rows = await cleanAccess(sql, u, creator, i.access);
+  return { audience: await audienceOf(sql, tenantOf(u), creator, rows), audienceBy: await audienceBy(sql, tenantOf(u), creator, rows) };
 }
 
 /** 정기 실행: 휴지통 30일 지난 메모를 완전히 지움(암호문까지) */
