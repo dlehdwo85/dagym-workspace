@@ -5,12 +5,13 @@ import { isAdmin } from './access';
 import { assertSpace } from './spaces';
 import { HttpError, badRequest, forbidden, notFound } from './errors';
 import { decrypt } from './crypto';
-import { audit } from './log';
+import { audit, logError } from './log';
 import { tenantOf, type SessionUser } from './types';
 import { DEFAULT_RULES, checkAd, qualityRules, scoreHook, type QualityRules } from './mktQuality';
 import { NAVER_REGION_CODES, REGION_RE, regionLabel, sidoShort } from './naverRegions';
 import { PLAN_KEYWORDS_MAX, combineKeywords } from './kwCombine';
 import { NAVER_NAME_MAX, NAVER_OK, fixAdText, groupName, naverName } from './naverText';
+import { buildDelivery, readMayBePartial, type Delivery, type DeliveryRow } from './adDelivery';
 
 /**
  * V44 ① AI 광고 운영실 — 네이버 검색광고 '쓰기'(파워링크 먼저, 플레이스 다음).
@@ -166,9 +167,27 @@ export async function adOpsOverview(u: SessionUser) {
   const changes = await sql<any[]>`select c.id, c.plan_id, c.kind, c.before, c.after, c.money_up, c.status, c.error, c.revert_of, c.created_at, u.name as actor_name
     from mkt_ad_changes c left join users u on u.id = c.actor_id left join mkt_ad_plans pp on pp.id = c.plan_id where c.tenant = ${t} and (pp.provider is null or pp.provider = 'naver') order by c.created_at desc limit 100`;
   const ab = await abFor(plans);
+  // 광고가 실제로 나가는 상태(설정 기록의 가장 최근 값) — 못 읽어도 화면은 그대로(그 칸만 비움)
+  const delivery = await planDeliveries(t, plans).catch(async (e) => { await logError('ads.delivery', e).catch(() => {}); return new Map<string, Delivery | null>(); });
   const [bud] = await sql<any[]>`select plan, brand_plan, total from mkt_ad_budgets where tenant = ${t} and month = ${ymKst()} and status = 'approved'`;
-  return { canEdit: await (await import('./menuPerms')).canUse(u, 'mkt_ads'), canCap: isAdmin(u), cap, monthSpend: spend, month: ymKst(), accounts, brands, plans: plans.map((p) => ({ ...p, issues: isImported(p) ? [] : precheck(p.plan, rules), advice: isImported(p) ? [] : advice({ ...p.plan, name: p.name }, rules), ab: ab.get(p.id) ?? null })), changes,
+  return { canEdit: await (await import('./menuPerms')).canUse(u, 'mkt_ads'), canCap: isAdmin(u), cap, monthSpend: spend, month: ymKst(), accounts, brands, plans: plans.map((p) => ({ ...p, issues: isImported(p) ? [] : precheck(p.plan, rules), advice: isImported(p) ? [] : advice({ ...p.plan, name: p.name }, rules), ab: ab.get(p.id) ?? null, delivery: delivery.get(p.id) ?? null })), changes,
     savings: await agencySavings(t, spend), budgetHint: bud ? naverBudgetHint(bud) : null };
+}
+/**
+ * 세팅안마다 '광고가 나가는 상태'(adDelivery) — 네이버 캠페인을 만든 세팅안만. 설정 기록의 가장 최근 줄을 읽기만 한다(네이버를 부르지 않음).
+ * 조회는 세팅안 수와 관계없이 2번(기록 1번 · 계정의 마지막 읽은 날 1번), 모두 이 회사(tenant) 것만.
+ */
+async function planDeliveries(t: string, plans: { id: string; account_id: string; status: string; kind?: string | null; external?: Record<string, any> | null }[]) {
+  const out = new Map<string, Delivery | null>();
+  const made = plans.filter((p) => p.external?.campaignId);
+  if (!made.length) return out;
+  const log = await import('./adSettingsLog');
+  const [rows, accs] = await Promise.all([log.campaignSettings(t, [...new Set(made.map((p) => String(p.external!.campaignId)))]), log.accountReads(t, [...new Set(made.map((p) => String(p.account_id)))])]);
+  const byCamp = new Map<string, DeliveryRow[]>();
+  for (const r of rows) { const cid = r.level === 'campaign' ? r.key : r.campaign_id; const list = byCamp.get(cid); if (list) list.push(r); else byCamp.set(cid, [r]); }
+  const acc = new Map(accs.map((a) => [a.id, { day: a.day, partial: readMayBePartial(a.groups, a.keywords) }]));
+  for (const p of made) out.set(p.id, buildDelivery(p, byCamp.get(String(p.external!.campaignId)) ?? [], acc.get(String(p.account_id)) ?? null));
+  return out;
 }
 /** #499-2 하루 예산 권장(월 ÷ 30 × 1.5)의 '월': 이번 달 승인된 광고 예산의 네이버 몫 — 브랜드별은 예산 승인 집행과 같은 비율(브랜드 월 예산 × 네이버 비중) */
 function naverBudgetHint(b: { plan: any[]; brand_plan: any[] | null; total: string | number }) {
@@ -477,6 +496,9 @@ export async function readBackPlan(u: SessionUser, id: string) {
     const g = await tryGet(() => naverReq(a, 'GET', `/ncc/adgroups/${encodeURIComponent(gid)}`));
     const wantG = String(ext.adgroupName ?? groupName(p.name));
     add('groupName', '광고그룹 이름', wantG, g?.name, g?.name === wantG, known(g?.name) && g.name !== wantG ? '세팅안 이름과 다릅니다(첫 시도 때 이름이거나 네이버에서 바꿈) — 광고에는 영향 없음' : undefined);
+    // 광고그룹 켜짐·꺼짐: 워크인은 그룹을 꺼진 상태로 만들고 [켜기]는 캠페인만 켠다 → 캠페인이 켜져 있어도 그룹이 꺼져 있으면 광고가 안 나감(읽기만)
+    const gState = [...new Set([g?.status, g?.statusReason].filter(Boolean).map(String))].join(' · ');
+    add('groupLock', '광고그룹 켜짐·꺼짐', on ? '켜짐' : '꺼짐', known(g?.userLock) ? (g.userLock ? '꺼짐' : '켜짐') : null, known(g?.userLock) && !g.userLock === on, [on && g?.userLock === true ? '광고 그룹이 꺼져 있으면 캠페인이 켜져 있어도 광고가 나가지 않습니다' : '', gState ? `네이버 상태 ${gState}` : ''].filter(Boolean).join(' · ') || undefined);
     add('bid', '기본 입찰가', won(p.plan.bidAmt), known(g?.bidAmt) ? won(Number(g.bidAmt)) : null, Number(g?.bidAmt) === Number(p.plan.bidAmt));
     const wPc = s?.pcWeight ?? 100, wMo = s?.mobileWeight ?? 100;
     add('weight', 'PC·모바일 입찰 가중치', `${wPc}%·${wMo}%`, known(g?.pcNetworkBidWeight) || known(g?.mobileNetworkBidWeight) ? `${g?.pcNetworkBidWeight ?? '?'}%·${g?.mobileNetworkBidWeight ?? '?'}%` : null,

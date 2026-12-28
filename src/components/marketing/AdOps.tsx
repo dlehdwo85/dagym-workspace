@@ -40,7 +40,10 @@ const setupText = (s: Setup | undefined, abTest: boolean) => !s ? '네이버 기
 type ReadBack = { at: string; items: { key: string; label: string; plan: string; naver: string | null; ok: boolean | null; note?: string }[]; ads: { id: string; label: string; headline: string; inspect: string }[];
   history: string | null; orphans: { id: string; name: string; at: string | null }[] | null };
 type Plan = { id: string; account_id: string; brand_id?: string | null; brand?: string | null; kind: string; name: string; customer_id?: string; updated_at?: string; plan: { dailyBudget: number; bidAmt: number; channelId: string; keywords: string[]; ads: { headline: string; description: string; url: string }[]; test?: Test; local?: Local; setup?: Setup };
-  status: string; external: Record<string, unknown>; error: string | null; created_at: string; approved_at: string | null; account_label: string; approved_by_name: string | null; issues: string[]; advice?: string[]; ab?: Ab | null };
+  status: string; external: Record<string, unknown>; error: string | null; created_at: string; approved_at: string | null; account_label: string; approved_by_name: string | null; issues: string[]; advice?: string[]; ab?: Ab | null; delivery?: Delivery | null };
+/** 네이버 실제 상태(서버 adOps 의 delivery — 매일 성과를 읽을 때 쌓인 설정 기록의 가장 최근 값). null = 그 캠페인 기록이 아직 없음 · undefined = 서버가 안 보냄(아무것도 안 그림) */
+type DeliveryGroup = { id: string; name: string; on: boolean | null; status: string | null; statusReason: string | null; bidAmt: number | null; keywords: { total: number; on: number; off: number } };
+type Delivery = { day: string | null; campaign: { on: boolean | null; status: string | null; statusReason: string | null } | null; groups: DeliveryGroup[]; blocks: string[] };
 type Change = { id: string; plan_id: string | null; kind: string; before: any; after: any; money_up: boolean; status: string; error: string | null; revert_of: string | null; created_at: string; actor_name: string | null };
 type Data = { canEdit: boolean; canCap?: boolean; cap: { monthlyCap: number; stoppedMonth: string | null } | null; monthSpend: number; month: string; accounts: { id: string; label: string; external_id: string }[]; brands: { id: string; name: string }[]; plans: Plan[]; changes: Change[];
   savings?: { pct: number; spend: number; amount: number; custom: boolean }; budgetHint?: { naver: number; brands: Record<string, number> } | null };
@@ -86,7 +89,7 @@ function NaverIds({ p }: { p: Plan }) {
     <p className="mt-0.5 break-all text-xs text-ink-2" data-testid="ad-plan-ids">
       네이버: 캠페인 <code className="text-[12px]">{cid}</code>{gid && <> · 광고그룹 <code className="text-[12px]">{gid}</code></>}
       {e.campaignName && e.campaignName !== p.name && <> · 네이버 이름 ‘{e.campaignName}’</>}
-      {p.customer_id && <> · <a className="underline" href={naverManageUrl(p.customer_id, gid ? 'adgroups' : 'campaigns', gid ?? cid)} target="_blank" rel="noreferrer" data-testid="ad-plan-naver-link">네이버에서 보기</a></>}
+      {p.customer_id && <> · <a className="whitespace-nowrap underline" href={naverManageUrl(p.customer_id, gid ? 'adgroups' : 'campaigns', gid ?? cid)} target="_blank" rel="noreferrer" data-testid="ad-plan-naver-link">네이버에서 보기</a></>}
       {from && <span className="block text-ink-3" data-testid="ad-plan-resumed">{from}</span>}
     </p>
   );
@@ -113,6 +116,81 @@ function ReadBackBox({ rb }: { rb: ReadBack }) {
         ? `이 계정에 세팅안과 연결 안 된 빈 캠페인 ${rb.orphans.length}개: ${rb.orphans.map((o) => `${o.name}(${o.id})`).join(', ')} — 지우려면 대표 확인 뒤 네이버 화면에서`
         : '세팅안과 연결 안 된 빈 캠페인 없음(최근 캠페인 10개 확인)'}</p>}
     </details>
+  );
+}
+/** 'YYYY-MM-DD' → '12/29' */
+const mdDay = (day: string) => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(day); return m ? `${Number(m[1])}/${Number(m[2])}` : day; };
+const onText = (on: boolean | null | undefined) => (on == null ? '읽지 못함' : on ? '켜짐' : '꺼짐');
+const DELIVERY_WARN = 'font-medium text-amber-800';
+/** 네이버 상태 이유 코드 → 쉬운 말. 저장소에서 쓰는 값과 꺼짐·예산 소진만 옮기고, 모르는 코드는 그대로 보인다 */
+const NAVER_REASON: Record<string, string> = { CAMPAIGN_PAUSED: '캠페인이 꺼져 있음', GROUP_PAUSED: '광고 그룹이 꺼져 있음', CAMPAIGN_LIMITED_BY_BUDGET: '캠페인 하루 예산 소진', GROUP_LIMITED_BY_BUDGET: '광고 그룹 하루 예산 소진' };
+/** 노출 가능(ELIGIBLE)과 자기 자신이 꺼진 이유(self)는 켜짐·꺼짐 표시와 같은 말이라 보이지 않음 */
+const reasonText = (reason: string | null | undefined, self: string) => (!reason || reason === 'ELIGIBLE' || reason === self ? null : NAVER_REASON[reason] ?? `네이버 상태 ${reason}`);
+/** 광고가 아예 멈췄는지 — 캠페인 꺼짐 · 광고 그룹 모두 꺼짐 · 켜진 그룹이 모두 키워드 꺼짐(또는 서버가 '키워드 없음'이라 한 빈 그룹). 일부만 꺼진 것(나머지는 나가는 중)과 제목·펼침을 나눈다 */
+const NO_KW_BLOCK = '키워드가 없는 광고 그룹이 있습니다';
+function deliveryStopped(d: Delivery) {
+  const gs = Array.isArray(d.groups) ? d.groups : [];
+  const live = gs.filter((g) => g.on !== false), noKw = (d.blocks ?? []).includes(NO_KW_BLOCK);
+  const dead = (g: DeliveryGroup) => { const k = g.keywords ?? { total: 0, on: 0, off: 0 }; return g.on === true && (k.total > 0 ? k.on === 0 && k.off === k.total : noKw); };
+  return d.campaign?.on === false || (gs.length > 0 && live.length === 0) || (live.length > 0 && live.every(dead));
+}
+/**
+ * 네이버 실제 상태 한 줄 — 캠페인·광고 그룹·키워드가 네이버에서 켜져 있는지(읽기만). 광고 그룹이 있으면 펴서 그룹별 이름·입찰가·키워드 수·켜짐.
+ * 워크인이 만든 캠페인은 광고 그룹이 꺼진 채 만들어져, 캠페인이 '켜짐'이어도 광고가 안 나갈 수 있다 → 그 사실이 여기서 보이게
+ */
+function DeliveryLine({ d }: { d: Delivery }) {
+  const gs = Array.isArray(d.groups) ? d.groups : [];
+  const n = gs.length, off = gs.filter((g) => g.on === false).length, unread = gs.filter((g) => g.on == null).length;
+  const kwTotal = gs.reduce((s, g) => s + (g.keywords?.total ?? 0), 0), kwOn = gs.reduce((s, g) => s + (g.keywords?.on ?? 0), 0), kwOff = gs.reduce((s, g) => s + (g.keywords?.off ?? 0), 0);
+  const cOn = d.campaign?.on ?? null; const cWhy = reasonText(d.campaign?.statusReason, 'CAMPAIGN_PAUSED');
+  const groupTxt = !n ? '광고 그룹 기록 없음' : unread === n ? '광고 그룹 읽지 못함' : `${off ? `광고 그룹 꺼짐 ${off}/${n}` : `광고 그룹 켜짐 ${n - unread}/${n}`}${unread ? `(읽지 못함 ${unread}개)` : ''}`;
+  const line = (<>
+    <span className="whitespace-nowrap"><b>네이버 기준</b>{d.day && <span className="text-ink-3">({mdDay(d.day)} 읽음)</span>}</span>
+    {' · '}<span className={cx(!cWhy && 'whitespace-nowrap', cOn === false && DELIVERY_WARN, cOn === null && 'text-ink-3')}>캠페인 {onText(cOn)}{cWhy ? `(${cWhy})` : ''}</span>
+    {' · '}<span className={cx('whitespace-nowrap', off > 0 && DELIVERY_WARN, (!n || unread === n) && 'text-ink-3')}>{groupTxt}</span>
+    {n > 0 && <>{' · '}<span className={cx('whitespace-nowrap', kwTotal > 0 && kwOn === 0 && kwOff === kwTotal && DELIVERY_WARN, !kwTotal && 'text-ink-3')}>{kwTotal ? `키워드 켜짐 ${kwOn}/${kwTotal}` : '키워드 0개'}</span></>}
+  </>);
+  if (!n) return <p className="mt-1 text-xs text-ink-2" data-testid="ad-delivery">{line}</p>;
+  return (
+    <details className="mt-1 rounded-input border border-line text-xs" open={(d.blocks ?? []).length > 0 && deliveryStopped(d)} data-testid="ad-delivery">
+      {/* 휴대폰에서 누르는 줄: 한 줄일 때 높이 44px(글자 16 + 위아래 14씩), 넓은 화면은 옆 '네이버 반영 값' 상자와 같은 높이 */}
+      <summary className="cursor-pointer px-2 py-3.5 text-ink-2 sm:py-2">{line}</summary>
+      <ul className="divide-y divide-line border-t border-line">{gs.map((g) => {
+        // 캠페인이 지금 켜짐인데 그룹 기록의 이유가 '캠페인 꺼짐'이면 묵은 값(워크인에서 방금 켠 경우) → 숨김
+        const why = cOn === true && g.statusReason === 'CAMPAIGN_PAUSED' ? null : reasonText(g.statusReason, 'GROUP_PAUSED'); const kw = g.keywords ?? { total: 0, on: 0, off: 0 };
+        return (
+          <li key={g.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5" data-testid="ad-delivery-group" data-group={g.id} data-on={g.on == null ? 'unknown' : String(g.on)}>
+            <span className="min-w-0 grow basis-40 break-words">{g.name || g.id}</span>
+            <span className="whitespace-nowrap text-ink-2">{g.bidAmt == null ? '입찰 읽지 못함' : `입찰 ${won(g.bidAmt)}`}</span>
+            <span className={cx('whitespace-nowrap', kw.total > 0 && kw.on === 0 && kw.off === kw.total ? DELIVERY_WARN : 'text-ink-2')}>{kw.total ? `키워드 켜짐 ${kw.on}/${kw.total}` : '키워드 0개'}</span>
+            {why && <span className="min-w-0 text-ink-2">{why}</span>}
+            <span className={cx('whitespace-nowrap rounded-full px-1.5 text-[12px] font-medium', g.on == null ? 'bg-slate-100 text-ink-2' : g.on ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800')}>{onText(g.on)}</span>
+          </li>);
+      })}</ul>
+    </details>
+  );
+}
+/**
+ * 워크인 상태는 '켜짐'인데 네이버에서 광고가 안 나가는 이유(서버 delivery.blocks) — 카드 위쪽 경고. 읽기만: 켜는 단추는 여기서 만들지 않는다
+ * (가져온 캠페인은 카드의 광고 그룹 [켜기], 워크인이 만든 세팅안은 네이버 광고 화면에서)
+ */
+function DeliveryBlock({ p, d, canEdit }: { p: Plan; d: Delivery; canEdit: boolean }) {
+  const groupOff = (d.groups ?? []).some((g) => g.on === false), stopped = deliveryStopped(d);
+  const soft = stopped ? '' : '일부러 끈 것이 아니라면 '; // 일부만 꺼짐: 나머지 그룹은 나가는 중일 수 있어 켜라고 단정하지 않음
+  const kwIssue = (d.blocks ?? []).some((x) => x.includes('키워드')); // 키워드는 이 카드에서 켤 수 없음 → 네이버 광고 화면
+  const cid = p.external?.campaignId ? String(p.external.campaignId) : null;
+  const url = p.customer_id && cid ? naverManageUrl(p.customer_id, 'campaigns', cid) : null;
+  // 가져온 캠페인: 카드의 광고 그룹 목록(다시 읽은 값)과 이 안내(성과 읽을 때 값)는 읽은 때가 다를 수 있다 → 목록에 꺼진 그룹이 없으면 켜라고 하지 않음
+  const guide = !groupOff ? '네이버 광고 화면에서 캠페인·키워드 상태를 확인해 주세요.'
+    : !isImp(p) ? `${soft}네이버 광고 화면에서 광고 그룹을 켜야 합니다(이 화면에는 아직 광고 그룹을 켜는 단추가 없습니다).`
+    : !groupsOf(p).some((g) => g.paused) ? '아래 광고 그룹 목록에는 꺼진 그룹이 없습니다 — 이 안내는 마지막으로 읽은 값 기준이라, 다음 성과 읽기 뒤에 다시 확인됩니다.'
+    : canEdit ? `${soft}아래 광고 그룹 목록의 [켜기]로 켤 수 있습니다(켜면 광고비가 나갈 수 있습니다).` : `${soft}광고를 고칠 수 있는 사람이 이 카드의 광고 그룹 [켜기]로 켤 수 있습니다.`;
+  return (
+    <div className={cx('mt-1.5 rounded-input border p-2 text-xs', stopped ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-line bg-slate-50 text-ink-2')} data-testid="ad-delivery-block" data-level={stopped ? 'stopped' : 'partial'}>
+      <p className="flex flex-wrap gap-x-1.5"><b>{stopped ? '광고가 나가지 않고 있습니다' : '확인이 필요한 광고 그룹이 있습니다'}</b>{d.day && <span className="whitespace-nowrap">(네이버 {mdDay(d.day)} 읽은 값 기준)</span>}</p>
+      <ul className="mt-0.5 list-disc space-y-0.5 pl-4">{d.blocks.map((x, k) => <li key={k} data-testid="ad-delivery-block-item">{x}</li>)}</ul>
+      <p className="mt-1" data-testid="ad-delivery-block-guide">{guide}{groupOff && kwIssue && ' 키워드 상태는 네이버 광고 화면에서 확인해 주세요.'}{url && (!groupOff || !isImp(p) || kwIssue) && <>{' '}<a className="underline" href={url} target="_blank" rel="noreferrer" data-testid="ad-delivery-block-link">네이버 광고 화면 열기</a></>}</p>
+    </div>
   );
 }
 
@@ -190,17 +268,23 @@ export function AdOps() {
         {!data.accounts.length && <p className="mt-1 text-xs text-ink-3">먼저 설정 › 연결 계정에서 네이버 검색광고를 연결해 주세요.</p>}
         <ul className="mt-2 space-y-2">{data.plans.map((p) => {
           const [label, cls] = STATUS[p.status] ?? [p.status, 'bg-slate-100'];
+          const live = ['created', 'active', 'paused'].includes(p.status); // 네이버에 캠페인을 만든 뒤
           return (
             <li key={p.id} className="rounded-input border border-line p-2 text-sm" data-testid="ad-plan">
               <div className="flex flex-wrap items-center gap-2"><b>{p.name}</b>{p.brand && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[12px] font-medium text-brand-800" data-testid="ad-plan-brand">{p.brand}</span>}<span className={cx('rounded-full px-2 py-0.5 text-[12px] font-medium', cls)} data-testid="ad-plan-status">{label}</span>
                 {isImp(p) ? <><span className="rounded-full bg-slate-100 px-2 py-0.5 text-[12px] font-medium text-ink-2" data-testid="ad-plan-imported">가져온 캠페인</span>
                   <span className="text-xs text-ink-2">{p.account_label} · 하루 {p.plan.dailyBudget ? won(p.plan.dailyBudget) : '제한 없음'} · 광고 그룹 {groupsOf(p).length}개</span></>
                   : <span className="text-xs text-ink-2">{p.account_label} · 하루 {won(p.plan.dailyBudget)} · 입찰 {won(p.plan.bidAmt)} · 키워드 {p.plan.keywords.length}개</span>}</div>
+              {live && !!p.delivery?.blocks?.length && <DeliveryBlock p={p} d={p.delivery} canEdit={data.canEdit} />}
               {isImp(p) ? <ImportedGroups p={p} canEdit={data.canEdit} busy={busy === p.id} run={run} /> : <>
               <p className="mt-0.5 text-xs text-ink-2" data-testid="ad-plan-kw-line">키워드: {kwLabel(p)}</p>
               {p.plan.ads.map((a, k) => <p key={k} className="mt-0.5 text-xs"><b className="text-emerald-800">{a.headline}</b> {a.description} <span className="text-ink-3">{a.url}</span></p>)}
               <p className="mt-0.5 text-xs text-ink-2" data-testid="ad-plan-setup">광고 설정: {setupText(p.plan.setup, !!p.plan.test?.on)}</p></>}
               {!!p.external?.campaignId && <NaverIds p={p} />}
+              {live && p.delivery && <DeliveryLine d={p.delivery} />}
+              {/* 켜짐인데 네이버 기록이 아직 없음(만든 직후·가져온 직후) 또는 캠페인 줄만 있고 광고 그룹 줄이 아직 없음(오후 상태 읽기는 캠페인만 적음) — 그룹 기록은 성과를 읽을 때 쌓이므로 그때까지는 안내 */}
+              {p.status === 'active' && p.delivery !== undefined && (p.delivery === null || !(p.delivery.groups ?? []).length) && <p className="mt-1 text-xs text-ink-3" data-testid="ad-delivery-wait">{p.delivery === null ? '네이버 실제 상태는' : '광고 그룹·키워드 상태는'} 다음 성과 읽기 뒤에 보입니다(하루 한 번).{data.canEdit && (isImp(p)
+                ? ' 광고 그룹 켜짐·꺼짐을 지금 보려면 아래 [네이버에서 다시 읽기]를 눌러 주세요.' : p.external?.campaignId ? ' 여기서 만든 캠페인은 광고 그룹이 꺼진 상태로 만들어지니, 지금 확인하려면 아래 [네이버 반영 값 다시 읽기]를 눌러 주세요.' : '')}</p>}
               {!!p.external?.readBack && <ReadBackBox rb={p.external.readBack as ReadBack} />}
               {staleCreating(p) && <p className="mt-1 text-xs text-amber-800" data-testid="ad-plan-stale">만드는 중에 끊겼습니다({STALE_MIN}분 넘게 진행 없음) — [이어서 만들기]를 누르면 네이버에 만든 데까지 이어서 만듭니다.</p>}
               {p.issues.length > 0 && <ul className="mt-1 space-y-0.5 text-xs text-amber-800" data-testid="ad-plan-issues">{p.issues.map((x, k) => <li key={k}>검사: {x}</li>)}</ul>}
@@ -285,7 +369,8 @@ function ImportedGroups({ p, canEdit, busy, run }: { p: Plan; canEdit: boolean; 
       <p className="text-xs text-ink-3">네이버 광고 화면에서 직접 만든 캠페인입니다. 워크인에서는 끄기·켜기·하루 예산·광고 그룹 입찰가·그룹 끄기/켜기만 바꿉니다(키워드·소재·지역은 네이버 화면에서). 바꾼 값은 아래 기록에 남고 되돌릴 수 있습니다.</p>
       <ul className="mt-1 divide-y divide-line rounded-input border border-line text-xs">{gs.map((g) => (
         <li key={g.id} className="flex flex-wrap items-center gap-2 px-2 py-1.5" data-testid="ad-import-group" data-group={g.id}>
-          <span className="min-w-0 flex-1 break-words">{g.name || g.id}</span>
+          {/* 휴대폰 폭: 그룹 이름을 한 줄 전체로(이름이 단추에 밀려 세로로 쪼개지지 않게), 입찰가·상태·단추는 다음 줄 */}
+          <span className="min-w-0 basis-full break-words sm:flex-1 sm:basis-0" data-testid="ad-import-group-name">{g.name || g.id}</span>
           <span className="whitespace-nowrap text-ink-2" data-testid="ad-import-group-bid">입찰 {won(g.bidAmt)}</span>
           <span className={cx('whitespace-nowrap rounded-full px-1.5 text-[12px] font-medium', g.paused ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800')} data-testid="ad-import-group-state">{g.paused ? '꺼짐' : '켜짐'}</span>
           {canEdit && <span className="flex gap-1">

@@ -154,6 +154,28 @@ export async function recordWorkinChanges(t: string, o: { planId?: string; now?:
   return wrote;
 }
 
+/**
+ * 세팅안 카드 '광고가 나가는 상태'(adDelivery): 그 캠페인들의 캠페인·광고 그룹·키워드 가장 최근 줄 = 마지막으로 읽은 값.
+ * 캠페인이 몇 개든 조회 한 번 · 이 회사(tenant) 줄만 · 읽기만.
+ */
+export async function campaignSettings(t: string, campaignIds: string[]) {
+  if (!campaignIds.length) return [];
+  return db()<{ level: Level; key: string; campaign_id: string; adgroup_id: string; adgroup_name: string; vals: Vals; day: string }[]>`
+    select distinct on (level, key) level, key, campaign_id, adgroup_id, adgroup_name, vals, to_char(day, 'YYYY-MM-DD') as day from mkt_ad_setting_log
+    where tenant = ${t} and ((level = 'campaign' and key = any(${campaignIds}::text[])) or (level in ('adgroup', 'keyword') and campaign_id = any(${campaignIds}::text[])))
+    order by level, key, day desc, id desc`;
+}
+
+/** 계정마다: 설정값을 마지막으로 읽은 날(settings_on) · 기록에 있는 광고 그룹·키워드 수(매일 읽기 한도에 걸렸을 수 있는지 가늠 — adDelivery.readMayBePartial) */
+export async function accountReads(t: string, accountIds: string[]) {
+  if (!accountIds.length) return [];
+  return db()<{ id: string; day: string | null; groups: number; keywords: number }[]>`
+    select a.id::text as id, to_char(a.settings_on, 'YYYY-MM-DD') as day,
+      (select count(distinct l.key) from mkt_ad_setting_log l where l.tenant = a.tenant and l.account_id = a.id and l.level = 'adgroup')::int as groups,
+      (select count(distinct l.key) from mkt_ad_setting_log l where l.tenant = a.tenant and l.account_id = a.id and l.level = 'keyword')::int as keywords
+    from mkt_ad_accounts a where a.tenant = ${t} and a.id = any(${accountIds}::uuid[])`;
+}
+
 /** 그날(포함)까지의 마지막 값 — 기간 표의 '그 기간 끝 설정' */
 export async function settingsAsOf(t: string, day: string, levels: Level[] = ['campaign', 'adgroup', 'brand_plan', 'company_cap']) {
   const rows = await db()<{ level: Level; key: string; account_id: string | null; campaign_id: string; campaign_name: string; adgroup_id: string; adgroup_name: string; item_name: string; brand_id: string | null; vals: Vals }[]>`
