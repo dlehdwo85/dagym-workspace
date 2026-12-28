@@ -65,6 +65,12 @@ export async function requestConsult(u: SessionUser, i: z.infer<typeof consultIn
   await audit(sql, u.id, 'space.consult_request', 'tenant', null, { spaces: want }, ip);
   const [tn] = await sql<{ name: string }[]>`select name from tenants where id = ${t}`;
   const what = want.map((s) => LABEL[s]).join('·');
+  // 대표 12/29: 워크인 상담(가입) 문의 → 대표 업무로 배정(실패해도 신청은 그대로)
+  try {
+    await (await import('./workinLeadTask')).workinLeadTask(sql, { title: `[워크인 상담 문의] ${/의 공간$/.test(tn?.name ?? '') ? '개인 공간' : (tn?.name ?? t)} — ${what} 상담`, description: [
+    `회사: ${tn?.name ?? t}`, `상담 공간: ${what}`, `이름: ${i.name}`, `연락처: ${i.phone || '-'}`, `이메일: ${i.email}`, `메모: ${i.memo || '-'}`,
+    `플랫폼 운영 › 고객사 › 회사 상세에서 상담 뒤 [${what} 열기].`].join('\n') });
+  } catch (e) { console.warn('[consult] 업무 만들기 실패', e); } // 제목엔 사람 이름 없음(개인 공간 = '개인 공간') — 외부 캘린더 구독
   const { platformAdminIds } = await import('./superAdmin');
   const ops = await platformAdminIds(sql);
   if (ops.length) {

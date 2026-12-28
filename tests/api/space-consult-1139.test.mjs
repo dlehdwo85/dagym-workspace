@@ -37,6 +37,10 @@ test('새 회사: 영업·마케팅 잠김 · 서버 막힘 · 관리자 직접 
   assert.equal((await sql`select count(*)::int n from space_consults where tenant = ${T.tenant}`)[0].n, 1);
   const [n] = await sql`select title from notifications where user_id = ${ctx.ownerId} and type = 'signup_request' and title like '상담 신청%' order by created_at desc limit 1`;
   assert.match(n.title, /상담 신청: 상담상사 — 영업/, '플랫폼 운영자 알림');
+  // 대표 12/29: 상담(가입) 문의 → 우리 회사 대표 업무로(중복 신청은 새로 만들지 않음)
+  const lt = await sql`select t.title, t.assignee_id, o.tenant from tasks t join org_units o on o.id = t.org_unit_id where '워크인가입' = any(t.tags) and t.title like '[워크인 상담 문의]%'`;
+  assert.equal(lt.length, 1); assert.equal(lt[0].assignee_id, ctx.ownerId); assert.equal(lt[0].tenant, 'default');
+  assert.match(lt[0].title, /상담상사 — 영업/);
   assert.deepEqual((await T.c.ok('GET', '/api/spaces/consult')).requested.map((r) => r.spaces), [['sales']]);
 
   // 플랫폼 운영자: 회사 상세에 상담 신청 → 영업 열기
