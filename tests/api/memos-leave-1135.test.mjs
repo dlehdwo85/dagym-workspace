@@ -17,6 +17,8 @@ test('퇴사 처리: 공유한 메모는 인수자에게, 나만 보는 메모�
   M.m2 = (await A.ok('POST', '/api/memos', { kind: 'secret', title: '택배 사이트', username: 'u2', password: 'PW-TWO-1135' })).id;
   M.m3 = (await MA.ok('POST', '/api/memos', { kind: 'secret', title: '지점 CCTV', siteUrl: 'https://cctv.example.com', username: 'u3', password: 'PW-THREE-1135', access: [{ unitId: ctx.siteA, level: 'view' }] })).id;
   M.other = (await B.ok('POST', '/api/memos', { kind: 'secret', title: '직원 A 가 못 보는 사이트', username: 'x', password: 'PW-X' })).id;
+  // 대표 12/28 '본사만': 본사 직속만 보는 메모는 아래 지점 직원(직원 A)이 못 봤으므로 퇴사 비밀번호 업무에 넣지 않음
+  M.hqOnly = (await ctx.owner.ok('POST', '/api/memos', { kind: 'secret', title: '본사 전용 계정', username: 'h', password: 'PW-HQ-1228', access: [{ unitId: ctx.hq, level: 'view', onlyThis: true }] })).id;
 
   const s = await ctx.owner.ok('GET', `/api/admin/users/${ctx.staffA.id}/handover`);
   assert.equal(s.items.find((x) => x.key === 'memos')?.count, 1, '인수인계 항목: 공유한 메모 1건(나만 보는 메모·주요 메모는 빼고)');
@@ -40,7 +42,7 @@ test('퇴사 처리: 공유한 메모는 인수자에게, 나만 보는 메모�
   assert.deepEqual([...(by[ctx.managerA.id]?.items ?? [])].sort(), ['지점 CCTV (https://cctv.example.com)', '택배 사이트'].sort(), '퇴사자가 만든 것은 인수자, 부서 공유는 만든 사람');
   assert.ok(tasks.every((t) => t.priority === 'high' && /이직원님이 볼 수 있던 주요 메모/.test(t.title)));
   const all = JSON.stringify(tasks);
-  for (const v of ['PW-ONE-1135', 'PW-TWO-1135', 'PW-THREE-1135', 'u1', '직원 A 가 못 보는 사이트']) assert.ok(!all.includes(v), `업무에 ${v} 없음`);
+  for (const v of ['PW-ONE-1135', 'PW-TWO-1135', 'PW-THREE-1135', 'u1', '직원 A 가 못 보는 사이트', '본사 전용 계정']) assert.ok(!all.includes(v), `업무에 ${v} 없음`);
   const [a] = await sql`select detail from audit_logs where action = 'memo.leave_password_tasks' order by id desc limit 1`;
   assert.deepEqual([a.detail.memos, a.detail.tasks], [3, 2]);
 });

@@ -114,13 +114,15 @@ test('본인 확인 15분에 5번 틀리면 잠김(429) · 사이트 주소는 h
   await sql`delete from menu_user_perms where menu = 'memos' and user_id = ${ctx.staffB.id}`;
 });
 
-test('휴지통: 고치기 권한자만 지움 → 목록에서 빠지고 휴지통에 → 되살리기 · 30일 지난 것은 정기 실행이 완전히 지움', async () => {
+test('휴지통: 고치기 권한자만 지움 → 목록에서 빠지고 휴지통에 → 되살리기는 슈퍼관리자만(대표 12/28) · 30일 지난 것은 정기 실행이 완전히 지움', async () => {
   const c = ctx.staffA.client;
   await c.ok('DELETE', `/api/memos/${N.note}`);
   assert.ok(!(await c.ok('GET', '/api/memos')).memos.some((m) => m.id === N.note));
   assert.ok((await c.ok('GET', '/api/memos?deleted=1')).memos.some((m) => m.id === N.note));
   assert.equal((await c.req('GET', `/api/memos/${N.note}`)).status, 404, '휴지통 메모는 열지 않음');
-  await c.ok('POST', `/api/memos/${N.note}/restore`);
+  assert.equal((await c.req('POST', `/api/memos/${N.note}/restore`)).status, 403, '만든 사람도 직접 못 되살림 — 슈퍼관리자에게 요청');
+  await sql`update users set platform_admin = true where id = ${ctx.ownerId}`;
+  await ctx.owner.ok('POST', `/api/memos/${N.note}/restore`); // 대표는 설정 때부터 운영자 — 그대로 둠
   assert.ok((await c.ok('GET', '/api/memos')).memos.some((m) => m.id === N.note));
   await c.ok('DELETE', `/api/memos/${N.note}`);
   await sql`update memos set deleted_at = now() - interval '31 days' where id = ${N.note}`;
