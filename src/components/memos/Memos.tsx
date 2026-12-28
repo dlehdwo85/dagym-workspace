@@ -73,7 +73,7 @@ export function MemosHome() {
           <Button variant="secondary" onClick={() => setCreate('note')} data-testid="memo-new-note"><Plus />일반 메모</Button>
           <Button onClick={() => setCreate('secret')} disabled={!ready} title={ready ? undefined : '주요 메모 암호화 키가 아직 설정되지 않았습니다'} data-testid="memo-new-secret"><KeyRound />주요 메모</Button>
         </>} />
-      {tab === 'manage' && <p className="mb-3 rounded-card border border-line bg-slate-50 px-3 py-2 text-xs text-ink-2" data-testid="memo-manage-note"><ShieldCheck className="mr-1 inline size-3.5" />슈퍼관리자 전체 관리 — 회사의 모든 메모에서 볼 사람을 바꿀 수 있습니다. 슈퍼관리자는 나만 보는 메모·주요 메모까지 모든 메모를 볼 수 있습니다(아이디·비밀번호는 본인 확인 뒤, 열 때마다 기록)(볼 사람에 들어가야 열림). 바꾼 내용은 그 메모 기록에 남습니다.</p>}
+      {tab === 'manage' && <p className="mb-3 rounded-card border border-line bg-slate-50 px-3 py-2 text-xs text-ink-2" data-testid="memo-manage-note"><ShieldCheck className="mr-1 inline size-3.5" />슈퍼관리자 전체 관리 — 회사의 모든 메모에서 볼 사람을 바꿀 수 있습니다. 슈퍼관리자는 나만 보는 메모·주요 메모까지 모든 메모를 볼 수 있습니다(아이디·비밀번호는 본인 확인 뒤, 열 때마다 기록). 바꾼 내용은 그 메모 기록에 남습니다.</p>}
       {!ready && status.data && <p className="mb-3 rounded-card border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="memo-vault-off">주요 메모(아이디·비밀번호)는 플랫폼 관리자가 암호화 키를 넣은 뒤 쓸 수 있습니다. 일반 메모는 지금 쓸 수 있습니다.</p>}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="chip-row flex gap-1 overflow-x-auto rounded-input border border-line bg-white p-0.5 text-sm shadow-card" role="tablist" aria-label="메모 종류">
@@ -349,7 +349,7 @@ function MemoAdmin({ id, deleted, onClose, onChanged }: { id: string; deleted?: 
       <div className="space-y-4" data-testid="memo-admin">
         {deleted ? <MemoLog id={id} /> : d.error ? <ErrorBox error={d.error} retry={d.reload} /> : !m ? <Skeleton rows={4} /> : <>
           <p className="text-xs text-ink-3">{m.kind === 'secret' ? '주요 메모' : '일반 메모'} · 만든 사람 {m.creatorName ?? '-'} · 마지막 수정 {fmtDateTime(m.updatedAt)}</p>
-          <p className="rounded-input bg-slate-50 px-3 py-2 text-xs text-ink-2">슈퍼관리자는 볼 사람만 바꿀 수 있습니다. 내용{m.kind === 'secret' ? '·아이디·비밀번호' : ''}는 볼 사람에 들어간 사람만 열 수 있고, 바꾼 기록은 이 메모 기록에 &lsquo;슈퍼관리자&rsquo;로 남습니다.</p>
+          <p className="rounded-input bg-slate-50 px-3 py-2 text-xs text-ink-2">슈퍼관리자는 이 메모를 볼 수 있고 볼 사람을 바꿀 수 있습니다(내용 고치기·지우기는 만든 사람 쪽). {m.kind === 'secret' ? '아이디·비밀번호는 메모를 열어 본인 확인 뒤 볼 수 있고 열 때마다 기록됩니다. ' : ''}볼 사람을 바꾼 기록은 이 메모 기록에 &lsquo;슈퍼관리자&rsquo;로 남습니다.</p>
           <section>
             <div className="mb-1.5 flex items-center justify-between">
               <h3 className="text-sm font-semibold text-ink">볼 사람</h3>
@@ -426,6 +426,18 @@ function ShareEditor({ value, onChange, onSave, onCancel, withDefault, secret, p
     return out;
   }, [ppl.data]);
   const under = (id: string) => tree.filter((x) => x.anc.includes(id)).map((x) => x.g);
+  // 팀별로 풀 때·'아래 팀 모두'를 누를 때 이미 있던 권한(특히 고치기)을 낮추지 않음 — 그 팀의 자기 줄·위 팀의 '아래 포함' 줄 중 높은 단계(GPT P1-1·2)
+  const rank = (l: Level) => (l === 'edit' ? 2 : 1);
+  const effLevel = (id: string, base: Level): Level => {
+    const anc = tree.find((x) => x.g.id === id)?.anc ?? [];
+    const ls = [base, ...value.filter((a) => a.teamId === id || (!a.onlyThis && a.teamId && anc.includes(a.teamId))).map((a) => a.level)];
+    return ls.reduce((m, l) => (rank(l) > rank(m) ? l : m), base);
+  };
+  const expand = (set: Group[], base: Level) => {
+    const ids = new Set(set.map((k) => k.id));
+    onChange([...value.map((a) => a.teamId && ids.has(a.teamId) ? { ...a, onlyThis: true, level: effLevel(a.teamId, a.level) } : a),
+      ...set.filter((k) => !value.some((a) => a.teamId === k.id)).map((k) => ({ teamId: k.id, level: effLevel(k.id, base), name: k.name, kind: 'team' as const, onlyThis: true }))]);
+  };
   const seeded = useRef(false);
   useEffect(() => {
     if (!withDefault || secret || seeded.current || !ppl.data) return; // 대표 12/13 "주요메모만 나만보기로 합니다": 주요 메모는 소속과 상관없이 볼 사람 없이 시작
@@ -447,8 +459,8 @@ function ShareEditor({ value, onChange, onSave, onCancel, withDefault, secret, p
   return (
     <div className="space-y-2" data-testid="memo-share-editor">
       <ul className="space-y-1 text-sm">
-        {value.map((a, i) => a.teamId ? null : <li key={`${a.userId ?? a.teamId ?? a.unitId}`} className="flex items-center gap-2 rounded-input bg-slate-50 px-2.5 py-1.5" data-testid="memo-share-row">
-          <span className="min-w-0 flex-1 truncate">{a.name ?? '-'}{a.unitId ? <span className="text-xs text-ink-3"> 조직</span> : a.teamId ? <span className="text-xs text-ink-3"> 부서·팀</span> : null}</span>
+        {value.map((a, i) => a.teamId && tree.some((x) => x.g.id === a.teamId) ? null : <li key={`${a.userId ?? a.teamId ?? a.unitId}`} className="flex items-center gap-2 rounded-input bg-slate-50 px-2.5 py-1.5" data-testid="memo-share-row">
+          <span className="min-w-0 flex-1 truncate">{a.name ?? '-'}{a.unitId ? <span className="text-xs text-ink-3"> 조직</span> : a.teamId ? <span className="text-xs text-ink-3" data-testid="memo-share-team-gone"> 부서·팀(조직도에 없음 — 빼고 저장하세요)</span> : null}</span>
           {!a.userId && (() => { const g = groupOf(a); return g && !g.sub
             ? <span className="shrink-0 text-xs text-ink-2" data-testid="memo-share-scope-one">{a.name}{g.all !== undefined ? ` · ${g.all}명` : ''}</span>
             : <select value={a.onlyThis ? 'only' : 'all'} onChange={(e) => onChange(value.map((x, j) => j === i ? { ...x, onlyThis: e.target.value === 'only' } : x))} className="max-w-[15rem] rounded-input border border-line bg-white px-2 py-1 text-xs" aria-label={`${a.name} 범위`} data-testid="memo-share-scope">
@@ -460,7 +472,7 @@ function ShareEditor({ value, onChange, onSave, onCancel, withDefault, secret, p
           </select>
           <button onClick={() => onChange(value.filter((_, j) => j !== i))} className="rounded px-1.5 text-xs text-ink-3 hover:bg-slate-200" aria-label={`${a.name} 빼기`} data-testid="memo-share-remove">빼기</button>
         </li>)}
-        {!value.length && <li className="px-1 text-xs text-ink-3" data-testid="memo-share-only-me">나만 봅니다.{withDefault && secret ? <span className="ml-1" data-testid="memo-share-secret-note">주요 메모는 나만 보기로 시작합니다 — 함께 볼 사람은 아래에서 고르세요.</span> : withDefault && ppl.data?.defaultWide ? <span className="ml-1" data-testid="memo-share-wide-note">기본 소속({ppl.data.defaultWide})이 회사 전체라 나만 보기로 시작합니다 — 볼 사람은 아래에서 고르세요.</span> : null}</li>}
+        {!value.length && <li className="px-1 text-xs text-ink-3" data-testid="memo-share-only-me">나만 봅니다(슈퍼관리자는 모든 메모를 볼 수 있습니다).{withDefault && secret ? <span className="ml-1" data-testid="memo-share-secret-note">주요 메모는 나만 보기로 시작합니다 — 함께 볼 사람은 아래에서 고르세요.</span> : withDefault && ppl.data?.defaultWide ? <span className="ml-1" data-testid="memo-share-wide-note">기본 소속({ppl.data.defaultWide})이 회사 전체라 나만 보기로 시작합니다 — 볼 사람은 아래에서 고르세요.</span> : null}</li>}
       </ul>
       {tree.length > 0 && <div className="rounded-input border border-line p-2" data-testid="memo-share-teams">
         <p className="mb-1 text-xs text-ink-3">부서·팀 — 체크한 팀에 속한 사람만 봅니다. 본사와 아래 팀까지 함께 보게 하려면 모두 체크하세요.</p>
@@ -475,8 +487,8 @@ function ShareEditor({ value, onChange, onSave, onCancel, withDefault, secret, p
                 <span className={cx('truncate', row && 'font-medium')} data-testid={row ? 'memo-share-row' : undefined}>{g.name}</span>
                 <span className="shrink-0 text-xs text-ink-3">{row && !row.onlyThis && g.sub ? `아래 팀 포함 ${g.all ?? ''}명` : g.only !== undefined ? `${g.only}명` : ''}{cover && !row ? ` · ${cover.name}에 포함` : ''}</span>
               </label>
-              {row && !row.onlyThis && g.sub && <button onClick={() => onChange([...value.map((a, j) => j === i ? { ...a, onlyThis: true } : a), ...kids.filter((k) => !value.some((a) => a.teamId === k.id)).map((k) => ({ teamId: k.id, level: row.level, name: k.name, kind: 'team' as const, onlyThis: true }))])} className="shrink-0 rounded px-1.5 text-xs text-brand-700 hover:bg-slate-100" data-testid="memo-share-team-split" title="예전 방식(아래 팀 포함)을 팀별 체크로 풀어 둡니다 — 보는 사람은 같습니다">팀별로 풀기</button>}
-              {kids.length > 0 && !cover && <button onClick={() => { const add = [g, ...kids].filter((k) => !value.some((a) => a.teamId === k.id)); onChange([...value.map((a) => a.teamId && [g, ...kids].some((k) => k.id === a.teamId) ? { ...a, onlyThis: true } : a), ...add.map((k) => ({ teamId: k.id, level: row?.level ?? ('view' as Level), name: k.name, kind: 'team' as const, onlyThis: true }))]); }} className="shrink-0 rounded px-1.5 text-xs text-brand-700 hover:bg-slate-100" data-testid="memo-share-team-all">{g.name}+아래 팀 모두</button>}
+              {row && !row.onlyThis && g.sub && <button onClick={() => expand([g, ...kids], row.level)} className="shrink-0 rounded px-1.5 text-xs text-brand-700 hover:bg-slate-100" data-testid="memo-share-team-split" title="예전 방식(아래 팀 포함)을 팀별 체크로 풀어 둡니다 — 보는 사람은 같습니다">팀별로 풀기</button>}
+              {kids.length > 0 && !cover && <button onClick={() => expand([g, ...kids], row?.level ?? 'view')} className="shrink-0 rounded px-1.5 text-xs text-brand-700 hover:bg-slate-100" data-testid="memo-share-team-all">{g.name}+아래 팀 모두</button>}
               {row && <select value={row.level} onChange={(e) => setLevel(i, e.target.value as Level)} className="rounded-input border border-line bg-white px-2 py-0.5 text-xs" aria-label={`${g.name} 단계`} data-testid="memo-share-team-level"><option value="view">보기</option><option value="edit">고치기</option></select>}
             </li>;
           })}
@@ -484,7 +496,7 @@ function ShareEditor({ value, onChange, onSave, onCancel, withDefault, secret, p
       </div>}
       {value.length > 0 && aud === null && <p className="px-2.5 text-xs text-ink-3" data-testid="memo-audience-loading">볼 수 있는 인원을 세는 중…</p>}
       {value.length > 0 && aud !== null && <p className={cx('rounded-input px-2.5 py-1.5 text-xs', secret ? 'bg-amber-50 text-amber-900' : 'text-ink-3')} data-testid="memo-audience">
-        저장하면 {memoId ? '만든 사람을' : '나를'} 포함해 모두 <b>{aud + 1}명</b>이 볼 수 있습니다{secret ? ' — 아이디·비밀번호도 이 사람들이 본인 확인 뒤 열 수 있고, 누가 열었는지 기록됩니다' : ''}.</p>}
+        저장하면 {memoId ? '만든 사람을' : '나를'} 포함해 모두 <b>{aud + 1}명</b>이 볼 수 있습니다{secret ? ' — 아이디·비밀번호도 이 사람들이 본인 확인 뒤 열 수 있고, 누가 열었는지 기록됩니다' : ''}. 슈퍼관리자는 이 숫자와 상관없이 볼 수 있습니다.</p>}
       <div className="flex flex-wrap gap-2">
         {value.length > 0 && <Button variant="secondary" size="sm" onClick={() => onChange([])} data-testid="memo-share-me"><Lock />나만 보기</Button>}
         <select value="" onChange={(e) => { const x = users.find((u) => u.id === e.target.value); if (x) onChange([...value, { userId: x.id, level: 'view', name: x.name, kind: 'user' }]); }} className={cx(inputCls, 'w-auto min-w-[10rem] flex-1')} aria-label="사람 추가" data-testid="memo-share-add-user">

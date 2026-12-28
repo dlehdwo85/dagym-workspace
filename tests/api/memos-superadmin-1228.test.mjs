@@ -79,15 +79,15 @@ test('다른 사람이 지운 메모: 만든 사람도 못 되살리고 슈퍼�
   const no = await ctx.staffA.client.req('POST', `/api/memos/${N.a}/restore`);
   assert.equal(no.status, 403, '만든 사람도 직접 못 되살림');
   assert.equal((await ctx.staffB.client.req('POST', `/api/memos/${N.a}/restore`)).status, 403, '지운 사람도 못 되살림');
-  // 슈퍼관리자 휴지통: 볼 사람이 아닌 지운 메모도 회사 전체에서 — 지운 사람·완전 삭제 날짜
+  // 슈퍼관리자 휴지통: 회사 전체의 지운 메모 — 지운 사람·완전 삭제 날짜 · 대표 12/28 '모든 메모를 볼 수 있도록'이라 내용 미리보기도 보임
   N.b = (await ctx.staffB.client.ok('POST', '/api/memos', { kind: 'note', title: '박직원 비공개', body: BODY })).id;
   await ctx.staffB.client.ok('DELETE', `/api/memos/${N.b}`);
   const trash = await ctx.owner.ok('GET', '/api/memos?deleted=1');
   const ra = trash.memos.find((m) => m.id === N.a), rb = trash.memos.find((m) => m.id === N.b);
   assert.ok(ra && rb);
-  assert.deepEqual([ra.deleted_by_name, rb.deleted_by_name, rb.level, rb.preview], ['박직원', '박직원', null, null]);
+  assert.deepEqual([ra.deleted_by_name, rb.deleted_by_name, rb.level, rb.preview], ['박직원', '박직원', 'view', BODY.slice(0, 160)]);
   assert.ok(Date.parse(rb.purge_at) - Date.now() > 29 * 864e5, '30일 뒤 완전 삭제 날짜');
-  assert.ok(!JSON.stringify(trash).includes(BODY), '슈퍼관리자 휴지통에도 본문 없음');
+  assert.ok(!(await ctx.staffA.client.ok('GET', '/api/memos?deleted=1')).memos.some((m) => m.id === N.b), '다른 직원 휴지통에는 안 보임');
   // 지운 메모 기록(누가 지웠는지)
   const hist = await ctx.owner.ok('GET', `/api/memos/${N.b}/log`);
   assert.ok(hist.log.some((x) => x.action === 'memo.delete' && x.actor === '박직원'));
