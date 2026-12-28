@@ -154,7 +154,7 @@ const accessKey = (r: AccessRow) => r.userId ? `u:${r.userId}` : r.teamId ? `t:$
 const NOBODY = '00000000-0000-0000-0000-000000000000';
 async function audienceBy(sql: Sql, tenant: string, rows: AccessRow[]) {
   const out: Record<string, number> = {};
-  for (const r of rows.filter((x) => !x.userId).slice(0, 50)) out[accessKey(r)] = await audienceOf(sql, tenant, NOBODY, [r]); // 부서·팀·조직 줄만, 아무도 빼지 않은 인원
+  for (const r of rows.filter((x) => !x.userId)) out[accessKey(r)] = await audienceOf(sql, tenant, NOBODY, [r]); // 부서·팀·조직 줄 모두(저장 상한 200), 아무도 빼지 않은 인원 — GPT MEMO-3
   return out;
 }
 
@@ -408,14 +408,17 @@ export async function memoPeople(u: SessionUser, opts: { includeMe?: boolean } =
   const wideTeam = coversAll(teams, teamId); const wideUnit = coversAll(units, unitId);
   const defaultWide = wideTeam ? teams.find((x) => x.id === teamId)?.name ?? null : wideUnit ? units.find((x) => x.id === unitId)?.name ?? null : null;
   // 대표 12/28 "본사가 본사 4명이고 본사+팀이 7명": 고를 때 '본사만 n명 / 본사 + 아래 부서·팀 n명'을 바로 보이게(이름은 안 냄, 숫자만)
-  const [tm, mb] = await Promise.all([
+  // 인원은 실제 열람 기준(audienceOf)과 똑같이: 목록 상한(500)·사용 안 하는 조직과 상관없이 전체 계층으로 센다(GPT MEMO-2)
+  const [tm, mb, allTeams, allUnits] = await Promise.all([
     sql<{ team_id: string; user_id: string }[]>`select tm.team_id, tm.user_id from team_members tm join users x on x.id = tm.user_id and x.status = 'active' and x.deleted_at is null and x.tenant = ${t}
       join teams y on y.id = tm.team_id and not y.archived and y.tenant = ${t}`,
     sql<{ org_unit_id: string; user_id: string }[]>`select mb.org_unit_id, mb.user_id from memberships mb join users x on x.id = mb.user_id and x.status = 'active' and x.deleted_at is null and x.tenant = ${t}
       join org_units o on o.id = mb.org_unit_id and o.tenant = ${t}`,
+    sql<{ id: string; parent_id: string | null }[]>`select id, parent_id from teams where tenant = ${t} and not archived`,
+    sql<{ id: string; parent_id: string | null }[]>`select id, parent_id from org_units where tenant = ${t}`,
   ]);
-  const counts = <R extends { id: string; parent_id: string | null }>(rows: R[], links: { g: string; u: string }[]) => {
-    const kids = new Map<string, string[]>(); for (const r of rows) if (r.parent_id) kids.set(r.parent_id, [...(kids.get(r.parent_id) ?? []), r.id]);
+  const counts = <R extends { id: string; parent_id: string | null }>(rows: R[], links: { g: string; u: string }[], tree: { id: string; parent_id: string | null }[]) => {
+    const kids = new Map<string, string[]>(); for (const r of tree) if (r.parent_id) kids.set(r.parent_id, [...(kids.get(r.parent_id) ?? []), r.id]);
     const direct = new Map<string, Set<string>>(); for (const l of links) { if (!direct.has(l.g)) direct.set(l.g, new Set()); direct.get(l.g)!.add(l.u); }
     return rows.map((r) => {
       const all = new Set<string>(); const stack = [r.id]; const seen = new Set<string>();
@@ -423,7 +426,7 @@ export async function memoPeople(u: SessionUser, opts: { includeMe?: boolean } =
       return { ...r, only: direct.get(r.id)?.size ?? 0, all: all.size, sub: (kids.get(r.id)?.length ?? 0) > 0 };
     });
   };
-  return { users, units: counts(units, mb.map((x) => ({ g: x.org_unit_id, u: x.user_id }))), teams: counts(teams, tm.map((x) => ({ g: x.team_id, u: x.user_id }))),
+  return { users, units: counts(units, mb.map((x) => ({ g: x.org_unit_id, u: x.user_id })), allUnits), teams: counts(teams, tm.map((x) => ({ g: x.team_id, u: x.user_id })), allTeams),
     defaultTeamId: wideTeam ? null : teamId, defaultUnitId: wideUnit ? null : unitId, defaultWide };
 }
 
