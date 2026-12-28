@@ -161,7 +161,11 @@ export function TaskViews({ fixed, title, defaultMode = 'list', extraActions }: 
   // 묶기: 담당자별(기본) · 마감일 · 프로젝트 · 묶지 않음. "내 업무"는 마감일 묶음(새로 배정됨 확인 포함)이 기본
   const [groupPick, setGroupPick] = useState<GroupBy | ''>(() => {
     const g = sp.get('group'); if (GROUPS.includes(g as GroupBy)) return g as GroupBy;
-    try { const v = localStorage.getItem('wos_task_group'); return GROUPS.includes(v as GroupBy) ? (v as GroupBy) : ''; } catch { return ''; }
+    try {
+      // 대표 12/29 '묶기를 담당자별을 기본으로': 기기에 남은 예전 '팀별' 선택을 한 번만 지워 기본(담당자별)으로 시작 — 그 뒤에 고른 것(팀별 포함)은 지금처럼 기억
+      if (localStorage.getItem('wos_task_group_base') !== 'assignee-1229') { if (localStorage.getItem('wos_task_group') === 'team') localStorage.removeItem('wos_task_group'); localStorage.setItem('wos_task_group_base', 'assignee-1229'); }
+      const v = localStorage.getItem('wos_task_group'); return GROUPS.includes(v as GroupBy) ? (v as GroupBy) : '';
+    } catch { return ''; }
   });
   const [adding, setAdding] = useState(false);
   // 정렬: 마감순(기본, V14 16번)·직접 순서·우선순위·최근 생성 … 사용자별(이 기기) 기억
