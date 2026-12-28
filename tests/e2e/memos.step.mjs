@@ -50,7 +50,7 @@ export async function memos({ owner, staff, ctx, BASE, SHOTS }) {
   await f.getByTestId('memo-share-secret-note').getByText('주요 메모는 나만 보기로 시작').waitFor();
   await f.getByTestId('memo-share-add-user').selectOption(ctx.staffA.id); // 같은 회사 사람 목록(이름 + 이메일)에서 직원 A
   assert.equal(await f.getByTestId('memo-share-row').count(), 1);
-  await owner.waitForFunction(() => /나 말고 1명이 볼 수 있습니다[\s\S]*본인 확인/.test(document.querySelector('[data-testid="memo-audience"]')?.textContent ?? ''));
+  await owner.waitForFunction(() => /나를 포함해 모두 2명이 볼 수 있습니다[\s\S]*본인 확인/.test(document.querySelector('[data-testid="memo-audience"]')?.textContent ?? ''));
   await owner.screenshot({ path: `${SHOTS}/1135-memo-create.png` });
   await f.getByTestId('memo-create-go').click();
 
