@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import Link from 'next/link';
 import { Check } from 'lucide-react';
 import { readUtm } from './conversion';
 import { cx } from './ui';
@@ -8,6 +9,7 @@ type Opt = { key: string; name: string };
 /**
  * #949 입찰 공고 아침 메일 무료 구독 폼(소개 페이지) — 이메일 · 관심 지역(시·도, 비우면 전국) · 관심 분야(하나 이상) · 개인정보 동의 → [무료로 받기].
  * 로그인·회사 가입·카드 없음. 신청 때 브라우저가 기억한 utm(광고 출처)을 같이 보낸다(측정용, 개인정보 아님).
+ * 대표 12/29 가입 화면 점검: 신청이 끝난 상자에 다음 행동이 없었음 → 체험 신청으로 가는 한 줄(페이지 아래 단추·아침 메일과 같은 말, 처음 유입 출처가 없으면 utm_source=bid_alert 로 남음).
  */
 export function BidAlertForm({ regions, fields, consent, button, done }: { regions: string[]; fields: Opt[]; consent: string; button: string; done: string }) {
   const [email, setEmail] = useState('');
@@ -35,6 +37,7 @@ export function BidAlertForm({ regions, fields, consent, button, done }: { regio
     <div className="rounded-card border border-brand-200 bg-brand-50/60 p-5 text-left" data-testid="bid-alert-done" role="status">
       <p className="flex items-start gap-2 text-sm font-semibold text-brand-800"><Check className="mt-0.5 size-4 shrink-0" />{ok.resubscribed ? '받는 조건을 바꿨습니다. ' : ''}{done}</p>
       <p className="mt-1 text-xs text-ink-3">{email.trim()} 으로 보냅니다. 받는 조건: {reg.length ? reg.join('·') : '전국'} · {fields.filter((f) => fld.includes(f.key)).map((f) => f.name).join('·')}</p>
+      <p className="mt-3 border-t border-brand-200 pt-3 text-sm text-ink-2" data-testid="bid-alert-done-next">메일로 받는 공고를 담당·마감·첨부가 든 업무로 넘기고 팀과 함께 관리하려면 <Link href="/signup?utm_source=bid_alert&utm_medium=landing&utm_campaign=bid-alerts-done" className="font-semibold text-brand-700 underline" data-track="start-bid-alert-done" data-testid="bid-alert-done-start">워크인 14일 무료 체험 신청</Link> <span className="text-xs text-ink-3">· 영업 공간은 상담 뒤에 엽니다</span></p>
     </div>
   );
   const chip = (on: boolean) => cx('rounded-full border px-3 py-1.5 text-sm', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-line bg-white text-ink-2 hover:border-brand-400');

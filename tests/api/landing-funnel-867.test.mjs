@@ -14,7 +14,9 @@ before(async () => {
 });
 after(async () => { srv?.proc.kill(); await sql?.end(); });
 
-const view = (page) => fetch(`${BASE}/api/public/landing-view`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page }) });
+// 대표 12/29 가입 화면 점검: 서버가 로봇·스크립트 표시를 세지 않으므로 사람 브라우저 표시로 보냄(headers 로 덮어쓰면 그 표시로)
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+const view = (page, headers = {}) => fetch(`${BASE}/api/public/landing-view`, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': UA, ...headers }, body: JSON.stringify({ page }) });
 const agree = { terms: true, age14: true, privacy: true, ai: true, marketing: false } /* #1087 AI 동의 필수 */;
 async function signup(email, company, utm) {
   const c = new Client(`lf-${email}`);
@@ -28,8 +30,15 @@ test('방문 기록: 목록에 있는 소개 페이지(home·landing slug)만 �
   assert.deepEqual(await (await view('home')).json(), { ok: true });
   assert.deepEqual(await (await view('no-such-page')).json(), { ok: false }, '없는 페이지는 안 셈');
   assert.equal((await view('Bad Page!')).status, 400);
+  // 대표 12/29 가입 화면 점검: 로봇·스크립트·배포 개별 주소에서 온 방문은 세지 않음 — 응답은 같은 성공 모양
+  for (const h of [{ 'user-agent': 'Mozilla/5.0 (compatible; Yeti/1.1; +https://naver.me/spd)' }, { 'user-agent': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)' },
+    { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36' }, { 'user-agent': 'curl/8.5.0' },
+    { referer: 'https://sample-app-a1b2c3d4e-sample-team.vercel.app/' }]) assert.deepEqual(await (await view('home', h)).json(), { ok: true }, `안 세도 응답은 같음 ${JSON.stringify(h)}`);
+  assert.equal((await view('Bad Page!', { 'user-agent': 'curl/8.5.0' })).status, 400, '형식 검사는 로봇에게도 그대로');
+  // 기본 별칭(이름.vercel.app)·다음 앱 같은 사람 브라우저는 그대로 셈
+  assert.deepEqual(await (await view('task-management', { referer: 'https://sample-app.vercel.app/landing/task-management', 'user-agent': `${UA} DaumApps/7.9.0` })).json(), { ok: true });
   const rows = await sql`select page, n from landing_views order by page`;
-  assert.deepEqual(rows.map((r) => [r.page, r.n]), [['bid-collection', 2], ['home', 1]]);
+  assert.deepEqual(rows.map((r) => [r.page, r.n]), [['bid-collection', 2], ['home', 1], ['task-management', 1]], '로봇·배포 점검 5번은 안 셈');
   assert.deepEqual(Object.keys((await sql`select * from landing_views limit 1`)[0]).sort(), ['day', 'n', 'page'], '개인정보 칸 없음');
 });
 

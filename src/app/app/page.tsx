@@ -12,7 +12,9 @@ import { appStoreUrl } from '@/lib/appStore';
  * 앱 받기(대표 11/20 "사이트 주소를 공유하면 직원들이 앱을 내려받은 후 진행할 수 있도록") — 직원에게 이 주소 하나만 알려 주면 된다.
  * 기기에 맞는 길 하나를 크게: 안드로이드 = Google Play · 아이폰 = App Store(주소가 생기기 전에는 홈 화면에 추가하는 방법) · PC = QR + 두 스토어 + 웹 로그인.
  * 바로 스토어로 넘기지 않고 한 화면을 두는 까닭: 받은 뒤 무엇으로 로그인하는지(회사에서 받은 이메일·초대 링크)를 여기서 알려 줘야 직원이 혼자 끝낸다.
- * 앱 안·앱이 띄운 로그인 창에서는 이 화면에 오지 않는다(미들웨어가 로그인으로 — 스토어 심사: 앱 안에 스토어·가입 길 없음). 요금 글자는 두지 않는다.
+ * 앱 안·앱이 띄운 로그인 창에서는 이 화면에 오지 않는다(미들웨어가 로그인으로 — 스토어 심사: 앱 안에 스토어·가입 길 없음). 금액은 두지 않는다.
+ * 대표 12/29 가입 화면 점검: 소개 화면 [앱 다운로드]로 온 '아직 계정이 없는 회사'는 앱을 깔아도 로그인에서 막힌다 → 카드 아래에 따로 한 칸
+ *   ('회사에 처음 도입하시나요?' + [14일 무료 체험 신청] → 가입). 직원 안내(회사에서 받은 이메일·비밀번호)와 섞이지 않게 카드 밖에 둔다. 체험 글자는 이 칸에만.
  */
 const TITLE = '워크인 앱 받기';
 const DESC = '워크인 휴대폰 앱을 받는 곳입니다. 회사에서 받은 이메일과 비밀번호로 로그인하세요.';
@@ -95,6 +97,15 @@ export default async function AppGetPage({ searchParams }: { searchParams: Promi
             <p className="mt-6 border-t border-line pt-5 text-sm text-ink-2">PC 에서는 설치 없이 웹으로 씁니다. <a href={`${app}/login`} className="font-semibold text-brand-700 underline" data-testid="app-get-web">웹으로 로그인</a></p>
           </>}
         </div>
+
+        {/* 대표 12/29 가입 화면 점검: 계정이 없는 회사가 갈 길(가입은 웹에서) — 위 카드는 계정이 있는 직원용이라 따로 둔다 */}
+        <aside className="mt-4 break-keep rounded-card border border-line bg-white p-5 text-center sm:flex sm:items-center sm:justify-between sm:gap-4 sm:text-left" aria-label="회사에 처음 도입하는 분" data-testid="app-get-new">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-ink">회사에 처음 도입하시나요?</p>
+            <p className="mt-1 text-sm text-ink-2">앱은 계정이 있어야 쓸 수 있습니다. 먼저 웹에서 14일 무료 체험을 신청하세요.</p>
+          </div>
+          <a href={`${app}/signup`} className={`${btn2} mt-3 w-full shrink-0 whitespace-nowrap sm:mt-0 sm:w-auto`} data-track="start-app-get" data-testid="app-get-signup">14일 무료 체험 신청</a>
+        </aside>
 
         <nav className="mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-ink-3" aria-label="다른 기기 안내" data-testid="app-get-other">
           <span>다른 기기라면</span>

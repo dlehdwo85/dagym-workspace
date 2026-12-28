@@ -5,7 +5,7 @@ export const SIZES: [string, string][] = [['2-10', '2~10명'], ['11-30', '11~30�
 import { INDUSTRIES } from '@/lib/industries';
 export { INDUSTRIES };
 
-/** V29 가입 2단계 "회사 만들기": 회사 이름·인원 규모·업종(규모·업종은 선택 — 맞춤 안내용) */
+/** V29 가입 2단계 "회사 만들기": 회사 이름·인원 규모·업종(규모는 선택, 업종은 필수 — 맞춤 안내용. 대표 12/29 가입 화면 점검: 업종 칸에 '(필수)' 표시) */
 type CF = { company: string; size: string; industry: string; industries?: string[] };
 export function CompanyFields({ v, onChange }: { v: CF; onChange: (v: CF) => void }) {
   const extra = (v.industries ?? []).filter((x) => x !== v.industry);

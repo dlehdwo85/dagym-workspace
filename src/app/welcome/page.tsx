@@ -50,7 +50,7 @@ const FEATURES: { key: string; icon: typeof Mic; name: string; t: string; d: str
   { key: 'ai', icon: MessageSquareText, name: 'AI 비서', t: '말하면 업무·일정이 됩니다', d: '"내일 3시 거래처 미팅 잡아 줘"처럼 말하거나 쓰면 등록해 주고, 메일·문자 초안도 써 줍니다. 등록하거나 보내기 전에는 꼭 확인을 받습니다.', href: '#ai', go: 'AI 비서 자세히' },
   { key: 'spaces', icon: LayoutGrid, name: '영업·마케팅 공간', t: '상담 후 여는 공간', d: '영업과 마케팅은 상담으로 회사에 맞게 설정한 뒤 열어 드립니다. 안 쓰는 회사는 업무 공간만 씁니다.', href: '#spaces', go: '세 공간 보기' },
 ];
-const STEPS = [['체험 신청 1분', '이메일이나 구글·카카오·네이버 계정으로 신청하면 24시간 안에 연락드리고, 승인되면 14일 동안 체험합니다.'], ['직원 초대', '링크 하나로 초대합니다. 부서·팀과 권한은 소속에 따라 자동으로 정해집니다.'], ['공간 켜기', '영업·마케팅은 필요할 때 관리자가 켭니다. 안 쓰는 회사는 업무만 씁니다.']];
+const STEPS = [['체험 신청 1분', '이메일이나 구글·카카오·네이버 계정으로 신청하면 24시간 안에 연락드리고, 승인되면 14일 동안 체험합니다.'], ['직원 초대', '링크 하나로 초대합니다. 부서·팀과 권한은 소속에 따라 자동으로 정해집니다.'], ['공간 넓히기', '영업·마케팅 공간은 필요할 때 상담을 신청하면 열어 드립니다. 안 쓰는 회사는 업무만 씁니다.']];
 const AI_DEMO = [['내일 3시 거래처 미팅 잡아 줘', '내일 15:00 “거래처 미팅” 일정을 만들고 30분 전 알림을 걸었습니다. 준비 업무도 하나 만들까요?'], ['이번 주 연락할 리드 알려 줘', '다음 연락일이 이번 주인 리드 4곳입니다 — 한빛상사(수), 새봄디자인(목)… 첫 연락 업무를 담당자에게 만들었습니다.'], ['10월 블로그 원고 초안 써 줘', '브랜드 키트의 말투로 원고 2편을 만들어 승인함에 올렸습니다. 표지·본문 사진을 붙이면 승인 요청됩니다.']];
 
 // 단추 모양(소개 사이트 공통): 주 단추 · 어두운 바탕 위 주 단추 · 어두운 바탕 위 보조 단추
@@ -71,7 +71,7 @@ export default async function Welcome() {
       { '@type': 'Organization', name: '워크인', url: SITE, logo: `${SITE}/icon-1024.png`, email: CONTACT_MAIL, ...(process.env.COMPANY_PHONE ? { telephone: process.env.COMPANY_PHONE } : {}), ...(process.env.COMPANY_ADDRESS ? { address: process.env.COMPANY_ADDRESS } : {}),
         contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', email: CONTACT_MAIL, availableLanguage: 'ko' } },
       { '@type': 'SoftwareApplication', name: '워크인', applicationCategory: 'BusinessApplication', operatingSystem: 'Web, Android, iOS', url: SITE, description: DESC,
-        offers: { '@type': 'Offer', price: '0', priceCurrency: 'KRW', name: '14일 무료 체험', description: '14일 무료 체험 — 체험 뒤 요금은 문의' }, featureList: '업무·일정·메신저·결재, 영업(리드·입찰·제안·계약), 마케팅(시안 승인·자동 제작·광고), AI 비서' },
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'KRW', name: '14일 무료 체험', description: '14일 무료 체험 — 체험 뒤 업무 요금은 인원 구간별 정액(부가세 포함), 영업·마케팅은 상담 후 견적' }, featureList: '업무·일정·메신저·결재, 영업(리드·입찰·제안·계약), 마케팅(시안 승인·자동 제작·광고), AI 비서' },
     ],
   };
   return (
@@ -142,7 +142,8 @@ export default async function Welcome() {
             </article>))}</div>
           <div className="mt-12 flex flex-col items-start gap-4 sm:flex-row sm:items-center">
             <Link href="/signup" className={BTN_MAIN} data-track="start-features">14일 무료 체험 신청<ArrowRight className="size-4" aria-hidden /></Link>
-            <p className="text-[15px] text-ink-2">14일 무료 체험으로 먼저 써 보세요. 업무 공간은 신청하면 바로 씁니다.</p>
+            {/* 대표 12/29 가입 화면 점검: 승인제(신청 → 24시간 안 연락 → 승인되면 시작)라 '신청하면 바로'는 사실과 다름 — 업무 공간은 상담 없이 신청만으로, 라는 뜻은 그대로 */}
+            <p className="text-[15px] text-ink-2">14일 무료 체험으로 먼저 써 보세요. 업무 공간은 상담 없이 신청만 하면 되고, 승인되면 바로 씁니다.</p>
           </div>
         </div>
       </section>
@@ -208,7 +209,7 @@ export default async function Welcome() {
             <div className="rounded-card border-2 border-brand-600 bg-white p-6 sm:p-8" data-testid="pricing">
               <div className="font-semibold text-brand-700">14일 무료 체험</div>
               <div className="mt-2 text-5xl font-extrabold tracking-tight tabular-nums">0원</div>
-              <div className="mt-2 text-[15px] text-ink-2">14일 동안 모든 기능 · 체험이 끝나면 요금제를 고릅니다</div>
+              <div className="mt-2 text-[15px] text-ink-2">14일 동안 업무 공간의 모든 기능 · 체험이 끝나면 요금제를 고릅니다</div>
               <ul className="mt-6 space-y-2.5 text-[15px] leading-6">{['업무·일정·캘린더·메신저·결재·자료실 전부', '영업·마케팅 공간은 상담 후 사용', '마케팅 — 14일 체험 중 시안 3건 무료 · 이후 요금은 상담 후 안내', 'ai'].map((x) => <li key={x} className="flex gap-2" data-testid={x.startsWith('마케팅 —') ? 'pricing-mkt-trial' : undefined}><Check className="mt-1 size-4 shrink-0 text-brand-600" aria-hidden /><span className="min-w-0">{x === 'ai' ? <LandingAiLine /> : x}</span></li>)}</ul>
               <Link href="/signup" className={BTN_MAIN + ' mt-7 w-full sm:w-auto'} data-track="start-pricing">14일 무료 체험 신청<ArrowRight className="size-4" aria-hidden /></Link>
             </div>

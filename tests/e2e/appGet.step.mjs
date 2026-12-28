@@ -10,6 +10,8 @@ const UA = {
 };
 const PLAY = 'https://play.google.com/store/apps/details?id=kr.co.dagym.workos';
 const phone = (browser, userAgent) => browser.newContext({ viewport: { width: 390, height: 844 }, userAgent, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
+// 대표 12/29 가입 화면 점검: '회사에 처음 도입하시나요?' 칸(app-get-new)에만 체험 글자가 있다 — 그 칸을 뺀 화면 글
+const textWithoutNewBox = (p) => p.evaluate(() => { const el = document.querySelector('[data-testid="app-get-new"]'); const d = el.style.display; el.style.display = 'none'; const t = document.body.innerText; el.style.display = d; return t; });
 const noOverflow = async (p, what) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${what}: 가로 넘침 없음`);
 
 export async function appGet({ browser, owner, BASE, SHOTS, sql }) {
@@ -25,6 +27,8 @@ export async function appGet({ browser, owner, BASE, SHOTS, sql }) {
   assert.equal(await pc.getByTestId('app-get-url').innerText(), 'www.work-in.dev/app');
   assert.equal(await pc.getByTestId('app-get-play').getAttribute('href'), PLAY);
   await pc.getByTestId('app-get-appstore-soon').waitFor();
+  assert.match(await pc.getByTestId('app-get-new').innerText(), /회사에 처음 도입하시나요\?[\s\S]*먼저 웹에서 14일 무료 체험을 신청하세요/, 'PC: 처음 도입하는 회사용 칸');
+  assert.equal(await pc.getByTestId('app-get-signup').getAttribute('href'), '/signup');
   await pc.screenshot({ path: `${SHOTS}/app-get-pc.png` });
   await pc.getByTestId('app-get-os-ios').click(); await pc.waitForURL(/\/app\?os=ios/); await pc.getByTestId('app-get-ios-steps').waitFor();
   await pc.goto(`${BASE}/app`); await pc.getByTestId('app-get-web').click(); await pc.waitForURL(/\/login/);
@@ -46,7 +50,13 @@ export async function appGet({ browser, owner, BASE, SHOTS, sql }) {
   assert.equal(await a.getByTestId('app-get-steps').locator('li').count(), 3);
   assert.equal(await a.getByTestId('app-get-qr').count(), 0, '휴대폰에는 QR 없음');
   assert.ok((await a.getByTestId('app-get-play').boundingBox()).height >= 48, '단추 높이 48 이상'); await noOverflow(a, '앱 받기(안드로이드)');
-  assert.doesNotMatch(await a.locator('body').innerText(), /무료|체험|요금|결제/, '요금 글자 없음');
+  // 계정이 없는 회사가 갈 길: 직원 안내 카드 아래 따로 · 단추 높이 48 이상 · 금액 없음 · 그 칸 밖에는 요금 글자 없음
+  const nb = a.getByTestId('app-get-new'); const su = a.getByTestId('app-get-signup');
+  assert.match(await nb.innerText(), /회사에 처음 도입하시나요\?[\s\S]*먼저 웹에서 14일 무료 체험을 신청하세요[\s\S]*14일 무료 체험 신청/);
+  assert.doesNotMatch(await nb.innerText(), /요금|결제|가격|[0-9]원/, '처음 도입 칸에도 금액 없음');
+  assert.equal(await su.getAttribute('href'), '/signup'); assert.ok((await su.boundingBox()).height >= 48, '가입 단추 높이 48 이상');
+  assert.ok((await nb.boundingBox()).y >= (await a.getByTestId('app-get-steps').boundingBox()).y + (await a.getByTestId('app-get-steps').boundingBox()).height, '직원 안내(3단계) 아래에 따로');
+  assert.doesNotMatch(await textWithoutNewBox(a), /무료|체험|요금|결제/, '요금 글자 없음(처음 도입 칸 밖)');
   await a.screenshot({ path: `${SHOTS}/app-get-android.png` });
   await a.goto(`${BASE}/login`); await bar.waitFor();
   await a.getByTestId('app-get-bar-close').click(); await bar.waitFor({ state: 'detached' });
@@ -63,6 +73,7 @@ export async function appGet({ browser, owner, BASE, SHOTS, sql }) {
   await i.getByTestId('app-get-ios-soon').waitFor();
   assert.equal(await i.getByTestId('app-get-ios-steps').locator('li').count(), 3);
   assert.equal(await i.getByTestId('app-get-play').count() + await i.getByTestId('app-get-appstore').count(), 0, '아이폰 화면에 스토어 단추 없음');
+  await i.getByTestId('app-get-signup').waitFor(); // 아이폰 화면에도 처음 도입 칸
   await noOverflow(i, '앱 받기(아이폰)'); await i.screenshot({ path: `${SHOTS}/app-get-iphone.png` });
   await i.getByTestId('app-get-open').click(); await i.waitForURL(/\/login/);
   await iCtx.addCookies([{ name: 'wos_app', value: '1', url: BASE }]); // 앱이 띄운 로그인 창 표시
