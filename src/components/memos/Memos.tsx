@@ -435,6 +435,8 @@ function ShareEditor({ value, onChange, onSave, onCancel, withDefault, secret, p
   };
   const expand = (set: Group[], base: Level) => {
     const ids = new Set(set.map((k) => k.id));
+    const added = set.filter((k) => !value.some((a) => a.teamId === k.id)).length;
+    if (value.length + added > 200) { toast.error(`볼 사람은 200줄까지 저장됩니다 — 이대로 풀면 ${value.length + added}줄이라 저장할 수 없습니다. 위 팀을 그대로 두거나 팀을 나눠 고르세요`); return; } // Codex P2: 서버 상한(200)
     onChange([...value.map((a) => a.teamId && ids.has(a.teamId) ? { ...a, onlyThis: true, level: effLevel(a.teamId, a.level) } : a),
       ...set.filter((k) => !value.some((a) => a.teamId === k.id)).map((k) => ({ teamId: k.id, level: effLevel(k.id, base), name: k.name, kind: 'team' as const, onlyThis: true }))]);
   };
