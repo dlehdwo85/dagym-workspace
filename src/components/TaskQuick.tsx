@@ -36,7 +36,7 @@ export function quickDues() {
  * 작은 떠 있는 창: 문서 맨 위(포털)에 고정 위치로 띄워 목록 행의 overflow 에 잘리지 않게. 바깥 클릭·Esc 로 닫힘.
  * V11 3번: 휴대폰(<640px)에서는 아래에서 올라오는 시트 — 키보드를 내리고, 상태바·하단 탭·키보드에 가리지 않게(안전 영역), 맨 아래 "완료".
  */
-export function Popover({ open, onClose, anchor, children, width = 224, title }: { open: boolean; onClose: () => void; anchor: React.RefObject<HTMLElement | null>; children: React.ReactNode; width?: number; title?: string }) {
+export function Popover({ open, onClose, anchor, children, width = 224, title, doneLabel }: { open: boolean; onClose: () => void; anchor: React.RefObject<HTMLElement | null>; children: React.ReactNode; width?: number; title?: string; doneLabel?: string }) {
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | 'sheet' | null>(null);
   const closeRef = useRef(onClose); closeRef.current = onClose; // 부모가 매번 새 함수를 넘겨도 위치 계산을 다시 돌리지 않게
   useSheetBack(open, onClose); // 로컬 11/27 33번(대표 "뒤로가기를 누르면 홈으로"): 앱 뒤로 버튼 = 이 창만 닫기(휴대폰 아래 시트·PC 떠 있는 창 모두 — 마감일·담당·상태·우선순위·꼬리표 칩)
@@ -71,7 +71,8 @@ export function Popover({ open, onClose, anchor, children, width = 224, title }:
         {title && <p className="px-4 pt-2 text-sm font-semibold">{title}</p>}
         <div className="min-h-0 flex-1 overflow-y-auto p-2 [&_button]:min-h-11 [&_button]:text-[15px]">{children}</div>
         <div className="shrink-0 border-t border-line p-2 pb-[calc(var(--sab,0px)+8px)]">
-          <button type="button" onClick={onClose} className="h-12 w-full rounded-input bg-brand-600 text-base font-semibold text-white" data-testid="sheet-done">완료</button>
+          {/* 대표 12/29: 고른 것이 아직 저장되지 않은 창(지난 마감의 날짜 미리 보기)은 [완료]가 저장처럼 보이지 않게 — 테두리 단추 + 글자(doneLabel) */}
+          <button type="button" onClick={onClose} className={cx('h-12 w-full rounded-input text-base font-semibold', doneLabel ? 'border border-line bg-white text-ink-2' : 'bg-brand-600 text-white')} data-testid="sheet-done">{doneLabel ?? '완료'}</button>
         </div>
       </div>
     </>,
@@ -116,7 +117,7 @@ function TimeGrid({ value, onChange, label }: { value: string | null | undefined
 }
 
 /** 마감일 칩: 누르면 빠른 선택 + 날짜 선택 */
-export function DuePicker({ value, onChange, status, label = '마감일', compact, emptyText, time, onTime, onExtend, extendLabel }: { value: string | null | undefined; onChange: (v: string | null) => unknown; status?: string; label?: string; compact?: boolean; emptyText?: string; time?: string | null; onTime?: (v: string | null) => unknown; onExtend?: () => void; extendLabel?: string }) {
+export function DuePicker({ value, onChange, status, label = '마감일', compact, emptyText, time, onTime, onDateTime, onExtend, extendLabel }: { value: string | null | undefined; onChange: (v: string | null) => unknown; status?: string; label?: string; compact?: boolean; emptyText?: string; time?: string | null; onTime?: (v: string | null) => unknown; onDateTime?: (d: string, v: string | null) => unknown; onExtend?: () => void; extendLabel?: string }) {
   const [open, setOpen] = useState(false);
   // 대표 12/23 '마감일 다시 설정하려고 눌렀는데 오늘 날짜로 안 바뀌어 있었음': 달력 칸의 시작 날짜 = 지금 마감(오늘 이후일 때), 마감 없음·이미 지남이면 오늘
   //   (칸에 날짜만 미리 보여 줄 뿐 — 고르기 전에는 바뀌지 않음, 오늘로 바로 바꾸려면 위 '오늘')
@@ -124,8 +125,18 @@ export function DuePicker({ value, onChange, status, label = '마감일', compac
   const [draft, setDraft] = useState('');
   useEffect(() => { if (open) setDraft(value && value >= today ? value : today); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   // 로컬 11/27 18번: 고른 값이 [마감 연장] 창으로 가면(onChange·onTime 이 true) 팝오버를 닫음 — 시각이 있으면 날짜를 고른 뒤에도 열어 둬 시각을 이어서 고름
-  const pickDate = (d: string | null) => { setDraft(d ?? today); if (onChange(d) === true || !onTime) setOpen(false); };
-  const pickTime = (v: string | null) => { if (onTime?.(v) === true) setOpen(false); };
+  // 대표 12/29 '1일 지남을 오늘 날짜로 마감 지으려 했는데 불가함': 지난 마감(또는 마감 없음)이면 날짜 칸에 오늘이 미리 보이지만 저장된 값은 아니다.
+  //   그 상태에서 ① 달력에서 같은 날을 다시 눌러도 브라우저가 알리지 않고 ② 시각을 고르면 시각만 저장돼 계속 '지남'으로 남았다
+  //   → 시각을 고르면 칸에 보이는 날짜도 함께 저장(onDateTime: 한 번에, 없으면 날짜 → 시각 순서로) · 아래 '○/○로 바꾸기' 단추를 크게
+  const unsaved = !value || value < today; // 날짜 칸에 보이는 날짜(draft)가 아직 저장되지 않은 상태
+  const [picked, setPicked] = useState(false); // 이번에 연 뒤 날짜를 골랐는지 — 고른 뒤에는 '바꾸기' 단추를 숨김(이미 보냄)
+  useEffect(() => { if (open) setPicked(false); }, [open]);
+  const pickDate = (d: string | null) => { setDraft(d ?? today); setPicked(true); if (onChange(d) === true || !onTime) setOpen(false); };
+  const pickTime = (v: string | null) => {
+    if (unsaved && draft && onDateTime) { setPicked(true); if (onDateTime(draft, v) === true) setOpen(false); return; }
+    if (unsaved && draft && value) { setPicked(true); if (onChange(draft) === true) { setOpen(false); return; } } // 한 번에 받는 곳이 없으면 날짜부터(지난 마감일 때만 — 마감 없음은 예전 그대로)
+    if (onTime?.(v) === true) setOpen(false);
+  };
   const ref = useRef<HTMLButtonElement>(null);
   return (
     <span className="relative inline-flex min-w-0 max-w-full">{/* #256 겹침 금지: 마감 칸(136px)보다 긴 칩은 칸 안에서 … */}
@@ -134,7 +145,7 @@ export function DuePicker({ value, onChange, status, label = '마감일', compac
         className={cx('hit inline-flex min-h-8 max-w-full min-w-0 items-center rounded-input hover:bg-slate-100', !value && 'gap-1.5 border border-line bg-white text-sm text-ink-2', !value && (compact ? 'w-9 justify-center px-0' : 'px-2.5'), value && 'gap-1 px-1.5')}>
         {value ? <span className="inline-flex min-w-0 max-w-full items-center gap-1">{/* 로컬 10/22(#427): 마감 칩에 달력 아이콘이 이미 있어 바깥 아이콘은 뺌(기한 지남 줄이 칸 밖으로 넘쳤다) */}<DueChip due={value} status={status} time={time} />{/* 349차 #929: 시간은 칩 안(날짜 → 시간 → D-n 순서) */}</span> : <><CalendarDays className="size-4" />{compact ? '' : emptyText ?? '마감일'}</>}
       </button>
-      <Popover open={open} onClose={() => setOpen(false)} anchor={ref} title={label} width={onTime ? 300 : 260}>
+      <Popover open={open} onClose={() => setOpen(false)} anchor={ref} title={label} width={onTime ? 300 : 260} doneLabel={value && unsaved && !picked ? '바꾸지 않고 닫기' : undefined}>
         {/* V32 4: 마감 연장(담당자 = 요청자에게 요청, 요청자 = 바로) — 목록에서도 상세에 들어가지 않고 */}
         {onExtend && <button type="button" onClick={() => { setOpen(false); onExtend(); }} data-testid="due-extend-open"
           className="mb-1 flex w-full items-center gap-2 rounded-input bg-amber-50 px-2.5 py-2 text-left text-sm font-semibold text-amber-900 hover:bg-amber-100"><CalendarDays className="size-4" />{extendLabel ?? '마감 연장'}</button>}
@@ -150,9 +161,9 @@ export function DuePicker({ value, onChange, status, label = '마감일', compac
           {onTime && <TimePick className="h-10 w-24 shrink-0 rounded-input border border-line bg-white px-1.5 text-sm text-ink-2 hover:border-slate-300" value={time?.slice(0, 5) ?? ''} onChange={pickTime} ariaLabel={`${label} 시각`} emptyLabel="시각" />}
         </div>
         {/* 날짜 칸에 미리 보인 날짜를 그대로 쓰려면 달력에서 같은 날을 다시 눌러도 바뀌지 않으므로(브라우저 동작) '이 날짜로 정하기' 단추를 함께 둠 */}
-        {(!value || value < today) && <div className="flex items-center justify-between gap-2 px-2.5 pb-1 text-[12px] text-ink-3" data-testid="due-now">
-          <span>{value ? `지금 마감 ${Number(value.slice(5, 7))}/${Number(value.slice(8))} — 지났습니다` : '지금 마감 없음'}</span>
-          {draft && <button type="button" onClick={() => pickDate(draft)} className="shrink-0 rounded-input px-2 py-1 font-semibold text-brand-700 hover:bg-slate-50" data-testid="due-apply-draft">{Number(draft.slice(5, 7))}/{Number(draft.slice(8))}로 정하기</button>}
+        {unsaved && !picked && <div className="px-1.5 pb-1.5" data-testid="due-now">
+          <p className={cx('px-1 pb-1 [text-wrap:balance]', value ? 'text-[13px] font-medium text-red-700' : 'text-[12px] text-ink-3')}>{value ? `지난 마감 ${Number(value.slice(5, 7))}/${Number(value.slice(8))} · 아직 바뀌지 않음` : '지금 마감 없음'}</p>
+          {draft && <button type="button" onClick={() => pickDate(draft)} className="flex min-h-10 w-full items-center justify-center rounded-input bg-brand-600 px-2 text-sm font-semibold text-white hover:bg-brand-700" data-testid="due-apply-draft">마감을 {Number(draft.slice(5, 7))}/{Number(draft.slice(8))}{draft === today ? '(오늘)' : ''}로 {value ? '바꾸기' : '정하기'}</button>}
         </div>}
         {/* V6 10번: 날짜 다음에 시각(15분, 기본 없음) */}
         {value && onTime && <TimeGrid value={time?.slice(0, 5) ?? null} onChange={pickTime} label={label} />}

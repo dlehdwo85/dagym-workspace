@@ -24,5 +24,26 @@ export async function dueRepick1223({ owner, ctx, BASE }) {
   await row.getByTestId('due-picker').click();
   await owner.locator('[data-popover]').last().getByTestId('due-apply-draft').click();
   await owner.waitForFunction(async ([id, d]) => (await (await fetch(`/api/tasks/${id}`)).json()).task?.due_date === d, [past.id, kst(0)], { timeout: 10_000 });
-  for (const t of [past, fut]) { const c = (await ctx.owner.ok('GET', `/api/tasks/${t.id}`)).task; await ctx.owner.ok('PATCH', `/api/tasks/${t.id}`, { status: 'done', version: c.version }).catch(() => {}); }
+  // 대표 12/29 '1일 지남을 오늘 날짜로 마감 지으려 했는데 불가함': 지난 마감 칩에서 시각만 골라도 날짜 칸에 보이는 오늘이 함께 저장(예전: 시각만 저장돼 계속 '지남')
+  const late = await ctx.owner.ok('POST', '/api/tasks', { title: '마감 다시 고르기 시험(시각만)', orgUnitId: ctx.siteA, assigneeId: ctx.ownerId, dueDate: kst(-1), dueTime: '19:30', approvalRequired: false });
+  await owner.goto(`${BASE}/tasks?mode=list`);
+  const row2 = owner.locator(`[data-task-id="${late.id}"]`).first(); await row2.waitFor({ timeout: 20_000 });
+  await row2.getByTestId('due-picker').click();
+  const pop2 = owner.locator('[data-popover]').last(); await pop2.waitFor();
+  assert.match(await pop2.getByTestId('due-apply-draft').innerText(), /\(오늘\)로 바꾸기/, '지난 마감: [마감을 ○/○(오늘)로 바꾸기] 단추');
+  await pop2.getByRole('button', { name: '12:00', exact: true }).first().click();
+  await owner.waitForFunction(async ([id, d]) => { const t = (await (await fetch(`/api/tasks/${id}`)).json()).task; return t?.due_date === d && String(t?.due_time ?? '').slice(0, 5) === '12:00'; }, [late.id, kst(0)], { timeout: 10_000 });
+  await owner.keyboard.press('Escape');
+  // 업무 상세: 시각 칸은 마감 창 밖에 있어 날짜를 함께 보낼 수 없음 → 지난 마감에 시각만 바꾸면 안내 띠 [오늘로 바꾸기]
+  const late2 = await ctx.owner.ok('POST', '/api/tasks', { title: '마감 다시 고르기 시험(상세 시각만)', orgUnitId: ctx.siteA, assigneeId: ctx.ownerId, dueDate: kst(-1), dueTime: '19:30', approvalRequired: false });
+  await owner.goto(`${BASE}/tasks/${late2.id}`);
+  await owner.getByTestId('sum-due').first().click(); // 세부 정보를 펼치고 마감 창을 엶
+  await owner.locator('[data-popover]').last().waitFor(); await owner.keyboard.press('Escape');
+  const sel = owner.locator('select[aria-label="마감 시각"]').first(); await sel.waitFor();
+  await sel.selectOption('14:00');
+  const hint = owner.getByTestId('toast').filter({ hasText: '그대로입니다' }).first(); await hint.waitFor({ timeout: 10_000 });
+  assert.equal((await ctx.owner.ok('GET', `/api/tasks/${late2.id}`)).task.due_date, kst(-1), '시각만 바꾼 직후에는 마감일 그대로(안내만)');
+  await hint.getByRole('button', { name: '오늘로 바꾸기' }).click();
+  await owner.waitForFunction(async ([id, d]) => { const t = (await (await fetch(`/api/tasks/${id}`)).json()).task; return t?.due_date === d && String(t?.due_time ?? '').slice(0, 5) === '14:00'; }, [late2.id, kst(0)], { timeout: 10_000 });
+  for (const t of [past, fut, late, late2]) { const c = (await ctx.owner.ok('GET', `/api/tasks/${t.id}`)).task; await ctx.owner.ok('PATCH', `/api/tasks/${t.id}`, { status: 'done', version: c.version }).catch(() => {}); }
 }
