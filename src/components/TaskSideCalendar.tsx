@@ -23,6 +23,7 @@ import { showTask } from './TaskPanelHost';
  *   이 화면 위에 띄움. 업무로 바꾸면 그 날을 마감으로 업무 등록 창. 저장하면 옆 캘린더·업무 목록이 바로 새로 고침, 업무 화면은 그대로.
  */
 const PREF = 'wos_task_cal';
+const PREF_BASE = 'wos_task_cal_base'; // 기본값을 다시 잡은 표시(한 번만)
 const XL = '(min-width: 1280px)';
 const DAY = ['일', '월', '화', '수', '목', '금', '토'];
 const seoulDay = (d: Date | string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(d));
@@ -86,7 +87,12 @@ function TaskItem({ t, me, who, today, onOpen }: { t: any; me: string; who: 'min
 export function useTaskCalToggle() {
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    let v: string | null = null; try { v = localStorage.getItem(PREF); } catch {}
+    let v: string | null = null;
+    try {
+      // 대표 12/29 '우측에 캘린더 표기도 기본으로': 이 기기에 남은 예전 '닫음' 기록을 한 번만 지워 넓은 화면은 켠 채로 시작 — 그 뒤에 닫으면 지금처럼 기억
+      if (localStorage.getItem(PREF_BASE) !== 'on-1229') { localStorage.removeItem(PREF); localStorage.setItem(PREF_BASE, 'on-1229'); }
+      v = localStorage.getItem(PREF);
+    } catch {}
     if (window.matchMedia(XL).matches && v !== '0') setOpen(true); // 넓은 화면은 기본으로 켬
   }, []);
   const set = (o: boolean) => { setOpen(o); if (window.matchMedia(XL).matches) { try { localStorage.setItem(PREF, o ? '1' : '0'); } catch {} } };
