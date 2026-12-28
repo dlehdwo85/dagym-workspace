@@ -5,6 +5,7 @@ import { ArrowRight, Check } from 'lucide-react';
 import { BizFooter } from '@/components/BizFooter';
 import { LandingEvents } from '@/components/LandingEvents';
 import { LandingHeader } from '@/components/LandingHeader';
+import { BrowserFrame, PhoneFrame } from '@/components/landing/DeviceFrames';
 import { conversionTags } from '@/lib/conversionTags';
 import { LANDING_PAGES, SITE, landingBySlug } from '@/lib/landingPages';
 
@@ -41,54 +42,63 @@ export default async function LandingPage({ params }: Params) {
   };
   const others = LANDING_PAGES.filter((x) => x.slug !== p.slug);
   return (
-    <div className="min-h-screen break-keep bg-white text-ink [overflow-wrap:anywhere]" data-testid="landing-page">
+    <div className="min-h-screen bg-white text-ink" data-testid="landing-page">
       <LandingEvents ga4={tags?.ga4} ads={tags?.googleAds} naverWa={tags?.naverWa} page={p.slug} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
       <LandingHeader />
-      <section className="bg-slate-50 py-12 sm:py-16">
-        <div className="mx-auto max-w-6xl px-4 text-center">
-          <p className="text-sm font-semibold text-brand-700">{p.keyword} · 14일 무료 체험</p>
-          <h1 className="mx-auto mt-2 max-w-3xl text-balance text-3xl font-bold leading-tight tracking-tight sm:text-4xl" data-testid="landing-h1">{p.h1}</h1>
-          <p className="mx-auto mt-4 max-w-2xl text-base text-ink-2 sm:text-lg">{p.intro}</p>
-          <div className="mt-7 flex flex-wrap justify-center gap-2">
-            <Link href="/signup" className="inline-flex min-h-[48px] items-center gap-1.5 rounded-input bg-brand-600 px-6 py-3 text-base font-semibold text-white shadow-card hover:bg-brand-700" data-track={`start-${p.slug}`} data-testid="landing-page-start">14일 무료 체험 신청<ArrowRight className="size-4" /></Link>
-            <Link href="/" className="inline-flex min-h-[48px] items-center gap-1.5 rounded-input border border-line bg-white px-6 py-3 text-base font-semibold text-ink-2 hover:bg-slate-100">워크인 소개 보기</Link>
+      {/* 대표 12/29 디자인 다시 만들기: 화면 그림은 창·휴대폰 틀 안에 온전히(예전엔 위쪽이 머리 구역 밑으로 들어가 잘려 보였음) — 홈과 같은 틀·같은 끝맺음 */}
+      <section className="bg-brand-50">
+        <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-12 sm:py-16 lg:grid-cols-12 lg:gap-8">
+          <div className="lg:col-span-6">
+            <p className="text-sm font-semibold text-brand-700">{p.keyword}</p>
+            <h1 className="mt-2 text-balance text-[32px] font-extrabold leading-[1.22] tracking-tight sm:text-[40px]" data-testid="landing-h1">{p.h1}</h1>
+            <p className="mt-4 text-base leading-7 text-ink-2 sm:text-[17px]">{p.intro}</p>
+            <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+              <Link href="/signup" className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-input bg-brand-600 px-7 py-3 text-base font-semibold text-white hover:bg-brand-700" data-track={`start-${p.slug}`} data-testid="landing-page-start">14일 무료 체험 신청<ArrowRight className="size-4" aria-hidden /></Link>
+              <Link href="/" className="inline-flex min-h-[52px] items-center justify-center rounded-input border border-brand-600/30 bg-white px-7 py-3 text-base font-semibold text-brand-800 hover:bg-brand-100">워크인 소개 보기</Link>
+            </div>
+            <p className="mt-4 text-sm text-ink-2">웹과 휴대폰 앱, 같은 계정으로 씁니다.</p>
           </div>
-          <p className="mt-3 text-xs text-ink-3">웹 · 휴대폰 앱 · 한국어 · 가입 1분</p>
+          <div className="lg:col-span-6">
+            <BrowserFrame shot={p.image} eager className="hidden md:block" />
+            <PhoneFrame shot={p.phone} eager className="mx-auto w-full max-w-[250px] md:hidden" />
+          </div>
         </div>
       </section>
-      <section className="mx-auto max-w-6xl px-4 pb-4 pt-8">
-        <figure className="mx-auto -mt-16 max-w-5xl overflow-hidden rounded-card border border-line bg-white shadow-card sm:-mt-20"><img src={p.image.src} alt={p.image.alt} className="w-full" width={1280} height={960} /></figure>
-      </section>
-      <section className="mx-auto max-w-6xl px-4 py-12">
-        <div className="grid gap-4 md:grid-cols-3" data-testid="landing-sections">
+      <section className="mx-auto max-w-6xl px-4 py-16 sm:py-20">
+        <div className="grid gap-10 md:grid-cols-3 md:gap-8" data-testid="landing-sections">
           {p.sections.map((s) => (
-            <article key={s.title} className="rounded-card border border-line bg-white p-5 shadow-card">
-              <h2 className="text-lg font-bold">{s.title}</h2>
-              <p className="mt-2 text-sm text-ink-2">{s.body}</p>
-              <ul className="mt-3 space-y-1.5 text-sm">{s.points.map((x) => <li key={x} className="flex gap-1.5"><Check className="mt-0.5 size-4 shrink-0 text-brand-700" />{x}</li>)}</ul>
+            <article key={s.title} className="min-w-0 border-t-2 border-brand-600 pt-5">
+              <h2 className="text-xl font-bold tracking-tight">{s.title}</h2>
+              <p className="mt-2 text-[15px] leading-6 text-ink-2">{s.body}</p>
+              <ul className="mt-4 space-y-2 text-[15px] leading-6">{s.points.map((x) => <li key={x} className="flex gap-2"><Check className="mt-1 size-4 shrink-0 text-brand-600" aria-hidden /><span className="min-w-0">{x}</span></li>)}</ul>
             </article>
           ))}
         </div>
       </section>
-      <section className="bg-slate-50 py-12">
+      <section className="bg-slate-50 py-16 sm:py-20">
         <div className="mx-auto max-w-3xl px-4">
-          <h2 className="text-center text-2xl font-bold">자주 묻는 질문</h2>
-          <dl className="mt-6 space-y-3" data-testid="landing-faq">{p.faq.map(([q, a]) => (
-            <div key={q} className="rounded-card border border-line bg-white p-4"><dt className="font-semibold">{q}</dt><dd className="mt-1.5 text-sm text-ink-2">{a}</dd></div>
+          <h2 className="text-[28px] font-bold leading-9 tracking-tight">자주 묻는 질문</h2>
+          <dl className="mt-6 divide-y divide-line rounded-card border border-line bg-white" data-testid="landing-faq">{p.faq.map(([q, a]) => (
+            <div key={q} className="p-5"><dt className="text-[17px] font-semibold">{q}</dt><dd className="mt-2 text-[15px] leading-6 text-ink-2">{a}</dd></div>
           ))}</dl>
         </div>
       </section>
-      <section className="mx-auto max-w-6xl px-4 py-12 text-center">
-        <h2 className="text-2xl font-bold">14일 동안 모든 기능을 써 보세요</h2>
-        <p className="mt-1 text-sm text-ink-2">이메일만으로 회사 공간을 만들고, 직원은 링크 하나로 초대합니다. 체험 뒤 요금은 문의로 안내합니다.</p>
-        <div className="mt-5 flex flex-wrap justify-center gap-2">
-          <Link href="/signup" className="inline-flex min-h-[48px] items-center gap-1.5 rounded-input bg-brand-600 px-6 py-3 font-semibold text-white hover:bg-brand-700" data-track={`start-${p.slug}-bottom`}>14일 무료 체험 신청<ArrowRight className="size-4" /></Link>
-          <Link href="/#contact" className="inline-flex min-h-[48px] items-center rounded-input border border-line px-6 py-3 font-semibold text-ink-2 hover:bg-slate-100">문의하기</Link>
+      <section className="bg-brand-800 text-white">
+        <div className="mx-auto max-w-6xl px-4 py-16 sm:py-20">
+          <h2 className="text-[30px] font-extrabold leading-10 tracking-tight sm:text-[40px] sm:leading-[1.2]">14일 동안 모든 기능을 써 보세요</h2>
+          <p className="mt-3 max-w-xl text-[17px] leading-7 text-brand-100">이메일만으로 회사 공간을 만들고, 직원은 링크 하나로 초대합니다. 체험 뒤 요금은 문의로 안내합니다.</p>
+          <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            <Link href="/signup" className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-input bg-white px-7 py-3 text-base font-semibold text-brand-800 hover:bg-brand-50" data-track={`start-${p.slug}-bottom`}>14일 무료 체험 신청<ArrowRight className="size-4" aria-hidden /></Link>
+            <Link href="/#contact" className="inline-flex min-h-[52px] items-center justify-center rounded-input border border-white/40 px-7 py-3 text-base font-semibold text-white hover:bg-white/10">문의하기</Link>
+          </div>
         </div>
-        <nav aria-label="다른 기능 소개" className="mt-8 flex flex-wrap justify-center gap-2 text-sm" data-testid="landing-others">
-          {others.map((o) => <Link key={o.slug} href={`/landing/${o.slug}`} className="inline-flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-ink-2 hover:border-brand-600 hover:text-brand-700">{o.keyword}<ArrowRight className="size-3.5" /></Link>)}
-          <Link href="/" className="inline-flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-ink-2 hover:border-brand-600 hover:text-brand-700">워크인 전체 소개<ArrowRight className="size-3.5" /></Link>
+      </section>
+      <section className="mx-auto max-w-6xl px-4 py-10">
+        <h2 className="text-sm font-semibold text-ink-2">다른 기능도 보기</h2>
+        <nav aria-label="다른 기능 소개" className="mt-3 flex flex-wrap gap-2 text-sm" data-testid="landing-others">
+          {others.map((o) => <Link key={o.slug} href={`/landing/${o.slug}`} className="inline-flex min-h-[40px] items-center rounded-full border border-line px-4 text-ink-2 hover:border-brand-600 hover:text-brand-700">{o.keyword}</Link>)}
+          <Link href="/" className="inline-flex min-h-[40px] items-center rounded-full border border-line px-4 text-ink-2 hover:border-brand-600 hover:text-brand-700">워크인 전체 소개</Link>
         </nav>
       </section>
       <BizFooter />
