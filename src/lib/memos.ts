@@ -13,6 +13,7 @@ import { verifyTotp } from './totp';
 import { openSecret, sealSecret, vaultReady, VAULT_VER, type MemoSecret } from './memoVault';
 import { tenantOf, type SessionUser } from './types';
 import { zUuid } from './api';
+import { superAdmin } from './superAdmin';
 
 const UNLOCK_MIN = 10;
 type Level = 'view' | 'edit';
@@ -44,12 +45,12 @@ const mine = (sql: Sql, u: SessionUser) => sql`(a.user_id = ${u.id}
     or (a.only_this and (a.org_unit_id in (select mb.org_unit_id from memberships mb where mb.user_id = ${u.id})
       or a.team_id in (select tm.team_id from team_members tm join teams t on t.id = tm.team_id and not t.archived where tm.user_id = ${u.id}))))`;
 /** 이 메모에서 나의 단계(없으면 null) — 만든 사람은 늘 '고치기'.
- *  대표 12/28 "팀단위에서 메모한게 슈퍼관리자 계정에서 보이지 않음": 슈퍼관리자는 부서·팀·조직에 공유된 일반 메모(팀 메모)를 '보기'로 본다.
- *  나만 보는 메모·사람에게만 공유한 메모·주요 메모(아이디·비밀번호)는 그대로 제목만(볼 사람에 넣어야 열림) */
+ *  대표 12/28 "팀단위에서 메모한게 슈퍼관리자 계정에서 보이지 않음": 대표 12/28 "슈퍼관리자 계정은 모든 메모를 다 볼 수 있도록": 슈퍼관리자는 회사의 모든 메모를 '보기'로 본다(주요 메모 포함 — 아이디·비밀번호는 본인 확인 뒤·열 때마다 기록).
+ *  고치기·지우기·볼 사람 바꾸기는 그대로 만든 사람·고치기 권한(볼 사람 바꾸기·되살리기는 슈퍼관리자 별도 기능) */
 const levelOf = (sql: Sql, u: SessionUser) => sql`(case when m.created_by = ${u.id} then 'edit'
     when exists (select 1 from memo_access a where a.memo_id = m.id and a.level = 'edit' and ${mine(sql, u)}) then 'edit'
     when exists (select 1 from memo_access a where a.memo_id = m.id and ${mine(sql, u)}) then 'view'
-    when ${isMemoSuper(u)}::boolean and m.kind = 'note' and exists (select 1 from memo_access a where a.memo_id = m.id and (a.team_id is not null or a.org_unit_id is not null)) then 'view' end)`;
+    when ${isMemoSuper(u)}::boolean then 'view' end)`;
 
 async function loadMemo(u: SessionUser, id: string, need: Level = 'view', opts: { deleted?: boolean } = {}) {
   if (!isUuid(id)) throw notFound();
@@ -458,6 +459,9 @@ export async function memoPurge(sql: Sql = db()) {
 // ---------------- #1135 2단계: 퇴사 처리 연동 ----------------
 /** 퇴사 처리 전에: 그 사람이 볼 수 있던 주요 메모(만든 것·사람 공유·부서 공유) — 인수인계로 만든 사람이 바뀌기 전에 모은다 */
 export async function secretMemosSeenBy(tenant: string, userId: string) {
+  // 대표 12/28: 슈퍼관리자는 모든 메모를 볼 수 있으므로, 슈퍼관리자가 나가면 회사의 모든 주요 메모가 비밀번호 바꾸기 대상
+  const [w] = await db()<{ email: string; platform_admin: boolean; role: string }[]>`select email, platform_admin, role from users where id = ${userId} and tenant = ${tenant}`;
+  const sup = !!w && (superAdmin(w.email, w.platform_admin) || (tenant !== 'default' && w.role === 'owner'));
   return db()<{ id: string; title: string; site_url: string | null; created_by: string }[]>`with recursive lu as (
       select o.id, o.parent_id from org_units o join memberships mb on mb.org_unit_id = o.id where mb.user_id = ${userId} and o.tenant = ${tenant}
       union select p.id, p.parent_id from org_units p join lu c on p.id = c.parent_id
@@ -466,7 +470,7 @@ export async function secretMemosSeenBy(tenant: string, userId: string) {
       union select p.id, p.parent_id from teams p join lt c on p.id = c.parent_id
     ) select m.id, m.title, m.site_url, m.created_by from memos m
     where m.tenant = ${tenant} and m.kind = 'secret' and m.deleted_at is null
-      and (m.created_by = ${userId} or exists (select 1 from memo_access a where a.memo_id = m.id and (a.user_id = ${userId}
+      and (m.created_by = ${userId} or ${sup}::boolean or exists (select 1 from memo_access a where a.memo_id = m.id and (a.user_id = ${userId}
         or (not a.only_this and (a.org_unit_id in (select id from lu) or a.team_id in (select id from lt)))
         -- '이 부서·팀 사람만'(12/28)은 직접 속한 경우만 — 볼 수 없던 메모로 비밀번호 바꾸기 업무를 만들지 않음 · 팀 공유도 포함(Claude 검토 지적)
         or (a.only_this and (a.org_unit_id in (select mb.org_unit_id from memberships mb where mb.user_id = ${userId})

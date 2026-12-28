@@ -22,26 +22,30 @@ test('슈퍼관리자가 아니면 전체 관리·관리 보기·남의 메모 �
   assert.equal((await ctx.managerA.client.req('GET', `/api/memos/${N.a}`)).status, 404);
 });
 
-test('슈퍼관리자 [전체 관리]: 회사 모든 메모가 제목만 보이고 내용·본문 검색·암호값은 없음', async () => {
+test('슈퍼관리자: 대표 12/28 "모든 메모를 다 볼 수 있도록" — 나만 보는 메모·주요 메모까지 보기(암호값은 본인 확인 뒤), 고치기는 못 함', async () => {
   await sql`update users set platform_admin = true where id = ${ctx.ownerId}`;
   assert.equal((await ctx.owner.ok('GET', '/api/memos/status')).superAdmin, true);
   const list = await ctx.owner.ok('GET', '/api/memos?manage=1');
   const row = list.memos.find((m) => m.id === N.a);
   assert.ok(row, '볼 사람이 아니어도 목록에');
-  assert.deepEqual([row.level, row.preview, row.creator_name], [null, null, '이직원']);
+  assert.deepEqual([row.level, row.creator_name], ['view', '이직원']);
   assert.ok(list.memos.some((m) => m.id === N.s));
   const raw = JSON.stringify(list);
-  assert.ok(!raw.includes(BODY) && !raw.includes('acct-1228') && !raw.includes('pw-1228-secret'), '내용·암호값 없음');
-  assert.ok(!raw.includes('site.example.com'), '사이트 주소도 볼 사람만');
-  assert.ok(!(await ctx.owner.ok('GET', `/api/memos?manage=1&q=${encodeURIComponent('site.example')}`)).memos.some((m) => m.id === N.s), '사이트 주소로도 못 찾음');
-  assert.ok(!(await ctx.owner.ok('GET', `/api/memos?manage=1&q=${encodeURIComponent('토끼당근')}`)).memos.some((m) => m.id === N.a), '본문으로는 못 찾음');
+  assert.ok(!raw.includes('acct-1228') && !raw.includes('pw-1228-secret'), '목록에 아이디·비밀번호 없음');
+  assert.ok((await ctx.owner.ok('GET', `/api/memos?manage=1&q=${encodeURIComponent('site.example')}`)).memos.some((m) => m.id === N.s), '사이트 주소로 찾음');
+  assert.ok((await ctx.owner.ok('GET', `/api/memos?manage=1&q=${encodeURIComponent('토끼당근')}`)).memos.some((m) => m.id === N.a), '본문으로 찾음');
   assert.ok((await ctx.owner.ok('GET', `/api/memos?manage=1&q=${encodeURIComponent('직원 개인')}`)).memos.some((m) => m.id === N.a), '제목으로는 찾음');
-  assert.ok(!(await ctx.owner.ok('GET', '/api/memos')).memos.some((m) => m.id === N.a), '평소 목록에는 그대로 안 보임');
-  assert.equal((await ctx.owner.req('GET', `/api/memos/${N.a}`)).status, 404, '내용 보기는 여전히 404');
+  assert.ok((await ctx.owner.ok('GET', '/api/memos')).memos.some((m) => m.id === N.a), '평소 목록에도 보임');
+  const d = await ctx.owner.ok('GET', `/api/memos/${N.a}`);
+  assert.deepEqual([d.memo.level, d.memo.body], ['view', BODY], '나만 보는 메모도 내용까지');
+  assert.equal((await ctx.owner.req('PATCH', `/api/memos/${N.a}`, { title: '바꿈' })).status, 403, '고치기는 못 함');
+  assert.equal((await ctx.owner.req('DELETE', `/api/memos/${N.a}`)).status, 403, '지우기도 못 함');
   const v = await ctx.owner.ok('GET', `/api/memos/${N.s}/admin`);
   assert.deepEqual([v.memo.title, v.memo.kind, v.access.length], ['직원 사이트 계정', 'secret', 0]);
   assert.ok(!JSON.stringify(v).includes('acct-1228') && !JSON.stringify(v).includes('pw-1228-secret'));
-  assert.equal((await ctx.owner.req('POST', `/api/memos/${N.s}/reveal`, { fields: ['password'] })).status, 404, '볼 사람이 아니면 암호값 못 엶');
+  const sd = JSON.stringify(await ctx.owner.ok('GET', `/api/memos/${N.s}`));
+  assert.ok(!sd.includes('acct-1228') && !sd.includes('pw-1228-secret'), '열기 전 상세에도 암호값 없음');
+  assert.equal((await ctx.owner.req('POST', `/api/memos/${N.s}/reveal`, { fields: ['password'] })).status, 403, '암호값은 본인 확인을 해야 열림');
 });
 
 test('슈퍼관리자가 볼 사람을 바꾸면 그 사람이 보게 되고, 기록에 슈퍼관리자로 남음 · 자기 자신도 넣을 수 있음', async () => {

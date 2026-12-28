@@ -14,8 +14,9 @@ const N = {};
 test('일반 메모: 기본은 만든 사람만 — 대표도 직원의 메모를 못 봄(404), 직원도 대표 메모를 못 봄', async () => {
   const a = await ctx.staffA.client.ok('POST', '/api/memos', { kind: 'note', title: '거래처 응대 메모', body: '월요일 오전 통화' });
   const b = await ctx.owner.ok('POST', '/api/memos', { kind: 'note', title: '대표 개인 메모', body: '내용' });
-  assert.equal((await ctx.owner.req('GET', `/api/memos/${a.id}`)).status, 404, '대표도 자동 열람 없음');
-  assert.ok(!(await ctx.owner.ok('GET', '/api/memos')).memos.some((m) => m.id === a.id), '대표 목록에 없음');
+  assert.equal((await ctx.managerA.client.req('GET', `/api/memos/${a.id}`)).status, 404, '같은 지점 매니저도 자동 열람 없음');
+  assert.ok(!(await ctx.managerA.client.ok('GET', '/api/memos')).memos.some((m) => m.id === a.id), '매니저 목록에 없음');
+  assert.equal((await ctx.owner.ok('GET', `/api/memos/${a.id}`)).memo.level, 'view', '대표 12/28: 슈퍼관리자는 모든 메모를 봄(보기만)');
   assert.equal((await ctx.staffA.client.req('GET', `/api/memos/${b.id}`)).status, 404);
   const mine = (await ctx.staffA.client.ok('GET', '/api/memos')).memos.find((m) => m.id === a.id);
   assert.deepEqual([mine.level, mine.share_users, mine.share_units, mine.preview], ['edit', 0, 0, '월요일 오전 통화']);
@@ -35,7 +36,7 @@ test('주요 메모: 아이디·비밀번호는 암호문으로만(DB·목록·�
   const detail = await ctx.managerA.client.ok('GET', `/api/memos/${r.id}`);
   for (const v of [JSON.stringify(list), JSON.stringify(detail)]) assert.ok(!v.includes(PW) && !v.includes('dagym-admin') && !v.includes('첫 학교'), '목록·상세에 값 없음');
   assert.equal((await ctx.staffB.client.req('GET', `/api/memos/${r.id}`)).status, 404, '공유받지 않은 사람');
-  assert.equal((await ctx.owner.req('GET', `/api/memos/${r.id}`)).status, 404, '대표도 공유받지 않으면 404');
+  assert.equal((await ctx.owner.ok('GET', `/api/memos/${r.id}`)).memo.level, 'view', '슈퍼관리자는 주요 메모도 봄(암호값은 본인 확인 뒤)');
   assert.equal((await ctx.managerA.client.req('PATCH', `/api/memos/${r.id}`, { title: '바꿈' })).status, 403, '보기만 받은 사람은 못 고침');
   assert.equal((await ctx.managerA.client.req('DELETE', `/api/memos/${r.id}`)).status, 403);
 });
