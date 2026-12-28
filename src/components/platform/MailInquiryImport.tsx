@@ -37,7 +37,7 @@ export function MailInquiryImport() {
   const canOn = !!data.account?.supported && data.aiReady;
   return (
     <section className="rounded-card border border-line bg-white shadow-card" data-testid="mail-inquiry-import">
-      <h2 className="border-b border-line px-3 py-2 text-sm font-semibold">회사 메일함 문의 자동 가져오기 <span className="text-xs font-normal text-ink-3">메일로 바로 온 문의 → &lsquo;웹사이트 문의&rsquo; 프로젝트에 [다짐 메일 문의] 업무로</span></h2>
+      <h2 className="border-b border-line px-3 py-2 text-sm font-semibold">회사 메일함 문의 자동 가져오기 <span className="text-xs font-normal text-ink-3">메일로 바로 온 문의 → &lsquo;웹사이트 문의&rsquo; 프로젝트에 [메일 문의] 업무로</span></h2>
       <div className="space-y-3 p-3 text-sm">
         {data.account
           ? <p className="text-xs text-ink-2">읽는 메일함: <b className="font-medium text-ink">{data.account.fromEmail}</b> ({data.account.providerLabel}) · 받은편지함을 읽기만 합니다 — 읽음 표시·삭제·이동하지 않습니다{!data.account.supported && <span className="text-red-600"> · 이 메일 종류는 지원하지 않습니다</span>}</p>
