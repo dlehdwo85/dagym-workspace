@@ -34,8 +34,8 @@ const run = () => ctx.owner.ok('POST', '/api/platform/inquiries/mail-import/run'
 
 describe('회사 메일함 문의 자동 가져오기', () => {
   test('다짐 슈퍼관리자만 보이고, 켜기 전에는 아무것도 안 읽는다', async () => {
-    assert.equal((await ctx.staffA.client.get('/api/platform/inquiries/mail-import')).status, 404);
-    assert.equal((await ctx.staffA.client.put('/api/platform/inquiries/mail-import', { enabled: true })).status, 404);
+    assert.equal((await ctx.staffA.client.req('GET', '/api/platform/inquiries/mail-import')).status, 404);
+    assert.equal((await ctx.staffA.client.req('PUT', '/api/platform/inquiries/mail-import', { enabled: true })).status, 404);
     const s = await ctx.owner.ok('GET', '/api/platform/inquiries/mail-import');
     assert.equal(s.enabled, false); assert.equal(s.account.fromEmail, 'dagym-in@naver.test'); assert.equal(s.account.supported, true);
     assert.ok(!JSON.stringify(s).includes('app-pass'), '비밀번호를 내보내지 않는다');

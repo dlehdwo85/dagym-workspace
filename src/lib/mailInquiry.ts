@@ -176,7 +176,7 @@ async function processOne(c: Ctx, raw: Raw): Promise<One> {
   // 같은 메일임이 본문으로 확인될 때만 중복. 단지·회사명만 같으면 다른 문의일 수 있으니 업무를 만들지 않고 '확인 필요'로 남긴다(GPT 3차 P1-5)
   const dup = snippet.length >= 15 ? cands.find((x) => norm(x.message).includes(snippet)) : undefined;
   if (!dup && j.organization && cands.some((x) => norm(x.organization) === norm(j.organization))) {
-    await record(c, raw.uid, { ...base, decision: 'unsure', reason: '직원이 등록한 같은 단지 문의가 있음 — 같은 문의인지 확인', subject: m.subject }); return { ok: 'unsure' };
+    await record(c, raw.uid, { ...base, decision: 'unsure', reason: '직원이 등록한 같은 곳의 문의가 있음 — 같은 문의인지 확인', subject: m.subject }); return { ok: 'unsure' };
   }
   if (dup) { await record(c, raw.uid, { ...base, decision: 'duplicate', reason: '직원이 이미 등록한 문의', subject: m.subject, inquiryId: dup.id, taskId: dup.task_id }); return { ok: 'recorded' }; }
 
