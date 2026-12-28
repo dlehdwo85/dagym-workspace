@@ -460,7 +460,7 @@ function ShareEditor({ value, onChange, onSave, onCancel, withDefault, secret, p
     <div className="space-y-2" data-testid="memo-share-editor">
       <ul className="space-y-1 text-sm">
         {value.map((a, i) => a.teamId && tree.some((x) => x.g.id === a.teamId) ? null : <li key={`${a.userId ?? a.teamId ?? a.unitId}`} className="flex items-center gap-2 rounded-input bg-slate-50 px-2.5 py-1.5" data-testid="memo-share-row">
-          <span className="min-w-0 flex-1 truncate">{a.name ?? '-'}{a.unitId ? <span className="text-xs text-ink-3"> 조직</span> : a.teamId ? <span className="text-xs text-ink-3" data-testid="memo-share-team-gone"> 부서·팀(조직도에 없음 — 빼고 저장하세요)</span> : null}</span>
+          <span className="min-w-0 flex-1 truncate">{a.name ?? '-'}{a.unitId ? <span className="text-xs text-ink-3"> 조직</span> : a.teamId ? <span className="text-xs text-ink-3" {...(ppl.data ? { "data-testid": "memo-share-team-gone" } : {})}> {ppl.data ? "부서·팀(조직도에 없음 — 빼고 저장하세요)" : "부서·팀"}</span> : null}</span>
           {!a.userId && (() => { const g = groupOf(a); return g && !g.sub
             ? <span className="shrink-0 text-xs text-ink-2" data-testid="memo-share-scope-one">{a.name}{g.all !== undefined ? ` · ${g.all}명` : ''}</span>
             : <select value={a.onlyThis ? 'only' : 'all'} onChange={(e) => onChange(value.map((x, j) => j === i ? { ...x, onlyThis: e.target.value === 'only' } : x))} className="max-w-[15rem] rounded-input border border-line bg-white px-2 py-1 text-xs" aria-label={`${a.name} 범위`} data-testid="memo-share-scope">
