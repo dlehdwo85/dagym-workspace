@@ -461,7 +461,8 @@ function ShareEditor({ value, onChange, onSave, onCancel, withDefault, secret, p
   return (
     <div className="space-y-2" data-testid="memo-share-editor">
       <ul className="space-y-1 text-sm">
-        {value.map((a, i) => a.teamId && tree.some((x) => x.g.id === a.teamId) ? null : <li key={`${a.userId ?? a.teamId ?? a.unitId}`} className="flex items-center gap-2 rounded-input bg-slate-50 px-2.5 py-1.5" data-testid="memo-share-row">
+        {value.map((a, i) => a.teamId && tree.some((x) => x.g.id === a.teamId) ? null : <li key={`${a.userId ?? a.teamId ?? a.unitId}`} className={cx('flex flex-wrap items-center gap-2 rounded-input px-2.5 py-1.5', a.unitId ? 'border border-amber-300 bg-amber-50' : 'bg-slate-50')} data-testid="memo-share-row">
+          {a.unitId && <span className="order-last w-full text-xs font-medium text-amber-800" data-testid="memo-share-unit-warn">{(() => { const g = groupOf(a); return `이 조직 직원 ${g?.all !== undefined ? `${g.all}명 ` : ''}모두가 봅니다(체크한 부서·팀과 상관없이). 부서·팀만 보이게 하려면 '빼기'를 누르세요.`; })()}</span>}
           <span className="min-w-0 flex-1 truncate">{a.name ?? '-'}{a.unitId ? <span className="text-xs text-ink-3"> 조직</span> : a.teamId ? <span className="text-xs text-ink-3" {...(ppl.data ? { "data-testid": "memo-share-team-gone" } : {})}> {ppl.data ? "부서·팀(조직도에 없음 — 빼고 저장하세요)" : "부서·팀"}</span> : null}</span>
           {!a.userId && (() => { const g = groupOf(a); return g && !g.sub
             ? <span className="shrink-0 text-xs text-ink-2" data-testid="memo-share-scope-one">{a.name}{g.all !== undefined ? ` · ${g.all}명` : ''}</span>
