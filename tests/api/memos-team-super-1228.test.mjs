@@ -43,8 +43,8 @@ test('목록 거르기: 계정별(만든 사람)·팀별(공유된 부서·팀) 
   const c = ctx.staffA.client;
   const mine = (await c.ok('GET', '/api/memos?owner=me')).memos.map((m) => m.id);
   assert.ok(mine.includes(N.self) && mine.includes(N.team));
-  const byTeam = (await c.ok('GET', `/api/memos?team=${T['영업1팀']}`)).memos.map((m) => m.id);
-  assert.deepEqual(byTeam, [N.team], '그 팀에 공유된 메모만');
+  const byTeam = (await c.ok('GET', `/api/memos?kind=note&team=${T['영업1팀']}`)).memos.map((m) => m.id);
+  assert.deepEqual(byTeam, [N.team], '그 팀에 공유된 일반 메모만');
   assert.equal((await ctx.staffB.client.ok('GET', `/api/memos?owner=${ctx.staffA.id}`)).memos.length, 0, '거르기로 안 보이는 메모가 나오지 않음');
   assert.equal((await c.ok('GET', '/api/memos?owner=not-a-uuid&team=x')).memos.length >= 4, true, '잘못된 값은 무시');
 });
