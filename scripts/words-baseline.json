@@ -119,6 +119,10 @@
   "src/lib/landingPages.ts": {
    "domain": 2
   },
+  "src/lib/mailInquiry.ts": {
+   "brand": 5,
+   "domain": 7
+  },
   "src/lib/mktAuto.ts": {
    "domain": 1
   },
@@ -165,7 +169,7 @@
   },
   "src/lib/sales/collectors/procurement.ts": {
    "domain": 7,
-   "brand": 25
+   "brand": 27
   },
   "src/lib/sales/collectors/prospects.ts": {
    "domain": 7

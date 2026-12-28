@@ -51,7 +51,7 @@ export function PhoneInquiryButton({ className }: { className?: string }) {
             {mail && <Field label="메일 받은 날짜·시각 (있으면)"><input className={inputCls} type="datetime-local" value={f.mailReceivedAt} onChange={(e) => set({ mailReceivedAt: e.target.value })} data-testid="pi-mail-at" /></Field>}
           </div>
           <Field label={mail ? '메일 내용 (본문을 그대로 붙여 넣기)' : '문의 내용'}><textarea className={inputCls} rows={mail ? 8 : 4} required value={f.message} onChange={(e) => set({ message: e.target.value })} data-testid="pi-message" /></Field>
-          <p className="text-xs text-ink-3">{mail ? '회사 메일함(다짐 대표 메일 등)으로 바로 온 문의는 워크인에 자동으로 들어오지 않습니다. ' : ''}등록하면 웹사이트 문의처럼 유형별 담당자에게 업무(1차 연락 ~ 결과 기록 단계)가 만들어집니다. 연락처는 업무 담당·요청자·관리자만 봅니다.</p>
+          <p className="text-xs text-ink-3">{mail ? '회사 메일함으로 바로 온 문의 중 워크인에 자동으로 들어오지 않은 것은 여기서 등록합니다. ' : ''}등록하면 웹사이트 문의처럼 유형별 담당자에게 업무(1차 연락 ~ 결과 기록 단계)가 만들어집니다. 연락처는 업무 담당·요청자·관리자만 봅니다.</p>
           <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setOpen(false)}>취소</Button><Button type="submit" disabled={busy} data-testid="pi-save">등록</Button></div>
         </form>
       </Modal>
