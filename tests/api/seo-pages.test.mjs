@@ -41,8 +41,15 @@ test('검색어별 소개 페이지 5개: 제목에 검색어 · canonical·og:u
     for (const o of SLUGS.filter((x) => x !== s)) assert.ok(r.text.includes(`href="/landing/${o}"`), `${s} → ${o} 링크`);
     const desc = r.text.match(/name="description" content="([^"]+)"/)?.[1] ?? '';
     assert.ok(desc.length > 40 && desc.length <= 95 && desc.includes('14일 무료 체험'), `${s} 설명 길이·체험 문구: ${desc.length}`);
-    assert.ok(!/5명까지|베이직|스탠다드|프로 요금|2,200|4,500|8,500/.test(r.text), `${s}: 요금 숫자·옛 문구 없음(대표 승인 전)`);
+    assert.ok(!/5명까지|베이직|스탠다드|프로 요금|2,200|4,500|8,500/.test(r.text), `${s}: 옛 요금 숫자·옛 문구 없음`);
+    // 대표 12/29 가입 화면 점검: 끝맺음 글 = 실제 가입·요금(이메일 또는 구글·카카오·네이버 · 승인제 24시간 · 공개된 업무 요금 · 영업·마케팅 공간은 상담 뒤) — 사실과 달랐던 옛 글 없음
+    const fin = (r.text.match(/<section[^>]*data-testid="landing-page-final"[\s\S]*?<\/section>/)?.[0] ?? '').replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ');
+    assert.match(fin, /구글·카카오·네이버 계정으로 신청하면 24시간 안에 연락[\s\S]*승인되면[\s\S]*업무 요금제 1~5인 월 22,000원부터\(인원 구간별 정액, 부가세 포함\)[\s\S]*영업·마케팅 공간은 상담 뒤/, `${s} 끝맺음: ${fin.slice(0, 200)}`);
+    assert.ok(!/이메일만으로|요금은 문의|문의로 안내|모든 기능을 (써|무료)/.test(r.text.replace(/<!-- -->/g, '')), `${s}: '이메일만으로'·'요금은 문의'·'모든 기능' 없음`);
   }
+  // 자주 묻는 질문 '요금'(업무관리 페이지): 화면과 구조화 자료(FAQPage) 모두 같은 글 — 업무 요금 사실 + 영업·마케팅은 상담 뒤 견적
+  const tm = (await get('/landing/task-management')).text.replace(/<!-- -->/g, '');
+  assert.ok(tm.split('업무 요금제 1~5인 월 22,000원부터(인원 구간별 정액, 부가세 포함)입니다. 영업·마케팅 공간은 상담 뒤에 열고, 요금은 견적으로 안내합니다.').length >= 3, '요금 답: 화면 + JSON-LD');
   assert.equal((await get('/landing/no-such-page')).status, 404);
 });
 

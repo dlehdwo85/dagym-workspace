@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 export async function landing({ browser, owner, BASE, SHOTS }) {
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, locale: 'ko-KR' });
+  await ctx.addInitScript(() => { try { localStorage.setItem('wos_e2e_funnel', '1'); } catch {} }); // 대표 12/29: 자동화 브라우저는 방문을 보내지 않음 — 이 시험만 표시로 켬
   const p = await ctx.newPage();
   const views = []; p.on('request', (r) => { if (r.url().includes('/api/public/landing-view')) views.push(r.postDataJSON()?.page); }); // 311차 #867 페이지별 방문
   await p.goto(`${BASE}/?utm_source=naver&utm_medium=cpc&utm_campaign=launch`);
@@ -40,6 +41,15 @@ export async function landing({ browser, owner, BASE, SHOTS }) {
   assert.deepEqual(views, ['home'], '홈 방문 1번');
   await p.reload(); await p.getByTestId('landing-title').waitFor(); await p.waitForTimeout(500);
   assert.deepEqual(views, ['home'], '같은 날 다시 와도 1번');
+  // 대표 12/29 가입 화면 점검: 표시 없는 자동화 브라우저(navigator.webdriver)는 방문을 보내지 않음(처음 들어온 페이지 기억은 그대로)
+  if (await p.evaluate(() => navigator.webdriver === true)) {
+    const bc = await browser.newContext({ viewport: { width: 1366, height: 900 }, locale: 'ko-KR' }); const bp = await bc.newPage();
+    const botViews = []; bp.on('request', (r) => { if (r.url().includes('/api/public/landing-view')) botViews.push(r.postDataJSON()?.page); });
+    await bp.goto(`${BASE}/`); await bp.getByTestId('landing-title').waitFor();
+    await bp.waitForFunction(() => JSON.parse(localStorage.getItem('wos_utm') ?? '{}').page === 'home'); await bp.waitForTimeout(500);
+    assert.deepEqual(botViews, [], '자동화 브라우저는 방문을 보내지 않음');
+    await bc.close();
+  }
   // 대표 11/20: [앱 다운로드] = 앱 받기 화면(/app)으로 — 이벤트만 볼 때는 화면이 넘어가지 않게 잡아 둔다
   const fired = await p.evaluate(() => new Promise((r) => { const a = document.querySelector('[data-testid="landing-app"]'); a.addEventListener('click', (e) => e.preventDefault(), { once: true });
     document.addEventListener('wos:landing', (e) => r(e.detail.kind), { once: true }); a.click(); }));

@@ -28,8 +28,8 @@ const SECTIONS = [
     points: ['관심 지역(시·도)·관심 분야 기준', '하루 최대 10건 · 새 공고가 없는 날은 보내지 않음', '취소된 공고·마감 지난 공고는 뺌'] },
   { title: '메일에 담기는 것', body: '공고마다 제목, 발주처, 지역, 마감 일시(남은 날), 원문 링크를 한 줄씩 적습니다. 원문 링크를 누르면 공고 사이트로 바로 갑니다.',
     points: ['제목 · 발주처 · 지역', '마감 일시와 D-day', '원문 바로 가기'] },
-  { title: '팀과 함께 관리하려면', body: '워크인 영업 공간에서는 같은 공고를 담당자·마감일·첨부가 든 업무로 넘기고, 참가자격·현장설명회까지 함께 봅니다. 14일 무료 체험으로 시작할 수 있습니다.',
-    points: ['공고 → 담당·마감·첨부가 든 업무', '참가자격 절 읽기 · 현장설명회 일정', '14일 무료 체험(웹 가입)'] },
+  { title: '팀과 함께 관리하려면', body: '워크인 영업 공간에서는 같은 공고를 담당자·마감일·첨부가 든 업무로 넘기고, 참가자격·현장설명회까지 함께 봅니다. 웹에서 14일 무료 체험을 신청하고, 영업 공간은 상담 뒤에 엽니다.',
+    points: ['공고 → 담당·마감·첨부가 든 업무', '참가자격 절 읽기 · 현장설명회 일정', '14일 무료 체험 신청(웹) · 영업 공간은 상담 뒤'] },
 ];
 const FAQ: [string, string][] = [
   ['비용이 드나요?', '아침 메일은 무료입니다. 회사 가입이나 카드 등록 없이 이메일만으로 받습니다.'],
@@ -84,7 +84,7 @@ export default async function BidAlertsLanding() {
       </section>
       <section className="mx-auto max-w-6xl px-4 py-12 text-center">
         <h2 className="text-2xl font-bold">공고를 팀 업무로 바로 넘기려면</h2>
-        <p className="mt-1 text-sm text-ink-2">워크인 영업 공간은 공고를 담당·마감·첨부가 든 업무로 넘기고, 참가자격과 현장설명회까지 함께 봅니다. 14일 무료 체험, 웹에서 가입합니다.</p>
+        <p className="mt-1 text-sm text-ink-2">워크인 영업 공간은 공고를 담당·마감·첨부가 든 업무로 넘기고, 참가자격과 현장설명회까지 함께 봅니다. 웹에서 14일 무료 체험을 신청하고, 영업 공간은 상담 뒤에 엽니다.</p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Link href="/signup?utm_source=bid_alert&utm_medium=landing&utm_campaign=bid-alerts" className="inline-flex min-h-[48px] items-center gap-1.5 rounded-input bg-brand-600 px-6 py-3 font-semibold text-white hover:bg-brand-700" data-track="start-bid-alerts" data-testid="landing-page-start">14일 무료 체험<ArrowRight className="size-4" /></Link>
           <Link href="/landing/bid-collection" className="inline-flex min-h-[48px] items-center rounded-input border border-line px-6 py-3 font-semibold text-ink-2 hover:bg-slate-100">입찰 정보 자동 수집 소개</Link>
