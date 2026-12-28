@@ -4,6 +4,8 @@
  * 주소(호스트)는 NEXT_PUBLIC_SITE_URL 하나로(canonical·OG·사이트맵·robots 모두). 기본값 www — 서치콘솔 속성·광고 최종 주소가 www.work-in.dev(로컬 10/25 21:00).
  * 도메인 방향(apex → www 301)은 코드가 아니라 Vercel 도메인 설정(10/20 308 루프 롤백).
  */
+import { SHOTS, type Shot } from './landingShots';
+
 export const SITE = (process.env.NEXT_PUBLIC_SITE_URL || 'https://www.work-in.dev').replace(/\/+$/, '');
 /** 사이트맵 lastmod(홈) — 홈 글·기능별 링크를 고치면 날짜를 올린다. 소개 페이지는 각자 updated */
 export const LANDING_UPDATED = '2026-11-01';
@@ -17,7 +19,9 @@ export type LandingPage = {
   description: string;
   h1: string;
   intro: string;
-  image: { src: string; alt: string };
+  image: Shot;
+  /** 휴대폰 폭에서 보여 줄 앱 화면 */
+  phone: Shot;
   sections: LandingSection[];
   faq: [string, string][];
   updated: string;
@@ -30,7 +34,7 @@ export const LANDING_PAGES: LandingPage[] = [
     description: '담당·마감·검토까지 한 줄로 업무를 등록하고 캘린더·주간 보고·출퇴근 기록까지 한 화면에서. 중소기업 업무관리 프로그램 워크인, 14일 무료 체험.',
     h1: '중소기업 업무관리, 한 줄로 등록하고 한 화면에서 끝냅니다',
     intro: '스프레드시트와 메신저에 흩어진 할 일을 워크인 한 곳에 모읍니다. 담당자·마감·검토가 한 줄에 들어가고, 마감이 다가오면 휴대폰으로 알립니다.',
-    image: { src: '/landing/tasks.png', alt: '워크인 업무 화면 — 담당자별 업무 목록과 마감·검토 상태' },
+    image: { ...SHOTS.tasks, alt: '워크인 업무 화면 — 담당자별 업무 목록과 마감·검토 상태' }, phone: SHOTS.phoneTasks,
     sections: [
       { title: '업무 등록·배정', body: '“보고서 초안 금요일까지 #영업”처럼 한 줄로 적으면 담당·마감·태그가 채워집니다. 한 업무를 여러 사람이 함께 맡을 수도 있습니다.',
         points: ['한 줄 추가 · 음성으로 등록(“내일 3시 미팅”)', '담당자 1명 또는 공동 담당 · 우선순위 · 체크리스트 · 댓글 · 첨부', '엑셀·CSV 로 쓰던 업무 목록 가져오기'] },
@@ -52,7 +56,7 @@ export const LANDING_PAGES: LandingPage[] = [
     description: '휴가·지출·출장·구매·경조사 양식과 팀별 다단계 결재선, 반려 사유·문서번호·결재 알림까지. 중소기업 전자결재 프로그램 워크인, 14일 무료 체험.',
     h1: '전자결재, 양식을 고르고 결재선은 자동으로',
     intro: '종이 결재와 카톡 승인을 끝냅니다. 직원이 양식을 채워 올리면 정해진 결재선대로 결재 업무가 만들어지고, 결재자는 휴대폰 알림에서 바로 승인합니다.',
-    image: { src: '/landing/home.png', alt: '워크인 홈 화면 — 결재할 것과 이번 주 업무·일정' },
+    image: { ...SHOTS.approvals, alt: '워크인 결재 화면 — 내가 결재할 휴가·구매 결재' }, phone: SHOTS.phoneApprovals,
     sections: [
       { title: '양식 5종 + 회사 양식', body: '휴가(연차·반차·병가·경조)·지출·출장·구매·경조사 양식이 들어 있고, 칸을 회사에 맞게 바꾸거나 새 양식을 만들 수 있습니다.',
         points: ['기본 양식 5종 · 칸 추가·수정(글·숫자·날짜·선택·파일)', '영수증 사진 첨부 · 임시 저장 · 문서번호', '양식마다 기본 결재선'] },
@@ -74,7 +78,7 @@ export const LANDING_PAGES: LandingPage[] = [
     description: '팀 메신저와 공지, 자료실 문서 공동 편집, 멘션·알림, 말로 등록하는 업무와 AI 비서까지 한 계정으로. 중소기업 협업툴 워크인, 14일 무료 체험.',
     h1: '협업툴 여러 개 대신, 메신저·공지·자료실·업무가 한 계정에',
     intro: '대화는 메신저에, 결정은 공지에, 파일은 자료실에, 할 일은 업무에 — 모두 같은 계정과 권한으로 이어집니다. 대화에서 바로 업무를 만들고, 자료실 파일을 업무에 붙입니다.',
-    image: { src: '/landing/calendar.png', alt: '워크인 캘린더 화면 — 팀의 업무와 일정이 한 달력에' },
+    image: { ...SHOTS.calendar, alt: '워크인 캘린더 화면 — 팀의 업무와 일정이 한 달력에' }, phone: SHOTS.phoneMessages,
     sections: [
       { title: '메신저·공지', body: '1:1·그룹 대화에 답장·전달·투표·일정 공유가 있고, 방마다 알림을 끄거나 멘션만 받을 수 있습니다. 공지는 누가 읽었는지 보입니다.',
         points: ['대화방별 알림(전체·멘션만·끄기) · @멘션 · 사진·파일·긴 글', '공지 쓰기(중요·고정) → 읽음 현황 → 다시 알림', '대화에서 바로 업무·일정 만들기'] },
@@ -98,7 +102,7 @@ export const LANDING_PAGES: LandingPage[] = [
     description: '브랜드 자료로 인스타그램·페이스북 게시물과 블로그 글 초안을 AI가 매주 만들고 대표는 승인만. 마케팅 자동화 워크인, 14일 무료 체험.',
     h1: '마케터가 따로 없다면, 게시물·블로그·광고 초안은 AI가 만들고 대표는 승인만', // 316차 #886: 단정 표현 대신(메타 광고 문구와 맞춤)
     intro: '회사 소개·강점·말투·사진을 브랜드 키트에 한 번 정리하면 AI가 매주 게시물 시안을 만들어 승인함에 올립니다. 승인한 글은 인스타그램·페이스북에 예약 시각에 올라가고, 네이버 블로그 글은 올리기 도우미로 붙여 넣습니다.',
-    image: { src: '/landing/marketing.png', alt: '워크인 마케팅 승인함 화면 — 인스타그램·페이스북 게시물 시안을 보고 승인' },
+    image: { ...SHOTS.marketing, alt: '워크인 마케팅 승인함 화면 — 인스타그램·페이스북 게시물 시안을 보고 승인' }, phone: SHOTS.phoneMarketing,
     sections: [
       { title: '브랜드 키트 → 주간 시안', body: '브랜드마다 소개·강점·말투·쓰지 않을 말·사진을 정리해 두면, AI가 그 기준으로 이번 주 게시물 계획과 시안을 만듭니다. 쓸 사진이 모자라면 직원에게 자료를 요청합니다.',
         points: ['브랜드 키트(소개·강점·말투·쓰지 않을 말·사진)', '주간 게시물 계획 → 카드뉴스·블로그 글 시안', '사진이 모자라면 자료 요청 → 올린 사진으로 다시 그리기'] },
@@ -121,7 +125,7 @@ export const LANDING_PAGES: LandingPage[] = [
     description: '공공·아파트 입찰과 지원사업 공고를 업종별로 매일 아침 모으고, 고른 공고는 담당 업무로. 입찰 정보 자동 수집 워크인, 14일 무료 체험.',
     h1: '입찰·지원사업 공고, 매일 아침 모아서 담당 업무로 넘깁니다',
     intro: '공공 입찰, 아파트 관리 입찰, 정부·지자체 지원사업 공고를 우리 업종 기준으로 모읍니다. 매일 아침 메일로 받고, 할 만한 공고는 마감일·첨부와 함께 담당자 업무로 넘깁니다.',
-    image: { src: '/landing/sales.png', alt: '워크인 영업 공간 화면 — 영업 진행과 다음 연락 일정' },
+    image: { ...SHOTS.sales, alt: '워크인 영업 공간 화면 — 영업 진행과 다음 연락 일정' }, phone: SHOTS.phoneSales,
     sections: [
       { title: '공고 모으기', body: '나라장터 입찰, 공동주택(아파트) 관리 입찰, 청약홈 새 단지, 협력사 모집, K-Startup·기업마당 지원사업 공고를 정해진 시간마다 모읍니다. 업종 규칙과 관심 검색어·제외어로 우리 회사에 맞는 공고만 남깁니다.',
         points: ['공공 입찰 · 아파트 관리 입찰 · 지원사업 공고', '업종 규칙 + 관심 검색어·제외어', '취소된 공고는 목록·메일에서 빠짐'] },
