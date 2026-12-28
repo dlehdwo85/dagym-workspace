@@ -92,6 +92,11 @@ describe('359차 승인제 가입', () => {
     assert.match(vm.html, /icon-192\.png/, '로고'); assert.match(vm.html, /체험 신청을 받았습니다/);
     await boss.ok('POST', '/api/auth/verify', { token: verifyToken('boss@approval.test') });
     assert.equal((await sql`select count(*)::int n from notifications where type = 'signup_request'`)[0].n, 1, '메일 확인 뒤 다시 알리지 않음');
+    // 대표 12/29: 워크인 가입 문의 → 우리 회사 대표 업무로 한 번만
+    const lt = await sql`select t.title, t.assignee_id, t.space, t.priority, t.due_time::text as tm, o.tenant from tasks t join org_units o on o.id = t.org_unit_id where '워크인가입' = any(t.tags)`;
+    assert.equal(lt.length, 1, '가입 문의 업무 한 건(다시 알리지 않으면 다시 만들지 않음)');
+    assert.equal(lt[0].assignee_id, ctx.ownerId); assert.equal(lt[0].tenant, 'default'); assert.equal(lt[0].space, 'sales'); assert.equal(lt[0].priority, 'high');
+    assert.match(lt[0].title, /^\[워크인 가입 문의\] 승인상사 — 연락·승인$/); assert.match(lt[0].tm, /^18:00/);
     assert.equal(mailTo('boss@approval.test', /승인/).length, 0, '신청자에게는 아직 승인 메일 없음');
     // 같은 회사 다시 알리지 않음(로그인 다시 해도)
     await boss.ok('POST', '/api/auth/login', { email: 'boss@approval.test', password: 'signup-pass-1234' });

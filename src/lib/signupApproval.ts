@@ -49,10 +49,18 @@ export async function notifyNewSignup(tenant: string, sql: Sql = db()) {
     where id = ${tenant} and signup_status = 'pending' and signup_notified_at is null returning id, name, signup_info, owner_user_id`;
   if (!t) return 0;
   const [ow] = t.owner_user_id ? await sql<{ signup_pending: boolean }[]>`select signup_pending from users where id = ${t.owner_user_id}` : [];
+  const i = t.signup_info;
+  // 대표 12/29 '워크인 가입 문의 들어오면 제 업무에 배정': 알림 받을 사람과 상관없이 한 번(signup_notified_at 으로 한 번만) · 실패해도 알림·메일은 그대로
+  // 제목에는 회사 이름만(개인 가입 = '개인 가입') — 제목은 대표의 외부 캘린더 구독으로도 나가므로 사람 이름을 넣지 않음, 연락처는 업무 본문에만
+  try {
+    await (await import('./workinLeadTask')).workinLeadTask(sql, { title: `[워크인 가입 문의] ${i?.company?.trim() || '개인 가입'} — 연락·승인`, description: [
+      `회사: ${i?.company ?? t.name}`, `신청한 사람: ${i?.name ?? '-'} (${i?.email ?? '-'})`, `연락처: ${i?.contact ?? '없음'}`,
+      `인원: ${i?.size ?? '-'} · 업종: ${[i?.industry, ...(i?.industries ?? [])].filter(Boolean).join(', ') || '-'}`, `가입 경로: ${i?.via ?? 'email'}`,
+      '신청자에게 24시간 안에 연락드린다고 안내했습니다. 플랫폼 운영 › 회사 › 가입 신청에서 [승인]·[거절].'].join('\n') });
+  } catch (e) { console.warn('[signup] 업무 만들기 실패', e); }
   const { platformAdminIds } = await import('./superAdmin');
   const ids = await platformAdminIds(sql);
   if (!ids.length) return 0;
-  const i = t.signup_info;
   const line = [i?.company ?? t.name, i?.name, i?.size ? `${i.size}명` : null, i?.industry, i?.via && i.via !== 'email' ? `${i.via} 가입` : null].filter(Boolean).join(' · ');
   const { notify } = await import('./notifications');
   await notify(sql, { userIds: ids, type: 'signup_request', title: `새 체험 신청: ${line}`, body: '24시간 안에 연락드린다고 안내했습니다 — 플랫폼 운영 › 회사에서 [승인]·[거절]', link: '/platform?tab=company#signup-requests', actorId: null, dedupeKey: `signup:${t.id}` });
