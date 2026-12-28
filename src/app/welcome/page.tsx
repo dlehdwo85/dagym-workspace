@@ -85,7 +85,7 @@ export default async function Welcome() {
       <section className="bg-brand-800 text-white" data-testid="landing-hero">
         <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-12 sm:py-16 lg:grid-cols-12 lg:gap-8 lg:py-20">
           <div className="lg:col-span-5">
-            <h1 className="text-[34px] font-extrabold leading-[1.18] tracking-[-0.03em] sm:text-5xl sm:leading-[1.15] lg:text-[40px] xl:text-[46px]" data-testid="landing-title"><span className="whitespace-nowrap">업무도, 영업도, 마케팅도</span> <span className="whitespace-nowrap">한 화면에서</span></h1>
+            <h1 className="text-[length:clamp(26px,8.9vw,34px)] font-extrabold leading-[1.18] tracking-[-0.03em] sm:text-5xl sm:leading-[1.15] lg:text-[40px] xl:text-[46px]" data-testid="landing-title"><span className="whitespace-nowrap">업무도, 영업도, 마케팅도</span> <span className="whitespace-nowrap">한 화면에서</span></h1>
             <p className="mt-5 max-w-xl text-[17px] leading-7 text-brand-100 [text-wrap:pretty]">직원은 업무와 일정을, 영업팀은 리드와 입찰을, 마케팅은 시안 승인과 광고를 한 계정에서 봅니다. 회사에 필요한 공간만 켜서 씁니다.</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               <Link href="/signup" className={BTN_ON_DARK} data-testid="landing-start" data-track="start">14일 무료 체험 신청<ArrowRight className="size-4" aria-hidden /></Link>
