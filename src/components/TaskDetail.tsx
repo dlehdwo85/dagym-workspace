@@ -249,6 +249,16 @@ export function TaskDetail({ id, onClose, inPanel, notice }: { id: string; onClo
     try { await api(`/api/tasks/${id}/extend/${t.ext_pending.id}`, { body }); toast.ok(ok); reload(); broadcastRefresh(); }
     catch (e: any) { toast.error(e.message); reload(); }
   }
+  // 대표 12/29 '1일 지남을 오늘 날짜로 마감 지으려 했는데 불가함': 지난 마감인데 시각만 바꾸면 날짜는 그대로라 계속 '지남' — 바로 알리고 [오늘로 바꾸기]
+  //   (담당자가 뒤로 미루는 경우·대표가 남의 업무를 바꾸는 경우는 마감 칸과 같은 규칙으로 [마감 연장] 창)
+  function lateTimeHint() {
+    const today = todayStr();
+    if (!t.due_date || t.due_date >= today || t.status === 'done') return;
+    toast.info(`마감일은 ${md(t.due_date)} 그대로입니다(지남)`, { label: '오늘로 바꾸기', run: () => {
+      if (extRole === 'request' || dueViaDialog) { setExt(today); return; }
+      api(`/api/tasks/${id}`, { method: 'PATCH', body: { dueDate: today } }).then(() => { toast.ok('마감을 오늘로 바꿨습니다'); reload(); broadcastRefresh(); }).catch((e: any) => toast.error(e.message));
+    } });
+  }
   async function patch(body: Record<string, unknown>, okMsg?: string | ((r: any) => string)): Promise<boolean> {
     // 197차(#460): 리드 업무를 완료하면 먼저 '다음 연락일 또는 종결'을 묻는다([취소] = 완료하지 않음)
     if (body.status === 'done' && t.status !== 'done' && t.lead_id && !body.leadFollowUp) {
@@ -845,7 +855,7 @@ export function TaskDetail({ id, onClose, inPanel, notice }: { id: string; onClo
                 <DuePicker value={t.due_date} status={t.status} label="마감일" emptyText="마감일 없음" onExtend={extRole ? () => setExt(null) : undefined} extendLabel="마감 연장"
                   onChange={(v) => ((extRole === 'request' && t.due_date && (!v || v > t.due_date)) || (dueViaDialog && t.due_date && v && v !== t.due_date) ? setExt(v) : patch({ dueDate: v, ...(v ? {} : { dueTime: null }) }))} />
                 {t.due_date && (
-                  <TimePick className="h-8 rounded-input border border-line bg-white px-1.5 text-sm text-ink-2 hover:border-slate-300" value={t.due_time?.slice(0, 5) ?? ''} onChange={(v) => patch({ dueTime: v })} ariaLabel="마감 시각" emptyLabel="시각 없음" />
+                  <TimePick className="h-8 rounded-input border border-line bg-white px-1.5 text-sm text-ink-2 hover:border-slate-300" value={t.due_time?.slice(0, 5) ?? ''} onChange={async (v) => { if (await patch({ dueTime: v })) lateTimeHint(); }} ariaLabel="마감 시각" emptyLabel="시각 없음" />
                 )}
                 {data.risk?.risk && <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700"><AlertTriangle className="size-3.5" />마감 위험</span>}
               </span>

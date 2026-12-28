@@ -955,12 +955,19 @@ function DueEdit({ t, onPatch }: { t: Task; onPatch: (t: Task, b: any) => void }
     if (viaExt && (ex === 'boss' || k(v) > k(cur))) { setExtT(v); setExt(t.due_date); return true; }
     onPatch(t, { dueTime: v }); return false;
   };
+  // 대표 12/29: 지난 마감(또는 마감 없음) 칩에서 시각을 고르면 날짜 칸에 보이는 날짜도 함께 — 날짜·시각을 한 번에(같은 규칙: 담당자가 뒤로 미루면·대표가 남의 업무를 바꾸면 [마감 연장] 창)
+  const changeBoth = (d: string, v: string | null): boolean => {
+    const cur = t.due_time?.slice(0, 5) ?? null; const k = (x: string | null) => x ?? '24:00';
+    if (d === t.due_date && (v ?? null) === cur) return false;
+    if (viaExt && t.due_date && (ex === 'boss' || `${d} ${k(v)}` > `${t.due_date} ${k(cur)}`)) { setExtT(v); setExt(d); return true; }
+    onPatch(t, { dueDate: d, dueTime: v }); return false;
+  };
   // 로컬 검수 10/17(390폭): 마감 칩이 92px 보다 넓으면(시간 포함 등) 왼쪽으로 넘쳐 둘째 줄 칩을 덮음 → 휴대폰은 칩 폭 그대로·줄 흐름 안에서
   return (
     // 308차 #866: 마감 칸은 고정 폭·왼쪽 맞춤(칩 길이가 달라도 줄마다 왼쪽 끝이 세로로 맞게)
     <span className="inline-flex w-[136px] shrink-0 justify-start max-lg:w-auto" data-testid="due-cell">
       {/* 378차(대표 11/06 '업무 D-day 옆에는 시간'): 목록 마감 칩에도 시각(11/9 18:00 D-3) */}
-      <DuePicker value={t.due_date} time={t.due_time} status={t.status} onChange={change} onTime={changeTime} label={`${t.title} 마감일`} onExtend={ex ? () => { setExtT(undefined); setExt(null); } : undefined} extendLabel="마감 연장" />
+      <DuePicker value={t.due_date} time={t.due_time} status={t.status} onChange={change} onTime={changeTime} onDateTime={changeBoth} label={`${t.title} 마감일`} onExtend={ex ? () => { setExtT(undefined); setExt(null); } : undefined} extendLabel="마감 연장" />
       {ex && <ExtendDialog task={t} boss={ex === 'boss'} open={ext !== false} initial={ext || null} initialTime={extT} onClose={() => { setExt(false); setExtT(undefined); }} />}
     </span>
   );
