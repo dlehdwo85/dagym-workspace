@@ -4,6 +4,9 @@ import { useApi } from './client';
 type Row = { source?: string; week?: string; signups: number; invited: number; active: number; maturing: number };
 const rate = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '-');
 type PageRow = { page: string; label: string; visits: number; signups: number; sales: number; marketing: number };
+/** 대표 12/29 가입 화면 점검: 이날부터 서버가 로봇·배포 점검을 빼고 셈. 집계 창(최근 30일)에 그 전 날짜가 남아 있는 동안만 안내 줄을 보인다 */
+const BOT_CUT = '2026-12-29';
+const mixedWindow = () => Date.now() < new Date(`${BOT_CUT}T00:00:00+09:00`).getTime() + 31 * 86400_000;
 
 /** 마케팅 주간 퍼널 — 가입 회사 → 팀 초대 완료(2명+) → 실사용, UTM 출처별 */
 export function PlatformFunnel() {
@@ -24,8 +27,11 @@ export function PlatformFunnel() {
           {data.steps.map((st) => (
             <span key={st.step} className="rounded-input border border-line px-2 py-1"><b className="font-medium">{st.label}</b> {st.n}{st.fromPrev !== null && <span className={st.fromPrev < 50 ? 'ml-1 text-red-600' : 'ml-1 text-ink-3'}>({st.fromPrev}%)</span>}</span>
           ))}
-          <span className="self-center text-[12px] text-ink-3">최근 30일 · 괄호 = 앞 단계 대비 남은 비율</span>
+          <span className="self-center text-[12px] text-ink-3">최근 30일 · ①② 화면 = 브라우저당 처음 1번(사람 수 아님) · 그 뒤 = 회사당 1번 · 괄호 = 앞 단계 대비 남은 비율</span>
         </div>
+      )}
+      {(data.steps || data.byPage) && mixedWindow() && (
+        <p className="mt-1 text-[12px] text-ink-3" data-testid="funnel-bot-note">방문·가입 화면(①②) 숫자는 12/29부터 로봇·배포 점검을 빼고 셉니다. 그 전 숫자에는 섞여 있습니다.</p>
       )}
       {/* #949(대표 승인 11/04): 광고 유입 무료 미끼 — 입찰 공고 아침 메일 구독·열람·체험 전환(utm_source = bid_alert) */}
       {data.bidAlerts && (
@@ -34,7 +40,7 @@ export function PlatformFunnel() {
       {/* 311차 #867(대표 11/01 '페이지별 홍보 목표'): 소개 페이지별 방문 → 체험 가입 → 영업·마케팅 공간 선택(최근 30일) */}
       {data.byPage && (
         <div className="mt-3 overflow-x-auto" data-testid="funnel-pages">
-          <p className="text-xs font-semibold">소개 페이지별 <span className="font-normal text-ink-3">최근 {data.byPage.days}일 · 방문 = 같은 브라우저 하루 1번 · 가입 = 그 페이지로 처음 들어와 가입한 회사</span></p>
+          <p className="text-xs font-semibold">소개 페이지별 <span className="font-normal text-ink-3">최근 {data.byPage.days}일 · 방문 = 브라우저·페이지·하루 1번씩 센 합계(사람 수 아님) · 가입 = 그 페이지로 처음 들어와 가입한 회사</span></p>
           <table className="mt-1 w-full min-w-[520px] text-xs">
             <thead className="text-ink-3"><tr><th className="px-2 py-1 text-left font-medium">페이지</th><th className="px-2 py-1 text-right font-medium">방문</th><th className="px-2 py-1 text-right font-medium">체험 가입</th><th className="px-2 py-1 text-right font-medium">영업 선택</th><th className="px-2 py-1 text-right font-medium">마케팅 선택</th></tr></thead>
             <tbody>

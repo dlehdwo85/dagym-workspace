@@ -30,6 +30,8 @@ export const signupInput = z.object({
   /** 봇 방지: 사람에게 안 보이는 칸(채워져 있으면 봇) · 화면을 연 시각(너무 빨리 제출하면 봇) */
   website: z.string().max(200).optional(),
   openedAt: z.number().optional(),
+  /** 대표 12/29 가입 화면 점검: 화면을 연 뒤 걸린 시간(밀리초) — 브라우저가 자기 시계끼리 뺀 값. 기기 시계가 서버보다 빠르면 openedAt 판정이 진짜 신청을 버렸다 */
+  elapsedMs: z.number().optional(),
   /** #1176: 회사 메일 도메인 합류 안내를 본 뒤에도 '새 회사로 가입'을 고름 */
   newCompany: z.boolean().optional(),
   /** 유입 경로(첫 방문 UTM) — 마케팅 퍼널 집계용, 개인정보 아님 */
@@ -120,7 +122,9 @@ export async function signup(i: z.infer<typeof signupInput>, ip: string | null) 
   if (!mailConfigured() && !mailDevMode()) throw new HttpError(503, 'mail_not_configured', '지금은 가입을 받을 수 없습니다(메일 발송 준비 중). 잠시 후 다시 시도해 주세요.');
   const sql = db();
   // 봇: 조용히 성공처럼 응답(아무것도 만들지 않음)
-  if (i.website || (i.openedAt && Date.now() - i.openedAt < 2500)) { await attempt(sql, ip, i.email, false, 'bot'); return { ok: true, message: genericMsg() }; }
+  // 대표 12/29 가입 화면 점검: 걸린 시간(elapsedMs)이 오면 그것으로만 판정 — 없으면(예전 화면이 남아 있는 브라우저) 예전처럼 서버 시각 − openedAt
+  const tooFast = typeof i.elapsedMs === 'number' ? i.elapsedMs < 2500 : !!i.openedAt && Date.now() - i.openedAt < 2500;
+  if (i.website || tooFast) { await attempt(sql, ip, i.email, false, 'bot'); return { ok: true, message: genericMsg() }; }
   // #1176: 회사 초대 링크 합류 신청(reason 'join')은 따로 셈 — 같은 사무실에서 여럿이 신청해도 새 회사 가입 제한에 섞이지 않게
   const [{ h }] = await sql<{ h: number }[]>`select count(*)::int h from signup_attempts where ip is not distinct from ${ip} and created_at > now() - interval '1 hour' and reason is distinct from 'join'`;
   const [{ d }] = await sql<{ d: number }[]>`select count(*)::int d from signup_attempts where ip is not distinct from ${ip} and ok and created_at > now() - interval '1 day' and reason is distinct from 'join'`;

@@ -56,6 +56,33 @@ export function funnelTokenOk(header: string | null) {
   return d === 0;
 }
 
+// ---------------- 로봇·배포 점검은 세지 않음 (대표 12/29 가입 화면 점검) ----------------
+// 운영 30일 기록: 소개 화면 방문 855건 중 646건이 배포 개별 주소를 여는 자동 점검, 99건이 검색·AI 수집 로봇이었다
+// → 사람 방문과 섞이지 않게 방문(landing-view)·가입 화면 단계(signup-step) 두 길이 같은 판별을 쓴다. 위장한 자동화는 못 잡는다.
+/** 로봇·수집기·자동화 낱말. 'Yeti'·'Daum/' 은 낱말로만 — 다음 앱(DaumApps/) 같은 사람 브라우저는 그대로 셈 */
+const BOT_UA = /bot|crawl|spider|slurp|scrap|\byeti\b|\bdaum\/|daumoa|headless|phantomjs|puppeteer|playwright|selenium|lighthouse|page ?speed|gtmetrix|pingdom|facebookexternalhit|meta-external|chatgpt-user|oai-search|claude-user|claude-web|anthropic-ai|perplexity-user|vercel-|preview|google-inspectiontool|googleother|mediapartners|apis-google|feedfetcher|ia_archiver/i;
+/** 접속 프로그램 표시(User-Agent)가 사람 브라우저로 보이지 않으면 true — 비어 있거나, 브라우저 꼴(Mozilla/…)이 아니거나(curl·스크립트), 로봇 낱말이 있을 때 */
+export function botUserAgent(ua: string | null | undefined) {
+  const s = (ua ?? '').trim();
+  if (!s || !/^(Mozilla|Opera)\/\d/i.test(s)) return true;
+  return BOT_UA.test(s.replace(/cubot/gi, '')); // 'CUBOT' 은 휴대폰 상표 — bot 으로 잡지 않게
+}
+const hostOfUrl = (u: string | null | undefined) => { try { return u ? new URL(u).hostname.toLowerCase() : ''; } catch { return ''; } };
+/**
+ * 배포마다 생기는 개별 주소 꼴(이름-임의글자-계정.vercel.app) — 계정 이름을 박지 않고 꼴로 본다: 끝이 .vercel.app 이고 앞 이름에 하이픈이 2개 이상.
+ * 운영 주소·기본 별칭(이름.vercel.app, 하이픈 1개 이하)·localhost·시험 서버는 해당 없음. 운영 주소로 정해 둔 곳(APP_URL·NEXT_PUBLIC_SITE_URL)이면 꼴이 같아도 셈
+ */
+export function deployOnlyHost(host: string | null | undefined) {
+  const h = (host ?? '').split(',')[0].trim().toLowerCase().replace(/:\d+$/, '');
+  if (!/^[^.]*-[^.]*-[^.]*\.vercel\.app$/.test(h)) return false;
+  return ![process.env.APP_URL, process.env.NEXT_PUBLIC_SITE_URL].some((u) => hostOfUrl(u) === h);
+}
+/** 방문·가입 화면 단계를 세지 않을 요청 — 로봇 표시이거나, 들어온 주소(Host·Origin·Referer)가 배포 개별 주소. 머리말은 handler 가 넘겨주는 req.headers 그대로 */
+export function funnelSkip(h: { get(name: string): string | null }) {
+  if (botUserAgent(h.get('user-agent'))) return true;
+  return [h.get('x-forwarded-host'), h.get('host'), hostOfUrl(h.get('origin')), hostOfUrl(h.get('referer'))].some(deployOnlyHost);
+}
+
 // ---------------- V32 3 가입 단계별 이탈 ----------------
 export const SIGNUP_STEPS = [['account_view', '① 계정 화면'], ['company_view', '② 회사 화면'], ['submitted', '가입 신청'], ['verified', '이메일 확인·회사 생성'], ['channels_done', '③ 연락 채널'], ['invite_done', '④ 동료 초대']] as const;
 export type SignupStep = typeof SIGNUP_STEPS[number][0];

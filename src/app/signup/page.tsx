@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Building2, CheckCircle2, Loader2, MailCheck, User } from 'lucide-react';
 import { AuthCard, PasswordInput } from '@/components/AuthCard';
@@ -18,6 +18,8 @@ import { EmailTypoHint } from '@/components/EmailTypoHint';
 export default function SignupPage() {
   const inApp = useInApp(); // 298차 #861: 안드로이드 앱 안 가입(무료 체험)은 그대로, 카드·요금제 문구만 없음
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [loadFail, setLoadFail] = useState(false); // 가입 열림 조회 실패(닫힘과 다름)
+  const [retrying, setRetrying] = useState(false);
   const [mode, setMode] = useState<'personal' | 'team'>('personal');
   const [f, setF] = useState({ name: '', email: '', password: '', company: '', size: '', industry: '', industries: [] as string[], website: '' });
   const [social, setSocial] = useState(0);
@@ -33,9 +35,14 @@ export default function SignupPage() {
   const [done, setDone] = useState<{ message: string; devLink?: string } | null>(null);
   const [step, setStep] = useState<1 | 2>(1);
   const opened = useRef(Date.now());
+  // 대표 12/29 가입 화면 점검: 로봇 판정용 '걸린 시간'은 이 기기 시계끼리만 뺀다 — 기기 시계가 서버보다 빠르면 진짜 신청이 조용히 버려졌다
+  const openedTick = useRef(typeof performance !== 'undefined' ? performance.now() : null);
   useEffect(() => { captureUtm(); }, []);
   useEffect(() => { if (enabled) signupStep(step === 1 ? 'account_view' : 'company_view'); }, [step, enabled]);
-  useEffect(() => { api('/api/auth/signup').then((r) => { setConversionTags(r.tags); setEnabled(!!r.enabled); setApproval(r.approval !== false); setAiStt(!!r.aiStt); }).catch(() => setEnabled(false)); }, []);
+  // 대표 12/29 가입 화면 점검: 조회 실패를 '가입 닫힘'으로 안내하던 것을 나눔 — 실패면 연결 안내 + [다시 시도]
+  const loadOpen = useCallback(() => api('/api/auth/signup').then((r) => { setConversionTags(r.tags); setEnabled(!!r.enabled); setApproval(r.approval !== false); setAiStt(!!r.aiStt); setLoadFail(false); }).catch(() => setLoadFail(true)), []);
+  useEffect(() => { void loadOpen(); }, [loadOpen]);
+  function retryOpen() { setRetrying(true); void loadOpen().finally(() => setRetrying(false)); }
   const all = agree.terms && agree.age14 && agree.privacy && agree.ai && agree.marketing;
 
   function toCompany(e: React.FormEvent) {
@@ -58,12 +65,19 @@ export default function SignupPage() {
     setBusy(true);
     try {
       setAdsConsent(ads);
-      const r = await api('/api/auth/signup', { body: { ...f, company: mode === 'team' ? f.company : undefined, size: mode === 'team' && f.size ? f.size : undefined, industry: mode === 'team' && f.industry ? f.industry : undefined, industries: mode === 'team' ? f.industries : undefined, mode, agree: { ...agree, ads }, phone: agree.alimtalk ? phone.trim() : undefined, contact: contact.trim() || undefined, openedAt: opened.current, utm: readUtm(), ...(newCompany ? { newCompany: true } : {}) } });
+      const r = await api('/api/auth/signup', { body: { ...f, company: mode === 'team' ? f.company : undefined, size: mode === 'team' && f.size ? f.size : undefined, industry: mode === 'team' && f.industry ? f.industry : undefined, industries: mode === 'team' ? f.industries : undefined, mode, agree: { ...agree, ads }, phone: agree.alimtalk ? phone.trim() : undefined, contact: contact.trim() || undefined, openedAt: opened.current, elapsedMs: openedTick.current === null ? undefined : Math.round(performance.now() - openedTick.current), utm: readUtm(), ...(newCompany ? { newCompany: true } : {}) } });
       await fireSignupConversion().catch(() => {}); // #449 회사가 만들어진 이 순간(광고를 누른 그 브라우저) — 확인 메일을 다른 기기에서 열어도 전환이 빠지지 않게
       setDone(r);
     } catch (e) { if (e instanceof ApiError && e.code === 'domain_join') { setDomainJoin(e.detail?.company ?? '회사'); return; } setErr(e instanceof ApiError ? e.message : '서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.'); } finally { setBusy(false); }
   }
 
+  if (loadFail && enabled === null) return (
+    <AuthCard title="가입 화면을 불러오지 못했습니다" sub="잠시 후 다시 시도해 주세요">
+      <p className="text-sm text-ink-2" role="alert" data-testid="signup-load-fail">[다시 시도]를 눌러도 계속 안 되면 인터넷 연결을 확인해 주세요.</p>
+      <Button type="button" className="mt-4 h-11 w-full text-[15px]" disabled={retrying} onClick={retryOpen} data-testid="signup-retry">{retrying ? <><Loader2 className="animate-spin" />다시 확인하는 중…</> : '다시 시도'}</Button>
+      <Link href="/login" className="mt-4 inline-block text-sm font-semibold text-brand-700 underline">로그인으로</Link>
+    </AuthCard>
+  );
   if (enabled === false) return (
     <AuthCard title="가입 준비 중" sub="공개 가입은 곧 열립니다">
       <p className="text-sm text-ink-2">지금은 초대받은 계정만 쓸 수 있습니다.</p>
@@ -81,13 +95,14 @@ export default function SignupPage() {
       {!inApp && <p className="mt-2 text-xs text-ink-3" data-testid="signup-done-app">기다리는 동안 <a href={APP_GET_PATH} className="font-semibold text-brand-700 underline">휴대폰 앱 받기</a> — 알림을 앱으로 받습니다.</p>}
     </AuthCard>
   );
+  const after = mode === 'team' ? '연락 채널 연결과 동료 초대는' : '연락 채널 연결은'; // 대표 12/29: 번호(③·④) 없이 — 개인 공간은 첫 로그인 안내에 동료 초대가 없음
   const box = (k: keyof typeof agree, label: React.ReactNode, req: boolean) => (
-    <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={agree[k]} onChange={(e) => setAgree({ ...agree, [k]: e.target.checked })} aria-label={typeof label === 'string' ? label : k} data-testid={`agree-${k}`} />
+    <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 shrink-0" checked={agree[k]} onChange={(e) => setAgree({ ...agree, [k]: e.target.checked })} aria-label={typeof label === 'string' ? label : k} data-testid={`agree-${k}`} />
       <span><span className={cx('mr-1 text-xs font-semibold', req ? 'text-red-600' : 'text-ink-3')}>{req ? '[필수]' : '[선택]'}</span>{label}</span></label>
   );
   return (
     <AuthCard title={step === 1 ? (approval ? '14일 무료 체험 신청' : '14일 무료 체험') : '회사 정보'} sub={step === 1 ? (approval ? '신청을 확인한 뒤 24시간 안에 연락드립니다 · 승인되면 그때부터 14일 체험' : inApp ? '비즈니스 기능 전부 · 회사 계정을 만들고 동료를 초대하세요' : '카드 등록 없이 비즈니스 기능 전부 · 끝나면 요금제를 고르세요') : '혼자 쓰면 개인, 동료와 함께면 팀으로 신청하세요'}>
-      <SignupSteps at={step} />
+      <SignupSteps at={step} apply />
       {step === 1 ? (
       <form onSubmit={toCompany} className="space-y-4" data-testid="signup-step-account">
         {/* V29: 소셜로 시작하면 그 이메일이 계정·업무 이메일이 되고 확인 메일 없이 바로 회사 만들기로 */}
@@ -99,8 +114,9 @@ export default function SignupPage() {
         <Field label="비밀번호 (8자 이상)"><PasswordInput value={f.password} onChange={(v) => setF({ ...f, password: v })} autoComplete="new-password" minLength={8} /></Field>
         {/* 봇 방지: 사람에게는 안 보이는 칸 */}
         <div aria-hidden className="absolute -left-[9999px] h-0 overflow-hidden"><label>웹사이트<input tabIndex={-1} autoComplete="off" value={f.website} onChange={(e) => setF({ ...f, website: e.target.value })} name="website" /></label></div>
-        <div className="space-y-2 rounded-card border border-line p-3">
-          <label className="flex items-center gap-2 border-b border-line pb-2 text-sm font-semibold"><input type="checkbox" checked={all} onChange={(e) => setAgree({ ...agree, terms: e.target.checked, age14: e.target.checked, privacy: e.target.checked, ai: e.target.checked, marketing: e.target.checked })} aria-label="전체 동의" />전체 동의</label>
+        {/* 대표 12/29 가입 화면 점검: 글이 두 줄로 넘어가는 줄(AI 동의·알림톡)은 체크 칸이 눌려 작아 보였다 → 모든 체크 칸이 줄지 않게(AI 줄은 따로 만든 부품이라 여기서 함께 잡음) */}
+        <div className="space-y-2 rounded-card border border-line p-3 [&_input[type=checkbox]]:shrink-0">
+          <label className="flex items-center gap-2 border-b border-line pb-2 text-sm font-semibold"><input type="checkbox" className="shrink-0" checked={all} onChange={(e) => setAgree({ ...agree, terms: e.target.checked, age14: e.target.checked, privacy: e.target.checked, ai: e.target.checked, marketing: e.target.checked })} aria-label="전체 동의" />전체 동의</label>
           {box('terms', <><Link href="/terms" target="_blank" className="underline">이용약관</Link> 동의</>, true)}
           {box('privacy', <><Link href="/privacy" target="_blank" className="underline">개인정보 수집·이용</Link> 동의</>, true)}
           {box('age14', '만 14세 이상입니다', true)}
@@ -108,7 +124,7 @@ export default function SignupPage() {
           {box('marketing', '새 기능·혜택 소식 받기', false)}
           {box('alimtalk', '결제·가입 안내를 카카오 알림톡으로 받기(관리자, 광고 없음)', false)}
           {agree.alimtalk && <input className={inputCls + ' h-10'} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" maxLength={20} placeholder="휴대폰 번호 (예: 010-1234-5678)" aria-label="알림톡 받을 휴대폰" data-testid="signup-alimtalk-phone" />}
-          {conversionTagsConfigured() && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={ads} onChange={(e) => setAds(e.target.checked)} aria-label="광고 효과 측정" data-testid="agree-ads" /><span>광고 효과 측정(가입 완료 1회 — Meta·Google·네이버 태그) 동의 <span className="text-ink-3">(선택)</span></span></label>}
+          {conversionTagsConfigured() && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 shrink-0" checked={ads} onChange={(e) => setAds(e.target.checked)} aria-label="광고 효과 측정" data-testid="agree-ads" /><span>광고 효과 측정(가입 완료 1회 — Meta·Google·네이버 태그) 동의 <span className="text-ink-3">(선택)</span></span></label>}
         </div>
         {err && <p className="rounded-input border border-red-200 bg-red-50 p-2.5 text-sm text-red-800" role="alert">{err}</p>}
         <Button type="submit" className="h-11 w-full text-[15px]" disabled={enabled === null} data-testid="signup-next">{approval ? '다음: 회사 정보' : '다음: 회사 만들기'}<ArrowRight /></Button>
@@ -137,7 +153,7 @@ export default function SignupPage() {
         </div>}
         <Button type="submit" className="h-11 w-full text-[15px]" disabled={busy || enabled === null} data-testid="signup-submit">{busy ? <><Loader2 className="animate-spin" />{approval ? '신청 중…' : '가입 중…'}</> : <>{approval ? '체험 신청하고 확인 메일 받기' : '가입하고 확인 메일 받기'}<ArrowRight /></>}</Button>
         <button type="button" className="w-full text-center text-sm text-ink-2 underline" onClick={() => { setErr(null); setStep(1); }}>이전 단계</button>
-        <p className="text-center text-xs text-ink-3">{approval ? '승인되면 메일로 알려 드립니다. ③ 연락 채널·④ 동료 초대는 승인 뒤 처음 로그인할 때 안내합니다.' : '③ 연락 채널·④ 동료 초대는 메일 확인 뒤 처음 로그인할 때 안내합니다(나중에 해도 됩니다).'}</p>
+        <p className="text-center text-xs text-ink-3">{approval ? `승인되면 메일로 알려 드립니다. ${after} 승인 뒤 처음 로그인할 때 안내합니다.` : `${after} 메일 확인 뒤 처음 로그인할 때 안내합니다(나중에 해도 됩니다).`}</p>
       </form>
       )}
     </AuthCard>

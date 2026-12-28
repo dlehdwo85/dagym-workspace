@@ -10,7 +10,13 @@ after(async () => { srv?.proc.kill(); await sql?.end(); });
 describe('V32 3 가입 단계', () => {
   test('익명 화면 단계 · 가입 → 확인 → 연락 채널 → 초대 → 퍼널', async () => {
     const pub = new Client();
-    for (const step of ['account_view', 'account_view', 'company_view']) await pub.ok('POST', '/api/public/signup-step', { anon: 'anon-test-0001', step });
+    // 대표 12/29 가입 화면 점검: 서버가 로봇·스크립트 표시를 세지 않으므로 사람 브라우저 표시로 보냄
+    const UA = { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36' };
+    for (const step of ['account_view', 'account_view', 'company_view']) await pub.ok('POST', '/api/public/signup-step', { anon: 'anon-test-0001', step }, UA);
+    // 로봇 표시·표시 없는 스크립트는 응답만 같고 기록하지 않음(아래 퍼널 숫자가 그대로 1)
+    assert.deepEqual(await pub.ok('POST', '/api/public/signup-step', { anon: 'anon-bot-00001', step: 'account_view' }, { 'user-agent': 'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)' }), { ok: true });
+    assert.deepEqual(await pub.ok('POST', '/api/public/signup-step', { anon: 'anon-bot-00002', step: 'account_view' }), { ok: true });
+    assert.equal((await sql`select count(*)::int n from signup_steps where anon like 'anon-bot-%'`)[0].n, 0, '로봇은 기록 없음');
     assert.equal((await pub.req('POST', '/api/public/signup-step', { anon: 'x', step: 'account_view' })).status, 400);
     assert.equal((await pub.req('POST', '/api/public/signup-step', { anon: 'anon-test-0001', step: 'verified' })).status, 400, '서버 단계는 밖에서 못 넣음');
     const c = new Client('boss');

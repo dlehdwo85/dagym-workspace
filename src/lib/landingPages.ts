@@ -1,6 +1,7 @@
 /**
  * #627(대표 10/25 20:05, SEO_AUDIT_2026-10-25 2-1) 검색 키워드별 소개 페이지 — /landing/{slug}. #867(11/01) 마케팅 자동화·입찰 정보 자동 수집 추가(5개).
- * 글은 실제로 있는 기능만 적는다(과장·확인 안 된 숫자 금지, kit-ko-copy). 요금 숫자는 대표 승인(#624) 전이라 쓰지 않는다 — '14일 무료 체험'만.
+ * 글은 실제로 있는 기능만 적는다(과장·확인 안 된 숫자 금지, kit-ko-copy).
+ * 요금(대표 12/29 가입 화면 점검): 업무 요금표를 공개한 뒤(#1161·상용화 B3)에도 '요금은 문의'로 남아 있던 글을 사실대로 — 숫자는 아래 WORK_PRICE 한 곳(가입 화면과 같은 문장)만 쓴다. 영업·마케팅 금액은 쓰지 않는다(상담 후 견적).
  * 주소(호스트)는 NEXT_PUBLIC_SITE_URL 하나로(canonical·OG·사이트맵·robots 모두). 기본값 www — 서치콘솔 속성·광고 최종 주소가 www.work-in.dev(로컬 10/25 21:00).
  * 도메인 방향(apex → www 301)은 코드가 아니라 Vercel 도메인 설정(10/20 308 루프 롤백).
  */
@@ -8,7 +9,9 @@ import { SHOTS, type Shot } from './landingShots';
 
 export const SITE = (process.env.NEXT_PUBLIC_SITE_URL || 'https://www.work-in.dev').replace(/\/+$/, '');
 /** 사이트맵 lastmod(홈) — 홈 글·기능별 링크를 고치면 날짜를 올린다. 소개 페이지는 각자 updated */
-export const LANDING_UPDATED = '2026-11-01';
+export const LANDING_UPDATED = '2026-12-29';
+/** 체험 뒤 업무 요금 한 줄 — 가입 화면(src/app/signup/page.tsx)·결제 화면 구간 요금과 같은 사실. 요금이 바뀌면 여기도 같이 고친다 */
+export const WORK_PRICE = '업무 요금제 1~5인 월 22,000원부터(인원 구간별 정액, 부가세 포함)';
 
 export type LandingSection = { title: string; body: string; points: string[] };
 export type LandingPage = {
@@ -46,9 +49,9 @@ export const LANDING_PAGES: LandingPage[] = [
     faq: [
       ['엑셀로 관리하던 업무 목록을 옮길 수 있나요?', '네. 엑셀·CSV 파일을 올리면 제목·담당자·마감을 맞춰 한 번에 가져옵니다. 잘못 올렸으면 되돌릴 수 있습니다.'],
       ['휴대폰에서도 쓸 수 있나요?', '같은 계정으로 휴대폰 브라우저와 앱에서 씁니다. 알림은 푸시로 오고, 알림의 단추로 바로 확인·완료 처리할 수 있습니다.'],
-      ['요금은 어떻게 되나요?', '체험을 신청하면 24시간 안에 연락드리고, 승인된 날부터 14일 동안 모든 기능을 무료로 씁니다. 체험이 끝난 뒤의 요금은 소개 페이지 문의로 안내합니다.'],
+      ['요금은 어떻게 되나요?', `체험을 신청하면 24시간 안에 연락드리고, 승인된 날부터 14일 동안 업무 공간을 무료로 씁니다. 체험이 끝난 뒤에는 ${WORK_PRICE}입니다. 영업·마케팅 공간은 상담 뒤에 열고, 요금은 견적으로 안내합니다.`],
     ],
-    updated: '2026-10-25',
+    updated: '2026-12-29',
   },
   {
     slug: 'e-approval', keyword: '전자결재 프로그램',

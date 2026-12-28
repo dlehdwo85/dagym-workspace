@@ -1,6 +1,7 @@
 // 대표 11/20 "사이트 주소를 공유하면 직원들이 앱을 내려받은 후 진행할 수 있도록" — 앱 받기 화면(/app, 로그인 없음).
 // 기기에 맞는 길 하나: 안드로이드 = Google Play 단추 + 받은 뒤 3단계 · 아이폰 = (App Store 주소가 없는 동안) 홈 화면에 추가하는 방법 + [워크인 열기] · PC = QR + 두 스토어 + 웹 로그인
 // · ?os= 로 다른 기기 안내 보기 · 앱 안(WorkInApp)·앱이 띄운 로그인 창(표시 쿠키)에서는 로그인으로(스토어 심사: 앱 안에 스토어 길 없음) · 요금 글자 없음 · 사이트맵에 있음
+// 대표 12/29 가입 화면 점검: 계정이 없는 회사가 갈 길 — 카드 아래 '회사에 처음 도입하시나요?' 칸 + [14일 무료 체험 신청](/signup). 체험 글자는 이 칸에만, 금액은 어디에도 없음
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { BASE, resetDb, startServer } from '../helpers.mjs';
@@ -19,7 +20,18 @@ const UA = {
 const get = async (p, ua, headers = {}) => { const r = await fetch(BASE + p, { redirect: 'manual', headers: { 'user-agent': ua, ...headers } }); return { status: r.status, location: r.headers.get('location'), text: await r.text() }; };
 const PLAY = 'https://play.google.com/store/apps/details?id=kr.co.dagym.workos';
 const body = (t) => t.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ');
-const noPrice = (t, who) => assert.doesNotMatch(body(t), /무료|체험|요금|결제|가격|[0-9]원/, `${who}: 요금 글자 없음`);
+const NEW_BOX = /<aside[^>]*data-testid="app-get-new"[\s\S]*?<\/aside>/;
+const noPrice = (t, who) => assert.doesNotMatch(body(t.replace(NEW_BOX, '')), /무료|체험|요금|결제|가격|[0-9]원/, `${who}: 요금 글자 없음(처음 도입 칸 밖)`);
+// 처음 도입하는 회사용 칸: 가입(/signup)으로 가는 단추 · '14일 무료 체험' 말만(금액·결제 말 없음) · 직원 안내 카드 뒤에 따로
+const newBox = (t, who) => {
+  const box = t.match(NEW_BOX)?.[0] ?? '';
+  assert.ok(box, `${who}: 처음 도입 칸`);
+  assert.match(box, /href="\/signup"[^>]*data-testid="app-get-signup"/, `${who}: [14일 무료 체험 신청] = 가입`);
+  const txt = body(box);
+  assert.match(txt, /회사에 처음 도입하시나요\?[\s\S]*먼저 웹에서 14일 무료 체험을 신청하세요[\s\S]*14일 무료 체험 신청/, `${who}: 처음 도입 안내`);
+  assert.doesNotMatch(txt, /요금|결제|가격|[0-9]원/, `${who}: 처음 도입 칸에도 금액 없음`);
+  assert.ok(t.indexOf('data-testid="app-get-new"') > t.indexOf('data-testid="app-get-title"') && t.indexOf('data-testid="app-get-new"') < t.indexOf('data-testid="app-get-other"'), `${who}: 카드 아래·다른 기기 안내 위`);
+};
 
 test('PC: QR(이 화면 주소) · Google Play 주소 · App Store 준비 중 · 웹으로 로그인 · 제목·색인·canonical', async () => {
   const r = await get('/app', UA.pc);
@@ -33,7 +45,7 @@ test('PC: QR(이 화면 주소) · Google Play 주소 · App Store 준비 중 ·
   assert.match(r.text, /<title>워크인 앱 받기<\/title>/);
   assert.match(r.text, /<link rel="canonical" href="https:\/\/www\.work-in\.dev\/app"/);
   assert.match(r.text, /<meta name="robots" content="index, follow"/);
-  noPrice(r.text, 'PC');
+  noPrice(r.text, 'PC'); newBox(r.text, 'PC');
 });
 
 test('안드로이드 브라우저(카카오톡 안 브라우저 포함): Google Play 단추 하나 + 받은 뒤 3단계 · QR 없음', async () => {
@@ -46,7 +58,7 @@ test('안드로이드 브라우저(카카오톡 안 브라우저 포함): Google
     const t = body(r.text);
     assert.match(t, /이메일과 비밀번호[\s\S]*초대 링크를 받았다면 먼저 그 링크에서 비밀번호를 정하세요/, `${k}: 무엇으로 로그인하는지`);
     assert.match(t, /알림을 허용하면/, `${k}: 알림 허용 안내`);
-    noPrice(r.text, k);
+    noPrice(r.text, k); newBox(r.text, k);
   }
 });
 
@@ -58,7 +70,7 @@ test('아이폰 브라우저: App Store 주소가 없는 동안 — 준비 중 +
   assert.match(t, /아이폰 앱은 준비 중입니다/); assert.match(t, /홈 화면에 추가/); assert.match(t, /Safari/);
   assert.match(r.text, /href="\/login"[^>]*data-testid="app-get-open"/, '[워크인 열기] = 로그인');
   assert.ok(!r.text.includes('data-testid="app-get-appstore"') && !r.text.includes('data-testid="app-get-play"'), '스토어 단추 없음');
-  noPrice(r.text, '아이폰');
+  noPrice(r.text, '아이폰'); newBox(r.text, '아이폰');
 });
 
 test('?os= 로 다른 기기 안내 보기 · 모르는 값은 기기대로', async () => {

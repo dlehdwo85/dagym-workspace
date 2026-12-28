@@ -10,7 +10,7 @@ import { CompanyFields } from '@/components/SignupFields';
 import { SignupSteps } from '@/components/SignupSteps';
 import { useInApp } from '@/components/inApp';
 import { AiConsentLine } from '@/components/AiConsent';
-import { conversionTagsConfigured, fireSignupConversion, readUtm, setAdsConsent, setConversionTags } from '@/components/conversion';
+import { conversionTagsConfigured, fireSignupConversion, readUtm, setAdsConsent, setConversionTags, signupStep } from '@/components/conversion';
 
 /** V29 소셜 확인 뒤 2단계 "회사 만들기" — 확인된 이메일이라 확인 메일 없이 바로 시작(동료 초대는 첫 화면 안내에서) */
 function SocialSignup() {
@@ -29,6 +29,9 @@ function SocialSignup() {
   const [ads, setAds] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api(`/api/auth/oauth/pending?t=${encodeURIComponent(t)}`).then((r) => { setInfo(r); setF((x) => ({ ...x, name: r.name ?? '' })); }).catch((e) => setErr(e.message)); }, [t]);
+  // 대표 12/29 가입 화면 점검: 간편 로그인 가입도 '회사 화면' 단계 기록(이메일 가입과 같은 함수 — 실패는 조용히 넘어감). 계정 확인이 끝나 화면이 보일 때 한 번
+  const shown = !!info;
+  useEffect(() => { if (shown) signupStep('company_view'); }, [shown]);
   const [tagsOn, setTagsOn] = useState(conversionTagsConfigured());
   useEffect(() => { api('/api/auth/signup').then((r) => { setConversionTags(r.tags); setTagsOn(conversionTagsConfigured()); setApproval(r.approval !== false); setAiStt(!!r.aiStt); }).catch(() => {}); }, []); // #449 플랫폼 운영에서 넣은 전환 태그 ID
   async function submit(e: React.FormEvent) {
@@ -47,7 +50,7 @@ function SocialSignup() {
   if (!info) return err ? <div className="space-y-3 text-sm"><p className="rounded-input border border-red-200 bg-red-50 p-3 text-red-800" role="alert">{err}</p><Link href="/signup" className="font-semibold text-brand-700 underline">가입 화면으로</Link></div>
     : <p className="flex items-center gap-2 text-sm text-ink-2"><Loader2 className="size-4 animate-spin" />확인 중…</p>;
   const box = (k: keyof typeof agree, label: React.ReactNode, req: boolean) => (
-    <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={agree[k]} onChange={(e) => setAgree({ ...agree, [k]: e.target.checked })} aria-label={typeof label === 'string' ? label : k} data-testid={`agree-${k}`} />
+    <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 shrink-0" checked={agree[k]} onChange={(e) => setAgree({ ...agree, [k]: e.target.checked })} aria-label={typeof label === 'string' ? label : k} data-testid={`agree-${k}`} />
       <span><span className={cx('mr-1 text-xs font-semibold', req ? 'text-red-600' : 'text-ink-3')}>{req ? '[필수]' : '[선택]'}</span>{label}</span></label>
   );
   return (
@@ -62,9 +65,9 @@ function SocialSignup() {
       </div>
       <Field label="이름"><input className={inputCls + ' h-11'} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={50} aria-label="이름" /></Field>
       {mode === 'team' && <CompanyFields v={f} onChange={(v) => setF({ ...f, ...v })} />}
-      <div className="space-y-2 rounded-card border border-line p-3">
+      <div className="space-y-2 rounded-card border border-line p-3 [&_input[type=checkbox]]:shrink-0">{/* 대표 12/29: 글이 두 줄로 넘어가는 줄(AI 동의·알림톡)도 체크 칸이 줄지 않게 — 이메일 가입 화면과 같음 */}
         {/* 로컬 11/21 #1091(대표 지적): 이메일 가입처럼 [전체 동의] — 필수 3 + AI + 소식(알림톡은 전화번호가 필요해 따로) */}
-        <label className="flex items-center gap-2 border-b border-line pb-2 text-sm font-semibold"><input type="checkbox" checked={all} onChange={(e) => setAgree({ ...agree, terms: e.target.checked, age14: e.target.checked, privacy: e.target.checked, ai: e.target.checked, marketing: e.target.checked })} aria-label="전체 동의" data-testid="agree-all" />전체 동의</label>
+        <label className="flex items-center gap-2 border-b border-line pb-2 text-sm font-semibold"><input type="checkbox" className="shrink-0" checked={all} onChange={(e) => setAgree({ ...agree, terms: e.target.checked, age14: e.target.checked, privacy: e.target.checked, ai: e.target.checked, marketing: e.target.checked })} aria-label="전체 동의" data-testid="agree-all" />전체 동의</label>
         {box('terms', <><Link href="/terms" target="_blank" className="underline">이용약관</Link> 동의</>, true)}
         {box('privacy', <><Link href="/privacy" target="_blank" className="underline">개인정보 수집·이용</Link> 동의</>, true)}
         {box('age14', '만 14세 이상입니다', true)}
@@ -72,7 +75,7 @@ function SocialSignup() {
         {box('marketing', '새 기능·혜택 소식 받기', false)}
         {box('alimtalk', '결제·가입 안내를 카카오 알림톡으로 받기(관리자, 광고 없음)', false)}
         {agree.alimtalk && <input className={inputCls + ' h-10'} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" maxLength={20} placeholder="휴대폰 번호 (예: 010-1234-5678)" aria-label="알림톡 받을 휴대폰" data-testid="signup-alimtalk-phone" />}
-        {tagsOn && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={ads} onChange={(e) => setAds(e.target.checked)} aria-label="광고 효과 측정" /><span>광고 효과 측정(가입 완료 1회) 동의 <span className="text-ink-3">(선택)</span></span></label>}
+        {tagsOn && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 shrink-0" checked={ads} onChange={(e) => setAds(e.target.checked)} aria-label="광고 효과 측정" /><span>광고 효과 측정(가입 완료 1회) 동의 <span className="text-ink-3">(선택)</span></span></label>}
       </div>
       {approval && <Field label="연락받을 전화번호 (24시간 안에 연락드립니다)"><input className={inputCls + ' h-11'} value={contact} onChange={(e) => setContact(e.target.value)} inputMode="tel" maxLength={20} placeholder="예: 010-1234-5678" required aria-label="연락받을 전화번호" data-testid="signup-contact" /></Field>}
       {err && <p className="rounded-input border border-red-200 bg-red-50 p-2.5 text-sm text-red-800" role="alert">{err}</p>}
@@ -82,5 +85,5 @@ function SocialSignup() {
   );
 }
 export default function SocialSignupPage() {
-  return <AuthCard title="회사 정보" sub="회사 정보를 적어 주세요"><SignupSteps at={2} /><Suspense><SocialSignup /></Suspense></AuthCard>;
+  return <AuthCard title="회사 정보" sub="회사 정보를 적어 주세요"><SignupSteps at={2} apply /><Suspense><SocialSignup /></Suspense></AuthCard>;
 }

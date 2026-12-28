@@ -97,9 +97,17 @@ export function captureUtm(page?: string) {
   } catch {}
 }
 const PAGE_RE = /^[a-z0-9-]{1,40}$/;
+/**
+ * 대표 12/29 가입 화면 점검: 자동화 브라우저(navigator.webdriver)는 방문·가입 화면 단계를 보내지 않는다 — 사람 수에 섞이지 않게(서버도 로봇 표시를 한 번 더 거름).
+ * 화면 시험은 wos_e2e_funnel 표시로 켠다(NewAssigned 의 wos_e2e_new_assigned 와 같은 방식).
+ */
+function automatedBrowser() {
+  if (typeof navigator === 'undefined' || !navigator.webdriver) return false;
+  try { return !localStorage.getItem('wos_e2e_funnel'); } catch { return true; }
+}
 /** 311차 #867 소개 페이지 방문 1번 — 같은 브라우저·같은 페이지는 하루 1번만(숫자만 셈, 개인정보 없음). 실패해도 무시 */
 export function landingView(page: string) {
-  if (typeof window === 'undefined' || !PAGE_RE.test(page)) return;
+  if (typeof window === 'undefined' || !PAGE_RE.test(page) || automatedBrowser()) return;
   try {
     const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
     const k = `wos_lv_${page}`;
@@ -120,6 +128,7 @@ export function readUtm(): { source?: string; medium?: string; campaign?: string
 
 /** V32 3 가입 단계별 이탈률: 브라우저 임의 id + 단계만(개인정보 없음), 실패해도 무시 */
 export function signupStep(step: 'account_view' | 'company_view') {
+  if (automatedBrowser()) return;
   try {
     let anon = localStorage.getItem('wos_anon');
     if (!anon) { anon = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('wos_anon', anon); }

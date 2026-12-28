@@ -7,7 +7,7 @@ import { LandingEvents } from '@/components/LandingEvents';
 import { LandingHeader } from '@/components/LandingHeader';
 import { BrowserFrame, PhoneFrame } from '@/components/landing/DeviceFrames';
 import { conversionTags } from '@/lib/conversionTags';
-import { LANDING_PAGES, SITE, landingBySlug } from '@/lib/landingPages';
+import { LANDING_PAGES, SITE, WORK_PRICE, landingBySlug } from '@/lib/landingPages';
 
 /**
  * #627(대표 10/25 20:05 ①, SEO_AUDIT 2-1 '핵심 키워드 5개 모두 해당 페이지 없음'): 검색어별 소개 페이지 — 중소기업 업무관리 · 전자결재 · 협업툴.
@@ -84,10 +84,12 @@ export default async function LandingPage({ params }: Params) {
           ))}</dl>
         </div>
       </section>
-      <section className="bg-brand-800 text-white">
+      {/* 대표 12/29 가입 화면 점검: 끝맺음 글을 실제 가입·요금대로 — 이메일 또는 구글·카카오·네이버 계정 · 승인제(24시간 안 연락) · 공개된 업무 요금 · 영업·마케팅 공간은 상담 뒤('모든 기능'·'이메일만으로'·'요금은 문의'는 사실과 달랐음) */}
+      <section className="bg-brand-800 text-white" data-testid="landing-page-final">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:py-20">
-          <h2 className="text-[30px] font-extrabold leading-10 tracking-tight sm:text-[40px] sm:leading-[1.2]">14일 동안 모든 기능을 써 보세요</h2>
-          <p className="mt-3 max-w-xl text-[17px] leading-7 text-brand-100">이메일만으로 회사 공간을 만들고, 직원은 링크 하나로 초대합니다. 체험 뒤 요금은 문의로 안내합니다.</p>
+          <h2 className="text-[30px] font-extrabold leading-10 tracking-tight sm:text-[40px] sm:leading-[1.2]">14일 동안 먼저 써 보세요</h2>
+          <p className="mt-3 max-w-xl text-[17px] leading-7 text-brand-100">이메일이나 구글·카카오·네이버 계정으로 신청하면 24시간 안에 연락드리고, 승인되면 그때부터 14일 동안 씁니다. 직원은 링크 하나로 초대합니다.</p>
+          <p className="mt-2 max-w-xl text-sm leading-6 text-brand-100">체험 뒤에는 {WORK_PRICE}입니다. 영업·마케팅 공간은 상담 뒤에 엽니다.</p>
           <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <Link href="/signup" className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-input bg-white px-7 py-3 text-base font-semibold text-brand-800 hover:bg-brand-50" data-track={`start-${p.slug}-bottom`}>14일 무료 체험 신청<ArrowRight className="size-4" aria-hidden /></Link>
             <Link href="/#contact" className="inline-flex min-h-[52px] items-center justify-center rounded-input border border-white/40 px-7 py-3 text-base font-semibold text-white hover:bg-white/10">문의하기</Link>
