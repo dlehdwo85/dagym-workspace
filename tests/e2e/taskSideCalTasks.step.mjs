@@ -35,5 +35,14 @@ export async function taskSideCalTasks({ owner, ctx, BASE, SHOTS }) {
   await owner.locator('[data-testid="task-panel"],[data-testid="global-task-panel"]').getByText('옆 캘린더 업무 시험 A').first().waitFor({ timeout: 10_000 }); // 업무 창(상세)
   await owner.keyboard.press('Escape');
   if (opened && (await toggle.getAttribute('aria-pressed')) === 'true') await toggle.click(); // 다음 시험을 위해 처음 상태로
+  // 대표 12/29 '우측에 캘린더 표기도 기본으로': 예전에 닫아 둔 기기도 한 번은 켠 채로 시작 · 그 뒤에 닫으면 닫힌 채로 기억
+  await owner.evaluate(() => { localStorage.setItem('wos_task_cal', '0'); localStorage.removeItem('wos_task_cal_base'); });
+  await owner.reload(); await toggle.waitFor();
+  await side.waitFor({ timeout: 10_000 });
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true', "예전 '닫음' 기록이 있어도 넓은 화면은 켠 채로 시작");
+  await toggle.click(); await side.waitFor({ state: 'detached' });
+  await owner.reload(); await toggle.waitFor(); await owner.waitForTimeout(800);
+  assert.equal(await side.count(), 0, '한 번 초기화한 뒤에 닫은 것은 기억');
+  if (!opened) { await toggle.click(); await side.waitFor(); } // 다음 시험을 위해 처음 상태로
   for (const id of [a.id, b.id]) { const t = (await ctx.owner.ok('GET', `/api/tasks/${id}`)).task; await ctx.owner.ok('PATCH', `/api/tasks/${id}`, { status: 'done', version: t.version }).catch(() => {}); }
 }
