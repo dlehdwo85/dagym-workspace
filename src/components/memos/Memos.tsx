@@ -45,8 +45,12 @@ export function MemosHome() {
   const [tab, setTab] = useState<'all' | Kind | 'trash' | 'manage'>('all');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(0);
-  useEffect(() => setPage(0), [tab, q]);
-  const qs = useMemo(() => { const p = new URLSearchParams(); if (tab === 'note' || tab === 'secret') p.set('kind', tab); if (tab === 'trash') p.set('deleted', '1'); if (tab === 'manage') p.set('manage', '1'); if (q.trim()) p.set('q', q.trim()); if (page) p.set('page', String(page)); return p.toString(); }, [tab, q, page]);
+  // 대표 12/28 "계정별로·팀별로 메모": 만든 사람(계정)·공유된 부서·팀으로 거르기 — 거른 상태에서 새 메모를 쓰면 그 팀·사람이 볼 사람으로 들어감
+  const [owner, setOwner] = useState('');
+  const [team, setTeam] = useState('');
+  const ppl = useApi<People>('/api/memos/people');
+  useEffect(() => setPage(0), [tab, q, owner, team]);
+  const qs = useMemo(() => { const p = new URLSearchParams(); if (tab === 'note' || tab === 'secret') p.set('kind', tab); if (tab === 'trash') p.set('deleted', '1'); if (tab === 'manage') p.set('manage', '1'); if (q.trim()) p.set('q', q.trim()); if (owner) p.set('owner', owner); if (team) p.set('team', team); if (page) p.set('page', String(page)); return p.toString(); }, [tab, q, page, owner, team]);
   const list = useApi<{ memos: Row[]; secretReady: boolean; more?: boolean }>(`/api/memos${qs ? `?${qs}` : ''}`, [qs]);
   const status = useApi<Status>('/api/memos/status');
   const unlock = useUnlock(status.data ? status.data.unlockedUntil : undefined);
@@ -64,12 +68,12 @@ export function MemosHome() {
 
   return (
     <div className="mx-auto max-w-3xl" data-testid="memos-page">
-      <PageHeader title="메모" icon={NotebookPen} sub="메모마다 볼 사람을 정합니다. 새 메모는 내 소속 팀이 볼 수 있게 시작하고 [나만 보기]로 바꿀 수 있습니다. 대표·관리자도 공유받지 않으면 보지 못합니다. 지운 메모는 30일 동안 휴지통에 있고 슈퍼관리자가 되살릴 수 있습니다."
+      <PageHeader title="메모" icon={NotebookPen} sub="메모마다 볼 사람을 정합니다. 새 메모는 내 소속 팀이 볼 수 있게 시작하고 [나만 보기]로 바꿀 수 있습니다. 관리자도 공유받지 않으면 보지 못합니다(슈퍼관리자는 부서·팀에 공유된 일반 메모를 봅니다). 지운 메모는 30일 동안 휴지통에 있고 슈퍼관리자가 되살릴 수 있습니다."
         actions={<>
           <Button variant="secondary" onClick={() => setCreate('note')} data-testid="memo-new-note"><Plus />일반 메모</Button>
           <Button onClick={() => setCreate('secret')} disabled={!ready} title={ready ? undefined : '주요 메모 암호화 키가 아직 설정되지 않았습니다'} data-testid="memo-new-secret"><KeyRound />주요 메모</Button>
         </>} />
-      {tab === 'manage' && <p className="mb-3 rounded-card border border-line bg-slate-50 px-3 py-2 text-xs text-ink-2" data-testid="memo-manage-note"><ShieldCheck className="mr-1 inline size-3.5" />슈퍼관리자 전체 관리 — 회사의 모든 메모에서 볼 사람을 바꿀 수 있습니다. 볼 사람이 아닌 메모는 제목만 보이고, 내용·아이디·비밀번호는 볼 사람에 들어가야 열립니다. 바꾼 내용은 그 메모 기록에 남습니다.</p>}
+      {tab === 'manage' && <p className="mb-3 rounded-card border border-line bg-slate-50 px-3 py-2 text-xs text-ink-2" data-testid="memo-manage-note"><ShieldCheck className="mr-1 inline size-3.5" />슈퍼관리자 전체 관리 — 회사의 모든 메모에서 볼 사람을 바꿀 수 있습니다. 부서·팀에 공유된 일반 메모(팀 메모)는 슈퍼관리자도 볼 수 있고, 나만 보는 메모·사람에게만 공유한 메모·주요 메모는 제목만 보입니다(볼 사람에 들어가야 열림). 바꾼 내용은 그 메모 기록에 남습니다.</p>}
       {!ready && status.data && <p className="mb-3 rounded-card border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="memo-vault-off">주요 메모(아이디·비밀번호)는 플랫폼 관리자가 암호화 키를 넣은 뒤 쓸 수 있습니다. 일반 메모는 지금 쓸 수 있습니다.</p>}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="chip-row flex gap-1 overflow-x-auto rounded-input border border-line bg-white p-0.5 text-sm shadow-card" role="tablist" aria-label="메모 종류">
@@ -80,10 +84,19 @@ export function MemosHome() {
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="제목·사이트 주소로 찾기" className={cx(inputCls, 'pl-8')} data-testid="memo-search" aria-label="메모 찾기" />
         </label>
+        <select value={owner} onChange={(e) => setOwner(e.target.value)} className={cx(inputCls, 'w-auto max-w-[11rem]')} aria-label="계정별 보기" data-testid="memo-filter-owner">
+          <option value="">계정별: 모든 계정</option>
+          <option value="me">내가 만든 메모</option>
+          {(ppl.data?.users ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}님이 만든 메모</option>)}
+        </select>
+        {(ppl.data?.teams?.length ?? 0) > 0 && <select value={team} onChange={(e) => setTeam(e.target.value)} className={cx(inputCls, 'w-auto max-w-[11rem]')} aria-label="팀별 보기" data-testid="memo-filter-team">
+          <option value="">팀별: 모든 팀</option>
+          {(ppl.data?.teams ?? []).map((x) => <option key={x.id} value={x.id}>{x.name} 팀 메모</option>)}
+        </select>}
         <UnlockBadge unlock={unlock} onLock={async () => { await api('/api/memos/unlock', { method: 'DELETE' }).catch(() => {}); unlock.set(null); }} />
       </div>
       {list.error ? <ErrorBox error={list.error} retry={list.reload} /> : !list.data ? <Skeleton rows={5} /> : rows.length === 0 ? (
-        <Empty title={tab === 'trash' ? '휴지통이 비어 있습니다' : tab === 'manage' ? '회사에 메모가 없습니다' : q ? '찾는 메모가 없습니다' : '아직 메모가 없습니다'} icon={NotebookPen}>
+        <Empty title={tab === 'trash' ? '휴지통이 비어 있습니다' : owner || team ? '고른 계정·팀의 메모가 없습니다' : tab === 'manage' ? '회사에 메모가 없습니다' : q ? '찾는 메모가 없습니다' : '아직 메모가 없습니다'} icon={NotebookPen}>
           {tab === 'trash' ? '지운 메모는 30일 동안 여기 있다가 완전히 지워집니다. 되살리기는 슈퍼관리자만 할 수 있습니다.' : '사이트 아이디·비밀번호는 [주요 메모]에, 나머지는 [일반 메모]에 적어 두세요.'}
         </Empty>
       ) : (
@@ -121,7 +134,7 @@ export function MemosHome() {
 
       {adminOpen && <MemoAdmin id={adminOpen} deleted={tab === 'trash'} onClose={() => setAdminOpen(null)} onChanged={() => list.reload()} />}
       {open && <MemoDetail id={open} status={status.data} unlock={unlock} ensureUnlocked={ensureUnlocked} onClose={() => setOpen(null)} onChanged={() => list.reload()} />}
-      {create && <MemoCreate kind={create} onClose={() => setCreate(null)} onDone={(id) => { setCreate(null); list.reload(); setOpen(id); }} />}
+      {create && <MemoCreate kind={create} initial={create === 'note' ? (() => { const t = ppl.data?.teams?.find((x) => x.id === team); const p = ppl.data?.users.find((x) => x.id === owner); return t ? [{ teamId: t.id, level: 'view' as Level, name: t.name, kind: 'team' as const }] : p ? [{ userId: p.id, level: 'view' as Level, name: p.name, kind: 'user' as const }] : undefined; })() : undefined} onClose={() => setCreate(null)} onDone={(id) => { setCreate(null); list.reload(); setOpen(id); }} />}
       {askUnlock && <UnlockDialog status={status.data} onClose={(ok, until) => { if (ok) unlock.set(until ?? null); const r = askUnlock; setAskUnlock(null); r(ok); }} />}
     </div>
   );
@@ -479,9 +492,9 @@ function MemoLog({ id }: { id: string }) {
   );
 }
 
-function MemoCreate({ kind, onClose, onDone }: { kind: Kind; onClose: () => void; onDone: (id: string) => void }) {
+function MemoCreate({ kind, onClose, onDone, initial }: { kind: Kind; onClose: () => void; onDone: (id: string) => void; initial?: Access[] }) {
   const [f, setF] = useState({ title: '', body: '', siteUrl: '', username: '', password: '', note: '' });
-  const [share, setShare] = useState<Access[]>([]);
+  const [share, setShare] = useState<Access[]>(initial ?? []); // 계정별·팀별로 거른 상태면 그 팀·사람으로 시작(일반 메모만 — 주요 메모는 나만 보기로 시작)
   const [busy, setBusy] = useState(false);
   const go = async () => {
     setBusy(true);

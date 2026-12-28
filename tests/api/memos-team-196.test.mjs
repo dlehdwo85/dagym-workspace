@@ -34,7 +34,7 @@ test('팀에 공유: 그 팀과 아래 팀 구성원이 봄 · 옆 팀·공유 �
   const r = await ctx.managerA.client.ok('POST', '/api/memos', { kind: 'note', title: '영업부 공지 메모', body: '내용', access: [{ teamId: T['영업부'], level: 'view' }] });
   assert.equal(r.audience, 2, '영업1팀·영업2팀 구성원 2명(만든 사람 빼고)');
   for (const c of [ctx.staffA.client, ctx.staffB.client]) assert.equal((await c.ok('GET', `/api/memos/${r.id}`)).memo.level, 'view');
-  assert.equal((await ctx.owner.req('GET', `/api/memos/${r.id}`)).status, 404, '위 단위(본사)도 공유받지 않으면 못 봄');
+  assert.equal((await ctx.owner.ok('GET', `/api/memos/${r.id}`)).memo.level, 'view', '대표 12/28: 슈퍼관리자는 팀에 공유된 일반 메모를 봄(보기만)');
   const one = await ctx.staffA.client.ok('POST', '/api/memos', { kind: 'note', title: '1팀 메모', body: 'x', access: [{ teamId: T['영업1팀'], level: 'edit' }] });
   assert.equal(one.audience, 0, '영업1팀에는 나뿐');
   assert.equal((await ctx.staffB.client.req('GET', `/api/memos/${one.id}`)).status, 404, '옆 팀은 못 봄');

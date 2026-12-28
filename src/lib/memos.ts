@@ -43,10 +43,13 @@ const mine = (sql: Sql, u: SessionUser) => sql`(a.user_id = ${u.id}
     or (not a.only_this and (a.org_unit_id in (select id from my_units) or a.team_id in (select id from my_teams)))
     or (a.only_this and (a.org_unit_id in (select mb.org_unit_id from memberships mb where mb.user_id = ${u.id})
       or a.team_id in (select tm.team_id from team_members tm join teams t on t.id = tm.team_id and not t.archived where tm.user_id = ${u.id}))))`;
-/** 이 메모에서 나의 단계(없으면 null) — 만든 사람은 늘 '고치기' */
+/** 이 메모에서 나의 단계(없으면 null) — 만든 사람은 늘 '고치기'.
+ *  대표 12/28 "팀단위에서 메모한게 슈퍼관리자 계정에서 보이지 않음": 슈퍼관리자는 부서·팀·조직에 공유된 일반 메모(팀 메모)를 '보기'로 본다.
+ *  나만 보는 메모·사람에게만 공유한 메모·주요 메모(아이디·비밀번호)는 그대로 제목만(볼 사람에 넣어야 열림) */
 const levelOf = (sql: Sql, u: SessionUser) => sql`(case when m.created_by = ${u.id} then 'edit'
     when exists (select 1 from memo_access a where a.memo_id = m.id and a.level = 'edit' and ${mine(sql, u)}) then 'edit'
-    when exists (select 1 from memo_access a where a.memo_id = m.id and ${mine(sql, u)}) then 'view' end)`;
+    when exists (select 1 from memo_access a where a.memo_id = m.id and ${mine(sql, u)}) then 'view'
+    when ${isMemoSuper(u)}::boolean and m.kind = 'note' and exists (select 1 from memo_access a where a.memo_id = m.id and (a.team_id is not null or a.org_unit_id is not null)) then 'view' end)`;
 
 async function loadMemo(u: SessionUser, id: string, need: Level = 'view', opts: { deleted?: boolean } = {}) {
   if (!isUuid(id)) throw notFound();
@@ -175,7 +178,7 @@ export async function memoStatus(u: SessionUser) {
 }
 
 const PAGE = 300;
-export async function listMemos(u: SessionUser, q: { kind?: string | null; q?: string | null; deleted?: boolean; manage?: boolean; page?: number }) {
+export async function listMemos(u: SessionUser, q: { kind?: string | null; q?: string | null; deleted?: boolean; manage?: boolean; page?: number; owner?: string | null; team?: string | null }) {
   await gate(u);
   const sql = db();
   const sup = isMemoSuper(u);
@@ -185,6 +188,9 @@ export async function listMemos(u: SessionUser, q: { kind?: string | null; q?: s
   const term = (q.q ?? '').trim().slice(0, 100);
   const page = Math.min(Math.max(0, Math.floor(q.page ?? 0) || 0), 200);
   const like = `%${term.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+  // 대표 12/28 계정별·팀별 보기: 만든 사람(계정) / 공유된 부서·팀 — 보이는 메모 안에서만 거름
+  const owner = q.owner === 'me' ? u.id : q.owner && isUuid(q.owner) ? q.owner : null;
+  const team = q.team && isUuid(q.team) ? q.team : null;
   const rows = await sql<any[]>`${myUnits(sql, u)}
     select * from (
       select m.id, m.kind, m.title, case when m.kind = 'note' then left(m.body, 160) end as preview_raw,
@@ -196,6 +202,8 @@ export async function listMemos(u: SessionUser, q: { kind?: string | null; q?: s
       from memos m left join users cu on cu.id = m.created_by left join users du on du.id = m.deleted_by
       where m.tenant = ${tenantOf(u)} and ${q.deleted ? sql`m.deleted_at is not null` : sql`m.deleted_at is null`}
         and (${kind} = '' or m.kind = ${kind})
+        and (${owner}::uuid is null or m.created_by = ${owner}::uuid)
+        and (${team}::uuid is null or exists (select 1 from memo_access ta where ta.memo_id = m.id and ta.team_id = ${team}::uuid))
     ) x where ${all ? sql`true` : q.deleted ? sql`x.level = 'edit'` : sql`x.level is not null`}
       and (${term} = '' or x.title ilike ${like} or (x.level is not null and (coalesce(x.site_url, '') ilike ${like} or x.body_hit)))
     order by ${q.deleted ? sql`x.deleted_at desc` : sql`x.updated_at desc`}, x.id limit ${PAGE + 1} offset ${page * PAGE}`; // 300건씩(전체 관리·휴지통이 많아도 넘겨 볼 수 있게 — GPT MEMO-01)
