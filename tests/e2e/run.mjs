@@ -182,6 +182,7 @@ import { adLocal } from './adLocal.step.mjs';
 import { adSetup } from './adSetup.step.mjs';
 import { adReadback } from './adReadback.step.mjs';
 import { adImport358 } from './adImport358.step.mjs';
+import { adDelivery } from './adDelivery.step.mjs';
 import { adReview239 } from './adReview239.step.mjs';
 import { adLeads } from './adLeads.step.mjs';
 import { leadAds } from './leadAds.step.mjs';
@@ -2905,6 +2906,7 @@ await step('광고 최적화 1차 동네 타깃: 새 세팅안 동네 칸(중심
 await step('#499-2 파워링크 세팅안 보강: 광고 설정 칸(추천값·가중치·3안 테스트 동일 비중·제외 키워드) · 키워드 조합기(그룹 곱·빼도 됨·검색량·낮음도 함께) · 하루 예산 권장 → 저장(보내는 값) → 카드 설정 줄·권고 · 고치기 · 휴대폰 폭', () => adSetup({ owner, ctx, sql, BASE, SHOTS }));
 await step('#499-2 후속 파워링크 카드: 캠페인·광고그룹 id·네이버에서 보기 링크·실패 뒤 이어 씀 · 네이버 반영 값 상자(다름·읽지 못함·소재 검수·남은 빈 캠페인) · [다시 읽기] 보내는 값 · 끊긴 만드는 중 [이어서 만들기] · 이름 30자 안내 · 가운뎃점 → 쉼표 · 휴대폰 폭', () => adReadback({ owner, ctx, sql, BASE, SHOTS }));
 await step('358차 기존 네이버 캠페인 가져오기: 가져온 캠페인 카드(광고 그룹 입찰가·켜짐·세팅안 칸 없음) · 모든 그룹 입찰가 · 그룹 끄기 · 켜기 확인 창 · 입찰가 올림 확인 창 · 다시 읽기 · [기존 캠페인 가져오기] 창(이미 연결됨·보내는 값) · 휴대폰 폭', () => adImport358({ owner, ctx, sql, BASE, SHOTS }));
+await step('광고 집행 네이버 실제 상태(대표 12/29): 켜짐인데 광고 그룹이 꺼진 세팅안 카드 위쪽 경고(이유·안내·단추 없음) · 상태 한 줄(캠페인·광고 그룹·키워드) · 그룹별 펴 보기 · 가져온 캠페인 안내 · 기록 없음 안내 · delivery 없으면 안 그림 · 4폭 겹침·넘침·접는 줄 높이', () => adDelivery({ owner, ctx, sql, BASE, SHOTS }));
 await step('#239 광고 반복 검수 화면: 수정 제안 카드(AI/규칙·확인 필요·돈 늘어남) · [보류] · [거절] 사유 · [확인함] · [적용] 월 계획(확인 창·값 고침) · 연결 안 됨 · 설정값 바뀐 기록 · 월별 · [지금 주간 검수] · 휴대폰 폭', () => adReview239({ owner, ctx, sql, BASE, SHOTS }));
 await step('광고 최적화 1차 통화 기반: 전화·문의 기준 키워드 점검(요약·끄기 제안·잘 됨) → 워크인 키워드 [끄기] 보내는 값 → 목표 전환당 비용 → 기간 7일 → 휴대폰 폭 → 전화 문의 기록에 광고 키워드', () => adLeads({ owner, ctx, sql, BASE, SHOTS }));
 await step('광고 2차 ① 리드 광고(메타) → 영업 리드: 광고 운영 리드 광고 상자(받는 중·웹후크·요약·이름 가림·첫 연락·재알림·광고별 리드당 비용) → 실패 [다시 처리] → 휴대폰 폭 → 연결 계정 받는 중 → 영업 리드 상세 리드 광고 상자·[전화] 첫 연락 기록', () => leadAds({ owner, ctx, sql, BASE, SHOTS }));
