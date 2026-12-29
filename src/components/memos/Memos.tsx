@@ -240,6 +240,8 @@ function MemoDetail({ id, status, unlock, ensureUnlocked, onClose, onChanged }: 
   const [busy, setBusy] = useState(false);
   const m = d.data?.memo;
   const canEdit = m?.level === 'edit';
+  // 대표 12/30: 슈퍼관리자는 '보기'로만 공유받은 메모도 여기서 바로 볼 사람을 바꾼다(전에는 [전체 관리] 탭에서만 — 서버는 12/28 부터 허용). 내용 고치기·지우기는 그대로 고치기 권한자만
+  const bySuper = !!status?.superAdmin && !canEdit;
   const save = async () => {
     if (!edit || !m) return;
     setBusy(true);
@@ -304,10 +306,11 @@ function MemoDetail({ id, status, unlock, ensureUnlocked, onClose, onChanged }: 
           <section>
             <div className="mb-1.5 flex items-center justify-between">
               <h3 className="text-sm font-semibold text-ink">볼 사람</h3>
-              {canEdit && share === null && <Button size="sm" variant="secondary" onClick={() => setShare(d.data!.access.map((a) => ({ userId: a.userId, unitId: a.unitId, teamId: a.teamId, level: a.level, name: a.name, kind: a.kind, onlyThis: a.onlyThis })))} data-testid="memo-share-open"><Users />바꾸기</Button>}
+              {(canEdit || bySuper) && share === null && <Button size="sm" variant="secondary" onClick={() => setShare(d.data!.access.map((a) => ({ userId: a.userId, unitId: a.unitId, teamId: a.teamId, level: a.level, name: a.name, kind: a.kind, onlyThis: a.onlyThis })))} data-testid="memo-share-open"><Users />바꾸기</Button>}
             </div>
+            {bySuper && <p className="mb-2 rounded-input bg-slate-50 px-3 py-2 text-xs text-ink-2" data-testid="memo-share-super-note"><ShieldCheck className="mr-1 inline size-3.5" />슈퍼관리자는 이 메모의 볼 사람을 바꿀 수 있습니다. 바꾼 내용은 이 메모의 기록에 &lsquo;슈퍼관리자&rsquo;로 남습니다.</p>}
             {share !== null ? (
-              <ShareEditor value={share} secret={m.kind === 'secret'} memoId={m.id} onChange={setShare} onCancel={() => setShare(null)} onSave={async () => {
+              <ShareEditor value={share} secret={m.kind === 'secret'} peopleAll={bySuper} memoId={m.id} onChange={setShare} onCancel={() => setShare(null)} onSave={async () => {
                 try { await api(`/api/memos/${m.id}/access`, { method: 'PUT', body: { access: accessBody(share) } }); toast.ok('볼 사람을 바꿨습니다'); setShare(null); d.reload(); onChanged(); }
                 catch (e) { toast.error((e as Error).message); }
               }} />
