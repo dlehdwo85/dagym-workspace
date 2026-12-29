@@ -116,7 +116,13 @@ test("모두의 일정 표시(forAll): 회사·내 팀 공용 캘린더의 참�
     '회사 일정·내 팀 일정만 모두의 일정 — 가려진 비공개·남의 휴가·개인 캘린더 일정은 아님');
   const h = await seen(P.head); // 본부장: 운영팀의 위 부서장이라 팀 캘린더는 보이지만 직접 속한 팀이 아님(만든 사람이라 자기 일정이긴 함)
   assert.deepEqual([E.company, teamEv, E.hqTeam].map((id) => h.get(id)?.forAll), [true, false, false], '직접 속한 팀이 아니면 아님 · 참석자가 있는 일정은 아님');
-  for (const id of [teamEv, leave]) await P.head.c.ok('DELETE', `/api/events/${id}`); // 뒤 장면(통계 분 수)에 섞이지 않게
+  // 반복 일정에서 한 번만 종류를 바꾸면(이번 일정만) 그 회차의 종류로 다시 계산 — 휴가로 바꾼 회차만 모두의 일정에서 빠짐 (Codex PR #101 P2)
+  const coCal = (await P.head.c.ok('GET', '/api/calendars')).calendars.find((c) => c.type === 'company').id;
+  const rec = await P.head.c.ok('POST', '/api/events', { title: '매일 조회', calendarId: coCal, start: at(addDays(today, 1), 14), end: at(addDays(today, 1), 15), rrule: 'FREQ=DAILY;COUNT=3' });
+  await P.head.c.ok('PATCH', `/api/events/${rec.id}`, { scope: 'this', occurrenceStart: new Date(at(addDays(today, 2), 14)).toISOString(), kind: 'vacation', version: rec.version });
+  const occ = (await P.s1.c.ok('GET', `/api/events?${range}`)).events.filter((e) => e.seriesId === rec.id).map((e) => [e.kind, e.forAll]);
+  assert.deepEqual(occ, [['normal', true], ['vacation', false], ['normal', true]], '휴가로 바꾼 회차만 모두의 일정 아님');
+  for (const id of [teamEv, leave, rec.id]) await P.head.c.ok('DELETE', `/api/events/${id}`); // 뒤 장면(통계 분 수)에 섞이지 않게
 });
 
 test('부서·팀에 속하지 않은 직원은 남의 개인 일정이 안 보이고, 설정을 되돌리면 다시 보임', async () => {

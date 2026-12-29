@@ -189,11 +189,13 @@ export async function listEvents(u: SessionUser, from: Date, to: Date, calendarI
     const masked = e.is_private && e.owner_id !== u.id && e.created_by !== u.id && !att.some((a) => a.user_id === u.id);
     if (masked) { e.title = '바쁨'; e.location = ''; e.description = ''; e.meeting_url = null; }
     else if (blockHidden) { e.title = '업무 시간'; e.location = ''; e.description = ''; }
+    // 모두의 일정(forAll): 종류는 회차마다 다를 수 있어(반복 일정의 '이번 일정만' 고침) 종류를 받아 계산
+    const forAllOf = (kind: string) => !masked && att.length === 0 && !(ABSENCE_KINDS as readonly string[]).includes(kind) && sharedMine(e);
     const base = {
       calendarId: e.calendar_id, calendarName: masked ? '' : e.cal_name, color: e.color, eventColor: masked ? null : e.ev_color ?? null, calendarType: e.cal_type,
       kind: e.kind, taskId: masked || blockHidden ? null : e.task_id, attendees: masked ? [] : att, createdBy: e.created_by,
       ownerId: e.owner_id, ownerName: e.owner_name, isPrivate: e.is_private, masked,
-      forAll: !masked && att.length === 0 && !(ABSENCE_KINDS as readonly string[]).includes(e.kind) && sharedMine(e),
+      forAll: forAllOf(e.kind),
       assignedBy: !masked && e.assigned_by_name ? { id: e.created_by, name: e.assigned_by_name } : null, // 386차: 남이 배정한 일정(만든 사람 ≠ 캘린더 주인)
       linkedTask: lt && !masked ? { id: lt.id, status: e.rrule ? null : lt.status } : null,
       linkedTaskIds: masked ? [] : lts.map((x) => x.id),
@@ -221,7 +223,7 @@ export async function listEvents(u: SessionUser, from: Date, to: Date, calendarI
       if (x.cancelled || x.start_at >= to || x.end_at <= from) continue;
       out.push({ ...base, id: x.id, seriesId: e.id, title: base.masked ? '바쁨' : x.title, location: base.masked ? '' : x.location, meetingUrl: base.masked ? null : x.meeting_url ?? null, description: base.masked ? '' : x.description,
         start: x.start_at, end: x.end_at, allDay: x.all_day, recurring: true, exception: true, rrule: e.rrule,
-        version: x.version, originalStart: x.original_start, kind: x.kind, eventColor: base.masked ? null : (x as any).color ?? base.eventColor });
+        version: x.version, originalStart: x.original_start, kind: x.kind, forAll: forAllOf(x.kind), eventColor: base.masked ? null : (x as any).color ?? base.eventColor });
     }
   }
   out.sort((a, b) => +new Date(a.start) - +new Date(b.start));
