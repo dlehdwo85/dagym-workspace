@@ -118,6 +118,18 @@ test('③ 새 판을 붙이면 대조 중 → 승인할 시안에서 빠짐·[�
   assert.equal(c.quality.photoAudit.pending, undefined); assert.equal(c.quality.photoAudit.passed, true); assert.equal(c.quality.photoAudit.version, v.version);
   assert.ok(c.quality.photoAudit.rows.length === 3 && c.quality.photoAudit.rows[0].where === '시안 1', '사람이 붙인 시안은 이미지 자체로');
   assert.equal(await inbox(), 1, '다시 승인할 시안에');
+  // 12/30: 사람이 붙인 글에 '[사진 n]' 자리가 있으면 그 자리 글과 대조('[사진 2]' 부터면 표지 = 사진 1), 자리가 없는 파일은 예전처럼 글 첫머리
+  const long = '첫머리 문장입니다. '.repeat(40);
+  await ctx.owner.ok('POST', `/api/marketing/contents/${P.c1}/versions`, { body: `${long}\n\n[사진 2] 요가 매트가 깔린 자리\n\n요가 자리 설명입니다.\n\n[사진 3] 스피닝 자전거 자리\n\n스피닝 자리 설명입니다.`, mediaIds: P.gym, note: '자리 글' });
+  const na = fake.state.audits.length; await tick();
+  const slotsOf = (from, word) => JSON.parse(fake.state.audits.slice(from).map((x) => x.messages[0].content).find((t) => t.includes(word)) ?? '{"slots":[]}').slots;
+  const sl = slotsOf(na, '요가 자리 설명');
+  assert.equal(sl.length, 3); assert.match(sl[0].text, /첫머리 문장/); assert.match(sl[1].text, /요가 자리 설명/); assert.ok(!/첫머리 문장|스피닝/.test(sl[1].text), '다음 자리 글이 섞이지 않음'); assert.match(sl[2].text, /스피닝 자리 설명/); assert.ok(!/요가 자리 설명/.test(sl[2].text));
+  // '[사진 1]' 부터 적은 글은 표지 다음 파일이 사진 1
+  await ctx.owner.ok('POST', `/api/marketing/contents/${P.c1}/versions`, { body: `${long}\n\n[사진 1] 필라테스 자리 설명입니다.\n\n[사진 2] 샤워실 자리 설명입니다.`, mediaIds: P.gym, note: '자리 글 2' });
+  const nb = fake.state.audits.length; await tick(); const s2 = slotsOf(nb, '필라테스 자리');
+  assert.match(s2[0].text, /첫머리 문장/); assert.ok(/필라테스/.test(s2[1].text) && !/샤워실/.test(s2[1].text)); assert.ok(/샤워실/.test(s2[2].text) && !/필라테스/.test(s2[2].text));
+  v.version += 2;
   // 대조 표시가 없는 승인 대기 글(예전 글) → 정기 실행이 한 번 대조
   await sql`update mkt_contents set quality = quality - 'photoAudit' where id = ${P.c1}`;
   const r2 = await tick();

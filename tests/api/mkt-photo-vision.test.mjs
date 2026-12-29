@@ -161,7 +161,9 @@ test('쓰임: 피드 시안 바탕 = AI 가 글자 없는 실사로 본 이 브�
   assert.deepEqual([m?.source, m?.of], ['mosaic', P.face], '본문 = 홍보물·그래픽·다른 브랜드 빼고 이 브랜드 사진(얼굴은 가린 사본)');
   assert.ok(!b.media_ids.includes(P.face), '얼굴이 그대로인 원본은 본문에 안 씀');
   const prompts = fake.state.anthropic.slice(n0).map((x) => JSON.stringify(x.body));
-  assert.ok(prompts.some((p) => p.includes('AI 사진 설명') && p.includes('러닝머신이 줄지어 선 매장 안') && p.includes('트레이너가 회원에게 자세를 알려 주는 모습')), '원고 재료에 AI 사진 설명');
+  // 12/30 사진 먼저: 피드 재료도 블로그처럼 그 글의 주제와 맞는 사진만 — 피드(러닝머신)·블로그(트레이너) 요청에 각각
+  assert.ok(prompts.some((p) => p.includes('AI 사진 설명') && p.includes('러닝머신이 줄지어 선 매장 안') && !p.includes('트레이너가 회원에게 자세를 알려 주는 모습')), '피드 원고 재료에 AI 사진 설명');
+  assert.ok(prompts.some((p) => p.includes('AI 사진 설명') && p.includes('트레이너가 회원에게 자세를 알려 주는 모습') && !p.includes('러닝머신이 줄지어 선 매장 안')), '블로그 원고 재료에 AI 사진 설명');
   assert.ok(!prompts.some((p) => p.includes('할인 이벤트 포스터') || p.includes('다른 매장 간판') || p.includes('창가 벤치')), '홍보물·다른 브랜드·이름 규칙 그래픽은 재료에서 뺌');
   // 사람이 '글자 있음'으로 고치면 바탕에서 빠짐 → 브랜드 색 바탕
   await ctx.owner.ok('PATCH', `/api/marketing/photos/${P.clean}`, { text: 'has' });

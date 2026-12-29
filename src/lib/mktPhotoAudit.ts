@@ -23,9 +23,10 @@ export const auditIssue = (a: PhotoAudit) => `${AUDIT_PREFIX} — ${a.rows.filte
 const UUID = /^[0-9a-f-]{36}$/i;
 const firstLine = (body: string) => body.split('\n').map((l) => l.trim()).find((l) => l && !/^#/.test(l)) ?? '';
 /** 블로그 본문 사진 k 번째 칸의 글: '[사진 k]' 표시 다음 문단, 없으면 본문 앞부분 */
-function bodyExcerpt(body: string, k: number) {
+function bodyExcerpt(body: string, k: number, only = false) {
   const m = body.split(new RegExp(`\\[사진\\s*${k + 1}\\]`));
-  const seg = m.length > 1 ? m[1] : body;
+  const all = m.length > 1 ? m[1] : body;
+  const seg = only ? all.split(/\[사진\s*\d+\]/)[0] : all; // only = 다음 '[사진 n]' 앞까지만(다른 자리 글이 섞여 잘못 붙은 사진이 통과하지 않게)
   return seg.replace(/\[사진\s*\d+\]/g, ' ').trim().slice(0, 400);
 }
 type C = { id: string; tenant: string; title: string; channel: string; kind?: string | null; created_by?: string | null; brand_id?: string | null; is_test?: boolean | null; quality?: any; status: string; current_version: number };
@@ -40,7 +41,10 @@ export async function slotsOf(c: Pick<C, 'title' | 'quality'>, body: string, med
     pages.forEach((p, k) => { if (p.photoId) out.push({ where: `${k + 2}장`, text: `${p.title ?? ''}\n${p.body ?? ''}`.trim(), photoId: String(p.photoId) }); });
     (Array.isArray(vis.bodyIds) ? vis.bodyIds : []).forEach((id: unknown, k: number) => out.push({ where: `본문 사진 ${k + 1}`, text: bodyExcerpt(body, k), photoId: String(id) }));
   } else {
-    mediaIds.slice(0, 6).forEach((id, k) => out.push({ where: `시안 ${k + 1}`, text: `${head}\n${body.slice(0, 300)}`.trim(), photoId: id }));
+    // 12/30: 사람이 붙인 블로그도 '[사진 n]' 자리가 있으면 그 자리 글과 대조(예전: 모든 칸을 글 첫머리 300자와만 대조 — 골프연습장을 말하는 자리의 골프 사진이 '다른 시설'로 막힘).
+    //  '[사진 1]' 이 있으면 표지 다음 파일이 사진 1, 없으면('[사진 2]' 부터) 표지가 사진 1
+    const at = /\[사진\s*1\]/.test(body) ? 0 : 1; const has = (n: number) => new RegExp(`\\[사진\\s*${n}\\]`).test(body);
+    mediaIds.slice(0, 6).forEach((id, k) => out.push({ where: `시안 ${k + 1}`, text: (k > 0 && has(k + at) ? `${c.title}\n${bodyExcerpt(body, k + at - 1, true)}` : `${head}\n${body.slice(0, 300)}`).trim(), photoId: id }));
   }
   return out.filter((s) => UUID.test(s.photoId));
 }
