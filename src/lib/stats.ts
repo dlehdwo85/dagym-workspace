@@ -61,6 +61,7 @@ export async function achievement(u: SessionUser, period: 'week' | 'month') {
         -- (본사 조직 소속이면) 남의 개인 일정 시간이 이름과 함께 나왔다
         and ((c.type = 'company' and c.tenant = ${tenantOf(u)} and ${sc.isolated ? sql`false` : sql`true`})
           or (c.type = 'personal' and (c.owner_user_id = ${u.id} or c.owner_user_id = any(${mates}::uuid[])))
+          or e.created_by = ${u.id} or exists (select 1 from event_attendees ma where ma.event_id = e.id and ma.user_id = ${u.id})
           or (c.type = 'org_unit' and ${units === null ? sql`true` : sql`c.org_unit_id = any(${units}::uuid[])`})
           or (c.type = 'team' and c.team_id in (${myTeamsSql(sql, u)})))
       group by ow.id, ow.name order by minutes desc limit 10`,

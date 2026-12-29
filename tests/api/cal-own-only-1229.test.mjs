@@ -73,8 +73,11 @@ test("'직원은 자기 부서·팀만'을 켜면 하위 팀 직원에게 본사
   const dash = JSON.stringify(await P.s1.c.ok('GET', '/api/dashboard'));
   for (const t of ['대표 은행 방문', '본부장 외부 미팅', '본사 직원 병원', '부서원 교육']) assert.equal(dash.includes(t), false, `홈에 "${t}" 없음`);
   // 달성 통계의 '사람별 일정 시간'에도 본사·상위 사람 이름이 안 나옴
-  const names = ((await P.s1.c.ok('GET', '/api/stats?period=month')).calendar ?? []).map((r) => r.name);
-  for (const n of ['나본부장', '다본사직원', '라부서원']) assert.equal(names.includes(n), false, `통계에 ${n} 없음`);
+  const stat = (await P.s1.c.ok('GET', '/api/stats?period=month')).calendar ?? [];
+  const names = stat.map((r) => r.name);
+  for (const n of ['다본사직원', '라부서원']) assert.equal(names.includes(n), false, `통계에 ${n} 없음`); // 대표는 회사 캘린더 일정(회사 워크숍 — 전 직원에게 보임)으로 잡힘
+  // Codex PR #100 P2: 본부장이 나를 초대한 회의(주간 회의 60분)만 본부장 이름으로 잡힘 — 본부장의 다른 개인 일정(외부 미팅·비공개 약속)은 안 셈
+  if (addDays(today, 1).slice(0, 7) === today.slice(0, 7)) assert.equal(stat.find((r) => r.name === '나본부장')?.minutes, 60, '초대받은 회의만 셈');
 });
 
 test('일정 겹침 확인·검색: 내가 볼 수 없는 일정의 제목은 나오지 않음(바쁜 시간과 이름만)', async () => {
@@ -104,6 +107,18 @@ test('위에서 아래는 그대로 보임: 부서 구성원 → 아래 팀 직�
   assert.equal((await seen(P.hqm)).get(E.headPrivate).title, '바쁨', '비공개 일정은 본사 사람에게도 제목 없이');
 });
 
+test("모두의 일정 표시(forAll): 회사·내 팀 공용 캘린더의 참석자 없는 일정만 — '내 일정' 기본 화면에서 전사 일정이 빠지지 않게", async () => {
+  const teamCal = (await P.head.c.ok('GET', '/api/calendars')).calendars.find((c) => c.type === 'team' && c.team_id === T.team);
+  const teamEv = await ev(P.head, '운영팀 주간 점검', { calendarId: teamCal.id });
+  const leave = await ev(P.head, '본부장 휴가', { calendarId: (await P.head.c.ok('GET', '/api/calendars')).calendars.find((c) => c.type === 'company').id, kind: 'vacation' });
+  const m = await seen(P.s1);
+  assert.deepEqual([E.company, teamEv, E.companyPrivate, leave, E.invited, E.s2, E.s1].map((id) => m.get(id)?.forAll), [true, true, false, false, false, false, false],
+    '회사 일정·내 팀 일정만 모두의 일정 — 가려진 비공개·남의 휴가·개인 캘린더 일정은 아님');
+  const h = await seen(P.head); // 본부장: 운영팀의 위 부서장이라 팀 캘린더는 보이지만 직접 속한 팀이 아님(만든 사람이라 자기 일정이긴 함)
+  assert.deepEqual([E.company, teamEv, E.hqTeam].map((id) => h.get(id)?.forAll), [true, false, false], '직접 속한 팀이 아니면 아님 · 참석자가 있는 일정은 아님');
+  for (const id of [teamEv, leave]) await P.head.c.ok('DELETE', `/api/events/${id}`); // 뒤 장면(통계 분 수)에 섞이지 않게
+});
+
 test('부서·팀에 속하지 않은 직원은 남의 개인 일정이 안 보이고, 설정을 되돌리면 다시 보임', async () => {
   const m = await seen(P.solo);
   assert.deepEqual(ids(m, 'head', 'owner', 'hqm', 'dept', 's1', 's2'), [false, false, false, false, false, false]);
@@ -120,8 +135,9 @@ test('격리 팀 구성원은 예전처럼 같은 팀 사람만 — 한 건 열�
   assert.deepEqual(ids(m, 'head', 'owner', 'hqm', 'dept', 's2', 'invited', 'company'), [false, false, false, false, true, true, false]);
   for (const k of ['head', 'owner', 'hqm']) assert.equal((await P.s1.c.get(`/api/events/${E[k]}`)).status, 404, `${k}: 격리 팀 직원이 주소로 열어도 404`);
   assert.deepEqual((await P.s1.c.ok('GET', '/api/calendars')).peopleIds, [P.s2.id]);
-  const names = ((await P.s1.c.ok('GET', '/api/stats?period=month')).calendar ?? []).map((r) => r.name);
-  for (const n of ['나본부장', '다본사직원', '가대표']) assert.equal(names.includes(n), false, `격리 팀 직원 통계에 ${n} 없음`);
+  const stat = (await P.s1.c.ok('GET', '/api/stats?period=month')).calendar ?? [];
+  for (const n of ['다본사직원', '가대표']) assert.equal(stat.some((r) => r.name === n), false, `격리 팀 직원 통계에 ${n} 없음`);
+  if (addDays(today, 1).slice(0, 7) === today.slice(0, 7)) assert.equal(stat.find((r) => r.name === '나본부장')?.minutes, 60, '격리 팀 직원도 초대받은 회의만 셈');
   assert.equal((await P.s1.c.get(`/api/events/${E.s2}`)).status, 200, '같은 격리 팀 동료의 일정은 열림(둘 다 본사 조직 소속 — 예전과 같음)');
   await P.owner.c.ok('PATCH', `/api/teams/${T.team}`, { isolated: false });
 });

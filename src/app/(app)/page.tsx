@@ -7,6 +7,8 @@ import { CalendarClock, CalendarPlus, Plus, Radio, SquarePen, Stamp, Video } fro
 import { api, broadcastRefresh, useApi } from '@/components/client';
 import { ClockCard } from '@/components/ClockCard';
 import { useSession, useTerms } from '@/components/session';
+import { allFirst } from '@/lib/teamDefault';
+import { isMyEvent } from '@/lib/myEvent';
 import { Button, ErrorBox, cx, fmtDate, toast } from '@/components/ui';
 import { useCalColors, type CalColors } from '@/components/calColors';
 import { SPACE_META } from '@/components/spaceMeta';
@@ -188,7 +190,10 @@ export default function Dashboard() {
   const open = (myOpen.data?.tasks ?? []).filter((t) => t.status !== 'done');
   const blockDone = (e: any) => e.blockTask?.status === 'done' || !!e.tasksDone; // 완료된 업무의 '업무 시간' 블록·연결 업무가 모두 끝난 입찰 일정은 숨김(캘린더와 같은 규칙, #1141)
   const evsByDay = new Map<string, any[]>(weekDays.map((d) => [d, []]));
-  for (const e of (week7.data?.events ?? []).filter((x: any) => !blockDone(x))) for (const d of eventDays(e)) evsByDay.get(d)?.push(e);
+  // 대표 12/29 '스케줄을 볼 때 각 계정 내 일정을 기본으로': 일정도 내 것만(업무는 원래 내 업무만) — 동료 개인 일정이 이름 없이 내 일정처럼 섞여 보이던 것을 뺌. 회사·내 팀 공용 캘린더의 참석자 없는 일정(전사 일정)은 그대로 보임.
+  //   기준은 캘린더 '내 일정'과 같고 불참으로 답한 일정은 뺀다. 이 기기 설정 wos_team_default=all(공용 PC·화면 시험용 브라우저)이면 예전처럼 전부
+  const showAllEvents = allFirst();
+  for (const e of (week7.data?.events ?? []).filter((x: any) => !blockDone(x) && (showAllEvents || isMyEvent(x, user.id, true)))) for (const d of eventDays(e)) evsByDay.get(d)?.push(e);
   const rows: (WeekItem & { day: string })[] = [];
   rows.push(...open.filter((t) => t.due_date && t.due_date < today).sort((a, b) => a.due_date.localeCompare(b.due_date))
     .map((t) => ({ key: `o${t.id}`, day: t.due_date, time: '', title: t.title, personal: !t.project_id, tag: `지남 ${fmtDate(t.due_date)}`, href: `/tasks/${t.id}`, task: t, kind: 'overdue' as const })));

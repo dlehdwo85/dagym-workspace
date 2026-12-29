@@ -1,6 +1,7 @@
 import { handler } from '@/lib/api';
 import { db } from '@/lib/db';
 import { listEvents } from '@/lib/events';
+import { isEventOf, isMyEvent } from '@/lib/myEvent';
 import { audit } from '@/lib/log';
 import { badRequest } from '@/lib/errors';
 import { describeRule } from '@/lib/recurrence';
@@ -19,7 +20,8 @@ export const GET = handler(async ({ req, user }) => {
   if (to.getTime() - from.getTime() > 400 * 86400000) throw badRequest('기간은 400일까지입니다');
   const who = (sp.get('who') ?? '').split(',').filter(Boolean);
   let evs = await listEvents(user, from, to);
-  if (who.length) evs = evs.filter((e: any) => who.includes(e.ownerId) || who.includes(e.createdBy) || (e.attendees ?? []).some((a: any) => who.includes(a.user_id)));
+  // 화면의 사람 고르기와 같은 기준(대표 12/29) — who 가 나 하나면 '내 일정'(내 것 + 모두의 일정)
+  if (who.length) evs = evs.filter((e: any) => (who.length === 1 && who[0] === user.id ? isMyEvent(e, user.id) : isEventOf(e, who)));
   const head: Cell[] = ['날짜', '요일', '시작', '종료', '제목', '주인', '참석자', '장소', '반복', '연결 업무', '비공개'];
   const rows: Cell[][] = evs.map((e: any) => [day(e.start), fmt(e.start, { weekday: 'short' }), e.allDay ? '종일' : hm(e.start), e.allDay ? '' : hm(e.end),
     e.title, e.ownerName ?? '', e.masked ? '' : (e.attendees ?? []).map((a: any) => a.name).join(', '), e.masked ? '' : e.location ?? '',
