@@ -249,12 +249,15 @@ export default function Dashboard() {
   return (
     <div className="space-y-4" data-testid="home">
       {/* 1) 머리: 인사·날짜·출근 상태 + [새로 만들기][출근하기] */}
-      <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm text-ink-2">{fmtDate(today)}</p>
-          <h1 className="mt-0.5 text-xl font-bold tracking-tight sm:text-2xl">{greet}, <span className="whitespace-nowrap">{user.name}님</span></h1>{/* 대표 11/26: 이름은 한 덩어리('홍길 / 동님' 끊김 금지) */}
+      {/* 대표 12/29(휴대폰 캡처 "인사말이 세로로 너무 깁니다"): 휴대폰은 첫 줄 = 날짜 + 출근 상태·단추, 둘째 줄 = 인사말(화면 폭 전체 → 한 줄).
+          예전에는 인사말이 [출근하기] 옆 좁은 칸에서 세 줄로 접혀 아래 칸을 밀어냈다. 태블릿 폭(~1023px)도 옆 메뉴 때문에 본문이 좁아 같은 배치를 쓰고,
+          넓은 화면(lg~)은 그대로(왼쪽 날짜·인사말, 오른쪽 출근) — 다만 인사말 칸은 줄어들지 않고, 자리가 모자라면 출근 묶음이 아랫줄로 내려간다 */}
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 lg:flex lg:flex-wrap lg:items-end lg:gap-x-4 lg:gap-y-2" data-testid="home-head">
+        <div className="contents lg:block lg:min-w-0 lg:max-w-full">
+          <p className="mt-1.5 whitespace-nowrap text-sm text-ink-2 lg:mt-0" data-testid="home-date">{fmtDate(today)}</p>
+          <h1 className="col-span-2 row-start-2 text-xl font-bold tracking-tight sm:text-2xl lg:mt-0.5" data-testid="home-greet">{greet}, <span className="whitespace-nowrap">{user.name}님</span></h1>{/* 대표 11/26: 이름은 한 덩어리('홍길 / 동님' 끊김 금지) */}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="col-start-2 row-start-1 flex min-h-8 min-w-0 flex-wrap items-center justify-end gap-2 lg:ml-auto lg:min-h-0">
           <ClockCard inline />
           {/* 대표 11/26(웹 홈 구성): 데스크톱(lg~)은 상단 바 [+ 만들기]·오른쪽 빠른 만들기와 겹쳐 뺌 — 태블릿 폭은 그대로 */}
           <div className="relative hidden sm:block lg:hidden">

@@ -57,6 +57,22 @@ export async function homeLayout1126({ browser, desk, BASE, SHOTS }) {
       const short = m.getByTestId('home-clock-short');
       if (await short.count()) assert.match(await short.innerText(), /^출근 전/);
       assert.equal(await m.getByText(/아직 출근 전입니다/).count(), 0, '긴 출근 문구 없음');
+      // 대표 12/29: 휴대폰 머리 = 첫 줄 날짜 + 출근 상태·단추, 둘째 줄 인사말(화면 폭 전체 · 한 줄) — 인사말이 [출근하기] 옆에서 세 줄로 접히지 않음
+      await m.getByTestId('home-clock').waitFor({ timeout: 10000 }).catch(() => {}); // 출근 묶음은 응답 뒤에 뜸 — 기다렸다가 잼(출퇴근을 끈 회사면 없음)
+      const head = await m.evaluate(() => {
+        const box = (id) => { const el = document.querySelector(`[data-testid="${id}"]`); if (!el) return null; const r = el.getBoundingClientRect(); return r.width ? { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height } : null; };
+        const h = document.querySelector('[data-testid="home-greet"]');
+        return { date: box('home-date'), greet: box('home-greet'), clock: box('home-clock'), wrap: box('home-head'), lineHeight: h ? parseFloat(getComputedStyle(h).lineHeight) : 0, name: h?.querySelector('span')?.textContent ?? '' };
+      });
+      assert.ok(head.greet && head.date && head.wrap, '홈 머리(날짜·인사말)가 보임');
+      assert.ok(head.greet.top >= head.date.bottom - 1, `${w}폭: 인사말은 날짜 줄 아래`);
+      assert.ok(Math.abs(head.greet.left - head.wrap.left) <= 1 && Math.abs(head.greet.right - head.wrap.right) <= 1, `${w}폭: 인사말이 화면 폭 전체를 씀(왼 ${head.greet.left} · 오른 ${head.greet.right} / 머리 ${head.wrap.left}~${head.wrap.right})`);
+      if (head.name.length <= 5) assert.ok(head.greet.height <= head.lineHeight * 1.5, `${w}폭: 인사말 한 줄(높이 ${head.greet.height} · 줄 높이 ${head.lineHeight})`);
+      if (head.clock) {
+        assert.ok(head.clock.bottom <= head.greet.top + 1, `${w}폭: 출근 상태·단추는 인사말 위 줄(날짜 옆)`);
+        assert.ok(head.clock.left >= head.date.right - 1, `${w}폭: 출근 상태·단추가 날짜와 겹치지 않음`);
+        assert.ok(Math.abs(head.clock.right - head.wrap.right) <= 1, `${w}폭: 출근 상태·단추는 오른쪽 끝`);
+      }
       assert.ok(await noOverflow(m), `${w}폭 가로 넘침 없음`);
     } finally { await mc.close(); }
   }

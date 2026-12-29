@@ -38,7 +38,7 @@ export function ClockCard({ inline = false }: { inline?: boolean } = {}) {
   }
   const t = d.today;
   return (
-    <section className={inline ? 'flex flex-wrap items-center gap-2' : 'flex flex-wrap items-center gap-2 rounded-card border border-line bg-white px-3 py-2 shadow-card'} data-testid="home-clock">
+    <section className={inline ? 'flex min-w-0 flex-wrap items-center justify-end gap-2' : 'flex flex-wrap items-center gap-2 rounded-card border border-line bg-white px-3 py-2 shadow-card'} data-testid="home-clock">
       {!inline && <MapPin className="size-4 shrink-0 text-emerald-600" />}
       <div className={inline ? 'min-w-0 text-[13px]' : 'min-w-0 flex-1 text-sm'} data-testid="home-clock-status">
         {!t?.inTime ? (inline
