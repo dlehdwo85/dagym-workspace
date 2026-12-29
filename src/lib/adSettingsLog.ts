@@ -126,7 +126,7 @@ export async function recordWorkinChanges(t: string, o: { planId?: string; now?:
       ${o.planId ? sql`and c.plan_id = ${o.planId}` : sql``}
     order by c.created_at, c.id`;
   if (!chg.length) return 0;
-  const keys = [...new Set(chg.flatMap((c) => [c.campaign_id, ...(Array.isArray(c.after?.adgroups) ? c.after.adgroups.map((g: any) => String(g?.id ?? '')) : [])]))].filter(Boolean);
+  const keys = [...new Set(chg.flatMap((c) => [c.campaign_id, ...(Array.isArray(c.after?.adgroups) ? c.after.adgroups.map((g: any) => String(g?.id ?? '')) : []), ...(c.kind === 'enable' && c.after?.adgroupId ? [String(c.after.adgroupId)] : [])]))].filter(Boolean);
   const last = await sql<{ level: Level; key: string; account_id: string | null; campaign_id: string; campaign_name: string; adgroup_id: string; adgroup_name: string; vals: Vals; created_at: string }[]>`
     select distinct on (level, key) level, key, account_id::text, campaign_id, campaign_name, adgroup_id, adgroup_name, vals, created_at from mkt_ad_setting_log
     where tenant = ${t} and level in ('campaign', 'adgroup') and key = any(${keys}) order by level, key, day desc, id desc`;
@@ -144,7 +144,11 @@ export async function recordWorkinChanges(t: string, o: { planId?: string; now?:
   for (const c of chg) {
     const a = c.after ?? {};
     if (c.kind === 'budget' && a.dailyBudget != null && Number.isFinite(Number(a.dailyBudget))) await put('campaign', c.campaign_id, { dailyBudget: Number(a.dailyBudget) }, c);
-    else if (c.kind === 'pause' || c.kind === 'auto_pause' || c.kind === 'enable') await put('campaign', c.campaign_id, { on: c.kind === 'enable' }, c);
+    else if (c.kind === 'pause' || c.kind === 'auto_pause' || c.kind === 'enable') {
+      await put('campaign', c.campaign_id, { on: c.kind === 'enable' }, c);
+      // 대표 12/29: [켜기]가 광고 그룹까지 켠 기록 — 그룹 줄도 '켜짐'으로(상태 이유 칸은 다음 성과 읽기 때 네이버 값으로 바뀜)
+      if (c.kind === 'enable' && a.adgroupId && a.groupLock === false) await put('adgroup', String(a.adgroupId), { on: true }, c);
+    }
     else if (Array.isArray(a.adgroups)) for (const g of a.adgroups) {
       const id = String(g?.id ?? ''); if (!id) continue;
       if (c.kind === 'group_bid' && Number.isFinite(Number(g?.bidAmt))) await put('adgroup', id, { bidAmt: Number(g.bidAmt) }, c);

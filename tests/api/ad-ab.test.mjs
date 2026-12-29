@@ -30,6 +30,7 @@ before(async () => {
     if (req.method === 'GET' && path === '/ncc/keywords') return send(200, kwStore.get(u.searchParams.get('nccAdgroupId')) ?? []);
     if (req.method === 'POST' && path === '/ncc/ads') return send(200, { nccAdId: `nad-${++seq}`, ...j });
     if (req.method === 'PUT' && path.startsWith('/ncc/ads/')) return path === `/ncc/ads/${failAd}` ? send(400, { title: 'Invalid ad status', code: 4003 }) : send(200, { ...j });
+    if ((req.method === 'GET' || req.method === 'PUT') && /^\/ncc\/adgroups\/[\w-]+$/.test(path)) return send(200, { nccAdgroupId: path.split('/').pop(), userLock: req.method === 'GET', ...(j ?? {}) }); // 대표 12/29: [켜기]는 광고 그룹부터(읽으면 꺼짐, 쓰면 받은 값)
     if (req.method === 'PUT' && path.startsWith('/ncc/campaigns/')) return send(200, { ...j });
     send(404, { title: 'nope' });
   }).listen(PORT);

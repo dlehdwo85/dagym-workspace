@@ -85,7 +85,7 @@ export function MetaDraftCard({ r, canEdit, onChange }: { r: MetaPlanRow; canEdi
         </div></div>
       {canEdit ? (why === null ? (
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" disabled={busy} data-testid="meta-draft-approve" onClick={() => confirm(`'${r.name}' 광고를 켭니다. 하루 최대 ${won(r.plan.dailyBudget)}, 모두 합쳐 최대 ${won(r.plan.totalCap)} 이 나갈 수 있습니다. 승인하고 집행할까요?`)
+          <Button size="sm" disabled={busy} data-testid="meta-draft-approve" onClick={() => confirm(`'${r.name}' 광고를 켭니다. 하루 최대 ${won(r.plan.dailyBudget)}, 모두 합쳐 최대 ${won(r.plan.totalCap)}이 나갈 수 있습니다. 승인하고 집행할까요?`)
             && act('approve', {}, '승인했습니다 — 광고를 켰습니다')}>승인하고 집행</Button>
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => setWhy('')} data-testid="meta-draft-reject">반려</Button>
         </div>) : (

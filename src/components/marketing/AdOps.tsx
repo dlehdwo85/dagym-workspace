@@ -72,7 +72,15 @@ const adName = (plans: Plan[], c: Change, id: string) => { const p = plans.find(
 const desc = (c: Change, plans: Plan[] = []) => c.kind.startsWith('group_') ? groupDesc(c) : c.kind === 'import' && c.after?.campaignId ? `캠페인 ${c.after.campaignId} · 광고 그룹 ${c.after.adgroups}개${c.after.dailyBudget ? ` · 하루 ${won(c.after.dailyBudget)}` : ''}` : c.kind === 'create' && c.after?.campaignId ? `캠페인 ${c.after.campaignId}${c.after.adgroupId ? ` · 그룹 ${c.after.adgroupId}` : ''}` : c.kind === 'budget' ? `${won(c.before?.dailyBudget)} → ${won(c.after?.dailyBudget)}` : c.kind === 'auto_pause' && c.after?.spend ? `이번 달 ${won(c.after.spend)} / 상한 ${won(c.after.cap)}`
   : (c.kind === 'ad_pause' || c.kind === 'ad_resume') ? `${((c.after?.adIds ?? []) as string[]).map((x) => adName(plans, c, x)).join(', ')}${c.after?.ab ? ' (3안 테스트 결과)' : ''}`
   : c.kind === 'region' && c.after?.KR ? `${c.before ? `${regionLabel(c.before.KR)} → ` : ''}${regionLabel(c.after.KR)}${c.after.OTHERS?.includes('00') || c.after.abroad ? ' · 해외 포함' : ''}`
-  : c.kind === 'keywords_add' || c.kind === 'kw_pause' || c.kind === 'kw_resume' ? kwList(c.after?.keywords) : c.kind === 'keywords_remove' ? kwList(c.before?.keywords) : '';
+  : c.kind === 'keywords_add' || c.kind === 'kw_pause' || c.kind === 'kw_resume' ? kwList(c.after?.keywords) : c.kind === 'keywords_remove' ? kwList(c.before?.keywords)
+  : c.kind === 'enable' && c.before?.groupLock === true ? (c.before?.userLock === false ? '(광고 그룹만 켬)' : '(광고 그룹 포함)') : ''; // 대표 12/29: [켜기]가 광고 그룹까지 — 이미 켜진 캠페인에서 그룹만 켠 것과 구분
+/** 되돌리기 확인 문구 — 켜는 쪽(끄기·자동 중지 기록)이면 [켜기]처럼 금액을, 켜기 기록이면 실제 동작(광고를 끔)을 말한다 */
+const revertAsk = (c: Change, plan: Plan | undefined, spend: number, cap: number | null) => {
+  if (c.kind === 'enable') return '되돌리면 이 광고(캠페인)를 끕니다. 광고 그룹 설정은 그대로 둡니다. 끌까요?';
+  if (c.kind !== 'pause' && c.kind !== 'auto_pause') return '이 변경 전으로 되돌릴까요?';
+  const day = Number(plan?.plan?.dailyBudget);
+  return `되돌리면 광고를 다시 켭니다. ${day > 0 ? `하루 최대 ${won(day)}이` : '광고비가'} 나갈 수 있습니다(이번 달 ${won(spend)} / 상한 ${cap ? won(cap) : '없음'}). 켤까요?`;
+};
 const AB_STATUS: Record<string, [string, string]> = { not_started: ['켜기 전', 'bg-slate-100 text-ink-2'], running: ['비교 중', 'bg-blue-50 text-blue-800'], winner: ['이긴 안 나옴', 'bg-emerald-50 text-emerald-800'],
   partial: ['일부 판정', 'bg-amber-50 text-amber-800'], tie: ['차이 뚜렷하지 않음', 'bg-slate-100 text-ink-2'] };
 
@@ -126,6 +134,8 @@ const DELIVERY_WARN = 'font-medium text-amber-800';
 const NAVER_REASON: Record<string, string> = { CAMPAIGN_PAUSED: '캠페인이 꺼져 있음', GROUP_PAUSED: '광고 그룹이 꺼져 있음', CAMPAIGN_LIMITED_BY_BUDGET: '캠페인 하루 예산 소진', GROUP_LIMITED_BY_BUDGET: '광고 그룹 하루 예산 소진' };
 /** 노출 가능(ELIGIBLE)과 자기 자신이 꺼진 이유(self)는 켜짐·꺼짐 표시와 같은 말이라 보이지 않음 */
 const reasonText = (reason: string | null | undefined, self: string) => (!reason || reason === 'ELIGIBLE' || reason === self ? null : NAVER_REASON[reason] ?? `네이버 상태 ${reason}`);
+/** 워크인이 만든 세팅안의 광고 그룹(만들 때 하나)이 네이버에서 꺼져 있는지 — 카드의 [광고 그룹 켜기]가 켜는 그룹. 네이버 화면에서 따로 더한 그룹은 해당 없음 */
+const ownGroupOff = (p: Plan, d?: Delivery | null) => !isImp(p) && !!p.external?.adgroupId && (d?.groups ?? []).some((g) => g.on === false && g.id === String(p.external?.adgroupId));
 /**
  * 광고가 아예 멈췄는지 — 캠페인 꺼짐 · 광고 그룹 모두 꺼짐 · 켜진 그룹의 키워드가 모두 '꺼짐'으로 읽힘. 일부만 꺼진 것(나머지는 나가는 중)과 제목·펼침을 나눈다.
  * 키워드 기록이 0개인 그룹은 멈춤으로 치지 않는다 — 그날 키워드 읽기가 실패해 기록이 없는 것일 수 있어(Codex 지적) 단정하지 않고 약한 확인 안내로만
@@ -174,7 +184,7 @@ function DeliveryLine({ d }: { d: Delivery }) {
 }
 /**
  * 워크인 상태는 '켜짐'인데 네이버에서 광고가 안 나가는 이유(서버 delivery.blocks) — 카드 위쪽 경고. 읽기만: 켜는 단추는 여기서 만들지 않는다
- * (가져온 캠페인은 카드의 광고 그룹 [켜기], 워크인이 만든 세팅안은 네이버 광고 화면에서)
+ * (가져온 캠페인은 카드의 광고 그룹 [켜기], 워크인이 만든 세팅안은 카드 아래 단추 줄의 [광고 그룹 켜기] — 대표 12/29)
  */
 function DeliveryBlock({ p, d, canEdit }: { p: Plan; d: Delivery; canEdit: boolean }) {
   const groupOff = (d.groups ?? []).some((g) => g.on === false), stopped = deliveryStopped(d);
@@ -182,16 +192,18 @@ function DeliveryBlock({ p, d, canEdit }: { p: Plan; d: Delivery; canEdit: boole
   const kwIssue = (d.blocks ?? []).some((x) => x.includes('키워드')); // 키워드는 이 카드에서 켤 수 없음 → 네이버 광고 화면
   const cid = p.external?.campaignId ? String(p.external.campaignId) : null;
   const url = p.customer_id && cid ? naverManageUrl(p.customer_id, 'campaigns', cid) : null;
+  const own = ownGroupOff(p, d); // 워크인이 만든 그룹이 꺼짐 → 카드의 [광고 그룹 켜기]. 네이버 화면에서 더한 다른 그룹만 꺼졌으면 네이버 광고 화면으로
   // 가져온 캠페인: 카드의 광고 그룹 목록(다시 읽은 값)과 이 안내(성과 읽을 때 값)는 읽은 때가 다를 수 있다 → 목록에 꺼진 그룹이 없으면 켜라고 하지 않음
   const guide = !groupOff ? '네이버 광고 화면에서 캠페인·키워드 상태를 확인해 주세요.'
-    : !isImp(p) ? `${soft}네이버 광고 화면에서 광고 그룹을 켜야 합니다(이 화면에는 아직 광고 그룹을 켜는 단추가 없습니다).`
+    : !isImp(p) ? (!own ? `${soft}네이버 광고 화면에서 꺼진 광고 그룹을 확인해 주세요.`
+      : canEdit ? `${soft}아래 [광고 그룹 켜기]로 켤 수 있습니다(켜면 광고비가 나갈 수 있습니다).` : `${soft}광고를 고칠 수 있는 사람이 이 카드의 [광고 그룹 켜기]로 켤 수 있습니다.`)
     : !groupsOf(p).some((g) => g.paused) ? '아래 광고 그룹 목록에는 꺼진 그룹이 없습니다 — 이 안내는 마지막으로 읽은 값 기준이라, 다음 성과 읽기 뒤에 다시 확인됩니다.'
     : canEdit ? `${soft}아래 광고 그룹 목록의 [켜기]로 켤 수 있습니다(켜면 광고비가 나갈 수 있습니다).` : `${soft}광고를 고칠 수 있는 사람이 이 카드의 광고 그룹 [켜기]로 켤 수 있습니다.`;
   return (
     <div className={cx('mt-1.5 rounded-input border p-2 text-xs', stopped ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-line bg-slate-50 text-ink-2')} data-testid="ad-delivery-block" data-level={stopped ? 'stopped' : 'partial'}>
       <p className="flex flex-wrap gap-x-1.5"><b>{stopped ? '광고가 나가지 않고 있습니다' : '확인이 필요한 광고 그룹이 있습니다'}</b>{d.day && <span className="whitespace-nowrap">(네이버 {mdDay(d.day)} 읽은 값 기준)</span>}</p>
       <ul className="mt-0.5 list-disc space-y-0.5 pl-4">{d.blocks.map((x, k) => <li key={k} data-testid="ad-delivery-block-item">{x}</li>)}</ul>
-      <p className="mt-1" data-testid="ad-delivery-block-guide">{guide}{groupOff && kwIssue && ' 키워드 상태는 네이버 광고 화면에서 확인해 주세요.'}{url && (!groupOff || !isImp(p) || kwIssue) && <>{' '}<a className="underline" href={url} target="_blank" rel="noreferrer" data-testid="ad-delivery-block-link">네이버 광고 화면 열기</a></>}</p>
+      <p className="mt-1" data-testid="ad-delivery-block-guide">{guide}{groupOff && kwIssue && ' 키워드 상태는 네이버 광고 화면에서 확인해 주세요.'}{url && (!groupOff || kwIssue || (!isImp(p) && !own)) && <>{' '}<a className="underline" href={url} target="_blank" rel="noreferrer" data-testid="ad-delivery-block-link">네이버 광고 화면 열기</a></>}</p>
     </div>
   );
 }
@@ -286,7 +298,7 @@ export function AdOps() {
               {live && p.delivery && <DeliveryLine d={p.delivery} />}
               {/* 켜짐인데 네이버 기록이 아직 없음(만든 직후·가져온 직후) 또는 캠페인 줄만 있고 광고 그룹 줄이 아직 없음(오후 상태 읽기는 캠페인만 적음) — 그룹 기록은 성과를 읽을 때 쌓이므로 그때까지는 안내 */}
               {p.status === 'active' && p.delivery !== undefined && (p.delivery === null || !(p.delivery.groups ?? []).length) && <p className="mt-1 text-xs text-ink-3" data-testid="ad-delivery-wait">{p.delivery === null ? '네이버 실제 상태는' : '광고 그룹·키워드 상태는'} 다음 성과 읽기 뒤에 보입니다(하루 한 번).{data.canEdit && (isImp(p)
-                ? ' 광고 그룹 켜짐·꺼짐을 지금 보려면 아래 [네이버에서 다시 읽기]를 눌러 주세요.' : p.external?.campaignId ? ' 여기서 만든 캠페인은 광고 그룹이 꺼진 상태로 만들어지니, 지금 확인하려면 아래 [네이버 반영 값 다시 읽기]를 눌러 주세요.' : '')}</p>}
+                ? ' 광고 그룹 켜짐·꺼짐을 지금 보려면 아래 [네이버에서 다시 읽기]를 눌러 주세요.' : p.external?.campaignId ? ' 지금 확인하려면 아래 [네이버 반영 값 다시 읽기]를 눌러 주세요.' : '')}</p>}
               {!!p.external?.readBack && <ReadBackBox rb={p.external.readBack as ReadBack} />}
               {staleCreating(p) && <p className="mt-1 text-xs text-amber-800" data-testid="ad-plan-stale">만드는 중에 끊겼습니다({STALE_MIN}분 넘게 진행 없음) — [이어서 만들기]를 누르면 네이버에 만든 데까지 이어서 만듭니다.</p>}
               {p.issues.length > 0 && <ul className="mt-1 space-y-0.5 text-xs text-amber-800" data-testid="ad-plan-issues">{p.issues.map((x, k) => <li key={k}>검사: {x}</li>)}</ul>}
@@ -303,7 +315,12 @@ export function AdOps() {
                   {(p.status === 'draft' || p.status === 'failed' || staleCreating(p)) && <Button size="sm" disabled={!!p.issues.length || !data.cap || busy === p.id} data-testid="ad-plan-approve"
                     onClick={() => confirm(`'${p.name}' 을(를) 네이버에 꺼진 상태로 만들까요? 켜기 전에는 광고비가 나가지 않습니다.`) && run(p.id, () => api(`/api/marketing/ad-ops/plans/${p.id}/approve`, { body: {} }), '네이버에 꺼진 상태로 만들었습니다')}>{staleCreating(p) ? '이어서 만들기' : '승인하고 시작'}</Button>}
                   {(p.status === 'created' || p.status === 'paused') && <Button size="sm" disabled={busy === p.id} data-testid="ad-plan-enable"
-                    onClick={() => confirm(`광고를 켭니다. 하루 최대 ${won(p.plan.dailyBudget)} 이 나갈 수 있습니다(이번 달 ${won(data.monthSpend)} / 상한 ${data.cap ? won(data.cap.monthlyCap) : '없음'}). 켤까요?`) && run(p.id, () => api(`/api/marketing/ad-ops/plans/${p.id}/action`, { body: { action: 'enable' } }), '광고를 켰습니다')}>켜기</Button>}
+                    onClick={() => confirm(`광고를 켭니다. ${Number(p.plan.dailyBudget) > 0 ? `하루 최대 ${won(p.plan.dailyBudget)}이` : '하루 예산 제한 없이 광고비가'} 나갈 수 있습니다(이번 달 ${won(data.monthSpend)} / 상한 ${data.cap ? won(data.cap.monthlyCap) : '없음'}). 켤까요?`) && run(p.id, () => api(`/api/marketing/ad-ops/plans/${p.id}/action`, { body: { action: 'enable' } }), '광고를 켰습니다')}>켜기</Button>}
+                  {/* 대표 12/29: 켜짐인데 네이버에서 광고 그룹이 꺼져 있음(12/29 전에 켠 세팅안 · 네이버 화면에서 끈 경우) → 여기서 켬. 서버는 [켜기]와 같은 길(월 상한 검사 · 변경 기록 · 캠페인이 꺼져 있으면 함께 켬).
+                      켠 뒤에는 네이버 반영 값을 뒤에서 다시 읽어(읽기만 · 기다리지 않음 — 읽는 동안 [끄기]가 묶이지 않게) 카드의 '네이버 반영 값' 상자가 옛 값('꺼짐 · 다름')으로 남지 않게 */}
+                  {p.status === 'active' && ownGroupOff(p, p.delivery) && <Button size="sm" disabled={busy === p.id} data-testid="ad-plan-group-on"
+                    onClick={() => confirm(`${p.delivery?.campaign?.on === false ? '광고 그룹과 캠페인을 켭니다' : '광고 그룹을 켭니다'}. 하루 최대 ${won(p.plan.dailyBudget)}이 나갈 수 있습니다(이번 달 ${won(data.monthSpend)} / 상한 ${data.cap ? won(data.cap.monthlyCap) : '없음'}). 켤까요?`)
+                      && run(p.id, async () => { await api(`/api/marketing/ad-ops/plans/${p.id}/action`, { body: { action: 'enable' } }); void api(`/api/marketing/ad-ops/plans/${p.id}/action`, { body: { action: 'readback' } }).then(() => reload()).catch(() => {}); }, '광고 그룹을 켰습니다')}>광고 그룹 켜기</Button>}
                   {p.status === 'active' && <Button size="sm" variant="secondary" disabled={busy === p.id} data-testid="ad-plan-pause" onClick={() => run(p.id, () => api(`/api/marketing/ad-ops/plans/${p.id}/action`, { body: { action: 'pause' } }), '광고를 껐습니다')}>끄기</Button>}
                   {/* 운영 10/19: 키워드 id 가 비어 있으면(생성 응답 파싱 실패) 네이버에서 다시 읽기 — 켜기·예산은 그대로 */}
                   {['created', 'active', 'paused'].includes(p.status) && !isImp(p) && !kwOk(p.external?.keywordIds) && <Button size="sm" variant="secondary" disabled={busy === p.id} data-testid="ad-plan-sync"
@@ -339,7 +356,7 @@ export function AdOps() {
               <span>{plan?.name ?? ''} {desc(c, data.plans)}</span><span className="text-ink-3">{c.actor_name ?? (c.kind === 'auto_pause' ? '워크인 자동' : '')}</span>
               {c.status === 'failed' && <span className="break-words text-red-700">실패: {c.error}</span>}
               {c.revert_of && <span className="text-ink-3">(되돌림)</span>}
-              {canRevert && <Button size="sm" variant="secondary" className="ml-auto" onClick={() => confirm('이 변경 전으로 되돌릴까요?') && run(c.id, () => api(`/api/marketing/ad-ops/changes/${c.id}/revert`, { body: {} }), '되돌렸습니다')} data-testid="ad-change-revert">되돌리기</Button>}
+              {canRevert && <Button size="sm" variant="secondary" className="ml-auto" onClick={() => confirm(revertAsk(c, plan, data.monthSpend, data.cap ? data.cap.monthlyCap : null)) && run(c.id, () => api(`/api/marketing/ad-ops/changes/${c.id}/revert`, { body: {} }), '되돌렸습니다')} data-testid="ad-change-revert">되돌리기</Button>}
             </li>);
         })}{!data.changes.length && <li className="py-1.5 text-ink-3">아직 변경이 없습니다</li>}</ul>
       </section>}

@@ -32,6 +32,7 @@ before(async () => {
     if (req.method === 'GET' && path === '/ncc/keywords') return send(200, kwStore.get(u.searchParams.get('nccAdgroupId')) ?? []);
     if (req.method === 'DELETE' && path.startsWith('/ncc/keywords/')) { const id = path.split('/').pop(); for (const [g, l] of kwStore) kwStore.set(g, l.filter((k) => k.nccKeywordId !== id)); res.statusCode = 204; return res.end(); }
     if (req.method === 'POST' && path === '/ncc/ads') return send(200, { nccAdId: `nad-${++seq}`, ...j });
+    if ((req.method === 'GET' || req.method === 'PUT') && /^\/ncc\/adgroups\/[\w-]+$/.test(path)) return send(200, { nccAdgroupId: path.split('/').pop(), userLock: req.method === 'GET', ...(j ?? {}) }); // 대표 12/29: [켜기]는 광고 그룹부터(읽으면 꺼짐, 쓰면 받은 값)
     if (req.method === 'PUT' && path.startsWith('/ncc/campaigns/')) return send(200, { ...j });
     // 지역 타겟: 광고그룹마다 1개(문서: target 은 JSON 문자열로 옴, 타겟 없음 = null = 전국)
     if (req.method === 'GET' && path === '/ncc/targets') {
