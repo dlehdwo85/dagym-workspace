@@ -274,15 +274,16 @@ test("만들고 켠 세팅안: 광고 그룹이 꺼져 있으면 delivery.blocks
   assert.deepEqual(calls.filter((c) => c.method !== 'GET'), [], '그룹을 못 읽으면 아무것도 쓰지 않음');
   assert.deepEqual([camps.get(cid).userLock, (await card(p.id)).status], [true, 'paused']);
 
-  // ⑤ 광고 그룹 쓰기가 실패(400)하거나 '받았는데 여전히 꺼짐'이면 캠페인을 켜지 않음 — 상태·변경 기록 그대로
+  // ⑤ 광고 그룹 쓰기가 실패(400)하거나 '받았는데 여전히 꺼짐'이면 캠페인을 켜지 않음 — 상태·변경 기록 그대로.
+  //    그룹을 다시 잠그는 쓰기까지 보낸다(Codex PR #98 P1: 네이버 화면에서 캠페인만 켜 둔 경우 그룹 쓰기가 반영되고 응답만 잃으면 광고비가 나감)
   const nBefore = (await ch()).length;
-  for (const [mode, code] of [['fail', 'naver_upstream'], ['stuck', 'naver_group_locked']]) {
+  for (const [mode, code] of [['fail', 'naver_undo_failed'], ['stuck', 'naver_group_locked']]) { // fail: 다시 잠그는 쓰기도 거절돼 '네이버에서 확인' 안내 · stuck: 되돌림 성공 → 원래 오류
     groupPut = mode; calls = [];
     const r = await ctx.owner.req('POST', `/api/marketing/ad-ops/plans/${p.id}/action`, { action: 'enable' });
     groupPut = 'ok';
     assert.equal(r.status, 502, `${mode}: ${JSON.stringify(r.body)}`);
     assert.equal(r.body?.error?.code ?? r.body?.code, code, `${mode}: ${JSON.stringify(r.body)}`);
-    assert.deepEqual(calls.filter((c) => c.method !== 'GET').map((c) => c.path), [`/ncc/adgroups/${gid}`], `${mode}: 그룹 쓰기만 시도 — 캠페인에는 쓰지 않음`);
+    assert.deepEqual(calls.filter((c) => c.method !== 'GET').map((c) => [c.path, c.body.userLock]), [[`/ncc/adgroups/${gid}`, false], [`/ncc/adgroups/${gid}`, true]], `${mode}: 그룹 켜기 → 그룹 다시 잠금 — 캠페인에는 쓰지 않음`);
     assert.deepEqual([camps.get(cid).userLock, groups.get(gid).userLock, (await card(p.id)).status, (await ch()).length], [true, true, 'paused', nBefore], `${mode}: 아무것도 안 바뀜`);
   }
 
@@ -292,17 +293,17 @@ test("만들고 켠 세팅안: 광고 그룹이 꺼져 있으면 delivery.blocks
   campPut = 'ok';
   assert.equal(r7.status, 502, JSON.stringify(r7.body));
   assert.equal(r7.body?.error?.code, 'naver_upstream', '되돌림에 성공하면 원래 오류 그대로');
-  assert.deepEqual(calls.filter((c) => c.method !== 'GET').map((c) => [c.path, c.body.userLock]), [[`/ncc/adgroups/${gid}`, false], [`/ncc/campaigns/${cid}`, false], [`/ncc/campaigns/${cid}`, true]], '그룹 켬 → 캠페인 켬(응답 유실) → 캠페인 다시 잠금');
-  assert.deepEqual([camps.get(cid).userLock, groups.get(gid).userLock, (await card(p.id)).status, (await ch()).length], [true, false, 'paused', nBefore], '캠페인 꺼짐(광고비 없음) · 그룹은 켜 둠 · 상태·기록 그대로');
+  assert.deepEqual(calls.filter((c) => c.method !== 'GET').map((c) => [c.path, c.body.userLock]), [[`/ncc/adgroups/${gid}`, false], [`/ncc/campaigns/${cid}`, false], [`/ncc/campaigns/${cid}`, true], [`/ncc/adgroups/${gid}`, true]], '그룹 켬 → 캠페인 켬(응답 유실) → 캠페인 다시 잠금 → 그룹 다시 잠금');
+  assert.deepEqual([camps.get(cid).userLock, groups.get(gid).userLock, (await card(p.id)).status, (await ch()).length], [true, true, 'paused', nBefore], '누르기 전과 같음: 캠페인·그룹 꺼짐 · 상태·기록 그대로');
 
-  // ⑧ 네이버는 다 켰는데 워크인 저장이 실패 → 캠페인을 다시 잠금(기록 없이 광고비가 나가지 않게). 저장 실패는 잠깐 건 제약으로 만든다
+  // ⑧ 네이버는 다 켰는데 워크인 저장이 실패 → 이번에 켠 캠페인·그룹을 다시 잠금(기록 없이 광고비가 나가지 않게). 저장 실패는 잠깐 건 제약으로 만든다
   await sql`alter table mkt_ad_changes add constraint tmp_no_enable_1229 check (kind <> 'enable') not valid`;
   let r8;
   try { calls = []; r8 = await ctx.owner.req('POST', `/api/marketing/ad-ops/plans/${p.id}/action`, { action: 'enable' }); }
   finally { await sql`alter table mkt_ad_changes drop constraint tmp_no_enable_1229`; }
   assert.ok(r8.status >= 500, JSON.stringify(r8.body));
-  assert.deepEqual(calls.filter((c) => c.method !== 'GET').map((c) => [c.path, c.body.userLock]), [[`/ncc/campaigns/${cid}`, false], [`/ncc/campaigns/${cid}`, true]], '그룹은 이미 켜져 있어 캠페인만 켰다가 다시 잠금');
-  assert.deepEqual([camps.get(cid).userLock, (await card(p.id)).status, (await ch()).length], [true, 'paused', nBefore]);
+  assert.deepEqual(calls.filter((c) => c.method !== 'GET').map((c) => [c.path, c.body.userLock]), [[`/ncc/adgroups/${gid}`, false], [`/ncc/campaigns/${cid}`, false], [`/ncc/campaigns/${cid}`, true], [`/ncc/adgroups/${gid}`, true]], '그룹·캠페인을 켰다가 거꾸로 다시 잠금');
+  assert.deepEqual([camps.get(cid).userLock, groups.get(gid).userLock, (await card(p.id)).status, (await ch()).length], [true, true, 'paused', nBefore]);
 
   // ⑥ 이미 '켜짐'인 세팅안에서 광고 그룹 쓰기가 실패하면 그룹을 다시 잠그는 쓰기까지 보내고(응답 유실 대비) 그룹은 꺼진 채 · 기록 없음 — 캠페인은 원래 켜져 있던 그대로
   await act(p.id, { action: 'enable' }); // 그룹·캠페인 모두 켬

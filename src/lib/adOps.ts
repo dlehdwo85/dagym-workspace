@@ -671,11 +671,17 @@ export async function actPlan(u: SessionUser, id: string, i: z.infer<typeof plan
     const groupWasOff = gid ? await groupIsOff(a, gid) : null;
     // 되돌림(undo)은 광고비가 나가기 시작하는 쓰기 '직전'에 정한다 — 그 쓰기가 네이버에는 반영됐는데 응답을 못 받은 경우(20초 초과·연결 끊김)와
     // 워크인 저장 실패를 함께 되돌려, 기록 없이 광고비가 나가거나 '꺼짐'으로 남아 월 상한 자동 중지가 건너뛰는 일이 없게. 다시 끄는 쓰기는 몇 번 보내도 안전
-    // · 꺼진 세팅안: 캠페인을 다시 잠금(이번에 켠 그룹은 켜 둠 — 캠페인이 꺼져 광고비 없음 · 다시 누르면 이어서)
+    // · 꺼진 세팅안: 이번에 켠 것을 거꾸로 다시 잠금(캠페인 → 광고 그룹) — 누르기 전과 같은 상태로. 워크인에서는 '꺼짐'이어도 네이버 화면에서 캠페인을 켜 둔 경우가 있어
+    //   (그러면 그룹 쓰기가 곧 광고비 시작) 되돌림은 첫 쓰기(광고 그룹) 전부터 쌓는다 (Codex PR #98 P1)
     // · 켜짐 세팅안: 이번에 켠 그룹만 다시 잠금. 네이버에서 캠페인만 꺼 둔 것을 이번에 켠 경우는 되돌리지 않음(워크인 상태가 '켜짐'이라 월 상한 자동 중지 대상 — 12/29 전과 같음)
     try {
       if (wasActive) { await setLock(a, cid, false); if (gid && groupWasOff) { undo = () => naverReq(a, 'PUT', groupPath(gid), '?fields=userLock', { nccAdgroupId: gid, userLock: true }); await turnGroupOn(a, gid); } }
-      else { if (gid && groupWasOff) await turnGroupOn(a, gid); undo = () => setLock(a, cid, true); await setLock(a, cid, false); }
+      else {
+        const undos: (() => Promise<unknown>)[] = [];
+        undo = async () => { for (const f of [...undos].reverse()) await f(); };
+        if (gid && groupWasOff) { undos.push(() => naverReq(a, 'PUT', groupPath(gid), '?fields=userLock', { nccAdgroupId: gid, userLock: true })); await turnGroupOn(a, gid); }
+        undos.push(() => setLock(a, cid, true)); await setLock(a, cid, false);
+      }
     } catch (e) { await failWithUndo(e); throw e; }
     before = { userLock: !wasActive, ...(gid ? { groupLock: groupWasOff } : {}) }; after = { userLock: false, ...(gid ? { adgroupId: gid, groupLock: false } : {}) }; moneyUp = true; status = 'active';
   } else if (i.action === 'pause') {
