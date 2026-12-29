@@ -110,6 +110,13 @@ export async function signupJourney359({ browser, owner, ctx, sql, BASE, SHOTS }
     assert.match(await band.innerText(), /무료 체험 D-1[34]/);
     // PC 체험 띠가 [+ 만들기]·알림·내 계정을 가리지 않음(359차 — 머리줄 오른쪽을 띠 너비만큼 비움)
     await p.waitForFunction(() => { const b = document.querySelector('[data-testid="trial-banner"]')?.getBoundingClientRect(); const c = document.querySelector('[data-testid="create-menu"]')?.getBoundingClientRect(); return !!b && !!c && c.right <= b.left; }, null, { timeout: 5000 });
+    // 12/29: 640~767px(좁은 태블릿)은 알약이 알림 종·프로필을 가려서 알약 대신 머리줄 아래 띠
+    { const vp0 = p.viewportSize() ?? { width: 1280, height: 800 };
+      await p.setViewportSize({ width: 700, height: 844 });
+      await p.getByTestId('trial-banner-mid').waitFor();
+      assert.equal(await band.isVisible(), false, '좁은 태블릿 폭은 알약 숨김');
+      assert.match(await p.getByTestId('trial-banner-mid').innerText(), /무료 체험 D-1[34]/);
+      await p.setViewportSize(vp0); await band.waitFor(); }
     await shot('312-journey-home.png');
     // 418차 2부(대표 11/19 — 시험상사로 본 휴대폰 화면): ⓐ 체험 띠가 휴대폰 머리줄(로고·검색·알림·프로필)을 가리지 않음 ⓑ 출근 칸에 '현장' 낱말 없음 ⓒ 영업·마케팅 공간이 없는 새 회사의 달력 범례에 그 이름이 없음
     await p.setViewportSize({ width: 390, height: 844 });
