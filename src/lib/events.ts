@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { db, type Sql } from './db';
-import { accessibleUnitIds, calendarPerms, ensurePersonalCalendar, myTeamsSql, teamScope, type CalendarRow, visibleTaskIds } from './access';
+import { accessibleUnitIds, calendarPerms, ensurePersonalCalendar, myTeamsSql, ownOnlySql, teamScope, type CalendarRow, type TeamScope, visibleTaskIds } from './access';
 import { badRequest, conflict, forbidden, notFound } from './errors';
 import { activity } from './log';
 import { notify } from './notifications';
@@ -96,7 +96,7 @@ export async function eventPerms(u: SessionUser, e: EventRow, sql: Sql) {
   const cp = await calendarPerms(u, cal);
   const masterId = e.recurring_event_id ?? e.id;
   const attendee = (await sql`select 1 from event_attendees where event_id = ${masterId} and user_id = ${u.id}`).length > 0;
-  const mate = !cp.view && cal.type === 'personal' && !!cal.owner_user_id && (await hqColleagues(u, sql)).includes(cal.owner_user_id);
+  const mate = !cp.view && cal.type === 'personal' && !!cal.owner_user_id && (await scheduleMatesStrict(u, sql)).includes(cal.owner_user_id);
   const own = cal.owner_user_id === u.id || e.created_by === u.id;
   // 비공개는 주인·만든 사람·참석자가 아니면 내용 숨김
   const masked = !!(e as any).is_private && !own && !attendee;
@@ -120,7 +120,7 @@ export async function listEvents(u: SessionUser, from: Date, to: Date, calendarI
   const units = await accessibleUnitIds(u, sql);
   const calFilter = calendarIds?.length ? sql`and c.id = any(${calendarIds}::uuid[])` : sql``;
   const sc = await teamScope(u, sql);
-  const mates = sc.isolated ? sc.mates : await hqColleagues(u, sql); // 격리 팀: 같은 팀 사람 일정만(본사 동료 일정 없음)
+  const mates = await scheduleMates(u, sql, sc); // 격리 팀: 같은 팀 사람 일정만(본사 동료 일정 없음)
   const rows = await sql<(EventRow & { ev_color: string | null; cal_name: string; color: string; cal_type: string; owner_id: string; owner_name: string | null; is_private: boolean; assigned_by_name: string | null })[]>`
     select e.*, e.color as ev_color, c.name as cal_name, c.color, c.type as cal_type, coalesce(c.owner_user_id, e.created_by) as owner_id, ow.name as owner_name,
       case when c.type = 'personal' and c.owner_user_id <> e.created_by then cb.name end as assigned_by_name
@@ -241,12 +241,15 @@ export async function findConflicts(u: SessionUser, userIds: string[], start: Da
   for (const e of rows) {
     const att = (await sql<{ user_id: string }[]>`select user_id from event_attendees where event_id = ${e.id}`).map((a) => a.user_id);
     const who = ids.filter((i) => att.includes(i) || (e.cal_type === 'personal' && e.owner_user_id === i));
-    const vis = e.cal_type === 'personal' && e.owner_user_id !== u.id && !att.includes(u.id);
+    // 제목은 내가 그 일정을 볼 수 있을 때만(대표 12/29) — 예전에는 남의 개인 일정만 가려, 내가 못 보는 상위 팀 캘린더 일정·남의 비공개 일정의 제목이 겹침 안내에 그대로 나왔다. 시각·이름(바쁜 시간)은 그대로
+    //   권한 확인(쿼리 여러 번)은 실제로 겹친 일정에만, 이미 가려질 것(남의 개인 일정)은 건너뜀 — 일정 창에서 시각을 바꿀 때마다 부르는 길이라
+    let vis = e.cal_type === 'personal' && e.owner_user_id !== u.id && !att.includes(u.id);
     const dur = e.end_at.getTime() - e.start_at.getTime();
     const starts = e.rrule ? occurrences(e.rrule, e.start_at, new Date(start.getTime() - dur), end) : [e.start_at];
     for (const s of starts) {
       const en = new Date(s.getTime() + dur);
       if (s < end && en > start) {
+        if (!vis) { const ep = await eventPerms(u, e, sql); vis = !ep.view || ep.masked; }
         out.push({ eventId: e.id, title: vis ? '(비공개 일정)' : e.title, start: s, end: en, who: users.filter((x) => who.includes(x.id)).map((x) => x.name) });
         break;
       }
@@ -603,6 +606,13 @@ function normReminders(v: number[] | null | undefined): number[] | null {
 /**
  * WORKIN_V4 본사 사람끼리 개인 일정 서로 보기: 보는 사람이 본사(hq) 소속이거나 대표·본사 관리자면,
  * 본사 소속·대표·본사 관리자의 개인 캘린더가 보인다(체험 계정 제외). 다른 조직은 그대로 안 보임.
+ *
+ * 대표 12/29('하위 부서가 상위 부서 스케줄을 보고 있는지'): 조직이 '본사' 하나뿐인 회사는 전 직원이 본사 조직 소속이라, 하위 팀 직원에게도
+ * 대표·본부장·다른 부서 사람의 개인 일정이 제목까지 보였다. 업무는 #184(12/04)에서 같은 구멍을 막았는데 일정은 남아 있었다.
+ * → 회사 설정 '직원은 자기 부서·팀만'이 켜져 있고 보는 사람이 본사 사람이 아니면(ownOnlySql — 업무와 같은 기준) 자기 부서·팀(하위 팀 포함) 사람으로 좁힌다.
+ *   본사 사람·대표·관리자가 아래 직원 일정을 보는 것, 설정이 꺼진 회사, 부서·팀을 하나도 만들지 않은 회사(새로 가입한 회사는 설정이 켜진 채 팀 없이 시작 — 직원끼리 일정 공유가
+ *   끊기지 않게)는 그대로. 넓어지는 경우는 없다(예전 목록에서 빼기만 함).
+ *   알아 둘 것: '본사 사람' 기준은 업무(ownOnlySql)와 같아, 조직(지점)을 하나 더 만들면 본사 조직 소속 직원은 본사 사람으로 쳐져 이 좁힘이 풀린다(업무도 함께).
  */
 export async function hqColleagues(u: SessionUser, sql: Sql): Promise<string[]> {
   if (u.isDemo) return [];
@@ -610,6 +620,28 @@ export async function hqColleagues(u: SessionUser, sql: Sql): Promise<string[]> 
     with hq as (select id from org_units where type = 'hq' and tenant = ${tenantOf(u)}),
     me as (select (${u.role} in ('owner','admin')) or exists (select 1 from memberships m where m.user_id = ${u.id} and m.org_unit_id in (select id from hq)) as ok)
     select u.id from users u, me where me.ok and u.status = 'active' and u.tenant = ${tenantOf(u)} and u.id <> ${u.id}
-      and (u.role in ('owner','admin') or exists (select 1 from memberships m where m.user_id = u.id and m.org_unit_id in (select id from hq)))`;
+      and (u.role in ('owner','admin') or exists (select 1 from memberships m where m.user_id = u.id and m.org_unit_id in (select id from hq)))
+      and (not (${ownOnlySql(sql, u)} and exists (select 1 from teams ut where ut.tenant = ${tenantOf(u)} and not ut.archived))
+        or exists (select 1 from team_members stm where stm.user_id = u.id and stm.team_id in (${myTeamsSql(sql, u)})))`;
   return rows.map((r) => r.id);
+}
+/**
+ * 내 것 말고 개인 일정이 보이는 사람들 — 일정 목록·일정 한 건 열기·캘린더 화면의 사람 칩·달성 통계가 모두 이 한 곳을 쓴다.
+ * 격리 팀 구성원 = 같은 격리 팀 사람만, 그 밖 = hqColleagues(본사 사람끼리 · '직원은 자기 부서·팀만'이면 자기 부서·팀 사람).
+ */
+export async function scheduleMates(u: SessionUser, sql: Sql, sc?: TeamScope): Promise<string[]> {
+  sc ??= await teamScope(u, sql);
+  return sc.isolated ? sc.mates : hqColleagues(u, sql);
+}
+/**
+ * 일정 한 건 열기(회의 메모·회의록·첨부까지 열림)와 달성 통계용 — 목록과 같은 사람들이되, 격리 팀은 예전에 열리던 범위(본사 사람끼리) 안에서만.
+ * 예전에는 격리 팀도 hqColleagues 로만 판단했다. 목록 기준(같은 격리 팀 사람)을 그대로 쓰면 조직이 여러 개인 회사에서 본사 조직 밖 팀 동료의 일정 상세가
+ * 새로 열리므로 두 기준이 겹치는 사람만 남긴다 — 누구에게도 전보다 더 열리지 않는다.
+ */
+export async function scheduleMatesStrict(u: SessionUser, sql: Sql, sc?: TeamScope): Promise<string[]> {
+  sc ??= await teamScope(u, sql);
+  const hq = await hqColleagues(u, sql);
+  if (!sc.isolated) return hq;
+  const mates = new Set(sc.mates);
+  return hq.filter((id) => mates.has(id));
 }

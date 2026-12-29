@@ -13,7 +13,7 @@ import { tenantOf, type SessionUser } from './types';
 export type ShareMode = 'team' | 'company';
 /**
  * #184(대표 12/04): 회사 설정은 세 가지 가운데 하나 — 'own'(직원은 자기 부서·팀만 · 새 회사 기본) · 'team'(부서·팀별 · 예전부터 쓰던 회사의 지금 동작) · 'company'(회사 전체 공유).
- * 저장은 tenants.share_mode('team'|'company') + tenants.staff_own_only — 'own' = share_mode 'team' + staff_own_only. 자료실은 'own' 과 'team' 이 같다(업무 보기 범위만 다름).
+ * 저장은 tenants.share_mode('team'|'company') + tenants.staff_own_only — 'own' = share_mode 'team' + staff_own_only. 자료실은 'own' 과 'team' 이 같다(업무 보기 범위가 다르고, 12/29부터 부서·팀을 만든 회사는 개인 일정 보기 범위도 — events.ts hqColleagues).
  */
 export type OrgShareMode = 'own' | ShareMode;
 export const shareModeInput = z.object({ mode: z.enum(['own', 'team', 'company']) });
