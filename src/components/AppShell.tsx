@@ -627,7 +627,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
           <header className="sticky top-0 z-30 hidden h-14 items-center gap-3 border-b border-line bg-white px-5 sm:flex" style={bandW ? { paddingRight: bandW + 28 } : undefined}>
             <button onClick={() => setPalette(true)} data-testid="open-palette"
               className="mx-auto flex h-9 w-full max-w-md items-center gap-2 rounded-input border border-line bg-canvas px-3 text-sm text-ink-3 transition-colors hover:border-slate-300 hover:bg-white">
-              <Search className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate text-left">{/* 점검 ⑧: 좁은 PC(768)에서 두 줄로 꺾이지 않게 */}<span className="lg:hidden">검색</span><span className="hidden lg:inline">업무·프로젝트·사람·일정 검색</span></span><span className="hidden lg:inline"><Kbd>Ctrl K</Kbd></span>
+              <Search className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate text-left">{/* 점검 ⑧: 좁은 PC(768)에서 두 줄로 꺾이지 않게 */}<span className="lg:hidden">검색</span><span className="hidden lg:inline">{/* 대표 12/30: 입찰을 쓰는 사람(영업 공간 + 회사가 입찰·공고 사용)에게만 '입찰'을 적음 — 단추는 그대로, 글자만 */}{session.features.salesBids ? '업무·프로젝트·사람·일정·입찰 검색' : '업무·프로젝트·사람·일정 검색'}</span></span><span className="hidden lg:inline"><Kbd>Ctrl K</Kbd></span>
             </button>
             <div className="relative">
               <button onClick={() => setCreateMenu((v) => !v)} aria-haspopup="menu" aria-expanded={createMenu} data-testid="create-menu"
@@ -939,7 +939,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
             // 자세한 일정 창은 캘린더 화면에만 있어 [옵션 더보기]만 그쪽으로(적던 내용 그대로)
             onMore={(draft) => { if (draftToCalendar(draft, (h) => router.push(h))) setQuickEv(null); }}
             onSwitchTask={() => { setQuickEv(null); setQuickDue(d); setQuick(true); }} />; })()}
-        <CommandPalette open={palette} onClose={() => setPalette(false)} onQuickAdd={() => setQuick(true)} />
+        <CommandPalette open={palette} onClose={() => setPalette(false)} onQuickAdd={() => setQuick(true)} withBids={!!session.features.salesBids && (!session.features.salesHubTabs || session.features.salesHubTabs.includes('bids')) /* 대표 12/30: 검색 창에서 입찰 공고도 찾기(입찰을 쓰는 사람만) */} />
         <AiConsentGate off={!!session.support || !!session.tenant?.signup} />{/* 로컬 11/21 #1092: 승인 대기·거절 회사는 '가입 신청이 접수됐습니다' 창만(AI 창이 겹쳐 뜨지 않게) */}
         <Toaster />
         <ConfirmHost />

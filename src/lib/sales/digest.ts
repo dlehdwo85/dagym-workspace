@@ -19,7 +19,7 @@ import { listBizCats, matchBiz, type BizCat } from './bizCats';
 import { regionLimit, sidoIn, type RegionLimit } from './region';
 import { digestMail } from './digestMail';
 import { eligSay, eligView, type CompanyQuals } from './eligibilityText';
-import { SKIP_ONLY, isCancel, isPrespec, noKey, noticeKeys, projectSkipOf, settledWork, titleKey } from './noticeGroups';
+import { SKIP_ONLY, groupNotices, isCancel, isPrespec, latestLive, noKey, noticeKeys, projectSkipOf, settledWork, titleKey } from './noticeGroups';
 import { noticeUrl, searchHint, type SearchHint } from './sourceLink';
 import { judgeWords, ownsJudge, plainNotice } from './tenantJudge';
 
@@ -260,6 +260,10 @@ export async function buildDigest(tenant: string, day = kstDay()) {
     (c) => `${norm(String(c.r.title ?? ''))}|${norm(String(c.r.issuer ?? c.r.demand_agency ?? ''))}|${dayOf(c.r.deadline_at) ?? ''}|${c.kind === 'amend' || c.kind === 'cancel' || c.kind === 'result' ? c.kind : 'new'}`, () => 0);
   // 마감 임박: 이미 받은 공고(지난 메일 전에 처음 본) 중 관련 사업·D-3 이내·취소/마감 아님·진행 기록 없음
   const end = plusDays(day, 4); const todayKeys = new Set(today.map((c) => nk(c.r, c.id)));
+  // 대표 12/30('아침 메일에 같은 공고가 두 줄'): 번호만 바꿔 다시 올라온 공고가 오늘 구역에 있으면 예전 게시는 진행 중 구역에 또 내지 않음 — 화면 카드와 같은 제목 열쇠(원천 + 표시 뺀 제목 + 기관 + 마감일)
+  //   오늘 줄이 '참고(검색어만 일치)'로 나가는 경우(관련 사업 판정이 아직 없음)도 빼고 센다 — 마감 임박 공고가 참고 한 줄로만 남으면 안 됨(재검수 12/30)
+  //   오늘 구역의 취소·결과 줄은 빼고 센다 — 예전 번호가 오늘 취소되고 번호를 바꿔 다시 올라온 공고(마감 임박)는 '정정·취소'에 한 줄, '진행 중'에 한 줄 모두 나와야 함(취소 줄 때문에 살아 있는 공고가 빠지면 안 됨)
+  const todayTitles = new Set(today.filter((c) => c.kind !== 'cancel' && c.kind !== 'result' && (!base || !!c.fit)).map((c) => titleKey(c.r)).filter((k): k is string => !!k));
   // 239차(#744): 필수 현장설명이 D-3 안이면 입찰 마감이 멀어도 함께(현장설명에 빠지면 입찰 못 함)
   const soonRows = await sql<{ src_id: string; row: any }[]>`select src_id, row from sales_src_rows where tbl = 'procurement_notices' and scope = 'global' and not gone
     and ((row->>'deadline_at' >= ${plusDays(day, -1)} and row->>'deadline_at' < ${end})
@@ -269,7 +273,8 @@ export async function buildDigest(tenant: string, day = kstDay()) {
     const r = base ? row : plainNotice(row);
     if (aiNo.has(String(r.id ?? src_id))) continue; // 대표 12/21 AI 판단 관련 없음
     const slug = SLUG_OF[String(r.source_type)] ?? ''; if (slug && off.has(slug)) continue;
-    if (todayKeys.has(nk(r, String(r.id ?? src_id))) || notTarget(String(r.id ?? src_id), r)) continue;
+    const tk0 = titleKey(r); // 12/30: 오늘 구역에 이미 있는 같은 공고(번호가 달라도 제목 열쇠가 같음)
+    if (todayKeys.has(nk(r, String(r.id ?? src_id))) || (tk0 && todayTitles.has(tk0)) || notTarget(String(r.id ?? src_id), r)) continue;
     const seen = at(r.first_seen_at); if (seen != null && seen >= sinceMs) continue;
     if (r.source_type === 'vendor_recruit' || String(r.notice_kind ?? '') === 'cancel' || CLOSED_STATUS.test(String(r.current_status ?? '')) || onbidSale(r)) continue; // '마감임박'은 진행 중(#537 후속2)
     const f = passPrefs(r, pj, base); if (!f.ok || (base && !f.fit)) continue;
@@ -279,7 +284,21 @@ export async function buildDigest(tenant: string, day = kstDay()) {
     if (!ahead(dl) && !(bf && ahead(bf) && dl.d >= day)) continue;
     soonCands.push({ id: String(r.id ?? src_id), r, isNew: false, kind: String(r.notice_kind ?? 'new'), late: false, fit: f.fit, why: f.why, words: f.words, soon: true });
   }
-  const soon = latest(soonCands, (c) => nk(c.r, c.id), (c) => noKey(c.r).ord);
+  // 대표 12/30('아침 메일에 같은 공고가 두 줄' — 원천이 같은 공고를 번호 두 개로 냄): 진행 중(D-3 안) 구역도 화면 카드와 같은 묶음(noticeGroups — 번호가 같거나, 원천 + 표시 뺀 제목 + 기관 + 마감일이 같음)으로 한 줄.
+  //   진행 기록은 묶기 전 후보 전체로 먼저 읽음 — 묶음 안 한 줄에라도 진행 기록(진행 상태·입찰 업무)이 걸려 있으면 그 공고는 이 구역에서 빠짐(전에는 합친 뒤 남은 줄만 봐서, 버려진 쪽에 걸린 기록을 놓쳤다)
+  const { linked, cls, work } = await tenantLinks(tenant, [...new Set([...today, ...soonCands].map((c) => c.id))]);
+  const soonOf = new Map(soonCands.map((c) => [c.r, c] as const));
+  const soon: Cand[] = [];
+  for (const g of groupNotices(soonCands.map((c) => c.r))) {
+    const cs = g.map((r) => soonOf.get(r)!);
+    if (cs.some((c) => linked.has(c.id))) continue;
+    // 남기는 줄: 화면 카드가 대표로 삼는 줄(latestLive — 취소되지 않은 것 중 게시일 → 차수 → 처음 본 시각이 가장 늦은 줄). 메일의 번호·마감·[원문]이 화면 카드와 같게
+    //   (후보에서 취소·마감을 이미 뺐으므로 늘 있음 — 뒤의 예전 규칙은 만일을 위한 것)
+    const live = latestLive(cs.map((c) => c.r));
+    const had = merged; // 합친 줄 수(메일 바닥줄 '같은 공고 n줄은 최신 차수 하나로')는 묶음마다 '줄 수 - 1' 한 번만 — 아래 latest 가 세는 값과 겹치지 않게
+    soon.push((live && soonOf.get(live)) || latest(latest(cs, (c) => nk(c.r, c.id), (c) => noKey(c.r).ord), () => '', () => 0)[0]);
+    merged = had + cs.length - 1;
+  }
   // 대표 10/24 추가 ②: 같은 제목·기관·마감으로 먼저 게시된 공고가 있으면 '재게시'(K-apt 같은 공고 두 번 게시) — 화면은 한 카드 '2회 게시(…)'
   const titles = [...new Set(today.filter((c) => c.kind === 'new').map((c) => String(c.r.title ?? '')).filter(Boolean))].slice(0, 300);
   const reposted = new Set<string>();
@@ -290,7 +309,6 @@ export async function buildDigest(tenant: string, day = kstDay()) {
       if (c && String(row.id ?? src_id) !== c.id && nk(row, String(row.id ?? src_id)) !== nk(c.r, c.id) && seen != null && seen < (at(c.r.first_seen_at) ?? 0)) reposted.add(c.id);
     }
   }
-  const { linked, cls, work } = await tenantLinks(tenant, [...today, ...soon].map((c) => c.id));
   // #530 ②④: 본사 시·도(영업 › 지원사업 회사 프로필, 없으면 회사 정보 주소) — 참가 제한 지역 공고의 참가 가능 판단·맞춤 조건 상자
   const prof = (await (await import('./support')).profileOf(tenant).catch(() => null))?.profile;
   const hq = prof?.region_sido ? { sido: prof.region_sido, sigungu: prof.region_sigungu ?? null } : null;
