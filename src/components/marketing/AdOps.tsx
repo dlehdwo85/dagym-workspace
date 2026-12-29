@@ -126,12 +126,14 @@ const DELIVERY_WARN = 'font-medium text-amber-800';
 const NAVER_REASON: Record<string, string> = { CAMPAIGN_PAUSED: '캠페인이 꺼져 있음', GROUP_PAUSED: '광고 그룹이 꺼져 있음', CAMPAIGN_LIMITED_BY_BUDGET: '캠페인 하루 예산 소진', GROUP_LIMITED_BY_BUDGET: '광고 그룹 하루 예산 소진' };
 /** 노출 가능(ELIGIBLE)과 자기 자신이 꺼진 이유(self)는 켜짐·꺼짐 표시와 같은 말이라 보이지 않음 */
 const reasonText = (reason: string | null | undefined, self: string) => (!reason || reason === 'ELIGIBLE' || reason === self ? null : NAVER_REASON[reason] ?? `네이버 상태 ${reason}`);
-/** 광고가 아예 멈췄는지 — 캠페인 꺼짐 · 광고 그룹 모두 꺼짐 · 켜진 그룹이 모두 키워드 꺼짐(또는 서버가 '키워드 없음'이라 한 빈 그룹). 일부만 꺼진 것(나머지는 나가는 중)과 제목·펼침을 나눈다 */
-const NO_KW_BLOCK = '키워드가 없는 광고 그룹이 있습니다';
+/**
+ * 광고가 아예 멈췄는지 — 캠페인 꺼짐 · 광고 그룹 모두 꺼짐 · 켜진 그룹의 키워드가 모두 '꺼짐'으로 읽힘. 일부만 꺼진 것(나머지는 나가는 중)과 제목·펼침을 나눈다.
+ * 키워드 기록이 0개인 그룹은 멈춤으로 치지 않는다 — 그날 키워드 읽기가 실패해 기록이 없는 것일 수 있어(Codex 지적) 단정하지 않고 약한 확인 안내로만
+ */
 function deliveryStopped(d: Delivery) {
   const gs = Array.isArray(d.groups) ? d.groups : [];
-  const live = gs.filter((g) => g.on !== false), noKw = (d.blocks ?? []).includes(NO_KW_BLOCK);
-  const dead = (g: DeliveryGroup) => { const k = g.keywords ?? { total: 0, on: 0, off: 0 }; return g.on === true && (k.total > 0 ? k.on === 0 && k.off === k.total : noKw); };
+  const live = gs.filter((g) => g.on !== false);
+  const dead = (g: DeliveryGroup) => { const k = g.keywords ?? { total: 0, on: 0, off: 0 }; return g.on === true && k.total > 0 && k.on === 0 && k.off === k.total; };
   return d.campaign?.on === false || (gs.length > 0 && live.length === 0) || (live.length > 0 && live.every(dead));
 }
 /**
