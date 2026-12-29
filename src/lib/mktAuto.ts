@@ -400,7 +400,12 @@ export async function materialOf(c: any, brand: any, rule: any, o: { keep?: bool
   const blog = c.kind === 'blog' || c.channel === 'blog';
   // D-29(대표 12/01): 블로그 본문 사진 후보는 주제·메인 키워드(블로그가 꼭 쓰는 지역+업종)와 맞는 사진만
   const blogPhotos = blog && !o.keep ? await (await import('./mktAutoVisual')).blogPhotoCandidates(c, `${c.title} ${topic} ${(((brand?.facts as { keywords?: unknown[] } | null)?.keywords ?? []) as unknown[]).map(String).join(' ')}`).catch(() => [] as import('./mktAutoVisual').BlogPhoto[]) : [];
-  const photos = blog ? [] : await (await import('./mktPhotos')).photoLines(c.tenant, brandName(brand), others, 8, await (await import('./mktAutoVisual')).photoRule(c.tenant, c.brand_id));
+  // 12/30(대표 '22건 전부' — 다짐·하이링크 글이 사진 없는 장면으로 쓰여 승인함까지 못 감): 인스타 피드·스토리도 사진부터 — 주제와 맞고 가까운 글에 안 쓴 사진을 먼저 주고 그 장면으로 장을 쓰게 함(후보가 없으면 예전 목록)
+  //  '앱 화면 캡처만' 브랜드(워크인)는 예전처럼 — 화면 캡처를 실사 목록으로 주지 않음
+  const rulePh = blog ? null : await (await import('./mktAutoVisual')).photoRule(c.tenant, c.brand_id);
+  const paged = pagedKind(c) && !o.keep && rulePh?.src !== 'screen';
+  const picked = paged ? await (await import('./mktAutoVisual')).blogPhotoCandidates(c, `${c.title} ${topic} ${(((brand?.facts as { keywords?: unknown[] } | null)?.keywords ?? []) as unknown[]).map(String).join(' ')}`, 12).catch(() => [] as import('./mktAutoVisual').BlogPhoto[]) : [];
+  const photos = blog ? [] : picked.length ? picked.map((p) => `- ${p.title}: ${p.caption}${p.scene ? ` — ${p.scene}` : ''}`) : await (await import('./mktPhotos')).photoLines(c.tenant, brandName(brand), others, 8, rulePh ?? undefined);
   const Q = await import('./mktQuality'); const facts = Q.factsOf(brand?.facts); // 로컬 QA 10/24 ⑤ 사실 카드
   // 303차 #869(워크인 글이 대표가 빼라 한 온도조절기 사진에서 주제를 잡음): 브랜드 금지어가 든 사진 설명은 재료에서 뺌
   const ban = bannedOf(brand).filter((w) => w && w.length >= 2); const banned = (t: string) => ban.some((w) => t.includes(w));
@@ -426,7 +431,7 @@ export async function materialOf(c: any, brand: any, rule: any, o: { keep?: bool
     Q.factsText(facts),
     newsText(activeNews(facts, day)), // #235 ⓐ 이번 달 실제 소식
     goal && goal.status !== 'pending' ? goalLine(goal, others, brandName(brand)) : '',
-    photoMat.length ? `쓸 수 있는 실사 사진(자료실 · AI 사진 설명 — 보이는 장면만 글에 씀):\n${photoMat.join('\n')}` : '',
+    photoMat.length ? `쓸 수 있는 실사 사진(자료실 · AI 사진 설명 — 보이는 장면만 글에 씀):\n${photoMat.join('\n')}${paged ? '\n사진 먼저: 위 목록에서 표지와 장에 쓸 사진을 먼저 정하고 그 장면으로 글을 씁니다. 표지 제목과 사진을 넣을 장의 제목·본문에는 그 사진에 보이는 시설·물건 이름을 그대로 넣고, see 에는 그 사진의 장면을 옮겨 적습니다. 한 사진은 한 장에만. 목록에 없는 장소·물건이 꼭 있어야 하는 장면은 쓰지 않고, 사진이 모자라면 그 장은 순서·비교·질문 목록처럼 글만으로 되는 장으로 씁니다.' : ''}` : '',
     blogMat.length ? `[블로그 사진 후보 — 자료실 실사 · AI 사진 설명. 장면이 맞는 사진을 '[사진 P번호]' 한 줄로 넣고, 사진에 보이는 것만 글에 씀]\n${blogPhotos.map((p, k) => `P${k + 1}: ${p.caption}${p.scene ? ` — ${p.scene}` : ''}`).join('\n')}` : '',
     recent.length ? `최근 게시 제목(겹치지 않게):\n${recent.map((r) => `- ${r.title}`).join('\n')}` : '',
     peers.length ? `같은 주 다른 브랜드 글(같은 주제·제목을 피함):\n${peers.map((r) => `- ${brandName({ name: r.brand })}: ${r.title}`).join('\n')}` : '',
