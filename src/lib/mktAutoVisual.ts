@@ -1589,7 +1589,7 @@ export const VISUAL_ISSUE = /^(시안 이미지 없음|영상 시안 제작 중)
 /** 시안 붙여 새 버전(같은 글). 시안이 없어서만 막혀 있던 글(수정 요청 상태)은 승인 대기로, 열린 이미지 제작 요청은 '서버 그리기로 대체'
  *  replace = 서버가 그린 시안만 붙어 있을 때 새로 그린 것으로 바꿈(다시 그리기). rv 2 = 글자 든 그래픽을 빼는 규칙으로 그림 · tried = 이 글에 써 본 바탕 사진 */
 /** 287차: tail = 다시 그리기에서도 뒤쪽(블로그 본문 사진·장)을 extra 로 바꿈 · keep = 표지는 그대로(표지 기록 유지, 뒤쪽만 바꾼 새 버전) · body = 바뀐 원고('[사진 n]' 줄) */
-export async function attachVisual(c: Content, fileId: string, note: string, actorId: string | null, photoId: string | null = null, replace = false, extra: string[] = [], more: { template?: string | null; tone?: string | null; toneNo?: number | null; photoIds?: string[]; pages?: CardPage[] | null; photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: HoldWhy | null; need?: NeedKind | null; screenId?: string | null; tail?: boolean; keep?: boolean; /** #250 서버가 그리지 않은 표지도 바꿈 */ force?: boolean; body?: string; coverText?: { head?: string; sub?: string; kicker?: string }; skipped?: PickSum | null } = {}) {
+export async function attachVisual(c: Content, fileId: string, note: string, actorId: string | null, photoId: string | null = null, replace = false, extra: string[] = [], more: { template?: string | null; tone?: string | null; toneNo?: number | null; photoIds?: string[]; pages?: CardPage[] | null; photoFix?: string[]; scene?: boolean; gen?: boolean; plain?: boolean; hold?: string | null; holdWhy?: HoldWhy | null; need?: NeedKind | null; screenId?: string | null; tail?: boolean; keep?: boolean; /** #250 서버가 그리지 않은 표지도 바꿈 */ force?: boolean; body?: string; coverText?: { head?: string; sub?: string; kicker?: string }; skipped?: PickSum | null; /** 정기 '시안 다시 그리기'가 붙임 — 다시 그린 횟수를 세어 끝을 냄 */ auto?: boolean } = {}) {
   const sql = db(); const M = await import('./marketing');
   return sql.begin(async (tx) => {
     const [cur] = await tx<any[]>`select id, current_version, status, quality from mkt_contents where id = ${c.id} for update`;
@@ -1606,8 +1606,11 @@ export async function attachVisual(c: Content, fileId: string, note: string, act
     // 295차 #835: 표지가 단색 바탕 + 글자뿐(피드·스토리)이면 승인함에 못 올림 — 표지를 그대로 둔 새 버전(keep)은 예전 표시 그대로
     const plainBlock = (more.keep ? !!q.visual?.plain : !!more.plain) && plainCoverOf(c);
     const kept: Record<string, unknown> = { ...(q.visual ?? {}) }; delete kept.bodyIds;
-    const visual = more.keep ? { ...kept, at: new Date().toISOString(), rv: 5, ...(media.length > 1 ? { bodyIds: media.slice(1) } : {}) }
+    const visual: Record<string, unknown> = more.keep ? { ...kept, at: new Date().toISOString(), rv: 5, ...(media.length > 1 ? { bodyIds: media.slice(1) } : {}) }
       : { by: 'server', fileId, at: new Date().toISOString(), photoId, rv: 3, tried, ...(media.length > 1 ? { bodyIds: media.slice(1) } : {}), ...(more.template ? { template: more.template } : {}), ...((more.photoIds?.length ?? 0) > 1 ? { photoIds: more.photoIds } : {}), ...coverMark(more) };
+    // 12/30(하이링크 04e8e706: 뒤쪽 사진만 바꾼 판이 매번 rv 5 로 남아 12/19 부터 하루 100번쯤 다시 그림): 정기 다시 그리기는 뒤쪽만 바꿨으면 그 판에서 검사 끝(rv 8),
+    //  표지를 바꿨으면 한 번만 더 보고 끝 — 그래도 안 맞는 사진은 사람이 봄(승인함·수정 요청)
+    if (more.auto) { const n = Number(q.visual?.redrawn ?? 0) + 1; visual.redrawn = n; if (more.keep || n >= REDRAW_MAX) visual.rv = 8; } else delete visual.redrawn;
     // #223 F: 승인 대기 전 사진 검사 — 걸리면 수정 요청, 검사 줄만 있다 풀리면 승인 대기
     const gate = await photoGate(c, media, visual, more.pages?.length ? more.pages : Array.isArray(q.pages) ? q.pages : null).catch(() => null);
     const issues = [...((q.issues ?? []) as string[]).filter((x) => !VISUAL_ISSUE.test(x) && !M.MEDIA_RULES.includes(x) && x !== PLAIN_ISSUE && !x.startsWith(PHOTO_SHORT) && !x.startsWith(GATE_PREFIX)), ...(rule ? [rule] : []), ...(plainBlock ? [PLAIN_ISSUE] : []), ...(gate ? [gate] : [])];
@@ -1790,6 +1793,8 @@ export async function photoAudit(c: Content & { quality?: any }, media: string[]
   return { total: new Set(list).size, blur: n('blur'), brand: n('brand'), dup, topic: n('topic'), faces: real.filter((r) => r.noboxes).length, plain: !cover.length && !['phone', 'laptop'].includes(template) };
 }
 
+/** 정기 실행이 한 시안을 스스로 다시 그리는 최대 횟수 */
+const REDRAW_MAX = 2;
 export async function redrawTextVisuals(tenant: string, limit = 8, budgetMs = 15000) {
   const sql = db(); const t0 = Date.now();
   // rv 8 = 295차 단색 표지까지 검사를 끝낸 표시(7 = 288차 브랜드 사진 규칙, 6 = 287차 뒤쪽 사진 흔들림, 5 = 286차 표지만)
@@ -1833,12 +1838,12 @@ export async function redrawTextVisuals(tenant: string, limit = 8, budgetMs = 15
       const where = c.channel === 'blog' ? '본문' : c.kind === 'story' ? '프레임' : '카드';
       const shook = tail ? ` · ${tailWhy(tail.why, where)} 바꿈` : '';
       let r: Awaited<ReturnType<typeof attachVisual>>;
-      if (!d) r = await attachVisual(c, vis.fileId, `시안 사진 바꾸기(서버·크레딧 0) — 표지는 그대로${shook}`, c.created_by, photoId, true, tail!.ids, { pages: tail!.pages, tail: true, keep: true, body: tail!.body });
+      if (!d) r = await attachVisual(c, vis.fileId, `시안 사진 바꾸기(서버·크레딧 0) — 표지는 그대로${shook}`, c.created_by, photoId, true, tail!.ids, { pages: tail!.pages, tail: true, keep: true, auto: true, body: tail!.body });
       else {
         const after = tail ? { ids: tail.ids, note: shook, pages: tail.pages } : (v?.media_ids?.length ?? 0) <= 1 ? await pagesAfterCover(c, v?.body ?? '', 1, { exclude: new Set([...(d.photoId ? [d.photoId] : []), ...d.photoIds, ...(d.hold ? [d.hold] : []), ...(d.screenId ? [d.screenId] : [])]) }) : { ids: [] as string[], note: '', pages: null }; // 요청 C: 표지 1장뿐이던 예전 글은 장도 함께
         const q = { ...c.quality, visual: { ...vis, photoId } };
         await sql`update mkt_contents set quality = ${sql.json(q as never)} where id = ${c.id} and current_version = ${c.current_version}`;
-        r = await attachVisual(c, d.fileId, `시안 다시 그리기(${blur ? '흔들린·초점 나간 바탕 사진 바꿈 · ' : ''}${offBrand ? '브랜드 밖 바탕 사진 바꿈 · ' : ''}${plainOld ? '단색 바탕 + 글자 표지 바꿈 · ' : ''}바탕 = 브랜드 색 또는 고른 사진·서버·크레딧 0)${d.templateLabel ? ` — 틀: ${d.templateLabel}` : ''}${d.photoTitle ? ` — 사진: ${d.photoTitle}` : ' — 브랜드 색 바탕'}${after.note}${coverNote(d)}`, c.created_by, d.photoId, true, after.ids, { template: d.template, tone: d.tone, toneNo: d.toneNo, photoIds: d.photoIds, pages: after.pages, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, screenId: d.screenId, skipped: d.skipped, tail: !!tail, body: tail?.body });
+        r = await attachVisual(c, d.fileId, `시안 다시 그리기(${blur ? '흔들린·초점 나간 바탕 사진 바꿈 · ' : ''}${offBrand ? '브랜드 밖 바탕 사진 바꿈 · ' : ''}${plainOld ? '단색 바탕 + 글자 표지 바꿈 · ' : ''}바탕 = 브랜드 색 또는 고른 사진·서버·크레딧 0)${d.templateLabel ? ` — 틀: ${d.templateLabel}` : ''}${d.photoTitle ? ` — 사진: ${d.photoTitle}` : ' — 브랜드 색 바탕'}${after.note}${coverNote(d)}`, c.created_by, d.photoId, true, after.ids, { template: d.template, tone: d.tone, toneNo: d.toneNo, photoIds: d.photoIds, pages: after.pages, photoFix: d.photoFix, coverText: d.coverText, scene: d.scene, gen: d.gen, plain: d.plain, hold: d.hold, holdWhy: d.holdWhy, need: d.need, screenId: d.screenId, skipped: d.skipped, tail: !!tail, auto: true, body: tail?.body });
       }
       if (!r) continue;
       out.push({ id: c.id, version: r.version });
