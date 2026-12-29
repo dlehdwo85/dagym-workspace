@@ -177,6 +177,15 @@ export function AppShell({ session, children }: { session: Sess; children: React
     if (el) ro?.observe(el); if (ro0) ro?.observe(ro0); window.addEventListener('resize', fit);
     return () => { ro?.disconnect(); window.removeEventListener('resize', fit); root.style.removeProperty('--band'); };
   }, [session.tenant?.trial?.readOnly, session.tenant?.trial?.daysLeft, session.tenant?.billingLock, inApp]);
+  // 위쪽 체험 알약(768px 부터)과 머리줄 아래 띠(640~767px)가 같은 글자·색을 쓴다
+  const trial = session.tenant?.trial;
+  const trialOn = !!trial && !(inApp && !trial.readOnly); /* 298차 #861: 두 앱 모두 체험 D-day 띠 없음(끝나기 전 안내는 관리자 이메일) — 읽기 전용일 때만 관리자 문의 */
+  const trialTone = !trial ? '' : trial.readOnly ? 'bg-red-600 text-white' : trial.daysLeft <= 3 ? 'bg-warm-500 text-white' : 'bg-brand-50 text-brand-800';
+  const trialName = !trial ? '' : trial.partner ? '설계 파트너 기간' : inApp ? '이용 기간' : '무료 체험'; /* #667 */
+  const trialText = !trial ? null : (<>
+    {trial.readOnly ? `${trialName}이 끝나 읽기 전용입니다` : trial.daysLeft === 0 ? `${trialName} 오늘 종료` : `${trialName} D-${trial.daysLeft}`}
+    {inApp ? <span className="font-normal">· {billingNote()}</span> : <Link prefetch={false} href="/admin/usage" className="underline">요금제 선택</Link>}
+  </>);
   const [adminOpen, setAdminOpen] = useState(true);
   const [mktMore, setMktMore] = useState(false); // 나1: 새 고객사 마케팅 메뉴 '더 보기' 펼침(기기마다 기억)
   const [search, setSearch] = useState('');
@@ -668,6 +677,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
             </div>
           </header>
 
+          {trialOn && <div className={cx('hidden items-center justify-center gap-2 px-3 py-1 text-xs font-medium sm:flex md:hidden', trialTone)} data-testid="trial-banner-mid">{trialText}</div>}
           {(!online || pending > 0) && (
             <div className={cx('px-4 py-1.5 text-center text-xs', online ? 'bg-amber-100 text-amber-900' : 'bg-slate-800 text-white')} role="status">
               {online ? `전송 대기 ${pending}건 — 다시 보내는 중` : `오프라인 상태입니다${pending ? ` · 전송 대기 ${pending}건` : ''}. 연결되면 자동 전송합니다.`}
@@ -769,11 +779,10 @@ export function AppShell({ session, children }: { session: Sess; children: React
           </div>
         )}
         {/* 17차: 무료 체험 D-n · 끝나면 읽기 전용 안내 */}
-        {session.tenant?.trial && !(inApp && !session.tenant.trial.readOnly) && ( /* 298차 #861: 두 앱 모두 체험 D-day 띠 없음(끝나기 전 안내는 관리자 이메일) — 읽기 전용일 때만 관리자 문의 */
-          <div className={cx('fixed inset-x-0 top-[var(--sat0)] z-[35] flex items-center justify-center gap-2 px-3 py-1 text-xs font-medium sm:left-auto sm:right-4 sm:top-2 sm:rounded-full sm:shadow-card',
-            session.tenant.trial.readOnly ? 'bg-red-600 text-white' : session.tenant.trial.daysLeft <= 3 ? 'bg-warm-500 text-white' : 'bg-brand-50 text-brand-800')} data-testid="trial-banner" ref={bandRef}>
-            {(() => { const n = session.tenant.trial.partner ? '설계 파트너 기간' : inApp ? '이용 기간' : '무료 체험'; /* #667 */ return session.tenant.trial.readOnly ? `${n}이 끝나 읽기 전용입니다` : session.tenant.trial.daysLeft === 0 ? `${n} 오늘 종료` : `${n} D-${session.tenant.trial.daysLeft}`; })()}
-            {inApp ? <span className="font-normal">· {billingNote()}</span> : <Link prefetch={false} href="/admin/usage" className="underline">요금제 선택</Link>}
+        {/* 대표 12/29(GPT 화면 검수): 640~767px 은 옆 메뉴 때문에 머리줄이 좁아 알약이 알림 종·프로필을 가렸다 → 그 폭은 알약을 숨기고(sm:hidden md:flex — 숨으면 너비 0 이라 머리줄 오른쪽도 안 비움) 머리줄 아래 띠(trial-banner-mid)로 */}
+        {trialOn && session.tenant?.trial && (
+          <div className={cx('fixed inset-x-0 top-[var(--sat0)] z-[35] flex items-center justify-center gap-2 px-3 py-1 text-xs font-medium sm:hidden md:left-auto md:right-4 md:top-4 md:flex md:rounded-full md:shadow-card', trialTone)} data-testid="trial-banner" ref={bandRef}>
+            {trialText}
           </div>
         )}
         {/* 하단 탭 (모바일): 홈 · 업무 · [+] · 캘린더 · 메시지 (+ 정중앙) */}
