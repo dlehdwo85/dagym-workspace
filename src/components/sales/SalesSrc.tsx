@@ -1278,8 +1278,12 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
   const openD = useApi<any>(tab === 'open' || tab === 'awards' ? null : `/api/sales/src?${q({ view: 'bids', tab: 'open', region: rg, q: s, biz })}`, [tab, rg, s, biz]);
   // #510: 당일 공고 메일 제목(?id=) → 그 공고 상세를 바로 — 지금 탭 목록에 없어도 한 건 찾아서
   const [deep, setDeep] = useState<string | null>(initialId ?? sp.get('id'));
+  // 대표 12/30(검색창에서 입찰 공고 열기): 이미 이 화면에 있을 때 주소의 ?id 만 바뀌어도 그 공고를 연다(전에는 처음 들어올 때만 읽어, 입찰 화면에서 검색으로 고른 공고가 안 열렸다)
+  const idQ = sp.get('id');
+  useEffect(() => { if (idQ && idQ !== String(open?.id ?? '')) setDeep(idQ); }, [idQ]); // eslint-disable-line react-hooks/exhaustive-deps
   const one = useApi<any>(deep ? `/api/sales/src?${q({ view: 'bids', tab: 'all', q: deep })}` : null, [deep]);
-  useEffect(() => { if (!deep || !one.data) return; const n = one.data.items?.find((x: any) => String(x.id) === deep); if (n) setOpen(n); else toast.info('이 공고는 지금 관련 공고 목록에 없습니다 — 메일의 [원문]으로 확인해 주세요'); setDeep(null); }, [deep, one.data]);
+  const oneUsed = useRef<any>(null); // 이미 처리한 응답 — 한 건 읽기(useApi)는 주소가 비어도 앞 응답을 그대로 들고 있어, 다음 공고를 고른 순간 '앞 공고의 응답'에서 찾다가 "목록에 없습니다"로 잘못 닫혔다(재검수 12/30)
+  useEffect(() => { if (!deep || !one.data || one.data === oneUsed.current) return; oneUsed.current = one.data; const n = one.data.items?.find((x: any) => String(x.id) === deep); if (n) setOpen(n); else toast.info('이 공고는 지금 관련 공고 목록에 없습니다 — 메일의 [원문]으로 확인해 주세요'); setDeep(null); }, [deep, one.data]);
   const [sel, setSel] = useState<string[]>([]); // 대표 10/20 14:15 ④ 일괄 선택
   const first = useRef(true);
   useEffect(() => { setSel([]); if (first.current) { first.current = false; return; } setOpen(null); setIdParam(null); }, [tab, dayTab, seg, quick, rg, biz, s]); // 거르기를 바꾸면 고른 것·열린 상세를 비움(다른 목록의 공고가 남지 않게)
@@ -1304,7 +1308,7 @@ export function Bids({ initialTab, initialId, embedded }: { initialTab?: string;
   const meta = data ?? one.data ?? openD.data; // 낙찰 분석은 목록을 안 불러옴 — 상세를 가져온 응답의 권한
   const canWrite = meta?.readOnly === false;
   const canPick = (n: any) => canWrite && !n.workLeadId && !n.workBid;
-  const closeDetail = () => { setOpen(null); if (wide) setIdParam(null); };
+  const closeDetail = () => { setOpen(null); setIdParam(null); }; // 좁은 화면도 주소의 ?id 를 지움 — 같은 공고를 검색창에서 다시 골라도 열리게
   const cols: Col<any>[] = [
     { key: 'due', head: '마감', cls: 'w-[7.5rem]', wide: true, cell: (n) => { const d = bidDue(n); const b = briefDue(n); return <div><StateChip label={d.chip} tone={d.tone} testId="bid-status" />{d.sub && <div className="mt-1 text-xs text-ink-3">{d.sub}</div>}{b && <div className="mt-1"><StateChip label={b.label} tone={b.dd <= 3 ? 'red' : 'amber'} testId="bid-briefing" /></div>}</div>; } },
     { key: 'title', head: '공고', cell: (n) => <div className="min-w-0"><p className="line-clamp-2 font-medium text-ink" title={`${n.complex ? `${n.complex} ` : ''}${n.title}`} data-testid="bid-open">{n.complex && <b className="mr-1">{n.complex}</b>}{n.title}</p>
