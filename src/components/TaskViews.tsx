@@ -824,7 +824,8 @@ function RowMarks({ t, tight }: { t: any; tight?: boolean }) {
     : !hq.has(from) && hq.has(t.assignee_id) ? 'up' : null;
   // 대표 12/30 '상위 부서에 업무를 요청하게끔은 되어 있어야': 위 사람이 본사 사람 목록에 없는 경우(위 부서 구성원 등)에도 아래 직원 화면에서는 요청 방향을 보여 줌 — '본사에 요청'과 같은 칩
   const up = useContext(UpCtx);
-  const upAsk = !dir && up.size > 0 && !!from && !!t.assignee_id && from !== t.assignee_id && up.has(t.assignee_id) && !up.has(from);
+  //   요청자가 본사 사람이면 표시하지 않음 — 팀 구성원이기도 한 대표·본사 겸직자가 본사 동료에게 맡긴 업무가 '위로 올린 요청'처럼 보이지 않게
+  const upAsk = !dir && up.size > 0 && !!from && !!t.assignee_id && from !== t.assignee_id && up.has(t.assignee_id) && !up.has(from) && !hq.has(from);
   const review = !!t.review_required && !t.approval_line_id && t.status !== 'done';
   const lock = t.share === 'team';
   if (!dir && !upAsk && !review && !lock) return null;
@@ -1208,7 +1209,8 @@ function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAc
     else { if (!teamPicked || people.some((p) => p.id === user.id)) ensure(user.id, user.name); for (const p of people) if (!cut.has(p.id)) ensure(p.id, p.name); }
     //   업무는 사라지지 않게 늘 한 묶음에: 위 사람만 맡은 업무는 요청자(없으면 만든 사람)가 '나'이거나 이 화면에 묶음이 있는 사람이면 그 묶음(줄에 '본사에 요청'·'상위 부서에 요청' 표시), 아니면 맨 아래 받는 묶음 하나
     const hasBox = new Set(m.keys());
-    if (cut.size) for (const t of [...tasks, ...collabTop]) for (const id of [t.assignee_id, ...coOf(t).map((c) => c.id)]) if (id && !cut.has(id)) hasBox.add(id);
+    const cutOther = (id: string) => cut.has(id) && id !== user.id; // 보는 사람 자신은 위 사람이어도 자기 업무는 자기 묶음에(taskUpper)
+    if (cut.size) for (const t of [...tasks, ...collabTop]) for (const id of [t.assignee_id, ...coOf(t).map((c) => c.id)]) if (id && !cutOther(id)) hasBox.add(id);
     const upBox = () => { if (!m.has(UP_GROUP)) m.set(UP_GROUP, { key: UP_GROUP, label: UP_LABEL, head: <CornerUpRight className="size-4 shrink-0 text-sky-700" aria-hidden />, items: [], add: {}, fixed: true }); return m.get(UP_GROUP)!; };
     const nameIn = (t: Task, id: string) => (id === t.assignee_id ? t.assignee_name : coOf(t).find((c) => c.id === id)?.name ?? (id === user.id ? user.name : id === t.requested_by ? t.requested_by_name ?? null : null));
     for (const t of tasks) {
@@ -1218,7 +1220,7 @@ function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAc
     }
     // 328차: 공동 업무만 맡은 사람도 묶음은 남김(업무 없음 + 안내 한 줄) — 묶음에서 사라지면 왜 빠졌는지 알 수 없음
     //   대표 12/30: 위 사람에게는 빈 묶음('업무 없음 · 공동 업무 n건은 위 묶음에')도 만들지 않음 — 그 공동 업무는 맨 위 '공동 업무' 칸에 그대로 있음
-    if (byPerson) for (const t of collabTop) { if (t.assignee_id && !cut.has(t.assignee_id)) ensure(t.assignee_id, t.assignee_name); for (const c of coOf(t)) if (!cut.has(c.id)) ensure(c.id, c.name); }
+    if (byPerson) for (const t of collabTop) { if (t.assignee_id && !cutOther(t.assignee_id)) ensure(t.assignee_id, t.assignee_name); for (const c of coOf(t)) if (!cutOther(c.id)) ensure(c.id, c.name); }
     const rank = (g: G) => (g.key === user.id ? 0 : g.key === UP_GROUP ? 3 : g.key === 'none' ? 2 : 1); // 나 → 사람(이름순) → 담당자 없음 → (대표 12/30) 받는 묶음은 맨 아래
     groups = [...m.values()].sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label, 'ko'));
     if (byPerson) for (const g of groups) { const n = collabTop.filter((t) => t.assignee_id === g.key || coOf(t).some((c) => c.id === g.key)).length; if (n) g.note = `공동 업무 ${n}건은 위 '공동 업무' 묶음에`; } // 328차
@@ -1425,7 +1427,7 @@ function DoneArchive({ thisMonth, filterQs, onPatch, up = NO_UP, people = [] }: 
         // 대표 12/30 '운영팀에서는 본부장이 안 보여야 정상': 아래 직원 화면은 위 사람 묶음 대신 요청자 묶음(이 화면 명단·나·이 달에 묶음이 있는 사람) 또는 맨 아래 '상위 부서에 요청한 업무' — up 이 비면 예전 그대로
         const solo = sorted.filter((x) => !wasCollab(x));
         const hasBox = new Set(people.map((p) => p.id));
-        if (up.size) for (const t of solo) if (t.assignee_id && !up.has(t.assignee_id)) hasBox.add(t.assignee_id);
+        if (up.size) for (const t of solo) if (t.assignee_id && (t.assignee_id === user.id || !up.has(t.assignee_id))) hasBox.add(t.assignee_id);
         if (Array.isArray(rows)) for (const t of solo) {
           const [k] = assigneeGroupKeys(t, [], up, user.id, (id) => hasBox.has(id));
           if (!byWho.has(k)) byWho.set(k, { name: k === UP_GROUP ? UP_LABEL : k === 'none' || k === t.assignee_id ? t.assignee_name ?? '담당자 없음'

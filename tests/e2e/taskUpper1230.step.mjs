@@ -2,9 +2,9 @@
 // 구조: 본사(시험본부장 = 장) › 운영부(최매니저 = 부서장) › 운영팀(이직원 = 팀장 · 박직원)
 // ① 팀 직원이 담당자 고르기 [다른 팀 사람 보기]로 본부장에게 업무를 요청(길은 그대로) → 팀 직원 화면 '담당자별'에 본부장·부서장 묶음 없음,
 //    요청한 업무는 요청한 직원 묶음에 '본사에 요청' · 부서장(본사 사람 목록 밖의 위 부서 사람)에게 요청한 업무는 '상위 부서에 요청' 표시
-// ② 본부장이 첫 담당자인 공동 업무는 맨 위 '공동 업무' 칸에만(빈 본부장 묶음 없음) · 본부장이 혼자 맡았고 요청자가 이 화면에 없는 업무는 맨 아래 '상위 부서에 요청한 업무'(추가 줄 없음)
+// ② 본부장이 첫 담당자인 공동 업무는 맨 위 '공동 업무' 칸에만(빈 본부장 묶음 없음) · 본부장이 혼자 맡았고 요청자가 이 화면에 없는 업무는 맨 아래 '그 밖에 상위 부서가 맡은 업무'(추가 줄 없음)
 // ③ 업무는 사라지지 않음: 5건이 저마다 한 번씩만 보이고 묶음 건수 합 = 5 · 직원별 칩에 위 사람 없음(팀 칩을 푼 전체 화면도)
-// ④ 같은 팀 동료(휴대폰 390)도 같은 모양 · 본부장(본사 사람) 화면은 지금처럼 자기 묶음에 · '완료' 보기도 같은 규칙
+// ④ 같은 팀 동료(휴대폰 390)도 같은 모양 · 본부장(본사 사람)이 팀 칩을 고른 화면: 다른 위 사람(부서장) 묶음 없음, 본부장이 맡은 업무는 본부장 자기 묶음에 · 팀 칩 없이 보면 예전 그대로 · '완료' 보기도 같은 규칙
 // 화면 1366/390 겹침 0
 import assert from 'node:assert/strict';
 import { Client } from '../helpers.mjs';
@@ -49,18 +49,20 @@ export async function taskUpper1230({ browser, ctx, sql, BASE, SHOTS, login }) {
     await a.locator(`[data-row="${own}"]`).waitFor();
     await a.getByTestId('add-task-top').click();
     const top = a.getByTestId('task-groups').getByTestId('inline-add').first();
-    await top.getByLabel('업무 추가 제목').fill(T('본부장에게 올린 업무'));
+    await top.getByLabel('업무 추가 제목').fill(T('본부장 앞 요청 업무')); // '○○에게' 같은 말은 제목 자동 인식(담당자 찾기)에 걸릴 수 있어 피함
     await top.getByTestId('assignee-picker').click();
     const pick = a.getByRole('dialog', { name: /^담당자 선택/ });
     await a.getByTestId('assignee-option').first().waitFor();
     assert.equal(await a.getByTestId('assignee-option').filter({ hasText: HEAD }).count(), 0, '처음에는 고른 팀 사람만');
+    // 담당 칸은 여러 명 고르기이고 기본값으로 '나'가 체크돼 있음 — 먼저 풀어야 본부장 한 명만 담당이 됨(안 풀면 '함께 담당'이 됨)
+    for (const on of await pick.getByRole('menuitemcheckbox', { checked: true }).all()) await on.click();
     await pick.getByTestId('others-toggle').click();
     const opt = a.getByTestId('assignee-option').filter({ hasText: HEAD });
     await opt.first().waitFor(); // 위 사람에게 요청하는 길: [다른 팀 사람 보기] 안의 본사 사람
     await opt.first().click();
     await top.getByLabel('업무 추가 제목').press('Enter');
     let row = [];
-    for (let k = 0; k < 40 && !row.length; k++) { row = await sql`select id, assignee_id, requested_by, team_id from tasks where title = ${T('본부장에게 올린 업무')} and deleted_at is null`; if (!row.length) await a.waitForTimeout(150); }
+    for (let k = 0; k < 40 && !row.length; k++) { row = await sql`select id, assignee_id, requested_by, team_id from tasks where title = ${T('본부장 앞 요청 업무')} and deleted_at is null`; if (!row.length) await a.waitForTimeout(150); }
     assert.equal(row[0]?.assignee_id, head, '① 팀 직원이 본부장에게 업무를 요청할 수 있음');
     assert.equal(row[0].requested_by, A.id);
     assert.equal(row[0].team_id, OPS, '요청한 업무는 요청한 직원의 팀 업무');
@@ -114,15 +116,16 @@ export async function taskUpper1230({ browser, ctx, sql, BASE, SHOTS, login }) {
     await clean(b, '동료 운영팀 화면(390)');
     await b.screenshot({ path: `${SHOTS}/1230-up-2-team-390.png` });
 
-    // ── ④ 본부장(본사 사람)이 [운영팀] 칩을 고른 화면도 같은 규칙(운영 12/30: 대표 계정 운영팀 화면에 본사 사람 묶음이 떠 있었음): 자기·부서장 묶음 없음 · 요청한 직원 묶음 · 받는 묶음
+    // ── ④ 본부장(본사 사람)이 [운영팀] 칩을 고른 화면도 같은 규칙(운영 12/30: 대표 계정 운영팀 화면에 본사 사람 묶음이 떠 있었음): 다른 위 사람(부서장) 묶음 없음 · 본부장이 맡은 업무는 자기 묶음에(내 업무는 늘 내 묶음)
     const h = await open('up1230head@dagym.test', 'up1230head-pass-1234');
     await h.goto(`${BASE}/tasks?group=assignee&teamId=${OPS}`);
-    await inGroup(h, A.id, req).waitFor();
-    await noGroup(h, head, '④ 본부장이 보는 운영팀 화면에도 본부장 묶음이 없어야 함');
+    await inGroup(h, head, req).waitFor();
+    assert.equal(await inGroup(h, head, box).count(), 1, '④ 본부장이 맡은 팀 업무는 본부장 자기 묶음에');
     await noGroup(h, M.id, '④ 본부장이 보는 운영팀 화면에도 부서장 묶음이 없어야 함');
-    assert.equal(await inGroup(h, 'up', box).count(), 1, '④ 요청자가 이 화면에 없는 본부장 업무는 받는 묶음에');
     assert.equal(await inGroup(h, B.id, own).count(), 1);
     assert.equal(await inGroup(h, A.id, dept).count(), 1, '④ 부서장에게 요청한 업무는 요청한 직원 묶음에');
+    assert.equal(await h.locator('[data-testid="task-groups"] [data-group="up"]').count(), 0, '④ 받는 묶음에 들어갈 업무가 없으면 받는 묶음도 없음');
+    for (const [id, what] of [[own, '팀원 업무'], [box, '본부장 업무'], [dept, '부서장 요청'], [req, '본부장 요청']]) assert.equal(await h.locator(`[data-testid="task-groups"] [data-row="${id}"]`).count(), 1, `④ ${what}는 한 묶음에 한 번만`);
     await h.screenshot({ path: `${SHOTS}/1230-up-3-head-1366.png` });
     // 팀 칩을 푼 전체 화면은 예전 그대로: 본부장 자기 묶음에 자기 업무 · 받는 묶음 없음
     await h.goto(`${BASE}/tasks?group=assignee&teams=all&q=${encodeURIComponent('E2E1230')}`);
@@ -137,7 +140,8 @@ export async function taskUpper1230({ browser, ctx, sql, BASE, SHOTS, login }) {
     assert.equal(await a.locator(`[data-done-who="up"] [data-row="${box}"]`).count(), 1, "완료 보기: 받는 묶음");
     assert.equal(await a.locator(`[data-done-who="${head}"]`).count(), 0, '완료 보기에도 본부장 묶음 없음');
     await h.goto(`${BASE}/tasks?view=done&teamId=${OPS}`);
-    await h.locator(`[data-done-who="${head}"] [data-row="${req}"]`).waitFor(); // 본사 사람 화면은 그대로
+    await h.locator(`[data-done-who="${head}"] [data-row="${req}"]`).waitFor(); // 본부장이 맡았던 업무는 완료 보기에서도 본부장 자기 묶음에
+    assert.equal(await h.locator(`[data-done-who="${head}"] [data-row="${box}"]`).count(), 1);
     assert.equal(await h.locator('[data-done-who="up"]').count(), 0);
   } finally {
     for (const c of ctxs) await c.close().catch(() => {});

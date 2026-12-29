@@ -17,9 +17,10 @@ const isTop = (role?: string | null) => role === 'owner' || role === 'admin';
  * 보는 사람(me)에게 '위 사람'인 id 모음. 빈 모음이면 예전 화면 그대로.
  *  - 아래 직원 = 본사 사람 목록(hqIds)에 없고 대표·관리자 역할도 아닌 사람 → 팀 칩을 고르든 [전체]든 규칙이 걸린다.
  *  - 본사 사람·대표·관리자: **팀 칩을 고른 화면에서만**(본사 칩 제외) 같은 규칙 — 12/30 운영 확인: 대표 계정의 [운영팀] 화면에 본사 사람 묶음 3개가 떠 있었고 대표가 본 화면이 이것.
- *    이때는 보는 사람 자신도 그 팀 사람이 아니면 묶음을 만들지 않는다(12/05 '운영팀 화면에 내 이름 묶음' 지적과 같은 방향). 팀 칩 없이 보는 화면은 예전 그대로.
+ *    이때 보는 사람 자신도 위 사람으로 남지만(내가 다른 위 사람에게 맡긴 업무는 받는 묶음으로), **내가 맡은 업무는 늘 내 묶음**에 둔다(assigneeGroupKeys) — 팀 화면에서 내 이름으로 넣은 업무가
+ *    맨 아래 묶음으로 떨어져 안 보이던 것을 막음. 빈 '나' 묶음은 만들지 않는다(12/05 '운영팀 화면에 내 이름 묶음' 지적 그대로). 팀 칩 없이 보는 화면은 예전 그대로.
  *  - 위 사람 = 본사 사람 · 대표·관리자 역할 · 기준 팀(고른 팀, 안 골랐으면 내가 직접 속한 팀)의 위 단위(부모 부서·팀)에 직접 속한 사람.
- *  - 같은 팀이면 위 사람이 아니다: 나, 기준 팀에 직접 속한 사람, 지금 화면 명단(roster — '아래 팀 포함'을 켠 명단까지)은 뺀다.
+ *  - 같은 팀·아래 팀이면 위 사람이 아니다: (아래 직원이 볼 때) 나, 기준 팀과 그 아래 팀에 직접 속한 사람, 지금 화면 명단(roster)은 뺀다 — '아래 팀 포함' 스위치를 켜고 끄는 것으로 같은 사람이 위·아래를 오가지 않게.
  *  - 본사 구분도 없고 기준 팀에 위 단위도 없는 회사·팀은 위아래 구조가 없는 것으로 보고 빈 모음(작은 회사 화면이 바뀌지 않게).
  */
 export function upperPeople(o: {
@@ -40,8 +41,11 @@ export function upperPeople(o: {
   }
   if (!hqIds.size && !above.size) return NO_UP;
   const up = new Set<string>([...hqIds, ...above, ...o.people.filter((p) => isTop(p.role)).map((p) => p.id)]);
-  if (!upperViewer) up.delete(me.id); // 위 사람이 팀 칩 화면을 볼 때는 자기 묶음도 그 팀 사람일 때만(아래 base 구성원 빼기에서 남음)
-  for (const b of base) for (const id of ids(b)) up.delete(id);
+  if (!upperViewer) up.delete(me.id); // 위 사람이 팀 칩 화면을 볼 때는 자신도 위 사람으로 남음(내가 맡은 업무만 내 묶음 — assigneeGroupKeys)
+  // 기준 팀과 그 아래 팀(부모를 따라 내려간 모든 팀)의 구성원은 위 사람이 아님
+  const below = new Set(base.map((b) => b.id));
+  for (let grew = true, i = 0; grew && i < 20; i++) { grew = false; for (const t of teams) if (t.parent_id && below.has(t.parent_id) && !below.has(t.id)) { below.add(t.id); grew = true; } }
+  for (const t of teams) if (below.has(t.id)) for (const id of ids(t)) up.delete(id);
   for (const id of o.roster ?? []) up.delete(id);
   return up.size ? up : NO_UP;
 }
@@ -49,7 +53,7 @@ export function upperPeople(o: {
 /**
  * 담당자별 묶기에서 업무 하나가 들어갈 묶음 열쇠(사람 id · 'none' = 담당자 없음 · UP_GROUP). 늘 1개 이상 돌려준다 — 어느 묶음에도 안 들어가 목록에서 사라지는 일이 없게.
  *  - up 이 비면 예전 그대로: 첫 담당자 + 함께 맡은 사람.
- *  - 위 사람이 아닌 담당자가 한 명이라도 있으면 그 사람(들) 묶음에만(위 사람 묶음은 안 만듦).
+ *  - 위 사람이 아닌 담당자가 한 명이라도 있으면 그 사람(들) 묶음에만(위 사람 묶음은 안 만듦). 보는 사람 자신이 담당자면 위 사람이어도 자기 묶음에(내 업무는 늘 내 묶음).
  *  - 위 사람만 맡은 업무: 요청자(없으면 만든 사람)가 '나'이거나 이 화면에 묶음이 있는 사람(shown)이면 그 사람 묶음, 아니면 맨 아래 UP_GROUP.
  */
 export function assigneeGroupKeys(
@@ -57,7 +61,7 @@ export function assigneeGroupKeys(
   up: ReadonlySet<string>, meId: string, shown: (id: string) => boolean,
 ): string[] {
   const all: (string | null)[] = [t.assignee_id, ...coIds];
-  const keep = up.size ? all.filter((id) => !id || !up.has(id)) : all;
+  const keep = up.size ? all.filter((id) => !id || id === meId || !up.has(id)) : all;
   if (keep.length) return keep.map((id) => id ?? 'none');
   const from = t.requested_by ?? t.created_by ?? null;
   return [from && !up.has(from) && (from === meId || shown(from)) ? from : UP_GROUP];
