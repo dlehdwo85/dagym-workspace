@@ -1,7 +1,8 @@
-// 광고가 실제로 나가는 상태(대표 12/29): 워크인이 만든 네이버 캠페인은 광고 그룹을 꺼진 상태로 만들고 [켜기]는 캠페인만 켠다 →
+// 광고가 실제로 나가는 상태(대표 12/29): 워크인이 만든 네이버 캠페인은 광고 그룹을 꺼진 상태로 만드는데 예전 [켜기]는 캠페인만 켰다 →
 // 카드가 '켜짐'이어도 광고가 안 나갈 수 있는데 화면에 안 보였음. 매일 성과를 읽을 때 쌓는 설정 기록으로 세팅안마다 delivery(캠페인·광고 그룹·키워드 켜짐 + 막는 이유)를 돌려줌.
 // ① 막는 이유·묶기(계산만, src/lib/adDelivery.ts 를 바로 불러 확인) ② 만들고 켠 뒤 성과 읽기 → GET /api/marketing/ad-ops 의 delivery · [네이버 반영 값 다시 읽기]의 '광고그룹 켜짐·꺼짐'
-// · 다른 회사 기록과 안 섞임. 읽기만(네이버에 쓰는 요청 없음 · 그룹을 켜는 기능 없음). 가짜 네이버 서버 = 구조 시험(실계정 응답 확인 전)
+// · 다른 회사 기록과 안 섞임 · 화면 자료·다시 읽기는 읽기만. 같은 날 고침: [켜기]가 광고 그룹까지 켬(끝의 ①~⑥ — 순서·기록·되돌리기·실패 때 아무것도 안 켜짐).
+// 가짜 네이버 서버 = 구조 시험(실계정 응답 확인 전)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -87,7 +88,7 @@ test('묶기(계산만): 워크인이 아는 광고 그룹만 · 모르는 그�
 });
 
 // ---------------- ② 만들고 켠 뒤 성과 읽기 → 화면 자료 ----------------
-let srv, ctx, sql, fake, calls = [], seq = 0;
+let srv, ctx, sql, fake, calls = [], seq = 0, groupPut = 'ok', campPut = 'ok'; // groupPut: 광고 그룹 쓰기 응답 — 'ok' | 'fail'(400) | 'stuck'(200 인데 여전히 꺼짐) · campPut: 'ghost' = 캠페인 켜기가 반영됐는데 500 으로 답함 · 'relockfail' = 캠페인 다시 잠그기가 거절됨(반영 안 됨)(응답 유실)
 const camps = new Map(); const groups = new Map(); const kws = new Map(); const ads = new Map();
 /** 네이버처럼 켜짐·꺼짐(userLock)에 따라 상태 칸을 채움 */
 const state = (o, paused) => Object.assign(o, o.userLock ? { status: 'PAUSED', statusReason: paused } : { status: 'ELIGIBLE', statusReason: 'ELIGIBLE' });
@@ -109,12 +110,19 @@ before(async () => {
     if ((m = path.match(/^\/ncc\/campaigns\/([\w-]+)$/))) {
       const c = camps.get(m[1]); if (!c) return send(404, { title: 'Not found', code: 1002 });
       if (req.method === 'GET') return send(200, c);
-      if (req.method === 'PUT' && q.fields === 'userLock' && j.nccCampaignId === m[1]) { c.userLock = j.userLock; return send(200, state(c, 'CAMPAIGN_PAUSED')); }
+      if (req.method === 'PUT' && q.fields === 'userLock' && j.nccCampaignId === m[1] && campPut === 'relockfail' && j.userLock === true) return send(500, { title: 'Internal error' });
+      if (req.method === 'PUT' && q.fields === 'userLock' && j.nccCampaignId === m[1]) { c.userLock = j.userLock; state(c, 'CAMPAIGN_PAUSED'); return campPut === 'ghost' && j.userLock === false ? send(500, { title: 'Internal error' }) : send(200, c); }
       return send(400, { title: 'Invalid fields' });
     }
     if (req.method === 'GET' && path === '/ncc/adgroups') return send(200, [...groups.values()].filter((g) => g.nccCampaignId === q.nccCampaignId));
     if (req.method === 'POST' && path === '/ncc/adgroups') { const g = state({ nccAdgroupId: `grp-${++seq}`, ...j }, 'GROUP_PAUSED'); groups.set(g.nccAdgroupId, g); return send(200, g); }
     if (req.method === 'GET' && (m = path.match(/^\/ncc\/adgroups\/([\w-]+)$/))) return groups.has(m[1]) ? send(200, groups.get(m[1])) : send(404, { title: 'Not found', code: 1002 });
+    if (req.method === 'PUT' && (m = path.match(/^\/ncc\/adgroups\/([\w-]+)$/))) { // 대표 12/29: [켜기]가 광고 그룹까지 켬
+      const g = groups.get(m[1]); if (!g) return send(404, { title: 'Not found', code: 1002 });
+      if (q.fields !== 'userLock' || j.nccAdgroupId !== m[1] || groupPut === 'fail') return send(400, { title: 'Invalid fields' });
+      if (groupPut === 'stuck') return send(200, g); // 받았다고 답하지만 켜지지 않음
+      g.userLock = j.userLock; return send(200, state(g, 'GROUP_PAUSED'));
+    }
     if (req.method === 'POST' && path === '/ncc/keywords') {
       const list = kws.get(q.nccAdgroupId) ?? [];
       for (const k of j) list.push({ nccKeywordId: `nkw-${++seq}`, nccAdgroupId: q.nccAdgroupId, keyword: k.keyword, bidAmt: k.bidAmt, useGroupBidAmt: k.useGroupBidAmt, userLock: k.userLock });
@@ -146,21 +154,25 @@ const card = async (id) => (await ctx.owner.ok('GET', '/api/marketing/ad-ops')).
 const sync = async () => { const r = await ctx.owner.ok('POST', '/api/marketing/ads/sync', {}); assert.equal(r.results[0]?.error, undefined, JSON.stringify(r.results)); return r.results[0]; };
 const readItem = async (id, key) => (await act(id, { action: 'readback' })).readBack.items.find((x) => x.key === key);
 
-test("만들고 켠 세팅안: 광고 그룹이 꺼져 있으면 delivery.blocks 에 이유 · [다시 읽기]에 '광고그룹 켜짐·꺼짐' · 다른 회사 기록과 안 섞임 · 읽기만", async () => {
+test("만들고 켠 세팅안: 광고 그룹이 꺼져 있으면 delivery.blocks 에 이유 · [다시 읽기]에 '광고그룹 켜짐·꺼짐' · 다른 회사 기록과 안 섞임 · 읽기만 · 12/29 [켜기]는 광고 그룹까지", async () => {
   await ctx.owner.ok('PUT', '/api/admin/spaces', { space: 'marketing', on: true });
   const acc = await ctx.owner.ok('POST', '/api/marketing/ads/accounts', { label: '본점', customerId: '2468013', apiKey: 'naver-license-dlv', secretKey: 'naver-secret-key-dlv' });
   await ctx.owner.ok('PUT', '/api/marketing/ad-ops/cap', { monthlyCap: 300000 });
   const p = await ctx.owner.ok('POST', '/api/marketing/ad-ops/plans', plan(acc.id));
   assert.equal((await card(p.id)).delivery, null, '네이버 캠페인을 아직 안 만듦');
 
-  // [승인하고 시작] = 캠페인·광고 그룹 모두 꺼진 상태 → [켜기]는 캠페인만 켬(광고 그룹은 꺼진 채)
+  // [승인하고 시작] = 캠페인·광고 그룹 모두 꺼진 상태 → 대표 12/29: [켜기]는 광고 그룹부터 켜고 캠페인을 켬
   const ok = await ctx.owner.ok('POST', `/api/marketing/ad-ops/plans/${p.id}/approve`, {});
   const cid = ok.external.campaignId, gid = ok.external.adgroupId;
   assert.deepEqual([camps.get(cid).userLock, groups.get(gid).userLock], [true, true]);
   const g0 = await readItem(p.id, 'groupLock');
   assert.deepEqual([g0.label, g0.plan, g0.naver, g0.ok], ['광고그룹 켜짐·꺼짐', '꺼짐', '꺼짐', true], '켜기 전에는 둘 다 꺼짐 = 같음');
+  calls = [];
   await act(p.id, { action: 'enable' });
-  assert.deepEqual([camps.get(cid).userLock, groups.get(gid).userLock], [false, true], '켜기는 캠페인만');
+  assert.deepEqual([camps.get(cid).userLock, groups.get(gid).userLock], [false, false], '켜기는 광고 그룹까지');
+  assert.deepEqual(calls.filter((c) => c.method !== 'GET').map((c) => [c.path, c.q.fields, c.body.userLock]), [[`/ncc/adgroups/${gid}`, 'userLock', false], [`/ncc/campaigns/${cid}`, 'userLock', false]], '광고 그룹 → 캠페인 순서');
+  // 아래는 '켜짐인데 네이버에서 광고 그룹이 꺼진 세팅안'(12/29 전에 켠 것 · 네이버 화면에서 그룹을 끈 것)의 표시 — 네이버에서 그룹을 끈 것으로 둠
+  state(Object.assign(groups.get(gid), { userLock: true }), 'GROUP_PAUSED');
   const c0 = await card(p.id);
   assert.deepEqual([c0.status, c0.delivery], ['active', null], '설정 기록에 이 캠페인이 아직 없음');
 
@@ -215,4 +227,107 @@ test("만들고 켠 세팅안: 광고 그룹이 꺼져 있으면 delivery.blocks
   await act(p.id, { action: 'pause' });
   const c4 = await card(p.id);
   assert.deepEqual([c4.status, c4.delivery.campaign.on, c4.delivery.blocks], ['paused', false, []]);
+
+  // 대표 12/29 ① 네이버에서 광고 그룹이 꺼진 채 다시 [켜기] → 그룹 → 캠페인 순서로 켜고, 카드의 이유는 성과 읽기를 기다리지 않고 바로 사라짐
+  for (const k of kws.get(gid)) k.userLock = false;
+  state(Object.assign(groups.get(gid), { userLock: true }), 'GROUP_PAUSED');
+  await sync();
+  assert.deepEqual([(await card(p.id)).delivery.groups[0].on, (await card(p.id)).delivery.groups[0].keywords], [false, { total: 2, on: 2, off: 0 }]);
+  calls = [];
+  await act(p.id, { action: 'enable' });
+  assert.deepEqual(calls.filter((c) => c.method !== 'GET').map((c) => [c.path, c.body.userLock]), [[`/ncc/adgroups/${gid}`, false], [`/ncc/campaigns/${cid}`, false]]);
+  const c5 = await card(p.id);
+  assert.deepEqual([c5.status, c5.delivery.campaign.on, c5.delivery.groups[0].on, c5.delivery.blocks], ['active', true, true, []], '바꾼 값을 설정 기록에 바로 적음');
+  const ch = async () => (await ctx.owner.ok('GET', '/api/marketing/ad-ops')).changes.filter((c) => c.plan_id === p.id);
+  let last = (await ch())[0];
+  assert.deepEqual([last.kind, last.before, last.after, last.money_up], ['enable', { userLock: true, groupLock: true }, { userLock: false, adgroupId: gid, groupLock: false }, true]);
+
+  // ② 이미 '켜짐'인데 네이버에서 광고 그룹만 꺼진 세팅안(12/29 전에 켠 것): 같은 [켜기] 길로 그룹을 켬 → 카드 이유 사라짐 → 되돌리기 = 끄기(캠페인)
+  state(Object.assign(groups.get(gid), { userLock: true }), 'GROUP_PAUSED');
+  await sync();
+  assert.deepEqual((await card(p.id)).delivery.blocks, [ALL_OFF]);
+  calls = [];
+  await act(p.id, { action: 'enable' });
+  assert.deepEqual(calls.filter((c) => c.method !== 'GET').map((c) => [c.path, c.body.userLock]), [[`/ncc/campaigns/${cid}`, false], [`/ncc/adgroups/${gid}`, false]], '이미 켜진 세팅안은 광고비가 나가기 시작하는 그룹 쓰기가 맨 뒤');
+  assert.deepEqual([camps.get(cid).userLock, groups.get(gid).userLock], [false, false]);
+  const c6 = await card(p.id);
+  assert.deepEqual([c6.status, c6.delivery.groups[0].on, c6.delivery.blocks], ['active', true, []]);
+  last = (await ch())[0];
+  assert.deepEqual([last.kind, last.before, last.after], ['enable', { userLock: false, groupLock: true }, { userLock: false, adgroupId: gid, groupLock: false }]);
+  await ctx.owner.ok('POST', `/api/marketing/ad-ops/changes/${last.id}/revert`, {});
+  assert.deepEqual([camps.get(cid).userLock, groups.get(gid).userLock, (await card(p.id)).status], [true, false, 'paused'], '켜기 기록의 되돌리기는 늘 끄기(캠페인) — 광고 그룹은 켜 둠');
+
+  // ③ 광고 그룹이 이미 켜져 있으면 그룹에는 쓰지 않고 캠페인만 켬
+  calls = [];
+  await act(p.id, { action: 'enable' });
+  assert.deepEqual(calls.filter((c) => c.method !== 'GET').map((c) => c.path), [`/ncc/campaigns/${cid}`]);
+  last = (await ch())[0];
+  assert.deepEqual([last.before, last.after], [{ userLock: true, groupLock: false }, { userLock: false, adgroupId: gid, groupLock: false }]);
+
+  // ④ 네이버가 광고 그룹을 못 켜면(오류) 캠페인도 켜지 않음 — 워크인 상태·네이버 캠페인 그대로(광고비 없음)
+  await act(p.id, { action: 'pause' });
+  state(Object.assign(groups.get(gid), { userLock: true }), 'GROUP_PAUSED');
+  const kept = groups.get(gid); groups.delete(gid); // 네이버에서 그 그룹을 읽지 못함(404)
+  calls = [];
+  const bad = await ctx.owner.req('POST', `/api/marketing/ad-ops/plans/${p.id}/action`, { action: 'enable' });
+  groups.set(gid, kept);
+  assert.equal(bad.status, 502, JSON.stringify(bad.body));
+  assert.deepEqual(calls.filter((c) => c.method !== 'GET'), [], '그룹을 못 읽으면 아무것도 쓰지 않음');
+  assert.deepEqual([camps.get(cid).userLock, (await card(p.id)).status], [true, 'paused']);
+
+  // ⑤ 광고 그룹 쓰기가 실패(400)하거나 '받았는데 여전히 꺼짐'이면 캠페인을 켜지 않음 — 상태·변경 기록 그대로.
+  //    그룹을 다시 잠그는 쓰기까지 보낸다(Codex PR #98 P1: 네이버 화면에서 캠페인만 켜 둔 경우 그룹 쓰기가 반영되고 응답만 잃으면 광고비가 나감)
+  const nBefore = (await ch()).length;
+  for (const [mode, code] of [['fail', 'naver_undo_failed'], ['stuck', 'naver_group_locked']]) { // fail: 다시 잠그는 쓰기도 거절돼 '네이버에서 확인' 안내 · stuck: 되돌림 성공 → 원래 오류
+    groupPut = mode; calls = [];
+    const r = await ctx.owner.req('POST', `/api/marketing/ad-ops/plans/${p.id}/action`, { action: 'enable' });
+    groupPut = 'ok';
+    assert.equal(r.status, 502, `${mode}: ${JSON.stringify(r.body)}`);
+    assert.equal(r.body?.error?.code ?? r.body?.code, code, `${mode}: ${JSON.stringify(r.body)}`);
+    assert.deepEqual(calls.filter((c) => c.method !== 'GET').map((c) => [c.path, c.body.userLock]), [[`/ncc/adgroups/${gid}`, false], [`/ncc/adgroups/${gid}`, true]], `${mode}: 그룹 켜기 → 그룹 다시 잠금 — 캠페인에는 쓰지 않음`);
+    assert.deepEqual([camps.get(cid).userLock, groups.get(gid).userLock, (await card(p.id)).status, (await ch()).length], [true, true, 'paused', nBefore], `${mode}: 아무것도 안 바뀜`);
+  }
+
+  // ⑦ 마지막 쓰기(캠페인 켜기)가 네이버에는 반영됐는데 오류로 돌아옴(응답 유실) → 캠페인을 다시 잠금 — 워크인 '꺼짐'인 채 네이버만 켜져 월 상한 자동 중지가 건너뛰는 일이 없게
+  campPut = 'ghost'; calls = [];
+  const r7 = await ctx.owner.req('POST', `/api/marketing/ad-ops/plans/${p.id}/action`, { action: 'enable' });
+  campPut = 'ok';
+  assert.equal(r7.status, 502, JSON.stringify(r7.body));
+  assert.equal(r7.body?.error?.code, 'naver_upstream', '되돌림에 성공하면 원래 오류 그대로');
+  assert.deepEqual(calls.filter((c) => c.method !== 'GET').map((c) => [c.path, c.body.userLock]), [[`/ncc/adgroups/${gid}`, false], [`/ncc/campaigns/${cid}`, false], [`/ncc/campaigns/${cid}`, true], [`/ncc/adgroups/${gid}`, true]], '그룹 켬 → 캠페인 켬(응답 유실) → 캠페인 다시 잠금 → 그룹 다시 잠금');
+  assert.deepEqual([camps.get(cid).userLock, groups.get(gid).userLock, (await card(p.id)).status, (await ch()).length], [true, true, 'paused', nBefore], '누르기 전과 같음: 캠페인·그룹 꺼짐 · 상태·기록 그대로');
+
+  // ⑧ 네이버는 다 켰는데 워크인 저장이 실패 → 이번에 켠 캠페인·그룹을 다시 잠금(기록 없이 광고비가 나가지 않게). 저장 실패는 잠깐 건 제약으로 만든다
+  await sql`alter table mkt_ad_changes add constraint tmp_no_enable_1229 check (kind <> 'enable') not valid`;
+  let r8;
+  try { calls = []; r8 = await ctx.owner.req('POST', `/api/marketing/ad-ops/plans/${p.id}/action`, { action: 'enable' }); }
+  finally { await sql`alter table mkt_ad_changes drop constraint tmp_no_enable_1229`; }
+  assert.ok(r8.status >= 500, JSON.stringify(r8.body));
+  assert.deepEqual(calls.filter((c) => c.method !== 'GET').map((c) => [c.path, c.body.userLock]), [[`/ncc/adgroups/${gid}`, false], [`/ncc/campaigns/${cid}`, false], [`/ncc/campaigns/${cid}`, true], [`/ncc/adgroups/${gid}`, true]], '그룹·캠페인을 켰다가 거꾸로 다시 잠금');
+  assert.deepEqual([camps.get(cid).userLock, groups.get(gid).userLock, (await card(p.id)).status, (await ch()).length], [true, true, 'paused', nBefore]);
+
+  // ⑨ (Codex PR #98 P1) 저장 실패로 되돌리는 중 캠페인 다시 잠그기가 거절돼도 광고 그룹 잠그기는 보낸다 — 캠페인이 켜진 채여도 그룹이 잠겨 광고가 멈춤 · 안내는 '네이버에서 확인'
+  await sql`alter table mkt_ad_changes add constraint tmp_no_enable_1229 check (kind <> 'enable') not valid`;
+  let r9;
+  try { campPut = 'relockfail'; calls = []; r9 = await ctx.owner.req('POST', `/api/marketing/ad-ops/plans/${p.id}/action`, { action: 'enable' }); }
+  finally { campPut = 'ok'; await sql`alter table mkt_ad_changes drop constraint tmp_no_enable_1229`; }
+  assert.equal(r9.status, 502, JSON.stringify(r9.body));
+  assert.equal(r9.body?.error?.code, 'naver_undo_failed', '되돌림이 하나라도 실패하면 네이버에서 확인하라고 알림');
+  assert.deepEqual(calls.filter((c) => c.method !== 'GET').map((c) => [c.path, c.body.userLock]), [[`/ncc/adgroups/${gid}`, false], [`/ncc/campaigns/${cid}`, false], [`/ncc/campaigns/${cid}`, true], [`/ncc/adgroups/${gid}`, true]], '캠페인 다시 잠그기가 실패해도 그룹 다시 잠그기까지 보냄');
+  assert.deepEqual([camps.get(cid).userLock, groups.get(gid).userLock, (await card(p.id)).status, (await ch()).length], [false, true, 'paused', nBefore], '캠페인은 켜진 채(잠그기 거절) · 그룹은 다시 잠김 → 광고는 멈춤 · 상태·기록 그대로');
+  state(Object.assign(camps.get(cid), { userLock: true }), 'CAMPAIGN_PAUSED'); // 다음 장면을 위해 네이버 화면에서 캠페인을 끈 것으로
+
+  // ⑥ 이미 '켜짐'인 세팅안에서 광고 그룹 쓰기가 실패하면 그룹을 다시 잠그는 쓰기까지 보내고(응답 유실 대비) 그룹은 꺼진 채 · 기록 없음 — 캠페인은 원래 켜져 있던 그대로
+  await act(p.id, { action: 'enable' }); // 그룹·캠페인 모두 켬
+  const nActive = (await ch()).length;
+  for (const [mode, code] of [['fail', 'naver_undo_failed'], ['stuck', 'naver_group_locked']]) { // fail: 다시 잠그는 쓰기도 거절돼 '네이버에서 확인' 안내 · stuck: 되돌림 성공 → 원래 오류
+    state(Object.assign(groups.get(gid), { userLock: true }), 'GROUP_PAUSED'); // 네이버 화면에서 그룹만 끔
+    groupPut = mode; calls = [];
+    const r6 = await ctx.owner.req('POST', `/api/marketing/ad-ops/plans/${p.id}/action`, { action: 'enable' });
+    groupPut = 'ok';
+    assert.equal(r6.status, 502, `${mode}: ${JSON.stringify(r6.body)}`);
+    assert.equal(r6.body?.error?.code, code, `${mode}: ${JSON.stringify(r6.body)}`);
+    assert.deepEqual(calls.filter((c) => c.method !== 'GET').map((c) => [c.path, c.body.userLock]), [[`/ncc/campaigns/${cid}`, false], [`/ncc/adgroups/${gid}`, false], [`/ncc/adgroups/${gid}`, true]], mode);
+    assert.deepEqual([camps.get(cid).userLock, groups.get(gid).userLock, (await card(p.id)).status, (await ch()).length], [false, true, 'active', nActive], mode);
+  }
 });

@@ -7,7 +7,7 @@ import { createHmac } from 'node:crypto';
 import { bootstrap, resetDb, startServer, testDb, tick } from '../helpers.mjs';
 
 const PORT = 3223;
-let srv, ctx, sql, fake, calls = [], seq = 0, failGroup = false, kwBroken = false;
+let srv, ctx, sql, fake, calls = [], seq = 0, failGroup = false, kwBroken = false, groupLock = true; // groupLock = 광고 그룹 userLock(만들 때 꺼짐)
 const kwStore = new Map(); // 그룹 → 키워드(가짜 네이버에 실제로 생긴 것)
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
 before(async () => {
@@ -40,6 +40,9 @@ before(async () => {
     if (req.method === 'POST' && path === '/ncc/keywords') { const g = kwStore.get(u.searchParams.get('nccAdgroupId')) ?? []; for (const k of j) g.push({ nccKeywordId: `kw-${g.length + 1}`, keyword: k.keyword }); kwStore.set(u.searchParams.get('nccAdgroupId'), g); return send(200, j.map((k) => ({ keyword: k.keyword }))); }
     if (req.method === 'GET' && path === '/ncc/keywords') return send(200, kwStore.get(u.searchParams.get('nccAdgroupId')) ?? []);
     if (req.method === 'POST' && path === '/ncc/ads') return send(200, { nccAdId: `ad-${++seq}`, ...j });
+    // 대표 12/29: [켜기]는 광고 그룹부터 — 지금 값 읽기 + userLock 쓰기
+    if (req.method === 'GET' && path === '/ncc/adgroups/grp-1') return send(200, { nccAdgroupId: 'grp-1', userLock: groupLock });
+    if (req.method === 'PUT' && path === '/ncc/adgroups/grp-1' && u.searchParams.get('fields') === 'userLock') { groupLock = j.userLock; return send(200, { nccAdgroupId: 'grp-1', userLock: groupLock }); }
     if (req.method === 'PUT' && path.startsWith('/ncc/campaigns/')) return send(200, { ...j });
     send(404, { title: 'nope' });
   }).listen(PORT);
@@ -145,7 +148,9 @@ test('상한 필수·검사·꺼진 상태 생성·켜기/끄기/예산·되돌�
   // 켜기(상한 안) → 끄기 → 예산 올림 → 되돌리기
   calls = [];
   await ctx.owner.ok('POST', `/api/marketing/ad-ops/plans/${p.id}/action`, { action: 'enable' });
-  assert.deepEqual([calls[0].method, calls[0].q.fields, calls[0].body.userLock], ['PUT', 'userLock', false]);
+  assert.deepEqual(calls.map((c) => [c.method, c.path.replace(/^\/ncc\/campaigns\/.+$/, '/ncc/campaigns/:id'), c.q.fields ?? null, c.body?.userLock ?? null]),
+    [['GET', '/ncc/adgroups/grp-1', null, null], ['PUT', '/ncc/adgroups/grp-1', 'userLock', false], ['PUT', '/ncc/campaigns/:id', 'userLock', false]], '대표 12/29: 광고 그룹부터 켜고 캠페인을 켬');
+  assert.equal(groupLock, false);
   await ctx.owner.ok('POST', `/api/marketing/ad-ops/plans/${p.id}/action`, { action: 'budget', dailyBudget: 20000 });
   assert.equal(calls.at(-1).body.dailyBudget, 20000);
   let ov = await ctx.owner.ok('GET', '/api/marketing/ad-ops');

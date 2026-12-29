@@ -17,6 +17,7 @@ import { buildDelivery, readMayBePartial, type Delivery, type DeliveryRow } from
  * V44 ① AI 광고 운영실 — 네이버 검색광고 '쓰기'(파워링크 먼저, 플레이스 다음).
  * 원칙(대표 10/19, 결정 전 기본값): 월 광고비 상한 필수 입력 · 초과 시 워크인이 만든 광고 자동 중지 · 이상 징후 선제 중지는 알림만.
  * - 세팅안(draft) → [승인하고 시작] = 네이버에 **꺼진 상태(userLock)** 로 생성 → [켜기](돈이 나가는 변경, 관리자 승인 = 누름 + 상한 검사).
+ * - 대표 12/29: 만들 때는 캠페인·광고 그룹 모두 꺼진 상태 → [켜기]는 광고 그룹부터 켜고 캠페인을 켠다(캠페인만 켜면 광고가 한 번도 안 나감).
  * - 모든 변경은 mkt_ad_changes 에 전후 값으로 기록, [되돌리기] 가능. 서버는 승인된 요청만 실행(AI 는 제안까지).
  * - 네이버 API 경로·필드는 공식 문서 기준(확인일 10/19, AI_ADS_API_SURVEY.md) — 실계정 생성 시험 전까지 '구조 시험'.
  */
@@ -496,7 +497,7 @@ export async function readBackPlan(u: SessionUser, id: string) {
     const g = await tryGet(() => naverReq(a, 'GET', `/ncc/adgroups/${encodeURIComponent(gid)}`));
     const wantG = String(ext.adgroupName ?? groupName(p.name));
     add('groupName', '광고그룹 이름', wantG, g?.name, g?.name === wantG, known(g?.name) && g.name !== wantG ? '세팅안 이름과 다릅니다(첫 시도 때 이름이거나 네이버에서 바꿈) — 광고에는 영향 없음' : undefined);
-    // 광고그룹 켜짐·꺼짐: 워크인은 그룹을 꺼진 상태로 만들고 [켜기]는 캠페인만 켠다 → 캠페인이 켜져 있어도 그룹이 꺼져 있으면 광고가 안 나감(읽기만)
+    // 광고그룹 켜짐·꺼짐: 워크인은 그룹을 꺼진 상태로 만든다(12/29 전의 [켜기]는 캠페인만 켰음) → 캠페인이 켜져 있어도 그룹이 꺼져 있으면 광고가 안 나감(읽기만)
     const gState = [...new Set([g?.status, g?.statusReason].filter(Boolean).map(String))].join(' · ');
     add('groupLock', '광고그룹 켜짐·꺼짐', on ? '켜짐' : '꺼짐', known(g?.userLock) ? (g.userLock ? '꺼짐' : '켜짐') : null, known(g?.userLock) && !g.userLock === on, [on && g?.userLock === true ? '광고 그룹이 꺼져 있으면 캠페인이 켜져 있어도 광고가 나가지 않습니다' : '', gState ? `네이버 상태 ${gState}` : ''].filter(Boolean).join(' · ') || undefined);
     add('bid', '기본 입찰가', won(p.plan.bidAmt), known(g?.bidAmt) ? won(Number(g.bidAmt)) : null, Number(g?.bidAmt) === Number(p.plan.bidAmt));
@@ -600,11 +601,27 @@ export async function readBackPlan(u: SessionUser, id: string) {
 async function setLock(a: NaverAcc, campaignId: string, lock: boolean) {
   await naverReq(a, 'PUT', `/ncc/campaigns/${campaignId}`, '?fields=userLock', { nccCampaignId: campaignId, userLock: lock });
 }
+/**
+ * 대표 12/29: 워크인이 만든 세팅안의 광고 그룹 켜기 — 만들 때 꺼진 상태(userLock)라 캠페인만 켜면 네이버에서 광고가 나가지 않았다.
+ * 읽기(groupIsOff)와 쓰기(turnGroupOn)를 나눈다 — 먼저 읽어서 못 읽으면 아무것도 쓰지 않고, 이미 켜져 있으면 쓰지 않는다. 실패하면 그대로 던짐
+ */
+const groupPath = (adgroupId: string) => `/ncc/adgroups/${encodeURIComponent(adgroupId)}`;
+async function groupIsOff(a: NaverAcc, adgroupId: string): Promise<boolean> {
+  let g: any;
+  try { g = await naverReq(a, 'GET', groupPath(adgroupId)); }
+  catch (e) { if (e instanceof HttpError && / 오류 404 /.test(e.message)) throw new HttpError(502, 'naver_group_missing', '네이버에서 이 광고의 광고 그룹을 찾을 수 없습니다 — 네이버 광고 화면에서 확인해 주세요'); throw e; }
+  if (typeof g?.userLock !== 'boolean') throw new HttpError(502, 'naver_group_unread', '네이버에서 광고 그룹 상태를 읽지 못했습니다 — 잠시 뒤 다시 눌러 주세요'); // 켜짐·꺼짐을 모르면 쓰지 않음
+  return g.userLock;
+}
+async function turnGroupOn(a: NaverAcc, adgroupId: string) {
+  const r = await naverReq(a, 'PUT', groupPath(adgroupId), '?fields=userLock', { nccAdgroupId: adgroupId, userLock: false });
+  if (r?.userLock === true) throw new HttpError(502, 'naver_group_locked', '네이버에서 광고 그룹이 켜지지 않았습니다 — 잠시 뒤 다시 눌러 주세요');
+}
 export async function guardMoneyUp(t: string, addDaily = 0) {
   const cap = await capOf(t);
   if (!cap) throw new HttpError(409, 'cap_required', '먼저 회사 월 광고비 상한을 정해 주세요');
   const spend = await monthSpend(t);
-  if (spend >= cap.monthlyCap) throw new HttpError(409, 'cap_reached', `이번 달 광고비 ${won(spend)} 가 상한 ${won(cap.monthlyCap)} 에 닿아 켤 수 없습니다 — 상한을 올리거나 다음 달에 켜 주세요`);
+  if (spend >= cap.monthlyCap) throw new HttpError(409, 'cap_reached', `이번 달 광고비 ${won(spend)}이 상한 ${won(cap.monthlyCap)}에 닿아 켤 수 없습니다 — 상한을 올리거나 다음 달에 켜 주세요`);
   return { cap: cap.monthlyCap, spend, addDaily };
 }
 export const planAction = z.object({ action: z.enum(['enable', 'pause', 'budget', 'sync', 'readback', 'ad_pause', 'ad_resume', 'ab_apply', 'region', 'keywords_add', 'kw_pause', 'kw_resume', 'group_bid', 'group_pause', 'group_resume', 'refresh']), dailyBudget: z.number().int().min(50).max(10_000_000).optional(),
@@ -633,9 +650,46 @@ export async function actPlan(u: SessionUser, id: string, i: z.infer<typeof plan
   const a = await naverAcc(t, p.account_id);
   const cid = String(p.external.campaignId);
   let before: any, after: any, moneyUp = false, status = p.status;
+  let undo: (() => Promise<unknown>) | null = null;
+  /** 켜는 중 실패 — 이번에 켠 것을 다시 끄고 원래 오류를 던짐. 되돌림마저 실패하면 네이버에서 확인하라고 알림(서버 기록에도 남김) */
+  const failWithUndo = async (e: unknown): Promise<never> => {
+    if (undo) await undo().catch((ue) => {
+      console.error('[adOps] 켜기 되돌림 실패', id, ue);
+      throw new HttpError(502, 'naver_undo_failed', '켜는 중 오류가 났고 되돌리지 못했습니다 — 네이버에서 광고가 켜져 있을 수 있으니 네이버 광고 화면에서 확인해 주세요');
+    });
+    throw e;
+  };
   if (i.action === 'enable') {
     await guardMoneyUp(t, p.plan.dailyBudget); // 돈이 나가는 변경 — 관리자가 누름 = 승인, 상한 검사
-    await setLock(a, cid, false); before = { userLock: true }; after = { userLock: false }; moneyUp = true; status = 'active';
+    // 대표 12/29: 워크인이 만든 세팅안은 광고 그룹까지 켠다. 광고비가 나가기 시작하는 쓰기를 늘 맨 뒤에 둔다(바로 다음이 기록 — 앞 단계가 실패하면 광고비 없음 · 다시 누르면 이어서).
+    // · 꺼진 세팅안: 광고 그룹 → 캠페인(그룹이 안 켜지면 캠페인도 켜지 않음)
+    // · 이미 '켜짐'인 세팅안(12/29 전에 켠 것 · 네이버 화면에서 그룹을 끈 것): 캠페인(같은 값 · 네이버에서 꺼 두었으면 켬) → 광고 그룹
+    // 어느 쪽이든 광고 그룹 상태부터 읽는다 — 못 읽으면(지워짐·네이버 오류) 아무것도 쓰지 않음
+    // 가져온 캠페인의 그룹은 카드의 그룹 [켜기]/[끄기]로 따로
+    const gid = !isImported(p) && p.external.adgroupId ? String(p.external.adgroupId) : null;
+    const wasActive = p.status === 'active';
+    const groupWasOff = gid ? await groupIsOff(a, gid) : null;
+    // 되돌림(undo)은 광고비가 나가기 시작하는 쓰기 '직전'에 정한다 — 그 쓰기가 네이버에는 반영됐는데 응답을 못 받은 경우(20초 초과·연결 끊김)와
+    // 워크인 저장 실패를 함께 되돌려, 기록 없이 광고비가 나가거나 '꺼짐'으로 남아 월 상한 자동 중지가 건너뛰는 일이 없게. 다시 끄는 쓰기는 몇 번 보내도 안전
+    // · 꺼진 세팅안: 이번에 켠 것을 거꾸로 다시 잠금(캠페인 → 광고 그룹) — 누르기 전과 같은 상태로. 워크인에서는 '꺼짐'이어도 네이버 화면에서 캠페인을 켜 둔 경우가 있어
+    //   (그러면 그룹 쓰기가 곧 광고비 시작) 되돌림은 첫 쓰기(광고 그룹) 전부터 쌓는다 (Codex PR #98 P1)
+    // · 켜짐 세팅안: 이번에 켠 그룹만 다시 잠금. 네이버에서 캠페인만 꺼 둔 것을 이번에 켠 경우는 되돌리지 않음(워크인 상태가 '켜짐'이라 월 상한 자동 중지 대상 — 12/29 전과 같음)
+    try {
+      if (wasActive) { await setLock(a, cid, false); if (gid && groupWasOff) { undo = () => naverReq(a, 'PUT', groupPath(gid), '?fields=userLock', { nccAdgroupId: gid, userLock: true }); await turnGroupOn(a, gid); } }
+      else {
+        const undos: (() => Promise<unknown>)[] = [];
+        // 되돌림은 단계마다 따로 시도한다(Codex PR #98 P1) — 캠페인 다시 잠그기가 거절·시간 초과여도 광고 그룹 잠그기는 보낸다(그룹이 잠기면 광고가 멈춤).
+        // 하나라도 실패했으면 끝에 던져 '네이버에서 확인' 안내가 나가게
+        undo = async () => {
+          const errs: unknown[] = [];
+          for (const f of [...undos].reverse()) await f().catch((e) => { errs.push(e); });
+          if (errs.length) throw errs[0];
+        };
+        if (gid && groupWasOff) { undos.push(() => naverReq(a, 'PUT', groupPath(gid), '?fields=userLock', { nccAdgroupId: gid, userLock: true })); await turnGroupOn(a, gid); }
+        undos.push(() => setLock(a, cid, true)); await setLock(a, cid, false);
+      }
+    } catch (e) { await failWithUndo(e); throw e; }
+    before = { userLock: !wasActive, ...(gid ? { groupLock: groupWasOff } : {}) }; after = { userLock: false, ...(gid ? { adgroupId: gid, groupLock: false } : {}) }; moneyUp = true; status = 'active';
   } else if (i.action === 'pause') {
     await setLock(a, cid, true); before = { userLock: false }; after = { userLock: true }; status = 'paused';
   } else {
@@ -645,10 +699,12 @@ export async function actPlan(u: SessionUser, id: string, i: z.infer<typeof plan
     await naverReq(a, 'PUT', `/ncc/campaigns/${cid}`, '?fields=budget', { nccCampaignId: cid, dailyBudget: i.dailyBudget, useDailyBudget: true });
     before = { dailyBudget: p.plan.dailyBudget }; after = { dailyBudget: i.dailyBudget };
   }
-  await sql.begin(async (tx) => {
-    await tx`update mkt_ad_plans set status = ${status}, plan = ${i.action === 'budget' ? tx.json({ ...p.plan, dailyBudget: i.dailyBudget } as never) : tx.json(p.plan as never)}, updated_at = now() where id = ${id}`;
-    await tx`insert into mkt_ad_changes (tenant, plan_id, kind, before, after, money_up, actor_id, revert_of) values (${t}, ${id}, ${i.action}, ${tx.json(before)}, ${tx.json(after)}, ${moneyUp}, ${u.id}, ${revertOf})`;
-  });
+  try {
+    await sql.begin(async (tx) => {
+      await tx`update mkt_ad_plans set status = ${status}, plan = ${i.action === 'budget' ? tx.json({ ...p.plan, dailyBudget: i.dailyBudget } as never) : tx.json(p.plan as never)}, updated_at = now() where id = ${id}`;
+      await tx`insert into mkt_ad_changes (tenant, plan_id, kind, before, after, money_up, actor_id, revert_of) values (${t}, ${id}, ${i.action}, ${tx.json(before)}, ${tx.json(after)}, ${moneyUp}, ${u.id}, ${revertOf})`;
+    });
+  } catch (e) { await failWithUndo(e); throw e; }
   await (await import('./adSettingsLog')).recordWorkinChanges(t, { planId: id }).catch(() => {}); // #242 (가) 바꾼 값을 바로 기록(검수가 다음 날 아침까지 옛 값으로 보지 않게)
   await audit(sql, u.id, `mkt_ads.${i.action}`, 'mkt_ad_plan', id, { before, after }).catch(() => {});
   return { ok: true, status };
@@ -673,7 +729,7 @@ export async function revertChange(u: SessionUser, changeId: string) {
   if (c.kind === 'region') return actLocal(u, c.plan_id, { action: 'region', region: c.before?.KR ?? [], abroad: c.before?.OTHERS == null || c.before.OTHERS.includes('00') }, c.id);
   if (c.kind === 'keywords_add') return removeKeywords(u, c.plan_id, c);
   if (c.kind === 'ad_pause' || c.kind === 'ad_resume') return actAds(u, c.plan_id, { action: c.kind === 'ad_pause' ? 'ad_resume' : 'ad_pause', adIds: c.before?.adIds ?? [] }, c.id);
-  const action = c.kind === 'budget' ? { action: 'budget' as const, dailyBudget: Number(c.before?.dailyBudget) } : { action: ((c.before?.userLock ?? c.before?.paused) ? 'pause' : 'enable') as 'pause' | 'enable' }; // 메타 = paused
+  const action = c.kind === 'budget' ? { action: 'budget' as const, dailyBudget: Number(c.before?.dailyBudget) } : { action: (c.kind === 'enable' ? 'pause' : 'enable') as 'pause' | 'enable' }; // 켜기 ↔ 끄기·자동 중지(메타도 같음). 대표 12/29: 이미 켜진 캠페인에서 광고 그룹만 켠 기록(before.userLock = false)도 되돌리면 끔
   return actPlan(u, c.plan_id, action, c.id);
 }
 

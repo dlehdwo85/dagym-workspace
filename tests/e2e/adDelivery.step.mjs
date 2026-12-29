@@ -1,5 +1,5 @@
 // 광고 집행 › 네이버 세팅안 카드의 '네이버 실제 상태'(대표 12/29): 워크인 상태는 '켜짐'인데 네이버에서 광고 그룹이 꺼져 광고가 한 번도 안 나간 것이 화면에 안 보였다.
-// · 카드 위쪽 경고(광고가 나가지 않고 있습니다 + 이유 + 안내 — 켜는 단추는 없음) · 상태 한 줄(캠페인·광고 그룹·키워드 켜짐) · 펴면 그룹별 이름·입찰가·키워드 수·켜짐
+// · 카드 위쪽 경고(광고가 나가지 않고 있습니다 + 이유 + 안내) · 단추 줄의 [광고 그룹 켜기](확인 창 문구 · 취소하면 요청 없음) · 상태 한 줄(캠페인·광고 그룹·키워드 켜짐) · 펴면 그룹별 이름·입찰가·키워드 수·켜짐
 // · 기록이 아직 없으면 작은 안내 · 서버가 delivery 를 안 보내면 아무것도 안 그림 · 1280·768·390·360 폭 겹침·넘침 없음 · 휴대폰에서 접는 줄 높이 44px 이상.
 // 시험 서버에는 가짜 네이버가 없다 → 세팅안은 DB 에 넣고, 화면이 받는 목록 응답에 delivery 만 끼워 넣어 그리는 것만 확인(값을 만드는 서버 경로는 API 시험 몫)
 import assert from 'node:assert/strict';
@@ -48,17 +48,29 @@ export async function adDelivery({ owner, ctx, sql, BASE, SHOTS }) {
     const cardOf = (name) => owner.getByTestId('ad-plan').filter({ hasText: name });
     const flat = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim();
 
-    // A — 워크인이 만든 세팅안: 켜짐인데 광고 그룹이 꺼짐 → 위쪽 경고(읽은 날 · 이유 · 네이버 화면에서 켜라는 안내 · 단추 없음) + 상태 줄(펴진 채)
+    // A — 워크인이 만든 세팅안: 켜짐인데 광고 그룹이 꺼짐 → 위쪽 경고(읽은 날 · 이유 · 대표 12/29 카드의 [광고 그룹 켜기] 안내) + 상태 줄(펴진 채)
     const A = cardOf('E2E 실제 상태 A 그룹 꺼짐');
     const blkA = A.getByTestId('ad-delivery-block');
     await blkA.waitFor();
     assert.equal(await A.getByTestId('ad-plan-status').innerText(), '켜짐');
     assert.equal(await flat(blkA.locator('p').first()), '광고가 나가지 않고 있습니다 (네이버 12/29 읽은 값 기준)');
     assert.deepEqual(await blkA.getByTestId('ad-delivery-block-item').allInnerTexts(), ['광고 그룹이 꺼져 있어 광고가 나가지 않습니다']);
-    assert.equal(await flat(blkA.getByTestId('ad-delivery-block-guide')), '네이버 광고 화면에서 광고 그룹을 켜야 합니다(이 화면에는 아직 광고 그룹을 켜는 단추가 없습니다). 네이버 광고 화면 열기');
-    assert.equal(await blkA.getByTestId('ad-delivery-block-link').getAttribute('href'), 'https://manage.searchad.naver.com/customers/7654329/campaigns/cmp-dlv-a');
-    assert.equal(await blkA.getByTestId('ad-delivery-block-link').getAttribute('target'), '_blank');
-    assert.equal(await blkA.getByRole('button').count(), 0, '경고에는 켜는 단추 없음(읽기만)');
+    assert.equal(await flat(blkA.getByTestId('ad-delivery-block-guide')), '아래 [광고 그룹 켜기]로 켤 수 있습니다(켜면 광고비가 나갈 수 있습니다).');
+    assert.equal(await blkA.getByTestId('ad-delivery-block-link').count(), 0, '카드에서 켤 수 있으면 네이버 광고 화면 링크는 없음');
+    assert.equal(await blkA.getByRole('button').count(), 0, '경고에는 켜는 단추 없음(단추는 카드 아래 단추 줄에)');
+    // 대표 12/29: 카드 단추 줄의 [광고 그룹 켜기] — 누르면 하루 예산·월 상한을 보여 주고 묻는다(여기서는 취소 — 네이버로 아무것도 안 보냄)
+    const onBtn = A.getByTestId('ad-plan-group-on');
+    assert.equal(await onBtn.innerText(), '광고 그룹 켜기');
+    let asked = ''; let posted = 0;
+    const seePost = (rq) => { if (rq.method() === 'POST' && /\/api\/marketing\/ad-ops\/plans\//.test(rq.url())) posted++; };
+    owner.on('request', seePost);
+    await owner.route('**/api/marketing/ad-ops/plans/*/action', (r) => r.abort()); // 혹시 확인 창이 넘어가도 서버(네이버)로 가지 않게
+    const onAsk = (dlg) => { asked = dlg.message(); dlg.dismiss().catch(() => {}); };
+    owner.once('dialog', onAsk);
+    try { await onBtn.click(); await owner.waitForTimeout(300); }
+    finally { owner.off('dialog', onAsk); owner.off('request', seePost); await owner.unroute('**/api/marketing/ad-ops/plans/*/action'); } // 실패해도 뒤 단계의 켜기·끄기 요청을 끊지 않게
+    assert.match(asked, /^광고 그룹을 켭니다\. 하루 최대 3,000원이 나갈 수 있습니다\(이번 달 .+ \/ 상한 .+\)\. 켤까요\?$/);
+    assert.equal(posted, 0, '취소하면 요청을 보내지 않음');
     assert.ok((await blkA.boundingBox()).y < (await A.getByTestId('ad-plan-kw-line').boundingBox()).y, '경고는 카드 위쪽(키워드 줄보다 위)');
     const lineA = A.getByTestId('ad-delivery');
     assert.equal(await flat(lineA.locator('summary')), '네이버 기준(12/29 읽음) · 캠페인 켜짐 · 광고 그룹 꺼짐 1/1 · 키워드 켜짐 12/12');
@@ -79,6 +91,7 @@ export async function adDelivery({ owner, ctx, sql, BASE, SHOTS }) {
     assert.equal(await blkB.getByTestId('ad-delivery-block-link').count(), 1);
     assert.equal(await blkB.getByRole('button').count(), 0);
     assert.equal(await B.getByTestId('ad-import-group-resume').count(), 1, '안내가 가리키는 [켜기]는 가져온 캠페인의 광고 그룹 목록에 이미 있는 단추');
+    assert.equal(await B.getByTestId('ad-plan-group-on').count(), 0, '[광고 그룹 켜기]는 워크인이 만든 세팅안에만');
     const lineB = B.getByTestId('ad-delivery');
     assert.equal(await flat(lineB.locator('summary')), '네이버 기준 · 캠페인 켜짐(캠페인 하루 예산 소진) · 광고 그룹 꺼짐 1/3(읽지 못함 1개) · 키워드 켜짐 3/8');
     assert.equal(await lineB.evaluate((el) => el.open), false, '일부만 꺼짐이면 접힌 채');
@@ -90,7 +103,8 @@ export async function adDelivery({ owner, ctx, sql, BASE, SHOTS }) {
 
     // C — 켜짐인데 네이버 기록이 아직 없음: 작은 안내(단추 이름은 카드의 실제 단추와 같음) · 상태 줄·경고 없음
     const C = cardOf('E2E 실제 상태 C 기록 없음');
-    assert.equal(await flat(C.getByTestId('ad-delivery-wait')), '네이버 실제 상태는 다음 성과 읽기 뒤에 보입니다(하루 한 번). 여기서 만든 캠페인은 광고 그룹이 꺼진 상태로 만들어지니, 지금 확인하려면 아래 [네이버 반영 값 다시 읽기]를 눌러 주세요.');
+    assert.equal(await flat(C.getByTestId('ad-delivery-wait')), '네이버 실제 상태는 다음 성과 읽기 뒤에 보입니다(하루 한 번). 지금 확인하려면 아래 [네이버 반영 값 다시 읽기]를 눌러 주세요.');
+    assert.equal(await C.getByTestId('ad-plan-group-on').count(), 0, '꺼진 광고 그룹 기록이 없으면 단추 없음');
     assert.equal(await C.getByTestId('ad-plan-readback-btn').innerText(), '네이버 반영 값 다시 읽기');
     assert.equal(await C.getByTestId('ad-delivery').count(), 0); assert.equal(await C.getByTestId('ad-delivery-block').count(), 0);
 
@@ -100,6 +114,8 @@ export async function adDelivery({ owner, ctx, sql, BASE, SHOTS }) {
     assert.equal(await flat(lineD.locator('summary')), '네이버 기준(12/28 읽음) · 캠페인 꺼짐 · 광고 그룹 꺼짐 1/1 · 키워드 켜짐 1/1');
     assert.equal(await lineD.evaluate((el) => el.open), false);
     assert.equal(await D.getByTestId('ad-delivery-block').count(), 0); assert.equal(await D.getByTestId('ad-delivery-wait').count(), 0);
+    assert.equal(await D.getByTestId('ad-plan-group-on').count(), 0, "아직 안 켠 세팅안은 [켜기]가 광고 그룹까지 켬 — 따로 단추 없음");
+    assert.equal(await D.getByTestId('ad-plan-enable').count(), 1);
     await lineD.locator('summary').click();
     assert.equal(await lineD.getByTestId('ad-delivery-group').count(), 1);
     assert.equal(await lineD.evaluate((el) => el.open), true, '누르면 그룹별 값이 펴짐');
@@ -107,7 +123,7 @@ export async function adDelivery({ owner, ctx, sql, BASE, SHOTS }) {
     // F — 캠페인 줄만 있고 광고 그룹 줄이 아직 없음(만든 날 오후 상태 읽기 뒤): 상태 한 줄 + 광고 그룹을 짚는 안내 · 경고 없음
     const F = cardOf('E2E 실제 상태 F 캠페인 줄만');
     assert.equal(await flat(F.getByTestId('ad-delivery')), '네이버 기준(12/29 읽음) · 캠페인 켜짐 · 광고 그룹 기록 없음');
-    assert.equal(await flat(F.getByTestId('ad-delivery-wait')), '광고 그룹·키워드 상태는 다음 성과 읽기 뒤에 보입니다(하루 한 번). 여기서 만든 캠페인은 광고 그룹이 꺼진 상태로 만들어지니, 지금 확인하려면 아래 [네이버 반영 값 다시 읽기]를 눌러 주세요.');
+    assert.equal(await flat(F.getByTestId('ad-delivery-wait')), '광고 그룹·키워드 상태는 다음 성과 읽기 뒤에 보입니다(하루 한 번). 지금 확인하려면 아래 [네이버 반영 값 다시 읽기]를 눌러 주세요.');
     assert.equal(await F.getByTestId('ad-delivery-block').count(), 0);
 
     // E — 서버가 delivery 를 안 보냄(예전 응답): 아무것도 안 그림
