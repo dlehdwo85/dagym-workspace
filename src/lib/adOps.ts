@@ -678,7 +678,13 @@ export async function actPlan(u: SessionUser, id: string, i: z.infer<typeof plan
       if (wasActive) { await setLock(a, cid, false); if (gid && groupWasOff) { undo = () => naverReq(a, 'PUT', groupPath(gid), '?fields=userLock', { nccAdgroupId: gid, userLock: true }); await turnGroupOn(a, gid); } }
       else {
         const undos: (() => Promise<unknown>)[] = [];
-        undo = async () => { for (const f of [...undos].reverse()) await f(); };
+        // 되돌림은 단계마다 따로 시도한다(Codex PR #98 P1) — 캠페인 다시 잠그기가 거절·시간 초과여도 광고 그룹 잠그기는 보낸다(그룹이 잠기면 광고가 멈춤).
+        // 하나라도 실패했으면 끝에 던져 '네이버에서 확인' 안내가 나가게
+        undo = async () => {
+          const errs: unknown[] = [];
+          for (const f of [...undos].reverse()) await f().catch((e) => { errs.push(e); });
+          if (errs.length) throw errs[0];
+        };
         if (gid && groupWasOff) { undos.push(() => naverReq(a, 'PUT', groupPath(gid), '?fields=userLock', { nccAdgroupId: gid, userLock: true })); await turnGroupOn(a, gid); }
         undos.push(() => setLock(a, cid, true)); await setLock(a, cid, false);
       }
