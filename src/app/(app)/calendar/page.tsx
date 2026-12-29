@@ -62,7 +62,7 @@ function CalendarPage() {
   const { dir, user } = useSession();
   const sp = useSearchParams();
   const router = useRouter();
-  const cals = useApi<{ calendars: any[] }>('/api/calendars');
+  const cals = useApi<{ calendars: any[]; peopleIds?: string[] }>('/api/calendars');
   // 대표 확정(10/19): 영업·마케팅 '주요 일정'(리드 다음 연락·작업 중 입찰 마감·오늘 승인 필요 N건) — 보기만, 왼쪽 '내 캘린더'에서 켜기/끄기·색
   const [agRange, setAgRange] = useState<{ from: string; to: string } | null>(null);
   const agenda = useApi<{ spaces: string[]; items: { date: string; time: string | null; title: string; kind: string; space: 'sales' | 'marketing'; href: string }[] }>(agRange ? `/api/spaces/agenda?from=${agRange.from}&to=${agRange.to}` : null, [agRange?.from, agRange?.to]);
@@ -108,7 +108,17 @@ function CalendarPage() {
     return n;
   });
   const hqIds = new Set(dir.orgUnits.filter((o) => o.type === 'hq').map((o) => o.id));
-  const people = [...dir.users.filter((u) => u.id === user.id), ...dir.users.filter((u) => u.id !== user.id && u.org_unit_ids?.some((id) => hqIds.has(id)))];
+  // 대표 12/29: 사람 칩은 서버가 '개인 일정이 보인다'고 알려 준 사람만(하위 팀 직원에게 일정이 안 보이는 상위 부서 사람의 빈 칩을 만들지 않음). 예전 서버 응답이면 예전 기준(본사 조직 소속)
+  const calPeople = cals.data ? (cals.data.peopleIds ? new Set(cals.data.peopleIds) : null) : new Set<string>();
+  const people = [...dir.users.filter((u) => u.id === user.id), ...dir.users.filter((u) => u.id !== user.id && (calPeople ? calPeople.has(u.id) : u.org_unit_ids?.some((id) => hqIds.has(id))))];
+  // 이 기기에 저장된 사람 선택에 이제 칩이 없는 사람(예: 일정이 안 보이게 된 상위 부서 사람)이 남아 있으면 뺀다 — 눌린 칩 없이 화면만 비어 보이지 않게. 서버 답을 받은 뒤에만
+  useEffect(() => {
+    if (!cals.data?.peopleIds || !Array.isArray(who)) return;
+    const ok = new Set([user.id, ...cals.data.peopleIds]);
+    const keep = who.filter((id) => ok.has(id));
+    if (keep.length !== who.length) setWho(keep.length ? keep : 'all');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cals.data, who, user.id]);
   const pickPerson = (id: string) => setWho((w) => { const cur = Array.isArray(w) ? w : []; const n = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]; return n.length ? n : 'all'; });
   const showEvent = (e: any) => {
     if (!inTeamEvent(e)) return false; // #270 팀 칩

@@ -1,5 +1,6 @@
 import { db } from './db';
-import { accessibleUnitIds, taskVisibleSql } from './access';
+import { accessibleUnitIds, myTeamsSql, taskVisibleSql, teamScope } from './access';
+import { scheduleMatesStrict } from './events';
 import { addDays, todaySeoul } from './time';
 import { tenantOf, type SessionUser } from './types';
 
@@ -18,6 +19,8 @@ export async function achievement(u: SessionUser, period: 'week' | 'month') {
     const p = new Date(start + 'T00:00:00Z'); p.setUTCMonth(p.getUTCMonth() - 1); pStart = p.toISOString().slice(0, 10); pEnd = addDays(start, -1);
   }
   const vis = taskVisibleSql(sql, u, units);
+  const sc = await teamScope(u, sql);
+  const mates = await scheduleMatesStrict(u, sql, sc); // 개인 일정을 열 수 있는 사람(일정 한 건 열기와 같은 기준)
   // 완료율 = 기간에 마감이 온(오늘까지) 업무 중 완료, 기한 준수율 = 그중 완료된 것 중 마감일까지 완료
   const metric = (s: string, e: string) => sql<{ due: number; done: number; on_time: number; avg_days: number | null }[]>`
     select count(*)::int as due,
@@ -54,7 +57,12 @@ export async function achievement(u: SessionUser, period: 'week' | 'month') {
       from events e join calendars c on c.id = e.calendar_id join users ow on ow.id = coalesce(c.owner_user_id, e.created_by)
       where e.deleted_at is null and not e.all_day and e.recurring_event_id is null and e.rrule is null and ow.tenant = ${tenantOf(u)}
         and (e.start_at at time zone 'Asia/Seoul')::date between ${start} and ${end}
-        and (c.type <> 'personal' or c.owner_user_id = ${u.id} or exists (select 1 from memberships m join org_units o on o.id = m.org_unit_id where m.user_id = c.owner_user_id and o.type = 'hq'))
+        -- 대표 12/29: 일정 목록(listEvents)에서 내가 볼 수 있는 캘린더의 일정만 센다 — 예전에는 개인 캘린더만 걸러, 내가 못 보는 상위 팀·다른 조직 캘린더 일정과
+        -- (본사 조직 소속이면) 남의 개인 일정 시간이 이름과 함께 나왔다
+        and ((c.type = 'company' and c.tenant = ${tenantOf(u)} and ${sc.isolated ? sql`false` : sql`true`})
+          or (c.type = 'personal' and (c.owner_user_id = ${u.id} or c.owner_user_id = any(${mates}::uuid[])))
+          or (c.type = 'org_unit' and ${units === null ? sql`true` : sql`c.org_unit_id = any(${units}::uuid[])`})
+          or (c.type = 'team' and c.team_id in (${myTeamsSql(sql, u)})))
       group by ow.id, ow.name order by minutes desc limit 10`,
   ]);
   const rate = (a: number, b: number) => (b ? Math.round((a / b) * 100) : null);
