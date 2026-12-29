@@ -5,7 +5,7 @@ import { badRequest, conflict, forbidden, notFound } from './errors';
 import { activity } from './log';
 import { notify } from './notifications';
 import { hasOccurrenceFrom, normalizeRule, occurrences, ruleRemainingFrom, ruleUntilBefore } from './recurrence';
-import { tenantOf, type SessionUser } from './types';
+import { ABSENCE_KINDS, tenantOf, type SessionUser } from './types';
 import { zUuid } from './api';
 
 /** 184차(대표 10/26 18:00 '회의 링크를 필수로 입력해야 하는 줄'): 빈칸 = 없음 · 숫자만 9~11자리 = 줌 회의 번호 → https://zoom.us/j/번호 ·
@@ -121,8 +121,9 @@ export async function listEvents(u: SessionUser, from: Date, to: Date, calendarI
   const calFilter = calendarIds?.length ? sql`and c.id = any(${calendarIds}::uuid[])` : sql``;
   const sc = await teamScope(u, sql);
   const mates = await scheduleMates(u, sql, sc); // 격리 팀: 같은 팀 사람 일정만(본사 동료 일정 없음)
-  const rows = await sql<(EventRow & { ev_color: string | null; cal_name: string; color: string; cal_type: string; owner_id: string; owner_name: string | null; is_private: boolean; assigned_by_name: string | null })[]>`
+  const rows = await sql<(EventRow & { ev_color: string | null; cal_name: string; color: string; cal_type: string; owner_id: string; owner_name: string | null; is_private: boolean; assigned_by_name: string | null; cal_team_id: string | null; cal_unit_id: string | null })[]>`
     select e.*, e.color as ev_color, c.name as cal_name, c.color, c.type as cal_type, coalesce(c.owner_user_id, e.created_by) as owner_id, ow.name as owner_name,
+      c.team_id as cal_team_id, c.org_unit_id as cal_unit_id,
       case when c.type = 'personal' and c.owner_user_id <> e.created_by then cb.name end as assigned_by_name
     from events e join calendars c on c.id = e.calendar_id left join users ow on ow.id = coalesce(c.owner_user_id, e.created_by) left join users cb on cb.id = e.created_by
     where e.deleted_at is null and e.recurring_event_id is null
@@ -146,6 +147,12 @@ export async function listEvents(u: SessionUser, from: Date, to: Date, calendarI
         where a.event_id = any(${ids}::uuid[])
         order by u.name, a.user_id`
     : []; // 참석자 차례를 늘 같게(이름순) — 정하지 않으면 응답을 고친 뒤 차례가 바뀜
+  // 대표 12/29 '스케줄을 볼 때 각 계정 내 일정을 기본으로': 공용 캘린더(회사 · 내가 직접 속한 부서·팀 · 내가 속한 조직)에 참석자 없이 올린 일정은 '모두의 일정'(forAll)
+  //   — 화면의 '내 일정'·홈이 내 것과 함께 보여 준다(전사 워크숍·휴무·팀 일정이 기본 화면에서 빠지지 않게). 휴가·외근처럼 올린 사람 개인의 부재는 제외
+  const myTeamIds = new Set((await sql<{ team_id: string }[]>`select team_id from team_members where user_id = ${u.id}`).map((r) => r.team_id));
+  const myUnitIds = new Set((await sql<{ org_unit_id: string }[]>`select org_unit_id from memberships where user_id = ${u.id}`).map((r) => r.org_unit_id));
+  const sharedMine = (e: { cal_type: string; cal_team_id: string | null; cal_unit_id: string | null }) =>
+    e.cal_type === 'company' || (e.cal_type === 'team' && !!e.cal_team_id && myTeamIds.has(e.cal_team_id)) || (e.cal_type === 'org_unit' && !!e.cal_unit_id && myUnitIds.has(e.cal_unit_id));
   // V5 "업무에도 추가"로 연결된 업무 (블록 ✓ 표시·완료 시 취소선)
   const synced = ids.length
     ? await sql<{ event_id: string; id: string; status: string; assignee_id: string | null }[]>`
@@ -186,6 +193,7 @@ export async function listEvents(u: SessionUser, from: Date, to: Date, calendarI
       calendarId: e.calendar_id, calendarName: masked ? '' : e.cal_name, color: e.color, eventColor: masked ? null : e.ev_color ?? null, calendarType: e.cal_type,
       kind: e.kind, taskId: masked || blockHidden ? null : e.task_id, attendees: masked ? [] : att, createdBy: e.created_by,
       ownerId: e.owner_id, ownerName: e.owner_name, isPrivate: e.is_private, masked,
+      forAll: !masked && att.length === 0 && !(ABSENCE_KINDS as readonly string[]).includes(e.kind) && sharedMine(e),
       assignedBy: !masked && e.assigned_by_name ? { id: e.created_by, name: e.assigned_by_name } : null, // 386차: 남이 배정한 일정(만든 사람 ≠ 캘린더 주인)
       linkedTask: lt && !masked ? { id: lt.id, status: e.rrule ? null : lt.status } : null,
       linkedTaskIds: masked ? [] : lts.map((x) => x.id),

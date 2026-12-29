@@ -8,6 +8,7 @@ import { QuickCreate, draftToCalendar } from './QuickEventCreate';
 import { QuickAddTask } from './QuickAddTask';
 import { nextHour } from './DateTimePickers';
 import { useSession } from './session';
+import { isMyEvent } from '@/lib/myEvent';
 import { type CalColors, eventColorOf, useCalColors } from './calColors';
 import { cx } from './ui';
 import { assignedTo } from './CoAssignees';
@@ -151,7 +152,7 @@ export function TaskSideCalendar({ onClose }: { onClose: () => void }) {
   useEffect(() => { const h = () => { reload(); reloadTasks(); }; window.addEventListener('wos-refresh', h); return () => window.removeEventListener('wos-refresh', h); }, [reload, reloadTasks]);
   const hidden = useMemo<string[]>(() => { try { return JSON.parse(localStorage.getItem('wos_cal_hidden') ?? '[]'); } catch { return []; } }, []);
 
-  const mine = (e: any) => e.ownerId === user.id || (!e.assignedBy && e.createdBy === user.id) || (e.attendees ?? []).some((a: any) => a.user_id === user.id && a.response !== 'declined');
+  const mine = (e: any) => isMyEvent(e, user.id, true); // 캘린더·홈과 같은 '내 일정' 기준(불참으로 답한 것은 뺌)
   // 연결 업무가 끝난 일정(입찰 일정·업무 시간 블록 등)은 캘린더 화면 기본처럼 뺌(Codex PR #52 지적)
   const evDone = (e: any) => (e.linkedTask ?? e.blockTask)?.status === 'done' || !!e.tasksDone;
   const evs = (data?.events ?? []).filter((e) => !hidden.includes(e.calendarId) && !evDone(e) && (who === 'all' || mine(e)));

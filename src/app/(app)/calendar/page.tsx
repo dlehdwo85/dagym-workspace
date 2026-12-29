@@ -35,6 +35,7 @@ import { EventPreview, ScopeDialog, askAlsoTask, askScope, cleanTitle, undoDelet
 import { CalColorsDialog, ColorDot, PALETTE_NAMES, eventColorOf, isPersonalTask, saveColorPart, useCalColors } from '@/components/calColors';
 import { assignedTo } from '@/components/CoAssignees';
 import { allFirst } from '@/lib/teamDefault';
+import { isEventOf, isMyEvent } from '@/lib/myEvent';
 
 
 /** 199차 #690: FullCalendar 는 시간 칸(1시간) 안에서 일정 '가운데'를 잡은 것처럼 계산해서(useEventCenter), 끌기 단위(15·30분)가 칸보다 작으면
@@ -98,13 +99,24 @@ function CalendarPage() {
   const [openTask, setOpenTask] = useState<string | null>(null);
   // V14 39번: 상세·미리보기·일정 창은 history 한 칸 — 뒤로가기는 이것만 닫고 캘린더(날짜·보기·스크롤)는 그대로
   useBackClose(!!openTask, () => { setOpenTask(null); load(); });
-  // WORKIN_V4 사람 필터: 'all' · 'mine' · [사람 id…] (여러 명), 이 기기에 기억
-  const [who, setWhoState] = useState<'all' | 'mine' | string[]>('all');
-  // 저장된 선택은 화면이 뜬 뒤 읽는다(서버 렌더 값으로 덮어쓰지 않게), 바꿀 때만 저장
-  useEffect(() => { try { const v = JSON.parse(localStorage.getItem('wos_cal_people') ?? '"all"'); if (v === 'mine' || Array.isArray(v)) setWhoState(v); } catch {} }, []);
-  const setWho = (v: 'all' | 'mine' | string[] | ((w: 'all' | 'mine' | string[]) => 'all' | 'mine' | string[])) => setWhoState((w) => {
+  // WORKIN_V4 사람 필터: 'all' · 'mine' · [사람 id…] (여러 명)
+  // 대표 12/29 '스케줄을 볼 때 각 계정 내 일정을 기본으로': 처음은 '내 일정', 고른 것은 계정마다 이 기기에 기억(팀 칩 #270 과 같은 방식).
+  //   예전 열쇠 wos_cal_people 은 계정 구분이 없어(같은 기기의 다른 계정 선택이 섞임) 넘겨받지 않는다 — 모두 '내 일정'에서 새로 시작.
+  //   이 기기 설정 wos_team_default=all(공용 PC·화면 시험용 브라우저)이면 처음부터 '전체'. 이 화면은 서버에서 그리지 않아(ssr: false) 첫 값에서 바로 읽는다(칩 깜박임 없음)
+  type Who = 'all' | 'mine' | string[];
+  const whoKey = `wos_cal_people:${user.id}`;
+  const whoDefault = (): Who => (allFirst() ? 'all' : 'mine');
+  const [who, setWhoState] = useState<Who>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(whoKey) ?? 'null');
+      if (v === 'all' || v === 'mine') return v;
+      if (Array.isArray(v)) { const ids = v.filter((x) => typeof x === 'string' && x); if (ids.length) return ids; }
+    } catch {}
+    return whoDefault();
+  });
+  const setWho = (v: Who | ((w: Who) => Who)) => setWhoState((w) => {
     const n = typeof v === 'function' ? v(w) : v;
-    try { localStorage.setItem('wos_cal_people', JSON.stringify(n)); } catch {}
+    try { localStorage.setItem(whoKey, JSON.stringify(n)); } catch {}
     return n;
   });
   const hqIds = new Set(dir.orgUnits.filter((o) => o.type === 'hq').map((o) => o.id));
@@ -116,16 +128,16 @@ function CalendarPage() {
     if (!cals.data?.peopleIds || !Array.isArray(who)) return;
     const ok = new Set([user.id, ...cals.data.peopleIds]);
     const keep = who.filter((id) => ok.has(id));
-    if (keep.length !== who.length) setWho(keep.length ? keep : 'all');
+    if (keep.length !== who.length) setWho(keep.length ? keep : whoDefault());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cals.data, who, user.id]);
-  const pickPerson = (id: string) => setWho((w) => { const cur = Array.isArray(w) ? w : []; const n = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]; return n.length ? n : 'all'; });
+  const pickPerson = (id: string) => setWho((w) => { const cur = Array.isArray(w) ? w : []; const n = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]; return n.length ? n : whoDefault(); }); // 고른 사람을 다 끄면 처음 값(내 일정)으로
+  // 대표 12/29: 팀 칩(#270)은 사람 줄이 '전체'일 때만 건다 — '내 일정'·사람 칩은 팀과 관계없이 그 사람 것 모두(다른 팀에 걸린 내 업무 마감이 빠지거나,
+  //   '내 일정'인 채 다른 팀 칩을 눌러 거의 빈 달력이 되는 일이 없게). 팀 칩을 누르면 사람 줄은 '전체'로(pickTeam)
   const showEvent = (e: any) => {
-    if (!inTeamEvent(e)) return false; // #270 팀 칩
-    if (who === 'all') return true;
-    const ids = who === 'mine' ? [user.id] : who;
-    // 386차(대표 11/09): 남에게 배정한 일정(만든 사람 ≠ 주인)은 받은 사람 일정 — 만든 사람의 '내 일정'에는 안 보임
-    return ids.includes(e.ownerId) || (!e.assignedBy && ids.includes(e.createdBy)) || (e.attendees ?? []).some((a: any) => ids.includes(a.user_id));
+    if (who === 'all') return inTeamEvent(e);
+    // 386차(대표 11/09): 남에게 배정한 일정(만든 사람 ≠ 주인)은 받은 사람 일정 — 만든 사람의 '내 일정'에는 안 보임(isEventOf)
+    return who === 'mine' ? isMyEvent(e, user.id) : isEventOf(e, who); // 내 일정 = 내 것 + 모두의 일정(회사·내 팀 공용 캘린더의 참석자 없는 일정)
   };
   // #270(대표 12/09, #265 와 같은 방식): 캘린더 위 팀 칩 — 기본은 내 주 소속 팀(대표·관리자 포함), [전체]·다른 팀, 사람마다 마지막 고른 것을 이 기기에 기억
   //   팀 일정 = 담당자(주인)나 참석자가 그 팀 사람인 일정 + 그 팀 업무(주관·함께하는 팀, 팀 없는 업무는 담당자가 그 팀 사람이면) 마감. 볼 수 있는 범위는 지금 권한 그대로(서버가 준 것 안에서만 거름)
@@ -143,11 +155,14 @@ function CalendarPage() {
     });
   }, [teamList.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const setTeamSel = (v: string) => { setTeamSelState(v); try { localStorage.setItem(teamKey, v); } catch {} };
+  /** 팀 칩 누름 — 사람 줄이 '내 일정'·사람 칩이면 '전체'로 돌려 그 팀 일정이 다 보이게(눌린 칩은 두 줄 중 뜻이 통하는 쪽만) */
+  const teamOn = (v: string) => who === 'all' && teamSel === v;
+  const pickTeam = (v: string) => { setTeamSel(teamOn(v) && v !== 'all' ? 'all' : v); if (who !== 'all') setWho('all'); };
   const curTeam = teamSel && teamSel !== 'all' ? teamChips.find((t) => t.id === teamSel) : undefined;
   const teamIds = curTeam ? new Set((curTeam.members ?? []).map((m) => m.id)) : null;
   const inTeamEvent = (e: any) => !teamIds || teamIds.has(e.ownerId) || (!e.assignedBy && teamIds.has(e.createdBy)) || (e.attendees ?? []).some((a: any) => teamIds.has(a.user_id));
   const inTeamTask = (t: any) => !curTeam || t.team_id === curTeam.id || (t.collab_teams ?? []).includes(curTeam.name) || (!t.team_id && [...teamIds!].some((id) => assignedTo(t, id)));
-  const showTask = (t: any) => inTeamTask(t) && (who === 'all' || (who === 'mine' ? assignedTo(t, user.id) : who.some((w) => assignedTo(t, w)))); // #475 공동 담당 업무도
+  const showTask = (t: any) => (who === 'all' ? inTeamTask(t) : who === 'mine' ? assignedTo(t, user.id) : who.some((w) => assignedTo(t, w))); // #475 공동 담당 업무도 · 12/29 팀 칩은 사람 줄이 '전체'일 때만
   const calRef = useRef<FullCalendar>(null);
   const clickAt = useRef<{ x: number; y: number } | null>(null); // 199차 #690: 한 번 누름(dateClick) 자리 → 빠른 입력 위치
   // 대표 12/17 '일정이 선택된 상태에서 다른 칸을 누르면 곧바로 새 일정 입력 — 선택만 풀려야': 누르기 시작할 때 꾹 눌러 고른 일정(.fc-event-selected)이
@@ -304,7 +319,7 @@ function CalendarPage() {
     try {
       const [ev, tk] = await Promise.all([
         api(`/api/events?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`),
-        api(`/api/tasks?view=all&includeDone=1&from=${seoulDate(range.from)}&to=${seoulDate(range.to)}&limit=500`),
+        api(`/api/tasks?view=all&includeDone=1&from=${seoulDate(range.from)}&to=${seoulDate(range.to)}&limit=1000`), // 12/29: 화면에서 '내 것'을 거르므로 회사 전체 업무가 많아도 덜 잘리게(서버 최대 1000)
       ]);
       setEvents(ev.events); setTasks(tk.tasks); setErr(null);
     } catch (e) { setErr(e); }
@@ -316,7 +331,10 @@ function CalendarPage() {
   // 대표 지적(10/19): 시간 칸은 00:00 부터(새벽 일정은 위로 스크롤), 처음 보이는 곳은 지금 시각 - 1시간(오늘이 없으면 07:00) — 높이 고정·칸 안 스크롤
   const earliest = Math.min(0, ...events.filter((e) => !e.allDay).map((e) => Number(seoulTime(e.start).slice(0, 2))), ...tasks.filter((t) => t.due_time).map((t) => Number(t.due_time.slice(0, 2))));
   const slotMin = `${String(earliest).padStart(2, '0')}:00:00`;
-  const syncedIds = new Set(events.flatMap((e) => [e.linkedTask?.id, ...(e.linkedTaskIds ?? [])]).filter(Boolean));
+  // 대표 12/29: 업무를 일정에 묶어 따로 안 그리는 계산은 '지금 사람·팀 조건으로 보이는 일정'만으로 — 남의 일정에 묶인 내 업무가 '내 일정'에서 일정도 업무도 안 보이는 일이 없게
+  //   (업무 화면 옆 캘린더와 같은 기준. 사람 '전체'·팀 '전체'면 예전과 같음)
+  const evShown = events.filter((e) => !hidden.includes(e.calendarId) && showEvent(e)); // 왼쪽에서 끈 캘린더의 일정도 '안 보이는 일정' — 거기 묶인 내 업무가 일정도 업무도 안 보이지 않게
+  const syncedIds = new Set(evShown.flatMap((e) => [e.linkedTask?.id, ...(e.linkedTaskIds ?? [])]).filter(Boolean));
   // V14 47: 연결 안 됐어도 같은 날·같은 제목의 일정이 있으면 업무는 따로 그리지 않고 일정 줄에 "업무 n" 으로 묶는다
   const normT = (x: string) => cleanTitle(x).replace(/\s+/g, ' ').trim().toLowerCase();
   // 대표 10/27 ④('입찰 마감이 업무·일정·영업에 여러 번 뜸 — 하나만'): 같은 입찰·리드는 하루 한 줄. 제목 앞 [영업]·[입찰] 머리, '입찰 마감 · '·'현장설명회 · ' 같은 일정 이름,
@@ -324,11 +342,11 @@ function CalendarPage() {
   const coreKey = (x: string) => cleanTitle(x).replace(/^(\[[^\]]*\]\s*)+/, '').replace(/^(입찰 마감|참가신청 마감|현장설명회|개찰|다음 연락|연락)\s*·\s*/, '').replace(/\s+—\s+.*$/, '').replace(/\s+/g, ' ').trim().toLowerCase();
   const sameCore = (a: string, b: string) => a.length >= 5 && b.length >= 5 && (a === b || a.startsWith(b) || b.startsWith(a));
   const evByDay = new Map<string, { key: string; core: string }[]>();
-  for (const e of events.filter((e) => !e.masked && e.kind !== 'task_block' && !(ABSENCE_KINDS as readonly string[]).includes(e.kind))) {
+  for (const e of evShown.filter((e) => !e.masked && e.kind !== 'task_block' && !(ABSENCE_KINDS as readonly string[]).includes(e.kind))) {
     const d = seoulDate(e.start); evByDay.set(d, [...(evByDay.get(d) ?? []), { key: normT(e.title), core: coreKey(e.title) }]);
   }
   // V37 2: 마감 시각이 있는 업무에 같은 날 업무 시간 블록이 있으면 블록 하나만(중복 블록 금지)
-  const blockedDay = new Set(events.filter((e) => e.kind === 'task_block' && e.blockTask?.id).map((e) => `${e.blockTask.id}|${seoulDate(e.start)}`));
+  const blockedDay = new Set(evShown.filter((e) => e.kind === 'task_block' && e.blockTask?.id).map((e) => `${e.blockTask.id}|${seoulDate(e.start)}`));
   // 246차 #770(대표 '11/2 로 옮긴 입찰 업무가 앱 스케줄에서 안 보임'): 묶인 업무는 일정 줄에 담당·완료 여부를 붙이고, 일정을 누르면 미리보기에 업무 줄([업무 열기]·[완료])
   const foldedBy = new Map<string, any[]>(); const foldedTasks = new Set<string>();
   for (const t of tasks) {
@@ -349,7 +367,7 @@ function CalendarPage() {
   const evDone = (e: any) => (e.linkedTask ?? e.blockTask)?.status === 'done' || !!e.tasksDone || foldDone(e);
   const foldTail = (fs: any[]) => (!fs.length ? '' : fs.length > 1 ? ` · 업무 ${fs.length}` : ` · 업무 ${fs[0].status === 'done' ? '완료' : fs[0].assignee_name ? `${fs[0].assignee_name}` : '담당 없음'}`);
   const taskCores = new Map<string, string[]>();
-  for (const t of tasks) if (t.due_date && (showDone || t.status !== 'done')) taskCores.set(t.due_date, [...(taskCores.get(t.due_date) ?? []), coreKey(t.title)]);
+  for (const t of tasks) if (t.due_date && showTask(t) && (showDone || t.status !== 'done')) taskCores.set(t.due_date, [...(taskCores.get(t.due_date) ?? []), coreKey(t.title)]);
   /** 영업 주요 일정('미팅 · 이름'·'입찰 마감 · 단지명') — 같은 날 같은 건의 일정·업무가 있으면 빼냄 */
   const spaceDup = (x: { date: string; title: string }) => { const c = coreKey(x.title.replace(/^[^·]{1,24}\s·\s/, '')); return (evByDay.get(x.date) ?? []).some((e) => sameCore(e.core, c)) || (taskCores.get(x.date) ?? []).some((tc) => sameCore(tc, c)); };
   // 다른 사람 표시: 약칭 '민수 · ' 또는(설정) 색 점 — 점 색은 그 사람 색(없으면 사람 고유색)
@@ -541,9 +559,9 @@ function CalendarPage() {
   // #270 팀 칩 줄(팀이 하나라도 있을 때만) — 휴대폰은 가로로 밀어 봄
   const teamFilter = teamChips.length > 0 && (
           <div className={cx('chip-row -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 text-sm', mobile ? 'mt-2' : 'mb-2')} role="group" aria-label="팀 일정" data-testid="cal-team-filter">
-            <PeopleChip on={teamSel === 'all'} onClick={() => setTeamSel('all')} label="모든 팀 일정">전체</PeopleChip>
+            <PeopleChip on={teamOn('all')} onClick={() => pickTeam('all')} label="모든 팀 일정">전체</PeopleChip>
             {teamChips.map((t) => (
-              <PeopleChip key={t.id} on={teamSel === t.id} onClick={() => setTeamSel(teamSel === t.id ? 'all' : t.id)} label={`팀 ${t.name} 일정`}>
+              <PeopleChip key={t.id} on={teamOn(t.id)} onClick={() => pickTeam(t.id)} label={`팀 ${t.name} 일정`}>
                 {t.color && <span className="size-2.5 rounded-full" style={{ background: t.color }} />}{t.name}
               </PeopleChip>
             ))}
@@ -748,7 +766,7 @@ function CalendarPage() {
             // V14 41번: 휴대폰 축은 "오전/오후 n시"를 두 줄로 좁게(날짜 칸을 넓게)
             slotLabelContent={mobile ? (a) => { const h = Number(seoulTime(a.date).slice(0, 2)); return <span className="block text-center text-[10px] leading-[1.1]" data-axis-label><span className="block text-ink-3">{h < 12 ? '오전' : '오후'}</span>{h % 12 || 12}시</span>; } : undefined}
             buttonText={{ today: '오늘', month: '월', week: '주', day: '일', list: '일정목록' }}
-            allDaySlot={showAllDay && (!mobile || rangeHasAllDay)} allDayText="종일" noEventsText="일정이 없습니다" slotMinTime={slotMin} scrollTime={firstScroll()} scrollTimeReset={false}
+            allDaySlot={showAllDay && (!mobile || rangeHasAllDay)} allDayText="종일" noEventsText={who === 'mine' ? '내 일정이 없습니다 — [전체]를 누르면 다른 사람 일정도 보입니다' : '일정이 없습니다'} slotMinTime={slotMin} scrollTime={firstScroll()} scrollTimeReset={false}
             // 대표 지적(10/19 ③): 월 보기는 칸 안에 최대한(PC 6·휴대폰 4줄), 넘치면 '+N개' — 높이 자동이라 true(칸 높이 맞춤)는 제한이 걸리지 않음
             dayMaxEvents={4} moreLinkContent={(a) => `+${a.num}개`}
             // #592: 시간 격자 종일 줄은 하루 2개까지 — '+n개' 는 그날 종일 목록(휴대폰 시트), 월 보기는 그대로 풍선. 끝에 참 값을 돌려주면 FullCalendar 는 아무것도 하지 않음
@@ -1143,7 +1161,7 @@ function EventEditor({ id, occurrenceStart, draft, calendars, onClose, onSaved, 
         if (scope === 'all' || !isRecurring) { const r = await patchWithRetry(pb); if (typeof r?.version === 'number') verRef.current = r.version; pushRecentColor(f.color); }
         else await api(`/api/events/${id}`, { method: 'PATCH', body: { ...pb, version: undefined } });
       }
-      toast.ok('저장했습니다'); onSaved(); onClose();
+      toast.ok(assignOther && ownerName ? `${ownerName}님 캘린더에 저장했습니다 — [${ownerName}] 칩이나 [전체]에서 보입니다` : '저장했습니다'); onSaved(); onClose();
     } catch (er: any) { toast.error(saveError(er)); if (er?.status === 409) api(`/api/events/${id}`).then((x) => { verRef.current = x.event.version; }).catch(() => {}); } finally { setBusy(false); }
   }
   async function remove() {

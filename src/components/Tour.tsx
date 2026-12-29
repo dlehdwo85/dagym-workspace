@@ -55,7 +55,7 @@ export const TOURS: Record<string, Step[]> = {
     { sel: ['[data-testid="cal-new-meeting"]', '[data-testid="cal-meeting-fab"]'], title: '미팅 일정', body: '장소·이동 시간을 넣어 미팅을 잡고, 준비할 업무도 함께 만들 수 있습니다.' },
     { sel: ['[data-testid="mini-month"]'], title: '작은 달력', body: '날짜를 눌러 그날로 바로 이동합니다.' },
     { sel: ['[data-testid="unscheduled"]'], title: '날짜 없는 업무', body: '캘린더 칸으로 끌어 놓으면 그 시간에 할 일로 잡힙니다.' },
-    { sel: ['[data-testid="people-filter"]'], title: '동료 일정', body: '동료 일정을 겹쳐 보고 빈 시간을 찾습니다.' },
+    { sel: ['[data-testid="people-filter"]'], title: '동료 일정', body: '처음엔 내 일정과 회사 공용 일정이 보입니다. 동료 이름을 누르면 그 사람 일정으로 바뀌고(여러 명 고를 수 있음), [전체]는 모두의 일정입니다.' },
     { sel: [], feature: 'meetings', title: '화상회의', body: '일정을 만들 때 [워크인 화상회의]를 켜면 회의 주소가 생깁니다. 손님은 설치 없이 그 주소로 들어오고, 회사 밖 손님은 대기실에서 기다렸다가 주최자가 들여보내면 들어옵니다.' },
   ],
   messages: [
