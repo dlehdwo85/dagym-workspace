@@ -73,6 +73,7 @@ import { mktReq1130 } from './mktReq1130.step.mjs';
 import { libFilter1201 } from './libFilter1201.step.mjs';
 import { libSearch249 } from './libSearch249.step.mjs';
 import { hqRequest } from './hqRequest.step.mjs';
+import { taskUpper1230 } from './taskUpper1230.step.mjs';
 import { dirRefresh1205 } from './dirRefresh.step.mjs';
 import { orgTree } from './orgTree.step.mjs';
 import { teamDelete } from './teamDelete.step.mjs';
@@ -2893,6 +2894,7 @@ await step('영업 S2 2차(감사 1-13~1-16): 새 리드 13칸·비슷한 거래
 await step('소개 사이트(대표 16:45): / 랜딩(H1·무료로 시작·앱·세 공간·AI·3단계·요금 14일 무료 체험·문의·계정 삭제·JSON-LD·OG·UTM·클릭 이벤트·390) → 로그인하면 홈', () => landing({ browser, owner, BASE, SHOTS }));
 await step('#185 대표 12/04 메뉴 대/소분류·앱 더보기 맞춤: 사이드바 소분류(내 일·소통·자료·현장·결재)·관리 소분류(사람·조직/계약·매출/회사 설정) · 직원에게 관리 메뉴를 켜면 PC 사이드바 = 휴대폰 더보기(끄면 같이 사라짐) · 1366/390/360 겹침 0', () => menuGroups({ owner, staff, ctx, BASE, SHOTS }));
 await step('#183 대표 12/04: 검토 필수 켜고 끄기(요청자) · 현장 직원 → 본사 직원 업무 요청(담당자 고르기에만 본사 사람) · 업무 줄 표시(본사 요청·본사에 요청·검토 필수, 휴대폰은 아이콘만) · 1366/390 겹침 0', () => hqRequest({ owner, staff, ctx, sql, BASE, SHOTS }));
+await step("대표 12/30 팀 직원 화면에 위 사람 묶음 없음: 팀 직원이 본부장(본사 사람)에게 업무 요청(담당자 고르기 길 그대로) → 담당자별에 본부장·부서장 묶음·칩 없음 · 요청한 업무는 요청한 직원 묶음('본사에 요청'·'상위 부서에 요청') · 공동 업무는 맨 위 칸에만 · 나머지는 맨 아래 '그 밖에 상위 부서가 맡은 업무' · 업무 5건 한 번씩 · 본부장의 팀 칩 화면은 다른 위 사람 묶음 없이 자기 업무만 자기 묶음에(팀 칩 없이는 그대로) · 완료 보기 같은 규칙 · 1366/390 겹침 0", () => taskUpper1230({ browser, ctx, sql, BASE, SHOTS, login }));
 await step('#205 대표 12/05: 사용자 관리에서 저장하면 열려 있는 업무 화면(다른 탭)의 사람 목록이 새로 고침 없이 갱신 · 직원별 묶음 = 본사 사람 전원(0건이어도) · 사람 칩 5명 + [+n명] · 1366/390 겹침 0', () => dirRefresh1205({ owner, ctx, sql, BASE, SHOTS }));
 await step('#184 대표 12/04 자기 부서·팀만: 관리 › 부서·팀 › [공개 방식] 세 가지 → 자기 부서·팀만으로 바꾸면 다른 현장의 회사 전체 업무가 닫힘 · 상세 공개 범위 칸 없음 → 되돌림 · 1366/390 겹침 0', () => ownOnly({ owner, ctx, sql, BASE, SHOTS }));
 await step('앱 받기(대표 11/20): 소개 [앱 다운로드] → /app(PC QR) · 휴대폰 브라우저 띠 → Google Play 단추 · 아이폰 홈 화면 추가 안내 · 앱 안에는 없음 · 초대 창 안내 문구 · 휴대폰 초대 수락 뒤 [앱 받기]', () => appGet({ browser, owner, BASE, SHOTS, sql }));
