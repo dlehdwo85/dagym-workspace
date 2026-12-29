@@ -29,11 +29,11 @@ export function ConnectCard() {
     <section className="rounded-card border border-brand-200 bg-brand-50/60 p-3" data-testid="connect-card">
       <div className="flex items-center gap-2"><Plug className="size-4 text-brand-700" /><h2 className="text-sm font-semibold">연결하면 좋아요</h2>
         <button type="button" onClick={close} className="ml-auto rounded p-1 text-ink-3 hover:bg-white" aria-label="닫기"><X className="size-4" /></button></div>
-      <ul className="mt-2 grid gap-1.5 sm:grid-cols-4">
+      <ul className="mt-2 grid gap-1.5 sm:grid-cols-2 xl:grid-cols-4">{/* 대표 12/29 홈 머리 검수: 768px 네 칸은 설명 글이 잘림 → 넓은 화면(xl~)만 네 칸 */}
         {items.map(([l, ok, href, cta]) => (
           <li key={l} className={cx('flex items-center gap-1.5 rounded-input bg-white px-2.5 py-2 text-sm', ok && 'text-ink-2')}>
             {ok ? <CheckCircle2 className="size-4 shrink-0 text-emerald-600" /> : <CircleDashed className="size-4 shrink-0 text-ink-3" />}
-            <b className="font-medium">{l}</b>
+            <b className="shrink-0 whitespace-nowrap font-medium">{l}</b>
             {ok ? <span className="ml-auto text-xs text-ink-3">{href ? '연결됨' : cta}</span> : <Link href={href} className="ml-auto text-xs font-medium text-brand-700 underline">{cta}</Link>}
           </li>
         ))}
