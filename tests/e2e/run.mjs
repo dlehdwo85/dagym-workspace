@@ -1283,7 +1283,7 @@ await step('V14 44 PC 업무 줄 선택 체크박스: 왼쪽 고정 홈·세로 
 await step('V14 45 업무 추가 줄 마감 선택 창: 칩 바로 아래/위·칩 왼쪽 맞춤·화면 안·시각 버튼 닿음', () => v1445({ owner, BASE, SHOTS }));
 await step('대표 12/23 업무 화면 옆 캘린더에 업무(마감일)도: 시각 없음 = 업무 마감 · 시각 = 그 시각 · 끝난 업무 안 보임 · 누르면 업무 창 · 12/29 예전 닫음 기록은 한 번 지워 켠 채로 시작', () => taskSideCalTasks({ owner, ctx, BASE, SHOTS }));
 await step('대표 12/23 마감 다시 고르기: 지난 마감은 날짜 칸이 오늘에서 시작 · 앞으로의 마감은 그 날짜 · 열기만 해서는 안 바뀜 · 12/29 시각만 골라도 보이는 날짜가 함께 저장', () => dueRepick1223({ owner, ctx, BASE }));
-await step('대표 12/23 휴대폰 답글 칸: 여러 줄로 늘어나 다 보임 · 쓰는 동안 아래 댓글 창 숨김 · 등록 뒤 다시 보임', () => replyBox1223({ staff, ctx, BASE }));
+await step('대표 12/23 휴대폰 답글 칸: 여러 줄로 늘어나 다 보임 · 대표 12/31 댓글 입력 칸은 댓글란 안이라 답글 칸과 겹치지 않음(쓰는 동안에도 숨기지 않음)', () => replyBox1223({ staff, ctx, BASE }));
 await step('V14 47 홈 이번 주: 같은 날·같은 제목 업무·일정 한 줄(업무 1 · 일정 1, 시각은 일정)', () => v1447({ owner, BASE, SHOTS }));
 await step('V14 48 PC 업무 목록 열 제목: 맨 위 줄 고정(sticky)·묶음마다 작은 열 제목', () => v1448({ owner, BASE, SHOTS }));
 await step('검수 81: PC 1440 패널을 열어도 목록 업무 이름이 눌리지 않음(덮개, 1280·1440·1720)', () => panel1440({ owner, BASE, SHOTS }));
@@ -2503,7 +2503,7 @@ await step('V14 15·18번 자료실 탐색기: 폴더 나무·경로, 파일을 
   await owner.getByTestId('organize-apply').click();
   await owner.getByText(/개 적용했습니다/).waitFor();
 });
-await step('V14 19번·R-15·R-16: 업무 상세 머리 요약·D-day·다음 행동·진행률·활동 타임라인·항목 담당 / 메신저 바로가기 패널 바로 답장 / 휴대폰 하단 댓글줄', async () => {
+await step('V14 19번·R-15·R-16: 업무 상세 머리 요약·D-day·다음 행동·진행률·활동 타임라인·항목 담당 / 메신저 바로가기 패널 바로 답장 / 휴대폰 댓글 입력 칸은 댓글란 안(대표 12/31 — 화면 아래 고정 아님)', async () => {
   const tk = (await ctx.owner.ok('POST', '/api/tasks', { title: 'V19 상세 개선', orgUnitId: ctx.hq, assigneeId: ctx.ownerId, dueDate: addDays(today, 2), priority: 'high', approvalRequired: false })).id;
   await ctx.owner.ok('POST', `/api/tasks/${tk}/checklist`, { text: '자료 모으기', assigneeId: ctx.managerA.id });
   await ctx.owner.ok('POST', `/api/tasks/${tk}/comments`, { body: '시작합니다' });
@@ -2551,23 +2551,58 @@ await step('V14 19번·R-15·R-16: 업무 상세 머리 요약·D-day·다음 �
   await mine.getByTestId('chat-reactions').getByText('👍 1').waitFor();
   await owner.screenshot({ path: `${SHOTS}/93-messenger-dock.png` });
   await owner.getByRole('dialog', { name: '메신저' }).getByLabel('닫기').click();
-  // 휴대폰: 댓글 입력줄이 화면 아래 고정
-  const st = (await ctx.owner.ok('POST', '/api/tasks', { title: 'V19 휴대폰', orgUnitId: ctx.siteA, assigneeId: ctx.staffA.id, approvalRequired: false })).id;
+  // 휴대폰: 대표 12/31 '댓글 입력 칸을 댓글란 안으로' — 화면 아래 고정이 아니라 댓글 목록 바로 아래(PC 와 같은 자리), 스크롤하면 함께 움직임
+  //   설명을 길게 넣어 화면이 스크롤되게 함(스크롤해도 고정돼 있지 않은지 보려고)
+  const st = (await ctx.owner.ok('POST', '/api/tasks', { title: 'V19 휴대폰', description: '설명 줄\n'.repeat(30), orgUnitId: ctx.siteA, assigneeId: ctx.staffA.id, approvalRequired: false })).id;
   await staff.goto(`${BASE}/tasks/${st}?full=1`);
   const form = staff.getByTestId('comment-form');
   await form.waitFor();
-  // 화면 폭 판정 뒤 아래로 옮겨 붙는다 — 고정될 때까지 기다림
-  await staff.waitForFunction(() => { const r = document.querySelector('[data-testid="comment-form"]')?.getBoundingClientRect(); return !!r && r.bottom <= innerHeight && r.bottom > innerHeight - 140; }, null, { timeout: 5000 });
-  await form.getByLabel('사진 찍기').waitFor();
-  const bar = await form.boundingBox();
-  assert.ok(bar.height <= 60, `휴대폰 댓글줄은 한 줄 (높이 ${bar.height})`);
-  assert.equal(await form.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)', '불투명 배경');
-  // V14 30번: 업무 상세에서는 하단 탭·+ 버튼을 숨기고 입력줄이 맨 아래
+  await form.getByLabel('사진 찍기').waitFor(); // 화면 폭 판정 뒤 휴대폰 단추(📎·📷)가 아랫줄에 나옴
+  const place = await form.evaluate((el) => {
+    const sec = document.querySelector('[data-testid="comments-section"]'); const list = document.querySelector('[data-testid="comments"]');
+    const cs = getComputedStyle(el);
+    return { inSection: !!sec && sec.contains(el), inBody: el.parentElement === document.body, position: cs.position, bg: cs.backgroundColor,
+      afterList: !!list && !!(list.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING), gap: list ? Math.round(el.getBoundingClientRect().top - list.getBoundingClientRect().bottom) : -1 };
+  });
+  assert.ok(place.inSection && !place.inBody, '댓글 입력 칸이 댓글란 안(body 로 띄우지 않음)');
+  assert.notEqual(place.position, 'fixed', '화면 아래 고정이 아님');
+  assert.ok(place.afterList && place.gap >= 0 && place.gap <= 40, `댓글 목록 바로 아래 (사이 ${place.gap}px)`);
+  assert.equal(place.bg, 'rgb(255, 255, 255)', '불투명 배경');
+  // 스크롤하면 함께 움직임(화면에 붙어 있지 않음)
+  await form.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const y1 = (await form.boundingBox()).y;
+  const dy = await staff.evaluate(() => { const b = window.scrollY; window.scrollBy({ top: -100, behavior: 'instant' }); return window.scrollY - b; });
+  const y2 = (await form.boundingBox()).y;
+  assert.ok(dy < 0, `화면이 스크롤됨 (${dy})`);
+  assert.ok(Math.abs(y2 - y1 + dy) <= 2, `스크롤한 만큼 댓글 입력 칸도 움직임 (${Math.round(y1)} → ${Math.round(y2)}, 스크롤 ${dy})`);
+  // V14 30번: 업무 상세에서는 하단 탭·+ 버튼을 숨김(12/31 에도 그대로)
   assert.equal(await staff.getByTestId('mobile-tabs').isVisible(), false, '업무 상세에서 하단 탭 숨김');
-  assert.ok(Math.abs((await form.boundingBox()).y + (await form.boundingBox()).height - (staff.viewportSize().height)) <= 2, '입력줄이 화면 맨 아래');
+  await form.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
   await staff.screenshot({ path: `${SHOTS}/94-mobile-comment-bar.png` });
   const vp0 = staff.viewportSize();
-  for (const w of [360, 390]) { await staff.setViewportSize({ width: w, height: 780 }); await staff.waitForTimeout(300); await staff.screenshot({ path: `${SHOTS}/94-mobile-comment-bar-${w}.png` }); }
+  for (const w of [360, 390]) {
+    await staff.setViewportSize({ width: w, height: 780 }); await staff.waitForTimeout(300);
+    await form.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    // 입력 칸은 한 줄 전체 폭(280px 이상), 아랫줄 단추([📎][📷] … [등록])는 한 줄에 겹침·넘침 없이
+    const lay = await form.evaluate((el) => {
+      const fr = el.getBoundingClientRect(); const ta = el.querySelector('[data-testid="comment-input"]').getBoundingClientRect();
+      const bs = [...el.querySelectorAll('button')].map((b) => b.getBoundingClientRect()).filter((r) => r.width > 0).sort((a, b) => a.left - b.left);
+      return { inputW: Math.round(ta.width), formL: fr.left, formR: fr.right, inputBottom: ta.bottom, sw: document.documentElement.scrollWidth,
+        btns: bs.map((r) => ({ l: r.left, r: r.right, c: (r.top + r.bottom) / 2, t: r.top, h: r.height })) };
+    });
+    assert.ok(lay.inputW >= 280, `${w}폭: 댓글 입력 칸 폭 280px 이상 (${lay.inputW})`);
+    assert.ok(lay.formL >= 0 && lay.formR <= w + 1 && lay.sw <= w + 2, `${w}폭: 댓글 입력 칸이 화면 폭 안 (${Math.round(lay.formL)}~${Math.round(lay.formR)}, 문서 폭 ${lay.sw})`);
+    assert.ok(lay.btns.length >= 3, `${w}폭: 아랫줄에 [파일]·[사진]·[등록] (${lay.btns.length}개)`);
+    for (let i = 0; i < lay.btns.length; i++) {
+      const b = lay.btns[i];
+      assert.ok(b.t >= lay.inputBottom - 1, `${w}폭: 단추는 입력 칸 아랫줄에`);
+      assert.ok(b.h >= 32, `${w}폭: 단추 높이 32px 이상 (${b.h})`);
+      assert.ok(Math.abs(b.c - lay.btns[0].c) <= 3, `${w}폭: 아랫줄 단추가 한 줄(줄바꿈 없음)`);
+      assert.ok(b.l >= lay.formL && b.r <= lay.formR + 1, `${w}폭: 단추가 칸 밖으로 넘치지 않음`);
+      if (i > 0) assert.ok(b.l >= lay.btns[i - 1].r - 0.5, `${w}폭: 아랫줄 단추끼리 겹치지 않음`);
+    }
+    await staff.screenshot({ path: `${SHOTS}/94-mobile-comment-bar-${w}.png` });
+  }
   await staff.setViewportSize(vp0);
   await staff.goto(`${BASE}/tasks`);
   await staff.getByTestId('mobile-tabs').waitFor(); // 상세를 벗어나면 하단 탭 다시 보임
@@ -2723,7 +2758,7 @@ await step('설정·Google 연동·관리자 화면', async () => {
 
 
 await step('V30 ① 엑셀·CSV 업무 가져오기(PC 표·담당자 고르기·만들기·되돌리기, 휴대폰 카드)', () => v30import({ owner, BASE, SHOTS }));
-await step('실기기 83: 휴대폰 문자·메일 시안 시트 스크롤·버튼 줄이 댓글 입력줄에 안 가림', () => sheetPhone({ owner, BASE, SHOTS }));
+await step('실기기 83: 휴대폰 문자·메일 시안 시트 스크롤·버튼 줄이 화면 안에서 눌림 · 대표 12/31 시트를 열어도 뒤 댓글 입력 칸을 숨기지 않음(댓글란 안 그대로)', () => sheetPhone({ owner, BASE, SHOTS }));
 await step('V32 0 알림 읽음: 안 읽은 것만·누르면 바로 읽음·업무를 열면 자동 읽음·전체 탭', () => notifRead({ owner, BASE, SHOTS, ctx }));
 await step('#101 권한 배지: 사용자 관리 CEO → 회사 설정 한글 → 끄기 → 영어', () => roleBadge({ owner, BASE, SHOTS }));
 await step('#106 휴대폰 말풍선: 보임·배지 → 최근 대화방 → 방 안 숨김 → 설정 끄기', () => chatBubble({ owner, ctx, BASE, SHOTS }));
@@ -3427,7 +3462,7 @@ await step('#764·#765 영업기회 허브 [전체] 한 번에 찾기(입찰·�
 await step('#293 글자 입력 지연(대표 12/12): 업무 검색·업무 추가 제목·업무 등록 제목·상세 설명을 치는 동안 떠 있는 버튼 밑 검사 0회 · 검색은 멈춘 뒤 한 번 · 칸을 벗어나면 다시 검사', () => typing293({ owner, ctx, BASE, SHOTS }));
 await step('#293 처리기 누수(로컬 12/12 최우선): 업무를 30번 열고 닫아도 window·document 처리기 증가 100 아래 · 화면 요소 2배 아래', () => leak293({ owner, ctx, BASE, SHOTS }));
 await step('#294 메신저·AI 버튼(대표 12/12 작아지는 게 어색함): 원래 크기·숨김만 · 넓은 줄 무시 · 작은 단추 깔리면 숨김 · 구석 마우스로 다시 보임 · 8화면 가림 0', () => dock294({ owner, BASE, SHOTS }));
-await step('#296 댓글 칸 넓이(대표 12/12 좁음): PC 빈 칸 80px 이상·10줄 200px 이상·240px 에서 칸 안 스크롤 · 휴대폰 칸 누르면 [+] 로 접혀 폭 280px 이상·[+] 펼침·초점 유지', () => comment296({ owner, ctx, BASE, SHOTS }));
+await step('#296 댓글 칸 넓이(대표 12/12 좁음): PC 빈 칸 80px 이상·10줄 200px 이상·240px 에서 칸 안 스크롤 · 휴대폰 360·390(대표 12/31 댓글란 안): 칸 폭 280px 이상·아랫줄 단추 한 줄·단추를 눌러도 초점 유지·긴 글에도 [등록]이 화면 안', () => comment296({ owner, ctx, BASE, SHOTS }));
 await step('246차 #770·#773·#774 묶인 입찰 업무 미리보기 [완료] · [대상 아님] 달마다 묶음·지난 것 접힘·사유 칩 · 공간 배지 공간 색 네모·첫 화면 한 줄', () => bid246({ owner, ctx, sql, BASE, SHOTS }));
 await step('249차 #781·#782·#784 지원사업 정렬·마감·종류 칩(다시 열어도 그대로) · 규칙상 맞음 · AI 판단 전(건당 약 n원) · [여러 건 AI 판단] 창 · 프로필 빈칸 안내 · 휴대폰 폭', () => support249({ owner, ctx, sql, BASE, FAKE, SHOTS, tick }));
 await step('252차 #786 입찰 참가자격: 목록 한 줄(공고문 절에서 뽑은 요건) → 원문 · 입찰 방식 따로 · 못 찾음 이유 · 상세 원문·[공고문 다시 읽기] · 휴대폰 폭', () => elig252({ owner, ctx, sql, BASE, SHOTS }));
