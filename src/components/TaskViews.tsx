@@ -38,6 +38,7 @@ import { CarriedBadge } from './carried';
 import { followUpMsg, useLeadFollowUp } from './sales/LeadFollowUp';
 import { useResearchAsk } from './sales/ResearchAsk';
 import { allFirst } from '@/lib/teamDefault';
+import { NO_UP, UP_GROUP, UP_LABEL, assigneeGroupKeys, upperPeople } from '@/lib/taskUpper';
 
 export type Task = {
   space?: 'sales' | 'marketing' | null; // 대표 확정(10/19) 만든 공간
@@ -72,6 +73,8 @@ type Sel = { on: boolean; sel: Set<string>; toggle: (id: string, range?: boolean
 const SelectCtx = createContext<Sel | null>(null);
 /** 348차(대표 11/03 02:42 '아름베스트빌 검색해도 안 나옴'): 검색어 — 결과 줄에 일치한 곳·글을 보여 주고 완료 업무도 접지 않는다 */
 const SearchCtx = createContext<string>('');
+/** 대표 12/30 '운영팀에서는 본부장이 안 보여야 정상': 아래 직원에게 '위 사람'인 id(목록 보기에서만 채움 — 본사 사람·대표·관리자 화면과 보드·일정표는 빈 모음) */
+const UpCtx = createContext<ReadonlySet<string>>(NO_UP);
 /** 348차: 검색어와 같은 글자를 노랗게 */
 function Hi({ text, q }: { text: string; q: string }) {
   if (!q) return <>{text}</>;
@@ -367,9 +370,16 @@ export function TaskViews({ fixed, title, defaultMode = 'list', extraActions }: 
   // #218(대표 12/05 '운영팀을 눌렀는데 본사 직원만 보임'): 팀 칩을 고르면 사람 칩·빈 묶음 = 그 팀 사람 — 장 → 이름순
   //   #220: 그 팀에 직접 속한 사람만(하위 팀은 '아래 팀 포함'을 켤 때) · [전체]·본사 화면 = 본사 사람 + 다른 팀 장(본사 → 팀장 지시용), [+n명]을 누르면 나머지 전원
   const [withSub, setWithSub] = useState(false);
-  const roster = useMemo(() => teamRoster(teamList.data?.teams ?? [], filters.teamId ?? '', dir.users, hqSet, hqSet.has(sess.user.id), withSub), [teamList.data, filters.teamId, dir.users, hqSet, sess.user.id, withSub]);
+  const roster0 = useMemo(() => teamRoster(teamList.data?.teams ?? [], filters.teamId ?? '', dir.users, hqSet, hqSet.has(sess.user.id), withSub), [teamList.data, filters.teamId, dir.users, hqSet, sess.user.id, withSub]);
+  // 대표 12/30 '운영팀에서는 본부장이 안 보여야 정상 — 다만 상위 부서에 업무를 요청할 수는 있어야': 아래 직원(본사 사람·대표·관리자가 아닌 사람)에게 '위 사람'인 id.
+  //   직원별 칩·담당자별 묶음에서만 뺀다(화면 표시만) — 담당자 고르기(roster.scope·본사 사람 목록)와 업무 줄·상세의 이름은 그대로라 위 사람에게 요청하는 길은 안 바뀜.
+  //   본사 사람·대표·관리자 화면은 팀 칩을 고른 화면에서만 같은 규칙(운영 12/30: 대표 계정 [운영팀] 화면에 본사 사람 묶음 3개) · 팀 칩 없이 보면 빈 모음(예전 그대로)
+  const up = useMemo(() => upperPeople({ me: sess.user, hqIds: hqSet, people: [...dir.users, ...(dir.askUsers ?? [])], teams: teamList.data?.teams ?? [], teamId: filters.teamId || null, roster: roster0.scope?.ids }),
+    [sess.user, hqSet, dir.users, dir.askUsers, teamList.data, filters.teamId, roster0]);
+  //   고른 팀 명단은 위 사람으로 치지 않으니 그대로 · 팀 칩을 푼 [전체]는 위 사람을 뺀 내 사람 목록(묶음 앞 5명도 뺀 뒤에 셈)
+  const roster = useMemo(() => (up.size && !roster0.scope ? teamRoster(teamList.data?.teams ?? [], '', dir.users.filter((u) => !up.has(u.id)), hqSet, false, withSub) : roster0), [up, roster0, teamList.data, dir.users, hqSet, withSub]);
   const peopleAll = peopleOpen ? roster.all : roster.base;
-  const groupPeople = roster.groups;
+  const groupPeople = group === 'requester' ? roster0.groups : roster.groups; // 대표 12/30: 요청자별 묶기의 빈 묶음 명단은 예전 그대로
   const people = peopleOpen ? peopleAll : peopleAll.filter((u, i) => i < roster.show || u.id === filters.assigneeId);
   const peopleMore = roster.all.length - people.length;
   const views: [string, string][] = [['', '전체'], ['my', '내 업무'], ['requested', '내가 요청한 업무'], ['overdue', '지연'], ['week', '이번 주'], ['review', '검토 대기'], ['extend', '연장 요청'], ['done', '완료']];
@@ -606,13 +616,13 @@ export function TaskViews({ fixed, title, defaultMode = 'list', extraActions }: 
             reload(); broadcastRefresh();
           }} />}
           {/* #219: 팀 칩을 고른 화면의 '업무 추가' 줄 = 그 팀 업무 */}
-          <AddTeamCtx.Provider value={filters.teamId || null}><TeamPeopleCtx.Provider value={roster.scope}><SearchCtx.Provider value={sq}><SelectCtx.Provider value={mode === 'list' || mode === 'board' ? selCtx : null}>
+          <AddTeamCtx.Provider value={filters.teamId || null}><TeamPeopleCtx.Provider value={roster.scope}><SearchCtx.Provider value={sq}><SelectCtx.Provider value={mode === 'list' || mode === 'board' ? selCtx : null}><UpCtx.Provider value={mode === 'list' ? up : NO_UP}>{/* 대표 12/30: 줄의 '상위 부서에 요청' 표시는 목록에서만(보드·일정표는 그대로) */}
           {/* 대표 12/04 확정 B: '내가 요청한 업무' 맨 위 — 검토할 것 · 최근 완료(바로 끝낸 것) */}
           {mode === 'list' && !projectId && curView === 'requested' && <ReviewBox onOpen={openTask} />}
           {mode === 'list' && (projectId ? <SectionedList projectId={projectId} sections={sections} tasks={tasks} onPatch={onPatch} reloadSections={sectionsApi.reload} reloadTasks={reload} />
-            : curView === 'done' ? <DoneArchive thisMonth={tasks} filterQs={new URLSearchParams(Object.entries({ assigneeId: filters.assigneeId, teamId: filters.teamId, projectId: fixed?.projectId }).filter(([, v]) => v) as [string, string][]).toString()} onPatch={onPatch} />
+            : curView === 'done' ? <DoneArchive up={filters.assigneeId ? NO_UP : up} people={groupPeople} thisMonth={tasks} filterQs={new URLSearchParams(Object.entries({ assigneeId: filters.assigneeId, teamId: filters.teamId, projectId: fixed?.projectId }).filter(([, v]) => v) as [string, string][]).toString()} onPatch={onPatch} />
             : <GroupedTasks tasks={tasks} group={group} view={curView} assigneeFilter={filters.assigneeId || null} onPatch={onPatch} onAcked={reload}
-                people={groupPeople} teamPicked={!!filters.teamId} sortBy={sortBy} onSort={pickSort} onReorder={reorder} teams={teamList.data?.teams ?? []}
+                people={groupPeople} up={up} teamPicked={!!filters.teamId} sortBy={sortBy} onSort={pickSort} onReorder={reorder} teams={teamList.data?.teams ?? []}
                 top={adding ? <InlineAddTask key={addKey} autoFocus defaultAssignee={filters.assigneeId || undefined} onEscape={() => setAdding(false)} placeholder="업무 이름 입력 후 Enter — 저장하고 다음 줄, Esc 로 끝내기" /> : null} />)}
           {mode === 'board' && projectId && (
             <div className="flex items-center gap-2 text-sm text-ink-2">열 기준
@@ -622,7 +632,7 @@ export function TaskViews({ fixed, title, defaultMode = 'list', extraActions }: 
             </div>
           )}
           {mode === 'board' && (boardBy === 'section' && projectId ? <SectionBoard sections={sections} tasks={tasks} onPatch={onPatch} /> : <BoardView tasks={tasks} onPatch={onPatch} />)}
-          </SelectCtx.Provider></SearchCtx.Provider></TeamPeopleCtx.Provider></AddTeamCtx.Provider>
+          </UpCtx.Provider></SelectCtx.Provider></SearchCtx.Provider></TeamPeopleCtx.Provider></AddTeamCtx.Provider>
           {/* V14 20번: 처음 쓰는 사람에게 "선택" 안내 (목록 아래 — 늦게 떠도 행이 밀리지 않게) */}
           {!selOn && selTip && (mode === 'list' || mode === 'board') && (
             <p className="mt-2 flex items-center gap-2 rounded-input border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-800" data-testid="select-tip">
@@ -812,9 +822,13 @@ function RowMarks({ t, tight }: { t: any; tight?: boolean }) {
   const dir = !hq.size || !from || !t.assignee_id || from === t.assignee_id ? null
     : hq.has(from) && !hq.has(t.assignee_id) ? (hq.has(user.id) ? null : 'down')
     : !hq.has(from) && hq.has(t.assignee_id) ? 'up' : null;
+  // 대표 12/30 '상위 부서에 업무를 요청하게끔은 되어 있어야': 위 사람이 본사 사람 목록에 없는 경우(위 부서 구성원 등)에도 아래 직원 화면에서는 요청 방향을 보여 줌 — '본사에 요청'과 같은 칩
+  const up = useContext(UpCtx);
+  //   요청자가 본사 사람이면 표시하지 않음 — 팀 구성원이기도 한 대표·본사 겸직자가 본사 동료에게 맡긴 업무가 '위로 올린 요청'처럼 보이지 않게
+  const upAsk = !dir && up.size > 0 && !!from && !!t.assignee_id && from !== t.assignee_id && up.has(t.assignee_id) && !up.has(from) && !hq.has(from);
   const review = !!t.review_required && !t.approval_line_id && t.status !== 'done';
   const lock = t.share === 'team';
-  if (!dir && !review && !lock) return null;
+  if (!dir && !upAsk && !review && !lock) return null;
   const chip = 'inline-flex h-[18px] shrink-0 items-center gap-0.5 rounded-full px-1.5 text-[12px] font-medium';
   const txt = tight ? 'sr-only' : 'max-sm:sr-only';
   return (
@@ -822,6 +836,7 @@ function RowMarks({ t, tight }: { t: any; tight?: boolean }) {
       {review && <span className={cx(chip, 'bg-amber-50 text-amber-800')} data-testid="row-mark-review" title="검토 필수 — 담당자가 끝내면 요청자가 확인해야 완료됩니다"><ShieldCheck className="size-3 shrink-0" aria-hidden /><span className={txt}>검토 필수</span></span>}
       {dir === 'down' && <span className={cx(chip, 'bg-slate-100 text-ink-2')} data-testid="row-mark-dir" data-dir="down" title="본사에서 요청한 업무"><Building2 className="size-3 shrink-0" aria-hidden /><span className={txt}>본사 요청</span></span>}
       {dir === 'up' && <span className={cx(chip, 'bg-sky-50 text-sky-800')} data-testid="row-mark-dir" data-dir="up" title="현장에서 본사에 요청한 업무"><CornerUpRight className="size-3 shrink-0" aria-hidden /><span className={txt}>본사에 요청</span></span>}
+      {upAsk && <span className={cx(chip, 'bg-sky-50 text-sky-800')} data-testid="row-mark-dir" data-dir="up" title="상위 부서에 요청한 업무"><CornerUpRight className="size-3 shrink-0" aria-hidden /><span className={txt}>상위 부서에 요청</span></span>}
       {lock && <span className="inline-flex shrink-0 text-ink-3" data-testid="row-mark-lock" title="부서·팀만 보는 업무"><Lock className="size-3" aria-hidden /><span className="sr-only">부서·팀만 보는 업무</span></span>}
     </>
   );
@@ -1145,9 +1160,11 @@ function ViewChip({ on, onClick, children, label, grid }: { on: boolean; onClick
  * 담당자별은 본사 사람 전원을 업무 0건이어도 묶음으로 보여 준다(바로 그 사람에게 배정).
  * 직접 순서일 때는 손잡이로 끌어 순서를 바꾸고, 다른 묶음으로 끌면 그 묶음 값(담당자·요청자·마감·프로젝트)으로 바뀐다.
  */
-function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAcked, top, people, teamPicked, sortBy, onSort, onReorder, teams = [] }: {
+function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAcked, top, people, up = NO_UP, teamPicked, sortBy, onSort, onReorder, teams = [] }: {
   tasks: Task[]; group: GroupBy | 'month'; view: string; assigneeFilter: string | null; onPatch: (t: Task, b: any) => any; onAcked: () => void; top: React.ReactNode;
   people: { id: string; name: string }[]; teamPicked?: boolean; sortBy: SortKey; onSort: (k: SortKey) => void; onReorder: (ids: string[]) => void; teams?: TeamRow[];
+  /** 대표 12/30: 아래 직원에게 '위 사람'인 id(없으면 예전 그대로) — 담당자별 묶기에서 이 사람들 묶음은 만들지 않음 */
+  up?: ReadonlySet<string>;
 }) {
   const { user, dir } = useSession();
   const [folded, setFolded] = useState<Record<string, boolean>>({});
@@ -1171,7 +1188,7 @@ function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAc
   const tasks = (view === 'my' || byPerson) && collabTop.length ? given.filter((t) => !collabTop.includes(t)) : given;
   const today = todayStr();
   const nameOf = (id: string) => dir.users.find((u) => u.id === id)?.name ?? null;
-  type G = { key: string; label: string; head?: React.ReactNode; items: Task[]; add: { defaultAssignee?: string | null; defaultRequester?: string | null; defaultDue?: string | null; projectId?: string | null }; tone?: string; note?: string; /** 팀별 묶기: 위 부서 이름(머리줄) */ dept?: string };
+  type G = { key: string; label: string; head?: React.ReactNode; items: Task[]; add: { defaultAssignee?: string | null; defaultRequester?: string | null; defaultDue?: string | null; projectId?: string | null }; tone?: string; note?: string; /** 팀별 묶기: 위 부서 이름(머리줄) */ dept?: string; /** 대표 12/30 받는 묶음('상위 부서에 요청한 업무'): 추가 줄·끌어 넣기 없음 */ fixed?: boolean };
   let groups: G[] = [];
   if (group === 'assignee' || group === 'requester') {
     const isReq = group === 'requester';
@@ -1186,16 +1203,26 @@ function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAc
     };
     // 본사 사람 전원(업무 0건이어도) → 나 먼저. 사람 필터가 있으면 그 사람만
     // #219(대표 12/05 '운영팀 화면에 내 이름 묶음'): 팀 칩을 골랐고 내가 그 팀(하위 팀 포함) 사람이 아니면 '나' 묶음을 앞에 만들지 않음 — 그 팀에 내 업무가 있을 때만 아래에서 생김
+    // 대표 12/30 '운영팀에서는 본부장이 안 보여야 정상': 아래 직원이 보는 담당자별 묶기는 위 사람(up) 묶음을 만들지 않음 — 요청자별 묶기·사람 필터를 건 화면·본사 사람 화면(up 빈 모음)은 예전 그대로
+    const cut = !isReq && !assigneeFilter ? up : NO_UP;
     if (!isReq && assigneeFilter) ensure(assigneeFilter, null);
-    else { if (!teamPicked || people.some((p) => p.id === user.id)) ensure(user.id, user.name); for (const p of people) ensure(p.id, p.name); }
+    else { if (!teamPicked || people.some((p) => p.id === user.id)) ensure(user.id, user.name); for (const p of people) if (!cut.has(p.id)) ensure(p.id, p.name); }
+    //   업무는 사라지지 않게 늘 한 묶음에: 위 사람만 맡은 업무는 요청자(없으면 만든 사람)가 '나'이거나 이 화면에 묶음이 있는 사람이면 그 묶음(줄에 '본사에 요청'·'상위 부서에 요청' 표시), 아니면 맨 아래 받는 묶음 하나
+    const hasBox = new Set(m.keys());
+    const cutOther = (id: string) => cut.has(id) && id !== user.id; // 보는 사람 자신은 위 사람이어도 자기 업무는 자기 묶음에(taskUpper)
+    if (cut.size) for (const t of [...tasks, ...collabTop]) for (const id of [t.assignee_id, ...coOf(t).map((c) => c.id)]) if (id && !cutOther(id)) hasBox.add(id);
+    const upBox = () => { if (!m.has(UP_GROUP)) m.set(UP_GROUP, { key: UP_GROUP, label: UP_LABEL, head: <CornerUpRight className="size-4 shrink-0 text-sky-700" aria-hidden />, items: [], add: {}, fixed: true }); return m.get(UP_GROUP)!; };
+    const nameIn = (t: Task, id: string) => (id === t.assignee_id ? t.assignee_name : coOf(t).find((c) => c.id === id)?.name ?? (id === user.id ? user.name : id === t.requested_by ? t.requested_by_name ?? null : null));
     for (const t of tasks) {
       if (isReq) ensure(t.requested_by ?? null, t.requested_by_name ?? null).items.push(t);
       else if (assigneeFilter) ensure(assigneeFilter, null).items.push(t); // 사람 필터: 그 사람이 주·공동 담당인 업무를 그 사람 묶음에
-      else { ensure(t.assignee_id, t.assignee_name).items.push(t); for (const c of coOf(t)) ensure(c.id, c.name).items.push(t); } // #475 공동 담당 묶음에도
+      else for (const k of assigneeGroupKeys(t, coOf(t).map((c) => c.id), cut, user.id, (id) => hasBox.has(id))) (k === UP_GROUP ? upBox() : k === 'none' ? ensure(null, null) : ensure(k, nameIn(t, k))).items.push(t); // #475 공동 담당 묶음에도 · 대표 12/30 위 사람 묶음은 빼고(taskUpper)
     }
     // 328차: 공동 업무만 맡은 사람도 묶음은 남김(업무 없음 + 안내 한 줄) — 묶음에서 사라지면 왜 빠졌는지 알 수 없음
-    if (byPerson) for (const t of collabTop) { if (t.assignee_id) ensure(t.assignee_id, t.assignee_name); for (const c of coOf(t)) ensure(c.id, c.name); }
-    groups = [...m.values()].sort((a, b) => (a.key === user.id ? -1 : b.key === user.id ? 1 : a.key === 'none' ? 1 : b.key === 'none' ? -1 : a.label.localeCompare(b.label, 'ko')));
+    //   대표 12/30: 위 사람에게는 빈 묶음('업무 없음 · 공동 업무 n건은 위 묶음에')도 만들지 않음 — 그 공동 업무는 맨 위 '공동 업무' 칸에 그대로 있음
+    if (byPerson) for (const t of collabTop) { if (t.assignee_id && !cutOther(t.assignee_id)) ensure(t.assignee_id, t.assignee_name); for (const c of coOf(t)) if (!cutOther(c.id)) ensure(c.id, c.name); }
+    const rank = (g: G) => (g.key === user.id ? 0 : g.key === UP_GROUP ? 3 : g.key === 'none' ? 2 : 1); // 나 → 사람(이름순) → 담당자 없음 → (대표 12/30) 받는 묶음은 맨 아래
+    groups = [...m.values()].sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label, 'ko'));
     if (byPerson) for (const g of groups) { const n = collabTop.filter((t) => t.assignee_id === g.key || coOf(t).some((c) => c.id === g.key)).length; if (n) g.note = `공동 업무 ${n}건은 위 '공동 업무' 묶음에`; } // 328차
   } else if (group === 'due') {
     const d = new Date(today + 'T00:00:00Z');
@@ -1264,6 +1291,8 @@ function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAc
     const src = groups.find((g) => g.items.some((t) => t.id === a));
     const dst = o.startsWith('group:') ? groups.find((g) => `group:${g.key}` === o) : groups.find((g) => g.items.some((t) => t.id === o));
     if (!src || !dst) return;
+    // 대표 12/30: '그 밖에 상위 부서가 맡은 업무'는 사람 묶음이 아니라 끌어 넣을 수 없음(넣으면 담당자가 비워짐) — 같은 묶음 안 순서 바꾸기는 아래에서 담당자를 건드리지 않음(요청자 묶음에 든 위 사람 담당 업무도 그대로)
+    if (src !== dst && dst.fixed) { toast.info('이 묶음으로는 옮길 수 없습니다. 담당자는 업무 줄의 담당 칸에서 바꾸세요'); return; }
     let order: string[];
     if (src === dst) {
       const ids = src.items.map((t) => t.id);
@@ -1302,11 +1331,11 @@ function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAc
           const late = x.items.filter((t) => t.status !== 'done' && t.due_date && t.due_date < today).length;
           const isFolded = folded[x.key];
           const who = x.label === '담당자 없음' ? '담당자 없이' : `${x.label}님에게`;
-          const addRow = <InlineAddTask key={x.key} muted defaultAssignee={x.add.defaultAssignee} defaultRequester={x.add.defaultRequester} defaultDue={x.add.defaultDue} projectId={x.add.projectId}
+          const addRow = x.fixed ? undefined : <InlineAddTask key={x.key} muted defaultAssignee={x.add.defaultAssignee} defaultRequester={x.add.defaultRequester} defaultDue={x.add.defaultDue} projectId={x.add.projectId}
             placeholder={group === 'assignee' ? `${who} 업무 추가` : group === 'requester' ? `${x.label} 요청으로 업무 추가` : x.label ? `${x.label}에 업무 추가` : '업무 추가'} />;
           const deptHead = x.dept && x.dept !== groups[gi - 1]?.dept ? x.dept : '';
           return (
-            <GroupDrop key={x.key} id={`group:${x.key}`} groupKey={x.key}>
+            <GroupDrop key={x.key} id={`group:${x.key}`} groupKey={x.key} off={x.fixed}>
               {deptHead && <div className="mb-1 px-1 pt-1 text-xs font-semibold tracking-wide text-ink-2" data-testid="group-dept">{deptHead}</div>}
               {/* 348차(대표 11/03 02:39 휴대폰 캡처 '글자 깨짐·정렬'): 이름이 '이동\n재' 로 쪼개지고 안내문이 두 줄로 밀림 → 이름·건수·지연은 줄바꿈 없이, 안내문은 좁은 화면에서 아래 줄 */}
               {x.label && (
@@ -1322,7 +1351,7 @@ function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAc
               )}
               {!isFolded && !archive && shown.length > 0 && <ListHeader sortBy={sortBy} onSort={onSort} compact />}
               {/* 12/03 대표 "업무 추가가 맨 하단에 있는데 맨 상단이 어떨까요": 묶음 추가 줄은 맨 위(긴 묶음도 내리지 않고, 새 업무도 위에서 바로 보임) */}
-              {!isFolded && <ListView tasks={shown} onPatch={onPatch} hint={gi === 0} add={showAll || !shown.length ? undefined : addRow} tail={showAll || shown.length ? undefined : addRow} sortable={draggable} dragHint={!draggable && !archive} onMove={draggable ? (t, to) => {
+              {!isFolded && (!x.fixed || shown.length > 0) && <ListView tasks={shown} onPatch={onPatch} hint={gi === 0} add={showAll || !shown.length ? undefined : addRow} tail={showAll || shown.length ? undefined : addRow} sortable={draggable} dragHint={!draggable && !archive} onMove={draggable ? (t, to) => {
                 const ids = shown.map((i) => i.id); const from = ids.indexOf(t.id);
                 const at = to === 'top' ? 0 : to === 'bottom' ? ids.length - 1 : Math.max(0, Math.min(ids.length - 1, from + (to === 'up' ? -1 : 1)));
                 if (at !== from) onReorder(arrayMove(ids, from, at));
@@ -1337,16 +1366,18 @@ function GroupedTasks({ tasks: given, group, view, assigneeFilter, onPatch, onAc
 }
 /** #285: 완료한 업무 중 여러 명이 함께 맡았던 것(공동 담당 · 같이 받은 묶음) — isCollab 은 진행 중만 봄 */
 const wasCollab = (t: Task) => multiOf(t) || (t.batch?.total ?? 0) > 1;
-function GroupDrop({ id, groupKey, children }: { id: string; groupKey: string; children: React.ReactNode }) {
-  const { setNodeRef, isOver } = useDroppable({ id });
+function GroupDrop({ id, groupKey, off, children }: { id: string; groupKey: string; /** 대표 12/30: 끌어 넣을 수 없는 묶음(받는 묶음) */ off?: boolean; children: React.ReactNode }) {
+  const { setNodeRef, isOver } = useDroppable({ id, disabled: !!off });
   return <section ref={setNodeRef} data-group={groupKey} className={cx('rounded-card', isOver && 'ring-2 ring-accent-500/30')}>{children}</section>;
 }
 /**
  * V20 완료 보관: 완료일(서울) 달별 — 이번 달만 펼치고 지난달들은 접힘(개수 표시). 펼칠 때 그 달만 불러온다(doneMonth).
  * 맨 위 ◀ 2026년 10월 ▶ 로 달 이동. 달 안에서는 담당자별 → 완료일 최신순.
  */
-function DoneArchive({ thisMonth, filterQs, onPatch }: { thisMonth: Task[]; filterQs: string; onPatch: (t: Task, b: any) => any }) {
-  const { user } = useSession();
+function DoneArchive({ thisMonth, filterQs, onPatch, up = NO_UP, people = [] }: { thisMonth: Task[]; filterQs: string; onPatch: (t: Task, b: any) => any;
+  /** 대표 12/30: 아래 직원에게 '위 사람'인 id · 이 화면 명단 — 진행 중 목록과 같은 규칙으로 위 사람 묶음을 만들지 않음 */
+  up?: ReadonlySet<string>; people?: { id: string }[] }) {
+  const { user, dir } = useSession();
   const ym = todayStr().slice(0, 7);
   const months = useApi<{ months: { month: string; n: number }[] }>(`/api/tasks/done-months${filterQs ? `?${filterQs}` : ''}`);
   const list = useMemo(() => {
@@ -1393,12 +1424,18 @@ function DoneArchive({ thisMonth, filterQs, onPatch }: { thisMonth: Task[]; filt
         //   여기에만 두고 사람별 묶음에서는 뺀다(사람 칩을 고르면 그 사람이 함께 맡았던 업무도 서버가 같이 줌)
         const sorted = Array.isArray(rows) ? [...rows].sort((a, b) => String(b.completed_at ?? '').localeCompare(String(a.completed_at ?? ''))) : [];
         const collab = sorted.filter(wasCollab);
-        if (Array.isArray(rows)) for (const t of sorted.filter((x) => !wasCollab(x))) {
-          const k = t.assignee_id ?? 'none';
-          if (!byWho.has(k)) byWho.set(k, { name: t.assignee_name ?? '담당자 없음', items: [] });
+        // 대표 12/30 '운영팀에서는 본부장이 안 보여야 정상': 아래 직원 화면은 위 사람 묶음 대신 요청자 묶음(이 화면 명단·나·이 달에 묶음이 있는 사람) 또는 맨 아래 '상위 부서에 요청한 업무' — up 이 비면 예전 그대로
+        const solo = sorted.filter((x) => !wasCollab(x));
+        const hasBox = new Set(people.map((p) => p.id));
+        if (up.size) for (const t of solo) if (t.assignee_id && (t.assignee_id === user.id || !up.has(t.assignee_id))) hasBox.add(t.assignee_id);
+        if (Array.isArray(rows)) for (const t of solo) {
+          const [k] = assigneeGroupKeys(t, [], up, user.id, (id) => hasBox.has(id));
+          if (!byWho.has(k)) byWho.set(k, { name: k === UP_GROUP ? UP_LABEL : k === 'none' || k === t.assignee_id ? t.assignee_name ?? '담당자 없음'
+            : k === user.id ? user.name : (k === t.requested_by ? t.requested_by_name : null) ?? dir.users.find((u) => u.id === k)?.name ?? '알 수 없음', items: [] });
           byWho.get(k)!.items.push(t);
         }
-        const groups = [...byWho.entries()].sort(([a, x], [b, y]) => (a === user.id ? -1 : b === user.id ? 1 : a === 'none' ? 1 : b === 'none' ? -1 : x.name.localeCompare(y.name, 'ko')));
+        const rank = (k: string) => (k === user.id ? 0 : k === UP_GROUP ? 3 : k === 'none' ? 2 : 1); // 나 → 사람(이름순) → 담당자 없음 → 받는 묶음
+        const groups = [...byWho.entries()].sort(([a, x], [b, y]) => rank(a) - rank(b) || x.name.localeCompare(y.name, 'ko'));
         return (
           <section key={m} data-done-month={m} data-open={isOpen ? '1' : undefined}>
             <button type="button" onClick={() => toggle(m)} aria-expanded={isOpen} className="mb-1.5 flex w-full items-center gap-2 px-1 text-left text-sm font-semibold text-ink">
@@ -1418,7 +1455,7 @@ function DoneArchive({ thisMonth, filterQs, onPatch }: { thisMonth: Task[]; filt
                   const nCo = collab.filter((t) => t.assignee_id === k || coOf(t).some((c) => c.id === k)).length;
                   return (
                   <div key={k} data-done-who={k}>
-                    <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-2 pb-1 text-xs font-semibold text-ink-2"><span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap"><Avatar id={k === 'none' ? null : k} name={k === 'none' ? null : g.name} size={18} />{g.name}</span><span className="font-normal text-ink-3">{g.items.length}</span>
+                    <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-2 pb-1 text-xs font-semibold text-ink-2"><span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">{k === UP_GROUP ? <CornerUpRight className="size-3.5 shrink-0 text-sky-700" aria-hidden /> : <Avatar id={k === 'none' ? null : k} name={k === 'none' ? null : g.name} size={18} />}{g.name}</span><span className="font-normal text-ink-3">{g.items.length}</span>
                       {nCo > 0 && <span className="font-normal text-violet-700 max-sm:basis-full max-sm:pl-6" data-testid="done-collab-note">공동 업무 {nCo}건은 위 묶음에</span>}</p>
                     <ListView tasks={g.items} onPatch={onPatch} hint={false} />
                   </div>
