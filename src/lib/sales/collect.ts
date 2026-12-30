@@ -37,6 +37,28 @@ export function dataGoKey(raw = process.env.DATA_GO_KR_SERVICE_KEY) {
  *   처음 채우기는 플랫폼 [지금 수집]에서 days 로(그때는 days 가 우선). 강원·전북은 특별자치도 전후 코드를 둘 다 시도.
  * 시·도마다 최대 maxPages(기본 10)×100건 — 다 차서 더 남았으면 그 시·도 이름을 기록(last_error 의 '더 있음')해 플랫폼 운영자가 days 를 줄이거나 쪽수를 늘림.
  */
+/** 대표 12/30 '워크인 알림에 서버오류': 원천(정부 서버)이 잠깐 안 받아 준 실패 — 시간 초과·연결 실패(fetch failed)·원천 쪽 429·5xx.
+ *   워크인 서버 고장이 아니고 다음 실행에서 같은 구간부터 다시 받으므로 바로 '서버 오류'로 알리지 않는다(연속 3번째에 한 번, 그 뒤 7번마다).
+ *   12/27 에는 시간 초과만 이렇게 다뤘는데, 12/30 아침 정부 서버가 연결 자체를 받아 주지 않자(fetch failed) 다시 알림이 나갔다.
+ *   열쇠·주소·응답 모양 문제(401·403·404·결과 코드·JSON 아님)는 해당 없음 — 기다려도 안 풀리므로 바로 알림 */
+export const sourceDown = (e: any): boolean => {
+  const name = String(e?.name ?? '');
+  const msg = `${e?.message ?? e ?? ''} ${e?.cause?.code ?? ''} ${e?.cause?.message ?? ''}`;
+  return name === 'TimeoutError' || name === 'AbortError'
+    || /fetch failed|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|UND_ERR|socket hang up|other side closed|aborted due to timeout|(^|[\s(])HTTP (429|5\d\d)\b|응답\((429|5\d\d)\)/i.test(msg);
+};
+/** 원천이 안 받아 줘서 실패한 실행이 이어진 횟수 — 성공하거나 다른 종류의 실패면 0. 한 번에 올림(같은 원천을 동시에 돌려도 횟수가 빠지지 않게) */
+export async function sourceDownStreak(key: string, down: boolean) {
+  const sql = db();
+  const [ss] = down
+    ? await sql<{ streak: number }[]>`insert into app_settings (key, value) values (${key}, jsonb_build_object('streak', 1))
+        on conflict (key) do update set value = jsonb_build_object('streak', coalesce((app_settings.value->>'streak')::int, 0) + 1), updated_at = now() returning (value->>'streak')::int as streak`
+    : await sql<{ streak: number }[]>`insert into app_settings (key, value) values (${key}, jsonb_build_object('streak', 0))
+        on conflict (key) do update set value = jsonb_build_object('streak', 0), updated_at = now() returning 0 as streak`;
+  const streak = Number(ss?.streak) || 0;
+  // 3번째에 한 번 알리고, 그 뒤로도 계속이면 7번마다 다시(매일 같은 알림이 쌓이지 않게)
+  return { streak, alert: streak >= 3 && (streak - 3) % 7 === 0 };
+}
 export const MOIS_SIDO_CODES = ['6110000', '6260000', '6270000', '6280000', '6290000', '6300000', '6310000', '5690000', '6410000', '6530000', '6420000', '6430000', '6440000', '6540000', '6450000', '6460000', '6470000', '6480000', '6500000'];
 const MOIS_TIMEOUT_MS = 25_000;
 export const isMoisPermit = (endpoint: string) => /^https:\/\/apis\.data\.go\.kr\/1741000\//.test(endpoint);
@@ -115,9 +137,11 @@ async function collectMoisPermit(code: string, endpoint: string, key: string, fm
     } catch (e: any) {
       full = false;
       const budget = e?.name === 'BudgetError';
-      const slow = budget || e?.name === 'TimeoutError' || e?.name === 'AbortError';
+      const timedOut = e?.name === 'TimeoutError' || e?.name === 'AbortError';
+      const slow = budget || timedOut || sourceDown(e); // 12/30: 연결 실패·원천 쪽 5xx 도 '원천이 잠깐 안 받아 줌'
       if (slow) timeouts++;
-      errs.push(`${sido}: ${budget ? '이번 실행 시간 한도(다음에 이어 받음)' : slow ? `공공데이터 응답 시간 초과(${MOIS_TIMEOUT_MS / 1000}초)` : String(e?.message ?? e).slice(0, 120)}`);
+      const why = String(e?.message ?? e).slice(0, 120);
+      errs.push(`${sido}: ${budget ? '이번 실행 시간 한도(다음에 이어 받음)' : timedOut ? `공공데이터 응답 시간 초과(${MOIS_TIMEOUT_MS / 1000}초)` : slow ? `공공데이터 서버가 연결을 받지 않음(${why}${e?.cause?.code ? ` ${e.cause.code}` : ''})` : why}`);
     } // 한 시·도가 실패해도 나머지는 계속(날짜 안 옮김)
     // 처음 수집이 실패·쪽수 초과면 이번 시작일을 기억(다음 실행이 같은 날부터 — 매일 7일 전으로 밀려 앞쪽이 빠지지 않게)
     if (!full && !clean[sido] && !(Number(o.days) > 0)) clean[sido] = nextYmd(since);
@@ -133,19 +157,11 @@ async function collectMoisPermit(code: string, endpoint: string, key: string, fm
   // 대표 12/27 '서버 오류 알림': 정부 서버가 느려 모두 시간 초과면 다음 날 같은 날짜부터 다시 받음(빠지는 자료 없음) → 바로 알리지 않고 3번 연속일 때만 운영자 알림
   const slowKey = `sales_mois_slow:${code}`;
   const onlySlow = !!error && timeouts === errs.length;
-  // 한 번에 올림(같은 원천을 동시에 돌려도 횟수가 빠지지 않게)
-  const [ss] = onlySlow
-    ? await sql<{ streak: number }[]>`insert into app_settings (key, value) values (${slowKey}, jsonb_build_object('streak', 1))
-        on conflict (key) do update set value = jsonb_build_object('streak', coalesce((app_settings.value->>'streak')::int, 0) + 1), updated_at = now() returning (value->>'streak')::int as streak`
-    : await sql<{ streak: number }[]>`insert into app_settings (key, value) values (${slowKey}, jsonb_build_object('streak', 0))
-        on conflict (key) do update set value = jsonb_build_object('streak', 0), updated_at = now() returning 0 as streak`;
-  const streak = Number(ss?.streak) || 0;
-  // 3번째에 한 번 알리고, 그 뒤로도 계속이면 7번마다 다시(매일 같은 알림이 쌓이지 않게)
-  const alertSlow = streak >= 3 && (streak - 3) % 7 === 0;
+  const { streak, alert: alertSlow } = await sourceDownStreak(slowKey, onlySlow);
   const warn = [errs.length && !error ? `일부 시·도 실패 ${errs.length}곳: ${errs.slice(0, 2).join(' / ')}` : '', more.length ? `더 있음(쪽수 초과) ${more.join(',')}` : ''].filter(Boolean).join(' · ') || null;
   await sql`insert into app_settings (key, value) values (${cleanKey}, ${sql.json(clean as never)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
   await sql`update data_sources set last_run_at = now(), last_count = ${count}, last_error = ${error ? (onlySlow ? `${error} — 다음 실행에서 같은 날짜부터 다시 받음(연속 ${streak}번)` : error) : warn} where code = ${code}`;
-  if (error && (!onlySlow || alertSlow)) await logError('sales.collect', new Error(`${code}: ${onlySlow ? `공공데이터 서버 응답 시간 초과가 ${streak}번 연속 — ` : ''}${error}`)).catch(() => {});
+  if (error && (!onlySlow || alertSlow)) await logError('sales.collect', new Error(`${code}: ${onlySlow ? `공공데이터 서버가 응답하지 않음(시간 초과·연결 실패)이 ${streak}번 연속 — ` : ''}${error}`)).catch(() => {});
   return { code, count, error, ...(warn ? { warn } : {}) };
 }
 
@@ -160,7 +176,7 @@ export async function collectSource(code: string, opt: { maxPages?: number; days
   const fm = { ...PICK, ...Object.fromEntries(Object.entries(s.field_map ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v : [String(v)]])) } as Record<string, string[]>;
   if (isMoisPermit(s.endpoint)) return collectMoisPermit(code, s.endpoint, key, fm, { ...(s.params ?? {}), ...opt });
   const { maxPages = 3, ...params } = { ...(s.params ?? {}), ...(opt.maxPages ? { maxPages: opt.maxPages } : {}) } as Record<string, any>;
-  let count = 0; let error: string | null = null;
+  let count = 0; let error: string | null = null; let down = false;
   try {
     for (let page = 1; page <= Number(maxPages); page++) {
       const u = new URL(s.endpoint);
@@ -185,9 +201,11 @@ export async function collectSource(code: string, opt: { maxPages?: number; days
       }
       if (items.length < Number(params.numOfRows ?? 100)) break;
     }
-  } catch (e: any) { error = String(e?.message ?? e).slice(0, 500); }
-  await sql`update data_sources set last_run_at = now(), last_count = ${count}, last_error = ${error} where code = ${code}`;
-  if (error) await logError('sales.collect', new Error(`${code}: ${error}`)).catch(() => {});
+  } catch (e: any) { error = `${String(e?.message ?? e)}${e?.cause?.code ? ` ${e.cause.code}` : ''}`.slice(0, 500); down = sourceDown(e); }
+  // 대표 12/30: 원천이 잠깐 안 받아 준 실패는 다음 날 차례에 다시 받음 → 3번 연속일 때만 운영자 알림(행안부 인허가와 같은 기준)
+  const { streak, alert } = await sourceDownStreak(`sales_src_down:${code}`, down);
+  await sql`update data_sources set last_run_at = now(), last_count = ${count}, last_error = ${error && down ? `${error} — 공공데이터 서버가 받지 않음, 다음 실행에서 다시 받음(연속 ${streak}번)`.slice(0, 600) : error} where code = ${code}`;
+  if (error && (!down || alert)) await logError('sales.collect', new Error(`${code}: ${down ? `공공데이터 서버가 응답하지 않음(시간 초과·연결 실패)이 ${streak}번 연속 — ` : ''}${error}`)).catch(() => {});
   return { code, count, error };
 }
 
