@@ -81,7 +81,7 @@ export function Modal({ open, onClose: close, title, children, wide, xl, locked 
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, [open, onClose]);
-  // 로컬 실기기 83: 열린 동안 업무 상세의 고정 댓글 입력줄을 숨김(시트 버튼 줄을 가리지 않게)
+  // 로컬 실기기 83: 열린 동안 body 에 modal-open 표시 — 예전엔 업무 상세의 고정 댓글 입력줄을 숨기는 데 썼음(대표 12/31: 댓글 칸이 댓글란 안으로 들어가 그 숨김 규칙은 지움, 표시는 그대로 둠)
   useEffect(() => {
     if (!open) return;
     document.body.classList.add('modal-open');

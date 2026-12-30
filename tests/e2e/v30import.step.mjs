@@ -41,7 +41,8 @@ export async function v30import({ owner, BASE, SHOTS }) {
   await owner.setViewportSize({ width: 1366, height: 900 });
 }
 
-/** 로컬 실기기 83: 휴대폰 업무 상세 → 문자·메일 시안 시트가 스크롤되고, 댓글 입력줄이 버튼 줄을 가리지 않음 */
+/** 로컬 실기기 83: 휴대폰 업무 상세 → 문자·메일 시안 시트가 스크롤되고, 시트 버튼 줄이 화면 안에서 눌림
+ *  대표 12/31 '휴대폰 댓글 입력 칸을 댓글란 안으로': 댓글 칸이 화면 아래 고정이 아니라 시트를 가리지 않음 — 시트가 열려도 숨기지 않음(전에는 숨김) */
 export async function sheetPhone({ owner, BASE, SHOTS }) {
   await owner.setViewportSize({ width: 390, height: 700 });
   const t = await owner.evaluate(async () => (await (await fetch('/api/tasks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: '시트 스크롤 시험', approvalRequired: false }) })).json()));
@@ -49,7 +50,8 @@ export async function sheetPhone({ owner, BASE, SHOTS }) {
   await owner.getByTestId('comment-form').waitFor();
   await owner.getByTestId('mail-compose-open').click();
   await owner.getByTestId('mail-compose').waitFor();
-  assert.equal(await owner.getByTestId('comment-form').isVisible(), false, '시트가 열린 동안 댓글 입력줄 숨김');
+  assert.notEqual(await owner.getByTestId('comment-form').evaluate((el) => getComputedStyle(el).position), 'fixed', '댓글 입력 칸은 화면 아래 고정이 아님(시트를 가리지 않음)');
+  assert.notEqual(await owner.getByTestId('comment-form').evaluate((el) => getComputedStyle(el).display), 'none', '시트가 열려도 뒤 화면의 댓글 입력 칸은 그대로(뒤 화면이 출렁이지 않게)');
   for (const ch of ['email', 'sms']) {
     if (ch === 'sms') await owner.getByTestId('mail-channel-sms').click();
     const bar = owner.getByTestId('compose-actions');
@@ -58,6 +60,10 @@ export async function sheetPhone({ owner, BASE, SHOTS }) {
     assert.ok(box && box.y + box.height <= Math.min(700, dlg.y + dlg.height) + 8 && box.y > 300, `${ch}: 버튼 줄이 화면 아래에 보임 (${box?.y}+${box?.height}, 시트 끝 ${dlg.y + dlg.height})`);
     const scrolled = await owner.getByRole('dialog').evaluate((d) => { d.scrollTop = 10000; return d.scrollTop > 0 || d.scrollHeight <= d.clientHeight; });
     assert.ok(scrolled, `${ch}: 시트 스크롤`);
+    // 대표 12/31: 시트 버튼 줄 맨 위에 다른 것(예전 고정 댓글 입력줄)이 덮여 있지 않아 실제로 눌림
+    const nb = await bar.boundingBox();
+    const top = await owner.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y); return !!el && !!el.closest('[data-testid="compose-actions"]'); }, [nb.x + nb.width / 2, nb.y + nb.height / 2]);
+    assert.ok(top, `${ch}: 시트 버튼 줄을 가리는 것이 없음`);
   }
   await owner.screenshot({ path: `${SHOTS}/v31-sheet-phone.png` });
   await owner.keyboard.press('Escape');
