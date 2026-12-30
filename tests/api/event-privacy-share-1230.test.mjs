@@ -310,6 +310,108 @@ test("검수 12/30: 공개 묶음에서 남이 비공개로 한 회차는 원본
   assert.deepEqual(await seen(P.head), [200, '바쁨', false]);
   assert.deepEqual(await seen(P.owner), [200, '대표만 아는 안건', true]);
   for (const sub of ['notes', 'tasks']) assert.equal((await adm.c.get(`/api/events/${ex}/${sub}`)).status, 404);
+  // Codex PR #109 ②: 묶음을 통째로 지웠다 되살리면 남이 '그 회차만' 비공개로 해 둔 줄도 함께 돌아옴(같은 캘린더) — 되살린 사람에게는 계속 '바쁨'
+  await adm.c.ok('DELETE', `/api/events/${cut.newSeriesId}?scope=all`);
+  assert.notEqual((await sql`select deleted_at from events where id = ${ex}`)[0].deleted_at, null, '묶음과 함께 지워짐');
+  await adm.c.ok('POST', `/api/events/${cut.newSeriesId}/restore`, {});
+  assert.equal((await sql`select deleted_at from events where id = ${ex}`)[0].deleted_at, null, '비공개 회차도 함께 되살아남');
+  assert.deepEqual(await seen(adm), [200, '바쁨', false], '되살린 사람에게도 계속 바쁨');
+  assert.deepEqual(await seen(P.owner), [200, '대표만 아는 안건', true]);
+  // 반박 검수: 회차를 먼저 지운 사이 나를 참석자로 넣고, 묶음을 지웠다 바로 되살려 '참석자'로 여는 길 — 먼저 지워진 남의 비공개 회차는 함께 되살아나지 않음
+  const nV = async () => (await adm.c.ok('GET', `/api/events/${cut.newSeriesId}`)).event.version;
+  await adm.c.ok('DELETE', `/api/events/${cut.newSeriesId}?scope=following&occurrenceStart=${encodeURIComponent(iso(addDays(today, 4), 17))}`);
+  assert.notEqual((await sql`select deleted_at from events where id = ${ex}`)[0].deleted_at, null, "'이후 일정' 지우기로 그 회차가 지워짐");
+  assert.equal((await adm.c.req('PATCH', `/api/events/${cut.newSeriesId}`, { scope: 'all', attendeeIds: [adm.id], version: await nV() })).status, 200, '가려진 회차가 없으니 참석자 추가는 됨');
+  await adm.c.ok('DELETE', `/api/events/${cut.newSeriesId}?scope=all`);
+  await adm.c.ok('POST', `/api/events/${cut.newSeriesId}/restore`, {});
+  assert.equal((await sql`select deleted_at from events where id = ${cut.newSeriesId}`)[0].deleted_at, null, '묶음은 되살아남');
+  assert.notEqual((await sql`select deleted_at from events where id = ${ex}`)[0].deleted_at, null, '묶음보다 먼저 지워진 남의 비공개 회차는 되살아나지 않음');
+  assert.equal((await open(adm, ex)).status, 404, '참석자가 된 사람에게도 열리지 않음');
+  assert.equal(JSON.stringify(await list(adm)).includes('대표만 아는 안건'), false, '목록에도 없음');
+});
+
+test("반박 검수: 남의 회차를 '따로 비공개'로 가져가려면 그 회차를 직접 고칠 수 있어야 함 · 끄기는 비공개로 한 사람만 · 부재 회차는 만든 사람만", async () => {
+  const adm = P.adm;
+  const by = async (id) => (await sql`select created_by, is_private, private_own from events where id = ${id}`)[0];
+  const ver = async (who, id) => (await who.c.ok('GET', `/api/events/${id}`)).event.version;
+  const msg = (r) => r.body.error?.message ?? r.body.message ?? JSON.stringify(r.body);
+  // ① 운영팀 직원이 대표에게 반복 일정을 배정 → 원본은 대표 개인 캘린더, 원본을 만든 사람 = 직원(원본은 고칠 수 있음). 대표가 한 회차를 고침 → 그 줄은 대표 것
+  const rec = await mk(P.s1, { title: '현장 점검 동행', ownerId: P.owner.id, rrule: 'FREQ=DAILY;COUNT=5', start: at(addDays(today, 1), 7), end: at(addDays(today, 1), 8) });
+  const x = (await patch(P.owner, rec.id, { scope: 'this', occurrenceStart: iso(addDays(today, 2), 7), title: '현장 점검 동행(대표가 고침)' })).id;
+  assert.equal((await by(x)).created_by, P.owner.id);
+  assert.equal((await P.s1.c.get(`/api/events/${x}/notes`)).status, 404, '직원은 그 회차의 회의 메모를 원래 못 봄');
+  const take = await P.s1.c.req('PATCH', `/api/events/${rec.id}`, { scope: 'this', occurrenceStart: iso(addDays(today, 2), 7), isPrivate: true, version: await ver(P.s1, rec.id) });
+  assert.equal(take.status, 404, JSON.stringify(take.body));
+  assert.deepEqual(await by(x), { created_by: P.owner.id, is_private: false, private_own: false }, '줄의 주인·공개 여부 그대로');
+  assert.equal((await P.s1.c.get(`/api/events/${x}/notes`)).status, 404, '여전히 못 봄');
+  assert.equal((await open(P.owner, x)).body.event.title, '현장 점검 동행(대표가 고침)');
+  await P.owner.c.ok('DELETE', `/api/events/${rec.id}?scope=all`);
+  // ② 회사 캘린더 묶음(관리자가 참석자) — 대표가 한 회차를 비공개로. 참석자인 관리자는 내용이 보이지만 비공개를 끌 수 없음(껐다 켜서 주인을 가져가는 길)
+  const rec2 = await mk(P.head, { title: '분기 점검', calendarId: T.company, attendeeIds: [adm.id], rrule: 'FREQ=DAILY;COUNT=5', start: at(addDays(today, 1), 5), end: at(addDays(today, 1), 6) });
+  const y = (await patch(P.owner, rec2.id, { scope: 'this', occurrenceStart: iso(addDays(today, 2), 5), isPrivate: true, title: '분기 점검(대표 안건)', description: '대표 안건 내용' })).id;
+  assert.equal((await open(adm, y)).body.event.title, '분기 점검(대표 안건)', '묶음 참석자에게는 보임');
+  const off = await adm.c.req('PATCH', `/api/events/${y}`, { scope: 'this', isPrivate: false, version: await ver(adm, y) });
+  assert.equal(off.status, 400, JSON.stringify(off.body)); assert.match(msg(off), /비공개로 한 사람만/);
+  assert.deepEqual(await by(y), { created_by: P.owner.id, is_private: true, private_own: true });
+  assert.equal((await adm.c.req('PATCH', `/api/events/${y}`, { scope: 'this', isPrivate: true, location: '3층 회의실', version: await ver(adm, y) })).status, 200, '비공개를 그대로 둔 저장은 됨');
+  assert.equal((await by(y)).created_by, P.owner.id, '주인 그대로');
+  // 확인 검수: 참석자가 그 회차에 연결된 업무를 '이 회차만' 함께 지웠다가 업무를 되살리면 대표의 비공개 회차 줄도 그대로 돌아옴
+  const occY = iso(addDays(today, 2), 5);
+  const tk = (await adm.c.ok('POST', `/api/events/${rec2.id}/tasks`, { title: '분기 점검 자료', occurrenceStart: occY })).id;
+  const key = (await adm.c.ok('GET', `/api/tasks/${tk}/delete-plan`)).events[0].key;
+  assert.equal((await adm.c.ok('DELETE', `/api/tasks/${tk}?events=${encodeURIComponent(key)}`)).eventsDeleted, 1);
+  assert.notEqual((await sql`select deleted_at from events where id = ${y}`)[0].deleted_at, null, '업무와 함께 그 회차 줄이 지워짐');
+  assert.equal((await adm.c.ok('POST', `/api/tasks/${tk}/restore`, {})).eventsRestored, 1);
+  assert.equal((await sql`select deleted_at from events where id = ${y}`)[0].deleted_at, null, '업무를 되살리면 비공개 회차 줄도 돌아옴');
+  assert.deepEqual(await by(y), { created_by: P.owner.id, is_private: true, private_own: true });
+  assert.equal((await open(P.owner, y)).body.event.title, '분기 점검(대표 안건)');
+  // 확인 검수: 회차 줄만 내 개인 캘린더로 옮겨 '캘린더 주인'이 된 뒤 비공개를 끄는 길도 막힘(셋째 날 회차로 확인)
+  const y2 = (await patch(P.owner, rec2.id, { scope: 'this', occurrenceStart: iso(addDays(today, 3), 5), isPrivate: true, title: '분기 점검(대표 안건 2)' })).id;
+  const [admCal] = await sql`select id from calendars where type = 'personal' and owner_user_id = ${adm.id}`;
+  const mvY = await adm.c.req('PATCH', `/api/events/${y2}`, { scope: 'this', isPrivate: true, calendarId: admCal.id, version: await ver(adm, y2) });
+  assert.equal(mvY.status, 200, JSON.stringify(mvY.body));
+  const off2 = await adm.c.req('PATCH', `/api/events/${y2}`, { scope: 'this', isPrivate: false, version: await ver(adm, y2) });
+  assert.equal(off2.status, 400, JSON.stringify(off2.body)); assert.match(msg(off2), /비공개로 한 사람만/);
+  assert.deepEqual(await by(y2), { created_by: P.owner.id, is_private: true, private_own: true });
+  await patch(P.owner, y, { scope: 'this', isPrivate: false });
+  assert.deepEqual(await by(y), { created_by: P.owner.id, is_private: false, private_own: false }, '비공개로 한 사람은 끌 수 있음');
+  await P.head.c.ok('DELETE', `/api/events/${rec2.id}?scope=all`);
+  // ③ 출장 회차(근태·자리 표시가 '만든 사람'의 부재로 계산) — 남이 비공개로 가져가지 못함, 만든 사람은 됨
+  const trip = await mk(P.head, { title: '지방 출장', kind: 'business_trip', calendarId: T.company, rrule: 'FREQ=DAILY;COUNT=4', start: at(addDays(today, 1), 4), end: at(addDays(today, 1), 5) });
+  const z = (await patch(P.head, trip.id, { scope: 'this', occurrenceStart: iso(addDays(today, 2), 4), title: '지방 출장(일정 변경)' })).id;
+  const d1 = await P.owner.c.req('PATCH', `/api/events/${z}`, { scope: 'this', isPrivate: true, version: await ver(P.owner, z) });
+  const d2 = await P.owner.c.req('PATCH', `/api/events/${trip.id}`, { scope: 'this', occurrenceStart: iso(addDays(today, 2), 4), isPrivate: true, version: await ver(P.owner, trip.id) });
+  assert.deepEqual([d1.status, d2.status], [400, 400], JSON.stringify([d1.body, d2.body])); assert.match(msg(d1), /만든 사람만/); assert.match(msg(d2), /만든 사람만/);
+  assert.deepEqual(await by(z), { created_by: P.head.id, is_private: false, private_own: false });
+  await patch(P.head, z, { scope: 'this', isPrivate: true });
+  assert.deepEqual(await by(z), { created_by: P.head.id, is_private: true, private_own: true }, '만든 사람은 비공개로 바꿀 수 있음');
+  await P.head.c.ok('DELETE', `/api/events/${trip.id}?scope=all`);
+});
+
+test("Codex PR #109 ①: 남이 고쳐 둔 공개 회차를 비공개로 처음 켠 사람이 그 회차의 주인 — 예전에 고친 사람에게는 '바쁨'", async () => {
+  const adm = P.adm;
+  const rec = await mk(P.head, { title: '운영 점검 회의', calendarId: T.company, rrule: 'FREQ=DAILY;COUNT=6', start: at(addDays(today, 1), 6), end: at(addDays(today, 1), 7) });
+  const by = async (id) => (await sql`select created_by, is_private, private_own from events where id = ${id}`)[0];
+  const see = async (who, id) => { const o = await open(who, id); return [o.status, o.body.event?.title, JSON.stringify(o.body).includes('대표 비밀')]; };
+  // 관리자가 둘째·셋째 날 회차를 먼저 고침(공개) → 그 줄을 만든 사람 = 관리자
+  const a = (await patch(adm, rec.id, { scope: 'this', occurrenceStart: iso(addDays(today, 2), 6), title: '운영 점검 회의(장소 변경)' })).id;
+  const b = (await patch(adm, rec.id, { scope: 'this', occurrenceStart: iso(addDays(today, 3), 6), title: '운영 점검 회의(시간 변경)' })).id;
+  assert.equal((await by(a)).created_by, adm.id);
+  // 대표가 원본 주소의 '이번 일정만'으로 둘째 날을 비공개로 바꾸며 내용을 적음
+  await patch(P.owner, rec.id, { scope: 'this', occurrenceStart: iso(addDays(today, 2), 6), isPrivate: true, title: '대표 면담', description: '대표 비밀 ①' });
+  assert.deepEqual(await by(a), { created_by: P.owner.id, is_private: true, private_own: true });
+  assert.deepEqual(await see(P.owner, a), [200, '대표 면담', true], '비공개로 한 사람에게는 그대로');
+  assert.deepEqual(await see(adm, a), [200, '바쁨', false], '예전에 고친 사람에게는 바쁨');
+  assert.equal((await list(adm)).find((e) => e.id === a).title, '바쁨', '목록도 같게');
+  // 셋째 날은 그 회차를 직접 열어 비공개로
+  await patch(P.owner, b, { scope: 'this', isPrivate: true, title: '대표 면담 2', description: '대표 비밀 ②' });
+  assert.deepEqual(await by(b), { created_by: P.owner.id, is_private: true, private_own: true });
+  assert.deepEqual(await see(adm, b), [200, '바쁨', false]);
+  assert.deepEqual(await see(P.owner, b), [200, '대표 면담 2', true]);
+  // 이미 비공개인 줄은 다시 저장해도 주인이 바뀌지 않음
+  await patch(P.owner, b, { scope: 'this', isPrivate: true, description: '대표 비밀 ②(보완)' });
+  assert.equal((await by(b)).created_by, P.owner.id);
+  await P.head.c.ok('DELETE', `/api/events/${rec.id}?scope=all`);
 });
 
 test("검수 12/30: '이후 일정'으로 나눌 때 워크인 화상회의 주소는 새 묶음으로 넘기지 않음(회의는 원본 일정에 묶여 있음) — 바깥 주소는 넘김", async () => {

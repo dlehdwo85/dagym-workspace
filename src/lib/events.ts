@@ -409,6 +409,10 @@ const EDIT_FIELDS: [keyof EventInput, string][] = [
  * 일정 수정. 반복 일정은 scope 로 이번 일정만(this) / 이후 일정(following) / 전체(all) 를 고른다.
  * 이동(start/end 변경)도 같은 경로로 원본 데이터에 반영된다.
  */
+/** 근태·자리 표시가 '그 줄을 만든 사람'의 부재로 계산하는 종류 — 이런 회차 줄은 만든 사람이 바뀌면 안 된다 */
+const AWAY_KINDS = new Set(['vacation', 'half_day', 'business_trip', 'outside']);
+const AWAY_PRIVATE_MSG = '연차·반차·출장·외근 일정의 회차는 그 회차를 만든 사람만 비공개로 바꿀 수 있습니다';
+
 export async function updateEvent(u: SessionUser, id: string, i: Partial<EventInput>, scope: z.infer<typeof scopeSchema>) {
   const sql = db();
   return sql.begin(async (tx) => {
@@ -465,6 +469,19 @@ export async function updateEvent(u: SessionUser, id: string, i: Partial<EventIn
       // 회차를 직접 열어 비공개를 켜면 '따로 비공개'(원본이 공개일 때만 — 원본이 비공개면 물려받은 것), 끄면 표시도 지움
       //   이미 '따로 비공개'인 회차는 켠 채 다시 저장해도 표시를 그대로 둔다 — 화면은 저장할 때마다 비공개 값을 함께 보내므로, 원본이 그 사이 비공개로 바뀐 뒤 제목만 고쳐도 표시가 지워져 보호가 풀렸다(3차 검수 12/30)
       if (e.recurring_event_id && i.isPrivate !== undefined) set.private_own = i.isPrivate ? (!!(e as any).private_own || !(master as any).is_private) : false;
+      // 반박 검수(Codex PR #109 반영분): '따로 비공개'를 끄는 것은 그 회차를 비공개로 한 사람(또는 개인 캘린더 주인)만 —
+      //   내용이 보이는 다른 편집자(묶음 참석자 등)가 껐다 다시 켜면 아래 규칙으로 주인이 넘어가, 처음 비공개로 한 사람이 자기 내용을 못 보게 된다
+      //   개인 캘린더 주인 예외는 **원본(묶음)의 캘린더** 기준 — 회차 줄만 내 개인 캘린더로 옮겨 '주인'이 된 뒤 끄는 길을 막음(확인 검수)
+      if (e.recurring_event_id && i.isPrivate === false && (e as any).private_own && e.created_by !== u.id) {
+        const [mc] = await tx<{ type: string; owner_user_id: string | null }[]>`select type, owner_user_id from calendars where id = ${master.calendar_id}`;
+        if (!(mc?.type === 'personal' && mc.owner_user_id === u.id)) throw badRequest('이 회차의 비공개는 비공개로 한 사람만 끌 수 있습니다');
+      }
+      // Codex PR #109: 남이 고쳐 둔 공개 회차를 내가 '이 회차만' 비공개로 처음 켜면 그 회차 줄을 만든 사람도 나로 — 안 그러면 예전에 고친 사람에게는 열리고 정작 비공개로 한 사람에게는 '바쁨'이 된다
+      //   DB 의 지금 값으로 판단한다(거의 동시에 두 사람이 켜면 먼저 켠 사람이 주인 — 원본 주소 길의 on conflict 와 같게). 부재 종류는 넘기지 않고 거절
+      if (e.recurring_event_id && i.isPrivate === true && !(e as any).is_private && !(master as any).is_private && e.created_by !== u.id) {
+        if (AWAY_KINDS.has(e.kind)) throw badRequest(AWAY_PRIVATE_MSG);
+        await tx`update events set created_by = ${u.id} where id = ${id} and not is_private`;
+      }
       if (!isSeries && i.rrule !== undefined) set.rrule = normalizeRule(i.rrule);
       if (Object.keys(set).length) {
         set.updated_at = new Date();
@@ -484,7 +501,15 @@ export async function updateEvent(u: SessionUser, id: string, i: Partial<EventIn
       const times = i.start && i.end ? validateTimes({ start: i.start, end: i.end }) : { s: occ, e: new Date(occ.getTime() + dur) };
       // 검수 12/30: 이 회차를 이미 남이 비공개로 고쳐 둔 경우(내게는 '바쁨') 원본 주소로 덮어쓰지 못한다 — 내용 덮어쓰기와 비공개 풀기를 함께 막음
       const [had] = await tx<EventRow[]>`select * from events where recurring_event_id = ${master.id} and original_start = ${occ} and deleted_at is null`;
-      if (had && (await eventPerms(u, had, tx as unknown as Sql)).masked) throw notFound('일정을 찾을 수 없습니다');
+      const hp = had ? await eventPerms(u, had, tx as unknown as Sql) : null;
+      if (hp?.masked) throw notFound('일정을 찾을 수 없습니다');
+      // 반박 검수(Codex PR #109 반영분): 남이 고쳐 둔 공개 회차를 이 길로 '따로 비공개'로 처음 켜면 그 줄을 만든 사람이 나로 바뀐다(아래 on conflict).
+      //   그 회차 줄을 직접 열어 고칠 수 있는 사람만(회차 주소 길과 같은 권한) — 원본만 고칠 수 있는 사람이 이 길로 줄을 가져가 그 줄의 회의 메모·첨부를 열던 길을 막음
+      if (had && hp && i.isPrivate === true && !(had as any).is_private && !(master as any).is_private && had.created_by !== u.id) {
+        if (!hp.view || hp.wide) throw notFound('일정을 찾을 수 없습니다');
+        if (!hp.edit) throw forbidden('이 회차를 비공개로 바꿀 권한이 없습니다');
+        if (AWAY_KINDS.has(had.kind)) throw badRequest(AWAY_PRIVATE_MSG);
+      }
       const [x] = await tx<{ id: string }[]>`
         insert into events (calendar_id, title, description, location, meeting_url, kind, all_day, start_at, end_at,
           recurring_event_id, original_start, task_id, created_by, color, is_private, private_own)
@@ -496,6 +521,7 @@ export async function updateEvent(u: SessionUser, id: string, i: Partial<EventIn
         do update set title = excluded.title, color = excluded.color, description = excluded.description, location = excluded.location, meeting_url = excluded.meeting_url,
           is_private = events.is_private or excluded.is_private, -- 대표 12/30(구멍 ①): 회차가 원본의 비공개를 물려받음 · 이미 있는 회차는 이 길로 비공개를 내리지 않음(끄기는 그 회차를 직접 열어서)
           private_own = events.private_own or excluded.private_own,
+          created_by = case when excluded.private_own and not events.is_private then excluded.created_by else events.created_by end, -- Codex PR #109: 공개이던 회차를 '따로 비공개'로 처음 켠 사람이 그 줄을 만든 사람(위 회차 주소 길과 같게)
           kind = excluded.kind, all_day = excluded.all_day, start_at = excluded.start_at, end_at = excluded.end_at,
           version = events.version + 1, updated_at = now()
         returning id`;
@@ -654,7 +680,7 @@ export async function deleteEvent(u: SessionUser, id: string, scope: z.infer<typ
         if (had && (await eventPerms(u, had, tx as unknown as Sql)).masked) throw notFound('일정을 찾을 수 없습니다');
       }
       await tx`update events set exdates = array_append(exdates, ${occ}::timestamptz), version = version + 1, updated_at = now() where id = ${master.id}`;
-      await tx`update events set deleted_at = now() where recurring_event_id = ${master.id} and original_start = ${occ}`;
+      await tx`update events set deleted_at = now() where recurring_event_id = ${master.id} and original_start = ${occ} and deleted_at is null`; // 앞서 지워진 줄은 그때 시각 그대로(업무 되살리기가 '이 길로 지운 줄'만 가려내게 — 확인 검수 12/30)
     } else {
       const occ = e.recurring_event_id ? e.original_start! : scope.occurrenceStart ? new Date(scope.occurrenceStart) : null;
       if (!occ) throw badRequest('기준 회차(occurrenceStart)가 필요합니다');
@@ -719,7 +745,10 @@ export async function restoreEvent(u: SessionUser, id: string) {
     await tx`update events x set deleted_at = null, version = x.version + 1, updated_at = now()
       where (x.id = ${e.id} or (x.recurring_event_id = ${e.id} and not coalesce((select x.original_start = any(m.exdates) from events m where m.id = ${e.id}), false)))
         and x.deleted_at >= ${e.deleted_at}::timestamptz - interval '5 seconds'
-        and (x.id = ${e.id} or not x.private_own or x.created_by = ${u.id})`; // 남이 '그 회차만' 비공개로 해 둔 줄은 함께 되살리지 않음(3차 검수 12/30)
+        and (x.id = ${e.id} or not x.private_own or x.created_by = ${u.id} or x.deleted_at = (select m.deleted_at from events m where m.id = ${e.id}))`;
+    // 3차 검수 12/30 + Codex PR #109 + 반박 검수: 남이 '그 회차만' 비공개로 해 둔 줄은 **묶음과 같은 순간에 함께 지워진 것만** 되살린다(통째로 지우기는 한 문장이라 시각이 같음 — DB 안에서 비교).
+    //   회차가 먼저 지워진 사이에는 묶음이 살아 있어 참석자를 넣거나 내 캘린더로 옮길 수 있다 — 그 뒤 묶음을 지웠다 되살려 '참석자·캘린더 주인'으로 여는 길을 함께 막음.
+    //   통째로 지웠다 되살리는 보통 흐름에서는 그 회차도 그대로 돌아온다(되살린 사람에게는 계속 '바쁨')
     // 지울 때 '일정 취소' 알림을 받은 참석자에게 다시 잡혔다고 알림
     const attendeeIds = (await tx<{ user_id: string }[]>`select user_id from event_attendees where event_id = ${e.id}`).map((r) => r.user_id);
     await notify(tx, { userIds: attendeeIds, type: 'event_changed', title: `일정 다시 잡힘: ${e.title}`, body: `${u.name}님이 지운 일정을 되살렸습니다`,
