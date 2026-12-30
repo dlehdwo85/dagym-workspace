@@ -49,13 +49,13 @@ export function mapApplyhome(kind: (typeof KINDS)[number], it: any) {
 export async function collectApplyhome(opt: { days?: number; maxPages?: number; fetchImpl?: typeof fetch } = {}) {
   const sql = db();
   const [s] = await sql<{ endpoint: string | null }[]>`select endpoint from data_sources where code = ${APPLYHOME_CODE}`;
-  const { dataGoKey } = await import('./collect');
+  const { dataGoKey, sourceDown, sourceDownStreak } = await import('./collect');
   const key = dataGoKey();
   if (!key) return { code: APPLYHOME_CODE, count: 0, error: 'DATA_GO_KR_SERVICE_KEY 없음' };
   const base = (s?.endpoint || 'https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1').replace(/\/$/, '');
   const days = Math.min(Math.max(opt.days ?? 30, 1), 1500);
   const since = seoulDay(new Date(Date.now() - days * 864e5));
-  let count = 0; const errors: string[] = []; const byKind: Record<string, number> = {};
+  let count = 0; const errors: string[] = []; const byKind: Record<string, number> = {}; let downs = 0;
   for (const kind of KINDS) {
     byKind[kind.key] = 0;
     try {
@@ -81,10 +81,13 @@ export async function collectApplyhome(opt: { days?: number; maxPages?: number; 
         const total = Number(j?.matchCount ?? j?.totalCount ?? 0);
         if (items.length < 100 || page * 100 >= total) break;
       }
-    } catch (e: any) { errors.push(`${kind.label}: ${String(e?.message ?? e).slice(0, 200)}`); }
+    } catch (e: any) { errors.push(`${kind.label}: ${String(e?.message ?? e).slice(0, 200)}`); if (sourceDown(e)) downs++; }
   }
   const error = errors.length ? errors.join(' / ').slice(0, 500) : null;
-  await sql`update data_sources set last_run_at = now(), last_count = ${count}, last_error = ${error} where code = ${APPLYHOME_CODE}`;
-  if (error) await logError('sales.applyhome', new Error(error)).catch(() => {});
+  // 대표 12/30: 실패가 모두 '원천이 잠깐 안 받아 줌'(시간 초과·연결 실패·5xx)이면 3번 연속일 때만 운영자 알림 — 다음 실행이 같은 기간을 다시 받음
+  const onlyDown = errors.length > 0 && downs === errors.length;
+  const { streak, alert } = await sourceDownStreak(`sales_src_down:${APPLYHOME_CODE}`, onlyDown);
+  await sql`update data_sources set last_run_at = now(), last_count = ${count}, last_error = ${error && onlyDown ? `${error} — 다음 실행에서 다시 받음(연속 ${streak}번)`.slice(0, 600) : error} where code = ${APPLYHOME_CODE}`;
+  if (error && (!onlyDown || alert)) await logError('sales.applyhome', new Error(`${onlyDown ? `공공데이터 서버가 응답하지 않음(시간 초과·연결 실패)이 ${streak}번 연속 — ` : ''}${error}`)).catch(() => {});
   return { code: APPLYHOME_CODE, count, byKind, since, error };
 }
