@@ -58,7 +58,7 @@ export function EventPreview({ ev, folded = [], x, y, calendarName, onClose, onE
   // #242 2단계: 업무 시간 블록의 업무는 캘린더 위 업무 패널로(예전엔 페이지를 새로 불러와 닫으면 업무 목록으로 감). Ctrl·⌘·가운데 클릭은 새 탭
   const openIn = (e: React.MouseEvent, id: string) => { if (host || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); onOpenTask(id); };
   const occ = ev.recurring && !ev.exception && ev.originalStart ? `?occurrenceStart=${encodeURIComponent(new Date(ev.originalStart).toISOString())}` : '';
-  const linked = useApi<{ tasks: any[] }>(ev.masked ? null : `/api/events/${ev.id}/tasks${occ}`);
+  const linked = useApi<{ tasks: any[] }>(ev.masked || ev.limited ? null : `/api/events/${ev.id}/tasks${occ}`);
   const tasks = linked.data?.tasks ?? [];
   const block = ev.kind === 'task_block' ? tasks.find((t) => t.link_role === 'block') ?? tasks[0] : null;
   const going = (ev.attendees ?? []).filter((a: any) => a.response !== 'declined');
@@ -108,6 +108,7 @@ export function EventPreview({ ev, folded = [], x, y, calendarName, onClose, onE
             {meetOn && !ev.masked && isWorkinMeet(ev.meetingUrl) && <MeetingRecordLine eventId={ev.id} />}
             <p className="mt-1 text-xs text-ink-3">{ev.calendarType === 'personal' && ev.ownerName ? `${ev.ownerName}님 일정` : calendarName}{ev.assignedBy ? <span data-testid="preview-assigned-by"> · {ev.assignedBy.id === user.id ? '내가 배정' : `${ev.assignedBy.name}님이 배정`}</span> : ''}{ev.recurring ? ' · 반복 일정' : ''}{ev.isPrivate ? ' · 비공개' : ''}</p>
             {ev.masked && <p className="mt-1 text-xs text-ink-2" data-testid="masked-note">비공개 일정이라 시간만 보입니다</p>}
+            {ev.limited && <p className="mt-1 text-xs text-ink-2" data-testid="limited-note">회사 전체에 공개된 일정입니다. 첨부·회의 메모는 보이지 않습니다</p>}
             {noOccurrence && <p className="mt-1 text-xs text-amber-700" data-testid="preview-no-occurrence">반복 일정 — 위 시간은 첫 회차입니다. 회차별 시간·삭제는 [편집]에서</p>}
           </div>
         </div>
@@ -153,7 +154,7 @@ export function EventPreview({ ev, folded = [], x, y, calendarName, onClose, onE
           </div>
         )}
         <div className="mt-3 flex justify-end">
-          <Button size="sm" variant="secondary" onClick={onEdit}>{ev.kind === 'task_block' ? '시간 편집' : '회의 메모·연결 업무'}</Button>
+          <Button size="sm" variant="secondary" onClick={onEdit}>{ev.kind === 'task_block' ? '시간 편집' : ev.limited || ev.masked ? '자세히 보기' : '회의 메모·연결 업무'}</Button>
         </div>
       </div>
     </>
@@ -202,7 +203,7 @@ function fromDetail(r: any) {
     id: e.id, title: e.title ?? '', description: e.description ?? '', location: e.location ?? '', meetingUrl: e.meeting_url ?? null,
     start: e.start_at, end: e.end_at, allDay: !!e.all_day, kind: e.kind, color: cal.color ?? e.color ?? '#64748b', eventColor: e.color ?? null,
     calendarId: e.calendar_id, calendarName: cal.name ?? '', calendarType: cal.type, ownerId: r.owner?.id ?? cal.owner_user_id ?? e.created_by, ownerName: r.owner?.name ?? null,
-    createdBy: e.created_by, attendees: r.attendees ?? [], isPrivate: !!e.is_private, masked: !!e.masked,
+    createdBy: e.created_by, attendees: r.attendees ?? [], isPrivate: !!e.is_private, masked: !!e.masked, limited: !!e.limited,
     assignedBy: r.assignedBy ?? null, taskId: e.task_id ?? null, linkedTask: r.syncTask ? { id: r.syncTask.id, status: r.syncTask.status, title: r.syncTask.title } : null,
     recurring: !!(e.rrule || e.recurring_event_id), exception: !!e.recurring_event_id, originalStart: e.original_start ?? null, version: e.version,
   };

@@ -420,7 +420,7 @@ export async function getTaskDetail(u: SessionUser, id: string) {
         where a.task_id = ${id} and a.deleted_at is null and a.upload_status = 'ready' order by a.created_at`,
     sql`select a.id, a.action, a.changes, a.created_at, a.actor_id, u.name as actor_name from activities a left join users u on u.id = a.actor_id
         where a.entity_type = 'task' and a.entity_id = ${id} order by a.created_at desc limit 600`, // 대표 10/27: 첨부 150장도 한 줄로 묶은 뒤 100줄
-    sql`select id, start_at, end_at, title from events where task_id = ${id} and deleted_at is null order by start_at`,
+    sql`select id, start_at, end_at from events where task_id = ${id} and deleted_at is null order by start_at`, // 대표 12/30(일정 권한 구멍 ③): 제목은 뺌 — 화면이 쓰지 않는 값인데 캘린더 권한·비공개 확인 없이 나갔다
     openRound(sql, id),
     t.project_id ? sql`select id, name, type, options, aggregate from project_fields where project_id = ${t.project_id} order by sort, created_at` : Promise.resolve([]),
     deadlineRisk(t as never).catch(() => null),

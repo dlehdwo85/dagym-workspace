@@ -1059,7 +1059,7 @@ function EventEditor({ id, occurrenceStart, draft, calendars, onClose, onSaved, 
       const s = occurrenceStart && !e.recurring_event_id ? new Date(occurrenceStart) : new Date(e.start_at);
       const en = new Date(s.getTime() + dur);
       setF({ title: e.title, calendarId: e.calendar_id, allDay: e.all_day, date: seoulDate(s), start: seoulTime(s),
-        endDate: e.all_day ? addDays(seoulDate(en), -1) : seoulDate(en), end: seoulTime(en), rrule: e.rrule, location: e.location, meetingUrl: e.meetingUrl ?? '',
+        endDate: e.all_day ? addDays(seoulDate(en), -1) : seoulDate(en), end: seoulTime(en), rrule: e.rrule, location: e.location, meetingUrl: e.meeting_url ?? '', // 서버는 칸 이름 그대로(meeting_url) 돌려줌 — 예전에는 meetingUrl 로 읽어 칸이 늘 비었고, 저장하면 적어 둔 회의 주소가 지워졌다(재검수 12/30)
         description: e.description, kind: e.kind, attendeeIds: d.attendees.map((a: any) => a.user_id), version: e.version, reminders: e.reminder_minutes ?? null, alarm: e.alarm ?? null, isPrivate: !!e.is_private, color: e.color ?? null,
         ownerId: d.owner?.id ?? null }); // 386차: 누구 일정(개인 캘린더 주인) — 회사·팀 캘린더면 null
     } else {
@@ -1186,6 +1186,8 @@ function EventEditor({ id, occurrenceStart, draft, calendars, onClose, onSaved, 
   return (
     <Modal open onClose={closeAndSave} title={id ? (canEdit ? '일정 수정' : '일정') : '일정 등록'} wide>
       <form onSubmit={save} className="space-y-3">
+        {/* 대표 12/30 '내 일정 공개 범위': 주인이 회사 전체로 열어 둔 덕분에만 보이는 일정 — 왜 메모·첨부 칸이 없는지 창 안에서도 알림 */}
+        {d?.event.limited && <p className="rounded-input bg-slate-50 px-3 py-2 text-sm text-ink-2" data-testid="editor-limited-note">회사 전체에 공개된 읽기 전용 일정입니다. 제목·시간·장소·설명·참석자만 보이고, 첨부·회의 메모·회의록·화상회의는 보이지 않습니다.</p>}
         <fieldset disabled={!canEdit} className="space-y-3">
           <Field label="제목"><input className={inputCls} value={f.title} onChange={(e) => set('title')(e.target.value)} required autoFocus={!id} /></Field>
           {/* 386차(대표 11/09 "서로 업무배정뿐 아니라 스케줄도 배정"): 누구 일정 — 다른 사람을 고르면 그 사람 캘린더에(나는 참석자로 안 들어감) */}
@@ -1199,7 +1201,7 @@ function EventEditor({ id, occurrenceStart, draft, calendars, onClose, onSaved, 
                   {f.ownerId && f.ownerId !== user.id && !dirUsers.some((x: any) => x.id === f.ownerId) && <option value={f.ownerId}>{d?.owner?.name ?? '다른 사람'}</option>}
                 </select>
               </Field>
-              {assignOther && <p className="mt-1 text-xs text-ink-2" data-testid="editor-owner-note">{ownerName}님 캘린더에 생기고 {ownerName}님에게 알림이 갑니다. 나는 참석자로 들어가지 않습니다 — 함께 가면 아래 참석자에 나를 넣으세요.</p>}
+              {assignOther && canEdit && <p className="mt-1 text-xs text-ink-2" data-testid="editor-owner-note">{ownerName}님 캘린더에 생기고 {ownerName}님에게 알림이 갑니다. 나는 참석자로 들어가지 않습니다 — 함께 가면 아래 참석자에 나를 넣으세요.</p>}
               {d?.assignedBy && d.assignedBy.id !== user.id && !assignOther && <p className="mt-1 text-xs text-ink-2" data-testid="editor-assigned-by">{d.assignedBy.name}님이 배정한 일정입니다.</p>}
             </div>
           )}
@@ -1256,9 +1258,9 @@ function EventEditor({ id, occurrenceStart, draft, calendars, onClose, onSaved, 
           {/* V36 4: 장소를 적으면 이동 일정 — 캘린더에서 📍·진한 테두리, 알림 따로 안 정하면 30분 전 알림이 더해짐 */}
           {f.location?.trim() && <p className="-mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800" data-testid="editor-travel"><MapPin className="size-3" />이동 있음{!f.reminders ? ' · 30분 전 알림 기본' : ''}</p>}
           {/* 219차 [워크인 화상회의] — 켜면 회의 주소 칸에 워크인 회의 주소(직접 붙여 넣는 칸은 숨김) */}
-          {meetOn && <WorkinMeetingToggle eventId={id} canEdit={!!canEdit} url={f.meetingUrl ?? ''} onUrl={(u) => set('meetingUrl')(u)} newOn={meetNew} setNewOn={setMeetNew} />}
+          {meetOn && !d?.event.limited && <WorkinMeetingToggle eventId={id} canEdit={!!canEdit} url={f.meetingUrl ?? ''} onUrl={(u) => set('meetingUrl')(u)} newOn={meetNew} setNewOn={setMeetNew} />}
           {/* V30 ⑪ (#111) 화상 회의 링크 — 적으면 일정 상세에 [회의 참여] */}
-          {!(meetOn && (id ? isWorkinMeet(f.meetingUrl) : meetNew)) && <Field label="화상 회의 링크 (Zoom·Google Meet 등, 선택)" hint="없으면 비워 두세요 · 줌 회의 번호만 적어도 됩니다"><input className={inputCls} inputMode="url" value={f.meetingUrl ?? ''} onChange={(e) => set('meetingUrl')(e.target.value)} placeholder="https://meet.google.com/…" data-testid="ev-meeting-url" /></Field>}
+          {!(meetOn && (id ? isWorkinMeet(f.meetingUrl) : meetNew)) && !d?.event.limited && <Field label="화상 회의 링크 (Zoom·Google Meet 등, 선택)" hint="없으면 비워 두세요 · 줌 회의 번호만 적어도 됩니다"><input className={inputCls} inputMode="url" value={f.meetingUrl ?? ''} onChange={(e) => set('meetingUrl')(e.target.value)} placeholder="https://meet.google.com/…" data-testid="ev-meeting-url" /></Field>}
           <Field label="설명"><textarea className={inputCls} rows={3} value={f.description} onChange={(e) => set('description')(e.target.value)} /></Field>
         </fieldset>
         {myAtt && (
@@ -1269,11 +1271,11 @@ function EventEditor({ id, occurrenceStart, draft, calendars, onClose, onSaved, 
           </div>
         )}
         {d?.attendees?.length > 0 && <p className="text-xs text-slate-500">응답: {d.attendees.map((a: any) => `${a.name}(${({ accepted: '참석', declined: '불참', tentative: '미정', needsAction: '미응답' } as any)[a.response]})`).join(', ')}</p>}
-        {id && d && (
+        {id && d && !d.event.limited && (
           <EventWork eventId={d.event.id} occurrenceStart={d.event.rrule && !d.event.recurring_event_id ? occurrenceStart : undefined} eventDate={f.date}
             recurring={!!(d.event.rrule || d.event.recurring_event_id)} attendees={d.attendees} canEdit={!!d.perms.edit} canWork={!!(d.perms.edit || d.perms.attendee)} />
         )}
-        {id && d && (
+        {id && d && !d.event.limited && (
           <div>
             <div className="mb-1 text-xs font-medium text-slate-600">첨부 자료</div>
             <Attachments items={d.attachments} eventId={d.event.id} canEdit={d.perms.edit} onChange={existing.reload} meId={user.id} />

@@ -299,6 +299,7 @@ export async function createSyncTask(u: SessionUser, eventId: string, assigneeId
   const sql = db();
   const c = await eventCtx(u, eventId, sql);
   if (!c.canWork) throw forbidden('일정 작성자·편집 권한자·참석자만 업무를 만들 수 있습니다');
+  if (c.masterId !== eventId) await loadEvent(u, c.masterId, sql); // 3차 검수 12/30: 회차 주소로 들어와도 업무 제목은 원본에서 온다 — 원본이 내게 '바쁨'이면 없는 일정처럼
   const [m] = await sql<{ title: string; start_at: Date; all_day: boolean; rrule: string | null }[]>`select title, start_at, all_day, rrule from events where id = ${c.masterId}`;
   // V14 47: 담당자마다 연결 업무 1건(같은 사람에게 두 번 만들지 않음)
   const [already] = await sql<{ id: string }[]>`select t.id from event_tasks et join tasks t on t.id = et.task_id

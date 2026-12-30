@@ -97,13 +97,58 @@ export async function eventPerms(u: SessionUser, e: EventRow, sql: Sql) {
   const masterId = e.recurring_event_id ?? e.id;
   const attendee = (await sql`select 1 from event_attendees where event_id = ${masterId} and user_id = ${u.id}`).length > 0;
   const mate = !cp.view && cal.type === 'personal' && !!cal.owner_user_id && (await scheduleMatesStrict(u, sql)).includes(cal.owner_user_id);
-  const own = cal.owner_user_id === u.id || e.created_by === u.id;
+  // 대표 12/30(일정 권한 구멍 ①): '이번 일정만' 고친 회차(예외 줄)는 원본의 비공개·만든 사람도 따른다 — 목록(listEvents)이 원본 기준으로 가리는 것과 같게.
+  //   예전에는 예외 줄의 is_private 만 봐서, 비공개 반복 일정에서 한 회차만 고치면 그 회차의 제목·메모가 동료에게 그대로 열렸다
+  const [m] = e.recurring_event_id ? await sql<{ is_private: boolean; created_by: string }[]>`select is_private, created_by from events where id = ${e.recurring_event_id}` : [];
+  const mine = e.created_by === u.id;
+  // 원본이 비공개라 물려받은 회차는 원본을 만든 사람도 그대로 본다. 공개 묶음에서 남이 '그 회차만' 비공개로 한 줄은 예외가 아니다(그 줄을 만든 사람·캘린더 주인·참석자만) —
+  //   원본을 만든 사람이라는 이유로 남의 비공개 회차의 첨부·회의 메모까지 열리지 않게(검수 12/30)
+  //   그 회차가 '따로 비공개'(private_own — 원본이 공개일 때 그 회차만 비공개로 한 것)면, 나중에 원본이 비공개로 바뀌어도 예외가 아니다(원본을 만든 사람이 '전체 일정'으로 비공개를 켜서 여는 길을 막음 — 재검수 12/30)
+  const viaMaster = !!m?.is_private && m.created_by === u.id && !(e as any).private_own;
+  const own = cal.owner_user_id === u.id || mine || viaMaster;
   // 비공개는 주인·만든 사람·참석자가 아니면 내용 숨김
-  const masked = !!(e as any).is_private && !own && !attendee;
-  return { view: cp.view || mate || attendee || e.created_by === u.id, edit: cp.edit || e.created_by === u.id, attendee, calendar: cal, masked };
+  const masked = (!!(e as any).is_private || !!m?.is_private) && !own && !attendee;
+  // 대표 12/30(구멍 ②): 격리 팀 구성원에게 회사 캘린더는 없는 것 — 목록(listEvents)·캘린더 목록과 같게. 주소로 바로 열던 길을 닫는다. 참석자·만든 사람 길은 그대로
+  //   eventSight(아래)가 같은 규칙을 묶음으로 계산한다 — 한쪽을 고치면 함께 고칠 것
+  const shut = cal.type === 'company' && (cp.view || cp.edit) && (await teamScope(u, sql)).isolated;
+  // 대표 12/30 '내 일정 공개 범위': 주인이 '회사 전체'로 열어 둔 덕분에만 보이는 사람(회사 규칙으로는 안 보임)은 기본 내용까지만 — loadEvent 가 기본으로 막고, 한 건 열기(GET)만 따로 허용한다
+  const wide = mate && !attendee && !mine && !viaMaster && (await shareOnlyMates(u, sql)).includes(cal.owner_user_id!);
+  return { view: (cp.view && !shut) || mate || attendee || mine || viaMaster, edit: (cp.edit && !shut) || e.created_by === u.id, attendee, calendar: cal, masked, wide };
 }
 
-export async function loadEvent(u: SessionUser, id: string, sql: Sql = db(), opts: { allowMasked?: boolean } = {}) {
+/**
+ * 캘린더 밖 화면(영업 거래처의 '일정' 탭 등)이 일정 제목을 내보내기 전에 묻는 곳 — 한 건 열기(eventPerms)와 같은 기준을 여러 건에 한 번에(대표 12/30 구멍 ③).
+ * 'full' = 제목까지 · 'masked' = 남의 비공개(시간만) · 없음 = 볼 수 없는 일정. eventPerms 를 고치면 여기도 함께 고칠 것.
+ */
+export async function eventSight(u: SessionUser, ids: (string | null | undefined)[], sql: Sql = db()): Promise<Map<string, 'full' | 'masked'>> {
+  const out = new Map<string, 'full' | 'masked'>();
+  const list = [...new Set(ids.filter((x): x is string => !!x && zUuid.safeParse(x).success))];
+  if (!list.length) return out;
+  const rows = await sql<(EventRow & { is_private: boolean; m_private: boolean | null; m_by: string | null })[]>`
+    select e.*, m.is_private as m_private, m.created_by as m_by from events e left join events m on m.id = e.recurring_event_id
+    where e.id = any(${list}::uuid[]) and e.deleted_at is null`;
+  if (!rows.length) return out;
+  const att = new Set((await sql<{ event_id: string }[]>`select event_id from event_attendees where user_id = ${u.id} and event_id = any(${rows.map((e) => e.recurring_event_id ?? e.id)}::uuid[])`).map((r) => r.event_id));
+  const sc = await teamScope(u, sql);
+  let mates: string[] | null = null;
+  const cals = new Map<string, { view: boolean; owner: string | null }>();
+  for (const e of rows) {
+    let c = cals.get(e.calendar_id);
+    if (!c) {
+      const cal = await loadCalendar(sql, e.calendar_id);
+      let view = (await calendarPerms(u, cal)).view && !(cal.type === 'company' && sc.isolated);
+      if (!view && cal.type === 'personal' && cal.owner_user_id) view = (mates ??= await scheduleMatesStrict(u, sql, sc)).includes(cal.owner_user_id);
+      c = { view, owner: cal.owner_user_id }; cals.set(e.calendar_id, c);
+    }
+    const attendee = att.has(e.recurring_event_id ?? e.id);
+    const mine = e.created_by === u.id || (!!e.m_private && e.m_by === u.id && !(e as any).private_own); // 원본 만든 사람 예외는 원본이 비공개이고 그 회차가 '따로 비공개'가 아닐 때만(eventPerms 와 같게)
+    if (!(c.view || attendee || mine)) continue;
+    out.set(e.id, (e.is_private || !!e.m_private) && !(c.owner === u.id || mine) && !attendee ? 'masked' : 'full');
+  }
+  return out;
+}
+
+export async function loadEvent(u: SessionUser, id: string, sql: Sql = db(), opts: { allowMasked?: boolean; allowWide?: boolean } = {}) {
   if (!zUuid.safeParse(id).success) throw notFound('일정을 찾을 수 없습니다');
   const [e] = await sql<EventRow[]>`select * from events where id = ${id} and deleted_at is null`;
   if (!e) throw notFound('일정을 찾을 수 없습니다');
@@ -111,6 +156,8 @@ export async function loadEvent(u: SessionUser, id: string, sql: Sql = db(), opt
   if (!perms.view) throw notFound('일정을 찾을 수 없습니다');
   // 남의 비공개 일정: 상세 미리보기("바쁨")만 허용, 메모·연결 업무·첨부 등은 없는 것처럼
   if (perms.masked && !opts.allowMasked) throw notFound('일정을 찾을 수 없습니다');
+  // '회사 전체' 공개로만 보이는 일정: 기본 내용(한 건 열기)만 — 첨부·회의 메모·회의록·화상회의·연결 업무·고치기는 없는 것처럼(이 함수를 거치는 모든 곳이 기본으로 막힘)
+  if (perms.wide && !opts.allowWide) throw notFound('일정을 찾을 수 없습니다');
   return { event: e, perms };
 }
 
@@ -120,7 +167,7 @@ export async function listEvents(u: SessionUser, from: Date, to: Date, calendarI
   const units = await accessibleUnitIds(u, sql);
   const calFilter = calendarIds?.length ? sql`and c.id = any(${calendarIds}::uuid[])` : sql``;
   const sc = await teamScope(u, sql);
-  const mates = await scheduleMates(u, sql, sc); // 격리 팀: 같은 팀 사람 일정만(본사 동료 일정 없음)
+  const { all: mates, shareOnly } = await scheduleMatesSplit(u, sql, sc); // 격리 팀: 같은 팀 사람 일정만(본사 동료 일정 없음)
   const rows = await sql<(EventRow & { ev_color: string | null; cal_name: string; color: string; cal_type: string; owner_id: string; owner_name: string | null; is_private: boolean; assigned_by_name: string | null; cal_team_id: string | null; cal_unit_id: string | null })[]>`
     select e.*, e.color as ev_color, c.name as cal_name, c.color, c.type as cal_type, coalesce(c.owner_user_id, e.created_by) as owner_id, ow.name as owner_name,
       c.team_id as cal_team_id, c.org_unit_id as cal_unit_id,
@@ -187,21 +234,24 @@ export async function listEvents(u: SessionUser, from: Date, to: Date, calendarI
     const lt = lts.find((x) => x.assignee_id === u.id) ?? lts[0];
     // 비공개 일정: 주인·만든 사람·참석자가 아니면 제목·장소·설명·참석자 없이 "바쁨"
     const masked = e.is_private && e.owner_id !== u.id && e.created_by !== u.id && !att.some((a) => a.user_id === u.id);
+    // 대표 12/30 '내 일정 공개 범위': '회사 전체'로 열어 둔 덕분에만 보이는 일정은 제목·시간·장소·설명·참석자까지만(회의 주소·연결 업무 없음) — 한 건 열기(eventPerms.wide)와 같은 기준
+    const limited = !masked && e.cal_type === 'personal' && shareOnly.has(e.owner_id) && e.created_by !== u.id && !att.some((a) => a.user_id === u.id);
     if (masked) { e.title = '바쁨'; e.location = ''; e.description = ''; e.meeting_url = null; }
     else if (blockHidden) { e.title = '업무 시간'; e.location = ''; e.description = ''; }
+    if (limited) e.meeting_url = null;
     // 모두의 일정(forAll): 종류는 회차마다 다를 수 있어(반복 일정의 '이번 일정만' 고침) 종류를 받아 계산
     const forAllOf = (kind: string) => !masked && att.length === 0 && !(ABSENCE_KINDS as readonly string[]).includes(kind) && sharedMine(e);
     const base = {
       calendarId: e.calendar_id, calendarName: masked ? '' : e.cal_name, color: e.color, eventColor: masked ? null : e.ev_color ?? null, calendarType: e.cal_type,
-      kind: e.kind, taskId: masked || blockHidden ? null : e.task_id, attendees: masked ? [] : att, createdBy: e.created_by,
-      ownerId: e.owner_id, ownerName: e.owner_name, isPrivate: e.is_private, masked,
+      kind: e.kind, taskId: masked || blockHidden || limited ? null : e.task_id, attendees: masked ? [] : att, createdBy: e.created_by,
+      ownerId: e.owner_id, ownerName: e.owner_name, isPrivate: e.is_private, masked, limited,
       forAll: forAllOf(e.kind),
       assignedBy: !masked && e.assigned_by_name ? { id: e.created_by, name: e.assigned_by_name } : null, // 386차: 남이 배정한 일정(만든 사람 ≠ 캘린더 주인)
-      linkedTask: lt && !masked ? { id: lt.id, status: e.rrule ? null : lt.status } : null,
-      linkedTaskIds: masked ? [] : lts.map((x) => x.id),
-      blockTask: bt && !masked && !blockHidden ? { id: bt.id, status: bt.status } : null,
+      linkedTask: lt && !masked && !limited ? { id: lt.id, status: e.rrule ? null : lt.status } : null,
+      linkedTaskIds: masked || limited ? [] : lts.map((x) => x.id),
+      blockTask: bt && !masked && !blockHidden && !limited ? { id: bt.id, status: bt.status } : null,
       // #1141: 연결된 업무가 모두 완료 → 캘린더·홈에서 숨김('완료 보기'에서만 취소선)
-      tasksDone: !masked && !e.rrule && ((hl) => hl.length > 0 && hl.every((x) => x.status === 'done'))(doneLinks.filter((x) => x.event_id === e.id)),
+      tasksDone: !masked && !limited && !e.rrule && ((hl) => hl.length > 0 && hl.every((x) => x.status === 'done'))(doneLinks.filter((x) => x.event_id === e.id)),
     };
     if (!e.rrule) {
       out.push({ ...base, id: e.id, seriesId: null, title: e.title, location: e.location, meetingUrl: e.meeting_url ?? null, description: e.description,
@@ -221,9 +271,20 @@ export async function listEvents(u: SessionUser, from: Date, to: Date, calendarI
     }
     for (const x of exs) {
       if (x.cancelled || x.start_at >= to || x.end_at <= from) continue;
-      out.push({ ...base, id: x.id, seriesId: e.id, title: base.masked ? '바쁨' : x.title, location: base.masked ? '' : x.location, meetingUrl: base.masked ? null : x.meeting_url ?? null, description: base.masked ? '' : x.description,
+      // 대표 12/30(구멍 ①): 원본은 공개인데 이 회차만 비공개로 한 경우도 가린다 — 한 건 열기(eventPerms)와 같은 기준(주인·원본이나 회차를 만든 사람·참석자 말고는 '바쁨')
+      //   원본을 만든 사람 예외는 원본이 비공개일 때만(그때는 base.masked 가 이미 거짓) — 공개 묶음에서 남이 이 회차만 비공개로 한 것은 원본을 만든 사람에게도 '바쁨'
+      //   '캘린더 주인'은 개인 캘린더일 때만 — 회사·부서·팀 캘린더의 owner_id 는 만든 사람으로 채운 값이라 주인으로 치지 않음
+      //   '따로 비공개'(private_own)인 회차는 원본이 나중에 비공개로 바뀌어도 원본을 만든 사람에게 '바쁨'(재검수 12/30)
+      const viaM = e.is_private && e.created_by === u.id && !(x as any).private_own;
+      const xAtt = att.some((a) => a.user_id === u.id);
+      const xm = base.masked || (!!(x as any).is_private && !(e.cal_type === 'personal' && e.owner_id === u.id) && x.created_by !== u.id && !viaM && !xAtt);
+      // 기본 내용만(limited)도 회차 줄 기준으로 다시 — 한 건 열기(eventPerms.wide: 그 회차를 만든 사람 기준)와 같게. 원본을 내가 만들었어도 주인이 고친 회차는 기본 내용만
+      const xl = !xm && e.cal_type === 'personal' && shareOnly.has(e.owner_id) && x.created_by !== u.id && !viaM && !xAtt;
+      const hide = xm && !base.masked ? { calendarName: '', taskId: null, attendees: [], assignedBy: null, linkedTask: null, linkedTaskIds: [], blockTask: null, tasksDone: false }
+        : xl ? { taskId: null, linkedTask: null, linkedTaskIds: [], blockTask: null, tasksDone: false } : {};
+      out.push({ ...base, ...hide, masked: xm, limited: xl, isPrivate: e.is_private || !!(x as any).is_private, id: x.id, seriesId: e.id, title: xm ? '바쁨' : blockHidden ? '업무 시간' : x.title, location: xm || blockHidden ? '' : x.location, meetingUrl: xm || xl ? null : x.meeting_url ?? null, description: xm || blockHidden ? '' : x.description, // 볼 수 없는 업무의 시간 블록은 회차 줄도 '업무 시간'(3차 검수)
         start: x.start_at, end: x.end_at, allDay: x.all_day, recurring: true, exception: true, rrule: e.rrule,
-        version: x.version, originalStart: x.original_start, kind: x.kind, forAll: forAllOf(x.kind), eventColor: base.masked ? null : (x as any).color ?? base.eventColor });
+        version: x.version, originalStart: x.original_start, kind: x.kind, forAll: !xm && forAllOf(x.kind), eventColor: xm ? null : (x as any).color ?? base.eventColor });
     }
   }
   out.sort((a, b) => +new Date(a.start) - +new Date(b.start));
@@ -370,6 +431,19 @@ export async function updateEvent(u: SessionUser, id: string, i: Partial<EventIn
     const master = e.recurring_event_id
       ? (await tx<EventRow[]>`select * from events where id = ${e.recurring_event_id}`)[0]
       : e;
+    // 재검수 12/30: 회차(예외 줄) 주소로 '전체 일정'·'이후 일정'을 고치면 원본이 바뀐다 — 원본을 볼 수 없거나(내게 '바쁨'·기본 내용만) 고칠 수 없으면 막음.
+    //   예전에는 주소로 받은 줄만 확인해서, 회차 하나를 고친 적 있는 사람이 원본이 비공개로 바뀐 뒤에도 그 회차 주소로 원본의 비공개를 끄거나 묶음을 통째로 바꿀 수 있었다
+    if (e.recurring_event_id && scope.scope !== 'this' && master.rrule) {
+      const mp = await eventPerms(u, master, tx as unknown as Sql);
+      if (!mp.view || mp.masked || mp.wide) throw notFound('일정을 찾을 수 없습니다');
+      if (!mp.edit) throw forbidden('이 일정을 수정할 권한이 없습니다');
+    }
+    // 3차 검수 12/30: 회차 주소 + '이번 일정만'이어도 참석자·알림 분·알람은 원본(묶음)에 저장된다 — 원본을 볼 수 없거나 고칠 수 없는 사람이 보낸 값은 버리고 회차 줄만 저장한다.
+    //   (화면이 회차를 저장할 때도 이 값들을 늘 함께 보내므로 거절이 아니라 무시) 예전에는 자기가 고친 회차 주소로 자기를 원본 참석자로 넣어 비공개 묶음 전체를 열 수 있었다
+    if (e.recurring_event_id && scope.scope === 'this' && (i.attendeeIds || i.reminderMinutes !== undefined || i.alarm !== undefined)) {
+      const mp = await eventPerms(u, master, tx as unknown as Sql);
+      if (!mp.view || mp.masked || mp.wide || !mp.edit) i = { ...i, attendeeIds: undefined, reminderMinutes: undefined, alarm: undefined };
+    }
     const isSeries = !!master.rrule;
     let target: string = id;
     let result: Record<string, unknown> = {};
@@ -388,6 +462,9 @@ export async function updateEvent(u: SessionUser, id: string, i: Partial<EventIn
       let times: { s: Date; e: Date } | undefined;
       if (i.start && i.end) times = validateTimes({ start: i.start, end: i.end });
       const set = applyFields(e, times);
+      // 회차를 직접 열어 비공개를 켜면 '따로 비공개'(원본이 공개일 때만 — 원본이 비공개면 물려받은 것), 끄면 표시도 지움
+      //   이미 '따로 비공개'인 회차는 켠 채 다시 저장해도 표시를 그대로 둔다 — 화면은 저장할 때마다 비공개 값을 함께 보내므로, 원본이 그 사이 비공개로 바뀐 뒤 제목만 고쳐도 표시가 지워져 보호가 풀렸다(3차 검수 12/30)
+      if (e.recurring_event_id && i.isPrivate !== undefined) set.private_own = i.isPrivate ? (!!(e as any).private_own || !(master as any).is_private) : false;
       if (!isSeries && i.rrule !== undefined) set.rrule = normalizeRule(i.rrule);
       if (Object.keys(set).length) {
         set.updated_at = new Date();
@@ -405,14 +482,20 @@ export async function updateEvent(u: SessionUser, id: string, i: Partial<EventIn
       const occ = new Date(scope.occurrenceStart);
       const dur = master.end_at.getTime() - master.start_at.getTime();
       const times = i.start && i.end ? validateTimes({ start: i.start, end: i.end }) : { s: occ, e: new Date(occ.getTime() + dur) };
+      // 검수 12/30: 이 회차를 이미 남이 비공개로 고쳐 둔 경우(내게는 '바쁨') 원본 주소로 덮어쓰지 못한다 — 내용 덮어쓰기와 비공개 풀기를 함께 막음
+      const [had] = await tx<EventRow[]>`select * from events where recurring_event_id = ${master.id} and original_start = ${occ} and deleted_at is null`;
+      if (had && (await eventPerms(u, had, tx as unknown as Sql)).masked) throw notFound('일정을 찾을 수 없습니다');
       const [x] = await tx<{ id: string }[]>`
         insert into events (calendar_id, title, description, location, meeting_url, kind, all_day, start_at, end_at,
-          recurring_event_id, original_start, task_id, created_by, color)
+          recurring_event_id, original_start, task_id, created_by, color, is_private, private_own)
         values (${i.calendarId ?? master.calendar_id}, ${i.title ?? master.title}, ${i.description ?? master.description},
           ${i.location ?? master.location}, ${i.meetingUrl !== undefined ? (i.meetingUrl || null) : (master as any).meeting_url ?? null}, ${i.kind ?? master.kind}, ${i.allDay ?? master.all_day}, ${times.s}, ${times.e},
-          ${master.id}, ${occ}, ${master.task_id}, ${u.id}, ${i.color !== undefined ? i.color : (master as any).color ?? null})
+          ${master.id}, ${occ}, ${master.task_id}, ${u.id}, ${i.color !== undefined ? i.color : (master as any).color ?? null}, ${i.isPrivate ?? !!(master as any).is_private},
+          ${i.isPrivate === true && !(master as any).is_private}) -- 따로 비공개: 원본이 공개인데 이 회차만 비공개로
         on conflict (recurring_event_id, original_start) where recurring_event_id is not null and deleted_at is null
         do update set title = excluded.title, color = excluded.color, description = excluded.description, location = excluded.location, meeting_url = excluded.meeting_url,
+          is_private = events.is_private or excluded.is_private, -- 대표 12/30(구멍 ①): 회차가 원본의 비공개를 물려받음 · 이미 있는 회차는 이 길로 비공개를 내리지 않음(끄기는 그 회차를 직접 열어서)
+          private_own = events.private_own or excluded.private_own,
           kind = excluded.kind, all_day = excluded.all_day, start_at = excluded.start_at, end_at = excluded.end_at,
           version = events.version + 1, updated_at = now()
         returning id`;
@@ -424,16 +507,38 @@ export async function updateEvent(u: SessionUser, id: string, i: Partial<EventIn
       const times = i.start && i.end ? validateTimes({ start: i.start, end: i.end }) : { s: occ, e: new Date(occ.getTime() + dur) };
       const newRule = i.rrule !== undefined ? normalizeRule(i.rrule) : ruleRemainingFrom(master.rrule!, master.start_at, occ);
       const cutRule = ruleUntilBefore(master.rrule!, occ);
+      // 재검수 12/30: 새 묶음의 만든 사람은 원본 그대로라, 공개 묶음을 나누면서 비공개로 바꾸면 나눈 사람에게도 바로 '바쁨'이 되어 다시 고칠 수 없다 → 저장 뒤에도 볼 수 있는 사람(만든 사람·개인 캘린더 주인·참석자)만
+      // 3차 검수 12/30: 나누면서 캘린더도 옮기면(내 개인 캘린더 등) 옮겨 갈 회차의 '캘린더 주인'이 바뀐다 → '전체 일정'과 같게, 내게 '바쁨'인 남의 비공개 회차가 그 구간에 있으면 옮기지 않음.
+      //   캘린더를 옮기는 나누기에서는 나눈 사람이 새 묶음을 만든 사람(예전 그대로) — 원본을 만든 사람이 남의 개인 캘린더로 간 묶음을 계속 보고 고치지 않게
+      const moved = !!i.calendarId && i.calendarId !== master.calendar_id;
+      if (moved) {
+        const priv = await tx<EventRow[]>`select * from events where recurring_event_id = ${master.id} and original_start >= ${occ} and is_private and deleted_at is null`;
+        for (const x of priv) if ((await eventPerms(u, x, tx as unknown as Sql)).masked) throw badRequest('다른 사람이 비공개로 해 둔 회차가 있어 캘린더를 옮길 수 없습니다');
+      }
+      const maker = moved ? u.id : master.created_by;
+      if (i.isPrivate === true && !(master as any).is_private
+        && (await eventPerms(u, { ...master, is_private: true, calendar_id: i.calendarId ?? master.calendar_id, created_by: maker } as EventRow, tx as unknown as Sql)).masked)
+        throw badRequest('비공개로 바꾸는 것은 이 일정을 만든 사람·일정 주인·참석자만 할 수 있습니다');
       await tx`update events set rrule = ${cutRule}, version = version + 1, updated_at = now() where id = ${master.id}`;
+      // 검수 12/30: 워크인 화상회의는 원본 일정에 묶여 있어(meetings.event_id) 그 주소를 새 묶음에 옮기면 끈 뒤에도 주소가 남는다 → 바깥 주소(줌 등)만 넘김
+      const nextUrl = i.meetingUrl !== undefined ? (i.meetingUrl || null) : (master as any).meeting_url ?? null;
+      //   워크인 회의 주소인지는 그 일정의 회의 코드로 확인(주소 = …/meet/코드) — 워크인 회의를 켰다 끈 뒤 적어 둔 바깥 주소는 넘김
+      const ownMeet = nextUrl && nextUrl === ((master as any).meeting_url ?? null) && (await tx`select 1 from meetings where event_id = ${master.id} and ${nextUrl}::text like '%/meet/' || code limit 1`).length > 0;
       const [n] = await tx<{ id: string }[]>`
-        insert into events (calendar_id, title, description, location, kind, all_day, start_at, end_at, rrule, task_id, created_by, reminder_minutes, alarm)
+        insert into events (calendar_id, title, description, location, kind, all_day, start_at, end_at, rrule, task_id, created_by, reminder_minutes, alarm,
+          is_private, meeting_url, color, lead_id)
         values (${i.calendarId ?? master.calendar_id}, ${i.title ?? master.title}, ${i.description ?? master.description},
           ${i.location ?? master.location}, ${i.kind ?? master.kind}, ${i.allDay ?? master.all_day}, ${times.s}, ${times.e},
-          ${newRule}, ${master.task_id}, ${u.id}, ${(master as any).reminder_minutes ?? null}, ${(master as any).alarm ?? null})
+          ${newRule}, ${master.task_id}, ${maker}, ${(master as any).reminder_minutes ?? null}, ${(master as any).alarm ?? null}, -- 만든 사람은 원본 그대로(검수 12/30: 나눈 사람이 '만든 사람'이 되면 남의 비공개 회차가 열림) · 캘린더를 옮기는 나누기만 나눈 사람
+          ${i.isPrivate ?? !!(master as any).is_private}, -- 대표 12/30(구멍 ①): 나뉜 새 묶음이 비공개를 물려받음(예전에는 공개로 만들어져 제목이 동료·검색에 나옴)
+          ${ownMeet ? null : nextUrl}, ${i.color !== undefined ? i.color : (master as any).color ?? null}, ${(master as any).lead_id ?? null})
         returning id`;
       await tx`insert into event_attendees (event_id, user_id, response) select ${n.id}, user_id, response from event_attendees where event_id = ${master.id}`;
       // 분할 지점 이후 예외 행은 새 시리즈로 이동
       await tx`update events set recurring_event_id = ${n.id} where recurring_event_id = ${master.id} and original_start >= ${occ}`;
+      if (moved) await tx`update events set calendar_id = ${i.calendarId!} where recurring_event_id = ${n.id} and deleted_at is null`; // 옮겨 온 회차도 새 캘린더로 — 목록(원본 캘린더 기준)과 한 건 열기(회차 줄 기준)가 갈리지 않게
+      // 재검수 12/30: 나누면서 비공개를 켜거나 끄면 옮겨 온 회차에도 함께('전체 일정'과 같게) — '따로 비공개'로 해 둔 회차는 그대로
+      if (i.isPrivate !== undefined && i.isPrivate !== !!(master as any).is_private) await tx`update events set is_private = ${i.isPrivate} where recurring_event_id = ${n.id} and not private_own and deleted_at is null`;
       if (!hasOccurrenceFrom(cutRule, master.start_at, master.start_at)) {
         await tx`update events set deleted_at = now() where id = ${master.id}`;
       }
@@ -450,6 +555,11 @@ export async function updateEvent(u: SessionUser, id: string, i: Partial<EventIn
         const ns = new Date(master.start_at.getTime() + shift);
         times = { s: ns, e: new Date(ns.getTime() + dur) };
       }
+      // 재검수 12/30: 묶음을 다른 캘린더(내 개인 캘린더 등)로 옮기면 '캘린더 주인'이 바뀌어 남이 비공개로 해 둔 회차가 열린다 → 내게 '바쁨'인 회차가 하나라도 있으면 옮기지 않음
+      if (i.calendarId && i.calendarId !== master.calendar_id) {
+        const priv = await tx<EventRow[]>`select * from events where recurring_event_id = ${master.id} and is_private and deleted_at is null`;
+        for (const x of priv) if ((await eventPerms(u, x, tx as unknown as Sql)).masked) throw badRequest('다른 사람이 비공개로 해 둔 회차가 있어 캘린더를 옮길 수 없습니다');
+      }
       const set = applyFields(master, times);
       if (i.rrule !== undefined) {
         set.rrule = normalizeRule(i.rrule);
@@ -462,6 +572,10 @@ export async function updateEvent(u: SessionUser, id: string, i: Partial<EventIn
       }
       set.updated_at = new Date();
       await tx`update events set ${tx(set as never, ...(Object.keys(set) as never[]))}, version = version + 1 where id = ${master.id}`;
+      // 대표 12/30(구멍 ①): '전체 일정'으로 비공개를 켜거나 끄면 따로 고쳐 둔 회차(예외 줄)에도 함께 — 값이 실제로 바뀔 때만
+      //   (화면은 저장할 때마다 원본의 비공개 값을 함께 보내므로, 그냥 전파하면 공개 묶음에서 '이 회차만 비공개'로 해 둔 것이 제목만 고쳐도 풀림 — 검수 12/30)
+      //   '따로 비공개'(private_own)로 해 둔 회차는 건드리지 않음 — 원본을 켰다 꺼도 남이 그 회차만 비공개로 해 둔 것이 풀리지 않게(재검수 12/30)
+      if (i.isPrivate !== undefined && i.isPrivate !== !!(master as any).is_private) await tx`update events set is_private = ${i.isPrivate} where recurring_event_id = ${master.id} and not private_own and deleted_at is null`;
       target = master.id;
       // V5 연결(반복) 업무: 시간 이동·반복 규칙을 함께
       if (times && times.s.getTime() !== master.start_at.getTime()) {
@@ -476,6 +590,12 @@ export async function updateEvent(u: SessionUser, id: string, i: Partial<EventIn
     if (i.attendeeIds) {
       const seriesTarget = (await tx<{ id: string; recurring_event_id: string | null }[]>`select id, recurring_event_id from events where id = ${target}`)[0];
       const attTarget = seriesTarget.recurring_event_id ?? seriesTarget.id;
+      // 3차 검수 12/30: 참석자는 묶음 단위라, 참석자가 되면 남이 '그 회차만' 비공개로 해 둔 내용까지 열린다 → 요청한 사람에게 '바쁨'인 회차가 있는 묶음에는 참석자를 새로 넣지 못함(빼기·그대로 저장은 됨)
+      const curAtt = (await tx<{ user_id: string }[]>`select user_id from event_attendees where event_id = ${attTarget}`).map((r) => r.user_id);
+      if (i.attendeeIds.some((x) => !curAtt.includes(x))) {
+        const priv = await tx<EventRow[]>`select * from events where recurring_event_id = ${attTarget} and is_private and deleted_at is null`;
+        for (const x of priv) if ((await eventPerms(u, x, tx as unknown as Sql)).masked) throw badRequest('다른 사람이 비공개로 해 둔 회차가 있어 참석자를 추가할 수 없습니다');
+      }
       const { added } = await setAttendees(tx, attTarget, i.attendeeIds);
       if (added.length) {
         await notify(tx, { userIds: added, type: 'event_changed', title: `일정 초대: ${i.title ?? master.title}`,
@@ -493,7 +613,7 @@ export async function updateEvent(u: SessionUser, id: string, i: Partial<EventIn
     }
     if (reassigned) { // 386차: 새 주인은 참석자 줄에서 빼고(주인이 됨), 반복 예외 회차도 같은 캘린더로 · 받는 사람에게 '일정 배정' 알림
       await tx`delete from event_attendees where event_id = ${master.id} and user_id = ${reassigned.id}`;
-      await tx`update events set calendar_id = ${i.calendarId!} where recurring_event_id = ${master.id}`;
+      await tx`update events set calendar_id = ${i.calendarId!} where recurring_event_id = ${master.id} and deleted_at is null`; // 지워진 회차는 옮기지 않음(3차 검수: 지운 남의 비공개 회차가 내 캘린더 소속으로 되살아나는 길)
       if (reassigned.id !== u.id) await notify(tx, { userIds: [reassigned.id], type: 'event_changed', title: `일정 배정: ${i.title ?? master.title}`,
         body: `${u.name}님이 일정을 배정했습니다 · ${kWhen(master.start_at, master.all_day)}`, link: `/calendar?event=${target}`, entityType: 'event', entityId: target,
         actorId: u.id, dedupeKey: `evasg:${master.id}:${reassigned.id}` });
@@ -517,11 +637,22 @@ export async function deleteEvent(u: SessionUser, id: string, scope: z.infer<typ
     const { event: e, perms } = await loadEvent(u, id, tx);
     if (!perms.edit) throw forbidden('이 일정을 삭제할 권한이 없습니다');
     const master = e.recurring_event_id ? (await tx<EventRow[]>`select * from events where id = ${e.recurring_event_id}`)[0] : e;
+    // 재검수 12/30: 회차(예외 줄) 주소로 원본까지 지우는 범위면 원본 권한도 확인(고치기와 같게)
+    if (e.recurring_event_id && (scope.scope !== 'this' || !master.rrule)) {
+      const mp = await eventPerms(u, master, tx as unknown as Sql);
+      if (!mp.view || mp.masked || mp.wide) throw notFound('일정을 찾을 수 없습니다');
+      if (!mp.edit) throw forbidden('이 일정을 삭제할 권한이 없습니다');
+    }
     if (!master.rrule || scope.scope === 'all') {
       await tx`update events set deleted_at = now(), version = version + 1 where (id = ${master.id} or recurring_event_id = ${master.id}) and deleted_at is null`; // 241차: 앞서 지운 회차는 그때 시각 그대로(되살릴 때 같이 안 살아나게)
     } else if (scope.scope === 'this') {
       const occ = e.recurring_event_id ? e.original_start! : scope.occurrenceStart ? new Date(scope.occurrenceStart) : null;
       if (!occ) throw badRequest('삭제할 회차(occurrenceStart)가 필요합니다');
+      // 재검수 12/30: 남이 비공개로 고쳐 둔 회차(내게 '바쁨')는 원본 주소로 지우지 못함 — 고치기(404)와 같게
+      if (!e.recurring_event_id) {
+        const [had] = await tx<EventRow[]>`select * from events where recurring_event_id = ${master.id} and original_start = ${occ} and deleted_at is null`;
+        if (had && (await eventPerms(u, had, tx as unknown as Sql)).masked) throw notFound('일정을 찾을 수 없습니다');
+      }
       await tx`update events set exdates = array_append(exdates, ${occ}::timestamptz), version = version + 1, updated_at = now() where id = ${master.id}`;
       await tx`update events set deleted_at = now() where recurring_event_id = ${master.id} and original_start = ${occ}`;
     } else {
@@ -565,9 +696,10 @@ export async function listDeletedEvents(u: SessionUser, days = 30) {
   const att = new Set(rows.length ? (await sql<{ event_id: string }[]>`select event_id from event_attendees where user_id = ${u.id} and event_id = any(${rows.map((e) => e.id)}::uuid[])`).map((r) => r.event_id) : []);
   const cals = new Map<string, { edit: boolean; owner: string | null }>();
   const items = [];
+  const shutCo = rows.some((e) => e.cal_type === 'company') && (await teamScope(u, sql)).isolated; // 대표 12/30(구멍 ②): 격리 팀에게 회사 캘린더는 없는 것(한 건 열기와 같게)
   for (const e of rows) {
     let c = cals.get(e.calendar_id);
-    if (!c) { const cal = await loadCalendar(sql, e.calendar_id); c = { edit: (await calendarPerms(u, cal)).edit, owner: cal.owner_user_id }; cals.set(e.calendar_id, c); }
+    if (!c) { const cal = await loadCalendar(sql, e.calendar_id); c = { edit: (await calendarPerms(u, cal)).edit && !(cal.type === 'company' && shutCo), owner: cal.owner_user_id }; cals.set(e.calendar_id, c); }
     if (!c.edit && e.created_by !== u.id) continue;
     const masked = !!(e as any).is_private && c.owner !== u.id && e.created_by !== u.id && !att.has(e.id);
     const calendar = e.cal_type === 'personal' ? (c.owner === u.id ? '내 일정' : `${e.cal_owner_name ?? '다른 사람'} 일정`) : e.cal_name;
@@ -586,7 +718,8 @@ export async function restoreEvent(u: SessionUser, id: string) {
     // 같이 지워진 회차 변경 줄만(그 전에 '이번 일정만' 지운 회차 = 제외 날짜에 든 줄은 그대로 둠)
     await tx`update events x set deleted_at = null, version = x.version + 1, updated_at = now()
       where (x.id = ${e.id} or (x.recurring_event_id = ${e.id} and not coalesce((select x.original_start = any(m.exdates) from events m where m.id = ${e.id}), false)))
-        and x.deleted_at >= ${e.deleted_at}::timestamptz - interval '5 seconds'`;
+        and x.deleted_at >= ${e.deleted_at}::timestamptz - interval '5 seconds'
+        and (x.id = ${e.id} or not x.private_own or x.created_by = ${u.id})`; // 남이 '그 회차만' 비공개로 해 둔 줄은 함께 되살리지 않음(3차 검수 12/30)
     // 지울 때 '일정 취소' 알림을 받은 참석자에게 다시 잡혔다고 알림
     const attendeeIds = (await tx<{ user_id: string }[]>`select user_id from event_attendees where event_id = ${e.id}`).map((r) => r.user_id);
     await notify(tx, { userIds: attendeeIds, type: 'event_changed', title: `일정 다시 잡힘: ${e.title}`, body: `${u.name}님이 지운 일정을 되살렸습니다`,
@@ -622,18 +755,38 @@ function normReminders(v: number[] | null | undefined): number[] | null {
  * → 회사 설정 '직원은 자기 부서·팀만'이 켜져 있고 보는 사람이 본사 사람이 아니면(ownOnlySql — 업무와 같은 기준) 자기 부서·팀(하위 팀 포함) 사람으로 좁힌다.
  *   본사 사람·대표·관리자가 아래 직원 일정을 보는 것, 설정이 꺼진 회사, 부서·팀을 하나도 만들지 않은 회사(새로 가입한 회사는 설정이 켜진 채 팀 없이 시작 — 직원끼리 일정 공유가
  *   끊기지 않게)는 그대로. 넓어지는 경우는 없다(예전 목록에서 빼기만 함).
+ *   대표 12/30: 여기에 '본인이 회사 전체로 열어 둔 사람'(설정 › 내 일정 공개 범위, user_settings.schedule_share)을 더한다 — 넓어지는 것은 본인이 켠 자기 일정뿐.
  *   알아 둘 것: '본사 사람' 기준은 업무(ownOnlySql)와 같아, 조직(지점)을 하나 더 만들면 본사 조직 소속 직원은 본사 사람으로 쳐져 이 좁힘이 풀린다(업무도 함께).
  */
-export async function hqColleagues(u: SessionUser, sql: Sql): Promise<string[]> {
+export async function hqColleagues(u: SessionUser, sql: Sql, o: { noShare?: boolean } = {}): Promise<string[]> {
+  const rows = await colleagueRows(u, sql);
+  return (o.noShare ? rows.filter((r) => r.by_rule) : rows).map((r) => r.id);
+}
+/** hqColleagues 의 한 줄씩: by_rule = 회사 규칙(본사 사람끼리 · 자기 부서·팀)으로 보이는 사람, 아니면 본인이 '회사 전체'로 열어 둔 덕분에만 보이는 사람 */
+async function colleagueRows(u: SessionUser, sql: Sql): Promise<{ id: string; by_rule: boolean }[]> {
   if (u.isDemo) return [];
-  const rows = await sql<{ id: string }[]>`
+  const rule = sql`(me.ok
+        and (u.role in ('owner','admin') or exists (select 1 from memberships m where m.user_id = u.id and m.org_unit_id in (select id from hq)))
+        and (not (${ownOnlySql(sql, u)} and exists (select 1 from teams ut where ut.tenant = ${tenantOf(u)} and not ut.archived))
+          or exists (select 1 from team_members stm where stm.user_id = u.id and stm.team_id in (${myTeamsSql(sql, u)}))))`;
+  return sql<{ id: string; by_rule: boolean }[]>`
     with hq as (select id from org_units where type = 'hq' and tenant = ${tenantOf(u)}),
     me as (select (${u.role} in ('owner','admin')) or exists (select 1 from memberships m where m.user_id = ${u.id} and m.org_unit_id in (select id from hq)) as ok)
-    select u.id from users u, me where me.ok and u.status = 'active' and u.tenant = ${tenantOf(u)} and u.id <> ${u.id}
-      and (u.role in ('owner','admin') or exists (select 1 from memberships m where m.user_id = u.id and m.org_unit_id in (select id from hq)))
-      and (not (${ownOnlySql(sql, u)} and exists (select 1 from teams ut where ut.tenant = ${tenantOf(u)} and not ut.archived))
-        or exists (select 1 from team_members stm where stm.user_id = u.id and stm.team_id in (${myTeamsSql(sql, u)})))`;
-  return rows.map((r) => r.id);
+    select u.id, ${rule} as by_rule from users u, me where u.status = 'active' and u.tenant = ${tenantOf(u)} and u.id <> ${u.id}
+      and (${rule}
+        -- 대표 12/30 '내 일정 공개 범위': 본인이 설정에서 '회사 전체'로 열어 둔 사람의 일정은 같은 회사 사람 누구나(비공개 일정은 '바쁨'). 격리 팀은 아래 scheduleMates 가 이 목록을 쓰지 않아 그대로 막힘
+        or exists (select 1 from user_settings ss where ss.user_id = u.id and ss.schedule_share = 'company'))`;
+}
+/** 본인이 '회사 전체'로 열어 둔 덕분에만 일정이 보이는 사람들(회사 규칙으로는 안 보임) — 이 사람들의 일정은 기본 내용까지만(eventPerms.wide · 목록의 limited). 격리 팀 구성원에게는 없음 */
+export async function shareOnlyMates(u: SessionUser, sql: Sql, sc?: TeamScope): Promise<string[]> {
+  sc ??= await teamScope(u, sql);
+  return sc.isolated ? [] : (await colleagueRows(u, sql)).filter((r) => !r.by_rule).map((r) => r.id);
+}
+/** 일정 목록용 — scheduleMates 와 같은 사람들 + 그중 공개 설정으로만 보이는 사람(한 번의 조회로) */
+async function scheduleMatesSplit(u: SessionUser, sql: Sql, sc: TeamScope): Promise<{ all: string[]; shareOnly: Set<string> }> {
+  if (sc.isolated) return { all: sc.mates, shareOnly: new Set() };
+  const rows = await colleagueRows(u, sql);
+  return { all: rows.map((r) => r.id), shareOnly: new Set(rows.filter((r) => !r.by_rule).map((r) => r.id)) };
 }
 /**
  * 내 것 말고 개인 일정이 보이는 사람들 — 일정 목록·일정 한 건 열기·캘린더 화면의 사람 칩·달성 통계가 모두 이 한 곳을 쓴다.
@@ -648,9 +801,10 @@ export async function scheduleMates(u: SessionUser, sql: Sql, sc?: TeamScope): P
  * 예전에는 격리 팀도 hqColleagues 로만 판단했다. 목록 기준(같은 격리 팀 사람)을 그대로 쓰면 조직이 여러 개인 회사에서 본사 조직 밖 팀 동료의 일정 상세가
  * 새로 열리므로 두 기준이 겹치는 사람만 남긴다 — 누구에게도 전보다 더 열리지 않는다.
  */
-export async function scheduleMatesStrict(u: SessionUser, sql: Sql, sc?: TeamScope): Promise<string[]> {
+export async function scheduleMatesStrict(u: SessionUser, sql: Sql, sc?: TeamScope, o: { noShare?: boolean } = {}): Promise<string[]> {
   sc ??= await teamScope(u, sql);
-  const hq = await hqColleagues(u, sql);
+  // 격리 팀 구성원에게는 '회사 전체' 공개 설정을 쓰지 않는다(재검수 12/30) — 같은 격리 팀 동료가 공개를 켜면 회의 메모·첨부까지 열리던 길. 목록(scheduleMatesSplit)도 격리 팀은 설정을 쓰지 않음
+  const hq = await hqColleagues(u, sql, sc.isolated ? { noShare: true } : o);
   if (!sc.isolated) return hq;
   const mates = new Set(sc.mates);
   return hq.filter((id) => mates.has(id));

@@ -52,7 +52,7 @@ function ShareModeDialog({ info, onClose, onSaved }: { info: Info; onClose: () =
         {opt('own', '자기 부서·팀만', '직원은 자기 부서·팀 업무와 자기가 맡거나 요청한 업무만 봅니다. 팀을 정하지 않은 본사 업무는 본사 구성원만, 본사·위 부서는 아래 부서 업무를 봅니다. 부서·팀을 만든 회사는 개인 일정도 같은 기준으로 봅니다.')}
         {opt('team', '부서·팀별', '부서·팀 업무는 그 부서·팀이 보고, 팀을 정하지 않은 업무는 같은 조직(본사·지점) 사람이 함께 봅니다. 자료실 부서·팀 폴더 자료는 그 부서·팀만 봅니다.')}
         {opt('company', '회사 전체 공유', "같은 회사 사람이 다른 부서·팀의 업무와 부서·팀 폴더 자료도 봅니다. 보기와 댓글만 넓어지고, 고치기 권한은 그대로입니다.")}
-        <p className="text-xs text-ink-3">어느 쪽이든 그대로 막히는 것: 격리 팀(회사 안의 작은 회사), 기밀 등급 자료, 내 파일, 다른 회사. 업무·파일마다 「공개 범위」를 따로 정한 것은 이 설정을 따르지 않습니다{a ? `(업무 ${a.pinnedTasks}건, 자료 ${a.pinnedFiles}건)` : ''}.</p>
+        <p className="text-xs text-ink-3">어느 쪽이든 그대로 막히는 것: 격리 팀(회사 안의 작은 회사), 기밀 등급 자료, 내 파일, 다른 회사. 업무·파일마다 「공개 범위」를 따로 정한 것은 이 설정을 따르지 않습니다{a ? `(업무 ${a.pinnedTasks}건, 자료 ${a.pinnedFiles}건)` : ''}. 개인 일정은 각자 설정의 「내 일정 공개 범위」에서 회사 전체로 열 수 있습니다.</p>
         {info.canEdit && a && pick !== info.mode && <p className="rounded-input bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="share-mode-preview">{pick === 'company' || info.mode === 'company'
           ? <>바꾸면 업무 {a.tasks}건과 부서·팀 폴더 자료 {a.files}건의 보이는 범위가 바뀝니다.</>
           : <>바꾸면 본사에 놓인 팀 없는 업무·회사 전체로 공유한 업무 {a.ownTasks ?? 0}건의 보이는 범위가 바뀝니다. 자료실은 그대로입니다.</>}</p>}
