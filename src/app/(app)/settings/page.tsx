@@ -68,6 +68,7 @@ export default function Settings() {
       <SwipeToggle />
       <section className="rounded-lg border bg-white p-4"><ChatBubbleToggle /></section>
       <CalendarFeed />
+      <ScheduleShare />
       <TwoFactor />
       <AwaySection />
       <MyMailSection />
@@ -243,6 +244,39 @@ function SwipeToggle() {
 }
 
 /** V12 3번: 캘린더 구독 주소(ICS) — 구글·아웃룩·애플 캘린더에 "URL로 추가" (읽기 전용, 연결 없이 링크만) */
+/** 대표 12/30 '내 일정 공개 범위': 고르는 즉시 저장하고, 저장된 값만 '지금'으로 표시(미리 고른 값이 저장된 것처럼 보이지 않게) */
+function ScheduleShare() {
+  const st = useApi<{ share: 'company' | null }>('/api/account/schedule-share');
+  const [busy, setBusy] = useState(false);
+  const cur = st.data ? st.data.share ?? 'rule' : null;
+  const pick = async (v: 'rule' | 'company') => {
+    if (busy || !st.data || v === cur) return;
+    setBusy(true);
+    try {
+      const r = await api<{ share: 'company' | null }>('/api/account/schedule-share', { method: 'PUT', body: { share: v === 'company' ? 'company' : null } });
+      st.setData(r); // 저장된 값을 바로 화면에(다시 불러오기가 실패해도 화면과 실제가 어긋나지 않게)
+      toast.ok(v === 'company' ? '내 일정을 회사 전체에 공개했습니다' : '내 일정을 회사 규칙대로 보이게 했습니다');
+    } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+  };
+  const opt = (v: 'rule' | 'company', title: string, desc: string) => (
+    <label className={cx('flex cursor-pointer gap-2 rounded-input border p-3', cur === v ? 'border-brand-600 bg-brand-50/40' : 'border-line', (busy || !st.data) && 'cursor-default opacity-70')} data-testid={`schedule-share-${v}`}>
+      <input type="radio" name="schedule-share" className="mt-1 shrink-0" checked={cur === v} disabled={busy || !st.data} onChange={() => pick(v)} />
+      <span className="min-w-0"><b className="text-sm text-ink">{title}</b>{cur === v && <span className="ml-1.5 text-xs text-ink-3">지금</span>}<span className="mt-0.5 block text-xs text-ink-2">{desc}</span></span>
+    </label>
+  );
+  return (
+    <section className="rounded-lg border bg-white p-4 text-sm" data-testid="schedule-share" data-loaded={st.data ? '1' : '0'}>
+      <h2 className="font-semibold">내 일정 공개 범위</h2>
+      <p className="mt-1 text-xs text-ink-2">내 캘린더의 일정을 누가 볼 수 있는지 정합니다. 고르면 바로 저장됩니다.</p>
+      <div className="mt-2 space-y-2">
+        {opt('rule', '회사 규칙대로', '회사가 정한 범위의 사람만 내 일정을 봅니다(조직 관리의 공개 방식을 따름).')}
+        {opt('company', '회사 전체', '같은 회사 사람 누구나 내 일정의 제목·시간·장소·설명·참석자를 볼 수 있습니다. 첨부·회의 메모·회의록·화상회의는 지금처럼 회사 규칙으로 볼 수 있는 사람에게만 열립니다.')}
+      </div>
+      <p className="mt-2 text-xs text-ink-3">어느 쪽이든 비공개로 표시한 일정은 다른 사람에게 시간만 &lsquo;바쁨&rsquo;으로 보입니다. 격리 팀(회사 안의 작은 회사)에는 팀 밖 사람의 일정이 보이지 않습니다.</p>
+    </section>
+  );
+}
+
 function CalendarFeed() {
   const { data, reload } = useApi<{ exists: boolean; createdAt: string | null; lastUsedAt: string | null }>('/api/calendar-feed');
   const [url, setUrl] = useState('');

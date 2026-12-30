@@ -10,7 +10,7 @@ import { affectedByEvent } from '@/lib/reminders';
 import { syncCalendarSoon } from '@/lib/google/hooks';
 
 export const GET = handler<{ id: string }>(async ({ user, params }) => {
-  const { event, perms } = await loadEvent(user, params.id, db(), { allowMasked: true });
+  const { event, perms } = await loadEvent(user, params.id, db(), { allowMasked: true, allowWide: true });
   const sql = db();
   const masterId = event.recurring_event_id ?? event.id;
   const attendees = await sql`select a.user_id, u.name, a.response from event_attendees a join users u on u.id = a.user_id where a.event_id = ${masterId}`;
@@ -20,6 +20,14 @@ export const GET = handler<{ id: string }>(async ({ user, params }) => {
   if (perms.masked) {
     // 비공개 일정: 시간만 ("바쁨")
     return { event: { ...event, title: '바쁨', description: '', location: '', meeting_url: null, task_id: null, rrule: master.rrule, reminder_minutes: null, masked: true }, perms: { edit: false, attendee: false }, calendar: { ...perms.calendar, name: '' }, attendees: [], attachments: [], task: null };
+  }
+  if (perms.wide) {
+    // 대표 12/30 '내 일정 공개 범위': 주인이 '회사 전체'로 열어 둔 덕분에만 보이는 일정 — 제목·시간·장소·설명·참석자까지만(첨부·회의 주소·연결 업무 없음, 고치기 없음)
+    const [owner] = await sql<{ id: string; name: string }[]>`select id, name from users where id = ${perms.calendar.owner_user_id}`;
+    // 재검수 12/30: 볼 수 없는 업무의 '업무 시간' 블록은 여기서도 제목·설명·장소를 가림(목록·검색·아래 보통 응답과 같게) — 블록 제목이 곧 업무 이름
+    const [blk] = event.kind === 'task_block' ? await sql<{ task_id: string | null }[]>`select coalesce(${event.task_id}::uuid, (select et.task_id from event_tasks et where et.event_id = ${masterId} and et.role = 'block' limit 1)) as task_id` : [];
+    const blockHidden = !!blk?.task_id && !(await visibleTaskIds(user, [blk.task_id], sql)).has(blk.task_id);
+    return { event: { ...event, ...(blockHidden ? { title: '업무 시간', description: '', location: '' } : {}), meeting_url: null, task_id: null, lead_id: null, rrule: master.rrule, reminder_minutes: null, limited: true }, perms: { edit: false, attendee: false }, calendar: perms.calendar, attendees, attachments: [], task: null, syncTask: null, owner: owner ?? null, assignedBy: null };
   }
   // #184(새는 길 4): 연결 업무 이름·상태는 그 업무를 볼 수 있을 때만 — '업무 시간' 블록은 못 보면 제목도 '업무 시간'
   const [syncRow] = await sql<{ id: string; title: string; status: string }[]>`select t.id, t.title, t.status from event_tasks et join tasks t on t.id = et.task_id where et.event_id = ${masterId} and et.sync and t.deleted_at is null`;
