@@ -648,7 +648,7 @@ function LeadProgress({ id, data, onSaved, go }: { id: string; data: any; onSave
         </div>
         <div className="rounded-input border border-line p-2" data-testid="lead-progress-events">
           <div className="flex items-center justify-between text-xs"><span className="font-semibold">다가오는 일정 {upcoming.length}</span><button type="button" onClick={() => go('events')} className="underline" style={{ color: C }}>전체</button></div>
-          <ul className="mt-1 space-y-1 text-xs">{upcoming.slice(0, 5).map((x: any) => <li key={x.id} className="flex items-center gap-2"><Link href={`/calendar?event=${x.id}`} className="min-w-0 flex-1 truncate">{x.title}</Link><span className="tabular-nums text-ink-3">{fmtEv(x)}</span></li>)}{!upcoming.length && <li className="text-ink-3">다가오는 일정 없음</li>}</ul>
+          <ul className="mt-1 space-y-1 text-xs">{upcoming.slice(0, 5).map((x: any) => <li key={x.id} className="flex items-center gap-2">{x.hidden ? <span className="min-w-0 flex-1 truncate text-ink-3">{x.title}</span> : <Link href={`/calendar?event=${x.id}`} className="min-w-0 flex-1 truncate">{x.title}</Link>}<span className="tabular-nums text-ink-3">{fmtEv(x)}</span></li>)}{!upcoming.length && <li className="text-ink-3">다가오는 일정 없음</li>}</ul>
           {ed && <form onSubmit={addEvent} className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <input className={cx(inputCls, 'h-8 min-w-0 flex-1 py-1 text-xs')} value={ev.title} onChange={(e) => setEv({ ...ev, title: e.target.value })} placeholder="일정(예: 현장 미팅)" maxLength={200} aria-label="일정 제목" data-testid="lead-event-title" />
             <input type="date" className={cx(inputCls, 'h-8 w-auto py-1 text-xs')} value={ev.date} onChange={(e) => setEv({ ...ev, date: e.target.value })} aria-label="일정 날짜" data-testid="lead-event-date" />
@@ -665,7 +665,7 @@ function LeadEvents({ data }: { data: any }) {
   const evs: any[] = data.events ?? []; const now = Date.now();
   return (
     <ul className="divide-y divide-line rounded-input border border-line text-sm" data-testid="lead-events">
-      {evs.map((x) => <li key={x.id} className={cx('flex flex-wrap items-center gap-2 p-2', new Date(x.end_at ?? x.start_at).getTime() < now && 'text-ink-3')} data-testid="lead-event"><Link href={`/calendar?event=${x.id}`} className="min-w-0 flex-1 truncate font-medium">{x.title}</Link><span className="text-xs text-ink-3">{x.calendar}</span><span className="text-xs tabular-nums">{fmtEv(x)}</span></li>)}
+      {evs.map((x) => <li key={x.id} className={cx('flex flex-wrap items-center gap-2 p-2', new Date(x.end_at ?? x.start_at).getTime() < now && 'text-ink-3')} data-testid="lead-event">{x.hidden ? <span className="min-w-0 flex-1 truncate text-ink-3">{x.title}</span> : <Link href={`/calendar?event=${x.id}`} className="min-w-0 flex-1 truncate font-medium">{x.title}</Link>}<span className="text-xs text-ink-3">{x.calendar}</span><span className="text-xs tabular-nums">{fmtEv(x)}</span></li>)}
       {!evs.length && <li className="p-3 text-xs text-ink-3">연결된 일정이 없습니다 — 진행 탭에서 추가하거나, 공고를 넘기면 현장설명회·입찰 일정이 자동으로 들어옵니다</li>}
     </ul>
   );

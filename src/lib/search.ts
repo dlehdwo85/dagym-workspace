@@ -1,5 +1,5 @@
 import { db } from './db';
-import { accessibleUnitIds, taskVisibleSql } from './access';
+import { accessibleUnitIds, taskVisibleSql, teamScope } from './access';
 import { tenantOf, type SessionUser } from './types';
 
 /** B-4 빠른 검색: 업무·프로젝트·사람·일정. 모든 결과는 서버 권한 범위 안에서만 */
@@ -8,6 +8,7 @@ export async function quickSearch(u: SessionUser, q: string) {
   if (term.length < 1) return { tasks: [], projects: [], people: [], events: [] };
   const sql = db();
   const units = await accessibleUnitIds(u, sql);
+  const sc = await teamScope(u, sql);
   const like = '%' + term.replace(/[%_\\]/g, (m) => '\\' + m) + '%';
   const [tasks, projects, people, events] = await Promise.all([
     sql`select t.id, t.title, t.status, t.due_date, o.name as org_unit_name from tasks t join org_units o on o.id = t.org_unit_id
@@ -28,7 +29,8 @@ export async function quickSearch(u: SessionUser, q: string) {
           -- #184(새는 길 4): '업무 시간' 블록 제목은 업무 이름 — 내가 만든 블록이거나 그 업무를 볼 수 있을 때만 검색에 나옴
           and (e.kind <> 'task_block' or e.created_by = ${u.id} or exists (select 1 from tasks t
             where t.id = coalesce(e.task_id, (select et.task_id from event_tasks et where et.event_id = e.id and et.role = 'block' limit 1)) and t.deleted_at is null and ${taskVisibleSql(sql, u, units)}))
-          and ((c.type = 'company' and c.tenant = ${tenantOf(u)}) or (c.type = 'personal' and c.owner_user_id = ${u.id})
+          -- 대표 12/30(일정 권한 구멍 ②): 격리 팀 구성원에게 회사 캘린더는 없는 것 — 캘린더 화면(listEvents)과 같게. 내가 참석자인 일정은 아래 줄로 계속 나옴
+          and ((c.type = 'company' and c.tenant = ${tenantOf(u)} and ${sc.isolated ? sql`false` : sql`true`}) or (c.type = 'personal' and c.owner_user_id = ${u.id})
             or (c.type = 'org_unit' and ${units === null ? sql`true` : sql`c.org_unit_id = any(${units}::uuid[])`})
             or exists (select 1 from event_attendees a where a.event_id = e.id and a.user_id = ${u.id}))
         order by abs(extract(epoch from (e.start_at - now()))) limit 5`,

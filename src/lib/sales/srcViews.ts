@@ -478,13 +478,16 @@ export async function salesView(u: SessionUser, view: string, q: { q?: string; i
       const tfile = tids.length ? await sql<any[]>`select f.id, f.task_id, coalesce(f.file_name, f.doc_title, f.url) as name, f.created_at, au.name as by, t.title from attachments f join tasks t on t.id = f.task_id left join users au on au.id = f.created_by
         where f.task_id = any(${tids}::uuid[]) and f.deleted_at is null and f.upload_status = 'ready' order by f.created_at desc limit 100` : [];
       // 영업 재편 5): 리드 일정(넘기기 자동 일정·리드에서 만든 일정) — 다가오는 것 먼저
-      const events = await sql<any[]>`select e.id, e.title, e.start_at, e.end_at, e.all_day, c.name as calendar from events e join calendars c on c.id = e.calendar_id where e.lead_id = ${lid} and e.deleted_at is null order by e.start_at desc limit 50`;
+      const evRows = await sql<any[]>`select e.id, e.title, e.start_at, e.end_at, e.all_day, c.name as calendar from events e join calendars c on c.id = e.calendar_id where e.lead_id = ${lid} and e.deleted_at is null order by e.start_at desc limit 50`;
+      // 대표 12/30(일정 권한 구멍 ③): 일정 제목·캘린더 이름은 그 일정을 볼 수 있을 때만(캘린더 권한·비공개 — 한 건 열기와 같은 기준). 아니면 시간만 남기고 '(비공개 일정)'
+      const sight = await (await import('../events')).eventSight(u, evRows.map((e) => e.id), sql);
+      const events = evRows.map((e) => (sight.get(e.id) === 'full' ? e : { id: e.id, title: '(비공개 일정)', start_at: e.start_at, end_at: e.end_at, all_day: e.all_day, calendar: '', hidden: true }));
       const timeline = [...acts.map((a: any) => ({ kind: 'act', at: a.activity_date ?? a.created_at, title: `${a.activity_type ?? '상담'} · ${String(a.content ?? '').slice(0, 80)}`, by: a.created_by_name ?? null, id: a.__id })),
         ...log.map((g: any) => ({ kind: 'status', at: g.changed_at, title: `${g.from_status ? stageName(terms.stages, g.from_status) : '—'} → ${stageName(terms.stages, g.to_status)}${g.reason ? ` (${g.reason})` : ''}` /* 207차: 회사 단계 이름 */, by: g.by ?? null, id: String(g.changed_at) })),
         ...wTasks.map((x: any) => ({ kind: 'task', at: x.completed_at ?? x.created_at, title: `${x.status === 'done' ? '완료' : '업무'} · ${x.title}`, by: x.assignee ?? null, id: x.id, href: `/tasks/${x.id}` })),
         ...props.map((p: any) => ({ kind: 'proposal', at: p.proposal_date, title: `제안 · ${p.title}${p.amount ? ` ${Number(p.amount).toLocaleString('ko-KR')}원` : ''}`, by: null, id: p.__id })),
         ...cons.map((c: any) => ({ kind: 'contract', at: c.contract_date ?? c.start_date, title: `계약 · ${c.title}${c.amount ? ` ${Number(c.amount).toLocaleString('ko-KR')}원` : ''}`, by: null, id: c.__id })),
-        ...events.map((e: any) => ({ kind: 'event', at: e.start_at, title: `일정 · ${e.title}`, by: null, id: e.id, href: `/calendar?event=${e.id}` })),
+        ...events.map((e: any) => ({ kind: 'event', at: e.start_at, title: `일정 · ${e.title}`, by: null, id: e.id, href: e.hidden ? undefined : `/calendar?event=${e.id}` })),
         ...tcom.map((c: any) => ({ kind: 'comment', at: c.created_at, title: `댓글 · ${String(c.body).replace(/@\[([^\]]+)\]\([0-9a-f-]{36}\)/gi, '@$1').slice(0, 120)}`, by: c.by ?? null, id: c.id, href: `/tasks/${c.task_id}`, task: c.title })),
         ...tfile.map((f: any) => ({ kind: 'file', at: f.created_at, title: `첨부 · ${String(f.name ?? '파일').slice(0, 80)}`, by: f.by ?? null, id: f.id, href: `/tasks/${f.task_id}`, task: f.title }))]
         .filter((x) => x.at).map((x) => ({ ...x, at: x.at instanceof Date ? x.at.toISOString() : String(x.at) })) // #148: Date 는 ISO 로(String(Date) 는 'Tue Oct…' 라 정렬이 틀림)

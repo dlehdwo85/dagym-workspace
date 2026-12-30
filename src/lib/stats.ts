@@ -20,7 +20,7 @@ export async function achievement(u: SessionUser, period: 'week' | 'month') {
   }
   const vis = taskVisibleSql(sql, u, units);
   const sc = await teamScope(u, sql);
-  const mates = await scheduleMatesStrict(u, sql, sc); // 개인 일정을 열 수 있는 사람(일정 한 건 열기와 같은 기준)
+  const mates = await scheduleMatesStrict(u, sql, sc, { noShare: true }); // 개인 일정을 열 수 있는 사람(일정 한 건 열기와 같은 기준) — '내 일정 공개 범위'로 넓어지는 것은 일정 보기뿐이라 통계에는 넣지 않음
   // 완료율 = 기간에 마감이 온(오늘까지) 업무 중 완료, 기한 준수율 = 그중 완료된 것 중 마감일까지 완료
   const metric = (s: string, e: string) => sql<{ due: number; done: number; on_time: number; avg_days: number | null }[]>`
     select count(*)::int as due,

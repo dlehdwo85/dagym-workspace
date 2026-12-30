@@ -80,7 +80,10 @@ export async function deletePickedEvents(u: SessionUser, picked: PlanEvent[]) {
   for (const p of picked) {
     try {
       await deleteEvent(u, p.id, p.occurrenceStart ? { scope: 'this', occurrenceStart: p.occurrenceStart } : { scope: 'all' });
-      await sql`insert into task_event_deletions (task_id, event_id, occurrence_start, deleted_by) values (${p.taskId}, ${p.id}, ${p.occurrenceStart}, ${u.id})`;
+      // 회차만 지운 기록은 지운 시각을 그 지우기 트랜잭션의 시각으로 남긴다(deleteEvent '이번 일정만'은 원본 updated_at 과 회차 줄 deleted_at 에 같은 now() 를 찍음)
+      //   → 되살릴 때 '이 길로 지운 회차 줄'을 DB 안에서 정확히 가려냄(확인 검수 12/30). 통째로 지운 기록은 전처럼 지금 시각
+      await sql`insert into task_event_deletions (task_id, event_id, occurrence_start, deleted_by, deleted_at) values (${p.taskId}, ${p.id}, ${p.occurrenceStart}, ${u.id},
+        coalesce((select m.updated_at from events m where ${p.occurrenceStart}::timestamptz is not null and m.id = coalesce((select x.recurring_event_id from events x where x.id = ${p.id}), ${p.id})), now()))`;
       await activity(sql, 'event', p.id, u.id, 'deleted_with_task', { taskId: p.taskId, occurrenceStart: p.occurrenceStart });
       deleted++; calendars.add(p.calendarId);
     } catch { failed.push(p.title); }
@@ -105,14 +108,19 @@ export async function restoreTaskEvents(u: SessionUser, taskIds: string[]) {
         if (e.deleted_at) return; // 시리즈 전체가 그 뒤에 지워졌으면 회차만 되살릴 수 없음
         const x = await tx`update events set exdates = array_remove(exdates, ${r.occurrence_start}::timestamptz), version = version + 1, updated_at = now()
           where id = ${e.id} and ${r.occurrence_start}::timestamptz = any(exdates) returning id`;
-        await tx`update events set deleted_at = null, version = version + 1, updated_at = now() where recurring_event_id = ${e.id} and original_start = ${r.occurrence_start} and deleted_at is not null`;
+        await tx`update events set deleted_at = null, version = version + 1, updated_at = now() where recurring_event_id = ${e.id} and original_start = ${r.occurrence_start} and deleted_at is not null
+          and (not private_own or created_by = ${u.id} or deleted_at = (select d.deleted_at from task_event_deletions d where d.id = ${r.id}))`;
+        // 반박·확인 검수 12/30: 남이 '따로 비공개'로 해 둔 줄은 **이 업무와 함께 지운 바로 그 줄**(지운 시각이 기록과 같음)만 되살린다.
+        //   참석자·개인 캘린더 주인은 그런 회차를 업무와 함께 지울 수 있고, 업무를 되살리면 그 줄도 돌아와야 한다.
+        //   회차가 먼저 지워진 사이 참석자로 들어간 뒤 '업무와 함께 지우기 → 되살리기'로 여는 길은 시각이 달라 막힌다
         back = x.length > 0;
       } else if (e.deleted_at) {
         // 함께 지운 그때 지워진 회차 변경 줄만(그 전에 '이번 일정만' 지운 회차는 그대로) — restoreEvent 와 같은 규칙
         // 12/17: 빼는 날짜(exdates)를 앱에서 Date 배열로 넘기면 postgres.js 가 timestamptz 하나로 보내 1개 이상일 때 오류(PR #11 과 같은 종류) → DB 에서 직접 읽음(events.ts restoreEvent 와 같은 방식)
         await tx`update events x set deleted_at = null, version = x.version + 1, updated_at = now()
           where (x.id = ${e.id} or (x.recurring_event_id = ${e.id} and not coalesce((select x.original_start = any(m.exdates) from events m where m.id = ${e.id}), false)))
-            and x.deleted_at >= ${e.deleted_at}::timestamptz - interval '5 seconds'`;
+            and x.deleted_at >= ${e.deleted_at}::timestamptz - interval '5 seconds'
+            and (x.id = ${e.id} or not x.private_own or x.created_by = ${u.id} or x.deleted_at = (select m.deleted_at from events m where m.id = ${e.id}))`; // 반박 검수 12/30: restoreEvent 와 같게 — 남의 '따로 비공개' 회차는 묶음과 같은 순간에 지워진 것만
         back = true;
       }
       await tx`update task_event_deletions set restored_at = now() where id = ${r.id}`;
