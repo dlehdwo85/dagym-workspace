@@ -152,10 +152,14 @@ async function collectMoisPermit(code: string, endpoint: string, key: string, fm
   // 직전에 막히거나 시간 안에 다 못 받은 시·도(오래된 것부터) — 다음 실행에서 맨 뒤로. 같은 곳이 늘 앞에 서서 나머지 시·도까지 못 받는 일이 없게
   const lateKey = `sales_mois_late:${code}`;
   //   at: 오늘 받다 만 자리(step 0 인허가·1 변경, 다음 쪽) — 실행 한 번(60초)에 못 끝내는 큰 시·도도 같은 날 다시 받을 때 이어서 끝냄
-  type Spot = { since: string; step: number; page: number };
-  const [ls] = await sql<{ value: { late?: string[]; day?: string; at?: Record<string, Spot> } }[]>`select value from app_settings where key = ${lateKey}`;
+  //   capped: 그 자리 앞 단계(인허가)가 쪽수를 넘겨 덜 받았음 — 이어 받아 끝나도 '빠짐없이'로 치지 않음
+  //   over: 오늘 쪽수를 넘긴 채 끝까지 돈 시·도 — 같은 날 다시 받아도 앞쪽만 되풀이하므로 뺌 · first: 처음 수집이 실패한 날(밀린 날수를 여기서부터 셈)
+  type Spot = { since: string; step: number; page: number; capped?: boolean };
+  const [ls] = await sql<{ value: { late?: string[]; day?: string; at?: Record<string, Spot>; over?: string[]; first?: Record<string, string> } }[]>`select value from app_settings where key = ${lateKey}`;
   let late = (ls?.value?.late ?? []).filter((s) => MOIS_SIDO_CODES.includes(s));
-  const at: Record<string, Spot> = trigger === 'retry' && ls?.value?.day === todayYmd ? { ...ls.value.at } : {};
+  const kept = ls?.value?.day === todayYmd ? ls.value : null; // 오늘 앞선 실행이 남긴 것
+  const at: Record<string, Spot> = trigger === 'retry' ? { ...kept?.at } : {};
+  const over = new Set(trigger === 'daily' ? [] : kept?.over); const first: Record<string, string> = { ...ls?.value?.first };
   const sinceOf = (sido: string) => {
     if (Number(o.days) > 0) return kstYmd(Math.min(Math.round(Number(o.days)), 1500));
     const c = clean[sido];
@@ -176,6 +180,7 @@ async function collectMoisPermit(code: string, endpoint: string, key: string, fm
     // 한 가지 조건으로 쪽을 넘기며 받음 — ① 새로 인허가된 곳(LCPMT_YMD) ② 이미 받은 곳의 폐업·이름·주소 변경(DAT_UPDT_PNT, Codex PR #75)
     //   이어 받을 때는 한 쪽 앞부터(그사이 목록이 밀렸어도 빠지지 않게)
     const from = at[sido]?.since === since ? at[sido] : null; let spot: Spot = from ?? { since, step: 0, page: 1 };
+    if (from?.capped) { full = false; more.push(sido); }
     const pass = async (step: number, condKey: string, condVal: string) => {
       if (from && from.step > step) return;
       for (let page = from?.step === step ? Math.max(1, from.page - 1) : 1; page <= maxPages; page++) {
@@ -214,15 +219,15 @@ async function collectMoisPermit(code: string, endpoint: string, key: string, fm
           count += rows.length;
         }
         if (items.length < 100) break;
-        spot = { since, step, page: Math.max(page + 1, from?.step === step ? from.page : 1) };
-        if (page === maxPages) { more.push(sido); full = false; }
+        spot = { since, step, page: Math.max(page + 1, from?.step === step ? from.page : 1), ...(step && spot.capped ? { capped: true } : {}) };
+        if (page === maxPages) { if (full) more.push(sido); full = false; }
       }
     };
     try {
       await pass(0, 'cond[LCPMT_YMD::GTE]', since);
       // 정기 실행(이어 받기)일 때만 바뀐 것도 — 명세상 갱신 시점은 YYYYMMDDHHMMSS
-      if (incremental) { if (spot.step === 0) spot = { since, step: 1, page: 1 }; await pass(1, 'cond[DAT_UPDT_PNT::GTE]', `${since}000000`); }
-      delete at[sido]; if (full) { clean[sido] = todayYmd; moved = true; } // 빠짐없이 받은 시·도만 날짜를 옮김
+      if (incremental) { if (spot.step === 0) spot = { since, step: 1, page: 1, ...(full ? {} : { capped: true }) }; await pass(1, 'cond[DAT_UPDT_PNT::GTE]', `${since}000000`); }
+      delete at[sido]; if (full) { clean[sido] = todayYmd; delete first[sido]; over.delete(sido); moved = true; } else if (trigger) over.add(sido); // 빠짐없이 받은 시·도만 날짜를 옮김
     } catch (e: any) {
       full = false; at[sido] = spot; if (spot.step > (from?.step ?? 0) || (spot.step === (from?.step ?? 0) && spot.page > (from?.page ?? 1))) moved = true;
       const down = downReason(e); // 12/30: 연결 실패·원천 쪽 5xx 도 '원천이 잠깐 안 받아 줌'
@@ -234,7 +239,7 @@ async function collectMoisPermit(code: string, endpoint: string, key: string, fm
     if (full || asked) late = late.filter((s) => s !== sido);
     if (!full && asked) late.push(sido); // 못 받은 곳·쪽수 초과인 곳은 맨 뒤로
     // 처음 수집이 실패·쪽수 초과면 이번 시작일을 기억(다음 실행이 같은 날부터 — 매일 7일 전으로 밀려 앞쪽이 빠지지 않게)
-    if (!full && !clean[sido] && !(Number(o.days) > 0)) clean[sido] = nextYmd(since);
+    if (!full && !clean[sido] && !(Number(o.days) > 0)) { clean[sido] = nextYmd(since); first[sido] = todayYmd; }
   };
   // 덜 받은 시·도(받은 날짜가 없거나 오래된 곳)부터 — 시간 한도에 걸려도 매번 같은 뒤쪽 시·도만 밀리지 않게
   // 날짜가 같으면 날마다 시작 자리를 돌려 가며(같은 다섯 곳만 늘 먼저 가지 않게)
@@ -242,14 +247,15 @@ async function collectMoisPermit(code: string, endpoint: string, key: string, fm
   const pos = (s: string) => (MOIS_SIDO_CODES.indexOf(s) - rot + n) % n;
   // 같은 날 다시 받기는 오늘 이미 빠짐없이 받은 시·도를 건너뜀. 직전에 못 받은 곳(late0)은 맨 뒤에 오래된 것부터 — 없는 곳은 -1 이라 앞
   const late0 = [...late];
-  const order = MOIS_SIDO_CODES.filter((s) => trigger !== 'retry' || clean[s] !== todayYmd).sort((a, b) => late0.indexOf(a) - late0.indexOf(b) || (clean[a] ?? '').localeCompare(clean[b] ?? '') || pos(a) - pos(b));
+  if (trigger === 'retry') more.push(...over);
+  const order = MOIS_SIDO_CODES.filter((s) => trigger !== 'retry' || (clean[s] !== todayYmd && !over.has(s))).sort((a, b) => late0.indexOf(a) - late0.indexOf(b) || (clean[a] ?? '').localeCompare(clean[b] ?? '') || pos(a) - pos(b));
   for (let i = 0; i < order.length; i += 5) {
     await Promise.all(order.slice(i, i + 5).map(one));
     // 대표 12/31: 먼저 부른 5곳이 다시 불러도 모두 막혔으면 정부 서버 전체가 안 받는 것 — 나머지 14곳은 부르지 않고(막힌 서버를 더 두드리지 않음) 다시 받을 것으로 넘김
     //   수동 실행은 끝까지 불러 봄 · 느려서 시간 한도로 끊긴 것은 막힌 것이 아님
     if (trigger && i === 0 && order.length > 5 && order.slice(0, 5).every((s) => blocked.has(s))) {
       for (const s of order.slice(5)) { downs.set(s, downs.get(order[0])!); errs.push(`${s}: 앞의 5곳이 모두 막혀 부르지 않음`);
-        if (!clean[s] && !(Number(o.days) > 0)) clean[s] = nextYmd(sinceOf(s)); } // 처음 수집이면 이번 시작일을 기억(위와 같은 이유)
+        if (!clean[s] && !(Number(o.days) > 0)) { clean[s] = nextYmd(sinceOf(s)); first[s] = todayYmd; } } // 처음 수집이면 이번 시작일을 기억(위와 같은 이유)
       break;
     }
   }
@@ -258,11 +264,11 @@ async function collectMoisPermit(code: string, endpoint: string, key: string, fm
   const error = errs.length === MOIS_SIDO_CODES.length || (trigger === 'retry' && errs.length > 0 && errs.length === order.length && !downs.size) ? errs.slice(0, 3).join(' / ') : null;
   const warn = [errs.length && !error ? `일부 시·도 실패 ${errs.length}곳: ${errs.slice(0, 2).join(' / ')}` : '', more.length ? `더 있음(쪽수 초과) ${more.join(',')}` : ''].filter(Boolean).join(' · ') || null;
   await sql`insert into app_settings (key, value) values (${cleanKey}, ${sql.json(clean as never)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
-  await sql`insert into app_settings (key, value) values (${lateKey}, ${sql.json({ late, day: todayYmd, at } as never)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
+  await sql`insert into app_settings (key, value) values (${lateKey}, ${sql.json({ late, day: todayYmd, at: trigger ? at : kept?.at ?? {}, over: [...over], first } as never)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
   // 일시 장애로 못 받은 시·도가 하나라도 남으면 같은 날 다시 받음 — 오늘 앞서 받은 시·도만 막혔으면(수동 실행) 오늘 자료는 이미 받은 것
   const behind = [...downs.keys()].filter((s) => clean[s] !== todayYmd); const left = behind.length;
   const utc = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8));
-  const lag = Math.max(0, ...behind.map((s) => Math.round((utc(todayYmd) - utc(clean[s] ?? kstYmd(7))) / 864e5)));
+  const lag = Math.max(0, ...behind.map((s) => Math.round((utc(todayYmd) - utc(first[s] ?? clean[s] ?? kstYmd(7))) / 864e5)));
   const fixed = !!error && downs.size < errs.length; // 기다려도 안 풀리는 실패가 섞임
   const { told } = await settleSource(code, { count, addCount: trigger === 'retry', told: fixed, error, warn, down: downs.size ? [...downs.values()][0] : null, part: error ? undefined : left || undefined, lag, moved, got: !!downs.size && !left, whole: !more.length, trigger, now: o.now });
   // 열쇠·주소·결과 코드처럼 기다려도 안 풀리는 실패는 바로 알림. 모두 일시 장애면 알리지 않음(끝내 못 받으면 unrecoveredAlert).
@@ -328,7 +334,7 @@ export async function collectDue(opt: { now?: Date; fetchImpl?: typeof fetch } =
     if (!mine.length) return null; // 겹친 실행이 먼저 받는 중
     const mark: RetryMark = { day, tries: 0, nextAt: nextRetryAt(0, now, day), error: '받는 도중에 끊김', auto: true };
     await sql`insert into app_settings (key, value) values (${retryKey(s.code)}, ${sql.json(mark as never)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
-    return collectSource(s.code, { ...opt, trigger: 'daily' });
+    return collectSource(s.code, { ...opt, now, trigger: 'daily' }); // now: 자정을 넘겨 끝나도 시작한 날의 결과로(다음 날 정기 차례를 건너뛰지 않게)
   }
   const [m] = await sql<{ code: string; mark: RetryMark }[]>`select s.code, a.value as mark from data_sources s join app_settings a on a.key = 'sales_src_retry:' || s.code
     where s.collect and s.endpoint is not null and a.value->>'day' = ${day} and (a.value->>'nextAt') collate "C" <= ${now.toISOString()} order by (a.value->>'nextAt') collate "C" limit 1`;
@@ -338,7 +344,7 @@ export async function collectDue(opt: { now?: Date; fetchImpl?: typeof fetch } =
   const got = await sql`update app_settings set value = ${sql.json({ ...m.mark, tries, nextAt: nextRetryAt(tries, now, day), auto: true } as never)}, updated_at = now()
     where key = ${retryKey(m.code)} and value->>'day' = ${day} and value->>'tries' = ${String(m.mark.tries)} returning 1`;
   if (!got.length) return null;
-  return { ...(await collectSource(m.code, { ...opt, trigger: 'retry' })), retry: tries };
+  return { ...(await collectSource(m.code, { ...opt, now, trigger: 'retry' })), retry: tries };
 }
 
 /** 행안부 자료의 일부 시·도만 밀린 것은 사흘째부터 알림 — 다음 날 같은 날짜부터 이어 받아 빠지지 않고, 정부 서버가 느린 날마다 알림이 오지 않게(그전에는 운영 화면에만) */

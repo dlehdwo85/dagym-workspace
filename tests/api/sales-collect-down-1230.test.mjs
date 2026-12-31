@@ -311,3 +311,42 @@ test('행안부 인허가: 한 번에 다 못 받은 큰 시·도는 같은 날 
   // 다음 날은 처음부터
   pages = []; await due(at(DAY(21), '06:00'), gov); assert.equal(pages[0], '인허가1');
 });
+
+test('행안부 인허가: 쪽수를 넘겨 덜 받은 시·도는 이어 받아 끝나도 받은 날로 치지 않고, 같은 날 앞쪽만 되풀이하지 않음', async () => {
+  await setup([MOIS], 'https://apis.data.go.kr/1741000/test/info');
+  const [big, slow] = [M.MOIS_SIDO_CODES[8], M.MOIS_SIDO_CODES[3]], day = DAY(24), prev = DAY(23).replaceAll('-', '');
+  await sql`insert into app_settings (key, value) values (${`sales_mois_clean:${MOIS}`}, ${sql.json(Object.fromEntries(M.MOIS_SIDO_CODES.map((s) => [s, prev])))})`;
+  let cut = true, pages = [], called = new Set();
+  const gov = async (u) => {
+    const s = u.searchParams.get('cond[OPN_ATMY_GRP_CD::EQ]').slice(0, 7), p = Number(u.searchParams.get('pageNo')), lic = u.searchParams.has('cond[LCPMT_YMD::GTE]'); called.add(s);
+    if (s === slow) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+    let item = [];
+    if (s === big) {
+      pages.push(`${lic ? '인허가' : '변경'}${p}`);
+      if (!lic && cut) throw Object.assign(new Error('이번 실행 시간 한도'), { name: 'BudgetError' });
+      if (lic) item = Array.from({ length: 100 }, (_, i) => ({ MNG_NO: `C${p}-${i}`, BPLC_NM: '큰 지역 업소', OPN_ATMY_GRP_CD: s }));
+    }
+    return new Response(JSON.stringify({ response: { header: { resultCode: '00' }, body: { items: { item } } } }));
+  };
+  const run = (d, hm) => { pages = []; called = new Set(); return M.collectDue({ now: at(d, hm), fetchImpl: gov, maxPages: 2 }); };
+  const cleanOf = async (s) => (await sql`select value from app_settings where key = ${`sales_mois_clean:${MOIS}`}`)[0].value[s];
+  await run(day, '06:00'); assert.deepEqual(pages, ['인허가1', '인허가2', '변경1']);
+  // 그사이 운영자의 수동 실행(1쪽만)이 이어 받을 자리를 바꾸지 않음
+  const spot = async () => (await sql`select value from app_settings where key = ${`sales_mois_late:${MOIS}`}`)[0].value.at[big];
+  const was = await spot(); assert.equal(was.capped, true); await manual(MOIS, at(day, '06:10'), { fetchImpl: gov }); assert.deepEqual(await spot(), was);
+  cut = false; const r = await run(day, '06:30'); assert.deepEqual(pages, ['변경1'], '이어서 받음');
+  assert.match(r.warn, new RegExp(`더 있음\\(쪽수 초과\\) ${big}`)); assert.equal(await cleanOf(big), prev, '앞 단계를 덜 받았으므로 날짜 그대로');
+  const r2 = await run(day, '07:30'); assert.deepEqual([[...called], pages], [[slow], []], '남은 곳만 다시 부름'); assert.match(r2.warn ?? r2.error, /더 있음|연결|실패/);
+  await run(DAY(25), '06:00'); assert.equal(pages[0], '인허가1', '다음 날은 처음부터');
+});
+
+test('행안부 인허가: 새로 켠 자료는 첫날부터 밀린 것으로 세지 않음', async () => {
+  await setup([MOIS], 'https://apis.data.go.kr/1741000/test/info');
+  const slow = M.MOIS_SIDO_CODES[3];
+  const gov = async (u) => {
+    if (u.searchParams.get('cond[OPN_ATMY_GRP_CD::EQ]').startsWith(slow)) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+    return new Response(JSON.stringify({ response: { header: { resultCode: '00' }, body: { items: { item: [] } } } }));
+  };
+  await due(at(DAY(26), '06:00'), gov); assert.equal((await mark(MOIS)).lag, 0); assert.equal(await missed(at(DAY(26), '18:00')), null);
+  await due(at(DAY(29), '06:00'), gov); assert.equal((await mark(MOIS)).lag, 3); assert.ok((await missed(at(DAY(29), '18:00'))).alerted.includes(MOIS));
+});
