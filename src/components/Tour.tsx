@@ -30,7 +30,7 @@ export const TOURS: Record<string, Step[]> = {
     { sel: ['[data-testid="create-menu"]'], title: '업무·일정 만들기', body: '업무와 일정을 여기서 바로 등록합니다. 등록 창의 마이크를 누르면 음성 등록도 됩니다.' },
     { sel: ['[data-testid="mobile-tabs"] a[href="/tasks"]', 'aside a[href="/tasks"]'], title: '업무', body: (c) => `내 업무와 요청한 업무를 한곳에서 봅니다. ${c.mobile ? '[업무 추가]' : '[업무 추가]나 위 [만들기]'}로 등록하고, 마이크로 음성 등록도 됩니다.` },
     { sel: ['[data-testid="mobile-tabs"] a[href="/calendar"]', 'aside a[href="/calendar"]'], title: '캘린더', body: '일정과 마감 업무를 함께 봅니다. 빈 칸을 누르면 그 시간에 바로 추가됩니다.' },
-    { sel: ['[data-testid="mobile-ai"]', 'aside a[href^="/assistant"]'], title: 'AI 비서', body: '"내일 3시 거래처 미팅 잡아 줘"처럼 말하거나 쓰면 업무·일정 등록, 메일·문자 초안까지 도와줍니다. 등록 전에 꼭 확인을 받습니다.' },
+    { sel: ['[data-testid="mobile-ai"]', 'aside a[href^="/assistant"]'], feature: 'aiChat' /* 대표 12/31 'AI 대화 기본 꺼짐': AI 대화를 켠 회사만 */, title: 'AI 비서', body: '"내일 3시 거래처 미팅 잡아 줘"처럼 말하거나 쓰면 업무·일정 등록, 메일·문자 초안까지 도와줍니다. 등록 전에 꼭 확인을 받습니다.' },
     { sel: ['[data-testid="mobile-bell"]', 'header a[href="/notifications"]'], title: '알림', body: '배정·마감·댓글·결재 알림이 여기에 모입니다. 앱 푸시로도 받을 수 있어요.' },
     { sel: ['aside a[href="/admin/users"]', '[data-testid="profile-menu"]'], admin: true, title: '동료 초대·회사 설정',
       body: (c) => c.mobile ? '오른쪽 위 프로필 버튼에 자료실·연락처·설정과 관리 메뉴(동료 초대·회사 정보·메일 연동)가 있습니다.' : '관리 › 사용자 관리에서 동료를 초대하고, 회사 정보·메일 연동도 관리 메뉴에서 설정합니다.' },
@@ -70,10 +70,10 @@ export const TOURS: Record<string, Step[]> = {
     { sel: ['[data-testid="library-organize-all"]'], title: 'AI 정리', body: 'AI가 파일을 알맞은 폴더로 정리하자고 제안합니다(확인 뒤 적용).' },
   ],
   assistant: [
-    { sel: ['[data-testid="ai-chat"] textarea'], title: 'AI 비서에게 이렇게 시켜 보세요', body: '할 일을 말하듯 쓰면 됩니다. 등록하거나 보내기 전에는 꼭 확인을 받습니다.',
+    { sel: ['[data-testid="ai-chat"] textarea'], feature: 'aiChat', title: 'AI 비서에게 이렇게 시켜 보세요', body: '할 일을 말하듯 쓰면 됩니다. 등록하거나 보내기 전에는 꼭 확인을 받습니다.',
       list: ['"내일 3시 거래처 미팅 잡아 줘" → 일정 등록', '"이번 주 내 마감 업무 정리해 줘" → 업무 요약', '"김대리에게 보낼 견적 요청 메일 초안 써 줘" → 메일 초안'] },
-    { sel: ['[data-testid="ai-voice-toggle"]'], title: '음성 모드', body: '운전 중에도 말로 묻고 답을 소리로 듣습니다.' },
-    { sel: ['[data-testid="ai-threads-open"]', '[data-testid="ai-new-thread"]'], title: '대화 목록', body: '지난 대화를 이어 가거나 새 대화를 시작합니다.' },
+    { sel: ['[data-testid="ai-voice-toggle"]'], feature: 'aiChat', title: '음성 모드', body: '운전 중에도 말로 묻고 답을 소리로 듣습니다.' },
+    { sel: ['[data-testid="ai-threads-open"]', '[data-testid="ai-new-thread"]'], feature: 'aiChat', title: '대화 목록', body: '지난 대화를 이어 가거나 새 대화를 시작합니다.' },
   ],
   approvals: [
     { sel: ['[data-testid^="approval-new-"]'], title: '결재 올리기', body: '양식(휴가·지출 등)을 고르면 그 양식의 칸이 나옵니다. 내용을 쓰고 올리면 결재선을 따라 차례로 승인됩니다.' },
@@ -95,13 +95,13 @@ export const TOURS: Record<string, Step[]> = {
     { sel: ['[data-testid="comment-form"]'], title: '댓글', body: '@이름으로 동료를 불러 묻고 답합니다. 댓글은 업무에 계속 남습니다.' },
     { sel: ['[data-testid="task-chat"]'], title: '대화', body: '이 업무에 대해 메신저로 바로 이어서 이야기합니다.' },
     { sel: ['[data-testid="review-ask"]'], title: '검토 요청(선택)', body: '확인받고 싶을 때만 요청자에게 검토를 요청합니다.' },
-    { sel: ['[data-testid="assist-section"]'], title: '이 업무의 AI 비서', body: '이 업무 내용으로 메일·문자·카카오톡 초안을 만들어 줍니다. 보내기 전에 직접 확인합니다.' },
+    { sel: ['[data-testid="assist-section"]'], feature: 'aiChat', title: '이 업무의 AI 비서', body: '이 업무 내용으로 메일·문자·카카오톡 초안을 만들어 줍니다. 보내기 전에 직접 확인합니다.' },
   ],
 };
 const PAGE_TOUR: [RegExp, string][] = [[/^\/$/, 'home'], [/^\/tasks$/, 'tasks'], [/^\/calendar$/, 'calendar'], [/^\/messages$/, 'messages'], [/^\/library$/, 'library'], [/^\/assistant$/, 'assistant'], [/^\/approvals$/, 'approvals'], [/^\/check$/, 'check']];
-/** 도움말 [화면별 안내 다시 보기] — 화면 이름·주소·안내 id */
-export const TOUR_PAGES: { id: string; label: string; href: string }[] = [{ id: 'home', label: '홈', href: '/' }, { id: 'tasks', label: '업무', href: '/tasks' }, { id: 'calendar', label: '캘린더', href: '/calendar' }, { id: 'messages', label: '메시지', href: '/messages' },
-  { id: 'library', label: '자료실', href: '/library' }, { id: 'assistant', label: 'AI 비서', href: '/assistant' }, { id: 'approvals', label: '결재', href: '/approvals' }, { id: 'check', label: '점검', href: '/check' }];
+/** 도움말 [화면별 안내 다시 보기] — 화면 이름·주소·안내 id (feature = 그 기능이 켜진 회사에만) */
+export const TOUR_PAGES: { id: string; label: string; href: string; feature?: 'aiChat' }[] = [{ id: 'home', label: '홈', href: '/' }, { id: 'tasks', label: '업무', href: '/tasks' }, { id: 'calendar', label: '캘린더', href: '/calendar' }, { id: 'messages', label: '메시지', href: '/messages' },
+  { id: 'library', label: '자료실', href: '/library' }, { id: 'assistant', label: 'AI 비서', href: '/assistant', feature: 'aiChat' }, { id: 'approvals', label: '결재', href: '/approvals' }, { id: 'check', label: '점검', href: '/check' }];
 
 /** 화면 쪽에서 투어를 요청(업무 상세를 처음 열 때 등) — 볼 차례가 아니면 무시. force = [다시 보기] */
 export function requestTour(id: string, force = false) {
@@ -167,6 +167,7 @@ export function TourHost({ userId, seen: seen0, auto, admin, blocked, features }
     busy.current = true;
     try {
       const steps = TOURS[id].filter((s) => (!s.admin || admin) && (!s.widget || !!widgetPlugin()) && (!s.feature || !!featRef.current?.[s.feature]));
+      if (!steps.length) return; // 이 회사에 없는 화면(AI 대화를 끈 회사의 AI 비서) — 8초 기다리느라 다음 화면 안내를 막지 않게
       // 화면이 그려지고(대상 버튼이 생기고) 다른 창이 닫힐 때까지 최대 8초
       // 11/20: 첫 단계의 단추가 다른 것보다 늦게 그려지는 화면(결재 — 양식 단추는 양식을 받아 온 뒤에 생김)에서 첫 단계를 건너뛰고 시작하던 것 →
       //        대상이 하나라도 보인 뒤에도 첫 단계의 단추가 보일 때까지 최대 2초 더 기다림(그 사람에게 없는 단추면 2초 뒤 그다음 단계부터)

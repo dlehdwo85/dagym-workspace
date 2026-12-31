@@ -96,7 +96,7 @@ function SecBadge({ s, suggested }: { s: Sec; suggested?: boolean }) {
 
 /** V9 회사 자료실 → V14 18번 폴더 탐색기: PC 왼쪽 폴더 나무 + 오른쪽 내용(경로·목록/격자·정렬), 휴대폰은 폴더를 눌러 들어감. 내용 영역 전체가 끌어 놓기 영역 */
 export default function LibraryPage() {
-  const { user } = useSession();
+  const { user, features } = useSession();
   const admin = user.role === 'owner' || user.role === 'admin';
   const sp = useSearchParams();
   const [cur, setCur] = useState(sp.get('folder') ?? '');
@@ -623,7 +623,7 @@ export default function LibraryPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-3">
-      <PageHeader title="자료실" icon={Library} sub="폴더로 정리하고, 업무에 바로 첨부하고, AI 비서가 찾아 씁니다. 기밀 자료는 권한 있는 사람만 봅니다."
+      <PageHeader title="자료실" icon={Library} sub={`폴더로 정리하고, 업무에 바로 첨부${features.aiChat ? '하고, AI 비서가 찾아 씁' : '합'}니다. 기밀 자료는 권한 있는 사람만 봅니다.`}
         actions={<>
           {data?.confEdit && <Button variant="ghost" onClick={() => setLogOpen(true)} data-testid="conf-log-open"><ShieldAlert />기밀 열람 기록</Button>}
           {canUpload && manage && !vaultOn && admin && <Button variant="secondary" onClick={previewAll} disabled={!!allBusy} data-testid="library-organize-all">{allBusy ? <><Loader2 className="animate-spin" />{allBusy}</> : <><FolderTree />전체 정리<AiMark /></>}</Button>}

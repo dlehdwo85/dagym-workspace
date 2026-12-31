@@ -6,7 +6,7 @@ import { HelpCircle } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { Button, Field, PageHeader, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
 import { TOUR_PAGES, requestTour, restartTours } from '@/components/Tour';
-import { useTerms } from '@/components/session';
+import { useSession, useTerms } from '@/components/session';
 
 const FAQ: [string, string][] = [
   ['업무는 어떻게 만들어요?', '아래 + 버튼(휴대폰) 또는 위쪽 "만들기"(PC) → 업무. 목록 묶음 끝 "업무 추가" 줄에 바로 써도 됩니다. "내일 3시 홍길동 견적서"처럼 쓰면 날짜·담당자를 알아봅니다. 음성 등록도 됩니다.'],
@@ -18,6 +18,8 @@ const FAQ: [string, string][] = [
   ['AI 비서는 무엇을 하나요?', '자료실·업무·일정을 내 권한 안에서 찾아 답하고, 사진·PDF를 읽어 업무를 정리해 줍니다. 업무 만들기·첨부 같은 변경은 [확인]을 눌러야 반영됩니다.'],
   ['비밀번호를 잊었어요', '로그인 화면에서 이메일을 적고 [비밀번호 만들기·재설정 메일 받기]를 누르세요. 카카오·네이버·구글로만 가입해 비밀번호가 없을 때도 같습니다(아이폰 앱에서 이메일로 로그인할 때 이 비밀번호를 씁니다).'],
 ];
+/** 대표 12/31 'AI 대화 기본 꺼짐': AI 대화를 끈 회사에는 이 질문을 빼고 보여 줌 */
+const FAQ_AI = 'AI 비서는 무엇을 하나요?';
 const NEWS: [string, string][] = [
   ['2026-10-14', '자료로 업무 일괄 생성(AI), 끌어 놓기 업로드, 2단계 인증, 캘린더 구독 주소, 도움말·문의'],
   ['2026-10-14', '상태 칩(진행 전 · 확인 전/확인함·진행 중·검토·보류·완료), 검토 요청 즉시 알림·알림에서 승인'],
@@ -28,6 +30,7 @@ const NEWS: [string, string][] = [
 export default function HelpPage() {
   const router = useRouter();
   const person = useTerms().example.person; // 410차 G-20: 도움말 예시의 사람 이름은 회사별(다짐은 지금 그대로)
+  const aiChat = !!useSession().features.aiChat;
   const mine = useApi<{ tickets: any[] }>('/api/support');
   const [f, setF] = useState({ category: 'question', subject: '', body: '' });
   async function send(e: React.FormEvent) {
@@ -43,11 +46,11 @@ export default function HelpPage() {
       <section className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="help-tours">
         <h2 className="text-sm font-semibold">화면별 사용 안내 다시 보기</h2>
         <p className="mt-1 text-xs text-ink-2">누르면 그 화면으로 가서 단추를 하나씩 짚어 드립니다. 업무 안내에서는 예시 업무를 만들어 직접 눌러 볼 수 있습니다.</p>
-        <div className="mt-2 flex flex-wrap gap-1.5">{TOUR_PAGES.map((t) => <Button key={t.id} size="sm" variant="secondary" onClick={() => { router.push(t.href); requestTour(t.id, true); }} data-testid={`help-tour-${t.id}`}>{t.label}</Button>)}</div>
+        <div className="mt-2 flex flex-wrap gap-1.5">{TOUR_PAGES.filter((t) => t.feature !== 'aiChat' || aiChat).map((t) => <Button key={t.id} size="sm" variant="secondary" onClick={() => { router.push(t.href); requestTour(t.id, true); }} data-testid={`help-tour-${t.id}`}>{t.label}</Button>)}</div>
       </section>
       <section className="rounded-card border border-line bg-white p-4 shadow-card">
         <h2 className="text-sm font-semibold">자주 묻는 질문</h2>
-        <div className="mt-2 divide-y divide-line">{FAQ.map(([q, a0]) => [q, a0.replace('홍길동', person)] as const).map(([q, a]) => <details key={q} className="py-2"><summary className="cursor-pointer text-sm font-medium">{q}</summary><p className="mt-1 text-sm text-ink-2">{a}</p></details>)}</div>
+        <div className="mt-2 divide-y divide-line">{FAQ.filter(([q]) => q !== FAQ_AI || aiChat).map(([q, a0]) => [q, a0.replace('홍길동', person)] as const).map(([q, a]) => <details key={q} className="py-2"><summary className="cursor-pointer text-sm font-medium">{q}</summary><p className="mt-1 text-sm text-ink-2">{a}</p></details>)}</div>
       </section>
       <section className="rounded-card border border-line bg-white p-4 shadow-card" data-testid="support-form">
         <h2 className="text-sm font-semibold">문의 남기기</h2>

@@ -43,7 +43,9 @@ export async function aiStatus(u: SessionUser) {
   const { menuLevel } = await import('../menuPerms');
   // 로컬 10/20(심사): 체험 조직(심사 계정)도 AI 비서를 봄 — 플랫폼 키, 'demo' 회사 월 한도·하루 횟수는 review.ts 가 작게 잡아 둠
   const enabled = aiEnabled() && (await menuLevel(u, 'assistant')) === 'use';
-  if (!enabled) return { enabled: false };
+  if (!enabled) return { enabled: false, chat: false };
+  // 대표 12/31 'AI 대화 기본 꺼짐': enabled 는 예전 뜻 그대로(AI 설정 + 메뉴 권한), chat = 이 회사가 AI 대화를 쓰는지(회사 스위치 ai_chat)
+  const chat = await (await import('../features')).featureOn(tenantOf(u), 'ai_chat');
   const usage = await usageThisMonth(tenantOf(u));
   // V10 요금제 월 AI 요청 수
   const { effectiveLimits, currentUsage } = await import('../plans');
@@ -56,7 +58,7 @@ export async function aiStatus(u: SessionUser) {
   const cb = usage.budget;
   const company = { pct: cb.pct, over: cb.over, resetLabel: cb.resetLabel, message: cb.over ? B.budgetMessage(cb) : null, ...(isAdmin(u) ? { limitKrw: cb.limitKrw, usedKrw: cb.usedKrw, leftKrw: cb.leftKrw, capPct: B.capPct(cb) } : {}) }; // 351차 #939 ③: 대표 한도는 요금제 예산 대비 %(capPct)
   const { budget: _cb, ...usageOut } = usage;
-  return { enabled: true, model: modelFor(), usage: isAdmin(u) ? usageOut : { ...usageOut, costUsd: undefined, tokens: undefined }, quota,
+  return { enabled: true, chat, model: modelFor(), usage: isAdmin(u) ? usageOut : { ...usageOut, costUsd: undefined, tokens: undefined }, quota,
     budget, company, creditBlocked: !!creditUntil, creditMessage: creditUntil ? G.CREDIT_MSG : null,
     overLimit: cb.over || (quota.limit !== null && quota.used >= quota.limit) || budget.usedKrw >= budget.limitKrw || !!creditUntil, canSetLimit: u.role === 'owner' };
 }
@@ -1040,6 +1042,7 @@ export async function chat(u: SessionUser, i: z.infer<typeof chatInput>, provide
   const onText = sink ? (d: string) => sink.push(d) : undefined;
   // 로컬 10/20(심사): 체험 계정도 대화는 됨(체험 조직 한도 안) — 제안 확인·자료로 채우기 등 바깥에 영향 주는 것은 그대로 막음(denyDemo)
   if (!aiEnabled()) throw notFound();
+  await (await import('../features')).requireAiChat(u); // 대표 12/31 'AI 대화 기본 꺼짐': 끈 회사는 403 ai_chat_off — 한도 계산·대화 보관·AI 호출보다 앞(AI 비용 0)
   await (await import('../menuPerms')).requireMenu(u, 'assistant', 'use'); // V13 메뉴 권한
   const tenant = tenantOf(u);
   const userText = (i.text ?? (i.messages?.[i.messages.length - 1]?.role === 'user' ? i.messages[i.messages.length - 1].text : '')).trim();
@@ -1199,6 +1202,7 @@ export async function decideProposal(u: SessionUser, id: string, accept: boolean
     await sql`update ai_proposals set status = 'cancelled', decided_at = now() where id = ${id}`;
     return { ok: true, status: 'cancelled' };
   }
+  await (await import('../features')).requireAiChat(u); // 대표 12/31 'AI 대화 기본 꺼짐': 끈 회사는 남아 있던 제안을 수락하지 못함(취소는 위에서 그대로)
   // V19: 문자 시안은 카드에서 고친 받는 번호·본문을 함께 받는다(그 종류만)
   const x = p.kind === 'draft_sms' && patch ? { ...p.payload, ...(Array.isArray(patch.to) ? { to: patch.to } : {}), ...(typeof patch.body === 'string' ? { body: patch.body } : {}) } : p.payload;
   let result: Record<string, unknown>;

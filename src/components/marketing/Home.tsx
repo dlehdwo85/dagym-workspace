@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, MessageSquareText, Moon, Play, Plus, Settings2 } from 'lucide-react';
 import { api, useApi } from '@/components/client';
 import { useInApp } from '@/components/inApp';
+import { useSession } from '@/components/session';
 import { Button, Modal, Skeleton, cx, inputCls, toast } from '@/components/ui';
 import { NaverForm } from './Ads';
 import { AssignDialog } from '@/components/AssigneePicker';
@@ -85,12 +86,13 @@ function HomeChat({ inModal }: { inModal?: boolean }) {
 /** 자리가 정해진 카드(대표 12/16 시안) — 순서 단추 없음 */
 const FIXED = ['kpi', 'approve', 'brief', 'week'];
 function CardSettings({ home, onClose, onDone }: { home: Home; onClose: () => void; onDone: () => void }) {
-  const all = Object.keys(home.cardLabels);
+  const { features } = useSession();
+  const all = Object.keys(home.cardLabels).filter((k) => k !== 'chat' || !!features.aiChat); // 대표 12/31 'AI 대화 기본 꺼짐': 끈 회사는 입력창 카드를 고를 수 없음
   const [list, setList] = useState<string[]>([...home.cards.cards.filter((k) => all.includes(k)), ...all.filter((k) => !home.cards.cards.includes(k))]);
   const [on, setOn] = useState<Set<string>>(new Set(home.cards.cards));
   const move = (i: number, d: -1 | 1) => { const n = [...list]; const j = i + d; if (j < 0 || j >= n.length) return; [n[i], n[j]] = [n[j], n[i]]; setList(n); };
   async function save(company: boolean) {
-    try { await api('/api/marketing/home', { body: { action: 'cards', cards: list.filter((k) => on.has(k)), company } }); toast.ok(company ? '회사 기본으로 저장했습니다' : '내 홈 구성으로 저장했습니다'); onDone(); }
+    try { await api('/api/marketing/home', { body: { action: 'cards', cards: [...list, ...Object.keys(home.cardLabels).filter((k) => !all.includes(k)) /* 가려 둔 카드 설정은 지우지 않음 */].filter((k) => on.has(k)), company } }); toast.ok(company ? '회사 기본으로 저장했습니다' : '내 홈 구성으로 저장했습니다'); onDone(); }
     catch (e: any) { toast.error(e.message); }
   }
   return (
@@ -153,6 +155,7 @@ function Kpi({ label, value, unit, sub, href, testid }: { label: string; value: 
 export function MarketingHome() {
   const { data, error, reload } = useApi<Home>('/api/marketing/home');
   const brief = useApi<Brief>('/api/marketing/ad-ops/brief');
+  const aiChat = !!useSession().features.aiChat; // 대표 12/31 'AI 대화 기본 꺼짐': 묻기 카드·단추·창은 켠 회사만
   const inApp = useInApp(); // 298차 #861: 앱 안에서는 추가 구매 금액·'요금제를 올려 주세요' 없이 관리자 문의만
   const [naver, setNaver] = useState(false); const [cfg, setCfg] = useState(false); const [ask, setAsk] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set()); const [busy, setBusy] = useState<string | null>(null); const [assignOpen, setAssignOpen] = useState(false);
@@ -190,15 +193,18 @@ export function MarketingHome() {
   const today = kstToday(); const both = on('approve') && on('brief');
   const briefErr = !b && brief.error ? '광고 집계를 불러오지 못했습니다' : null;
   const g = data.goal; const gt = g?.posts.target ?? null; const gp = g && gt ? Math.min(100, Math.round((g.posts.done / gt) * 100)) : 0;
+  // AI 대화를 끈 회사: 예전에 맡긴 문서는 대화 화면 대신 파일을 바로 받고, 보낼 수 없는 대화 제안 줄은 뺌
+  const queue = aiChat ? data.queue : data.queue.filter((q) => q.kind !== 'proposal');
+  const docLink = (id: string, title: string, ready: boolean, cls: string) => (ready ? <a href={`/api/ai/doc-jobs/${id}/file`} className={cx(cls, 'hover:underline')}>{title}</a> : <span className={cls}>{title}</span>);
   const extras: Record<string, React.ReactNode> = {
-    chat: <HomeChat key="chat" />,
+    chat: aiChat ? <HomeChat key="chat" /> : null,
     queue: <Card key="queue" data-testid="mkt-home-queue">
       <CardHead title={<>AI 작업 진행 <span className="text-sm font-normal text-ink-3">대기 → 실행 중 → 완료</span></>} href="/s/marketing/automation" link="AI 콘텐츠 만들기" />
-      {data.queue.length ? <ul className="mt-1 divide-y divide-line text-sm">{data.queue.map((q) => (
+      {queue.length ? <ul className="mt-1 divide-y divide-line text-sm">{queue.map((q) => (
         <li key={`${q.kind}:${q.id}`} className="flex flex-wrap items-center gap-2 py-1.5" data-testid="mkt-queue-row" data-state={q.state}>
           <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-medium', STATE[q.state][1])}>{STATE[q.state][0]}</span>
           {q.night && <Moon className="size-3.5 text-ink-3" aria-label="야간 실행" />}
-          <Link href={q.href} className="min-w-0 flex-1 truncate hover:underline">{q.title}</Link>
+          {q.kind === 'doc' && !aiChat ? docLink(q.id, q.title, q.state === 'done' && !q.note, 'min-w-0 flex-1 truncate') : <Link href={q.href} className="min-w-0 flex-1 truncate hover:underline">{q.title}</Link>}
           {q.note && <span className="text-xs text-ink-3">{q.note}</span>}
           {q.at && <span className="text-xs text-ink-3">{whenLabel(q.at)}</span>}
           {q.canRun && <Button size="sm" variant="secondary" disabled={busy === q.id} onClick={() => act({ action: 'run', kind: q.kind, id: q.id }, q.id, '실행했습니다')} data-testid="mkt-queue-run"><Play className="size-3.5" />지금 실행</Button>}
@@ -207,7 +213,7 @@ export function MarketingHome() {
         : <p className="mt-1 text-sm text-ink-3">기다리는 AI 작업이 없습니다.</p>}
       {data.night.length > 0 && <div className="mt-3 rounded-input bg-slate-50 p-2 text-sm" data-testid="mkt-home-night">
         <div className="font-semibold"><Moon className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />밤사이 결과 <span className="font-normal text-ink-3">{data.night.length}건</span></div>
-        <ul className="mt-1 space-y-0.5 text-[13px]">{data.night.map((n) => <li key={n.id}><Link href={n.kind === 'doc' ? '/assistant?space=marketing' : `/s/marketing/approvals?c=${n.id}`} className="hover:underline">{n.title}</Link></li>)}</ul>
+        <ul className="mt-1 space-y-0.5 text-[13px]">{data.night.map((n) => <li key={n.id}>{n.kind === 'doc' && !aiChat ? docLink(n.id, n.title, true, '') : <Link href={n.kind === 'doc' ? '/assistant?space=marketing' : `/s/marketing/approvals?c=${n.id}`} className="hover:underline">{n.title}</Link>}</li>)}</ul>
       </div>}
     </Card>,
     perf: <Card key="perf" data-testid="mkt-home-perf">
@@ -261,7 +267,7 @@ export function MarketingHome() {
         </div>
         <div className="flex shrink-0 gap-2">
           <Button variant="secondary" size="sm" onClick={() => setCfg(true)} data-testid="mkt-home-config"><Settings2 className="size-4" />화면 설정</Button>
-          <Button variant="secondary" size="sm" onClick={() => setAsk(true)} data-testid="mkt-home-ask-open"><MessageSquareText className="size-4" />{HOME_AI_LABEL}에게 묻기</Button>
+          {aiChat && <Button variant="secondary" size="sm" onClick={() => setAsk(true)} data-testid="mkt-home-ask-open"><MessageSquareText className="size-4" />{HOME_AI_LABEL}에게 묻기</Button>}
         </div>
       </header>
       {broken.map((c) => (
@@ -349,7 +355,7 @@ export function MarketingHome() {
       </Card>}
 
       {data.cards.cards.filter((k) => !CORE.includes(k) && on(k)).map((k) => extras[k])}
-      <Modal open={ask} onClose={() => setAsk(false)} title={`${HOME_AI_LABEL}에게 묻기`}><HomeChat inModal /></Modal>
+      {aiChat && <Modal open={ask} onClose={() => setAsk(false)} title={`${HOME_AI_LABEL}에게 묻기`}><HomeChat inModal /></Modal>}
       {naver && <NaverForm onClose={() => setNaver(false)} onDone={() => { setNaver(false); reload(); }} />}
       {cfg && <CardSettings home={data} onClose={() => setCfg(false)} onDone={() => { setCfg(false); reload(); }} />}
       {detail && <ContentDetail id={detail} onClose={() => setDetail(null)} onChange={reload} />}

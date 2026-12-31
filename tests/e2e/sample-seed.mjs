@@ -12,6 +12,7 @@ export async function seedSample(sql, today, opts = {}) {
   await c.ok('POST', '/api/auth/verify', { token: sg.devLink.split('/').pop() });
   await c.ok('POST', '/api/onboarding', { title: '대표', done: true });
   const me = await c.ok('GET', '/api/auth/me'); const unit = me.orgUnits[0].id; const tenant = me.user.tenant ?? (await sql`select tenant from users where email = 'sample@workin.test'`)[0].tenant;
+  await sql`insert into tenant_features (tenant, key, enabled) values (${tenant}, 'ai_chat', true) on conflict (tenant, key) do update set enabled = true`; // 대표 12/31: 새 회사는 AI 대화 기본 꺼짐 — 스토어 캡처의 AI 화면용으로 켬
   const ppl = []; const staff = []; // 316차: 직원 로그인 그대로(전자결재·메신저)
   for (const [n, e] of [['이서준', 'seojun'], ['박지우', 'jiwoo'], ['최민서', 'minseo']]) {
     const inv = await c.ok('POST', '/api/admin/users', { email: `${e}@workin.test`, name: n, role: 'staff', orgUnitIds: [unit], title: '매니저' });

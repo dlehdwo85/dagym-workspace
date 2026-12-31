@@ -79,6 +79,7 @@ export async function taskAssistHistory(u: SessionUser, taskId: string) {
 
 export async function taskAssist(u: SessionUser, taskId: string, i: z.infer<typeof assistInput>) {
   const t = await loadTask(u, taskId);
+  await (await import('../features')).requireAiChat(u); // 대표 12/31 'AI 대화 기본 꺼짐': 업무 상세의 AI 비서도 AI 대화 — 끈 회사는 403 ai_chat_off(한도 계산·AI 호출보다 앞)
   await requireMenu(u, 'assistant', 'use');
   if (i.action === 'ask' && !i.text) throw new HttpError(400, 'bad_request', '무엇을 도와드릴지 적어 주세요');
   const P = await import('./provider');

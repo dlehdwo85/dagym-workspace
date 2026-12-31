@@ -23,7 +23,7 @@ export function AiAsk({ space, examples, subject, compact, testId = 'ai-ask' }: 
   const { features } = useSession();
   const router = useRouter();
   const [q, setQ] = useState(''); const [open, setOpen] = useState(!compact);
-  if (!features.ai) return null;
+  if (!features.aiChat) return null; // 대표 12/31 'AI 대화 기본 꺼짐': 보내면 AI 대화로 가는 입력줄이라 회사 스위치를 봄
   const go = (text: string) => { const t = text.trim(); if (!t) return; router.push(`/assistant?space=${space}&q=${encodeURIComponent(subject ? `[${subject}] ${t}` : t)}`); };
   if (compact && !open) return <button type="button" onClick={() => setOpen(true)} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-input border border-line bg-white px-2.5 py-1 text-xs font-medium text-ink-2 hover:bg-slate-50" data-testid={testId}><MessageSquareText className="size-3.5" aria-hidden />AI에게 요청</button>;
   return (
