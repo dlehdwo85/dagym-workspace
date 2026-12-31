@@ -135,7 +135,7 @@ describe('359차 승인제 가입', () => {
     const days = (new Date(t.trial_ends_at) - Date.now()) / 864e5;
     assert.ok(days > 13.9 && days <= 14, `체험 끝 = 승인 + 14일 (${days})`);
     const wm = mailTo('boss@approval.test', /체험 신청이 승인됐습니다/);
-    assert.equal(wm.length, 1); assert.match(wm[0].text, /14일 동안 모든 기능/); assert.match(wm[0].html, /워크인 시작하기/);
+    assert.equal(wm.length, 1); assert.match(wm[0].text, /14일 동안 업무 공간을 무료로/); assert.match(wm[0].html, /워크인 시작하기/);
     assert.match(wm[0].html, /휴대폰 앱 받기/); assert.match(wm[0].html, /href="https?:\/\/[^"]+\/app"/, '로컬 37번: 승인 메일에 앱 받기 링크');
     const [hq] = await sql`select id from org_units where tenant = ${tenant} and type = 'hq'`;
     await boss.ok('POST', '/api/tasks', { title: '승인 뒤 첫 업무', orgUnitId: hq.id, approvalRequired: false });

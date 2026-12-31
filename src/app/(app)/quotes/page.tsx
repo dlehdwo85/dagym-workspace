@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { FileText, Plus, Trash2 } from 'lucide-react';
 import { api, useApi } from '@/components/client';
+import { useSession } from '@/components/session';
 import { Button, ErrorBox, Field, Modal, PageHeader, Skeleton, cx, fmtDateTime, inputCls, toast } from '@/components/ui';
 
 type Q = { id: string; company_key: string; company_name: string; quote_no: string; to_name: string; total: string; valid_until: string; status: string; sent_via: string | null; sent_at: string | null; created_at: string; task_id: string | null; task_title: string | null; created_by_name: string };
@@ -12,13 +13,14 @@ const won = (n: number | string) => Number(n).toLocaleString('ko-KR');
 const VIA: Record<string, string> = { share: '공유', mail: '메일', sms: '문자', download: '내려받기', kakao: '카카오톡' };
 
 export default function QuotesPage() {
+  const aiChat = !!useSession().features.aiChat; // 대표 12/31 'AI 대화 기본 꺼짐'
   const [company, setCompany] = useState('');
   const list = useApi<{ quotes: Q[]; canSend: boolean }>(`/api/quotes${company ? `?company=${company}` : ''}`);
   const tpl = useApi<{ templates: { id: string; company: string; name: string; isDefault: boolean }[]; companies: { key: string; name: string; isDefault: boolean }[] }>('/api/quotes/templates');
   const [open, setOpen] = useState(false);
   return (
     <div className="mx-auto max-w-5xl space-y-3" data-testid="quotes-page">
-      <PageHeader title="견적서" icon={FileText} sub="AI 비서에게 “○○에 견적서 만들어줘”라고 하거나 여기서 직접 만듭니다. 금액은 서버가 계산하고 A4 한 장으로 고정됩니다."
+      <PageHeader title="견적서" icon={FileText} sub={`${aiChat ? 'AI 비서에게 “○○에 견적서 만들어줘”라고 하거나 ' : ''}여기서 직접 만듭니다. 금액은 서버가 계산하고 A4 한 장으로 고정됩니다.`}
         actions={<Button onClick={() => setOpen(true)} data-testid="quote-new"><Plus />새 견적서</Button>} />
       {tpl.data && tpl.data.companies.length > 1 && (
         <div className="flex flex-wrap gap-1.5" role="tablist">

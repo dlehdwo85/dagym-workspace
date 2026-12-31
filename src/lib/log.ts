@@ -1,6 +1,7 @@
 import { db, type Sql } from './db';
 
-export async function logError(source: string, err: unknown, context: Record<string, unknown> = {}) {
+/** opt.dedupeKey: 부르는 쪽이 이미 하루 한 번 등으로 거른 알림 — 30분 묶음 대신 이 열쇠로(대표 12/31 끝내 못 받은 공공데이터) */
+export async function logError(source: string, err: unknown, context: Record<string, unknown> = {}, opt: { dedupeKey?: string } = {}) {
   const e = err as Error;
   console.error(`[${source}]`, e?.message ?? err, context);
   try {
@@ -16,7 +17,7 @@ export async function logError(source: string, err: unknown, context: Record<str
     if (admins.length) {
       const { notify } = await import('./notifications');
       await notify(sql, { userIds: admins, type: 'server_error', title: `서버 오류 (${source})`, body: String(e?.message ?? err).slice(0, 140), link: '/admin/ops',
-        entityType: null as never, entityId: null as never, actorId: null, dedupeKey: `err:${source}:${Math.floor(Date.now() / 1800000)}` });
+        entityType: null as never, entityId: null as never, actorId: null, dedupeKey: opt.dedupeKey ?? `err:${source}:${Math.floor(Date.now() / 1800000)}` });
     }
   } catch {}
 }

@@ -24,8 +24,40 @@ type Proposal = { id: string; kind: string; summary: string; state?: 'done' | 'c
 type Msg = Omit<ChatMsg, 'proposals'> & { proposals?: Proposal[] };
 type Thread = { id: string; title: string; task_id: string | null; task_title: string | null; pinned: boolean; updated_at: string; turns: number };
 
-/** V9 AI 비서: 자료실·업무·일정·매출을 내 권한으로 찾아 답하고, 바꾸는 일은 제안 → [확인] 후 실행 */
+/** 대표 12/31 'AI 대화 기본 꺼짐': 끈 회사 사람이 직접 주소·앱 위젯·알림 링크로 들어왔을 때 — 빈 화면·오류 대신 안내 */
+type AiStatus = { enabled: boolean; /** 회사 스위치(AI 대화) */ chat?: boolean; model?: string; overLimit?: boolean; canSetLimit?: boolean; usage?: { costUsd?: number; limitUsd: number; requests: number }; budget?: Budget; company?: CompanyAi; creditMessage?: string | null };
+/** 회사 AI 월 한도 바꾸기(대표) — AI 대화를 끈 회사도 업무 채우기·초안이 같은 한도를 쓰므로 안내 화면에서도 부름 */
+async function editCompanyLimit(company: CompanyAi | undefined, reload: () => void) {
+  // 대표 10/24 ② → 351차 #939 ③: 원이 아니라 요금제 예산 대비 % — 100 보다 낮게 적으면 그 비율에서 멈춤, 비우면(또는 100) 요금제 예산 그대로
+  const v = prompt('회사 AI 월 한도 — 요금제 예산의 %(비우면 요금제 예산 그대로, 100보다 낮게 적으면 그 비율에서 멈춥니다)', company?.capPct != null ? String(company.capPct) : '');
+  if (v === null) return;
+  const pct = Math.round(Number(v.replace(/[^0-9]/g, '')));
+  if (v.trim() !== '' && (!Number.isFinite(pct) || pct < 1 || pct > 100)) { toast.error('1~100 사이 %로 적어 주세요'); return; }
+  try { await api('/api/ai/limit', { method: 'PUT', body: v.trim() === '' ? { clear: true } : { pct } }); reload(); toast.ok('한도를 바꿨습니다'); } catch (e: any) { toast.error(e.message); }
+}
+/** 회사 이번 달 사용량 한 줄(관리자에게만 usedKrw 가 옴) + 대표의 [한도 바꾸기] */
+function CompanyUsage({ status, reload }: { status: AiStatus | null | undefined; reload: () => void }) {
+  if (status?.company?.usedKrw === undefined) return null;
+  return <span className="text-xs text-ink-3" data-testid="ai-company-line">회사 이번 달 AI 사용량 {status.company.pct === null ? '제한 없음' : `${status.company.pct}%`} · {status.company.resetLabel} 초기화{status.canSetLimit && <button onClick={() => editCompanyLimit(status.company, reload)} className="ml-1 text-brand-600 underline">한도 바꾸기</button>}</span>;
+}
+function ChatOff() {
+  // 메일·문자 초안·업무 채우기는 계속 되므로 남은 양·[추가 요청]·회사 한도는 여기 남김(AI 한도 알림이 이 주소로 옴)
+  const status = useApi<AiStatus>('/api/ai/status');
+  return (
+    <div className="mx-auto max-w-2xl" data-testid="ai-chat-off">
+      <Empty title="AI 대화가 꺼져 있습니다" icon={MessageSquareText}
+        action={<Link href="/tasks" className="inline-flex min-h-[44px] items-center rounded-input bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700" data-testid="ai-chat-off-back">업무로 돌아가기</Link>}>필요하면 운영팀과 상담한 뒤 켜 드립니다. 업무 등록의 AI 채우기와 메일 초안은 아래 남은 양 안에서 쓸 수 있습니다.</Empty>
+      {status.data?.enabled && <div className="mt-4 space-y-1"><p className="text-sm font-semibold">업무 채우기·초안에 쓰는 내 AI 양</p><AiBudgetBar budget={status.data.budget} company={status.data.company} creditMessage={status.data.creditMessage} onChanged={status.reload} /><CompanyUsage status={status.data} reload={status.reload} /></div>}
+    </div>
+  );
+}
 export default function AssistantPage() {
+  const { features } = useSession();
+  return features.ai && !features.aiChat ? <ChatOff /> : <AssistantChat />;
+}
+
+/** V9 AI 비서: 자료실·업무·일정·매출을 내 권한으로 찾아 답하고, 바꾸는 일은 제안 → [확인] 후 실행 */
+function AssistantChat() {
   const { user } = useSession();
   const EXAMPLES = ['회사 로고 찾아서 이 업무에 첨부해줘', '이번 주 내 마감 업무 정리해줘', '내일 3시 회의 준비 업무 만들어줘', useTerms().example.aiChip]; // 409차: 마지막 예시는 회사별(매출 메뉴는 다른 회사에 없음)
   const sp = useSearchParams();
@@ -60,7 +92,7 @@ export default function AssistantPage() {
       threads.reload();
     } catch (e: any) { toast.error(e.message); }
   }
-  const status = useApi<{ enabled: boolean; model?: string; overLimit?: boolean; canSetLimit?: boolean; usage?: { costUsd?: number; limitUsd: number; requests: number }; budget?: Budget; company?: CompanyAi; creditMessage?: string | null }>('/api/ai/status');
+  const status = useApi<AiStatus>('/api/ai/status');
   const task = useApi<{ task: { title: string } }>(taskId ? `/api/tasks/${taskId}` : null);
   const threadRef = useRef(threadId); threadRef.current = threadId;
   // V19 부록 A: 줄바꿈·멈춤·수정 (패널과 같은 동작)
@@ -94,7 +126,7 @@ export default function AssistantPage() {
   const lastAiIdx = msgs.map((m) => (m.role === 'assistant' && !m.note ? 'a' : '')).lastIndexOf('a');
   useEffect(() => {
     const q0 = sp.get('q');
-    if (q0 && !started.current && status.data?.enabled) { started.current = true; send(q0); }
+    if (q0 && !started.current && status.data?.enabled && status.data.chat !== false) { started.current = true; send(q0); }
   }, [status.data?.enabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function decide(mi: number, p: Proposal, accept: boolean, patch?: Record<string, unknown>) {
@@ -146,16 +178,9 @@ export default function AssistantPage() {
     if (on) speak('음성 모드를 켰습니다. 큰 마이크를 누르고 말씀하세요'); else { stopSpeaking(); setVState('idle'); }
   }
   useEffect(() => { if (voice) keepScreenOn(true); return () => { keepScreenOn(false); stopSpeaking(); }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  async function editLimit() {
-    // 대표 10/24 ② → 351차 #939 ③: 원이 아니라 요금제 예산 대비 % — 100 보다 낮게 적으면 그 비율에서 멈춤, 비우면(또는 100) 요금제 예산 그대로
-    const v = prompt('회사 AI 월 한도 — 요금제 예산의 %(비우면 요금제 예산 그대로, 100보다 낮게 적으면 그 비율에서 멈춥니다)', status.data?.company?.capPct != null ? String(status.data.company.capPct) : '');
-    if (v === null) return;
-    const pct = Math.round(Number(v.replace(/[^0-9]/g, '')));
-    if (v.trim() !== '' && (!Number.isFinite(pct) || pct < 1 || pct > 100)) { toast.error('1~100 사이 %로 적어 주세요'); return; }
-    try { await api('/api/ai/limit', { method: 'PUT', body: v.trim() === '' ? { clear: true } : { pct } }); status.reload(); toast.ok('한도를 바꿨습니다'); } catch (e: any) { toast.error(e.message); }
-  }
 
   if (status.data && !status.data.enabled) return <Empty title="AI 비서가 꺼져 있습니다" icon={MessageSquareText}>관리자가 AI 를 설정하면 사용할 수 있습니다.</Empty>;
+  if (status.data?.chat === false) return <ChatOff />; // 열어 둔 화면에서 회사 스위치가 꺼진 경우
   return (
     <div className="mx-auto flex max-w-5xl gap-4">
     {/* V14 2번: 대화 목록 (휴대폰은 위 "대화 목록" 버튼) */}
@@ -186,7 +211,7 @@ export default function AssistantPage() {
     <div className="flex h-[calc(100dvh-9rem)] min-w-0 flex-1 flex-col sm:h-[calc(100dvh-6rem)]">
       <PageHeader title={aiName(space)} icon={MessageSquareText}
         sub={<>자료실·업무·일정{user.role === 'owner' || user.role === 'admin' ? '·매출' : ''}을 내 권한 안에서 찾아 답합니다. 업무 만들기·첨부·댓글은 <b>[확인]</b>을 눌러야 반영됩니다.
-          {status.data?.company?.usedKrw !== undefined && <span className="ml-1 text-xs text-ink-3" data-testid="ai-company-line">회사 이번 달 AI 사용량 {status.data.company.pct === null ? '제한 없음' : `${status.data.company.pct}%`} · {status.data.company.resetLabel} 초기화{status.data?.canSetLimit && <button onClick={editLimit} className="ml-1 text-brand-600 underline">한도 바꾸기</button>}</span>}</>} />
+          {' '}<CompanyUsage status={status.data} reload={status.reload} /></>} />
       <div className="mb-2"><AiBudgetBar budget={status.data?.budget} company={status.data?.company} creditMessage={status.data?.creditMessage} onChanged={status.reload} /></div>
       <div className="mb-2 flex items-center gap-2 lg:hidden">
         <Button size="sm" variant="secondary" onClick={() => setListOpen(true)} data-testid="ai-threads-open">대화 목록</Button>

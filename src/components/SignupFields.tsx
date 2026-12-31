@@ -22,7 +22,7 @@ export function CompanyFields({ v, onChange }: { v: CF; onChange: (v: CF) => voi
           ))}
         </div>
       </div>
-      {/* 상용화: 업종에 맞춰 AI 비서·시작 템플릿을 준비 — 필수 */}
+      {/* 상용화: 업종에 맞춰 시작 템플릿·AI 초안을 준비 — 필수 (대표 12/31 'AI 대화 기본 꺼짐': 'AI 비서' 약속 대신 실제로 준비되는 것) */}
       <Field label="업종"><select className={inputCls + ' h-11'} value={v.industry} onChange={(e) => onChange({ ...v, industry: e.target.value })} aria-label="업종" data-testid="signup-industry" required>
         <option value="">업종을 고르세요</option>{INDUSTRIES.map((x) => <option key={x}>{x}</option>)}</select></Field>
       {/* 대표 10/20 10:50: 주 업종 1개 + 추가 업종(여러 개) */}
@@ -32,7 +32,7 @@ export function CompanyFields({ v, onChange }: { v: CF; onChange: (v: CF) => voi
             <button key={x} type="button" aria-pressed={on} onClick={() => onChange({ ...v, industries: on ? extra.filter((y) => y !== x) : [...extra, x] })}
               className={'rounded-full border px-2.5 py-1 text-xs ' + (on ? 'border-transparent bg-brand-600 font-semibold text-white' : 'border-line bg-white hover:bg-slate-50')}>{x}</button>); })}
         </div></div>}
-      <p className="-mt-1 text-xs text-ink-3">AI 비서가 이 업종에 맞춰 처음부터 준비됩니다. 회사 소개·말투는 나중에 [관리 › 회사 정보]에서 더 알려 줄 수 있어요.</p>
+      <p className="-mt-1 text-xs text-ink-3">이 업종에 맞는 업무 템플릿이 처음부터 준비됩니다. 회사 소개·말투는 나중에 [관리 › 회사 정보]에 적으면 AI 초안에 쓰여요.</p>
     </div>
   );
 }

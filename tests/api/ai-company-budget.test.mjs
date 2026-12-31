@@ -22,6 +22,7 @@ before(async () => {
   await cust.ok('POST', '/api/auth/verify', { token: r.devLink.split('/').pop() });
   const me = await cust.ok('GET', '/api/auth/me');
   custTenant = me.user.tenant; custOwnerId = me.user.id;
+  await sql`insert into tenant_features (tenant, key, enabled) values (${custTenant}, 'ai_chat', true) on conflict (tenant, key) do update set enabled = true`; // 대표 12/31 'AI 대화 기본 꺼짐': 이 시험은 AI 대화를 켠 회사 기준
 });
 after(async () => { srv?.proc.kill(); fake?.server.close(); await sql?.end(); });
 

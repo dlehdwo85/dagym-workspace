@@ -1,6 +1,7 @@
 import { db } from '../db';
 import { logError } from '../log';
 import { sidoOf } from './sources';
+import type { CollectTrigger } from './collect';
 
 /**
  * V41 단계 3: 청약홈 분양정보 조회 서비스(data.go.kr 15098547, odcloud) 신규단지 수집기 — 영업관리 세션(applyhome_supply)에서 이식.
@@ -46,17 +47,19 @@ export function mapApplyhome(kind: (typeof KINDS)[number], it: any) {
   };
 }
 
-export async function collectApplyhome(opt: { days?: number; maxPages?: number; fetchImpl?: typeof fetch } = {}) {
+export async function collectApplyhome(opt: { days?: number; maxPages?: number; fetchImpl?: typeof fetch; trigger?: CollectTrigger; now?: Date } = {}) {
   const sql = db();
   const [s] = await sql<{ endpoint: string | null }[]>`select endpoint from data_sources where code = ${APPLYHOME_CODE}`;
-  const { dataGoKey, sourceDown, sourceDownStreak } = await import('./collect');
+  const { dataGoKey, downReason, fetchSource, settleSource, DAILY_BUDGET_MS, MANUAL_BUDGET_MS } = await import('./collect');
   const key = dataGoKey();
   if (!key) return { code: APPLYHOME_CODE, count: 0, error: 'DATA_GO_KR_SERVICE_KEY 없음' };
   const base = (s?.endpoint || 'https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1').replace(/\/$/, '');
   const days = Math.min(Math.max(opt.days ?? 30, 1), 1500);
-  const since = seoulDay(new Date(Date.now() - days * 864e5));
-  let count = 0; const errors: string[] = []; const byKind: Record<string, number> = {}; let downs = 0;
-  for (const kind of KINDS) {
+  const since = seoulDay(new Date((opt.now ?? new Date()).getTime() - days * 864e5));
+  let count = 0; const errors: string[] = []; const byKind: Record<string, number> = {}; const downs: string[] = [];
+  const deadline = Date.now() + (opt.trigger ? DAILY_BUDGET_MS : MANUAL_BUDGET_MS); // 대표 12/31: 세 종류·재시도까지 합친 전체 시간 한도
+  // 같은 날 다시 받을 때는 뒤에서부터 — 앞의 두 종류가 느려 시간을 다 쓰면 마지막 종류가 매번 밀리므로
+  for (const kind of opt.trigger === 'retry' ? [...KINDS].reverse() : KINDS) {
     byKind[kind.key] = 0;
     try {
       for (let page = 1; page <= (opt.maxPages ?? (days > 400 ? 60 : 20)); page++) {
@@ -64,8 +67,8 @@ export async function collectApplyhome(opt: { days?: number; maxPages?: number; 
         u.searchParams.set('page', String(page)); u.searchParams.set('perPage', '100'); u.searchParams.set('returnType', 'JSON');
         u.searchParams.set('cond[RCRIT_PBLANC_DE::GTE]', since);
         u.searchParams.set('serviceKey', key);
-        const r = await (opt.fetchImpl ?? fetch)(u, { headers: { Authorization: `Infuser ${key}` }, signal: AbortSignal.timeout(20_000) }); // odcloud 는 헤더 인증도 받음
-        const text = await r.text();
+        const r = await fetchSource(u, { deadline, timeoutMs: 20_000, fetchImpl: opt.fetchImpl, headers: { Authorization: `Infuser ${key}` } }); // odcloud 는 헤더 인증도 받음
+        const text = r.text;
         let j: any; try { j = JSON.parse(text); } catch { throw new Error(`JSON 이 아닌 응답(${r.status}): ${text.slice(0, 120)}`); }
         if (!r.ok || (j?.code !== undefined && Number(j.code) < 0)) throw new Error(`HTTP ${r.status} ${j?.code ?? ''} ${String(j?.msg ?? j?.message ?? '').slice(0, 100)}`);
         const items: any[] = Array.isArray(j?.data) ? j.data : [];
@@ -81,13 +84,12 @@ export async function collectApplyhome(opt: { days?: number; maxPages?: number; 
         const total = Number(j?.matchCount ?? j?.totalCount ?? 0);
         if (items.length < 100 || page * 100 >= total) break;
       }
-    } catch (e: any) { errors.push(`${kind.label}: ${String(e?.message ?? e).slice(0, 200)}`); if (sourceDown(e)) downs++; }
+    } catch (e: any) { errors.push(`${kind.label}: ${String(e?.message ?? e).slice(0, 200)}`); const d = downReason(e); if (d) downs.push(d); }
   }
   const error = errors.length ? errors.join(' / ').slice(0, 500) : null;
-  // 대표 12/30: 실패가 모두 '원천이 잠깐 안 받아 줌'(시간 초과·연결 실패·5xx)이면 3번 연속일 때만 운영자 알림 — 다음 실행이 같은 기간을 다시 받음
-  const onlyDown = errors.length > 0 && downs === errors.length;
-  const { streak, alert } = await sourceDownStreak(`sales_src_down:${APPLYHOME_CODE}`, onlyDown);
-  await sql`update data_sources set last_run_at = now(), last_count = ${count}, last_error = ${error && onlyDown ? `${error} — 다음 실행에서 다시 받음(연속 ${streak}번)`.slice(0, 600) : error} where code = ${APPLYHOME_CODE}`;
-  if (error && (!onlyDown || alert)) await logError('sales.applyhome', new Error(`${onlyDown ? `공공데이터 서버가 응답하지 않음(시간 초과·연결 실패)이 ${streak}번 연속 — ` : ''}${error}`)).catch(() => {});
+  // 대표 12/31: 실패가 모두 '원천이 잠깐 안 받아 줌'(시간 초과·연결 실패·5xx)이면 같은 날 다시 받음(끝내 못 받으면 unrecoveredAlert) — 인증 오류 같은 것이 섞이면 바로 알림
+  const down = downs.length && downs.length === errors.length ? downs[0] : null;
+  await settleSource(APPLYHOME_CODE, { count, error, down, trigger: opt.trigger, now: opt.now });
+  if (error && !down) await logError('sales.applyhome', new Error(error)).catch(() => {});
   return { code: APPLYHOME_CODE, count, byKind, since, error };
 }

@@ -12,7 +12,7 @@ type P = { name: string; industry: string | null; industries: string[]; business
 const LABEL: Record<F, string> = { business: '사업 소개·방향', customers: '주요 고객', tone: '말투', cautions: '주의할 점(금지어·과장 금지·업종 광고 규정)' };
 
 /**
- * AI 비서가 알아야 할 우리 회사 + 오른쪽 'AI 로 정리' 도우미(로컬 10/19 대표).
+ * AI 가 알아야 할 우리 회사 + 오른쪽 'AI 로 정리' 도우미(로컬 10/19 대표).
  * 같은 내용을 AI 비서·메일/문자 시안·마케팅 브랜드 키트·영업 제안서가 함께 씀(한 번 정리하면 전부 반영). 저장은 [저장]을 눌러야만.
  */
 export function CompanyAiProfile({ compact = false }: { compact?: boolean }) {
@@ -23,15 +23,15 @@ export function CompanyAiProfile({ compact = false }: { compact?: boolean }) {
   const v = { ...st.data, ...(f ?? {}) };
   const save = async () => {
     setBusy(true);
-    try { await api('/api/org/ai-profile', { method: 'PUT', body: { industries: v.industries ?? [], business: v.business ?? null, customers: v.customers ?? null, tone: v.tone ?? null, cautions: v.cautions ?? null } }); setF(null); st.reload(); toast.ok('회사 정보를 저장했습니다 — AI 비서·메일 시안·마케팅·영업 제안서에 함께 반영됩니다'); }
+    try { await api('/api/org/ai-profile', { method: 'PUT', body: { industries: v.industries ?? [], business: v.business ?? null, customers: v.customers ?? null, tone: v.tone ?? null, cautions: v.cautions ?? null } }); setF(null); st.reload(); toast.ok('회사 정보를 저장했습니다 — 메일 시안·마케팅·영업 제안서에 함께 반영됩니다'); }
     catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   };
   const set = (k: F, x: string) => setF({ ...(f ?? {}), [k]: x });
   return (
     <div className={cx('grid gap-3', !compact && 'lg:grid-cols-[1fr_22rem]')} data-testid="ai-profile">
       <div className="space-y-3 rounded-card border border-line bg-white p-4 text-sm shadow-card">
-        <div><p className="font-semibold">AI 비서가 알아야 할 우리 회사</p>
-          <p className="mt-0.5 text-xs text-ink-2">AI 비서 답·메일·문자 시안·마케팅 원고·영업 제안서가 이 내용에 맞춰 작성됩니다. 우리 회사 정보만 쓰고 다른 회사 내용은 섞이지 않습니다.</p></div>
+        <div><p className="font-semibold">AI가 알아야 할 우리 회사</p>
+          <p className="mt-0.5 text-xs text-ink-2">메일·문자 시안·마케팅 원고·영업 제안서가 이 내용에 맞춰 작성됩니다. 우리 회사 정보만 쓰고 다른 회사 내용은 섞이지 않습니다.</p></div>
         {/* 대표 10/20 10:50: 업종 여러 개(소프트웨어 + 시설 위탁운영 같은 회사) — 칩 토글, 첫 번째가 주 업종 */}
         <div><p className="mb-1 text-sm font-medium text-ink-2">업종 <span className="text-xs font-normal text-ink-3">(여러 개 가능 · 첫 번째가 주 업종)</span></p>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="업종" data-testid="ai-industry">

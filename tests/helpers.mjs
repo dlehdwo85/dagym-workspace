@@ -55,6 +55,7 @@ export function serverEnv() {
     FCM_SERVICE_ACCOUNT_JSON: JSON.stringify({ project_id: 'fake-proj', client_email: 'svc@fake.iam', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }), token_uri: `${FAKE}/token` }),
     LOCAL_UPLOAD_DIR: path.join(TMP, 'uploads'),
     OPENAI_API_KEY: 'sk-fake-test',
+    SALES_SRC_RETRY_WAIT_MS: '20,40', // 대표 12/31: 공공데이터 연결이 끊기면 2초·6초 쉬고 다시 부르는 것을 시험 서버에서는 짧게(운영은 이 값 없이 기본값)
     PIGGYBACK_TICK: '0', // 요청 편승 정기 실행은 tests/api/piggyback.test.mjs 에서만 켬 (다른 시험의 실행 횟수가 흔들리지 않게)
     QUIET_DEFAULT: 'off', // 로컬 10/20 조용한 시간 기본 22~07 — 시험은 밤에도 돌아 끔(기본값 자체는 notif-diet.test 에서 확인)
     SALES_FILE_HOSTS: '127.0.0.1,localhost', // S1-4 공고 첨부 중계 시험(가짜 파일 서버)
