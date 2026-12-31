@@ -37,7 +37,8 @@ export async function funnelStats(weeks = 8) {
   const total = { signups: 0, invited: 0, active: 0 };
   for (const w of weeksOut) { total.signups += w.signups; total.invited += w.invited; total.active += w.active; }
   const bidAlerts = await (await import('./bidAlerts')).bidAlertStats(30).catch(() => null); // #949 입찰 공고 아침 메일 구독·열람·체험 전환
-  return { generatedAt: new Date().toISOString(), steps: await stepStats(30), byPage: await pageStats(30), bidAlerts, weeks: n, definition: { invited: '활성 사용자 2명 이상', active: '가입 7일 안 업무 5건 이상 또는 3일 이상 접속', maturing: '가입 7일이 안 지나 실사용 판정 진행 중' }, total, byWeek: weeksOut };
+  const introMail = await (await import('./introMail')).introMailStats().catch(() => null); // 대표 12/31 소개 메일 1통
+  return { generatedAt: new Date().toISOString(), steps: await stepStats(30), byPage: await pageStats(30), bidAlerts, introMail, weeks: n, definition: { invited: '활성 사용자 2명 이상', active: '가입 7일 안 업무 5건 이상 또는 3일 이상 접속', maturing: '가입 7일이 안 지나 실사용 판정 진행 중' }, total, byWeek: weeksOut };
 }
 
 export async function platformFunnel(u: SessionUser, weeks?: number) {
