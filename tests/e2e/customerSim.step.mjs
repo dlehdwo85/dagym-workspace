@@ -214,6 +214,12 @@ export async function customerSim({ browser, BASE, SHOTS, sql }) {
     await p.getByTestId('reports').waitFor();
     assert.ok(!(await p.getByTestId('reports').innerText()).includes('미해결 민원'));
     // ── 7-1d) 409차 예시 문구(G-01·G-03·G-08): 새 회사의 AI 비서 예시 칩·업무 입력칸·연락처 태그 칸에 다짐 예시(현장별 매출·푸르지오·관리소)가 없다
+    // 대표 12/31 'AI 대화 기본 꺼짐': 새 회사는 메뉴에 없고 주소로 들어오면 안내 화면 → 운영사가 켠 뒤 예시 칩을 본다
+    await p.goto(BASE + '/assistant');
+    await p.getByTestId('ai-chat-off').getByText('AI 대화가 꺼져 있습니다').waitFor();
+    assert.equal(await p.locator('aside a[href^="/assistant"]').count(), 0, '메뉴에 AI 비서 없음');
+    await shot('1231-cust-ai-chat-off.png');
+    await sql`insert into tenant_features (tenant, key, enabled) values (${t.id}, 'ai_chat', true) on conflict (tenant, key) do update set enabled = true`; // 대표 12/31 'AI 대화 기본 꺼짐': 이 시험은 AI 대화를 켠 회사 기준
     await p.goto(BASE + '/assistant');
     await p.getByText('지난주 완료한 업무 요약해줘').first().waitFor();
     assert.ok(!(await body()).includes('현장별'), 'AI 비서 예시 칩에 "현장별 매출" 없음');

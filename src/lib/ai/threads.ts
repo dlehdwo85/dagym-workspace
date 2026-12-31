@@ -188,6 +188,7 @@ export const threadPatch = z.object({ title: z.string().trim().min(1).max(80).op
 export async function patchThread(u: SessionUser, id: string, i: z.infer<typeof threadPatch>) {
   const sql = db();
   const t = await ownThread(u, id, sql);
+  await (await import('../features')).requireAiChat(u, sql); // 대표 12/31 'AI 대화 기본 꺼짐': 끈 회사는 지난 대화 보기·지우기만(이름 바꾸기·고정은 막음)
   await sql`update ai_threads set title = ${i.title ?? t.title}, pinned = ${i.pinned ?? t.pinned} where id = ${id}`;
   return { ok: true };
 }

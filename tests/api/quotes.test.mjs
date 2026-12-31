@@ -31,6 +31,7 @@ before(async () => {
   other = new Client('other');
   const r = await other.ok('POST', '/api/auth/signup', { email: 'q@other.test', password: 'signup-pass-1234', name: '박대표', mode: 'team', company: '튼튼짐', industry: '운동·피트니스', agree: { terms: true, age14: true, privacy: true, ai: true } });
   await other.ok('POST', '/api/auth/verify', { token: r.devLink.split('/').pop() });
+  await sql`insert into tenant_features (tenant, key, enabled) values (${(await other.ok('GET', '/api/auth/me')).user.tenant}, 'ai_chat', true) on conflict (tenant, key) do update set enabled = true`; // 대표 12/31 'AI 대화 기본 꺼짐': 이 시험은 AI 대화로 견적 도구를 봄
 });
 after(async () => { srv?.proc.kill(); fake?.server.close(); await sql?.end(); });
 

@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Clapperboard, Loader2 } from 'lucide-react';
+import { useSession } from './session';
 import { Modal, cx, toast } from './ui';
 import { runVideoDigest, type VideoDigestResult } from './videoDigest';
 
@@ -10,6 +11,7 @@ const mmss = (t: number) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${St
  * 승인함 카드·콘텐츠 상세에서 쓴다. 영상 자체는 AI 에 보내지 않는다.
  */
 export function VideoDigestButton({ fileId, title, mode = 'review', className }: { fileId: string; title: string; mode?: 'summary' | 'review'; className?: string }) {
+  const aiChat = !!useSession().features.aiChat; // 대표 12/31 'AI 대화 기본 꺼짐'
   const [status, setStatus] = useState('');
   const [result, setResult] = useState<VideoDigestResult | null>(null);
   async function run() {
@@ -39,7 +41,7 @@ export function VideoDigestButton({ fileId, title, mode = 'review', className }:
             {d.scenes.length > 0 && <div><b className="font-semibold">장면</b><ul className="mt-1 space-y-0.5 text-xs text-ink-2">{d.scenes.map((s, i) => <li key={i}><span className="mr-1 font-mono">{mmss(s.t)}</span>{s.text}</li>)}</ul></div>}
             {d.todos.length > 0 && <div><b className="font-semibold">할 일 후보</b><ul className="mt-1 list-disc space-y-0.5 pl-5">{d.todos.map((t, i) => <li key={i}>{t.title}{t.due ? ` (기한 ${t.due})` : ''} — <span className="text-ink-2">{t.detail}</span></li>)}</ul></div>}
             {d.transcript && <details className="text-xs"><summary className="cursor-pointer text-ink-2">음성 녹취</summary><p className="mt-1 whitespace-pre-wrap text-ink-2">{d.transcript}</p></details>}
-            <p className="text-[12px] text-ink-3">요약은 영상 파일의 본문으로 저장되어 자료실 검색·AI 비서 첨부에 쓰입니다. 할 일로 만들려면 AI 비서에 이 영상을 첨부해 요청하세요.</p>
+            <p className="text-[12px] text-ink-3">{aiChat ? '요약은 영상 파일의 본문으로 저장되어 자료실 검색·AI 비서 첨부에 쓰입니다. 할 일로 만들려면 AI 비서에 이 영상을 첨부해 요청하세요.' : '요약은 영상 파일의 본문으로 저장되어 자료실 검색에 쓰입니다.'}</p>
           </div>
         )}
       </Modal>

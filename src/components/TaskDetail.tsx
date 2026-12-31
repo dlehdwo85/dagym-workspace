@@ -440,7 +440,7 @@ export function TaskDetail({ id, onClose, inPanel, notice }: { id: string; onClo
                 <MenuItem icon={Clock} onClick={() => setBlockOpen(true)}>실행 시간 배정</MenuItem>
                 <MenuItem icon={ListFilter} onClick={() => setDepOpen(true)}>선행 업무 지정</MenuItem>
                 <MenuItem icon={LayoutTemplate} onClick={saveTemplate}>템플릿으로 저장</MenuItem>
-                {features.ai && <MenuItem icon={MessageSquareText} onClick={openAssist} testid="task-menu-assist">AI 비서에게 요청</MenuItem>}
+                {features.aiChat && <MenuItem icon={MessageSquareText} onClick={openAssist} testid="task-menu-assist">AI 비서에게 요청</MenuItem>}
                 {t.batch_id && (t.batch?.total ?? 0) > 1 && (t.requested_by === user.id || t.created_by === user.id || ['owner', 'admin'].includes(user.role)) && <MenuItem icon={Merge} onClick={mergeBatch}>공동 업무로 합치기</MenuItem>}
                 {perms.delete && <><div className="my-1 border-t border-line" /><MenuItem icon={Trash2} danger onClick={del}>삭제</MenuItem></>}
               </div>
@@ -902,8 +902,8 @@ export function TaskDetail({ id, onClose, inPanel, notice }: { id: string; onClo
           )}
           {!fold.att && salesOn && <SourceFilesButton taskId={id} t={t} attachments={data.attachments} onDone={reload} />}
           {!fold.att && <WhenNear>{/* #292 보조 칸은 조금 뒤에(업무 열 때 한꺼번에 몰리는 요청 나눔) — 초안이 오면 바로 */}<TaskMail taskId={id} onChange={reload} draft={mailDraft} onDraftUsed={() => setMailDraft(null)} /></WhenNear>}
-          {/* V28-1 이 업무의 AI 비서 — 자료·첨부 바로 아래(초안 → 메일·문자 시안 창) */}
-          {features.ai && menus?.assistant !== 'none' && (
+          {/* V28-1 이 업무의 AI 비서 — 자료·첨부 바로 아래(초안 → 메일·문자 시안 창). 대표 12/31 'AI 대화 기본 꺼짐': 이 칸과 ⋯ 메뉴는 회사 스위치(aiChat) — 메일 칸의 [AI 초안]은 그대로 */}
+          {features.aiChat && menus?.assistant !== 'none' && (
             <div ref={assistRef} className="mt-4 scroll-mt-20" data-testid="assist-section">
               <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold"><FoldBtn open={!fold.ai} onClick={() => toggleFold('ai')} label="이 업무의 AI 비서" /></h2>
               {!fold.ai && <WhenNear><TaskAssist taskId={id} onDraft={(d) => { if (fold.att) toggleFold('att'); setMailDraft(d); }} /></WhenNear>}

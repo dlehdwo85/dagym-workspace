@@ -34,11 +34,12 @@ export const metadata: Metadata = {
 };
 
 // 첫 화면 아래 한 줄 사실 — '음성 등록' 낱말은 시험(audit-1023)이 확인
+// 대표 12/31 'AI 대화 기본 꺼짐': AI 비서와의 대화는 운영사가 켠 회사만 → 이 화면의 AI 문구는 처음부터 되는 것(음성 등록·글과 파일로 업무 채우기·메일과 문자 초안)만 말하고, 대화는 '상담 뒤에 켜 드립니다'
 const FACTS: [typeof Mic, string, string][] = [
-  [Mic, '음성 등록', '“내일 3시 미팅” 한마디로 일정 등록'],
+  [Mic, '음성 등록', '“금요일까지 견적 보내기” 말하면 업무로'],
   [BellRing, '정확한 알림', '앱과 웹에서 정한 시간에 울림'],
   [Users, '권한·부서', '부서와 팀에 맞춰 보는 범위 설정'],
-  [MessageSquareText, 'AI 비서', '요약, 초안, 다음 연락 제안'],
+  [MessageSquareText, 'AI 업무 채우기', '글과 파일을 읽고 마감·할 일 정리'],
 ];
 // 대표 11/19 "화상 기능이나 자료실 기능, AI 기능 등 각 주요 기능을 홍보 사이트와 네비게이션에 추가" — 문구는 docs/landing-store-copy-draft-1120.md(로컬 검수 11/20 통과).
 // 화상회의는 지금 '우리 회사만' 켜져 있어 넣지 않았다. 그림은 가상 회사(하늘솔루션) 자료로 찍은 실제 화면(tests/e2e/landing-shots.mjs).
@@ -47,11 +48,11 @@ const FEATURES: { key: string; icon: typeof Mic; name: string; t: string; d: str
   { key: 'approvals', icon: Stamp, name: '결재', t: '휴가·지출을 양식대로', d: '회사 양식으로 올리면 결재선을 따라 차례로 승인됩니다. 승인된 휴가는 캘린더에 자동으로 들어갑니다.', shot: SHOTS.approvals, small: SHOTS.approvalsM },
   { key: 'messages', icon: MessageSquare, name: '메시지', t: '업무 이야기는 업무 옆에서', d: '1:1·그룹 대화에 사진·파일을 함께 보내고, 업무 상세의 [대화]에서 그 업무 이야기를 바로 이어 갑니다.', shot: SHOTS.messages, small: SHOTS.messagesM },
   { key: 'check', icon: ClipboardCheck, name: '점검', t: '매장·시설 점검을 기준대로', d: '무엇을 보고 어떤 상태가 양호인지 사진과 함께 정해 두고, 돌면서 양호·보완 필요를 누릅니다. 보완 필요는 담당자 업무로 넘어가고 조치 뒤 확인합니다.', shot: SHOTS.check, small: SHOTS.checkM },
-  { key: 'ai', icon: MessageSquareText, name: 'AI 비서', t: '말하면 업무·일정이 됩니다', d: '"내일 3시 거래처 미팅 잡아 줘"처럼 말하거나 쓰면 등록해 주고, 메일·문자 초안도 써 줍니다. 등록하거나 보내기 전에는 꼭 확인을 받습니다.', href: '#ai', go: 'AI 비서 자세히' },
+  { key: 'ai', icon: MessageSquareText, name: 'AI 업무 채우기', t: '편하게 적으면 업무가 됩니다', d: '말하거나 적은 글, 올린 파일을 읽고 업무 이름·마감·할 일을 채우고, 업무 메일·문자 초안도 써 줍니다. 등록하거나 보내는 것은 사람이 누릅니다.', href: '#ai', go: 'AI 기능 자세히' },
   { key: 'spaces', icon: LayoutGrid, name: '영업·마케팅 공간', t: '상담 후 여는 공간', d: '영업과 마케팅은 상담으로 회사에 맞게 설정한 뒤 열어 드립니다. 안 쓰는 회사는 업무 공간만 씁니다.', href: '#spaces', go: '세 공간 보기' },
 ];
 const STEPS = [['체험 신청 1분', '이메일이나 구글·카카오·네이버 계정으로 신청하면 24시간 안에 연락드리고, 승인되면 14일 동안 체험합니다.'], ['직원 초대', '링크 하나로 초대합니다. 부서·팀과 권한은 소속에 따라 자동으로 정해집니다.'], ['공간 넓히기', '영업·마케팅 공간은 필요할 때 상담을 신청하면 열어 드립니다. 안 쓰는 회사는 업무만 씁니다.']];
-const AI_DEMO = [['내일 3시 거래처 미팅 잡아 줘', '내일 15:00 “거래처 미팅” 일정을 만들고 30분 전 알림을 걸었습니다. 준비 업무도 하나 만들까요?'], ['이번 주 연락할 리드 알려 줘', '다음 연락일이 이번 주인 리드 4곳입니다 — 한빛상사(수), 새봄디자인(목)… 첫 연락 업무를 담당자에게 만들었습니다.'], ['10월 블로그 원고 초안 써 줘', '브랜드 키트의 말투로 원고 2편을 만들어 승인함에 올렸습니다. 표지·본문 사진을 붙이면 승인 요청됩니다.']];
+const AI_DEMO = [['금요일까지 거래처 견적 비교해서 정리', '업무 이름 “거래처 견적 비교 정리”, 마감 금요일로 칸을 채웠습니다. 확인하고 저장하면 등록됩니다.'], ['행사 준비 안내문.pdf 올리기', '파일을 읽고 업무 설명과 할 일 목록을 채웠습니다. 필요 없는 줄은 지우고 저장하세요.'], ['이 업무로 거래처에 보낼 메일 초안', '제목과 본문 초안을 썼습니다. 내용을 고친 뒤 [보내기]는 직접 누르세요.']];
 
 // 단추 모양(소개 사이트 공통): 주 단추 · 어두운 바탕 위 주 단추 · 어두운 바탕 위 보조 단추
 const BTN = 'inline-flex min-h-[52px] items-center justify-center gap-2 rounded-input px-7 py-3 text-base font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
@@ -71,7 +72,7 @@ export default async function Welcome() {
       { '@type': 'Organization', name: '워크인', url: SITE, logo: `${SITE}/icon-1024.png`, email: CONTACT_MAIL, ...(process.env.COMPANY_PHONE ? { telephone: process.env.COMPANY_PHONE } : {}), ...(process.env.COMPANY_ADDRESS ? { address: process.env.COMPANY_ADDRESS } : {}),
         contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', email: CONTACT_MAIL, availableLanguage: 'ko' } },
       { '@type': 'SoftwareApplication', name: '워크인', applicationCategory: 'BusinessApplication', operatingSystem: 'Web, Android, iOS', url: SITE, description: DESC,
-        offers: { '@type': 'Offer', price: '0', priceCurrency: 'KRW', name: '14일 무료 체험', description: '14일 무료 체험 — 체험 뒤 업무 요금은 인원 구간별 정액(부가세 포함), 영업·마케팅은 상담 후 견적' }, featureList: '업무·일정·메신저·결재, 영업(리드·입찰·제안·계약), 마케팅(시안 승인·자동 제작·광고), AI 비서' },
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'KRW', name: '14일 무료 체험', description: '14일 무료 체험 — 체험 뒤 업무 요금은 인원 구간별 정액(부가세 포함), 영업·마케팅은 상담 후 견적' }, featureList: '업무·일정·메신저·결재, 영업(리드·입찰·제안·계약), 마케팅(시안 승인·자동 제작·광고), 음성 등록·AI 업무 채우기' },
     ],
   };
   return (
@@ -148,17 +149,17 @@ export default async function Welcome() {
         </div>
       </section>
 
-      {/* AI 비서 */}
+      {/* AI 기능 — 대표 12/31: 예시는 대화가 아니라 처음부터 되는 업무 채우기·초안 */}
       <section id="ai" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-16 sm:py-24" data-testid="landing-ai">
         <div className="grid items-center gap-10 lg:grid-cols-12">
           <div className="lg:col-span-6">
-            <h2 className={H2}>말하면 업무·일정이 되고, 물으면 회사 상황을 답합니다</h2>
-            <p className={LEAD}>업무·일정·리드·시안을 읽고 만드는 회사 전용 AI 비서입니다. 문자·견적서·메일은 시안까지만 만들고, 보내는 것은 사람이 누릅니다.</p>
-            <ul className="mt-6 space-y-2.5 text-[15px] leading-6">{['업무 등록·요약·체크리스트, 회의 메모에서 후속 업무 만들기', '리드 다음 연락 제안, 입찰 요약, 제안서 초안', '마케팅 원고·시안 묶음 제작 후 승인함으로', '밤사이 비서(승인된 범위만)와 아침 브리핑'].map((x) => <li key={x} className="flex gap-2"><Check className="mt-1 size-4 shrink-0 text-brand-600" aria-hidden /><span className="min-w-0">{x}</span></li>)}</ul>
+            <h2 className={H2}>말이나 파일로 업무 칸을 채웁니다</h2>
+            <p className={LEAD}>편하게 적은 글과 올린 파일을 읽고 업무 이름·마감·할 일을 정리합니다. 메일·문자는 초안까지만 쓰고, 보내는 것은 사람이 누릅니다. 묻고 답하는 AI 대화는 상담 뒤에 켜 드립니다.</p>
+            <ul className="mt-6 space-y-2.5 text-[15px] leading-6">{['음성으로 업무 등록, 글·파일로 업무 이름·마감·할 일 채우기', '업무 내용으로 메일·문자 초안 쓰기', '영업 공간(상담 후) — 입찰 공고문에서 참가자격 읽기', '마케팅 공간(상담 후) — 원고·시안 제작 후 승인함으로'].map((x) => <li key={x} className="flex gap-2"><Check className="mt-1 size-4 shrink-0 text-brand-600" aria-hidden /><span className="min-w-0">{x}</span></li>)}</ul>
             <p className="mt-6 border-l-2 border-brand-600 pl-4 text-[15px] leading-6 text-ink-2">회사 자료는 AI 학습에 쓰이지 않습니다. 사용량은 회사·사람별로 한도를 두고, 사용에 동의한 사람만 씁니다.</p>
           </div>
           <div className="lg:col-span-6">
-            <div className="space-y-4 rounded-card bg-slate-50 p-5 ring-1 ring-line sm:p-7" aria-label="AI 비서 대화 예시">{AI_DEMO.map(([q, a]) => (
+            <div className="space-y-4 rounded-card bg-slate-50 p-5 ring-1 ring-line sm:p-7" aria-label="AI 업무 채우기 예시"><p className="text-sm font-semibold text-ink-2">업무 등록·초안 쓰기 예시</p>{AI_DEMO.map(([q, a]) => (
               <div key={q} className="space-y-2"><p className="ml-auto w-fit max-w-[85%] rounded-card rounded-br-sm bg-brand-600 px-4 py-2.5 text-[15px] leading-6 text-white">{q}</p><p className="w-fit max-w-[92%] rounded-card rounded-bl-sm border border-line bg-white px-4 py-2.5 text-[15px] leading-6">{a}</p></div>))}</div>
           </div>
         </div>
@@ -209,7 +210,7 @@ export default async function Welcome() {
             <div className="rounded-card border-2 border-brand-600 bg-white p-6 sm:p-8" data-testid="pricing">
               <div className="font-semibold text-brand-700">14일 무료 체험</div>
               <div className="mt-2 text-5xl font-extrabold tracking-tight tabular-nums">0원</div>
-              <div className="mt-2 text-[15px] text-ink-2">14일 동안 업무 공간의 모든 기능 · 체험이 끝나면 요금제를 고릅니다</div>
+              <div className="mt-2 text-[15px] text-ink-2">14일 동안 업무 공간 무료 · 체험이 끝나면 요금제를 고릅니다</div>
               <ul className="mt-6 space-y-2.5 text-[15px] leading-6">{['업무·일정·캘린더·메신저·결재·자료실 전부', '영업·마케팅 공간은 상담 후 사용', '마케팅 — 14일 체험 중 시안 3건 무료 · 이후 요금은 상담 후 안내', 'ai'].map((x) => <li key={x} className="flex gap-2" data-testid={x.startsWith('마케팅 —') ? 'pricing-mkt-trial' : undefined}><Check className="mt-1 size-4 shrink-0 text-brand-600" aria-hidden /><span className="min-w-0">{x === 'ai' ? <LandingAiLine /> : x}</span></li>)}</ul>
               <Link href="/signup" className={BTN_MAIN + ' mt-7 w-full sm:w-auto'} data-track="start-pricing">14일 무료 체험 신청<ArrowRight className="size-4" aria-hidden /></Link>
             </div>

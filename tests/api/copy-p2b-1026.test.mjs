@@ -15,6 +15,8 @@ before(async () => {
   const c = new Client('ceo@other-tools.test');
   const r = await c.ok('POST', '/api/auth/signup', { email: 'ceo@other-tools.test', password: 'signup-pass-1234', name: '박대표', mode: 'team', company: '모퉁이카페', industry: '외식·카페', industries: [], agree: { terms: true, age14: true, privacy: true, ai: true } });
   await c.ok('POST', '/api/auth/verify', { token: r.devLink.split('/').pop() });
+  const me = await c.ok('GET', '/api/auth/me');
+  await sql`insert into tenant_features (tenant, key, enabled) values (${me.user.tenant}, 'ai_chat', true) on conflict (tenant, key) do update set enabled = true`; // 대표 12/31 'AI 대화 기본 꺼짐': 이 시험은 AI 대화를 켠 회사 기준
   T = { c };
 });
 after(async () => { srv?.proc.kill(); fake?.server.close(); await sql?.end(); });

@@ -282,7 +282,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const relabel = (n: NavItem): NavItem => (n.href === '/reports/mine' ? { ...n, label: '보고', href: session.features.branchWriter ? '/branch-reports' : '/reports/mine' } : n);
   const adminMenu = ADMIN_MENU.filter((n) => n.href !== '/reports' && (menus[ADMIN_KEY[n.href]] ?? 'none') !== 'none').map((n) => (inApp && n.href === '/admin/usage' ? { ...n, label: '사용량' } : n)); // 앱 안: 요금제 글자 없이
   const nav: NavItem[] = [...NAV.filter((n) => n.href !== '/meetings' || session.features.meetings).map(relabel), ...(!admin && (menus.revenue ?? 'none') !== 'none' ? [{ href: '/revenue', label: '매출', icon: BarChart3 }] : []), ...(session.features.library ? [{ href: '/library', label: '자료실', icon: Library }] : []),
-    ...(session.features.ai ? [{ href: '/assistant', label: 'AI 비서', icon: MessageSquareText }] : []),
+    ...(session.features.aiChat ? [{ href: '/assistant', label: 'AI 비서', icon: MessageSquareText }] : []), // 대표 12/31 'AI 대화 기본 꺼짐': AI 대화 입구(메뉴·머리줄 단추·옆 창·말풍선)는 aiChat 으로
     ...((menus.memos ?? 'use') !== 'none' ? [{ href: '/memos', label: '메모', icon: NotebookPen }] : [])]; // #1135 메모·주요 메모(메모마다 볼 사람)
   // V41: 영업·마케팅 공간 메뉴(단계 2·4에서 채움) — 업무·일정·자료·AI 는 업무 공간 것을 함께 씀
   // 대표 10/21 12:00 영업 재편 3): 홈 → 영업 기회 허브(모든 원천 입구: 신규 현장·시설·협력사·계약만료·공공데이터·지역별) → 입찰·공고 → 리드·거래처(진행 단계 포함) → 제안·계약 → 데이터 설정. '파이프라인' 메뉴 없음(리드 안 단계별 보기)
@@ -297,7 +297,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const spaceNav: NavItem[] = space === 'sales' ? spaceNav0.map((n) => ({ ...n, group: n.href === '/s/sales/sources' ? '영업 설정' : '영업' })) : spaceNav0;
 
   const commonNav: NavItem[] = [{ href: '/tasks', label: '업무', icon: CircleCheck }, { href: '/calendar', label: '캘린더', icon: CalendarDays }, { href: '/messages', label: '메시지', icon: MessageCircle }, { href: '/mail/outbox', label: '보낸 메일', icon: Send },
-    ...(session.features.library ? [{ href: `/library?space=${space}`, label: '자료실', icon: Library }] : []), ...(session.features.ai ? [{ href: `/assistant?space=${space}`, label: aiName(space), icon: MessageSquareText }] : [])];
+    ...(session.features.library ? [{ href: `/library?space=${space}`, label: '자료실', icon: Library }] : []), ...(session.features.aiChat ? [{ href: `/assistant?space=${space}`, label: aiName(space), icon: MessageSquareText }] : [])];
 
   // ⑦ 사이드바 3구역(시안 DESIGN_HOME_SIDEBAR 10/20, 대표 승인): ① 공간 전환 탭 ② '○○ 메뉴'(공간마다 바뀜 — 업무: 홈·업무·프로젝트·내 주간 보고·결재(·매출)) ③ '공통'(캘린더·알림·메시지·자료실·연락처·공지·AI 비서 — 어느 공간에서나 같은 자리) + 관리(접힘)
   // 영업·마케팅에서는 공통 맨 위에 '업무'(대표 지적 10/18: 공통 메뉴로 가도 그 공간에 머묾)
@@ -310,7 +310,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
   const homeDotItems = atSpaceHome ? spaceMenuV3.filter((n) => menuDot(n.href)) : [];
   const homeDots = homeDotItems.map((n) => n.label);
   const commonV3: NavItem[] = [...(space !== 'work' ? [byHref('/tasks')] : []), byHref('/calendar'), byHref('/notifications'), byHref('/messages'), ...(session.features.meetings ? [byHref('/meetings')] : []), byHref('/mail/outbox'),
-    ...(session.features.library ? [{ href: `/library${sp_}`, label: '자료실', icon: Library }] : []), byHref('/contacts'), ...((menus.memos ?? 'use') !== 'none' ? [{ href: '/memos', label: '메모', icon: NotebookPen }] : []) /* #1135 */, byHref('/notices'), ...(session.features.check !== false ? [byHref('/check')] : []) /* #1181 회사별 기능 켜기 */, ...(session.features.ai ? [{ href: `/assistant${sp_}`, label: aiName(space), icon: MessageSquareText }] : [])];
+    ...(session.features.library ? [{ href: `/library${sp_}`, label: '자료실', icon: Library }] : []), byHref('/contacts'), ...((menus.memos ?? 'use') !== 'none' ? [{ href: '/memos', label: '메모', icon: NotebookPen }] : []) /* #1135 */, byHref('/notices'), ...(session.features.check !== false ? [byHref('/check')] : []) /* #1181 회사별 기능 켜기 */, ...(session.features.aiChat ? [{ href: `/assistant${sp_}`, label: aiName(space), icon: MessageSquareText }] : [])];
   // #185(대표 12/04 메뉴 대/소분류): 사이드바와 휴대폰 더보기가 함께 쓰는 소분류 — 내 일 · 소통 · 자료 · 현장·결재.
   // 영업·마케팅 공간은 업무 전용 줄(홈·프로젝트·결재·보고)만 빠지고 머리·순서는 같다. 켜고 끄는 조건(기능·권한)은 위 commonV3 한 곳
   const cm = (h: string) => commonV3.filter((n) => n.href.split('?')[0] === h);
@@ -696,7 +696,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
               {/* 대표(10/19): 아이콘마다 44px·사이 8px, 알림 배지는 아이콘 칸 안에서(프로필과 겹치지 않게) */}
               <span className="flex items-center gap-2" data-testid="mobile-header-actions">
                 <button onClick={() => setPalette(true)} className="inline-flex size-11 items-center justify-center rounded-full text-ink-2 active:bg-slate-100" aria-label="검색"><Search className="size-[22px]" /></button>
-                {session.features.ai && <button onClick={() => setAiDock(true)} className="inline-flex size-11 items-center justify-center rounded-full text-ink-2 active:bg-slate-100" aria-label={aiName(space)} data-testid="mobile-ai"><MessageSquareText className="size-[22px]" /></button>}
+                {session.features.aiChat && <button onClick={() => setAiDock(true)} className="inline-flex size-11 items-center justify-center rounded-full text-ink-2 active:bg-slate-100" aria-label={aiName(space)} data-testid="mobile-ai"><MessageSquareText className="size-[22px]" /></button>}
                 <Link prefetch={false} href="/notifications" className="relative inline-flex size-11 items-center justify-center rounded-full text-ink-2 active:bg-slate-100" aria-label={`알림${unread ? ` ${unread}건` : ''}`} data-testid="mobile-bell">
                   <Bell className="size-[22px]" />{unread > 0 && <span className="absolute right-1.5 top-1.5 min-w-4 rounded-full bg-red-500 px-1 text-center text-[11px] font-semibold leading-4 text-white">{unread > 99 ? '99+' : unread}</span>}
                 </Link>
@@ -728,7 +728,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
         {/* #77 처음 사용 안내 — 회사 첫 안내 창·결제 잠금 동안은 기다림 */}
         {session.tours && <TourHost userId={session.user.id} seen={session.tours.seen} auto={session.tours.auto} admin={admin} blocked={!!session.tenant?.onboarding || !!session.tenant?.billingLock || !!session.tenant?.signup} features={session.features as Record<string, unknown>} />}
         <BioLock />
-        {session.features.ai && <Suspense><AiDock open={aiDock} onOpenChange={setAiDock} name={aiName(space)} /></Suspense>}
+        {session.features.aiChat && <Suspense><AiDock open={aiDock} onOpenChange={setAiDock} name={aiName(space)} /></Suspense>}
         <MessengerDock aiOpen={aiDock} />
         <VersionWatch />
         {/* #626 캡처 차단(외부 고객사만 켜짐): 워터마크·인쇄 차단·창 이탈 가림·자동화 차단, 앱은 FLAG_SECURE */}
@@ -791,7 +791,7 @@ export function AppShell({ session, children }: { session: Sess; children: React
           {mobileTabs.map((n) => <TabLink key={n.href} n={n} on={n.match ? n.match.some((m) => path.startsWith(m)) : active(n.href)} badge={n.badge || menuBadge(n.href)} quiet={!n.badge && !!menuBadge(n.href)} why={(n.badge || menuBadge(n.href)) && n.href !== '/messages' ? menuWhy(n.href) : undefined} />)}
         </nav>
         {/* 대표 10/20 16:20 (#106) 휴대폰 오른쪽 아래 말풍선 — 최근 대화방 바로·안 읽은 수·길게 누르면 AI 비서, 대화방·키보드·알람 띠에서 숨김 */}
-        <ChatBubble unread={chatUnread} ai={!!session.features.ai} alarm={alarms.length > 0} />
+        <ChatBubble unread={chatUnread} ai={!!session.features.aiChat} alarm={alarms.length > 0} />
 
         {spaceSheet && spaces.length > 1 && (
           <div className="fixed inset-0 z-50 bg-slate-900/40 sm:hidden" onClick={() => setSpaceSheet(false)}>
