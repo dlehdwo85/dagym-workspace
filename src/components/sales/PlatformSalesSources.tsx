@@ -37,7 +37,7 @@ export function PlatformSalesSources() {
               <td className="pr-1"><input className={cx(inputCls, 'h-7 py-0.5 text-xs')} value={e.endpoint} onChange={(x) => set('endpoint', x.target.value)} placeholder="https://apis.data.go.kr/..." aria-label={`${r.name} 주소`} /></td>
               <td className="pr-1"><input className={cx(inputCls, 'h-7 py-0.5 text-xs')} value={e.params} onChange={(x) => set('params', x.target.value)} aria-label={`${r.name} 인자`} /></td>
               <td className="pr-1"><input className={cx(inputCls, 'h-7 py-0.5 text-xs')} value={e.fieldMap} onChange={(x) => set('fieldMap', x.target.value)} aria-label={`${r.name} 칸 매핑`} /></td>
-              <td className="whitespace-nowrap pr-1 text-ink-2">{r.last_run_at ? `${fmtDateTime(r.last_run_at)} · ${r.last_count ?? 0}건` : '—'} · 누적 {r.total}{r.last_error && <div className="max-w-[16rem] truncate text-red-600" title={r.last_error}>{r.last_error}</div>}</td>
+              <td className="whitespace-nowrap pr-1 text-ink-2">{r.last_run_at ? `${fmtDateTime(r.last_run_at)} · ${r.last_count ?? 0}건` : '—'} · 누적 {r.total}{r.last_error && <div className="line-clamp-3 max-w-[16rem] whitespace-normal break-words text-red-600" title={r.last_error}>{r.last_error}</div>}</td>
               <td className="whitespace-nowrap">
                 <Button size="sm" variant="secondary" disabled={busy === r.code} onClick={() => save(r, false)}>저장</Button>{' '}
                 <Button size="sm" variant="secondary" disabled={busy === r.code} onClick={() => save(r, true)}>시험 수집</Button>{' '}

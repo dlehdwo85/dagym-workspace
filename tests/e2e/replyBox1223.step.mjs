@@ -1,5 +1,6 @@
 // 대표 12/23 '대댓글 달려고 할 때 휴대폰에서 아래쪽 댓글 입력창이 위를 가린다 · 답글 칸이 넘어가서 가려져 안 보임':
-// 휴대폰에서 답글 칸을 쓰는 동안 아래 댓글 창이 숨고, 긴 글은 칸이 여러 줄로 늘어나 다 보임
+// 긴 글은 답글 칸이 여러 줄로 늘어나 다 보임
+// 대표 12/31 '휴대폰 댓글 입력 칸을 댓글란 안으로': 댓글 칸이 더는 화면 아래에 붙어 있지 않아 답글 칸을 가리지 않음 — 쓰는 동안 숨기지 않고(전에는 숨김), 두 칸이 겹치지 않는지만 확인
 import assert from 'node:assert/strict';
 
 export async function replyBox1223({ staff, ctx, BASE }) {
@@ -19,7 +20,20 @@ export async function replyBox1223({ staff, ctx, BASE }) {
   const h2 = (await box.boundingBox()).height;
   assert.ok(h2 > h1 + 15, `긴 글은 칸이 늘어남 ${h1} → ${h2}`);
   assert.ok(await box.evaluate((el) => el.scrollHeight <= el.clientHeight + 4), '글이 칸 안에 다 보임');
-  assert.equal(await form.isVisible(), false, '답글 쓰는 동안 아래 댓글 창 숨김');
+  // 대표 12/31: 댓글 입력 칸은 댓글란 안(댓글 목록 아래)에 그대로 있고 답글 칸과 겹치지 않음
+  assert.equal(await form.isVisible(), true, '답글 쓰는 동안에도 댓글 입력 칸은 댓글란 안에 그대로');
+  assert.notEqual(await form.evaluate((el) => getComputedStyle(el).position), 'fixed', '댓글 입력 칸이 화면 아래 고정이 아님');
+  // 답글 칸을 누르면 화면이 가운데로 부드럽게 움직임 → 두 칸을 따로 재면 그사이 밀려 틀림. 한 번에 함께 재고, 움직이는 동안 0.6초를 이어서 봄
+  const gaps = await form.evaluate(async (el) => {
+    const out = [];
+    for (const t0 = performance.now(); performance.now() - t0 < 600;) {
+      out.push(Math.round(el.getBoundingClientRect().top - document.querySelector('[data-testid="reply-form"]').getBoundingClientRect().bottom));
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    return out;
+  });
+  assert.ok(gaps.length > 5 && Math.min(...gaps) >= -1, `댓글 입력 칸이 답글 칸 아래에 있어 겹치지 않음 (사이 ${Math.min(...gaps)}~${Math.max(...gaps)}px, ${gaps.length}번 잼)`);
+  console.log(`    답글 칸과 댓글 칸 사이 ${Math.min(...gaps)}~${Math.max(...gaps)}px(${gaps.length}번 잼)`);
   await th.getByTestId('reply-form').getByRole('button', { name: '등록' }).click();
   await th.getByText('퇴근하고 있었습니다', { exact: false }).first().waitFor();
   await form.waitFor({ state: 'visible' });

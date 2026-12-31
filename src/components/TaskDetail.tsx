@@ -5,9 +5,8 @@ import { dtf } from '@/lib/dtf';
 import { RoleBadge } from '@/components/RoleBadge';
 import Link from 'next/link';
 import { CarriedBadge } from './carried';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSheetBack } from './backClose';
-import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useInApp } from '@/components/inApp';
 import { showTask } from '@/components/TaskPanelHost';
@@ -101,7 +100,7 @@ export function TaskDetail({ id, onClose, inPanel, notice }: { id: string; onClo
     } catch (e: any) { toast.error(e.message); }
   };
   const [mobile, setMobile] = useState(false);
-  // V14 30번: 휴대폰에서 업무 상세가 열려 있으면 하단 탭(+ 버튼)을 숨겨 댓글 입력줄과 겹치지 않게
+  // V14 30번: 휴대폰에서 업무 상세가 열려 있으면 하단 탭(+ 버튼)을 숨김 — 대표 12/31: 댓글 칸은 댓글란 안으로 옮겼지만(화면 아래 고정 없음) 탭 숨김은 그대로 둠
   useEffect(() => {
     if (!mobile) return;
     document.documentElement.classList.add('task-detail-open');
@@ -414,11 +413,12 @@ export function TaskDetail({ id, onClose, inPanel, notice }: { id: string; onClo
   const reviewAsk = !!primary && primary.label === '완료' && !multi && primary !== finishBtn && (t.status === 'todo' || t.status === 'in_progress') && !t.approval_line_id && !!reviewerCandidate && reviewerCandidate !== user.id
     ? { label: '검토 요청', run: () => { void patch(reviewBody(), '검토를 요청했습니다').then((ok) => { if (ok) setReviewMemo(''); }); } } : null;
 
-  // V14 19번 ④: 휴대폰은 댓글 입력줄을 화면 아래에 고정(📎·📷) — 변형(transform)된 부모 영향 없게 body 로 띄운다
+  // 대표 12/31 '휴대폰 댓글 입력 칸을 댓글란 안으로': 휴대폰도 PC 와 같은 자리(댓글 목록 바로 아래)에 그림 — 화면 아래 고정·body 로 띄우기 없음(V14 19번 ④ 대체, 📎·📷 는 칸 아랫줄)
+  //   아래 고정 입력줄이 없어져 본문 아래 여백은 그 높이만큼 줄임(4.5rem → 1.5rem) — 안전 영역(--sab)은 남김(안드로이드 3버튼 기기에서 마지막 내용이 가리지 않게)
   // #294 C3(데스크톱 12/12): 댓글 칸을 따로 떼어 글자마다 업무 상세 전체를 다시 그리지 않음
   const commentForm = <CommentForm id={id} mobile={mobile} meId={user.id} users={mentionable.data?.users ?? []} reload={reload} setCprog={setCprog} />;
   return (
-    <div className={cx(!inPanel && 'mx-auto max-w-4xl lg:max-w-6xl', 'pb-[calc(4.5rem+var(--sab))] sm:pb-6')} data-testid={inPanel ? 'task-panel-body' : 'task-page'}>
+    <div className={cx(!inPanel && 'mx-auto max-w-4xl lg:max-w-6xl', 'pb-[calc(1.5rem+var(--sab))] sm:pb-6')} data-testid={inPanel ? 'task-panel-body' : 'task-page'}>
       {fu.node}{rs.node}
       {/* 상단 도구 막대 */}
       <div className={cx('sticky top-0 z-20 flex items-center gap-1.5 border-b border-line bg-white px-4 py-2', !inPanel && 'rounded-t-card border', inPanel && 'pt-[calc(var(--sat)+0.5rem)] sm:pt-2')}>
@@ -668,7 +668,8 @@ export function TaskDetail({ id, onClose, inPanel, notice }: { id: string; onClo
         </section>
 
         {/* 대표 12/17 '설명과 댓글로 업무를 주고받기 어려움': 댓글을 설명 바로 아래로 — 목록은 일정 높이를 넘으면 칸 안에서 스크롤(새 댓글이 보이게 맨 아래부터) */}
-        <section id="comments" className={cx('scroll-mt-20 rounded-card border border-line bg-white p-3', wide && 'lg:col-start-1 lg:row-start-2')} data-testid="comments-section">
+        {/* 대표 12/31: 댓글 입력 칸이 댓글란 안으로 들어와 휴대폰에서 칸이 좁아지지 않게(#296 '댓글 칸이 좁다') — 휴대폰 폭은 댓글란을 좌우 8px 씩 넓히고(첨부 묶음과 같은 -mx-2) 안쪽 여백 8px: 360폭 전체 화면에서도 입력 칸 280px 이상 */}
+        <section id="comments" className={cx('scroll-mt-20 rounded-card border border-line bg-white p-3 max-sm:-mx-2 max-sm:px-2', wide && 'lg:col-start-1 lg:row-start-2')} data-testid="comments-section">
           <div className="mb-3 flex items-center gap-4 text-sm font-semibold" role="tablist">
             <button role="tab" aria-selected={tab === 'comments'} onClick={() => setTab('comments')} className={cx('border-b-2 pb-1', tab === 'comments' ? 'border-brand-600 text-ink' : 'border-transparent text-ink-3')}>댓글 {data.comments.length > 0 && data.comments.length}</button>
             <button role="tab" aria-selected={tab === 'history'} onClick={() => setTab('history')} className={cx('border-b-2 pb-1', tab === 'history' ? 'border-brand-600 text-ink' : 'border-transparent text-ink-3')}>변경 이력</button>
@@ -1326,14 +1327,7 @@ function RichText({ text }: { text: string }) {
 
 const REACTIONS = [['👍', '확인했습니다'], ['✅', '완료'], ['🙏', '감사합니다'], ['❤️', '좋아요'], ['😂', '웃음']] as const;
 /** #294 C3(데스크톱 12/12 "댓글 칸도 설명칸과 같은 방식으로"): 입력 글은 이 칸만 가짐 — 글자마다 업무 상세 전체를 다시 그리지 않음 */
-// 대표 12/23 '대댓글 달려고 할 때 휴대폰에서 아래쪽 댓글 입력창이 위를 가린다': 답글 칸을 쓰는 동안은 화면 아래 댓글 창을 숨김
-//   초점을 가진 답글 칸(owner)만 숨김을 풀 수 있음 — 다른 묶음이 닫히거나 늦게 등록돼도 지금 쓰는 칸은 계속 보임
-const replyFocus: { owner: object | null; subs: Set<() => void> } = { owner: null, subs: new Set() };
-function setReplyFocus(owner: object, on: boolean) {
-  const next = on ? owner : replyFocus.owner === owner ? null : replyFocus.owner;
-  if (next === replyFocus.owner) return; replyFocus.owner = next; replyFocus.subs.forEach((f) => f());
-}
-function useReplyFocus() { return useSyncExternalStore((f) => { replyFocus.subs.add(f); return () => { replyFocus.subs.delete(f); }; }, () => replyFocus.owner !== null, () => false); }
+// 대표 12/31: 댓글 칸이 댓글란 안으로 들어가 화면을 덮지 않음 → 12/23 '답글 쓰는 동안 화면 아래 댓글 창 숨김'은 없앰(남기면 답글 칸을 누를 때마다 아래 내용이 밀려 올라감)
 function CommentForm({ id, mobile, meId, users, reload, setCprog }: { id: string; mobile: boolean; meId: string; users: { id: string; name: string; title: string | null }[]; reload: () => void; setCprog: React.Dispatch<React.SetStateAction<{ name: string; pct: number; error?: string }[]>> }) {
   const [comment, setComment] = useState('');
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1363,61 +1357,45 @@ function CommentForm({ id, mobile, meId, users, reload, setCprog }: { id: string
   }
   // #294 C3: 휴대폰 칸 높이는 브라우저가 맞춤(field-sizing) — 안 되는 브라우저만 글이 바뀐 뒤 한 번 잼(그릴 때마다 재지 않음)
   const native = useRef(typeof CSS !== 'undefined' && !!CSS.supports?.('field-sizing', 'content'));
-  // #296(대표 12/12 "댓글 남기는 칸이 좁습니다"): PC 최소 3줄(84px)·쓰는 만큼 240px 까지, 휴대폰은 화면 높이 35% 까지 — 그다음은 칸 안 스크롤
+  // #296(대표 12/12 "댓글 남기는 칸이 좁습니다"): 최소 3줄(84px)·쓰는 만큼 PC 240px 까지, 휴대폰은 화면 높이 35% 까지 — 그다음은 칸 안 스크롤
   const frame = useRef(0);
   useEffect(() => { const el = commentRef.current; if (native.current || !el) return;
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => { const cap = mobile ? Math.round(window.innerHeight * 0.35) : 240; el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight + 2, cap)}px`; });
     return () => cancelAnimationFrame(frame.current); }, [comment, mobile]);
-  // #296: 휴대폰은 칸을 누르면 [파일]·[사진]·[음성]을 [+] 하나로 접어 칸을 넓힘([+]를 누르면 위 줄에 펼침)
-  const [focused, setFocused] = useState(false);
-  const [tools, setTools] = useState(false);
   const keep = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault(); // 단추를 눌러도 칸 초점 유지(키보드 안 내려감)
   const fileBtns = (
     <>
       <button type="button" onPointerDown={keep} onMouseDown={keep} onClick={() => clipRef.current?.click()} className="inline-flex size-9 shrink-0 items-center justify-center rounded-input text-ink-2 active:bg-slate-100" aria-label="파일 첨부"><Paperclip className="size-5" /></button>
       <button type="button" onPointerDown={keep} onMouseDown={keep} onClick={() => camRef.current?.click()} className="inline-flex size-9 shrink-0 items-center justify-center rounded-input text-ink-2 active:bg-slate-100" aria-label="사진 찍기"><Camera className="size-5" /></button>
-      {/* 대표: 댓글도 음성으로 — 말한 글이 입력칸에 들어감(바로 보내지 않음) */}
-      <span className="contents" onPointerDown={keep} onMouseDown={keep}><VoiceButton small value={comment} onChange={setComment} label="음성 입력" /></span>
+      <input ref={clipRef} type="file" multiple className="hidden" onChange={async (e) => { if (e.target.files?.length) { await uploadTaskFiles(Array.from(e.target.files), { taskId: id }, setCprog); reload(); broadcastRefresh(); } e.target.value = ''; }} />
+      <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={async (e) => { if (e.target.files?.length) { await uploadTaskFiles(Array.from(e.target.files), { taskId: id }, setCprog); reload(); broadcastRefresh(); } e.target.value = ''; }} />
     </>
   );
-  const compact = mobile && focused;
-  const replying = useReplyFocus();
-  const commentFormEl = (
-          <form onSubmit={sendComment} className={cx(!mobile && 'relative', 'mt-4 rounded-card border border-line bg-white focus-within:border-accent-500 focus-within:ring-2 focus-within:ring-accent-500/20',
-            mobile && cx('fixed inset-x-0 mt-0 rounded-none border-x-0 border-b-0 bg-white shadow-[0_-4px_12px_rgba(15,23,42,0.08)]', 'bottom-0 z-[45] pb-[var(--sab)]', replying && 'hidden'))} data-testid="comment-form">
+  // 대표 12/31: 휴대폰에서 칸을 누르면 키보드가 올라온 뒤(300ms) 폼 전체가 보이게 — [등록]이 키보드에 가리지 않게(답글 칸과 같은 방식, 이미 다 보이면 움직이지 않음)
+  const showForm = () => { if (!mobile) return; const f = commentRef.current?.form; setTimeout(() => { if (f?.isConnected && f.contains(document.activeElement)) f.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 300); };
+  // 대표 12/31: 예전엔 칸이 화면 아래에 붙어 위로 늘어났지만 이제 아래로 늘어남 → 휴대폰에서 긴 글을 쓰는 동안(칸에 초점이 있을 때만) 늘어난 만큼 따라 내려가 [등록]이 화면 밖으로 밀리지 않게
+  useEffect(() => { if (!mobile) return; const el = commentRef.current; if (!el || document.activeElement !== el) return;
+    const raf = requestAnimationFrame(() => el.form?.scrollIntoView({ block: 'nearest' }));
+    return () => cancelAnimationFrame(raf); }, [comment, mobile]);
+  return (
+          <form onSubmit={sendComment} className="relative mt-4 scroll-mb-3 rounded-card border border-line bg-white focus-within:border-accent-500 focus-within:ring-2 focus-within:ring-accent-500/20" data-testid="comment-form">
             {/* V8 7번·300차 #851: "@" 를 치면 이 업무를 볼 수 있는 사람 자동완성(첫 줄 기본 선택, ↑↓·Enter·Tab) */}
             <MentionList m={cMention} label="멘션 자동완성" testId="mention-suggest" className="left-2" />
-            {/* V14 23번: 휴대폰은 한 줄 — [📎][📷][자동 높이 입력][등록], @ 는 입력 중 자동완성으로만 · #296: 칸을 누르면 [+] 하나로 접어 칸을 넓힘 */}
-            {mobile ? (
-            <>
-            {compact && tools && <div className="flex items-center gap-1 border-b border-line px-1.5 py-1" data-testid="comment-tools">{fileBtns}</div>}
-            <div className="flex items-end gap-1 px-1.5 py-1.5">
-              {compact
-                ? <button type="button" onPointerDown={keep} onMouseDown={keep} onClick={() => setTools((x) => !x)} aria-expanded={tools} aria-label="첨부·음성 단추 펼치기" data-testid="comment-more"
-                    className={cx('inline-flex size-9 shrink-0 items-center justify-center rounded-input text-ink-2 active:bg-slate-100', tools && 'bg-slate-100')}><Plus className="size-5" /></button>
-                : fileBtns}
-              <input ref={clipRef} type="file" multiple className="hidden" onChange={async (e) => { if (e.target.files?.length) { await uploadTaskFiles(Array.from(e.target.files), { taskId: id }, setCprog); reload(); broadcastRefresh(); } e.target.value = ''; }} />
-              <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={async (e) => { if (e.target.files?.length) { await uploadTaskFiles(Array.from(e.target.files), { taskId: id }, setCprog); reload(); broadcastRefresh(); } e.target.value = ''; }} />
-              <textarea ref={commentRef} rows={1} style={native.current ? { fieldSizing: 'content' } as React.CSSProperties : undefined} className="block max-h-[35dvh] min-h-9 min-w-0 flex-1 resize-none overflow-y-auto rounded-input border border-line bg-slate-50 px-3 py-[7px] text-sm leading-5 focus:border-accent-500 focus:outline-none focus:ring-0" placeholder={compact ? '댓글 입력 · @로 사람 부르기' : '댓글 입력'}
-                onFocus={() => setFocused(true)} onBlur={(e) => { if (!e.currentTarget.form?.contains(e.relatedTarget as Node | null)) { setFocused(false); setTools(false); } }}
-                value={comment} onChange={(e) => setComment(e.target.value)} onKeyDown={(e) => { cMention.onKeyDown(e); }} data-testid="comment-input" aria-label="댓글" />
-              <Button size="sm" type="submit" className="h-9 shrink-0" disabled={!comment.trim()}>등록</Button>
-            </div>
-            </>
-            ) : (<>
-            <textarea ref={commentRef} className="block max-h-60 min-h-[84px] w-full resize-none overflow-y-auto rounded-t-card border-0 bg-transparent px-3 py-2.5 text-sm focus:outline-none focus:ring-0" rows={3} style={native.current ? { fieldSizing: 'content' } as React.CSSProperties : undefined} placeholder="댓글 입력 — @로 사람 부르기" value={comment} onChange={(e) => setComment(e.target.value)} data-testid="comment-input"
-              onKeyDown={(e) => { if (cMention.onKeyDown(e)) return; if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement).requestSubmit(); } }} aria-label="댓글" />
-            <div className="flex items-center gap-2 border-t border-line px-2 py-1.5">
-              <VoiceButton small value={comment} onChange={setComment} label="음성 입력" />
+            {/* 대표 12/31 '휴대폰 댓글 입력 칸을 댓글란 안으로': 휴대폰도 PC 처럼 입력 칸을 한 줄 전체 폭으로 위에, 단추는 아랫줄에 — 휴대폰 아랫줄 [📎][📷] … [음성][등록]
+                (V14 23번 한 줄 배치·#296 [+] 접기 대체: 칸이 늘 전체 폭이라 접을 것이 없음 · 음성은 오른쪽에 둬 '이어서 녹음' 창이 화면 왼쪽 밖으로 나가지 않게) */}
+            <textarea ref={commentRef} className={cx('block min-h-[84px] w-full resize-none overflow-y-auto rounded-t-card border-0 bg-transparent px-3 py-2.5 text-sm focus:outline-none focus:ring-0', mobile ? 'max-h-[35dvh]' : 'max-h-60')} rows={3} style={native.current ? { fieldSizing: 'content' } as React.CSSProperties : undefined} placeholder={mobile ? '댓글 입력' : '댓글 입력 — @로 사람 부르기'} value={comment} onChange={(e) => setComment(e.target.value)} onFocus={showForm} data-testid="comment-input"
+              onKeyDown={(e) => { if (cMention.onKeyDown(e)) return; if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement).requestSubmit(); } }} aria-label="댓글" />
+            <div className={cx('flex items-center border-t border-line py-1.5', mobile ? 'gap-1 px-1.5' : 'gap-2 px-2')}>
+              {mobile ? fileBtns : <VoiceButton small value={comment} onChange={setComment} label="음성 입력" />}
               <span className="hidden text-[12px] text-ink-3 sm:inline" data-testid="mention-hint">@로 사람 부르기 · 이 업무를 볼 수 있는 사람만 · Ctrl+Enter 로 등록</span>
               <span className="flex-1" />
-              <Button size="sm" type="submit" disabled={!comment.trim()}>등록</Button>
+              {/* 대표: 댓글도 음성으로 — 말한 글이 입력칸에 들어감(바로 보내지 않음) */}
+              {mobile && <span className="contents" onPointerDown={keep} onMouseDown={keep}><VoiceButton small value={comment} onChange={setComment} label="음성 입력" /></span>}
+              <Button size="sm" type="submit" className={cx(mobile && 'h-9 shrink-0')} disabled={!comment.trim()}>등록</Button>
             </div>
-            </>)}
           </form>
   );
-  return mobile && typeof document !== 'undefined' ? createPortal(commentFormEl, document.body) : commentFormEl;
 }
 
 /** V13 8번 댓글 한 묶음: 원 댓글 + 답글(12/24부터 처음부터 펼침) + 답글 입력 */
@@ -1429,8 +1407,6 @@ function CommentThread({ c, replies, taskId, meId, mentionable, onChange }: { c:
   const replyRef = useRef<HTMLTextAreaElement | null>(null);
   // 대표 12/23 '대댓글 입력창이 단락이 넘어가서 가려짐': 여러 줄로 늘어나는 칸(카톡처럼), 최대 화면 30%까지 그다음은 칸 안 스크롤
   useEffect(() => { const el = replyRef.current; if (!el) return; el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight + 2, Math.round(window.innerHeight * 0.3))}px`; }, [reply]);
-  const me = useRef({});
-  useEffect(() => { const o = me.current; return () => setReplyFocus(o, false); }, []);
   const coarse = () => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
   const busy = useRef(false);
   async function sendReply(e: React.FormEvent) {
@@ -1445,7 +1421,7 @@ function CommentThread({ c, replies, taskId, meId, mentionable, onChange }: { c:
     let text = encodeMentions(raw, rPicked);
     for (const u of mentionable) text = text.split(`@${u.name} `).join(`@[${u.name}](${u.id}) `);
     busy.current = true;
-    try { await api(`/api/tasks/${taskId}/comments`, { body: { body: text, parentId: c.id } }); setReply(null); setRPicked([]); setOpen(true); setReplyFocus(me.current, false); onChange(); } catch (er: any) { toast.error(er.message); }
+    try { await api(`/api/tasks/${taskId}/comments`, { body: { body: text, parentId: c.id } }); setReply(null); setRPicked([]); setOpen(true); onChange(); } catch (er: any) { toast.error(er.message); }
     finally { busy.current = false; }
   }
   // 대표 실기기: 답글에서 사람 태그가 안 됨 → 본 댓글처럼 "@" 를 치면 자동완성 · 300차 #851 같은 자동완성(↑↓·Enter·Tab·@전체)
@@ -1462,9 +1438,8 @@ function CommentThread({ c, replies, taskId, meId, mentionable, onChange }: { c:
             <form onSubmit={sendReply} className="relative flex items-end gap-1.5" data-testid="reply-form">
               <MentionList m={rMention} label="답글 멘션 자동완성" testId="reply-mention-suggest" className="left-0" />
               <textarea ref={replyRef} autoFocus rows={1} className={cx(inputCls, 'block min-h-9 min-w-0 flex-1 resize-none overflow-y-auto py-[7px] leading-5')} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="답글 입력 — @로 사람 부르기" aria-label="답글"
-                onFocus={(e) => { setReplyFocus(me.current, true); const el = e.currentTarget; setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300); }}
-                onBlur={() => setReplyFocus(me.current, false)}
-                onKeyDown={(e) => { if (rMention.onKeyDown(e)) return; if (e.key === 'Escape') { setReply(null); setReplyFocus(me.current, false); return; }
+                onFocus={(e) => { const el = e.currentTarget; setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300); }}
+                onKeyDown={(e) => { if (rMention.onKeyDown(e)) return; if (e.key === 'Escape') { setReply(null); return; }
                   // PC: Enter = 등록(예전 한 줄 칸과 같게), Shift+Enter = 줄바꿈 · 휴대폰: Enter = 줄바꿈(등록 단추로 보냄)
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229 && !coarse()) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
               <VoiceButton small value={reply} onChange={(v) => setReply(v)} label="음성 입력" />
