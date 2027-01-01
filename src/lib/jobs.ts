@@ -289,6 +289,7 @@ export async function runTick(trigger: string, opt: { forceDigest?: boolean } = 
   await step('signupNotifyCatchUp', async () => (await import('./signupApproval')).signupNotifyCatchUp()); // 360차 후속: 알림 못 받은 승인 대기 신청
   await step('signupRemind', async () => (await import('./signupApproval')).signupRemindTick()); // 362차 #980: 답 없는 승인 대기 신청 24시간 뒤 한 번 더
   await step('marketingReconfirm', async () => (await import('./marketingConsent')).marketingReconfirmTick()); // 360차 #976 정보통신망법 50조: 광고성 정보 수신 동의 2년마다 확인 안내(2년 30일 전, 한 사람 한 번)
+  await step('introMail', async () => (await import('./introMail')).introMailCleanup()); // 대표 12/31 소개 메일: 신청 30일 지난 주소 지움
   await step('bidAlerts', async () => (await import('./bidAlerts')).bidAlertTick()); // #949 입찰 공고 아침 메일 무료 구독(로그인 없는 구독자, KST 7시부터 하루 1통·새 공고 있는 날만)
   await step('perfProbe', async () => (await import('./perf')).perfProbeTick()); // #948 속도 정기 검침(30분마다 핵심 API 7곳 자기 호출·기준 초과 2번 연속 알림)
   await step('perfWeekly', async () => (await import('./perf')).perfWeeklyTick()); // #948 주간 속도 요약 메일(월요일 KST 08시 뒤 첫 tick)

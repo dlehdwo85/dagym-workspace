@@ -3,6 +3,8 @@ import type { Metadata } from 'next';
 import { LandingEvents } from '@/components/LandingEvents';
 import { LandingAiLine } from '@/components/LandingAiLine';
 import { LandingWorkPrice } from '@/components/LandingWorkPrice';
+import { IntroMailForm } from '@/components/IntroMailForm';
+import { introMailSender } from '@/lib/introMail';
 import { BizFooter } from '@/components/BizFooter';
 import { LandingHeader } from '@/components/LandingHeader';
 import { conversionTags } from '@/lib/conversionTags';
@@ -64,6 +66,7 @@ const LEAD = 'mt-3 max-w-2xl text-base leading-7 text-ink-2 sm:text-[17px]';
 
 export default async function Welcome() {
   const APPSTORE = await appStoreUrl(); // #1177
+  const introSender = introMailSender();
   const tags = await conversionTags().catch(() => null); // #627: 소개 화면 측정 ID(플랫폼 운영 저장값 > 빌드 값)
   const ld = {
     '@context': 'https://schema.org', '@graph': [
@@ -238,6 +241,8 @@ export default async function Welcome() {
               <a href={`mailto:${CONTACT_MAIL}?subject=${encodeURIComponent('워크인 문의')}`} className={BTN_GHOST_DARK + ' w-full'} data-track="mail"><Mail className="size-4 shrink-0" aria-hidden /><span className="min-w-0 break-all" data-break-ok>{CONTACT_MAIL}</span></a>
             </div>
           </div>
+          {/* 대표 12/31: 소개 메일 1통(동의한 사람만) — 전송자 정보·메일 발송 설정이 없으면 보이지 않음 */}
+          {introSender && <div className="min-w-0 lg:col-span-12"><IntroMailForm sender={introSender} /></div>}
         </div>
       </section>
 

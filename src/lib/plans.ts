@@ -447,11 +447,11 @@ export async function trialInfo(tenant: string, sql: Sql = db()) {
 
 const roCache = new Map<string, { at: number; ro: boolean; lock: string | null; partner: boolean; signup: 'pending' | 'rejected' | null }>();
 /** 읽기 전용(체험 끝·미납 7일)이면 쓰기 요청을 막는다. 보기·내보내기·로그인·요금제 신청·알림 읽음·탈퇴는 허용 */
-const RO_ALLOW = [/^\/api\/billing/, /^\/api\/auth\//, /^\/api\/account\//, /^\/api\/plan/, /^\/api\/usage/, /^\/api\/push\//, /\/read$/, /^\/api\/notifications/, /^\/api\/export/, /^\/api\/support/, /^\/api\/me\//];
+const RO_ALLOW = [/^\/api\/billing/, /^\/api\/auth\//, /^\/api\/account\//, /^\/api\/plan/, /^\/api\/usage/, /^\/api\/push\//, /\/read$/, /^\/api\/notifications/, /^\/api\/export/, /^\/api\/support/, /^\/api\/me\//, /^\/api\/public\/intro-mail$/];
 /** V28 B2: 미납 30일 이용 중지 — 로그인해도 결제 안내만(결제·로그인·내보내기·요금 화면만 열림) */
 const SUSPEND_ALLOW = [/^\/api\/billing/, /^\/api\/auth\//, /^\/api\/account\//, /^\/api\/usage/, /^\/api\/export/, /^\/api\/support/, /^\/api\/platform/];
 /** 359차 승인제 가입: 승인 대기·거절 회사도 로그인·계정·알림·푸시·지원 요청만 */
-const SIGNUP_ALLOW = [/^\/api\/auth\//, /^\/api\/account\//, /^\/api\/push\//, /\/read$/, /^\/api\/notifications/, /^\/api\/me\//, /^\/api\/support/];
+const SIGNUP_ALLOW = [/^\/api\/auth\//, /^\/api\/account\//, /^\/api\/push\//, /\/read$/, /^\/api\/notifications/, /^\/api\/me\//, /^\/api\/support/, /^\/api\/public\/intro-mail$/];
 async function roState(t: string) {
   const c = roCache.get(t);
   if (c && Date.now() - c.at < 15_000) return c;
